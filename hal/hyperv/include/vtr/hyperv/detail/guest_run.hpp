@@ -13,7 +13,8 @@ namespace vtr::hyperv::detail {
 struct guest_device {
   void* device = nullptr;
   task<void> (*keep)(void*, io::cancel_token) = nullptr; // its own work, until it is asked to stop
-  task<void> (*stop)(void*) = nullptr;      // gives its memory back; may be called again
+  // Gives its memory back. May be called again, and before the device is started.
+  task<void> (*stop)(void*) = nullptr;
   bool (*silent)(void*) noexcept = nullptr; // whether it waits in vain for the host
   // A stop() whose frames were taken before the program began: for when the bus is left.
   task<void> last_stop = {};

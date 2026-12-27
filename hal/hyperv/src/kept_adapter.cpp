@@ -30,16 +30,20 @@ netvsc_slots kept_adapter::slots() const noexcept {
 }
 
 std::size_t kept_adapter::withheld_pages() const noexcept {
-  return work_pages_gone_ + (vm_->bus().withheld_pages() != 0 ? shared_pages_gone_ : 0);
+  return vm_->bus().withheld_pages() != 0 ? pages_gone_ : 0;
+}
+
+bool kept_adapter::host_silent() const noexcept {
+  return silent_ && !lost_ && (!nic_.idle() || vm_->bus().find_offer(network_class));
 }
 
 // Counts what an adapter that is no more had, and `back` does not have.
 void kept_adapter::count_gone(const netvsc_memory& back) noexcept {
-  const std::size_t shared = 2 * options_.ring_pages + options_.receive_pages;
-  shared_pages_gone_ +=
-      shared - (back.rings.capacity() + back.receive_buffer.capacity()) / shared_page_bytes;
-  if (back.work.empty())
-    work_pages_gone_ += pages_for(slots().work_bytes());
+  const std::size_t had =
+      2 * options_.ring_pages + options_.receive_pages + pages_for(slots().work_bytes());
+  pages_gone_ +=
+      had - (back.rings.capacity() + back.receive_buffer.capacity() + back.work.capacity()) /
+                shared_page_bytes;
 }
 
 const char* kept_adapter::why_gone() const noexcept {
@@ -76,9 +80,10 @@ void kept_adapter::ended(const vtr::failure& why) noexcept {
   silent_ = why.is(error::host_timeout);
   why_ = why.what();
   if (silent_) {
+    vm_->heard(false);
     why_ = describe(guest_error::adapter_silent);
     if (nic_.idle()) // it did not even open, and stop() knows nothing of the rings
-      shared_pages_gone_ += 2 * options_.ring_pages;
+      pages_gone_ += 2 * options_.ring_pages;
   } else if (why.is(error::channel_ended) || why.is(error::offer_gone)) {
     why_ = describe(guest_error::adapter_gone);
   }
@@ -90,6 +95,7 @@ task<void> kept_adapter::keep(io::cancel_token stop) {
   time::duration pause = first_pause;
   unsigned next = 0; // which of the offers to try
   kept_ = true;
+  pages_gone_ = 0; // the machine left the bus since, or run() did not get here
   while (!stop.requested()) {
     const time::instant began = loop.now();
     try {
@@ -107,8 +113,11 @@ task<void> kept_adapter::keep(io::cancel_token stop) {
     while (!stop.requested() && !nic_.idle() && !lost_) {
       try {
         const netvsc_memory back = co_await nic_.stop(stop);
-        if (nic_.idle())
+        if (nic_.idle()) {
           count_gone(back);
+          if (back.rings.empty())
+            vm_->heard(false);
+        }
       } catch (const io_failure&) {
         lost_ = true;
       } catch (const vtr::failure&) {
@@ -119,7 +128,6 @@ task<void> kept_adapter::keep(io::cancel_token stop) {
     }
     if (lost_) {
       vm_->heard(false);
-      silent_ = false; // that was a moment ago, and nothing is waited for any more
       break;
     }
     if (loop.now() - began >= longest_pause)

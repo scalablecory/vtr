@@ -29,6 +29,7 @@ constexpr time::duration first_pause = time::seconds(1), longest_pause = time::s
 // How long the host may take to read the yes before the channel is closed, and to make room for an
 // answer.
 constexpr time::duration yes_patience = time::seconds(1), room_patience = time::seconds(10);
+constexpr time::duration signal_pause = time::milliseconds(100); // after one that was refused
 // Messages between two turns of the loop: a host that writes as fast as it is read has no more.
 constexpr unsigned messages_a_turn = 16;
 
@@ -39,6 +40,18 @@ bool put(vmbus_channel& channel, const outgoing_packet& answer) {
   } catch (const io_failure&) {
     return true;
   }
+}
+
+// A host that was not signaled may never look into the ring. False if it still was not by
+// `deadline`, or `stop` came first.
+task<bool> signaled(vmbus_channel& channel, exec::executor& loop, time::instant deadline,
+                    io::cancel_token stop) {
+  while (!channel.signal_again()) {
+    if (stop.requested() || loop.now() >= deadline)
+      co_return false;
+    (void)co_await loop.sleep_for(signal_pause, stop);
+  }
+  co_return true;
 }
 
 // One life of the service's channel: until a wish is granted (guest::granted_wish), the service is
@@ -85,9 +98,13 @@ task<void> listen(guest& vm, channel_offer offer, std::span<std::byte> buffer,
       if (room != wait_outcome::ready)
         co_return;
     }
-    if (heard == shutdown_heard::wish) {
+    const bool wished = heard == shutdown_heard::wish;
+    const time::instant deadline = vm.loop().now() + (wished ? yes_patience : room_patience);
+    if (channel.owes_signal() && !co_await signaled(channel, vm.loop(), deadline, stop))
+      co_return;
+    if (wished) {
       // The ring is empty when its longest packet fits: the host has read the yes.
-      (void)co_await channel.writable(channel.packet_max(), vm.loop().now() + yes_patience, stop);
+      (void)co_await channel.writable(channel.packet_max(), deadline, stop);
       co_return;
     }
     if (heard == shutdown_heard::refused)

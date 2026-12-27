@@ -33,13 +33,17 @@ inline vtr::task<void> tell_frames(hv::kept_adapter& card, print_line print,
 
 inline vtr::task<void> tell_cable(hv::kept_adapter& card, vtr::exec::executor& loop,
                                   print_line print, vtr::io::cancel_token stop) {
-  while (const auto in = co_await vtr::io::link_change(card, loop, stop)) {
-    const auto& mac = card.mac().bytes;
-    if (*in)
-      print("the network is there, as ...:%02x:%02x\n", static_cast<unsigned>(mac[4]),
-            static_cast<unsigned>(mac[5]));
-    else
-      print("no network: %s\n", card.why_gone());
+  try {
+    while (const auto in = co_await vtr::io::link_change(card, loop, stop)) {
+      const auto& mac = card.mac().bytes;
+      if (*in)
+        print("the network is there, as ...:%02x:%02x\n", static_cast<unsigned>(mac[4]),
+              static_cast<unsigned>(mac[5]));
+      else
+        print("no network: %s\n", card.why_gone());
+    }
+  } catch (const vtr::io_failure&) {
+    // There is none until the next start, as tell_frames says.
   }
 }
 

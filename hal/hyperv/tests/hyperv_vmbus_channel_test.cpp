@@ -609,3 +609,39 @@ TEST_CASE("a refused signal loses no packet that was received, and is made up fo
   CHECK_EQ(open_channel::outcome([&] { (void)f.channel.try_receive(into); }),
            said(error::invalid_connection_id));
 }
+
+TEST_CASE("a reader does not sleep while the host waits for a signal that was refused") {
+  open_channel f;
+  const std::vector<std::byte> payload(1000);
+  int sent = 0;
+  while (f.host.send(f.peer(), 6, 0, 1, {}, payload)) // until the host waits for space
+    ++sent;
+  std::array<std::byte, 4096> into;
+  f.host.refuse_signals = 1000;
+  for (int i = 0; i < sent; ++i)
+    CHECK(f.channel.try_receive(into).has_value());
+  f.host.refuse_signals = 0;
+  CHECK(f.channel.owes_signal());
+  const std::uint64_t before = f.peer().signals;
+  wait_outcome out = wait_outcome::canceled;
+  f.run(wait_readable(f, time::seconds(1), {}, out));
+  CHECK(out == wait_outcome::ready);
+  CHECK(!f.channel.try_receive(into).has_value()); // which signals again
+  CHECK_EQ(f.peer().signals, before + 1);
+  CHECK(!f.channel.owes_signal());
+  f.run(wait_readable(f, time::seconds(1), {}, out));
+  CHECK(out == wait_outcome::timed_out);
+}
+
+TEST_CASE("a signal that was refused for a packet sent is owed until one gets through") {
+  open_channel f;
+  f.host.refuse_signals = 2;
+  CHECK_EQ(open_channel::outcome([&] { (void)f.channel.try_send({}); }),
+           said(error::invalid_connection_id));
+  CHECK(f.channel.owes_signal());
+  CHECK(!f.channel.signal_again());
+  const std::uint64_t before = f.peer().signals;
+  CHECK(f.channel.signal_again());
+  CHECK(f.channel.signal_again()); // nothing is owed, and nobody is signaled
+  CHECK_EQ(f.peer().signals, before + 1);
+}

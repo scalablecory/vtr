@@ -6,8 +6,10 @@
 //
 // When the call returns, the host has already been told yes, as Linux tells it before it begins
 // to go down. That yes is a promise that the program keeps: it switches the machine off or starts
-// it again, also when its last work throws. A host that waits in vain says at some time that the
-// machine does not react.
+// it again, also when its last work throws. A program that returns the wish from guest::run keeps
+// it so: run() returns the wish even then. A host that waits in vain says at some time that the
+// machine does not react. One that was asked for a yes and did not take it, because its ring was
+// full or no signal got through, wants the machine off all the same: that is a wish too.
 //
 // The messages are Microsoft's integration components' and not specified; decision 0265 names the
 // sources. The host is untrusted: answer_shutdown checks every length and value.
@@ -34,7 +36,8 @@ enum class power_wish : std::uint8_t { off, restart };
 // Waits until the host wants the machine off, and has said yes to it when it returns (see above).
 // A service that is switched off in the machine's settings, or taken away, is waited for. A wish
 // to hibernate is refused, and the wait goes on. The host does not send its wish again, so the
-// machine keeps it: each later call returns it at once. A program that waited for this and for
+// machine keeps it: each later call returns it at once. It is the `guest` object that does, and a
+// second one made in the same boot does not know of it. A program that waited for this and for
 // something else, and heard the other first, asks again before it goes on.
 // It has four pages of the machine's while it waits, and one of its own.
 // Throws: `out_of_space` when there is no memory for it.

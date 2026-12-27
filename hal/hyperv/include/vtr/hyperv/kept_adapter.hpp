@@ -108,8 +108,8 @@ public:
   [[nodiscard]] std::uint64_t frames_lost() const noexcept {
     return frames_lost_ + nic_.stats().send_failed;
   }
-  // The pages of adapters that ended which the host still has, as far as it has said. After the
-  // run() most are back; the pages from which it read frames are not.
+  // The pages that the adapters which ended in the last run() left with the host; zero when it has
+  // given everything back, as it has when the machine has left the bus.
   [[nodiscard]] std::size_t withheld_pages() const noexcept;
   // The driver, for its version and its counts.
   [[nodiscard]] const netvsc& driver() const noexcept { return nic_; }
@@ -121,8 +121,8 @@ public:
   task<void> keep(io::cancel_token stop);
   // After keep(). Throws: as netvsc::stop.
   task<void> stop();
-  // Whether the last try to have an adapter was a wait for the host in vain.
-  [[nodiscard]] bool host_silent() const noexcept { return silent_; }
+  // Whether it waited in vain for the host to answer about an adapter that is still there.
+  [[nodiscard]] bool host_silent() const noexcept;
 
 private:
   task<void> serve(channel_offer offer, io::cancel_token stop);
@@ -145,8 +145,7 @@ private:
   bool lost_ = false;   // the driver cannot be started again before the bus is left
   bool kept_ = false;   // keep() is at work
   std::uint64_t adapters_ = 0, frames_lost_ = 0;
-  // Of adapters that ended. The first come back when the bus is left, if not before.
-  std::size_t shared_pages_gone_ = 0, work_pages_gone_ = 0;
+  std::size_t pages_gone_ = 0; // that the adapters of this run() had, when they ended
 };
 
 // One receive. Not moved. Nothing is allocated.

@@ -184,9 +184,9 @@ TEST_CASE("guest: nothing went wrong in a run in order, also after one that had 
   CHECK(vm.trouble() == nullptr);
 }
 
-TEST_CASE("guest: a run after a leave that was answered late ends that leave first") {
+TEST_CASE("guest: a run after a leave that was cut short waits for that leave first") {
   pc pc;
-  pc.host.late[channel_message_type::unload] = seconds(3);
+  pc.host.late[channel_message_type::unload] = seconds(30);
   sim::machine vm(pc.host);
   hv::storvsc controller(vm);
   // The program fails with the controller running, so the leave has a second.
@@ -194,16 +194,122 @@ TEST_CASE("guest: a run after a leave that was answered late ends that leave fir
            std::string("the program's own"));
   CHECK(vm.trouble() != nullptr);
   CHECK(vm.pages_out() > 0);
-  // Too early: it is asked for, for a second, and the program does not begin.
-  const left_with early = caught([&] { (void)vm.run(answer(1), controller); });
-  CHECK_EQ(early.text, said(hv::guest_error::memory_kept));
-  CHECK(early.io);
-  CHECK(early.code == vtr::errc::timed_out);
-  pc.clock.follow(pc.clock.now() + seconds(5));
+  pc.host.late.clear();
   pc.disk.stable[3 * 512 + 7] = std::byte{42};
   CHECK_EQ(vm.run(use_disk(vm, controller), controller), 42);
+  CHECK(pc.took() >= 30);
+  CHECK(pc.took() < 30.5);
   CHECK(vm.trouble() == nullptr);
   CHECK_EQ(vm.pages_out(), 0);
+}
+
+TEST_CASE("guest: a run after a silent host's leave asks for a second, until it is answered") {
+  // The host was silent in the run that failed, or for all the time that a leave has.
+  for (const bool in_run : {true, false}) {
+    pc pc;
+    if (in_run)
+      pc.controller.mute = {7};
+    pc.host.late[channel_message_type::unload] = seconds(150);
+    sim::machine vm(pc.host);
+    hv::storvsc controller(vm);
+    if (in_run)
+      CHECK(caught([&] { vm.run(start(vm, controller), controller); }).io);
+    else
+      CHECK_EQ(vm.run(answer(1)), 1);
+    for (int i = 0; i < 2; ++i) {
+      const double before = pc.took();
+      const left_with early = caught([&] { (void)vm.run(answer(1), controller); });
+      CHECK_EQ(early.text, said(hv::guest_error::memory_kept));
+      CHECK(early.io);
+      CHECK(early.code == vtr::errc::timed_out);
+      CHECK(pc.took() < before + 2.5); // it is asked for, and left again
+    }
+    pc.controller.mute.clear();
+    pc.host.late.clear();
+    pc.clock.follow(pc.clock.now() + seconds(150));
+    CHECK_EQ(vm.run(use_disk(vm, controller), controller), 0);
+    CHECK(vm.trouble() == nullptr);
+    CHECK_EQ(vm.pages_out(), 0);
+  }
+}
+
+TEST_CASE("guest: a leave that was hurried in vain and then waited for to its end is silence") {
+  pc pc;
+  pc.host.mute = {channel_message_type::unload};
+  sim::machine vm(pc.host);
+  CHECK_EQ(caught([&] { (void)vm.run(fail_own()); }).text, std::string("the program's own"));
+  CHECK_EQ(caught([&] { (void)vm.run(answer(1)); }).text, said(hv::guest_error::memory_kept));
+  CHECK(pc.took() > 100);
+  const double before = pc.took();
+  CHECK_EQ(caught([&] { (void)vm.run(answer(1)); }).text, said(hv::guest_error::memory_kept));
+  CHECK(pc.took() < before + 2.5);
+}
+
+TEST_CASE("guest: a host that misses the first contact, or an unload, is met again") {
+  {
+    pc pc;
+    pc.host.mute = {channel_message_type::initiate_contact, channel_message_type::unload};
+    sim::machine vm(pc.host);
+    CHECK_EQ(caught([&] { (void)vm.run(answer(1)); }).text, said(hv::guest_error::bus_silent));
+    CHECK(pc.took() < 11.5);
+    REQUIRE(vm.trouble() != nullptr); // it has not been left either
+    CHECK_EQ(std::string(vm.trouble()), said(hv::guest_error::memory_kept));
+  }
+  {
+    pc pc;
+    pc.host.mute = {channel_message_type::initiate_contact};
+    sim::machine vm(pc.host);
+    CHECK_EQ(caught([&] { (void)vm.run(answer(1)); }).text, said(hv::guest_error::bus_silent));
+    CHECK(vm.trouble() == nullptr);
+    pc.host.mute.clear();
+    CHECK_EQ(vm.run(answer(2)), 2);
+  }
+  {
+    pc pc;
+    pc.host.failing = {channel_message_type::unload};
+    pc.host.post_failure = 5;
+    sim::machine vm(pc.host);
+    CHECK_EQ(vm.run(answer(1)), 1);
+    CHECK(vm.trouble() != nullptr);
+    CHECK_EQ(caught([&] { (void)vm.run(answer(2)); }).text, said(hv::guest_error::memory_kept));
+    pc.host.failing.clear();
+    CHECK_EQ(vm.run(answer(3)), 3);
+    CHECK(vm.trouble() == nullptr);
+  }
+}
+
+TEST_CASE("guest: a device whose stop fails in a way of its own does not keep the machine") {
+  struct odd {
+    bool poll() noexcept { return false; }
+    vtr::task<void> stop() {
+      throw std::runtime_error("no failure of ours");
+      co_return;
+    }
+  };
+  pc pc;
+  sim::machine vm(pc.host);
+  odd device;
+  // Before the program it says that the device cannot be used, and after it nothing is lost.
+  CHECK_EQ(caught([&] { (void)vm.run(answer(7), device); }).text,
+           std::string("no failure of ours"));
+  CHECK(!vm.bus().connected());
+  struct late_odd : odd {
+    bool ran = false;
+    vtr::task<void> stop() {
+      if (ran)
+        throw std::runtime_error("no failure of ours");
+      co_return;
+    }
+  };
+  late_odd later;
+  const auto use = [](late_odd& it) -> vtr::task<int> {
+    it.ran = true;
+    co_return 7;
+  };
+  CHECK_EQ(vm.run(use(later), later), 7);
+  REQUIRE(vm.trouble() != nullptr);
+  CHECK_EQ(std::string(vm.trouble()), said(hv::guest_error::device_failed));
+  CHECK(!vm.bus().connected());
 }
 
 TEST_CASE("guest: a device's teardown that is not answered is no trouble when the leave is") {

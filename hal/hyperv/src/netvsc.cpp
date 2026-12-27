@@ -47,11 +47,11 @@ netvsc::~netvsc() {
     return;
   if (receive_gpadl_)
     bus_->release(*receive_gpadl_);
-  // Nothing says when the host is done with these.
+  // Somebody else's memory, whose owner may go before the bus: nobody gets it back.
   for (netvsc_send& each : slots_.sends)
     if (each.busy)
       (void)each.frame.detach();
-  (void)work_.detach();
+  bus_->hold(channel_, std::move(work_));
 }
 
 // Makes the records in records_, which holds them (start() checked). They end with its use:
@@ -291,7 +291,10 @@ task<netvsc_memory> netvsc::stop(io::cancel_token token) {
     if (failed_ && failed_->farewell)
       failed_.reset(); // the stage alone refuses calls from here on
     drop_received();
-    for (goodbye next = goodbye::drain; next != goodbye::done && !failed_ && !channel_.ended();
+    // Cut short, it says no more: a host that is told to let go of the receive buffer while it
+    // waits for a part of it back has been told two things.
+    for (goodbye next = goodbye::drain;
+         next != goodbye::done && !failed_ && !channel_.ended() && !token.requested();
          next = static_cast<goodbye>(std::to_underlying(next) + 1)) {
       if (begin(next))
         // A host that does not answer is told the rest all the same, and the close ends it.
@@ -340,7 +343,7 @@ task<netvsc_memory> netvsc::stop(io::cancel_token token) {
       ++stats_.send_failed;
     }
   if (!done)
-    (void)work_.detach();
+    bus_->hold(channel_, std::move(work_));
   memory.work = std::move(work_);
   slots_ = {};
   memory.records = std::move(records_);

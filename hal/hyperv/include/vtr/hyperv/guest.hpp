@@ -11,7 +11,8 @@
 // (testing/machine.hpp) is on a simulated host. A program takes a `guest&` and runs on both.
 //
 // The host may keep memory that it was given and never say that it is done with it. Such memory
-// is given to nobody else, so what a program shares need not be static.
+// is given to nobody else, so what a program shares need not be static. The machine gets it back
+// when it leaves the bus, now or in a later run(); a machine that is destroyed before loses it.
 #pragma once
 
 #include <array>
@@ -20,6 +21,7 @@
 #include <exception>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
@@ -56,14 +58,18 @@ public:
   guest(const guest&) = delete;
   guest& operator=(const guest&) = delete;
 
-  // Joins the host's bus, runs `program` to its end, stops the devices and leaves the bus, on
-  // every way out. Then it returns what `program` returned, whatever went wrong after that: ask
+  // Joins the host's bus, runs `program` to its end, stops the devices and leaves the bus, on every
+  // way out. Then it returns what `program` returned, whatever went wrong after that: ask
   // trouble(). `devices` are those that the program uses, drivers and other event sources; they
   // outlive the call. One that has work of its own (kept_adapter) has it done beside the program.
-  // May be called again.
-  // The host may take 100 s over the leave, to flush its disks. It gets one second when the
-  // program failed, so that the reason is not held back, or when it was silent a moment ago.
-  // Throws: what left `program`. If the program could not begin, what kept the machine from the
+  // Each one's stop() is called before the program begins too, and once more after the leave: on a
+  // device that is not started it does nothing. May be called again. The host may take 100 s over
+  // the leave, to flush its disks. It gets one second when the program failed, so that the reason
+  // is not held back, or when it was silent a moment ago. What it had no time for, the next run()
+  // waits for before it begins. A program that returns a power_wish (shutdown.hpp), or nothing or
+  // one, and fails when the host has our yes to a wish, or cannot begin then: run() returns the
+  // wish, and trouble() says what failed. The host waits, whatever went wrong here. Throws,
+  // otherwise: what left `program`. If the program could not begin, what kept the machine from the
   // bus: vmbus::connect's failures, with `guest_error::bus_silent` for a silent host, and
   // `guest_error::memory_kept` for one that has still not let go of the last run. `out_of_space`
   // without memory for the coroutines; the end's are taken before the program begins.
@@ -134,6 +140,7 @@ private:
   task<void> work(exec::open_scope& beside, ending& end);
   task<void> join(ending& end);
   [[nodiscard]] bool host_silent(const ending& end) const noexcept;
+  void tell_failure(std::exception_ptr why) noexcept;
 
   exec::executor* loop_;
   vmbus* bus_;
@@ -143,7 +150,8 @@ private:
   const char* trouble_ = nullptr;
   std::uint32_t vp_ = 0;
   std::optional<power_wish> granted_;
-  bool behind_ = false; // the host has not said yes to the last leave
+  bool behind_ = false;  // the host has not said yes to the last leave
+  bool unheard_ = false; // though it had time enough, or did not answer anything else either
 };
 
 template <class T, class... Device>
@@ -154,9 +162,14 @@ T guest::run(task<T> program, Device&... devices) {
   prepare(end);
   events source{this};
   exec::run(*loop_, session(end), source, *bus_, *interrupts_, devices...);
-  if (!end.returned)
-    std::rethrow_exception(std::move(end.failure));
-  return result.take();
+  if (end.returned)
+    return result.take();
+  if constexpr (std::is_convertible_v<power_wish, T>)
+    if (granted_) {
+      tell_failure(std::move(end.failure));
+      return *granted_;
+    }
+  std::rethrow_exception(std::move(end.failure));
 }
 
 } // namespace vtr::hyperv

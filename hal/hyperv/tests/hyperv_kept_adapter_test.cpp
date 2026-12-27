@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -269,14 +270,60 @@ TEST_CASE("kept_adapter: each adapter gets memory, also when the host keeps that
     CHECK(on.card.link_up());
   });
   on.vm.run(wait(on, seconds(1200)), on.card);
-  const std::size_t set = 2 * 64 + 256; // what the host was given of an adapter's memory
+  // Of an adapter's memory what was shared, and the 39 pages with the driver's own messages.
+  const std::size_t set = 2 * 64 + 256 + 39;
   CHECK_EQ(withheld, 10 * set);
+  CHECK_EQ(of_card, withheld);
   CHECK_EQ(on.card.adapters(), std::uint64_t{11});
-  // The leave gave back what was given, and not the pages with the driver's own messages.
+  // The leave gave all of it back.
   CHECK_EQ(on.vm.bus().withheld_pages(), std::size_t{0});
-  CHECK_EQ(on.vm.pages_out(), 10);
-  CHECK(on.card.withheld_pages() >= 10);
-  CHECK_EQ(on.card.withheld_pages(), of_card - withheld);
+  CHECK_EQ(on.vm.pages_out(), 0);
+  CHECK_EQ(on.card.withheld_pages(), std::size_t{0});
+  // And the next run counts its own.
+  on.at(5, swap);
+  on.at(100, [&] { of_card = on.card.withheld_pages(); });
+  on.vm.run(wait(on, seconds(101)), on.card);
+  CHECK_EQ(of_card, set);
+}
+
+TEST_CASE("kept_adapter: a new card for each try costs no memory, however late the host answers") {
+  net on;
+  on.host.late[channel_message_type::unload] = seconds(3);
+  on.host.add(on.first.device);
+  const auto fail = [](net& at) -> vtr::task<void> {
+    (void)co_await at.vm.loop().sleep_for(seconds(2));
+    throw std::runtime_error("the program's own");
+  };
+  for (int i = 0; i < 4; ++i) {
+    hv::kept_adapter card(on.vm);
+    std::string text;
+    try {
+      on.vm.run(fail(on), card);
+    } catch (const std::exception& failed) {
+      text = failed.what();
+    }
+    CHECK_EQ(text, std::string("the program's own"));
+    CHECK_EQ(card.adapters(), std::uint64_t{1});
+    CHECK(on.vm.trouble() != nullptr);
+  }
+  CHECK(on.vm.pages_out() > 0);
+  on.vm.run(wait(on, seconds(1)));
+  CHECK_EQ(on.vm.pages_out(), 0);
+}
+
+TEST_CASE("kept_adapter: a silent adapter that was taken away since does not hurry the leave") {
+  for (const bool answers : {true, false}) {
+    net on;
+    on.host.answers_rescinded = answers;
+    on.host.late[channel_message_type::unload] = seconds(3);
+    on.host.add(on.first.device);
+    on.at(4, [&] { on.first.mute_rndis = {2, 8}; }); // the next one does not start
+    on.at(100, [&] { on.host.rescind(on.first.device); });
+    on.vm.run(wait(on, seconds(3700)), on.card);
+    CHECK(on.vm.trouble() == nullptr);
+    CHECK_EQ(std::string(on.card.why_gone()), said(hv::guest_error::adapter_silent));
+    CHECK(on.now() >= 3703); // the leave had its three seconds
+  }
 }
 
 TEST_CASE("kept_adapter: the frames under way when an adapter is taken away are counted") {

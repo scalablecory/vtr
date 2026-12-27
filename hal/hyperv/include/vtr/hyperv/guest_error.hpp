@@ -20,9 +20,10 @@ enum class guest_error : std::uint16_t {
   disk_silent,
   adapter_silent,
   clock_silent,
-  memory_kept,   // the machine wants to leave the bus, and the host does not say yes
-  adapter_kept,  // the host keeps an adapter's memory for good
-  device_failed, // guest::trouble alone: a device's own work ended with a failure
+  memory_kept,    // the machine wants to leave the bus, and the host does not say yes
+  adapter_kept,   // the host keeps an adapter's memory for good
+  device_failed,  // guest::trouble alone: a device's own work, or its stop, ended with a failure
+  program_failed, // guest::trouble alone: the program did, after the host's wish was granted
   // Why there is no network (kept_adapter::why_gone); these are not thrown.
   no_adapter,
   adapter_gone,
@@ -48,11 +49,14 @@ constexpr const char* describe(guest_error code) noexcept {
   case guest_error::clock_silent:
     return "the host's clock did not answer in time";
   case guest_error::memory_kept:
-    return "the host does not give this machine's memory back";
+    return "the host does not say that it is done with this machine and its memory; if that "
+           "lasts, only a restart of the machine helps";
   case guest_error::adapter_kept:
     return "the host does not give the network adapter's memory back";
   case guest_error::device_failed:
     return "a device's work beside the program failed";
+  case guest_error::program_failed:
+    return "the program failed as the machine was told to go";
   case guest_error::no_adapter:
     return "the host offers no network adapter";
   case guest_error::adapter_gone:

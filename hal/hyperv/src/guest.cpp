@@ -19,6 +19,8 @@ namespace {
 
 // How long a host that is silent may take to let this machine go.
 constexpr time::duration hurried_leave = time::seconds(1);
+// And one that is not. The bus's own bound comes first (vmbus_config::unload_timeout).
+constexpr time::duration whole_leave = time::seconds(200);
 // For how long a wait in vain says that it is silent. After that it may only have been slow once.
 constexpr time::duration silence_lasts = time::seconds(5);
 
@@ -46,12 +48,14 @@ task<void> guest::join(ending& end) {
   if (behind_) {
     bool left = false;
     try {
-      left = co_await io::within(*loop_, hurried_leave,
+      left = co_await io::within(*loop_, unheard_ ? hurried_leave : whole_leave,
                                  [this](io::cancel_token stop) { return bus_->disconnect(stop); });
     } catch (const io_failure&) {
     }
-    if (!left)
+    if (!left) {
+      heard(false);
       raise<io_failure>(guest_error::memory_kept);
+    }
     behind_ = false;
   }
   // What the last run() could not stop, for lack of memory or of an answer.
@@ -65,6 +69,7 @@ task<void> guest::join(ending& end) {
     if (!why.is(error::host_timeout))
       throw;
   }
+  heard(false);
   raise<io_failure>(guest_error::bus_silent);
 }
 
@@ -105,18 +110,21 @@ task<void> guest::session(ending& end) {
       end.failure = std::current_exception();
   }
 
-  bool hurry = !end.returned || host_silent(end);
+  bool silent = host_silent(end);
   for (const detail::guest_device& each : end.devices) {
-    if (hurry)
+    if (!end.returned || silent)
       break;
     if (each.stop == nullptr)
       continue;
     try {
       co_await each.stop(each.device);
     } catch (const failure& why) {
-      hurry = why.is(error::host_timeout);
+      silent = why.is(error::host_timeout);
+    } catch (...) {
+      trouble_ = describe(guest_error::device_failed);
     }
   }
+  const bool hurry = !end.returned || silent;
 
   const char* kept = describe(guest_error::memory_kept);
   bool left = false;
@@ -132,6 +140,7 @@ task<void> guest::session(ending& end) {
     }
   }
   behind_ = !left;
+  unheard_ = silent || !hurry; // or the host had only a second, and may need more
   if (!left) {
     trouble_ = kept;
     co_return;
@@ -142,8 +151,22 @@ task<void> guest::session(ending& end) {
         co_await std::move(each.last_stop);
       } catch (const failure&) {
         // No memory for its frames: the device keeps its pages until the next run or its end.
+      } catch (...) {
+        trouble_ = describe(guest_error::device_failed);
       }
     }
+}
+
+// The text of what ended the program, for trouble(): run() returns the wish instead.
+void guest::tell_failure(std::exception_ptr why) noexcept {
+  trouble_ = describe(guest_error::program_failed);
+  try {
+    std::rethrow_exception(std::move(why));
+  } catch (const failure& known) {
+    trouble_ = known.what();
+  } catch (...) {
+    // It has no text that outlives it.
+  }
 }
 
 } // namespace vtr::hyperv

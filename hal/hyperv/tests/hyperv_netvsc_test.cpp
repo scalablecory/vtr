@@ -582,6 +582,24 @@ TEST_CASE("a device destroyed while it runs closes behind itself and releases no
   CHECK_EQ(f.buffers_free(), f.buffers - 1);
   CHECK_EQ(f.memory.out, 3);
   f.bus_fixture<>::pass(time::seconds(1));
-  CHECK_EQ(f.memory.out, 1); // the rings and the receive buffer; the frame headers never
+  CHECK_EQ(f.memory.out, 0);
   CHECK_EQ(f.host.gpadls(), 0u);
+}
+
+TEST_CASE("a stop that is cut short says no last word while the host waits for a frame's buffer") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  f.port.arrive(f.frame(60)); // nobody takes it
+  f.pass(time::milliseconds(1));
+  REQUIRE(f.port.sections_lent() == 1);
+  io::cancel_source source;
+  source.request_cancel();
+  const auto stopping = [](hyperv::netvsc& nic, io::cancel_token token) -> task<void> {
+    (void)co_await nic.stop(token);
+  };
+  f.run_all(stopping(*f.nic, source.token()));
+  const auto revoke = static_cast<std::uint32_t>(hyperv::nvsp_type::revoke_receive_buffer);
+  CHECK(std::ranges::count(f.port.heard, revoke) == 0);
+  f.pass(time::milliseconds(1)); // the bus closes the channel all the same
+  CHECK_EQ(f.host.count(hyperv::channel_message_type::close), std::size_t{1});
 }

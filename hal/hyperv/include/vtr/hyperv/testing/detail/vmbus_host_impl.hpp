@@ -214,10 +214,15 @@ inline std::uint64_t vmbus_host::post(std::uint32_t connection, std::uint32_t me
     return 0;
   }
   if (version == 0) {
-    violations.emplace_back("a message before contact");
+    // A guest that waited in vain for the answer to its contact may say that it leaves. OpenVMM
+    // does not hear that before it has answered.
+    if (contact_answered_ || kind != channel_message_type::unload)
+      violations.emplace_back("a message before contact");
     return 0;
   }
-  if (connection != (version >= 0x50000 ? message_connection : 1))
+  const bool leaves_unanswered = !contact_answered_ && kind == channel_message_type::unload;
+  if (connection != (version >= 0x50000 ? message_connection : 1) &&
+      !(leaves_unanswered && connection == 4))
     violations.emplace_back("a message on the wrong connection");
   take(kind, payload);
   return 0;
@@ -240,10 +245,15 @@ inline void vmbus_host::contact(std::uint32_t connection, std::span<const std::b
     reply.push_back(message_connection);
   if (supported && proposed >= 0x60000)
     reply.push_back(0); // features
-  if (supported && contact_state == 0)
-    version = proposed;
+  connecting_ = supported && contact_state == 0 ? proposed : 0;
+  contact_answered_ = false;
+  if (mute.contains(channel_message_type::initiate_contact)) // connected, and nobody is told
+    version = std::exchange(connecting_, 0);
   answer(channel_message_type::initiate_contact, [this, reply, loans = loans_] {
     give_back_to(loans);
+    if (connecting_ != 0) // not when it is said twice
+      version = std::exchange(connecting_, 0);
+    contact_answered_ = true;
     say(std::as_bytes(std::span(reply)));
   });
 }
@@ -252,6 +262,10 @@ inline void vmbus_host::forget() {
   for (auto& [relid, channel] : channels_)
     if (channel.open && channel.device->on_close)
       channel.device->on_close(*this, channel);
+  // Its device was the last to use such memory, and the guest has the answer to the teardown.
+  for (const auto& [id, gpadl] : gpadls_)
+    if (gpadl.torn_down)
+      give_back(gpadl.loan);
   channels_.clear();
   gpadls_.clear();
   dropped_gpadls_.clear();
@@ -426,13 +440,15 @@ inline void vmbus_host::open(std::span<const std::byte> payload) {
   const bool refused = channel->device->refuse_open;
   // The channel opens when the answer is sent, so a mute host never opened it.
   answer(channel_message_type::open,
-         [this, relid, id, gpadl, in_page, refused, vp = word(payload, 20),
-          user = std::vector(payload.begin() + 28, payload.end())] {
+         [this, relid, id, gpadl, in_page, refused, serial = channel->serial,
+          vp = word(payload, 20), user = std::vector(payload.begin() + 28, payload.end())] {
            const auto found = channels_.find(relid);
-           if (found == channels_.end() || found->second.revoked)
-             return; // a withdrawn channel's OPEN is not answered
+           // A withdrawn channel's OPEN is not answered, nor in the name of the relid's next one.
+           if (found == channels_.end() || found->second.revoked || found->second.serial != serial)
+             return;
            host_channel& opened = found->second;
-           if (!refused && !opened.open) {
+           const bool again = std::exchange(opened.last_open, id) == id; // it is said twice
+           if (!refused && !again) {
              opened.open = true;
              opened.gpadl = gpadl;
              opened.in_page = in_page;
@@ -442,7 +458,7 @@ inline void vmbus_host::open(std::span<const std::byte> payload) {
              opened.wanted_space = 0;
            }
            say_numbers(channel_message_type::open_result, {relid, id, refused ? 0xc0000001 : 0});
-           if (opened.open && opened.device->on_open)
+           if (opened.open && !again && opened.device->on_open)
              opened.device->on_open(*this, opened);
          });
 }

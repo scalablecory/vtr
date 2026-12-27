@@ -116,6 +116,29 @@ TEST_CASE("the simulated host keeps what a withdrawn device still writes to, ans
   CHECK(let_go);
 }
 
+TEST_CASE("an unload ends the simulated host's withdrawn devices, and what it had answered for") {
+  for (const bool answers : {true, false}) {
+    model::host_device echo = model::echo_device();
+    bus_fixture f;
+    f.host.add(echo);
+    f.host.closes_after = time::milliseconds(900);
+    f.host.answers_rescinded = answers;
+    f.host.late[type::unload] = time::seconds(5);
+    own_pages memory(1);
+    CHECK_EQ(f.share(f.offered(), memory.all()), ok);
+    f.host.rescind(echo);
+    f.bus->release(f.shared);
+    f.pass(time::milliseconds(500));
+    CHECK_EQ(f.host.count(type::gpadl_teardown), std::size_t{1});
+    CHECK(f.host.holds(memory.pages[0].bytes, 1));
+    bool held = false;
+    f.loop.after(time::milliseconds(1), [&] { held = f.host.holds(memory.pages[0].bytes, 1); });
+    CHECK_EQ(f.disconnect(), ok);
+    CHECK_EQ(held, !answers); // unanswered, the guest knows it by the unload's answer
+    CHECK(!f.host.holds(memory.pages[0].bytes, 1));
+  }
+}
+
 TEST_CASE("a late answer of the simulated host gives back only what was lent before it") {
   model::host_device echo = model::echo_device();
   bus_fixture f;
@@ -132,4 +155,37 @@ TEST_CASE("a late answer of the simulated host gives back only what was lent bef
   CHECK_EQ(f.share(offer, memory.all()), ok);
   f.pass(time::seconds(1000)); // the unload is answered at last
   CHECK(f.host.holds(memory.pages[0].bytes, 1));
+}
+
+TEST_CASE("a late or doubled answer of the simulated host to an open opens no other channel") {
+  // The offer is withdrawn before the answer, and its number belongs to the next one.
+  model::host_device echo = model::echo_device();
+  bus_fixture f;
+  f.host.add(echo);
+  int opened = 0;
+  echo.on_open = [&](model::vmbus_host&, model::host_channel&) { ++opened; };
+  hyperv::vmbus_channel channel(f.ex);
+  const auto offer = f.offered();
+  f.host.late[type::open] = time::seconds(5);
+  f.loop.after(time::seconds(1), [&] {
+    f.host.rescind(echo);
+    f.host.add(echo);
+  });
+  CHECK_EQ(f.open(channel, offer), said(error::offer_gone));
+  f.pass(time::seconds(3)); // the memory is back, and the device offered again
+  REQUIRE(f.host.channel_of(echo) != nullptr);
+  CHECK_EQ(f.host.channel_of(echo)->relid, offer.relid);
+  f.pass(time::seconds(3));
+  CHECK_EQ(opened, 0);
+  CHECK(!f.host.channel_of(echo)->open);
+
+  // An answer that comes twice opens once, also when the channel was closed in between.
+  f.host.late[type::open] = time::milliseconds(1);
+  f.host.twice = {type::open};
+  CHECK_EQ(f.open(channel, f.offered()), ok);
+  CHECK_EQ(opened, 1);
+  CHECK_EQ(f.close(channel), ok);
+  f.pass(time::seconds(1));
+  CHECK_EQ(opened, 1);
+  CHECK(!f.host.channel_of(echo)->open);
 }

@@ -144,8 +144,8 @@ class netvsc {
 public:
   // All outlive the object.
   netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept;
-  // No coroutine waits on the device. Without a stop() before, everything the host had is
-  // dropped, never released, but for what the bus can still take back.
+  // No coroutine waits on the device. Without a stop() before, the bus has what the host had, and
+  // releases it once the host has let go; but frames being sent are dropped, never released.
   ~netvsc();
   netvsc(const netvsc&) = delete;
   netvsc& operator=(const netvsc&) = delete;
@@ -167,8 +167,8 @@ public:
   // not started). From the call on, receives and transmits are refused as `closed`, and
   // frames not yet taken are dropped. It can be started again. Takes a few drain_timeouts and
   // reply_timeouts at worst, and rescind_linger after a rescind. A host that has withdrawn the
-  // channel and does not say that it let go of the memory keeps it: those leases are empty,
-  // and frames being sent are dropped, never released.
+  // channel and does not say that it let go of the memory keeps it: those leases are empty, the
+  // bus releases them when it does, and frames being sent are dropped, never released.
   // Throws: `io_failure` (`host_timeout`): the host did not let go of a channel it still
   // offers. The device cannot be used again until it has, and another stop() then returns the
   // rest: once no memory is withheld (vmbus::withheld_pages), as after vmbus::disconnect.

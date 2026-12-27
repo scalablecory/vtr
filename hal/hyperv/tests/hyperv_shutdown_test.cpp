@@ -4,6 +4,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <vtr/core/endian.hpp>
@@ -259,8 +260,82 @@ TEST_CASE("shutdown: a yes that could not be signaled counts, and ends the wait"
     pc.power.ask();
   });
   CHECK(pc.vm.run(go(pc.vm)) == power_wish::off);
-  CHECK(pc.now() < 3.1);
+  CHECK(pc.now() < 2.3); // it was signaled again
   CHECK_EQ(pc.power.opened, 1);
+  CHECK_EQ(pc.power.status.size(), std::size_t{1});
+}
+
+TEST_CASE("shutdown: an answer whose signal is refused is signaled again, so that a wish comes") {
+  for (const int refused : {1, 5}) {
+    pc pc;
+    const auto usual = pc.power.device.on_open;
+    pc.power.device.on_open = [usual, refused](sim::vmbus_host& host, sim::host_channel& channel) {
+      usual(host, channel);
+      host.refuse_signals = refused;
+    };
+    pc.at(100, [&] { pc.power.ask(shutdown_service::restart); });
+    CHECK(pc.vm.run(go_within(pc.vm, seconds(200))) == power_wish::restart);
+    CHECK(pc.now() < 101);
+    CHECK_EQ(pc.power.opened, 1);
+  }
+}
+
+TEST_CASE("shutdown: signals that are always refused are not repeated without a pause") {
+  pc pc;
+  pc.at(2, [&] {
+    pc.host.refuse_signals = 1'000'000;
+    pc.power.ask(shutdown_service::hibernate);
+  });
+  CHECK(!pc.vm.run(go_within(pc.vm, seconds(60))).has_value());
+  const int tries = 1'000'000 - pc.host.refuse_signals;
+  CHECK(tries >= 100); // ten a second, for ten seconds of each time that it is open
+  CHECK(tries <= 600);
+  CHECK(pc.power.opened >= 2);
+}
+
+TEST_CASE("shutdown: a wish that was granted wins over a failure of the program") {
+  // The network failed while the program waited, and it hears so only after the wish.
+  const auto fail_after = [](hv::guest& vm, bool ours) -> vtr::task<power_wish> {
+    (void)co_await hv::shutdown_requested(vm);
+    if (ours)
+      vtr::raise<vtr::io_failure>(hv::guest_error::adapter_kept);
+    throw std::runtime_error("the program's own");
+  };
+  for (const bool ours : {true, false}) {
+    pc pc;
+    pc.at(2, [&] { pc.power.ask(shutdown_service::restart); });
+    CHECK(pc.vm.run(fail_after(pc.vm, ours)) == power_wish::restart);
+    REQUIRE(pc.vm.trouble() != nullptr);
+    CHECK_EQ(std::string(pc.vm.trouble()),
+             std::string(hv::describe(ours ? hv::guest_error::adapter_kept
+                                           : hv::guest_error::program_failed)));
+    CHECK(!pc.vm.bus().connected());
+  }
+  // Without a wish it is thrown, and so from a program that gives something else.
+  const auto fail = [](hv::guest& vm, bool wait) -> vtr::task<int> {
+    if (wait)
+      (void)co_await hv::shutdown_requested(vm);
+    throw std::runtime_error("the program's own");
+  };
+  const auto fail_early = [](hv::guest&) -> vtr::task<std::optional<power_wish>> {
+    throw std::runtime_error("the program's own");
+    co_return std::nullopt;
+  };
+  pc pc;
+  pc.at(2, [&] { pc.power.ask(); });
+  int thrown = 0;
+  const auto count = [&](auto call) {
+    try {
+      call();
+    } catch (const std::runtime_error&) {
+      ++thrown;
+    }
+  };
+  count([&] { (void)pc.vm.run(fail_early(pc.vm)); });
+  CHECK_EQ(thrown, 1);
+  count([&] { (void)pc.vm.run(fail(pc.vm, true)); });
+  CHECK_EQ(thrown, 2);
+  CHECK(pc.vm.run(fail_early(pc.vm)) == power_wish::off); // it is still owed
 }
 
 TEST_CASE("shutdown: an answer waits for room while the host reads no answers") {
@@ -287,6 +362,7 @@ TEST_CASE("shutdown: a host that reads no answers any more is met again, and a w
     pc.at(3, [&] { pc.power.ask(wished ? 0 : shutdown_service::hibernate); });
     const auto got = pc.vm.run(go_within(pc.vm, seconds(60)));
     CHECK_EQ(got.has_value(), wished);
+    CHECK(pc.power.status.empty()); // there was no way to say yes, and it is a wish all the same
     if (!wished)
       CHECK_EQ(pc.power.opened, 2);
     CHECK(pc.now() < (wished ? 13.5 : 60.5));
