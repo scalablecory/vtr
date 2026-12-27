@@ -270,6 +270,11 @@ TEST_CASE("web client body: what its read throws ends the request and passes thr
     CHECK_EQ(s.post(from), "connection_failure: it hung up before its answer was whole");
     CHECK_EQ(s.heard.size(), std::size_t{1});
     CHECK_EQ(s.connections, 2);
+    // A full disk of its own is not the client's memory.
+    struct full {
+      static std::size_t read(std::span<std::byte>) { raise<out_of_space>(errc::no_space); }
+    } disk;
+    CHECK_EQ(s.post(disk), told(out_of_space(errc::no_space)));
     // Also when an answer with a short body, a redirect, came just before.
     struct once_only {
       int rounds = 0;
@@ -540,10 +545,13 @@ TEST_CASE("web client body: one that is posted again begins anew, and a const on
 
 TEST_CASE("web client body: a server that hangs up without a word may have done it") {
   both_ways([](sender& s) {
-    s.impatient_after = 1'000;
-    s.answer = [](const std::string&) { return reply{"", then::hangs_up}; };
-    plain_source endless{.total = std::size_t{1} << 40};
-    CHECK_EQ(s.post(endless), std::string(nobody_knows));
-    CHECK_EQ(s.next, "next");
+    for (const then after : {then::hangs_up, then::ends}) { // `ends`: while a write waits
+      s.impatient_after = 1'000;
+      s.answer = [after](const std::string&) { return reply{"", after}; };
+      plain_source endless{.total = std::size_t{1} << 40};
+      CHECK_EQ(s.post(endless), std::string(nobody_knows));
+      CHECK(s.took < 1_s);
+      CHECK_EQ(s.next, "next");
+    }
   });
 }

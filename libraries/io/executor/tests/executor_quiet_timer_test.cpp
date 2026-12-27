@@ -101,13 +101,15 @@ TEST_CASE("quiet timer: one that is due after the run fires in the next, if its 
 }
 
 TEST_CASE("quiet timer: an executor that goes while one is armed panics") {
-  CHECK(testing::panics([] {
+  const auto [died, said] = testing::panics_with([] {
     auto e = std::make_unique<env>();
     pantry one(e->ex);
     one.tidy.arm(e->ex.now() + seconds(1));
     e.reset();
     testing::exit_child(0);
-  }));
+  });
+  CHECK(died);
+  CHECK(said.contains("timers_.empty()"));
 }
 
 TEST_CASE("quiet timer: a whole program ends beside one, on a made-up machine and on this one") {
