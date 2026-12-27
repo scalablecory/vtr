@@ -79,6 +79,11 @@ A network may do something of its own beside the program, as asking for its addr
 end at the latest, whatever timers there still are. When there are some, it says so in one
 line through the network's `tell(line)`, if it has that.
 
+On a machine whose drivers have timers that never end, nobody could tell these from a
+sleeping coroutine of the program's. Its network says
+`static constexpr bool keeps_timers = true`; then `run` neither waits for a coroutine that
+nobody counts nor tells of it.
+
 ## Limits and frames
 
 `connect` has no time limit of its own; each address gets the connector's 5 s
@@ -99,11 +104,12 @@ line through the network's `tell(line)`, if it has that.
 
 ## Verification
 
-- `network_test` (16 cases), on `net-linux`'s and `net-windows`' networks: what `run`
+- `network_test` (17 cases), on `net-linux`'s and `net-windows`' networks: what `run`
   gives and throws, that it waits for what was left, and its panic; a network that works
-  too; coroutines that nobody counts when a network goes; which types need the network;
-  `connect` to an address of either family, each error, the machine's own trouble in place
-  of one, and a stop during the lookup; a sleep, told from two clocks.
+  too, and one whose machine has timers; coroutines that nobody counts when a network
+  goes; which types need the network; `connect` to an address of either family, each
+  error, the machine's own trouble in place of one, and a stop during the lookup; a sleep,
+  told from two clocks.
 - `network_run_refused_0` to `_2`: a program that returns a part of the network that `run`
   made does not compile.
 - `network_first_runs`: the example, whose server starts late.

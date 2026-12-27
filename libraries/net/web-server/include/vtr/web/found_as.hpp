@@ -225,7 +225,7 @@ private:
 
   // Two states that a person would be told the same of.
   static bool same_news(const state_type& a, const state_type& b) noexcept {
-    return std::strcmp(a.name, b.name) == 0 && (a.name[0] != '\0' || a.trouble == b.trouble);
+    return std::string_view(a.name) == b.name && (a.name[0] != '\0' || a.trouble == b.trouble);
   }
   static bool is_news(const state_type& state, const state_type& told) noexcept {
     using enum mdns::trouble;

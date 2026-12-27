@@ -3,7 +3,8 @@
 - Status: proposed
 - Date: 2026-12-27
 - Phase: 12m (the item of `hyperv`)
-- Governs: `hal/hyperv/`, `libraries/net/net-config/`
+- Governs: `hal/hyperv/`, `hal/hyperv-board/`, `examples/clipboard/`,
+  `libraries/net/net-config/`, `libraries/net/network/`
 
 ## Context
 
@@ -16,7 +17,7 @@ office. It lacks a board for Hyper-V.
 
 The owner wants "a compositional layer that takes fine-grained protocol work and exposes
 it with a refined mondern easy to consume API" (2026-12-26). The rest of this record is
-Claude's reading. The programs below are designs that no compiler has seen.
+Claude's reading.
 
 ## The programs
 
@@ -28,39 +29,17 @@ in its place. The virtual machine is there for nothing else, and has no Linux to
 to date.
 
 ```cpp
-// image.cpp: the clipboard as a virtual machine of its own.
-int vtr::platform::app_main() noexcept try {
-  static hv::board board{&print_line}; // throws on another hypervisor, and says what is missing
-  static net::machine net(board, {.hostname = "clip"});
-  clipboard clip;
-  net::run(net, [&](auto& on) { return serve(on, clip, board.vm()); });
-  return 0;
-} catch (const failure& e) {
-  print("%s\n", e.what());
-  return 1;
-}
+hv::board board(print); // throws on another hypervisor, and says what is missing
+net::machine net(board, {.hostname = "clip"});
+const auto wish = net::run(net, [&](auto& on) { return share_clipboard(on, board.vm()); });
 ```
 
-```cpp
-// clip.hpp: the program. The same on Linux, but for what stops it.
-struct clipboard { std::string text = "nothing yet"; };
-
-web::html page();                              // a box and two buttons, always the same
-std::string_view read(const clipboard& clip);  // the page's script puts it into the box, as text
-web::no_content_t write(clipboard& clip, ...); // the request's body, up to a few KB
-
-struct clip_api : web::routes<web::get<"/", page>, web::get<"/text", read>,
-                              web::put<"/text", write>> {};
-
-task<void> serve(auto& net, clipboard& clip, io::cancel_token stop) {
-  return web::serve<clip_api>(net, clip, web::port{80}, web::from_everywhere{},
-                              web::found_as{"clip"}, stop);
-}
-```
-
-The image ends when somebody chooses "Shut Down" in Hyper-V Manager: `serve(on, clip,
-board.vm())` stops the server at `hv::shutdown_requested`, and the machine goes off as it
-has promised.
+The whole of it is in `hal/hyperv-board/examples/clipboard.hpp` and `clipboard_image.cpp`,
+and `examples/clipboard/` boots it. `share_clipboard` is `web::serve` beside
+`hv::shutdown_requested`: the image ends when somebody chooses "Shut Down" in Hyper-V
+Manager, and the machine goes off as it has promised. The board and the network are locals
+of a function and not `static`: an image runs no destructors of `static`s, and it is they
+that say goodbye to the network and to the host.
 
 The text comes from anybody in the network and is shown to everybody in it. So the page
 puts it in as text and never as markup, makes a link of a piece of it only when that is an
@@ -90,8 +69,9 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
 ## Decision
 
 1. **A device tells its machine that it is there.** `hv::device` is a base class with the
-   place in the machine's list and what the machine asks of a device: `poll`, `keep` (its
-   own work beside the program), `stop`, `host_silent`. Its constructor takes the
+   place in the machine's list and what the machine asks of a device: `poll_device`,
+   `keep_going` (its own work beside the program), `give_back` (its end, before the leave)
+   and `waits_in_vain` (whether the host was silent to it). Its constructor takes the
    `guest&`. So a device that can be started is one that the machine knows, and
    `run(program)` has no list. What a device's life may be:
 
@@ -121,8 +101,10 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
    of the program on. Its destructor stops the devices and leaves, with `run`'s bounds.
 6. **The adapter lies in the board.** `make_card` gives `net::machine` a handle to it,
    which can be moved. When the handle ends, the frames that it was given are back in the
-   network's pool; a host that keeps them although it was told to go is a panic that says
-   so.
+   network's pool. The handle waits a second for the host to send them; then the board
+   leaves the bus, so that the host forgets them. A host that keeps them even so is a
+   panic that says so. The next network joins the bus again, and also when the host was
+   silent and kept the adapter's own memory, which only a leave gives back.
 7. **A card's hardware address may change.** The next adapter has another one, and a
    switch drops frames from an address that is not the adapter's. `net::machine` looks at
    it with the cable: the stack, the DHCP client and the machine's way to itself take the
@@ -135,12 +117,17 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
      server: what is open ends with `connection_aborted`, and the name and the listeners
      go on.
 8. **`kept_adapter::receive(stop)`** gives a view of the frame in a buffer of the card's
-   own, valid until the next one: a page or more from the machine at the first call. Empty
+   own, valid until the next one: a page from the machine at the first call. Empty
    when stopped. Who receives into leases does not have it.
 9. **A new component**, hyperv-board in `hal/`, with `hv::board` in
    <vtr/hyperv_board/board.hpp> and, for a desk and for tests, `hv::testing::board` on a
    simulated host whose switch is on the cable of `net::testing::office`. `hyperv` alone
    stays without a network stack.
+10. **`keeps_timers`.** `net::run` waits up to 10 s for detached coroutines that sleep,
+    and tells of them. On this board the driver's keepalive and the stay on the bus always
+    do. The card says so at compile time, `net::machine` hands it on, and `run` then
+    neither waits for them nor tells. The price: what a program detached itself is not
+    told of either. For every other network `run` is as it was.
 
 ### The three questions
 
@@ -151,7 +138,7 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
 | `card.receive(stop)` | one buffer, at the first call | none | throws as the other `receive` |
 | `vm.run(program)` | as before; no array of devices | as before | as before |
 
-Sizes in bytes and frames come with the first build.
+Sizes in bytes are in the README of `hyperv-board` ("Limits and frames").
 
 ## Alternatives
 
@@ -181,7 +168,13 @@ Sizes in bytes and frames come with the first build.
 - A guide's reader writes `hv::disk_controller` where it said `hv::storvsc`.
 - An indirect call for each device in each turn of the loop, in place of an inlined one,
   for who has a machine.
+- A program whose network fails for good because the host is silent waits for it; only the
+  next `net::machine` joins the bus again.
 
 ## Evidence
 
-None yet.
+On the simulated host: `hyperv_board_test`, `clipboard_day_runs` and
+`hyperv_board_clipboard_test`; the page in a headless browser:
+`hyperv_board_clipboard_page_test`; the image in QEMU, whose own Hyper-V interfaces have
+no network adapter: `clipboard_qemu`, and `clipboard_elsewhere_qemu` without them. No real
+Hyper-V has run the board.

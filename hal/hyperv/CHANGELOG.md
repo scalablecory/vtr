@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `guest::on_bus(program)`: `run` as a task, for who has the loop already, as
+  `hyperv-board` has. A second program on a machine that runs one panics.
 - A machine knows its devices (decision 0269): `vm.run(program)` takes no list, as each
   device is made with its machine. New: `disk_controller`, whose `start()` finds the first
   controller by itself, `device`, the base for another driver, and

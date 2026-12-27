@@ -3755,23 +3755,28 @@ does not follow. Not `color`, `theme` and `text-grid`.
             - [ ] Whether the host sends out memory that it gave back: that needs a
                   capture on the host after a stop under heavy sending.
             - [ ] A second start of the guide's diary, which tells the time before.
-      - [ ] `if (vm.run(write_diary(vm, controller, where, say), controller))` breaks 2: a
-            controller that `run` was not given blames the host after ten seconds, and
-            loses its rings. Wanted: `vm.run(write_diary(vm, controller, where, say))`, or
-            a panic that says what is missing, as `kept_adapter` has it.
-      - [ ] `static std::array<std::byte, 2048> buffer;` breaks 1: wanted
-            `co_await card.receive(stop)`, with a buffer of the machine's.
-      - [ ] "Addresses, names and sockets in one object" breaks 4: wanted a board for this
-            machine, so that it is `net::machine net(board);`. To start from: the concepts
-            `machine_card` and `board` in `net_config/machine.hpp`. `kept_adapter` has
-            what the first asks for (`link_up`, and `link_changed` for `io::link_change`).
-            The board has the events of `hv::machine`, `loop()`, the processor's random
-            numbers as entropy, and `make_card(frames)`, which returns the card. That is
-            made where it lies and not moved, and it asks its machine for memory while the
-            machine is on the bus: so either `net::machine`'s program runs inside
-            `hv::guest::run`, or the board joins and leaves the bus. It needs a component
-            above `hyperv` and `net-config`; `examples/fridge/pc_board.hpp` is a board for
-            a PC, and `net-config-testing`'s `office_board.hpp` one for tests.
+      - [x] `vm.run(write_diary(vm, controller, where, say))`: a device tells its machine
+            that it is there, and `run` has no list (decision 0269, items 1 to 4;
+            `hyperv_device_test`).
+      - [x] `co_await card.receive(stop)`, with a page of the machine's (decision 0269,
+            item 8; `hyperv_kept_adapter_test`).
+      - [x] Addresses, names and sockets in one object: `hv::board board(print);
+            net::machine net(board);`, in the component `hyperv-board`, with
+            [a guide](../hal/hyperv-board/USAGE.md) whose program is a clipboard for a
+            network, and its image `examples/clipboard` (decision 0269, items 5 to 10;
+            `hyperv_board_test`, `clipboard_day_runs`, `clipboard_qemu`).
+            - [ ] No real Hyper-V has run `clipboard_uefi`. To look at: the addresses, the
+                  name from Windows, an adapter taken away and given back, "Shut Down".
+            - [ ] `int clipboard_machine(hv::board::print_line print, void (*restart)()) try {`
+                  breaks 1: every image writes the same lines around its program. Wanted
+                  `hv::run_machine("clip", program)`.
+            - [ ] `web::result<web::no_content_t, ...>` does not compile, so the
+                  clipboard's handler returns a bare `web::status`.
+            - [ ] A visitor for tests, who asks a server by its name from another computer
+                  of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
+                  Wanted in `net-config-testing`.
+            - [ ] `hyperv_board_bench` on a quiet machine: its numbers were taken beside
+                  other work.
       - [ ] hello-web's adapter has a recovery of its own beside `kept_adapter`
             (`platforms/web-host/hyperv/include/vtr/web_host/hyperv_adapter.hpp`, 274
             lines, with the pause, the memory and the restart that `kept_adapter` has

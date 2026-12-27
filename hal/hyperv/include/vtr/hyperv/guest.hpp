@@ -53,7 +53,7 @@ public:
 
   // Joins the host's bus, runs `program` to its end, stops the devices and leaves the bus, on every
   // way out; and returns what `program` returned, or throws what left it. What goes wrong after the
-  // program is for trouble(). May be called again.
+  // program is for trouble(). May be called again, but not while it runs: that panics.
   //
   // The leave takes as long as the host flushes its disks, up to 100 s; but a second when the
   // program failed, or the host was just silent. What that was too short for, the next run() waits
@@ -68,6 +68,10 @@ public:
   // among them.
   template <class T>
   T run(task<T> program);
+  // The same as a task, for who has the loop already and calls poll() and wait() in it: from the
+  // join to the leave, with `program` between them. A wish is not looked at.
+  // Throws: as run(), with `out_of_space` when it is awaited.
+  task<void> on_bus(task<void> program);
   // What went wrong as the last run() ended, for the person who runs the program: a static text,
   // or null when nothing did. After `guest_error::memory_kept` the host still has the memory that
   // it was given, which nobody else gets; the next run() asks for it again.

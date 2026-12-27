@@ -15,7 +15,7 @@ notes on other implementations; decision 0200 lists what was read. How to use it
 
 API, for a program:
 - `vtr/hyperv/guest.hpp`: `guest`, the machine as a program sees it: `run`, `trouble`,
-  `first`, `pages`, `loop`.
+  `first`, `pages`, `loop`; and `on_bus`, `poll` and `wait` for who has the loop already.
 - `vtr/hyperv/machine.hpp`: `machine`, the `guest` of an image.
 - `vtr/hyperv/disk_controller.hpp`: `disk_controller`, a machine's SCSI controller, whose
   disks are `storvsc_disk`s.
@@ -428,8 +428,7 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   resets, DVD drives, the IDE and Fibre Channel controllers, and telling a swapped disk
   from the old one where the host does not say so (OpenVMM does not). That disks came or
   went is only counted (`bus_changes()`): the caller asks `find_disks()` which.
-- Addresses, names and sockets in one object: `kept_adapter` moves frames, and the network
-  above it is put together by hand.
+- Addresses, names and sockets: `hyperv-board` has them.
 - Of the integration services: heartbeat, key-value pairs and backup; hibernation, which
   is refused; and following the host's time after the first reading (decision 0209).
 - `machine` and `kept_adapter` have run on a real Hyper-V once (Windows 11, 2026-12-26). A

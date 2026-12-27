@@ -1,0 +1,132 @@
+# hyperv-board
+
+Status: experimental (0.1.0). Decision 0269.
+
+Names: target `vtr::hyperv-board`, include `<vtr/hyperv_board/...>`, namespace
+`vtr::hyperv`.
+
+A virtual machine on Hyper-V as a `net::board`, so that `net::machine net(board);` is its
+network and a program for `net::network` runs on it unchanged. It joins `hyperv`, which
+has the machine and its adapter, to `net-config`, which has the addresses and names, and
+adds no protocol of its own. x86-64 only. How to use it: [USAGE.md](USAGE.md).
+
+- The machine is on the host's bus for as long as the board lives, with its adapter
+  started.
+- The adapter may be taken away and another added while the program runs.
+- A simulated board, on a simulated host in a simulated office, for tests.
+
+API: `vtr/hyperv_board/board.hpp` (`board`), `vtr/hyperv_board/network_adapter.hpp`
+(`network_adapter`, its card), `vtr/hyperv_board/testing/board.hpp` (`testing::board`,
+`testing::board_options`).
+
+```cpp
+hv::board board(&print_line);
+net::machine net(board, {.hostname = "clip"});
+net::run(net, [&](auto& on) { return share_clipboard(on, board.vm()); });
+```
+
+Example: `examples/clipboard_day.cpp` (a clipboard for a network, whose machine loses its
+adapter for ten seconds).
+
+Standards: none of its own; `hyperv` and `net-config` name theirs.
+
+Untrusted input: none of its own; what the host and the network send is parsed by
+`hyperv`, `netstack` and `net-config`, which fuzz it.
+Footprint gate: `hyperv_footprint`, which this shares.
+
+## Files
+- `include/vtr/hyperv_board/board.hpp`: the board of an image.
+- `include/vtr/hyperv_board/network_adapter.hpp`: the card that it makes, a handle that
+  can be moved.
+- `include/vtr/hyperv_board/detail/time_on_bus.hpp`: joining and leaving the bus, for both
+  boards.
+- `include/vtr/hyperv_board/testing/board.hpp`: the board on the simulated host.
+- `examples/clipboard.hpp`, `examples/clipboard_page.hpp`: the guide's program and its
+  page; `examples/clipboard_image.cpp` runs it in an image, `examples/clipboard_day.cpp`
+  on the simulated board, with the people of `examples/visitor.hpp`.
+- `tests/browser/clipboard_test.html`: the page in a browser.
+
+## Ownership, cancellation, allocation
+
+The board outlives its `net::machine`, and that outlives its programs. One network at a
+time, and one board for an image, as the processor's interrupts are its.
+
+The board's constructor runs the loop until the machine is on the bus, and its destructor
+until the devices have stopped and the bus is left, within `guest::run`'s bounds. Between
+the two, one detached coroutine holds the machine on the bus: `guest::on_bus` with a
+program that sleeps until the destructor.
+
+When a network ends, the frames that it was still sending lie in its buffers, whose memory
+goes with it. The card therefore waits a second for the host to give them back. When some
+are still out, the machine leaves the bus, since the host then forgets them, and the next
+`net::machine` on the board joins it again. When they are not back even then, the program
+panics: memory that a host may still read is about to be somebody else's.
+
+A device of the program's own, such as a `disk_controller`, is made with `board.vm()` and
+destroyed before the board. `hyperv`'s README says what a device owes to its machine.
+
+What allocates: the coroutines of `join` and `on_bus` from the heap when the machine
+joins, and the adapter's pages, as `hyperv` says. Sending and receiving allocates nothing.
+
+### Errors
+
+- The board's constructor throws what `machine()` throws (`unsupported_feature` on another
+  hypervisor) and what `guest::run` throws before its program (`out_of_space`,
+  `io_failure`). The machine has left the bus then.
+- `make_card`, which `net::machine`'s constructor calls, throws the latter when the
+  machine has to join again. Otherwise it does not throw.
+- The destructor throws nothing. What went wrong at the end is `vm().trouble()`, and it is
+  printed.
+- Without an adapter nothing fails: `link_up()` is false, and `net::machine` says so.
+- `detail::time_on_bus` is a conversion boundary: it catches what `on_bus` throws and
+  throws it again from `join`.
+
+## Limits and frames
+
+The objects on x86-64 with Clang 20: `board` 3,192 bytes, `network_adapter` 32, and a
+`net::machine` on it 7,704. The coroutines that stay while the machine is on the bus have
+72 and 152 bytes in the image `clipboard_uefi`, besides `hyperv`'s own.
+
+`net::run` waits at its end for detached coroutines that sleep, and names them. The
+driver's keepalive and the board's own sleep have no end, so the card says `keeps_timers`:
+on this board `net::run` waits for its `spawn`ed tasks and for nothing else, and what a
+program started by itself and left is not told of.
+
+## Known hazards
+
+- **A `static` board never leaves the bus**, since an image runs no destructors of
+  `static`s. A host that goes on after that image, as at a restart without a reset, may
+  still write to its memory. Make the board a local of a function.
+- **A host that falls silent is no failure of the program's.** The network goes, and the
+  program waits for it. The machine joins the bus anew only when the next `net::machine`
+  is made on the board.
+
+## Not supported
+
+- More than one network adapter: the first that the host offers.
+- Several processors: the network and the devices belong to the first.
+- Hyper-V on Arm.
+
+## Verification
+
+`hyperv_board_test` (11 cases): `net::network`'s contract on `net::machine` with this
+board; an adapter that is taken away and replaced, with another hardware address and with
+the same; none at first; a shutdown; two networks one after the other with a disk
+controller beside them; a host that is silent from the start, and one that later keeps the
+adapter's memory; frames that the host keeps, until the leave and beyond it; and a program
+inside a program. `clipboard_day_runs`: the clipboard by its name, across a change of the
+adapter.
+
+`hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
+strangers can put on the clipboard, at the server and in a browser. In QEMU,
+`clipboard_qemu` and `clipboard_elsewhere_qemu` of `examples/clipboard`. Mutations:
+`tests/mutations.json`. No real Hyper-V has run it.
+
+## Benchmarks
+
+A turn of the machine with its adapter started and no news, on the simulated host: 42 ns.
+An image has one after each interrupt and before each sleep. AMD Ryzen 9 5950X, not
+pinned, Clang 20.1.2 (linux-clang), 2026-12-27, the fastest of 3 runs beside other work (a
+1-minute load average of 7.2 to 7.5). Again with `tools/bench/collect.py --preset
+linux-clang --runs 5 hyperv_board_bench`. What a frame costs is in `hyperv`'s README: the
+board's card hands it on.

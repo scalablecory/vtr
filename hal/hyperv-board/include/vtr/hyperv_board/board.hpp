@@ -1,0 +1,86 @@
+// A virtual machine on Hyper-V as net::machine takes it (net::board, decision 0269), so that a
+// network program is the program for Linux:
+//
+//   hv::board board{&print_line};   // throws on another hypervisor, and says what is missing
+//   net::machine net(board, {.hostname = "clip"});
+//   net::run(net, [](auto& on) { return serve(on); });
+//
+// The machine is on the host's bus from the constructor to the destructor. Between the two its
+// network adapter is started, and the next one when the host takes it away: the program sees a
+// cable that was out, and a network that comes back. `vm()` has the rest of the machine: the
+// host's time (read_host_time), its wish to switch off (shutdown_requested), and disks
+// (disk_controller).
+//
+// For an image. On a desk and in tests: hv::testing::board (testing/board.hpp).
+#pragma once
+
+#include <string_view>
+#include <vtr/exec/executor.hpp>
+#include <vtr/hyperv/guest.hpp>
+#include <vtr/hyperv/kept_adapter.hpp>
+#include <vtr/hyperv/machine.hpp>
+#include <vtr/hyperv_board/detail/time_on_bus.hpp>
+#include <vtr/hyperv_board/network_adapter.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/x86_64/x86_64.hpp>
+
+namespace vtr::hyperv {
+
+// One for an image, since the processor's interrupts are its. Made before what is made from it, and
+// destroyed after that; stays where it is.
+class board {
+public:
+  using card_type = network_adapter;
+  // Where a line for the person at the machine goes, or null for nowhere.
+  using print_line = void (*)(std::string_view line);
+
+  // Waits for the host's answer: some milliseconds, and up to 10 s for a host that is silent.
+  // Throws: what machine() throws, as `unsupported_feature` on another hypervisor, and
+  // guest::run before its program.
+  explicit board(print_line print = nullptr, adapter_options options = {})
+      : print_(print), time_(vm_, options) {
+    time_.join(vm_);
+  }
+  board(const board&) = delete;
+  board& operator=(const board&) = delete;
+  // Stops the devices and leaves the bus, as guest::run does and within its bounds, and tells what
+  // went wrong then.
+  ~board() {
+    time_.leave(vm_);
+    if (const char* trouble = vm_.trouble())
+      tell(trouble);
+  }
+
+  // The machine. Its run() panics, as it is on the bus already.
+  [[nodiscard]] guest& vm() noexcept { return vm_; }
+  // The network's card, for its counts and for why there is none.
+  [[nodiscard]] const kept_adapter& adapter() const noexcept { return time_.card; }
+
+  // --- net::board ------------------------------------------------------------------------
+  [[nodiscard]] exec::executor& loop() noexcept { return vm_.loop(); }
+  [[nodiscard]] x86_64::cpu_entropy& entropy() noexcept { return entropy_; }
+  // Throws: as the constructor, when the last network ended with a host that kept its frames, and
+  // the machine has to join the bus again.
+  network_adapter make_card(buffer_pool& frames) {
+    time_.join(vm_);
+    return {time_.card, frames, this, [](void* self, buffer_pool& its) noexcept {
+              auto& on = *static_cast<board*>(self);
+              on.time_.let_go(on.vm_, its);
+            }};
+  }
+  bool poll() noexcept { return vm_.poll(); }
+  void wait(time::instant deadline) noexcept { vm_.wait(deadline); }
+  void tell(std::string_view line) noexcept {
+    if (print_ != nullptr)
+      print_(line);
+  }
+
+private:
+  print_line print_;
+  machine vm_;
+  x86_64::cpu_entropy entropy_;
+  detail::time_on_bus time_;
+};
+
+} // namespace vtr::hyperv

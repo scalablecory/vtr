@@ -106,6 +106,12 @@ concept works_beside = requires(Network& net, const Network& looked_at) {
   { looked_at.has_left() } noexcept -> std::same_as<bool>;
 };
 
+// Such a network whose machine has timers of its own, which go on when the network has left: it
+// says so with `static constexpr bool keeps_timers = true`. Its `run` cannot tell a sleeping
+// coroutine that nobody counts from them, so it neither waits for one nor tells of it.
+template <class Network>
+concept keeps_timers = works_beside<Network> && Network::keeps_timers;
+
 // How long after its program such a network's `run` returns at the latest, if the network has
 // left by then: a coroutine that nobody counts (vtr::start_detached) and that still sleeps goes on
 // in the next run, if there is one. Whoever is waited for is spawned.
@@ -134,7 +140,7 @@ void leave(Network& net) noexcept {
 // waits for. That is well for one that only blinks a lamp, and nobody can tell it from others.
 template <class Network>
 void tell_of_sleepers(Network& net) noexcept {
-  if constexpr (requires { net.tell(std::string_view()); })
+  if constexpr (!keeps_timers<Network> && requires { net.tell(std::string_view()); })
     if (net.loop().armed_timers() != 0)
       net.tell("net::run: a task that nobody waits for (vtr::start_detached) still sleeps; what it "
                "uses, this network too, must live as long as it does");
@@ -184,7 +190,9 @@ auto run(Network& net, Launch&& launch) {
     exec::event_loop(loop, [&] { return !detail::program_busy<Network>(loop); }, net);
     const time::instant until = loop.now() + detail::network_leaves_within;
     detail::leave(net);
-    {
+    if constexpr (detail::keeps_timers<Network>) {
+      exec::event_loop(loop, [&] { return !loop.has_ready() || loop.now() >= until; }, net);
+    } else {
       io::cancel_source late;
       const exec::executor::deadline limit(loop, late, until);
       exec::event_loop(loop, [&] { return late.requested() || !detail::still_busy(loop, 1); }, net);

@@ -1,0 +1,11 @@
+14 s, Ben: {"text":""}
+15 s, Anna: it is there
+16 s, Ben: {"text":"minutes: https://wiki.example/42"}
+32 s, Ben: no answer
+47 s, Ben: {"text":"minutes: https://wiki.example/42"}
+switching off
+the machine: clip.local waits for a network
+the machine: serving on http://10.0.0.50:80/
+the machine: serving on http://clip.local/
+the machine: clip.local waits for a network
+the machine: serving on http://clip.local/

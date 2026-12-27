@@ -377,9 +377,8 @@ starting again
   and does not give its memory back. The machine above says so and goes on without a
   network. The next `run` tries again.
 
-For addresses and sockets, put a `vtr::net::stack` on it, as
-[`virtio`'s guide](../virtio/USAGE.md#get-on-the-network) does with its card. The stack
-has to learn of a new address too.
+For addresses, names and sockets take [`hyperv-board`](../hyperv-board/USAGE.md): with it
+this machine and its card are a network for your program, as Linux has one.
 
 ### When the machine is to go off
 
@@ -515,7 +514,7 @@ Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rub
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "Addresses, names and sockets in one object" breaks 4, and is from the
-  [README](README.md#not-supported): the card moves frames, and a program that wants a
-  connection puts the network together by hand. Wanted: a board for this machine, so that
-  it is `net::machine net(board);`.
+- "Of the integration services: heartbeat" breaks 4, and is from the
+  [README](README.md#not-supported): Hyper-V Manager cannot show that the machine is well,
+  and a script on the host cannot ask it anything. Wanted: a `co_await` for the heartbeat
+  and one for the values, as `shutdown_requested` is one.

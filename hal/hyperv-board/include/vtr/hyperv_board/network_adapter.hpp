@@ -1,0 +1,65 @@
+// The adapter of a machine on Hyper-V, as net::machine takes its card (decision 0269): a handle to
+// the kept_adapter that lies in the board, which can be moved. board.hpp makes it.
+#pragma once
+
+#include <optional>
+#include <utility>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/hyperv/kept_adapter.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/completion.hpp>
+#include <vtr/io/packet.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+
+namespace vtr::hyperv {
+
+// One at a time for a board, which outlives it. When it ends, the frames that it was given to send
+// are back in their pool: it waits a second for the host to send them, and then the board leaves
+// the bus, so that the host forgets them. A host that keeps them even so ends the program with a
+// panic: the pool's memory is about to go to somebody else.
+class network_adapter {
+public:
+  static constexpr bool mac_may_change = true; // net::changing_card: the next adapter's is another
+  static constexpr bool keeps_timers = true;   // for net::run: the bus and the driver have some
+
+  // For a board. `frames`: whose buffers the frames have, and nobody else's when this ends.
+  // `let_go` gets them back.
+  network_adapter(kept_adapter& adapter, buffer_pool& frames, void* board,
+                  void (*let_go)(void* board, buffer_pool& frames) noexcept) noexcept
+      : adapter_(&adapter), frames_(&frames), board_(board), let_go_(let_go) {}
+  network_adapter(network_adapter&& other) noexcept
+      : adapter_(other.adapter_), frames_(std::exchange(other.frames_, nullptr)),
+        board_(other.board_), let_go_(other.let_go_) {}
+  network_adapter& operator=(network_adapter&&) = delete;
+  ~network_adapter() {
+    if (frames_ != nullptr)
+      let_go_(board_, *frames_);
+  }
+
+  // --- io::packet_device and io::link_device: kept_adapter's ---------------------------------
+  [[nodiscard]] kept_adapter::receive_awaiter receive(lease buffer,
+                                                      io::cancel_token stop = {}) noexcept {
+    return adapter_->receive(std::move(buffer), stop);
+  }
+  io::outcome<void> try_transmit(lease frame) { return adapter_->try_transmit(std::move(frame)); }
+  [[nodiscard]] io::mac_address mac() const noexcept { return adapter_->mac(); }
+  [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
+    return adapter_->capabilities();
+  }
+  [[nodiscard]] bool link_up() const noexcept { return adapter_->link_up(); }
+  std::optional<bool> link_changed() noexcept { return adapter_->link_changed(); }
+  [[nodiscard]] bool ready() const noexcept { return adapter_->ready(); }
+
+  // Why there is no network, for the person who runs the program.
+  [[nodiscard]] const char* why_gone() const noexcept { return adapter_->why_gone(); }
+
+private:
+  kept_adapter* adapter_;
+  buffer_pool* frames_; // null once this was moved from
+  void* board_;
+  void (*let_go_)(void*, buffer_pool&) noexcept;
+};
+static_assert(io::packet_device<network_adapter> && io::link_device<network_adapter>);
+
+} // namespace vtr::hyperv

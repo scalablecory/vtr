@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The clipboard's page, and texts from strangers</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1000px; height: 800px }</style>
+<iframe id="page"></iframe>
+<script type="module">
+// The page of examples/clipboard_page.hpp with this script in the place of its server: `text` is
+// what the server has, `status` what it answers a PUT with, `away` that it does not answer.
+import { part, report, until } from "/_test/page.js";
+
+const server = { text: "", status: 204, away: false, came: [] };
+window.stand_in = async (path, options = {}) => {
+  if (server.away) throw new TypeError("nobody answers");
+  if (options.method !== "PUT") return new Response(JSON.stringify({ text: server.text }));
+  server.came.push([path, options.headers["Content-Type"], options.body]);
+  if (server.status === 204) server.text = JSON.parse(options.body).text;
+  return new Response(null, { status: server.status });
+};
+window.harm = 0; // what a script in a text would count up
+
+const wrong = [], check = (is_so, what) => { if (!is_so) wrong.push(what); };
+const source = await (await fetch("/clipboard_page.hpp")).text();
+const html = source.slice(source.indexOf('R"html(') + 7, source.indexOf(')html"'));
+const frame = document.getElementById("page");
+frame.srcdoc = html.replace("<title>", "<script>fetch = parent.stand_in<\/script><title>");
+await new Promise((done) => { frame.onload = done; });
+const page = frame.contentDocument, at = (id) => page.getElementById(id);
+const shows = (text) => until(() => at("shown").textContent === text, `the text ${text}`);
+
+await part("a text is text, whatever it says", async () => {
+  const hostile = [
+    "<script>parent.harm++<\/script>",
+    "<img src=x onerror=parent.harm++>",
+    "<b>bold</b> &amp; &lt;i&gt;",
+    "javascript:parent.harm++ JaVaScRiPt:parent.harm++ data:text/html,<script>1<\/script> //evil.example ftp://x.example",
+  ];
+  for (const text of hostile) {
+    server.text = text;
+    await shows(text);
+    check(at("shown").children.length === 0, `elements were made of ${text}`);
+  }
+  check(window.harm === 0, "a script in a text ran");
+});
+
+await part("only http and https are links", async () => {
+  server.text = 'see https://a.example/x?y=1 and HTTPS://no.example, http://b.example/"onclick="parent.harm++" xhttp://c.example';
+  await shows(server.text);
+  const links = [...at("shown").children];
+  check(links.every((each) => each.localName === "a"), "something else than links");
+  check(links.map((each) => each.getAttribute("href")).join(" ") === "https://a.example/x?y=1 http://b.example/",
+    `the links are ${links.map((each) => each.getAttribute("href"))}`);
+  check(links.every((each) => each.attributes.length === 3 && each.rel === "noreferrer" && each.target === "_blank"), "a link has more than it should");
+});
+
+await part("a text is put there, and one that is refused stays with its writer", async () => {
+  at("mine").value = 'mine "\n\u00fc\ud800';
+  at("put").click();
+  await until(() => at("state").textContent === "It is there.", "the yes");
+  check(JSON.stringify(server.came.at(-1)) === JSON.stringify(["/text", "application/json", JSON.stringify({ text: 'mine "\n\u00fc\ufffd' })]), `it sent ${server.came.at(-1)}`);
+  check(at("mine").value === "" && at("shown").textContent === server.text, "the page shows another text");
+  server.status = 413;
+  at("mine").value = "too much";
+  at("put").click();
+  await until(() => at("state").textContent === "That text is too long.", "the no");
+  server.status = 503;
+  at("put").click();
+  await until(() => at("state").textContent.includes("503"), "the refusal");
+  check(at("mine").value === "too much", "the writer lost the text");
+});
+
+await part("a clipboard that is away is told of, until it is back", async () => {
+  const before = at("shown").textContent;
+  server.away = true;
+  await until(() => at("state").textContent.startsWith("The clipboard does not answer"), "the word that it is away");
+  check(at("shown").textContent === before, "the last text went");
+  server.away = false;
+  server.text = "after";
+  await shows("after");
+  check(at("state").textContent === "", `it still says ${at("state").textContent}`);
+});
+
+await part("a long word does not make the page wide", async () => {
+  server.text = `https://a.example/${"x".repeat(3000)}`;
+  await shows(server.text);
+  for (const width of [320, 390, 700, 1000]) {
+    frame.style.width = `${width}px`;
+    check(page.documentElement.scrollWidth <= width, `${width} wide: ${page.documentElement.scrollWidth}`);
+  }
+});
+
+await report(wrong.length === 0, wrong.join("\n") || "the clipboard's page: all as it should be");
+</script>

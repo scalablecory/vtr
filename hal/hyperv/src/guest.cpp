@@ -79,6 +79,8 @@ bool guest::poll() noexcept {
 // What a device's give_back() needs beyond its own may be refused before the leave: then its last
 // one, after it, is without need.
 void guest::prepare(session_state& state) {
+  if (running_)
+    panic("hyperv: a machine runs one program at a time: it is on the bus already");
   state.stopped = stop_devices();
   state.left = leave(state);
   state.disconnected = bus_->disconnect(state.enough.token());
@@ -214,6 +216,14 @@ task<void> guest::session(session_state& state) {
   co_await std::move(state.stopped);
   co_await std::move(state.left);
   running_ = false;
+}
+
+task<void> guest::on_bus(task<void> program) {
+  session_state state{.program = std::move(program)};
+  prepare(state);
+  co_await session(state);
+  if (state.failure)
+    std::rethrow_exception(std::move(state.failure));
 }
 
 // The text of what ended the program, for trouble(): run() returns the wish instead.

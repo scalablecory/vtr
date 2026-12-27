@@ -47,4 +47,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazard (README): Some other pages of the same machine may change things too.
 - Known hazard (README): Where files have no locks, a certificate can be lost.
 - Known hazard (README): One client can take every place.
+- `web::found_as` links in an image without an operating system, which has no `strcmp`.
+Usage guide unchanged: it is about programs on Linux and Windows.
 - Known hazard (README): A handler that computes holds up everybody.
