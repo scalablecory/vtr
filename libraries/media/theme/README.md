@@ -253,34 +253,33 @@ only); gradients and shadows; a fourth seed (add it as a role); a focus ring in 
 ## Verification
 `theme_pieces_test` (29 cases) checks the parts that need no theme: that a color which
 sRGB has comes back from its tone, harmonies, ramps, the nearest readable shade, inks,
-sets, terminal colors. `theme_derive_test` (37 cases) checks
-derivation: overrides, additions, harmonies, levels, that a member of a set keeps its hue
-between modes, the exact colors of one brand, and 1600 themes across the cube of brand
-colors without a finding. `theme_check_test` (54 cases) checks each kind of finding and
-remark, its text, exemptions, limits, `repair`, that sets the library chose are never
-findings, that nobody takes one of up to six chart colors for a status, and that eighteen
-page colors, from white to a middling grey, each give a theme. `theme_third_test` (22
-cases) checks the third color: where each harmony puts it, that no other color changes,
-its distance from the others on every kind of screen over 700 brands, greys, and each
-remark. `theme_checked_test` (3
-cases) checks that run time gives the colors of compile time, for a usual theme and for
-one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
-included. `theme_unrounded_test` (12 cases) checks the theme before its rounding: that
-each color rounds to the plain one, and that every contrast holds for the decimals in the
-sheet. `theme_wide_test` (30 cases) checks themes beyond sRGB: that the theme for sRGB is
-the one of the nearest color, that a fill keeps its color, that every contrast holds cut
-to each narrower gamut and in the bytes of sRGB, that the status colors stay apart there,
-and `repair` on every kind of screen.
-`theme_wide_css_test` (10 cases) checks their sheet: what each screen gets, both options,
-and the calls for a page with a switch of its own. `theme_wide_refused_0` to
-`theme_wide_refused_11` are five themes that compile, two of them the hardest for Rec.
-2020 that were found, and seven that do not, each with its message. `theme_refused_0` to
-`theme_refused_17` compile `tests/theme_refused.cpp` and check that each bad theme is
-refused with its message, and that a demanding one stays a tenth below clang's limit on
-one constant expression. `theme_only_constants_footprint` checks that a program keeps the
-colors it reads and nothing of the library. The freestanding link probe derives a theme on
-every image preset. More in `tests/README.md`, mutations in `tests/mutations.json`: three
-are of lines that no test can miss, each with its reason.
+sets, terminal colors. `theme_derive_test` (37 cases) checks derivation: overrides,
+additions, harmonies, levels, that a member of a set keeps its hue between modes, the
+exact colors of one brand, and 1600 themes across the cube of brand colors without a
+finding. `theme_check_test` (54 cases) checks each kind of finding and remark, its text,
+exemptions, limits, `repair`, that sets the library chose are never findings, that nobody
+takes one of up to six chart colors for a status, and that eighteen page colors, from
+white to a middling grey, each give a theme. `theme_third_test` (22 cases) checks the
+third color: where each harmony puts it, that no other color changes, its distance from
+the others on every kind of screen over 700 brands, greys, and each remark.
+`theme_checked_test` (3 cases) checks that run time gives the colors of compile time, for
+a usual theme and for one with a crowded set. `theme_css_test` (6 cases) checks the style
+sheet, short buffers included. `theme_unrounded_test` (12 cases) checks the theme before
+its rounding: that each color rounds to the plain one, and that every contrast holds for
+the decimals in the sheet. `theme_wide_test` (30 cases) checks themes beyond sRGB: that
+the theme for sRGB is the one of the nearest color, that a fill keeps its color, that
+every contrast holds cut to each narrower gamut and in the bytes of sRGB, that the status
+colors stay apart there, and `repair` on every kind of screen. `theme_wide_css_test` (10
+cases) checks their sheet: what each screen gets, both options, and the calls for a page
+with a switch of its own. `theme_wide_refused_0` to `theme_wide_refused_16` are ten
+programs that compile, the hardest themes for Rec. 2020 that were found among them, and
+seven that do not, each with its message. `theme_refused_0` to `theme_refused_18` compile
+`tests/theme_refused.cpp` and check that each bad theme is refused with its message, and
+that a demanding one stays a tenth below clang's limit on one constant expression.
+`theme_only_constants_footprint` checks that a program keeps the colors it reads and
+nothing of the library. The freestanding link probe derives a theme on every image preset.
+More in `tests/README.md`, mutations in `tests/mutations.json`: three are of lines that no
+test can miss, each with its reason.
 
 ## Benchmarks
 `benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-25, AMD Ryzen 9 5950X (32 threads),

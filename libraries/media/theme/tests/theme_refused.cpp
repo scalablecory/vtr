@@ -1,5 +1,5 @@
 // Programs that must not compile, each for the reason that its test expects to read in the
-// compiler's message (CMakeLists.txt). Cases 0, 12 and 14 compile.
+// compiler's message (CMakeLists.txt). Cases 0, 12, 14 and 18 compile.
 #include <vtr/theme/checked.hpp>
 #include <vtr/theme/css.hpp>
 #if VTR_CASE == 14 || VTR_CASE == 15
@@ -18,6 +18,10 @@ constexpr auto look = theme::from(0x6d28d9)
                           .add(track, theme::mix(surface, text, 0.08).carries(text))
                           .add(lane, theme::categories().readable_on(track, theme::for_marks))
                           .expect(0x7d9e8796);
+// Remarks are refused where there are any: this theme has one, in the dark.
+constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
+[[maybe_unused]] constexpr theme::checked<quiet, theme::light> quiet_colors;
+#elif VTR_CASE == 18                   // compiles: two more numbers
 // The fingerprint is that of the seeds, also where an override changes what follows from them.
 // A page and a danger of one's own are ordinary things to ask.
 constexpr auto changed = theme::from(0x6d28d9)
@@ -27,11 +31,7 @@ constexpr auto changed = theme::from(0x6d28d9)
                              .expect(0x7d9e8796);
 [[maybe_unused]] constexpr theme::checked<changed> changed_colors;
 // It has a third color where the recipe asks for one: another number than with two.
-constexpr auto three = theme::from(0xdc2626).partner(0x0ea5e9).third().expect(0x96cc2e08);
-[[maybe_unused]] constexpr theme::checked<three> three_colors;
-// Remarks are refused where there are any: this theme has one, in the dark.
-constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
-[[maybe_unused]] constexpr theme::checked<quiet, theme::light> quiet_colors;
+constexpr auto look = theme::from(0xdc2626).partner(0x0ea5e9).third().expect(0x96cc2e08);
 #elif VTR_CASE == 12 || VTR_CASE == 14 // compiles, and so does its style sheet in oklch()
 // Much for one constant expression: at this contrast most colors move, with a green brand
 // `info` too, and eight colors to keep clear of leave a set few hues.
