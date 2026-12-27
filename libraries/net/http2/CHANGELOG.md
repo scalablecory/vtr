@@ -10,6 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   events and the handler's call moved to `detail/server_dispatch.hpp`, `serve` and its
   admission to `detail/server_serve.hpp`; the connection loop stays. Nothing changes in
   what the server does.
+- Usage guide unchanged: the split moves code between detail headers, and Host's
+  comparison sends and accepts what it did.
 - With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 item 4) the server's own
   coroutines enter the running frame when they start and leave it when they end.
 - Usage guide unchanged: nothing a server does or sends changes.
