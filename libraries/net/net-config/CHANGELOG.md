@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `changing_card`: a card that says `mac_may_change` may have another hardware address
+  when its adapter was replaced. `machine` takes it and sends nothing from the old one,
+  ends what is open, and asks for addresses as another client; a `machine_name` goes on
+  with the new one. Any other card has no code for it. `leased_address::new_mac` is the
+  same for a program with its own stack.
+Usage guide unchanged: its cards keep their address; `hyperv-board`'s guide shows one that
+does not.
 - `net::machine_name name(net, {.hostname = "coffee"}, page)` on a `net::machine`
   (`name_on_machine.hpp`): the lines that a program for a system's network has. It asks for
   the name again when the cable was out (RFC 6762 10.2), and finds itself.

@@ -82,6 +82,9 @@ public:
     if (this->is_running())
       client_.confirm();
   }
+  // The card has another hardware address: the machine is another client to a server (RFC 2131 2),
+  // so it lets go of the address and asks for one. The stack's set_mac comes after this.
+  void new_mac(io::mac_address mac) noexcept { client_.new_mac(mac); }
   // How often a server has given or confirmed an address.
   [[nodiscard]] std::uint32_t leases() const noexcept { return client_.leases(); }
 
