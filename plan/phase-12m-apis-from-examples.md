@@ -369,7 +369,9 @@ stack) go together.
         lines have that page's address, and a taken port is told by its number (decision
         0266, items 15 to 17; `web_server_front_page_test`, `web_server_test`).
       - [ ] A password and a shorter fingerprint (decision 0266, items 1 to 11) are
-        designed and not built: first a person tries them at home.
+        designed and not built: first a person tries them at home. With it comes an example
+        that has a name and https together, with its bytes and its frame, which nobody has
+        measured.
       - [ ] The longest silent connection gives way to a newcomer when the places of
         `web::limits{.connections = ...}` are taken. Today one client can hold them all,
         for 30 s and again.

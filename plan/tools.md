@@ -2838,6 +2838,19 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N136.** Choosing and probing by command. (Self-review of the web server at home,
+  2026-12-26.)
+  - [ ] `mutate.py --list` names the reason for which each entry was selected (its own
+    lines, its function, its file, a build input), and `--reason entry,function` selects by
+    it: the rule "those whose code or killing test changed" has no command today.
+  - [ ] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
+    existing program of that preset is: on windows-clang a probe of
+    `vtr/net/system_network.hpp` finds Linux's header first.
+  - [ ] `check.py precheck` notes a changed library that images link when no footprint diff
+    was made since.
+  - [ ] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
+    `else`, in front of another await: both are in the program, and Clang keeps a frame for
+    each.
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).
