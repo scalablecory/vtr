@@ -355,10 +355,6 @@ Claude's reading, the protocol both leads follow:
   half of slice 6): `ntp::ask(net, "time.lab.example")` over any `net::network`, in a new
   component ntp-keeper in `libraries/net/`. Your `ntp` is called as it is and not changed; the
   clock that is kept right (`time_keeper`) waits for your A2.
-- **PC lead, tools batch 19** (2026-12-27): N136's open lines but for `tools/mutate/` and
-  `tools/ci/`, yours: `tools/fuzz` campaigns, `probe.py`, `precheck`, a check in
-  `source_lint.py`, `tools/browser/look.py`, `gate.py` and its price, `frames.py try`,
-  `tools/winvm/`, `rewrap.py` and `usage.py status`.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.

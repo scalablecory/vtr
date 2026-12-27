@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 import os
 import sys
 
+import processors
 import ctest_out
 
 MOST = 8  # as CMakePresets.json's test presets and cost.JOBS
@@ -30,7 +31,7 @@ def jobs(asked=None):
         value = os.environ.get(name, '')
         if not asked and value.isdigit():
             asked = int(value)
-    return asked or min(MOST, os.cpu_count() or 1)
+    return asked or min(MOST, processors.usable())
 
 
 def labels(props):

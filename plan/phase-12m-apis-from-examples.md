@@ -3738,12 +3738,22 @@ does not follow. Not `color`, `theme` and `text-grid`.
             (`hyperv_kept_adapter_test`).
       - [x] `co_await hv::shutdown_requested(vm)` (`hyperv_shutdown_test`,
             `hyperv_shutdown_fuzz`).
-      - [ ] A real Hyper-V has run none of `machine`, `kept_adapter` and
-            `shutdown_requested`. What to look at there: the time from the unload to its
-            answer after unflushed writes; whether an adapter that was removed lets go of
-            its memory within 1 s under traffic, both ways; whether the wish comes again
-            on a channel that was opened anew; and what Hyper-V shows when a yes is not
-            kept.
+      - [x] A real Hyper-V has run `machine` and `kept_adapter`: Windows 11's, on
+            2026-12-26, two images, one run each. After 47 MB of writes without a flush
+            `run` came back 0 ms after the program's end, with no trouble. The adapter was
+            taken away at 20 s; its memory was settled after 1026 ms, and no page stayed
+            with the host. In the 3 s after it the host changed 0 bytes of the 464 pages,
+            and 0 again after a stop under heavy sending. The adapter came back at 45 s
+            and the network with it, and so it did in the second run after the stop. The
+            guide's image kept its diary on the boot disk.
+            - [ ] `shutdown_requested` has not run there: the runner of the Windows PC has
+                  no polite stop, and the owner decides about a change to it. To look at:
+                  a stop and a restart that Hyper-V asks for, whether the wish comes again
+                  on a channel that was opened anew, and what Hyper-V shows when a yes is
+                  not kept.
+            - [ ] Whether the host sends out memory that it gave back: that needs a
+                  capture on the host after a stop under heavy sending.
+            - [ ] A second start of the guide's diary, which tells the time before.
       - [ ] `if (vm.run(write_diary(vm, controller, where, say), controller))` breaks 2: a
             controller that `run` was not given blames the host after ten seconds, and
             loses its rings. Wanted: `vm.run(write_diary(vm, controller, where, say))`, or

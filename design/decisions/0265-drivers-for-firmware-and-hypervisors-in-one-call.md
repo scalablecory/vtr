@@ -477,8 +477,8 @@ the same code to the byte. Its Hyper-V variant has the repaired drivers, and is 
 ## Consequences
 
 - An adapter that Hyper-V takes away and never lets go of holds 423 of its 464 pages until
-  the machine has left the bus. Whether a real host does that is to be seen there (phase
-  12m).
+  the machine has left the bus. The one real host that was asked let go after a second
+  (see the evidence).
 - A program on Hyper-V no longer sees the bus. Who wants to see it has `vm.bus()`.
 - `virtio_image.cpp` and `hyperv_machine.cpp` keep the signatures that the demos of
   `platforms/x86_64-uefi` call. The stick needs three lines of that directory changed, in
@@ -502,8 +502,14 @@ the same code to the byte. Its Hyper-V variant has the repaired drivers, and is 
 - What holds the promises of items 5 to 10: `hyperv_guest_test`,
   `hyperv_guest_memory_test`, `hyperv_kept_adapter_test`, `hyperv_shutdown_test` and
   `hyperv_vmbus_loss_test`, with a mutation for each in `guest_mutations.json` and the
-  specs beside it. All of it on the simulated host; the bus also on QEMU's. A real Hyper-V
-  has not run it (phase 12m has the questions for it).
+  specs beside it. All of it on the simulated host; the bus also on QEMU's.
+- A real Hyper-V, that of Windows 11 (2026-12-26, two images, one run each). `run` came
+  back 0 ms after the end of a program that had written 47 MB and flushed nothing. An
+  adapter that was taken away let go of its memory after 1026 ms, all 464 pages, and the
+  next adapter brought the network back. The host changed 0 bytes of those pages in the 3
+  s after that, and 0 after a stop under heavy sending; a second `run` after it had the
+  network again. Not tried: a stop or a restart that Hyper-V asks for (item 10), whether
+  the host still sends out memory that it gave back, and a second start of the diary.
 - The shutdown service, read on 2026-12-26, nothing copied: the guest's side in Linux
   (`drivers/hv/hv_util.c`, `include/linux/hyperv.h`) and the host's in OpenVMM
   (`hyperv_ic/src/shutdown.rs`, `hyperv_ic_protocol/src/shutdown.rs`). Microsoft's public

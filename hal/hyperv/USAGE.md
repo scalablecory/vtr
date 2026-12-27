@@ -61,10 +61,11 @@ std::string in_words(std::int64_t seconds) {
 }
 
 void say(std::int64_t now, std::int64_t before) {
-  std::printf("switched on at %s UTC", in_words(now).c_str());
-  if (before != 0)
-    std::printf(", and before that at %s", in_words(before).c_str());
-  std::puts("");
+  std::printf("switched on at %s UTC, ", in_words(now).c_str());
+  if (before == 0)
+    std::puts("and never before");
+  else
+    std::printf("and before that at %s\n", in_words(before).c_str());
 }
 
 void switch_on(simulated_pc& pc) {
@@ -88,7 +89,7 @@ It prints:
 
 <!-- output: examples/hyperv_first.out -->
 ```text
-switched on at 2026-12-11 14:40:01 UTC
+switched on at 2026-12-11 14:40:01 UTC, and never before
 switched on at 2026-12-11 23:40:01 UTC, and before that at 2026-12-11 14:40:01
 ```
 
@@ -213,9 +214,10 @@ Hyper-V but has neither the time nor the disks. The program says what it misses:
 no diary: the host offers no time
 ```
 
-A real Hyper-V has run an earlier form of it, on the same drivers. The diary was then on
-the disk that the machine starts from, and after a reset it told the time before. The
-network has run there in other programs:
+A real Hyper-V, that of Windows 11, has run it once (2026-12-26), with the diary on the
+disk that the machine starts from: "switched on at 1798357282", in seconds since 1970. An
+earlier form of it was started twice there, and told the time before. The network adapter
+has run there in other programs:
 [its support page](../../platforms/support/hyperv-x86_64.md) has the logs.
 
 ### What it allocates

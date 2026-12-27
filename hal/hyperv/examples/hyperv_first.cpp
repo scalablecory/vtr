@@ -15,10 +15,11 @@ std::string in_words(std::int64_t seconds) {
 }
 
 void say(std::int64_t now, std::int64_t before) {
-  std::printf("switched on at %s UTC", in_words(now).c_str());
-  if (before != 0)
-    std::printf(", and before that at %s", in_words(before).c_str());
-  std::puts("");
+  std::printf("switched on at %s UTC, ", in_words(now).c_str());
+  if (before == 0)
+    std::puts("and never before");
+  else
+    std::printf("and before that at %s\n", in_words(before).c_str());
 }
 
 void switch_on(simulated_pc& pc) {

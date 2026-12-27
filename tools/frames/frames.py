@@ -37,12 +37,18 @@ usage:
       the coroutines whose largest frame differs between two binaries (two builds of one
       test), one line each with the change, then the ones only in one of them, then a
       count; growth and shrinkage both show, which a budget (a maximum) cannot.
+  frames.py try TARGET --copy FILE[=HEADER] [--copy ...] [-p PRESET] [REGEX]
+      the same between the program TARGET of PRESET (linux-clang) and the one that it is with
+      FILE, a changed copy, in place of the tree's header of that name (HEADER, the end of its
+      path, when there are several). It is linked in build/frames/; the tree and the preset's
+      build stay as they are (try_copy.py).
 
 Needs llvm-dwarfdump-20 and llvm-cxxfilt-20 (c++filt cannot demangle Clang's constrained
 templates): exit 77 (a skip) when they are missing; exit 2 for a usage error, a spec with
 no budgets for KEY, or no frame matching the pattern.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -387,6 +393,11 @@ def cmd_budget(args):
 
 
 def main(argv):
+    if argv[:1] == ['try']:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import try_copy  # here: a test that lists a binary's frames needs none of it
+        return try_copy.main(argv[1:], lambda binary, pattern: frames(
+            read_binary(binary), demangle, pattern), diff)
     if len(argv) < 2 or argv[0] not in ('list', 'check', 'diff', 'elided', 'budget'):
         print(__doc__, file=sys.stderr)
         return 2

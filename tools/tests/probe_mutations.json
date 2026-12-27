@@ -37,5 +37,12 @@
   "cmd": "python3 -m unittest -q tools/tests/test_probe.py"},
  {"file": "tools/probe.py", "why": "a preset's command keeps the source it was for",
   "from": "unit['directory'], w)) != here]", "to": "unit['directory'], w)) != '']",
-  "cmd": "python3 -m unittest -q tools/tests/test_probe.py"}
+  "cmd": "python3 -m unittest -q tools/tests/test_probe.py"},
+ {"file": "tools/probe.py", "why": "--like loses the program's own guard against listening beyond this computer", "from": "{program.objects[0]: stem + '.o'}", "to": "{o: stem + '.o' for o in program.objects}", "cmd": "python3 -m unittest -q -f tools/tests/test_probe.py"},
+ {"file": "tools/probe.py", "why": "a program of an image is started here", "from": "    if a.no_run or not runs_here(a.preset):", "to": "    if a.no_run:", "cmd": "python3 -m unittest -q -f tools/tests/test_probe.py"},
+ {"file": "tools/linked.py", "why": "the program database of the build is overwritten by a probe's", "from": "            elif beside:\n", "to": "            elif False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_linked.py"},
+ {"file": "tools/linked.py", "why": "a link that writes into the build in a way not known here goes ahead", "from": "            elif self.output in word:", "to": "            elif False:", "cmd": "python3 -m unittest -q -f tools/tests/test_linked.py"},
+ {"file": "tools/linked.py", "why": "a group of targets is taken for its first program", "from": "        if len(inputs) != 1:", "to": "        if not inputs:", "cmd": "python3 -m unittest -q -f tools/tests/test_linked.py"},
+ {"file": "tools/linked.py", "why": "the objects in a response file are not seen", "from": "if any(w.startswith('@') for w in command):", "to": "if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_linked.py"},
+ {"file": "tools/probe.py", "why": "--like compiles as a library's test does, and finds Linux's header on Windows", "from": "        if a.like:\n            program", "to": "        if False:\n            program", "cmd": "python3 -m unittest -q -f tools/tests/test_probe.py"}
 ]
