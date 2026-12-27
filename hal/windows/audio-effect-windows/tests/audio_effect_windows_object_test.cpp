@@ -680,10 +680,14 @@ TEST_CASE("object: stored values of another type, or that no knob can have, do n
   chain.process(want);
   f.play(got.data(), got.data(), 480);
   CHECK(got == want);
+  f.store(fx::windows::first_knob_key, -6.0);
+  f.store(fx::windows::strength_key, 0.5);
+  f.tell();
+  CHECK(apart(settled(f, in), settled({.louder = -6}, 0.5, in)) < 1e-4F);
   f.store(fx::windows::first_knob_key, 1e300);
   f.store(fx::windows::strength_key, 17.0);
   f.tell();
-  CHECK(apart(settled(f, in), settled({.louder = 12}, 1, in)) < 1e-4F);
+  CHECK(apart(settled(f, in), settled({}, 1, in)) < 1e-4F);
 }
 
 TEST_CASE("object: a store that cannot be read leaves the settings as they are") {

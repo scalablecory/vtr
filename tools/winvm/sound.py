@@ -22,14 +22,19 @@ class NoSound(Exception):
     """The file is not a recording that can be read."""
 
 
-def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None):
-    """A sine with 10 ms of fade at both ends. `only` is the one channel that has it."""
+def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None, struck=False):
+    """A sine with 10 ms of fade at both ends. `only` is the one channel that has it. `struck`: a
+    note that is struck each half second and dies away, as of a bass drum."""
     top = 32767 * 10 ** (decibels / 20)
     count = round(seconds * rate)
     fade = rate // 100
     samples = array.array('h')
     for at in range(count):
-        shape = min(1.0, at / fade, (count - 1 - at) / fade)
+        if struck:
+            at %= rate // 2
+            shape = math.exp(-6 * at / rate)
+        else:
+            shape = min(1.0, at / fade, (count - 1 - at) / fade)
         value = round(top * shape * math.sin(2 * math.pi * hertz * at / rate))
         samples.extend(value if only in (None, channel) else 0 for channel in range(channels))
     data = samples.tobytes()
@@ -97,9 +102,60 @@ def ends(path, hertz):
     return [whole[0], whole[-1]] if whole else None
 
 
-def course(path, hertz, every=1.0):
+def strikes(path, hertz, last=None):
+    """How loud a struck note is as it hits and 0.3 seconds later, as it rings: two levels in
+    decibels, in the middle of all its strikes in the first channel, or None without any. Only
+    the `last` seconds count, if that is given: Windows plays a sound of its own at its start."""
+    rate, channels = read(path)
+    return _struck(channels[0][-int(last * rate) if last else 0:], rate, hertz)
+
+
+def _struck(samples, rate, hertz):
+    period = round(rate / hertz)
+    hop = period // 4
+    sizes = [_window(samples, at, period, hertz, rate)[0]
+             for at in range(0, len(samples) - period, hop)]
+    later, found = round(0.3 * rate / hop), []
+    loud, at = max(sizes, default=0) / 2, 0
+    if loud < 3:
+        return None
+    while at + later + 4 < len(sizes):
+        if sizes[at] <= loud:
+            at += 1
+            continue
+        peak = max(range(at, at + 12), key=lambda one: sizes[one])  # within three periods
+        if peak + later < len(sizes):
+            found.append((sizes[peak], sizes[peak + later]))
+        at = peak + later
+    if not found:
+        return None
+    return [round(decibels(sorted(each)[len(each) // 2]), 2) for each in zip(*found)]
+
+
+def clicks(path):
+    """Where a low tone in the first channel jumps, by the bend of its wave, in seconds: the jumps
+    that stand alone, and the gaps. A gap is a piece that a busy host lost: the tone jumps where
+    it begins and where it ends, within 20 ms. A click that is two jumps is taken for one, too.
+    """
+    rate, channels = read(path)
+    jumps = [at for at, (one, two, three) in enumerate(
+        zip(channels[0], channels[0][1:], channels[0][2:])) if abs(one - 2 * two + three) > 330]
+    groups = []
+    for at in jumps:
+        if groups and at - groups[-1][-1] < rate // 50:
+            groups[-1].append(at)
+        else:
+            groups.append([at])
+    # One jump is a bend in two samples that follow each other.
+    alone = [group for group in groups if group[-1] - group[0] < 5]
+    return [[round(group[0] / rate, 3) for group in groups if (group in alone) == single]
+            for single in (True, False)]
+
+
+def course(path, hertz, every=1.0, struck=False):
     """The tone's level in the first channel for each `every` seconds of a recording of any
-    length: decibels, or None where it does not play."""
+    length: decibels, or None where it does not play. For a struck note it is what `strikes`
+    gives: the level in between depends on where the seconds begin."""
     found = []
     with open(path, 'rb') as file:
         head = file.read(4096)
@@ -111,6 +167,9 @@ def course(path, hertz, every=1.0):
         while raw := file.read(round(every * rate) * 2 * channels):
             samples = array.array('h')
             samples.frombytes(raw[:len(raw) // (2 * channels) * 2 * channels])
+            if struck:
+                found.append(_struck(samples[::channels], rate, hertz))
+                continue
             part = level(samples[::channels], rate, hertz)
             found.append(part and part['db'])
     return found

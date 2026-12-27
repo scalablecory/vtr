@@ -154,7 +154,8 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
   Bluetooth and virtual outputs are refused.
 - **An output that is unplugged may keep the settings.** `remove` has Windows forget what
   a listener set, on every output whose store opens. An output that refuses is passed
-  over, and an effect that is installed there again begins with the old settings.
+  over, and an effect that is installed there again begins with the old settings. The one
+  output that was tried, a USB card taken out in the virtual machine, kept nothing.
 - **The program that installs may run from a folder that others can write to.**
   `installation` reads nothing from there and nothing that the environment names. But
   Windows loads DLLs from beside a program before its first line runs: one that takes

@@ -4,6 +4,7 @@
 #include "contour_install.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -27,10 +28,13 @@ constexpr string_view help =
     "  contour on             or off\n"
     "  contour bass 0.8       from 0, nothing, to 1, all there is\n"
     "  contour treble 0.3     from 0, nothing, to 1, as strong as the bass at 1\n"
+    "  contour movement hits  the bass goes deeper by itself with every beat: \"hits\" is\n"
+    "                         deeper as it hits, \"rings\" deeper as it rings, and \"still\"\n"
+    "                         not at all. Or from -1, hits, to 1, rings: 0.3 is a little\n"
     "  contour strength 0.5   from 0, the sound as it came, to 1\n"
     "\n"
-    "More bass or treble needs room: the rest of the sound gets softer by as much as the\n"
-    "stronger of the two goes up, and \"status\" says how much. Turn up the volume for it.\n"
+    "More bass, treble or movement needs room: the rest of the sound gets softer for it, and\n"
+    "\"status\" says by how much. Turn up the volume then.\n"
     "\n"
     "  --output NAME          for \"install\", another output than the default one: a part of\n"
     "                         its name will do\n"
@@ -38,13 +42,22 @@ constexpr string_view help =
     "\n"
     "Contour is on one output at a time. Until it is installed, there is nothing to set.\n";
 
-enum class what { help, status, bass, treble, strength, on, off, install, remove };
+enum class what { help, status, bass, treble, movement, strength, on, off, install, remove };
 struct verb {
   string_view name;
   what does;
-  enum { nothing, number } takes = nothing;
+  enum { nothing, number, number_or_word } takes = nothing;
   double least = 0, most = 1;
 };
+// The places of the movement that have a name, and the other ways to say it.
+struct place {
+  double at;
+  string_view name; // as the page of Contour has it
+  std::array<string_view, 4> words;
+};
+constexpr place places[]{{-1, "deeper as it hits", {"hits", "hit", "as it hits"}},
+                         {0, "still", {"still", "none", "off"}},
+                         {1, "deeper as it rings", {"rings", "ring", "as it rings"}}};
 constexpr double least_of(string_view knob) {
   return std::ranges::find(contour_effect::knobs, knob, &fx::knob<contour_effect>::name)->least;
 }
@@ -58,6 +71,7 @@ constexpr verb verbs[]{
     {"strength", what::strength, verb::number, 0, 1},
     {"bass", what::bass, verb::number, least_of("bass"), most_of("bass")},
     {"treble", what::treble, verb::number, least_of("treble"), most_of("treble")},
+    {"movement", what::movement, verb::number_or_word, least_of("movement"), most_of("movement")},
     {"install", what::install},
     {"remove", what::remove},
     {"help", what::help},
@@ -84,6 +98,31 @@ string quoted(string_view word) { return "\"" + string(word) + "\""; }
 // What cannot be understood: a sentence, and where more is.
 answer unclear(const string& why) { return {2, why + "\n\"contour help\" shows what there is.\n"}; }
 
+// Letters of a to z count as their capitals do.
+constexpr char small_letter(char c) {
+  return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+bool same(string_view a, string_view b) {
+  return std::ranges::equal(a, b, {}, small_letter, small_letter);
+}
+
+// The words behind "movement" that are one place: "hits", or "deeper as it hits" as it is on the
+// page, with quotation marks around it or without. Takes as many of `behind` as belong to it.
+const place* read_place(std::span<const string_view>& behind) {
+  string said;
+  for (std::size_t count = 1; count <= std::min<std::size_t>(4, behind.size()); ++count) {
+    said += (count == 1 ? "" : " ") + string(behind[count - 1]);
+    for (const place& each : places)
+      if (same(said, each.name) ||
+          (!said.empty() &&
+           std::ranges::any_of(each.words, [&](auto word) { return same(said, word); }))) {
+        behind = behind.subspan(count);
+        return &each;
+      }
+  }
+  return nullptr;
+}
+
 // Reads the word behind a verb into `to.number`, or says what is wrong with it.
 std::optional<answer> read_value(const verb& of, string_view word, request& to) {
   const bool plus = word.starts_with('+') && !word.starts_with("+-");
@@ -91,7 +130,10 @@ std::optional<answer> read_value(const verb& of, string_view word, request& to) 
   const auto [end, failed] =
       std::from_chars(digits.data(), digits.data() + digits.size(), to.number);
   if (failed != std::errc() || end != digits.data() + digits.size())
-    return unclear(quoted(word) + " is not a number, such as " + text(of.most) + ".");
+    return unclear(of.takes == verb::number_or_word
+                       ? "The movement is hits, still or rings, or a number from -1 to 1, not " +
+                             quoted(word) + "."
+                       : quoted(word) + " is not a number, such as " + text(of.most) + ".");
   if (!(to.number >= of.least && to.number <= of.most)) // also what is no number, "nan"
     return unclear(string(of.name) + " goes from " + text(of.least) + " to " + text(of.most) + ".");
   return std::nullopt;
@@ -119,8 +161,16 @@ std::optional<answer> read(std::span<const string_view> words, request& to) {
     to.does = found->does;
     if (found->takes == verb::nothing)
       continue;
+    const bool has_words = found->takes == verb::number_or_word;
     if (i + 1 == words.size() || words[i + 1] == "--output")
-      return unclear(string(found->name) + " wants a number behind it.");
+      return unclear(string(found->name) + " wants " +
+                     (has_words ? "hits, still, rings or a number" : "a number") + " behind it.");
+    if (auto behind = words.subspan(i + 1); has_words)
+      if (const place* named = read_place(behind)) {
+        to.number = named->at;
+        i = words.size() - behind.size() - 1;
+        continue;
+      }
     if (auto wrong = read_value(*found, words[++i], to))
       return wrong;
   }
@@ -133,10 +183,6 @@ std::optional<answer> read(std::span<const string_view> words, request& to) {
   return std::nullopt;
 }
 
-// Letters of a to z count as their capitals do.
-constexpr char small_letter(char c) {
-  return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
 bool has(string_view name, string_view part) {
   return !std::ranges::search(name, part, {}, small_letter, small_letter).empty();
 }
@@ -179,6 +225,15 @@ string softer_by(const contour_effect& now, double strength) {
   return {room, static_cast<std::size_t>(count)};
 }
 
+// The number that brings it back, and what it means.
+string movement_of(const contour_effect& now) {
+  const double at = now.movement;
+  string say = "movement " + text(at) + " (" + string(places[at < 0 ? 0 : at > 0 ? 2 : 1].name);
+  if (at != 0 && now.bass == 0)
+    say += ", when there is bass";
+  return say + ")";
+}
+
 // What is set on an output, or why it cannot be told.
 answer status_of(const fx::output& of, computer& on) {
   string say = name_of(of) + "\n";
@@ -188,7 +243,8 @@ answer status_of(const fx::output& of, computer& on) {
     const double strength = settings.strength();
     say += string("  Contour is ") + (settings.is_on() ? "on" : "off") + ", at strength " +
            text(strength) + "\n";
-    say += "  bass " + text(now.bass) + ", treble " + text(now.treble) + "\n";
+    say += "  bass " + text(now.bass) + ", treble " + text(now.treble) + ", " + movement_of(now) +
+           "\n";
     if (const string softer = softer_by(now, strength); settings.is_on() && softer != "0.0")
       say += "  the rest of the sound is " + softer + " dB softer, to make room for that\n";
     if (!settings.has_played())
@@ -234,6 +290,9 @@ void change(const request& to, fx::settings<contour_effect>& settings) {
     break;
   case what::treble:
     now.treble = to.number;
+    break;
+  case what::movement:
+    now.movement = to.number + 0.0; // "-0" is 0
     break;
   case what::help:
   case what::status:

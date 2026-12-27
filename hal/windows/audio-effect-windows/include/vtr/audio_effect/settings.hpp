@@ -49,8 +49,9 @@ private:
 } // namespace detail
 
 // Belongs to one thread at a time. Several programs may each have one: the last one to save
-// a setting wins. What is missing in the store is as it is at first, and what is beyond a
-// stop is at the stop. Every call goes to the store: nothing is kept here.
+// a setting wins. What is beyond a stop is saved at the stop. What is missing in the store, or
+// was put there beyond a stop by something else, is as it is at first: nobody chose it. Every
+// call goes to the store: nothing is kept here.
 //
 // Each throws `io_failure` (`settings_error::store`), those that write also `state_conflict`
 // (`settings_error::no_right`), and `std::bad_alloc`. A call that throws has changed nothing.

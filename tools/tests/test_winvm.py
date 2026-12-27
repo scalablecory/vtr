@@ -86,6 +86,45 @@ class Sound(InFolder):
         for found, db in zip(sound.ends(self.folder / 'b.wav', 1000), (-7, -12), strict=True):
             self.assertAlmostEqual(found, db, delta=0.05)
 
+    def test_a_struck_note_as_it_hits_and_as_it_rings(self):
+        self.tone(50, -6, 3, struck=True)
+        hits, rings = sound.strikes(self.folder / 'a.wav', 50)
+        self.assertAlmostEqual(hits, -6.5, delta=0.1)
+        self.assertAlmostEqual(rings, -22.1, delta=0.2)
+        self.tone(50, -16, 3, struck=True)
+        self.assertAlmostEqual(sound.strikes(self.folder / 'a.wav', 50)[0], hits - 10, delta=0.1)
+        self.tone(1000, -80, 1)
+        self.assertIsNone(sound.strikes(self.folder / 'a.wav', 50))
+
+    def test_only_the_last_seconds_of_a_recording_count_if_so_asked(self):
+        loud, soft = (self.tone(50, db, 3, struck=True) for db in (-6, -40))
+        both = loud[44:] + soft[44:]
+        path = self.folder / 'a.wav'
+        path.write_bytes(loud[:40] + struct.pack('<I', len(both)) + both)
+        self.assertAlmostEqual(sound.strikes(path, 50)[0], -6.5, delta=0.1)
+        self.assertAlmostEqual(sound.strikes(path, 50, last=2.9)[0], -40.5, delta=0.3)
+
+    def test_a_beat_has_one_level_wherever_the_seconds_begin(self):
+        raw, path = self.tone(50, -6, 6, struck=True), self.folder / 'a.wav'
+        for later in (0, 1440, 4320):  # frames
+            path.write_bytes(raw[:44] + raw[44 + 4 * later:])
+            for hits, rings in sound.course(path, 50, every=2.0, struck=True):
+                self.assertAlmostEqual(hits, -6.5, delta=0.15)
+                self.assertAlmostEqual(rings, -22.1, delta=0.3)
+
+    def test_a_click_is_told_from_a_piece_that_was_lost(self):
+        raw, frame = self.tone(60, -12, 3), 4
+        self.assertEqual(sound.clicks(self.folder / 'a.wav'), [[], []])
+
+        def heard(*parts):
+            sounds = b''.join(parts)
+            (self.folder / 'a.wav').write_bytes(raw[:40] + struct.pack('<I', len(sounds)) + sounds)
+            return sound.clicks(self.folder / 'a.wav')
+        cut = 44 + frame * 48200  # a quarter of a wave after a whole number of them
+        self.assertEqual(heard(raw[44:cut], raw[44 + frame * 48000:]), [[1.004], []])
+        self.assertEqual(heard(raw[44:cut], bytes(frame * 480), raw[cut + frame * 480:]),
+                         [[], [1.004]])
+
     def test_each_channel_is_its_own(self):
         self.tone(600, -12, 1, channels=6, only=2)
         self.assertEqual([one is not None for one in self.level(600)],
@@ -394,7 +433,7 @@ class FakeInstaller(FakeWindows):
     def _restored(self, name):
         super()._restored(name)
         self.there, self.refuses, self.maker = 'nothing', False, False
-        self.turned = 0.6, 0  # bass and treble
+        self.turned, self.moves = (0.6, 0), 'still'  # bass and treble, and movement
 
     def _run(self, program, words):
         """The status of a command, after which `there` is what is there."""
@@ -440,7 +479,10 @@ class FakeInstaller(FakeWindows):
                     may = not self.refuses or 'status' in self.bad
                     said = f'Contour {"can" if may else "cannot"} be added here.'
                 elif words == 'status':
-                    said = 'said, bass {}, treble {}'.format(*self.turned)
+                    said = 'said, bass {}, treble {}, '.format(*self.turned)
+                    said += installer.MOVED[self.moves][0]
+                elif words.startswith('movement') and 'unmoved' not in self.bad:
+                    self.moves = words.split()[1]
                 elif words == 'help':
                     said = 'other' if 'help' in self.bad else installer.HELP.read_text().strip()
                 elif words.startswith(('bass', 'treble')) and 'deaf' not in self.bad:
@@ -472,6 +514,8 @@ class FakeInstaller(FakeWindows):
             elif one['do'] == 'play_long':
                 (out / 'engine.txt').write_text('now memory 5000 handles 1\n' * 8)
                 (out.parent / 'sound.wav').write_text('')
+            elif one['do'] == 'service' and 'service' in self.bad:
+                self.moves = 'still'
             elif one['do'] == 'sleep':
                 (out / 'sleep.txt').write_text('none')
         (out / 'contour.txt').write_text(''.join(lines))
@@ -483,12 +527,31 @@ class FakeInstaller(FakeWindows):
         # Where a start both plays and changes something, the sound is before the change.
         self.heard = getattr(self, 'heard', {})
         self.heard[out] = (before if steps[0]['do'] == 'play' else self.there) == 'whole'
-        self.stood = {**getattr(self, 'stood', {}), out: self.turned}
+        self.stood = {**getattr(self, 'stood', {}), out: (self.turned, self.moves)}
         return out
 
+    def _is_heard(self, out):
+        return self.heard[out] and 'silent' not in self.bad
+
+    def strikes(self, path, hertz, last=None):
+        """A note as it hits and as it rings."""
+        if hertz != installer.BEAT or 'no beat' in self.bad:
+            return None
+        less = installer.MOVED[self.stood[path.parent / 'out'][1]][1:3]
+        return [-6.5 - less[0], -22.0 - less[1]] if self._is_heard(path.parent / 'out') else [
+            -6.5, -22.0]
+
+    def clicks(self, path):
+        """One where the tone begins, and gaps of a busy host."""
+        clicks = 'click' in self.bad and self._is_heard(path.parent / 'out')
+        return [[1.0, 20.0] if clicks else [1.0], [5.0]]
+
     def levels(self, out, hertz):
-        less = installer.CURVES[self.stood[out]][hertz]
-        if not self.heard[out] or 'silent' in self.bad:
+        turned, moves = self.stood[out]
+        less = installer.CURVES[turned][hertz]
+        if moves != 'still' and hertz == installer.SOFT:
+            less = installer.MOVED[moves][3]
+        if not self._is_heard(out):
             less = 0
         if 'no treble' in self.bad and hertz == 10000:
             return [None] * 2
@@ -496,14 +559,18 @@ class FakeInstaller(FakeWindows):
 
 
 class Installer(InFolder):
-    # The seconds of a tone with Contour coming, off, on and going, some of them mixed.
-    TURNED = (None, -12.0, -12.0, None, -20.6, -20.6, -16.2, -12.0, -12.0, -20.6, -20.6, None,
-              -12.0, -12.0, -12.0)
+    # The seconds of a tone with Contour coming, off, on, moving, still and going, some mixed.
+    TURNED = (None, -12.0, -12.0, None, -20.6, -20.6, -16.2, -12.0, -12.0, -20.6, -20.6, -25.1,
+              -30.6, -30.6, -24.0, -20.6, -20.6, None, -12.0, -12.0, -12.0)
 
     def run_with(self, *bad, course=None, turned=TURNED):
-        fake = FakeInstaller(mock.Mock(home=self.folder), bad)
-        with mock.patch.object(sound, 'course', lambda path, hertz, every=1.0: list(turned) if
-                               every == 1.0 else course or [None, *[-7.0] * 8, None]), \
+        home = self.folder / f'run-{len(list(self.folder.iterdir()))}'
+        home.mkdir()
+        fake = FakeInstaller(mock.Mock(home=home), bad)
+        with mock.patch.object(sound, 'course', lambda path, hertz, every=1.0, struck=False: list(
+                               course or [None, *[[-7.0, -20.0]] * 8, None]) if struck else
+                               list(turned)), \
+                mock.patch.multiple(sound, strikes=fake.strikes, clicks=fake.clicks), \
                 mock.patch.object(installer.time, 'sleep'):
             installer.run(fake)
         return fake
@@ -523,12 +590,31 @@ class Installer(InFolder):
                          {'maker': 3.0, 'said': 'said', 'both': 11.6, 'after': 3.0})
         self.assertIn('sleep: ', installer.report(fake.results))
 
+    def test_a_movement_that_is_not_what_was_asked_for(self):
+        found = self.run_with().results['contour.exe: its movement']
+        self.assertEqual(found['hits'], ([5.29, 8.73], 19.5))
+        self.assertEqual(found['a program turned down low']['plain'], [-6.5, -22.0])
+        part = 'its movement'
+        wrong = self.wrong(self.run_with('unmoved'))
+        self.assertEqual(len([one for one in wrong[part] if 'status says' in one]), 6)
+        self.assertIn('hits: ([0.75, 1.21], 12.0) dB down, not [5.29, 8.73, 19.5]', wrong[part])
+        wrong = self.wrong(self.run_with('service'))
+        self.assertEqual(sorted(wrong), [part])
+        self.assertEqual(len(wrong[part]), 2)
+        self.assertTrue(all(one.startswith("after a restart of Windows' sound: ")
+                            for one in wrong[part]))
+        self.assertEqual(self.wrong(self.run_with('no beat'))[part], ['the beat is not heard'])
+        self.assertIn('hits: ([0.0, 0.0], 0) dB down, not [5.29, 8.73, 19.5]',
+                      self.wrong(self.run_with('silent'))[part])
+        (click,) = self.wrong(self.run_with('click'))[part]
+        self.assertEqual(click, 'clicks while the knob was turned: [1.0, 20.0], and without: [1.0]')
+
     def test_a_removal_that_leaves_something(self):
         wrong = self.wrong(self.run_with('remove'))
         self.assertEqual(sorted(wrong), sorted([
             'installed and removed', 'cut off', 'the power goes', 'the card begins anew',
             'the card is taken out', 'other cards', "beside a maker's effect", 'without rights',
-            'while it plays']))
+            'while it plays', 'its movement']))
         for text in ('certificate in Root', 'packages: 2', "folders: ['Contour']", 'key: True',
                      'listed: True', 'components: 1', 'cards: 1', 'journal: begun 1 loud card'):
             self.assertIn('killed at journal: ' + text, wrong['cut off'])
@@ -551,9 +637,10 @@ class Installer(InFolder):
 
     def test_knobs_that_do_not_turn(self):
         wrong = self.wrong(self.run_with('deaf'))
-        self.assertEqual(list(wrong), ['installed and removed', 'its curves'])
-        self.assertIn('bass 1, treble 1: status says said, bass 0.6, treble 0\n',
-                      wrong['its curves'])
+        self.assertEqual(list(wrong), ['installed and removed', 'its curves', 'its movement',
+                                       'the card is taken out'])
+        self.assertIn('bass 1, treble 1: status says said, bass 0.6, treble 0, movement 0 (still)'
+                      '\n', wrong['its curves'])
         self.assertIn('bass 1, treble 1: 10000 Hz is 8.9 dB down, not 6.7', wrong['its curves'])
 
     def test_a_pitch_that_is_not_there(self):
@@ -564,11 +651,13 @@ class Installer(InFolder):
 
     def test_settings_that_stay_after_the_removal(self):
         self.assertEqual(self.wrong(self.run_with('settings')), {
-            'installed and removed': ['settings: 2'] * 2})
+            'installed and removed': ['settings: 2'] * 2, 'its movement': ['settings: 2'],
+            'the card is taken out': ['settings: 2']})
 
     def test_settings_that_were_never_seen_prove_nothing(self):
-        self.assertEqual(self.wrong(self.run_with('no settings')), {'installed and removed': [
-            'no setting is stored where it is looked for']})
+        self.assertEqual(self.wrong(self.run_with('no settings')), {
+            name: ['no setting is stored where it is looked for']
+            for name in ('installed and removed', 'the card is taken out')})
 
     def test_a_help_that_is_not_the_one_in_the_file(self):
         self.assertEqual(self.wrong(self.run_with('help')), {
@@ -609,11 +698,23 @@ class Installer(InFolder):
         self.assertEqual(wrong, {'while it plays': ['heard: [-12]']})
 
     def test_an_hour_with_a_gap(self):
-        for course in ([None, *[-7.0] * 4, None, *[-7.0] * 4], [-7.0] * 4 + [-8.0] * 4):
+        same = [-7.0, -20.0]
+        for course in ([None, *[same] * 4, None, *[same] * 4], [same] * 4 + [[-8.0, -20.0]] * 4,
+                       [same] * 4 + [[-7.0, -21.0]] * 4):
             fake = self.run_with(course=course)
             self.assertEqual(self.wrong(fake), {'an hour': ['the level changed']})
             shutil.rmtree(self.folder)
             self.folder.mkdir()
+
+    def test_a_few_seconds_of_a_busy_host_are_told_and_are_no_change(self):
+        same, odd = [-7.0, -20.0], [-7.0, -18.0]
+        self.assertEqual(installer.steady([None, *[same] * 20, odd, *[same] * 20])[1:],
+                         (True, [odd]))
+        self.assertFalse(installer.steady([same, odd] * 20)[1])
+        self.assertFalse(installer.steady([same] * 100 + [odd] * 8)[1])  # at the end
+        fake = self.run_with(course=[*[same] * 20, odd, *[same] * 20])
+        self.assertEqual(self.wrong(fake), {})
+        self.assertEqual(fake.results['contour.exe: an hour']['others'], [odd])
 
     def test_only_the_parts_that_are_named(self):
         fake = FakeInstaller(mock.Mock(home=self.folder))
