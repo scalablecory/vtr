@@ -10,6 +10,7 @@ printed, the stack of each thread, with its name; it counts as failed, and its t
 any other failed file is not kept as the usual one. All that a file started ends with it, also
 when it passed (mutate/contain.py)."""
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -82,5 +83,19 @@ def main(argv, root=unit_tests.deps_reach.ROOT, limit_of=limit, **kwargs):
         unit_tests.run_file, unit_tests.write_times = before
 
 
+def interrupted(*_):
+    """On a Ctrl-C, or commit_checks.py's, which reaches this process alone: passed on to the tests
+    that run, for each clears up after itself then. Their supervisors, each the first of its
+    session, go on until they have ended."""
+    for pid in contain.descendants():
+        try:
+            if os.getsid(pid) != pid:
+                os.kill(pid, signal.SIGINT)
+        except OSError:
+            pass  # it has ended
+    raise KeyboardInterrupt
+
+
 if __name__ == '__main__':
+    signal.signal(signal.SIGINT, interrupted)
     sys.exit(main(sys.argv[1:]))

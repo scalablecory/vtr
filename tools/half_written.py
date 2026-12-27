@@ -8,7 +8,9 @@ such a file for built, since its name, time and often its size are there.
                                             again; not while a build or a program of it runs
 
 It looks at what ninja's log says is built, and at the files of CMake's configuration, in each
-folder of build/ that ninja builds in: what the log does not have, ninja makes again by itself.
+folder of build/ that ninja builds in: an output that the log does not have, ninja makes again by
+itself. A boot image or a .pdb that a link makes beside its output, without telling ninja, is looked
+at too, and --delete takes that output with it, or ninja would not link again.
 Half written is an object, an archive, a program or a file of the configuration that is empty or
 begins with zeros, an ELF file whose end is missing or zeros, and any other output that is nothing
 but zeros in its first 64 KB. An output of another kind that is empty is left alone: a stamp is so
@@ -27,6 +29,7 @@ import re
 import stat
 import struct
 import sys
+import typing
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
@@ -34,7 +37,9 @@ import in_use  # noqa: E402
 
 PRODUCT = re.compile(r'\.(o|obj|a|lib|so(\.\d+)*|d|exe|dll|efi|elf|pcm|gch|pdb|ddi)$')
 CONFIGURATION = re.compile(r'(^|/)(build\.ninja|CMakeCache\.txt|cmake_install\.cmake|'
-                           r'CTestTestfile\.cmake|CMakeFiles/(.*/)?[^/]*\.(cmake|ninja))$')
+                           r'CTestTestfile\.cmake|CMakeFiles/(.*/)?[^/]*\.(cmake|ninja)|'
+                           r'(generated|emulated)/.*)$')
+BESIDE = ('.efi', '.img', '.pdb', '.lib')
 TREE = ('build.ninja', '.ninja_log', 'CMakeCache.txt')  # one of them marks where ninja builds
 HEAD = 16
 MUCH = 1 << 16
@@ -48,7 +53,7 @@ def torn(path, product=True):
     """Why the file is half written, or None. Of what is no `product` only zeros count."""
     try:
         if not os.lstat(path).st_size:
-            return 'is empty' if product else None
+            return 'is empty' if product or path.endswith('.img') else None
         with open(path, 'rb', buffering=0) as f:
             head = f.read(64)
             if not head[:HEAD].strip(b'\0'):
@@ -88,27 +93,47 @@ def outputs(tree):
         return set()
 
 
+class Broken(typing.NamedTuple):
+    path: str
+    why: str
+    tree: str  # the ninja folder that it is in
+    product: bool
+    configuration: bool  # CMake makes it, not ninja
+    of: tuple  # the outputs with which ninja makes it, though its log has them alone
+
+
+def beside(outputs_):
+    """{a file that a linker or a command after it may write: the outputs of that name}."""
+    found = {}
+    for path in sorted(outputs_):
+        for ending in BESIDE:
+            found.setdefault(os.path.splitext(path)[0] + ending, []).append(path)
+    return {path: tuple(of) for path, of in found.items() if path not in outputs_}
+
+
 def look(build):
-    """([(path, why, the ninja folder that it is in, whether it is a product)], [(path, why it
-    cannot be looked at)], how many files were looked at)."""
+    """([Broken], [(path, why it cannot be looked at)], how many files were looked at)."""
     found, unread, looked, trees = [], [], 0, {}
     for at, dirs, files in os.walk(build, onerror=lambda e: unread.append(
             (e.filename, 'cannot be read: %s' % e.strerror))):
         dirs[:] = [d for d in dirs if not d.endswith('corpus')]
         tree = trees.get(os.path.dirname(at))
         if tree is None and at != build and any(name in files for name in TREE):
-            tree = at, outputs(at)
+            made = outputs(at)
+            tree = at, made, beside(made)
         trees[at] = tree
         for path in (os.path.join(at, name) for name in files if tree):
-            configuration = CONFIGURATION.search(os.path.relpath(path, tree[0]))
+            of = tree[2].get(path, ())
+            configuration = path not in tree[1] and not of and bool(
+                CONFIGURATION.search(os.path.relpath(path, tree[0])))
             mode = os.lstat(path).st_mode if os.path.lexists(path) else 0
-            if stat.S_ISREG(mode) and (configuration or path in tree[1]):
+            if stat.S_ISREG(mode) and (configuration or of or path in tree[1]):
                 product = bool(configuration or PRODUCT.search(path) or mode & 0o111)
                 looked += 1
                 try:
                     why = torn(path, product)
                     if why:
-                        found.append((path, why, tree[0], product))
+                        found.append(Broken(path, why, tree[0], product, configuration, of))
                 except Unreadable as e:
                     unread.append((path, str(e)))
     return found, unread, looked
@@ -117,12 +142,15 @@ def look(build):
 def delete(found):
     """Deletes `found`, and says what it cannot; how many of them are left."""
     left = 0
-    for path, _, _, product in found:
+    for f in found:
         try:
-            if torn(path, product):  # asked again: a build may have made it anew since
-                os.unlink(path)
+            if torn(f.path, f.product):  # asked again: a build may have made it anew since
+                for path in f.of:  # before the file itself, by which the next run finds them
+                    if os.path.lexists(path):
+                        os.unlink(path)
+                os.unlink(f.path)
         except (OSError, Unreadable) as e:
-            print('not deleted: %s: %s' % (path, e))
+            print('not deleted: %s: %s' % (f.path, e))
             left += 1
     return left
 
@@ -135,9 +163,11 @@ def checkout(root, deleting):
                           else 'there is none'))
         return 2 if os.path.islink(build) else 0
     found, unread, looked = look(build)
-    for path, why, _, _ in found:
-        size = os.lstat(path).st_size if os.path.lexists(path) else 0
-        print('%s %s (%s bytes)' % (os.path.relpath(path, root), why, format(size, ',')))
+    for f in found:
+        size = os.lstat(f.path).st_size if os.path.lexists(f.path) else 0
+        print('%s %s (%s bytes)%s' % (os.path.relpath(f.path, root), f.why, format(size, ','),
+                                      ', made with ' + ', '.join(map(os.path.basename, f.of))
+                                      if f.of else ''))
     for path, why in unread:
         print('%s %s' % (os.path.relpath(path, root), why))
     print('%s: %d of %d files are half written%s' % (
@@ -145,9 +175,10 @@ def checkout(root, deleting):
     if not found:
         return 1 if unread else 0
     if not deleting:
-        print('--delete deletes them: the next build makes them again')
+        print('--delete deletes them, and what they were made with: the next build makes them '
+              'again')
         return 1
-    trees = sorted({tree for _, _, tree, _ in found})
+    trees = sorted({f.tree for f in found})
     users = [user for tree in trees for user in in_use.users(tree, writers_only=True)]
     if users:
         print('[REFUSED] nothing was deleted, for a file that is being written looks the same: '
@@ -156,7 +187,7 @@ def checkout(root, deleting):
     left = delete(found)
     print('deleted %d' % (len(found) - left))
     for tree in trees:
-        if any(t == tree and CONFIGURATION.search(os.path.relpath(p, t)) for p, _, t, _ in found):
+        if any(f.tree == tree and f.configuration for f in found):
             print('its configuration lost a file, so configure it again: ' +
                   os.path.relpath(tree, root))
     return 1 if left or unread else 0

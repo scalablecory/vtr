@@ -3091,15 +3091,17 @@ Done:
     arguments, with count, sum and largest.
   - [x] `rewrap.py` (tools batch 22 did this) leaves "Usage guide unchanged:" at the start
     of its line, where the release check looks for it.
-- [ ] **N149.** From the self-review of a device that joins a real network (2026-12-27).
-  - [ ] A namespace trial as a tool, from the parts of `tools/netns/example_net.py`: a
+- [x] **N149.** From the self-review of a device that joins a real network (2026-12-27).
+  - [x] A namespace trial as a tool, `tools/netns/cable_trial.py` over `sweep.py`: a
     program, the server's options, and a list such as `3:off 14:on` for the cable; it
     prints both logs as one, by time. With a sweep over the length of an outage: a fault
     that showed only from 11 to 16 s was found by chance.
-  - [ ] `usage.py refresh` keeps each `...` of an output where the lines around it still
-    match, and prints what it could not place.
-  - [ ] `check.py warm` gives the jobs of a finished preset to the others: linux-asan
-    built alone on one job for eight minutes.
+  - [x] `usage.py refresh` keeps each `...` of an output where its line, or the lines
+    around it, still match, and prints what it could not place.
+  - [x] `check.py warm` gives each preset four jobs at least, so that with few jobs they
+    build one after another: linux-asan built alone on one job for eight minutes. That a
+    finished preset gives its jobs to the others needs ninja 1.13's job server; 1.11 is
+    here. With eight jobs the last preset may still build on four.
   - [x] `commit_checks.py --commit` refuses a message file that is older than the last
     commit.
 - [ ] **N148.** From the self-review of a drive's smaller erase (2026-12-27).
@@ -3552,10 +3554,11 @@ Done:
   - [x] Kept low, by decision: the lines of hello-web's program in the wide layout (21),
     which touch each other, and the parts of the studio's previews (18 to 23). These are
     pictures of a page, though a click on one gives it a color of its own.
-- [ ] **N153.** `examples/website/tests/mutations.json` #166 survives ("the code and what
-  is beside it do not end together", by `website_first_test`): nothing tests that the code
-  on the first page ends with what is beside it. It survived before N152 too, at
-  `05771dac5`. (Tools batch 22's follow-up, 2026-12-27.)
+- [x] **N153.** `website_first_test` asks that the code on the first page ends with what is
+  beside it, over 800 pixels, and that the link there ends less than 100 above, so
+  `examples/website/tests/mutations.json` #166 ("the code and what is beside it do not end
+  together") is killed. The old check asked only for one direction. (Tools batch 22's
+  follow-up, 2026-12-27.)
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given

@@ -165,6 +165,45 @@ class Builds(unittest.TestCase):
             self.assertEqual(self.run_it('--delete', 'done')[0], 2)
         self.assertTrue((tree / 'build/linux-gcc/vtr/a.o').exists())
 
+    def test_who_comes_right_after_the_question_gets_the_build_back(self):
+        tree, begun, before = self.worker('done'), [], self.files()
+        self.addCleanup(lambda: [(p.kill(), p.wait()) for p in begun])
+        ask = worktree_builds.why_stays
+
+        def asked(*args):
+            why = ask(*args)
+            begun.append(subprocess.Popen(['sleep', '60'], cwd=tree / 'build/linux-gcc'))
+            return why
+        with mock.patch.object(worktree_builds, 'why_stays', asked):
+            status, out = self.run_it('--delete', 'done')
+        self.assertEqual(status, 2)
+        self.assertIn('done stays: in use: sleep (%d)' % begun[0].pid, out)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(sorted(p.name for p in (tree / 'build').iterdir()),
+                         ['brief.md', 'for-owner', 'linux-gcc', 'songs', 'standalone'])
+
+    @unittest.skipIf(os.getuid() == 0, 'root reads everything')
+    def test_a_build_that_cannot_be_read_does_not_stop_the_others(self):
+        tree = self.worker('shut')
+        self.worker('done')
+        (tree / 'build').chmod(0)
+        self.addCleanup((tree / 'build').chmod, 0o755)
+        status, out = self.run_it()
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r'(?m)^stays +0\.0 GB  shut  .*Permission denied')
+        self.assertIn('can go', out)
+        self.assertNotEqual(self.run_it('--delete', 'shut', 'done')[0], 0)
+        self.assertFalse((self.dir / 'done/build/linux-gcc').exists())
+
+    def test_a_worktree_inside_the_checkout_that_lost_its_git_file_stays(self):
+        self.dir = self.main / '.claude/worktrees'
+        self.write(self.main, '.gitignore', 'build\n.claude\n')
+        self.commit(self.main, 'ignores them')
+        tree = self.worker('inside')
+        self.assertIn('can go', self.run_it()[1])
+        (tree / '.git').unlink()
+        self.stays('inside', 'git takes it for a part of %s' % self.main)
+
     def test_what_a_stopped_deletion_left_is_found_again(self):
         tree = self.worker('done')
 

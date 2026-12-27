@@ -6,6 +6,9 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -92,6 +95,31 @@ class ToolTests(unittest.TestCase):
         self.assertIn('\n[FAIL] test_hangs.py was ended after ', out)
         for name in ('passed', 'hung'):
             self.assertFalse(runs((self.root / name).read_text().strip()), name)
+
+    def test_a_test_clears_up_when_the_run_is_interrupted(self):
+        self.write(test_waits=HEAD + '''    def test_a(self):
+        try:
+            open(%r, 'w').close()
+            time.sleep(30)
+        finally:
+            open(%r, 'w').close()
+''' % (str(self.root / 'begun'), str(self.root / 'cleared')))
+        run = ('import signal, sys; sys.path.insert(0, %r); import tool_tests; '
+               'signal.signal(signal.SIGINT, tool_tests.interrupted); '
+               'tool_tests.main([], %r, lambda usual: 50, listed=())' % (
+                   str(TOOLS), str(self.root)))
+        with subprocess.Popen([sys.executable, '-c', run], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as p:
+            try:
+                for _ in range(2000):
+                    if (self.root / 'begun').exists():
+                        break
+                    time.sleep(0.01)
+                p.send_signal(signal.SIGINT)
+                p.wait(20)
+            finally:
+                p.kill()
+        self.assertTrue((self.root / 'cleared').exists())
 
     def test_a_test_that_never_passed_here_is_told_so(self):
         self.write(test_hangs=HANGS % str(self.root / 'child'))

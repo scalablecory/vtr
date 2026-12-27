@@ -143,6 +143,32 @@ class HalfWritten(unittest.TestCase):
                       'build/standalone/x\n', out)
         self.assertNotIn('again: build/p\n', out)
 
+    def test_an_image_that_a_link_makes_without_telling_ninja_takes_its_program_with_it(self):
+        self.log('p', 'x.elf', 'y.elf', 'z.elf', 'w.elf')
+        for name in 'xyzw':
+            self.write('build/p/%s.elf' % name, elf())
+        self.write('build/p/x.efi', ZEROS)
+        self.write('build/p/y.img', b'')
+        whole = [self.write('build/p/z.img', ZERO_HEAD), self.write('build/p/other.efi', ZEROS)]
+        self.write('build/p/w.efi', b'MZ' + ZEROS)
+        status, out = self.run_it()
+        self.assertEqual(status, 1)
+        self.assertIn('build/p/x.efi begins with zeros (5,000 bytes), made with x.elf\n', out)
+        self.assertIn('build/p/y.img is empty (0 bytes), made with y.elf\n', out)
+        self.assertEqual(self.run_it('--delete')[0], 0)
+        self.assertEqual({p.name for p in (self.root / 'build/p').iterdir()} - {
+            'build.ninja', '.ninja_log'}, {'z.elf', 'w.elf', 'w.efi', *(p.name for p in whole)})
+
+    def test_what_the_configuration_writes_makes_it_run_again(self):
+        self.write('build/p/generated/x/page.hpp', b'')
+        self.write('build/p/generated/made.hpp', b'')
+        self.log('p', 'generated/made.hpp')  # by ninja, and it may be empty
+        status, out = self.run_it('--delete')
+        self.assertEqual(status, 0)
+        self.assertIn('build/p/generated/x/page.hpp is empty', out)
+        self.assertIn('configure it again: build/p\n', out)
+        self.assertTrue((self.root / 'build/p/generated/made.hpp').exists())
+
     @unittest.skipIf(os.getuid() == 0, 'root reads and deletes everything')
     def test_a_file_that_cannot_be_read_or_deleted_does_not_stop_the_others(self):
         self.write('build/p/vtr/b.o', ZEROS, 0)
@@ -187,7 +213,7 @@ class HalfWritten(unittest.TestCase):
     def test_a_file_made_again_meanwhile_stays(self):
         path = self.write('build/p/vtr/a.o', ZEROS)
         found, _, _ = half_written.look(str(self.root / 'build'))
-        self.assertEqual([f[0] for f in found], [str(path)])
+        self.assertEqual([f.path for f in found], [str(path)])
         path.write_bytes(elf())
         half_written.delete(found)
         self.assertTrue(path.exists())

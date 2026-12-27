@@ -36,15 +36,16 @@ that no item lists. `--batch 13` takes 13a and 13b too.
 
 `refresh` is what to run after an example changed: it formats the examples, builds and runs them on
 linux-gcc (those that only Clang's program prints on linux-clang, a Windows backend's on
-windows-clang), writes the outputs (one that holds `...` is only compared) and syncs. Read the
-outputs it names: from then on they are the claim. `sync` rewrites the text of the blocks, never
-their markers or the prose around them, but for the sentence above the list of frictions and the
-line that ends the first section, a link to "In your own program". That is a part of the index file
-whose code blocks are whole files, which `index` writes too. So are the root README's, but for
-its `sh` blocks: commands, which no file holds. `check` fails when the index is stale, a guide's
-block is not its example's text or the README's not its file's, one of those two lines is missing,
-a command of the root README names a script, host, test or component that is not there, or an open
-phase 12l lists what is no component or one twice.
+windows-clang), writes the outputs (each `...` whose line, or whose lines around it, still match
+stays; it names the others, to be put back by hand) and syncs. Read the outputs it names: from then
+on they are the claim. `sync` rewrites the text of the blocks, never their markers or the prose
+around them, but for the sentence above the list of frictions and the line that ends the first
+section, a link to "In your own program". That is a part of the index file whose code blocks are
+whole files, which `index` writes too. So are the root README's, but for its `sh` blocks: commands,
+which no file holds. `check` fails when the index is stale, a guide's block is not its example's
+text or the README's not its file's, one of those two lines is missing, a command of the root README
+names a script, host, test or component that is not there, or an open phase 12l lists what is no
+component or one twice.
 
 `numbers` lists each number with a unit in a guide's text that neither an example's output
 nor the README has. It is for a reader to look through: many are fair, as an input is.

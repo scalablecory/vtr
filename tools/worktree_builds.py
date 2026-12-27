@@ -101,6 +101,9 @@ def why_stays(directory, locked, strays):
     """[why nothing of this worktree may be deleted]. `strays`: merge.py's."""
     reasons = [locked] if locked else []
     try:
+        top = os.path.realpath(out(directory, 'rev-parse', '--show-toplevel').strip())
+        if top != directory:  # its .git is gone, and git answers for the checkout around it
+            raise RuntimeError('git takes it for a part of ' + top)
         loose, begun, left = strays(directory)[0], unfinished(directory), unmerged(directory)
         if loose:
             reasons.append('not committed: %s%s' % (
@@ -132,7 +135,11 @@ def builds(root, args, strays):
         return max(delete(name, known.get(name), strays) for name in args.delete)
     rows = []
     for name, (directory, locked) in known.items():
-        folders = build_folders(directory)
+        try:
+            folders = build_folders(directory)
+        except OSError as e:
+            rows.append((False, 0, name, str(e)))
+            continue
         if folders:
             why = why_stays(directory, locked, strays)
             rows.append((not why, size(folders), name, '; '.join(why) or self_review(directory)))
@@ -146,21 +153,32 @@ def builds(root, args, strays):
 
 
 def delete(name, worktree, strays):
-    folders = build_folders(worktree[0]) if worktree else []
-    held = size(folders) if folders else 0  # takes seconds, so before the question
-    why = why_stays(*worktree, strays) if worktree else ['there is no other worktree of this name']
-    if why:
+    def refused(why):
         print('[REFUSED] %s stays: %s' % (name, '; '.join(why)))
         return REFUSED
+    if not worktree:
+        return refused(['there is no other worktree of this name'])
     try:
+        folders = build_folders(worktree[0])
+        held = size(folders) if folders else 0  # takes seconds, so before the question
+        why = why_stays(*worktree, strays)
+        if why:
+            return refused(why)
         # Each out of its place first: what is left when this is stopped is no build of
         # anybody's, and has a name by which the next run finds it.
-        going = []
+        going, moved = [], []
         for folder in folders:
             going.append(folder)
             if not os.path.basename(folder).startswith(GOING):
                 going[-1] = tempfile.mkdtemp(prefix=GOING, dir=os.path.join(worktree[0], 'build'))
-                os.rename(folder, os.path.join(going[-1], os.path.basename(folder)))
+                moved.append((os.path.join(going[-1], os.path.basename(folder)), folder))
+                os.rename(folder, moved[-1][0])
+        users = [user for folder in going for user in in_use.users(folder)]
+        if users:  # who came after the question; what comes from now on finds no folder
+            for now, before in moved:
+                os.rename(now, before)
+                os.rmdir(os.path.dirname(now))
+            return refused(['in use: ' + users[0]])
         for folder in going:
             shutil.rmtree(folder)  # which follows no link
     except OSError as e:

@@ -72,7 +72,7 @@
  {"file": "tools/warm.py", "why": "the probe's presets are not built", "from": "            found.setdefault(preset, [])\n", "to": "            pass\n", "cmd": "python3 -m unittest -q -f tools/tests/test_warm.py"},
  {"file": "tools/warm.py", "why": "a failed build of one component passes for its preset", "from": "        ok = tests is not None and built and ok", "to": "        ok = tests is not None and ok", "cmd": "python3 -m unittest -q -f tools/tests/test_warm.py"},
  {"file": "tools/warm.py", "why": "each preset takes all the jobs", "from": "    return side, jobs // side", "to": "    return side, jobs", "cmd": "python3 -m unittest -q -f tools/tests/test_warm.py"},
- {"file": "tools/warm.py", "why": "more presets than jobs run at a time", "from": "min(count, SIDE_BY_SIDE, jobs)", "to": "min(count, SIDE_BY_SIDE)", "cmd": "python3 -m unittest -q -f tools/tests/test_warm.py"},
+ {"file": "tools/warm.py", "why": "with few jobs each preset builds on one", "from": "max(1, jobs // JOBS)", "to": "jobs", "cmd": "python3 -m unittest -q -f tools/tests/test_warm.py"},
  {"file": "tools/warm.py", "why": "a failed preset passes the call", "from": "    return 1 if failed else 0\n\n\ndef note", "to": "    return 0\n\n\ndef note", "cmd": "python3 -m unittest -q -f tools/tests/test_warm.py"},
  {"file": "tools/warm.py", "why": "a gate names warm for presets that it has tested", "from": " and not times.own.get(step) and", "to": " and", "cmd": "python3 -m unittest -q -f tools/tests/test_warm.py"},
  {"file": "tools/gate_checks.py", "why": "precheck names the components that it looked at as others", "from": "found - {None}} - set(names))", "to": "found - {None}})", "cmd": "python3 -m unittest -q -f tools/tests/test_check_gate.py"},
