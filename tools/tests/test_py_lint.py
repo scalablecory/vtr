@@ -99,6 +99,14 @@ class Changed(unittest.TestCase):
         self.assertEqual(py_lint.check(files, base, self.root),
                          [('other.py', 1, 'imports os, which it does not use')])
 
+    def test_an_added_search_that_follows_links_is_refused(self):
+        text = ('import glob\nimport os\nprint(glob.glob("**/a", recursive=True))\n'
+                'print(list(os.walk(".", followlinks=True)))\nprint(list(os.walk(".")))\n'
+                'print(glob.glob("**/a", recursive=False))\n')
+        self.assertEqual([(line, why.split('=')[0]) for line, why in
+                          py_lint.problems('a.py', text)], [(3, 'recursive'), (4, 'followlinks')])
+        self.assertEqual([line for line, _ in py_lint.problems('a.py', text, {1, 4})], [4])
+
     def test_a_file_given_by_name_is_checked_whole(self):
         self.assertEqual([line for _, line, _ in py_lint.check(['old.py'], None, self.root)],
                          [1])

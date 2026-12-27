@@ -3070,9 +3070,11 @@ Done:
   - [ ] `check.py test` shows the last output of a script test that timed out.
   - [ ] A worktree's `build/` goes when its self-review is merged: `merge.py` says so, or
     does it. 91 worktrees held 187 GB, and the disk ran full.
-  - [ ] No tool's search of the tree follows a link: `glob` with `**` does. A link in
-    `build/scratch` to its own worktree kept `gate.py`'s `cmake_dep_names` busy for 80
-    minutes in a commit (that one is repaired with the batch "a disk in one line").
+  - [x] No tool's search of the tree follows a link: `py_lint.py` refuses an added
+    `recursive=True` and `followlinks=True` (`glob` with `**` follows, `pathlib` does not;
+    `tools/` had one more, over QEMU's directory). A link in `build/scratch` to its own
+    worktree kept `gate.py`'s `cmake_dep_names` busy for 80 minutes in a commit (that one
+    is repaired with the batch "a disk in one line").
   - [x] `commit_checks.py`, and `merge.py check` with it, ends a tool test that takes ten
     times its usual time, and names it with what it was doing (`tools/tool_tests.py`;
     nobody was told for those 80 minutes).
