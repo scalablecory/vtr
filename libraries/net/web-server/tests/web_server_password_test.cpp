@@ -443,10 +443,19 @@ TEST_CASE("web server password: a stranger's body is thrown away, and the connec
         for (const char c : text)
           chunked += std::string("1\r\n") + c + "\r\n";
         on.got.push_back(co_await answer_to(on.net, chunked + "0\r\n\r\n"));
+        // Its start would be the page's form, and the last piece is too much.
+        caller slow(on.net);
+        (void)co_await slow.connect();
+        (void)co_await slow.say(chunked);
+        on.got.push_back(co_await slow.hear(100_ms));
+        (void)co_await slow.say("400\r\n" + std::string(1024, 'x') + "\r\n0\r\n\r\n");
+        on.got.push_back(co_await slow.hear());
         on.stop();
       },
       web::password{});
-  REQUIRE(at.got.size() == 5u);
+  REQUIRE(at.got.size() == 7u);
+  CHECK_EQ(at.got[5], "");
+  CHECK(at.got[6].starts_with("HTTP/1.1 403 "));
   CHECK(at.got[0].starts_with("HTTP/1.1 403 "));
   CHECK(at.got[1].starts_with("HTTP/1.1 200 "));
   CHECK(at.got[1].ends_with("off"));

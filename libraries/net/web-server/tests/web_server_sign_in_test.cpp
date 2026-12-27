@@ -163,8 +163,8 @@ TEST_CASE("web server sign in: its file, and what is none") {
   CHECK_EQ(shown(again), the_password);
   for (const std::string& text :
        {std::string(), std::string("\n"), std::string("k7qm-x3fd"), std::string("my password"),
-        std::string("k7qm-x3fd-9tz0\nk7qm-x3fd-9tz0\n"), "k7qm-x3fd-9tz0" + std::string(51, '\n'),
-        std::string("vtr https key 1\nthe key")}) {
+        std::string("subcutaneous"), std::string("k7qm-x3fd-9tz0\nk7qm-x3fd-9tz0\n"),
+        "k7qm-x3fd-9tz0" + std::string(51, '\n'), std::string("vtr https key 1\nthe key")}) {
     own_password one;
     try {
       one.take_file(bytes(text));
@@ -204,6 +204,7 @@ TEST_CASE("web server sign in: Basic, with any name (RFC 7617)") {
   CHECK(basic(at, "k7qm-x3fd-9tz0") == given::wrong);    // no colon
   CHECK(basic(at, "a::k7qm-x3fd-9tz0") == given::wrong); // the first one ends the name
   CHECK(basic(at, "a:" + std::string(100, '-') + the_password.data()) == given::wrong);
+  CHECK(basic(at, "a:k7qm-x3fd-9tz0" + std::string(100, '-')) == given::wrong);
   const std::string right = base64(":k7qm-x3fd-9tz0"); // 15 bytes, so without a pad
   CHECK(by(at, "authorization: BASIC   " + right + " \r\n") == given::right);
   for (const std::string& value :
@@ -490,7 +491,7 @@ TEST_CASE("web server sign in: nothing of the password stays on the stack") {
   const auto left = [&](auto work) {
     testing::own_stack stack;
     stack.run(work);
-    return stack.holds(bytes(whole).first(8));
+    return stack.holds(bytes(whole).first(8)) || stack.holds(bytes("k7qm-x3f"));
   };
   CHECK(left([&] { // what is there is found
     volatile char copy[12];
@@ -498,6 +499,12 @@ TEST_CASE("web server sign in: nothing of the password stays on the stack") {
   }));
   CHECK(!left([&] { (void)door().who.in_head(asks.head); }));
   CHECK(!left([&] { (void)door().who.in_form("password=k7qmx3fd9tz0"); }));
+  // Each function alone, before a later one writes over what it left.
+  const door here;
+  const own_password& it = here.who.password;
+  CHECK(!left([&] { (void)it.is(whole); }));
+  std::array<std::byte, own_password::most_file> file;
+  CHECK(!left([&] { (void)it.to_file(file); }));
   CHECK(!left([&] {
     const door at;
     own_password again;
