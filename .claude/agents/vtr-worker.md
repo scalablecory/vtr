@@ -337,7 +337,10 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A new core whose answer a slow and plain way can give too (a count, a model, the old
   code) has that way as its first commit, with random inputs through both; the core comes
   after it. A model that has to be made milder to pass says what it now forgives, and a
-  test bounds that.
+  test bounds that. What keeps the sayings of many others and tells their sum has such a
+  model before its first reader, who gets it too: it found 10 of one reader's 26 faults.
+- After a merge of main, build the users of each interface that your branch changed
+  (`check.py list --users`): main may hold a new one.
 - A new enumerator changes every `switch` over its type. A line that it forces in a
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.

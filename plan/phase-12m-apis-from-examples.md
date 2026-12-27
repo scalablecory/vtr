@@ -372,10 +372,13 @@ stack) go together.
             group of IPv6.
       - [ ] Two machines with one host name that offer one service name, each on a link of
             its own, are given as one, with one address.
-      - [ ] An image that has a browser has some 38 KB more code than with the one before,
-            and 9 KB more tables (`.text` of `freestanding_link_probe`: 38,592 bytes on
-            `kvm-x86_64`, 38,912 on `qemu-aarch64`); one without
+      - [ ] A browser costs an image 75,168 bytes of `.text` and 10,000 of `.rodata`
+            (`fridge_uefi` on `kvm-x86_64` with a followed browser put in for a trial, a
+            sixth of it other parts of the stack that it brings in); one without
             (`hello_web`, `fridge_uefi`) has none. What less would do is not looked for.
+            `freestanding_link_probe` grew by 38,592 bytes, which is not that cost: it has
+            a second table of its own and never calls `next()`, so most of the book's work
+            is not linked there. No image in the tree has a browser.
       - [ ] A printer that speaks four ways over both families costs 6,152 bytes, for the
             texts and for a list over all links beside the tables. What less would do is
             not looked for.

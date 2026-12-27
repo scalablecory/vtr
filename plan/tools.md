@@ -3026,6 +3026,9 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N146.** `check_release.py` compares the titles of the hazards in a README and its
+  CHANGELOG below 0.4.0 too, where the CHANGELOG lists them. (Self-review of
+  `service_browser`, 2026-12-27.)
 - [ ] **N145.** From the self-review of tools batch 21 (2026-12-27).
   - [ ] `commit_checks.py` takes `--amend`: the message of a commit that is made again has
     the subject of the last one, and is refused.
