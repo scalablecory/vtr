@@ -450,16 +450,22 @@ the owner.
             by Microsoft (only for giving it to others), protected films, which are tried
             there in a minute.
 - [ ] That the effect learns how much room the music really needs. The room of today is
-      for a tone at the pitch that goes up the most; on the website the two songs need
-      about 3 dB. The lead asks for a level that goes down gently when it must and never
-      up while something plays, with no limiter and no pumping. Claude's ideas, and the
-      owner decides by listening:
+      for a tone at the pitch that goes up the most. At full level the website's two songs
+      need nearly all of it at `orange`, still: 10.7 and 11.7 dB of 12.0 (this item said
+      "about 3 dB" until 2026-12-26, which was wrong). Of 37 songs with much bass the
+      middle one needs 10.1 dB and the highest 11.7. With "Deeper as it rings" it is 13.6
+      and 15.2 of 18.5, with "Deeper as it hits" 14.6 and 16.3 of 19.5; a tone of full
+      scale at 20 Hz that is held reaches 18.4 of the 18.5. So a learned level gives about
+      1 dB at still for a loud record, 4 dB with a movement, and 4 to 8 dB for the two
+      songs where a service turns them down to -14 LUFS. The lead asks for a level that
+      goes down gently when it must and never up while something plays, with no limiter
+      and no pumping. Claude's ideas, and the owner decides by listening:
       - **A. Begin at the full room, and remember.** The effect measures what each sound
         would have needed, and comes up only in a pause of some seconds, to that and 1 dB
         more. The output's store keeps it. The first loud beat is clean, always. One hears
         the first song as soft as today, and the next one louder. If a later song needs
         more, B's way down follows.
-      - **B. Begin at what music needs, about 3 dB, and go down.** The first loud beat
+      - **B. Begin 3 dB down, and go down from there.** The first loud beat
         that needs more goes over full scale, and Windows' own limiter takes that off for
         the moment, as it does today with some music. Then all of the sound sinks by about
         1 dB a second until it fits, and stays there until a pause. One hears a chorus
