@@ -332,7 +332,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Framing: 45 frame-error cases, SETTINGS, windows at their limits, CONTINUATION, abuse
   limits, GOAWAY, malformed requests and responses, RFC 9218 ordering
   (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); the edge cases
-  other suites test, owed answers and reset streams (18 cases of `http2_edges_test`);
+  other suites test, owed answers and reset streams (19 cases of `http2_edges_test`);
   prepared sets and
   heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
 - The server and the client over simulated streams with partial writes and seeds (the

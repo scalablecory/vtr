@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Tests: a client out of stream IDs opens no more streams (RFC 9113 5.1.1), its IDs
+  started at 2^31-3 through `connection_test_access`, a friend of `connection` that only
+  the tests define.
 - Fixed: a request's Host is compared with its `:authority` after RFC 3986 6.2's
   normalization (RFC 9113 8.3.1): `Host: A.Example:443` and `:authority: a.example`
   over https name one entity and are served; byte for byte they were refused. An http or

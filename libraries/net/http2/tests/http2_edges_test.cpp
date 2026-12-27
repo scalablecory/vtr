@@ -131,6 +131,37 @@ TEST_CASE("h2 continuation: a frame of an unknown type inside a field block is P
   CHECK(ev[0].kind == event_kind::headers);
 }
 
+namespace vtr::http2 {
+// connection.hpp's friend: starts a client's stream IDs near their end.
+struct connection_test_access {
+  static void next_stream(connection& c, std::uint32_t id) { c.next_local_stream_ = id; }
+};
+} // namespace vtr::http2
+
+TEST_CASE("h2 client: out of stream IDs, a client opens no more streams on the connection") {
+  // RFC 9113 5.1.1: 2^31-3 and 2^31-1 open, and the server takes both; nothing after.
+  client cl(role::client);
+  vtr::http2::connection_test_access::next_stream(cl.c, max_stream_id - 2);
+  std::vector<std::byte> b(65536);
+  std::size_t n = cl.c.write_control(b);
+  const field pseudo[] = {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}};
+  std::uint32_t id = 0;
+  for (const std::uint32_t want : {max_stream_id - 2, max_stream_id}) {
+    const auto w = cl.c.write_request({pseudo, {}, {}}, true, std::span(b).subspan(n), id);
+    REQUIRE(w.has_value());
+    CHECK_EQ(id, want);
+    n += *w;
+  }
+  const auto past = cl.c.write_request({pseudo, {}, {}}, true, std::span(b).subspan(n), id);
+  REQUIRE(!past.has_value());
+  CHECK(past.error() == send_error::refused);
+  CHECK(!cl.c.failed());
+  server srv(server::make(role::server));
+  const auto& ev = srv.feed(std::span<const std::byte>(b).first(n));
+  CHECK(failure_of(ev).kind == event_kind::none);
+  REQUIRE(srv.heads.size() == 2u);
+}
+
 TEST_CASE("h2 client: a response whose field block spans CONTINUATION frames is received") {
   client cl(role::client);
   ask(cl);

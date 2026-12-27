@@ -625,10 +625,11 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             connection test was at its 1,500-line limit), 129 in `http2_window_test` (an
             order of the server's writes). None failed; 22 mutations killed, one
             defensive survivor (a late response pseudo field refused twice).
-      - [ ] `rfc9113.md` row 53: a client out of stream IDs. `write_request` refuses past
-            2^31-1, but reaching it takes 2^30 requests and `connection` has no way to
-            start its IDs high; a test needs such a constructor argument or a
-            test-only hook.
+      - [x] `rfc9113.md` row 53: a client out of stream IDs opens no more streams.
+            `connection_test_access`, a friend the tests alone define, starts a client's
+            IDs at 2^31-3: `http2_edges_test` "h2 client: out of stream IDs, a client
+            opens no more streams on the connection" (2^31-3 and 2^31-1 open and are taken
+            by a server, the next is `refused`). Two mutations killed.
       - [x] The `rfc9114.md` rows but 123 and 132: each covered by a case or table entry
             cited in the survey, in `http3_connection_test`'s 4.2 and 4.3.1 tables (61,
             62, 70, 71, 79, 80) and the new `http3_streams_test` (10, 11, 21, 23, 30, 31,

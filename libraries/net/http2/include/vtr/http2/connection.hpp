@@ -235,6 +235,8 @@ struct data_written {
   bool ended = false;      // END_STREAM was sent
 };
 
+struct connection_test_access; // defined by the tests alone: their reach into stream IDs
+
 class connection {
 public:
   // A connection whose config is not valid(), or whose storage has fewer `resets` than
@@ -319,6 +321,7 @@ public:
   [[nodiscard]] std::size_t headers_bound(const header_list& h) const noexcept;
 
 private:
+  friend struct connection_test_access; // the last stream IDs without 2^30 requests first
   stream_slot* slot(std::uint32_t id) noexcept;
   stream_slot* new_slot(std::uint32_t id) noexcept;
   void close(stream_slot& s) noexcept;
