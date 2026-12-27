@@ -28,8 +28,8 @@ class quiet_timer : timer {
 public:
   using lives_on_network = void; // as its executor may: net::needs_network
 
-  // `when_due(owner)` is called from the loop. It resumes no coroutine, and may arm the timer
-  // again or destroy it.
+  // `when_due(owner)` is called from the loop. It resumes no coroutine of the program's, and
+  // may arm the timer again or destroy it.
   quiet_timer(executor& ex, void* owner, void (*when_due)(void* owner) noexcept) noexcept
       : ex_(&ex), owner_(owner), when_due_(when_due) {
     on_fire = &fired;

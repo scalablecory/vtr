@@ -76,6 +76,7 @@ TEST_CASE("quiet timer: it fires while the loop runs, and may be armed again fro
   env e;
   pantry one(e.ex);
   one.again = milliseconds(10);
+  one.tidy.arm(e.ex.now() + seconds(60)); // another time takes its place
   one.tidy.arm(e.ex.now() + milliseconds(10));
   exec::run(e.ex, sleeps(e.ex, milliseconds(35)), e.world);
   CHECK_EQ(one.thrown_out, 3);
