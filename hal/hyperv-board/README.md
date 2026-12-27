@@ -12,7 +12,10 @@ adds no protocol of its own. x86-64 only. How to use it: [USAGE.md](USAGE.md).
 
 - The machine is on the host's bus for as long as the board lives, with its adapter
   started.
-- The adapter may be taken away and another added while the program runs.
+- The adapter may be taken away and another added while the program runs. The person at
+  the machine is told why there is no network and what cures it.
+- "Shut Down" in Hyper-V Manager is a token, `off()`, as each board has one for the
+  program of a device.
 - A simulated board, on a simulated host in a simulated office, for tests.
 
 API: `vtr/hyperv_board/board.hpp` (`board`), `vtr/hyperv_board/network_adapter.hpp`
@@ -40,6 +43,8 @@ Footprint gate: `hyperv_footprint`, which this shares.
   can be moved.
 - `include/vtr/hyperv_board/detail/time_on_bus.hpp`: joining and leaving the bus, for both
   boards.
+- `include/vtr/hyperv_board/detail/power_button.hpp`: what `off()` listens with.
+- `include/vtr/hyperv_board/detail/adapter_news.hpp`: the lines about the adapter.
 - `include/vtr/hyperv_board/testing/board.hpp`: the board on the simulated host.
 - `examples/clipboard.hpp`, `examples/clipboard_page.hpp`: the guide's program and its
   page; `examples/clipboard_image.cpp` runs it in an image, `examples/clipboard_day.cpp`
@@ -76,11 +81,20 @@ answers, also at these ends. A program that also waits for `shutdown_requested` 
 ends that wait itself, with `exec::when_any` or the token of `exec::with_scope`:
 `spawn`ed, `net::run` waits for a wish that may never come.
 
+`off()` does that by itself. Its first call begins to listen for the host's wish, on the
+machine's loop, until the machine leaves the bus; and it listens again each time the
+machine is back there, for the same token, which lives as long as the board. When the
+token is requested, the host has our yes, and waits for this machine to go: the program
+ends, and starts the machine again when `wants_restart()`. A program that does not call it
+does not listen and links none of it: in the image `clipboard_uefi` it costs a pointer in
+the board and 17 bytes of code where the board ends.
+
 A device of the program's own, such as a `disk_controller`, is made with `board.vm()` and
 destroyed before the board. `hyperv`'s README says what a device owes to its machine.
 
 What allocates: the coroutines of `join` and `on_bus` from the heap when the machine
-joins, and the adapter's pages, as `hyperv` says. Sending and receiving allocates nothing.
+joins, and the adapter's pages, as `hyperv` says; `off()` the listener, its coroutines and
+the pages of `shutdown_requested`. Sending and receiving allocates nothing.
 
 ### Errors
 
@@ -89,11 +103,15 @@ joins, and the adapter's pages, as `hyperv` says. Sending and receiving allocate
   `io_failure`). The machine has left the bus then.
 - `make_card`, which `net::machine`'s constructor calls, throws the latter when the
   machine has to join again. Otherwise it does not throw.
+- `off()` throws `out_of_space` without memory for the listener, and may be called again.
+  Without pages to share with the host it does not throw, and tries again every ten
+  seconds.
 - A second `net::machine` while the first lives panics, and so does the end of a board
   that a coroutine still waits on, as a detached one for `shutdown_requested`.
 - The destructor throws nothing. What went wrong at the end is `vm().trouble()`, and it is
   printed.
-- Without an adapter nothing fails: `link_up()` is false, and `net::machine` says so.
+- Without an adapter nothing fails: `link_up()` is false, `net::machine` says so, and the
+  board says why.
 - `detail::time_on_bus` is a conversion boundary: it catches what `on_bus` throws and
   throws it again from `join`.
 
@@ -113,7 +131,9 @@ The objects on x86-64 with Clang 20: `board` 3,368 bytes, `network_adapter` 32, 
   is made on the board.
 - **Between two networks the machine may be off the bus**, after a network that ended
   while the host did not answer. `vm().running()` says so; `vm().first(...)` finds nothing
-  until the next `net::machine` is made.
+  until the next `net::machine` is made. Nor does `off()` hear anything until then.
+- **`off()` and `shutdown_requested` at once.** The host has one channel for its wish, so
+  one of the two hears of it a pause later, a minute at most. Use one of them.
 
 ## Not supported
 
@@ -133,12 +153,15 @@ next when the host does not answer, coroutines that nobody waits for, two machin
 one DHCPv6 server, a second network beside the first, and a wait that outlives the board.
 `hyperv_board_random_test` (2 cases): 200 random machines from fixed seeds, and 200 whose
 programs also read a disk and the clock and wait for a shutdown; 50 of each in a build
-without optimization. `clipboard_day_runs`:
-the clipboard by its name, across a change of the adapter.
+without optimization. `hyperv_board_off_test` (10 cases): `off()` in one time on the bus,
+across two and between them, without memory, and in a program that ends by itself; what
+the board says of its adapter. `clipboard_day_runs`: the clipboard by its name, across a
+change of the adapter.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,
-`clipboard_qemu` and `clipboard_elsewhere_qemu` of `examples/clipboard`. Mutations:
+`clipboard_qemu` and `clipboard_elsewhere_qemu` of `examples/clipboard`, and
+`plant_pot_hyperv_qemu` of `examples/plant-pot`, which uses `off()`. Mutations:
 `tests/mutations.json`.
 
 `clipboard_uefi` has run on a real Hyper-V, 2026-12-27, Windows build 26300: the page and

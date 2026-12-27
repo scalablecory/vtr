@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `board::off()`: "Shut Down" in Hyper-V Manager as a token, so that a device's program
+  ends and gives its address back. `wants_restart()` says whether the host wants the
+  machine to start again. `hv::testing::board` has both.
+- The board prints why there is no network adapter, with the place in Hyper-V Manager that
+  cures it, once for each cause, and that there is one again.
+- Fixed: a board whose machine could not join the bus again for lack of memory for a
+  coroutine hung at its end.
+- Known hazard (README): `off()` and `shutdown_requested` at once.
 - The guide's clipboard is visited by two neighbors of the office, with `neighbor::ask`
   of `net-config-testing`, in place of a class of the example's own.
 

@@ -3,7 +3,8 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-27)
 - Date: 2026-12-27
 - Phase: 12m (the item of `net-config`)
-- Governs: `hal/linux/desk-board/`
+- Governs: `hal/linux/desk-board/`, `libraries/net/net-config/`,
+  `libraries/net/net-config-testing/`, `hal/hyperv-board/`, `examples/plant-pot/`
 
 ## Context
 
@@ -85,6 +86,22 @@ desk::network_card card(ring, "tap0");
     program that has its own. `system_network::ctrl_c` of `net-linux` is the same for a
     program on the system's sockets, as an operation to wait for; a board gives a token,
     which `net::run`'s programs take as it is, and does not link `net-linux`.
+11. **`off()` is what a device's program may ask of any board, and `net::board` does not
+    require it.** The concept says what `net::machine` needs, and it needs no switch. A
+    program that ends by itself, as the fridge's report does, runs on a board without one,
+    and a requirement would have each such board write an `off()` that nobody asks for.
+    What is lost: a board without it is refused at the line that calls `off()` and not
+    where the board is made. So the concept's comment says it, every board of the tree has
+    it, and the guide's pot is compiled for each: the desk, a PC, Hyper-V, the office.
+    - On a PC the token is empty: the switch cuts the power, and no program hears of it.
+    - On Hyper-V it is "Shut Down". The board listens from the first `off()` on, so a
+      program that waits for the wish by itself, or for none, has a null pointer and a
+      branch at the board's end. The alternative without those, two classes as
+      `desk::board` and `plain_board`, was not taken: whoever took the plain one would
+      have an `off()` that is never requested, and an address that is not given back, to
+      save some 25 bytes. The host's wish may be to start again, which a token cannot say:
+      the image asks `wants_restart()` before the board ends.
+    - In the simulated office a test switches it off, `office_board::switch_off()`.
 
 ### The `EIO` of `uring::tap_device`
 
@@ -112,4 +129,7 @@ an earlier program turned on, so the card turns them off when it opens one.
 
 `hal/linux/desk-board/tests/README.md` has 30 troubles of a whole device with their times,
 and `examples/plant-pot` boots the guide's program on a PC in QEMU, with the device's part
-unchanged and another line for the board in `main`.
+unchanged and another line for the board in `main`. `hyperv_board_off_test` switches a
+device off by "Shut Down" on the simulated host and sees its address come back;
+`plant_pot_hyperv_qemu` boots the pot on QEMU's Hyper-V bus, which has no adapter and no
+such wish. On a real Hyper-V `off()` has not been tried.

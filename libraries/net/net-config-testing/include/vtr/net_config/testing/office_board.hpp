@@ -7,6 +7,9 @@
 //   net::run(net, [](auto& on) { return report(on); });   // takes no time: the clock is a number
 //   ... net.card().unplug(), office.dhcp.now = ... at any time
 //
+// A device's program runs until board.off(), as on the device's own board, and the test ends it
+// with board.switch_off().
+//
 // Not for images.
 #pragma once
 
@@ -18,6 +21,7 @@
 #include <vtr/core/panic.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/net_config/testing/office.hpp>
 #include <vtr/net_config/testing/pluggable_card.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -52,6 +56,10 @@ public:
     office_->network.w.wait(std::min(deadline, office_->network.deadline()));
   }
 
+  // What a device's program ends by, and the test's switch for it, for good.
+  [[nodiscard]] io::cancel_token off() noexcept { return power_.token(); }
+  void switch_off() noexcept { power_.request_cancel(); }
+
   // The lines of net::machine::tell, for the test.
   void tell(std::string_view line) noexcept { told_.emplace_back(line); }
   [[nodiscard]] const std::vector<std::string>& told() const noexcept { return told_; }
@@ -62,6 +70,7 @@ private:
   exec::executor loop_;
   random::seeded_source chance_;
   time::instant give_up_;
+  io::cancel_source power_;
   std::vector<std::string> told_;
 };
 

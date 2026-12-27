@@ -365,6 +365,9 @@ task<void> sleeps(net::machine<net::testing::pluggable_card>& on, time::duration
   while (each > seconds(3600));
   on.tell("done");
 }
+task<void> sleeps_until(net::machine<net::testing::pluggable_card>& on, io::cancel_token off) {
+  (void)co_await on.loop().sleep_until(time::instant::max(), off);
+}
 } // namespace
 
 TEST_CASE("net-config-testing: a program on an office_board that never ends is told so") {
@@ -382,6 +385,23 @@ TEST_CASE("net-config-testing: a program on an office_board that never ends is t
   });
   CHECK(ended);
   CHECK(why.contains("the program has not ended after a day"));
+}
+
+TEST_CASE("net-config-testing: a program on an office_board ends when it is switched off, and its "
+          "address goes back") {
+  office place;
+  net::testing::office_board board(place);
+  place.network.w.after(seconds(60), [&] {
+    CHECK(!board.off().requested());
+    CHECK_EQ(place.dhcp.releases, 0u);
+    board.switch_off();
+  });
+  const time::instant began = place.network.w.now();
+  net::machine net(board);
+  net::run(net, [&](auto& on) { return sleeps_until(on, board.off()); });
+  CHECK(place.network.w.now() - began >= seconds(60));
+  CHECK(place.network.w.now() - began < seconds(62));
+  CHECK_EQ(place.dhcp.releases, 1u);
 }
 
 TEST_CASE("net-config-testing: a task that goes round without waiting ends the test with the "

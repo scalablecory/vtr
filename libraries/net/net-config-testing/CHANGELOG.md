@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `office_board::off()` and `switch_off()`: a device's program that runs until it is
+  switched off ends in a test as on its board, and its goodbye to the network is seen.
+Usage guide unchanged: `desk-board`'s guide has such a test, a plant pot's.
 - `neighbor::ask(host, port, words, limit)`: somebody in the office asks a server by its
   `.local` name and gives all that it says (decision 0269).
 
