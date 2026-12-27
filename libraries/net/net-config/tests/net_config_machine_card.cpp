@@ -6,12 +6,15 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/exec/with_scope.hpp>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/neighbors/testing/names_contract.hpp>
 #include <vtr/net_config/name_on_machine.hpp>
+#include <vtr/net_config/service_browser.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 #include "machine_lab.hpp"
@@ -316,7 +319,7 @@ using name_type = decltype(net::machine_name(std::declval<slot_machine&>(),
 task<void> look_from(net::machine_name<>& laptop, std::optional<io::ipv4_address>& out_address) {
   const auto got = co_await laptop.find("slot.local", 3_s);
   if (got)
-    out_address = *got;
+    out_address = got->v4();
 }
 // A laptop looks for the machine before and after an exchange.
 task<void> look_across(office_with_slot& in, name_type& name, net::machine_name<>& laptop,
@@ -359,6 +362,69 @@ TEST_CASE("machine: its name goes on at the address of the next adapter") {
     CHECK(all.itself);
     in.office.finish(in.close); // before the laptop goes
   }
+}
+
+namespace {
+using net::testing::name_cases::at_work;
+struct looked {
+  std::size_t before = 0, after = 0;
+  std::string left;            // the name of the one that is there after it
+  std::uint64_t questions = 0; // in the twenty seconds after the exchange
+};
+std::size_t count(net::service_browser& printers, std::string& out_last) {
+  std::size_t number = 0;
+  printers.each([&](const net::service& one) {
+    ++number;
+    out_last = one.name;
+  });
+  return number;
+}
+// One of two printers loses its power as the adapter is replaced.
+task<looked> printers_across(office_with_slot& in, auto& from, net::testing::neighbor& goes,
+                             time::duration out) {
+  looked all;
+  net::service_browser printers(from, "_ipp._tcp");
+  at_work looking(in.net.loop(), printers);
+  while (!in.net.own_address())
+    co_await pause(in.net, 100_ms);
+  co_await pause(in.net, 1000_s); // the next question is minutes away
+  all.before = count(printers, all.left);
+  const std::uint64_t asked = printers.stats().questions;
+  goes.pull_plug();
+  co_await exchange(in.net, second_mac, out);
+  co_await pause(in.net, 20_s);
+  all.after = count(printers, all.left);
+  all.questions = printers.stats().questions - asked;
+  co_await looking.end();
+  co_return all;
+}
+// The same with a browser that is made of a name.
+task<looked> named_printers_across(office_with_slot& in, net::testing::neighbor& goes,
+                                   time::duration out) {
+  net::machine_name name(in.net, {.hostname = "slot"});
+  at_work named(in.net.loop(), name);
+  const looked all = co_await printers_across(in, name, goes, out);
+  co_await named.end();
+  co_return all;
+}
+} // namespace
+
+TEST_CASE("machine: after another adapter its browser asks anew, and what is silent then goes") {
+  constexpr mdns::service laser{.instance = "Laser", .type = "_ipp._tcp", .port = 631};
+  constexpr mdns::service inkjet{.instance = "Inkjet", .type = "_ipp._tcp", .port = 631};
+  for (const bool named : {false, true})
+    for (const auto out : {0_s, 2_s, 15_s}) {
+      office_with_slot in;
+      in.office.add_neighbor("printer", laser);
+      net::testing::neighbor& goes = in.office.add_neighbor("other", inkjet);
+      const looked all = net::run(in.net, [&](auto& on) {
+        return named ? named_printers_across(in, goes, out) : printers_across(in, on, goes, out);
+      });
+      CHECK_EQ(all.before, 2u);
+      CHECK_EQ(all.after, 1u);
+      CHECK(all.left == "Laser");
+      CHECK(all.questions >= 3u);
+    }
 }
 
 namespace {

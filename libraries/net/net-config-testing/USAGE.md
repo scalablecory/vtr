@@ -62,9 +62,9 @@ private:
     }
   }
   vtr::task<void> follow(net::service_browser& printers, io::cancel_token stop) {
-    while (co_await printers.next(stop)) { // one came, moved or went
+    while (co_await printers.next(stop)) { // one was found, changed or went
       printer.clear();
-      printers.each([this](const vtr::mdns::service_news& one) {
+      printers.each([this](const net::service& one) {
         if (printer.empty()) // any will do
           printer = std::string(one.name) + " at " + io::text(one.address).c_str();
       });
@@ -108,11 +108,11 @@ int main() {
 ```text
 the DHCP server is off: no network: no server answers
 it is on: no printer
-a printer comes: prints on Laser at 10.0.0.10
+a printer comes: prints on Laser at 10.0.0.10:631
 a laptop finds tickets.local: yes
 it is switched off: no printer
-and on: prints on Laser at 10.0.0.10
-a minute after its plug is pulled: prints on Laser at 10.0.0.10
+and on: prints on Laser at 10.0.0.10:631
+a minute after its plug is pulled: prints on Laser at 10.0.0.10:631
 after two and a half: no printer
 ```
 

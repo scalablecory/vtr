@@ -5,6 +5,7 @@
 #include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/mdns/testing/browse_messages.hpp>
 #include <vtr/net_config/machine_name.hpp>
 #include <vtr/net_config/service_browser.hpp>
 #include <vtr/net_config/testing/office.hpp>
@@ -12,7 +13,6 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using mdns::service_change;
 using net::lone_service_browser;
 using net::machine_name;
 using net::service_browser;
@@ -27,7 +27,7 @@ constexpr mdns::service laser{.instance = "Laser", .type = "_ipp._tcp", .port = 
 constexpr mdns::service inkjet{.instance = "Inkjet", .type = "_ipp._tcp", .port = 631};
 constexpr mdns::service beans{.instance = "Beans", .type = "_beans._tcp", .port = 7000};
 
-// What a program was told, a line for each piece of news: "came Laser 631".
+// What a program was told, a line for each piece of news: "found Laser 631".
 struct diary {
   std::vector<std::string> lines;
   std::vector<time::instant> at;
@@ -41,7 +41,7 @@ task<void> keep(auto& browser, exec::executor& loop, diary& out, io::cancel_toke
       co_return;
     }
     out.lines.push_back(std::string(describe(news->what)) + " " + news->name + " " +
-                        std::to_string(news->port));
+                        std::to_string(news->address.port()));
     out.at.push_back(loop.now());
   }
 }
@@ -50,9 +50,9 @@ task<void> next_within(auto& browser, time::duration limit, std::optional<io::er
   if (!news)
     out = news.error();
 }
-std::vector<std::string> listed(const auto& browser) {
+std::vector<std::string> listed(auto& browser) {
   std::vector<std::string> out;
-  browser.each([&](const mdns::service_news& s) { out.emplace_back(s.name); });
+  browser.each([&](const net::service& s) { out.emplace_back(s.name); });
   return out;
 }
 using lines = std::vector<std::string>;
@@ -75,17 +75,21 @@ struct lab {
   }
 };
 
-// A question for "_ipp._tcp" from `port` of the machine `net` to `to`.
-task<void> ask(net::stack& net, buffer_pool& pool, std::uint16_t port, io::ipv4_address to) {
+// `words` from `port` of the machine `net` to `to`.
+task<void> say(net::stack& net, buffer_pool& pool, std::uint16_t port, io::ipv4_address to,
+               mdns::testing::message words) {
   net::legacy::udp_socket socket(net.udp_bind(port));
-  dns::name type;
-  (void)type.assign("_ipp._tcp.local");
   lease message = pool.try_acquire();
-  dns::writer w(message.spare());
-  w.write_header({.qdcount = 1});
-  w.write_question(type, dns::type_ptr, dns::class_in);
-  message.commit(static_cast<std::uint32_t>(w.size()));
+  const std::span<const std::byte> bytes = words.bytes();
+  std::memcpy(message.append(static_cast<std::uint32_t>(bytes.size())).data(), bytes.data(),
+              bytes.size());
   (void)co_await socket.send_to(std::move(message), {to, mdns::port});
+}
+// A question for "_ipp._tcp".
+mdns::testing::message question() {
+  mdns::testing::message m(0);
+  m.question(mdns::testing::named("_ipp._tcp.local"), dns::type_ptr);
+  return m;
 }
 } // namespace
 
@@ -99,12 +103,12 @@ TEST_CASE("net-config: two browsers of one name each hear of their own type") {
   t.place.loop.spawn(keep(t.printers, t.place.loop, printed));
   t.place.loop.spawn(keep(t.shops, t.place.loop, bought));
   t.place.run_for(seconds(5));
-  CHECK(printed.lines == lines{"came Laser 631"});
-  CHECK(bought.lines == lines{"came Beans 7000"});
+  CHECK(printed.lines == lines{"found Laser 631"});
+  CHECK(bought.lines == lines{"found Beans 7000"});
   CHECK(listed(t.printers) == lines{"Laser"});
   auto& second = t.place.add_neighbor("other", inkjet);
   t.place.run_for(seconds(5));
-  CHECK(printed.lines == lines{"came Laser 631", "came Inkjet 631"});
+  CHECK(printed.lines == lines{"found Laser 631", "found Inkjet 631"});
   second.switch_off();
   t.place.run_for(seconds(5));
   CHECK_EQ(printed.lines.back(), "gone Inkjet 631");
@@ -124,7 +128,7 @@ TEST_CASE("net-config: a service whose machine has lost its power goes when its 
   printer.pull_plug();
   const time::instant pulled = t.place.loop.now();
   t.place.run_for(seconds(200));
-  REQUIRE(told.lines == (lines{"came Laser 631", "gone Laser 631"}));
+  REQUIRE(told.lines == (lines{"found Laser 631", "gone Laser 631"}));
   CHECK(told.at.back() - pulled <= seconds(120));
   CHECK(told.at.back() - pulled > seconds(100));
   CHECK(listed(t.printers).empty());
@@ -154,7 +158,7 @@ TEST_CASE("net-config: next ends with its limit, its token or the run, and tells
   t.place.run_for(seconds(1));
   t.place.loop.spawn(keep(t.printers, t.place.loop, ended));
   t.place.run_for(seconds(1));
-  CHECK(ended.lines == lines{"came Laser 631"});
+  CHECK(ended.lines == lines{"found Laser 631"});
   CHECK(ended.end == io::error::canceled);
   CHECK(t.end());
 }
@@ -196,6 +200,25 @@ TEST_CASE("net-config: a browser with room for one leaves the next out, and coun
   CHECK(o.run_to_the_end());
 }
 
+TEST_CASE("net-config: a browser is refused exactly the config that is not valid") {
+  office o;
+  const auto refused = [&](const net::lone_browser_config& config) {
+    try {
+      const lone_service_browser printers(o.machine, o.loop, config);
+      return false;
+    } catch (const vtr::invalid_argument&) {
+      return true;
+    }
+  };
+  for (const std::uint32_t most : {0u, 1u})
+    for (const char* const type : {"_ipp._tcp", "ipp"}) {
+      const net::lone_browser_config config{.seed = secret, .type = type, .most = most};
+      CHECK_EQ(config.valid(), most == 1 && type[0] == '_');
+      CHECK_EQ(refused(config), !config.valid());
+    }
+  CHECK((net::lone_browser_config{.seed = secret, .type = net::kind::printers}.valid()));
+}
+
 TEST_CASE("net-config: a browser without memory tries once a second, and asks later") {
   office o;
   o.give_addresses();
@@ -212,11 +235,58 @@ TEST_CASE("net-config: a browser without memory tries once a second, and asks la
   CHECK_EQ(printers.stats().questions, 0u);
   CHECK(source.refusals() > 20u);
   CHECK(source.refusals() <= 45u);
+  CHECK(printers.trouble() == mdns::trouble::no_buffer);
   source.recover();
   o.run_for(seconds(3));
   CHECK(listed(printers) == lines{"Laser"});
+  CHECK(printers.trouble() == mdns::trouble::none);
   stop.request_cancel();
   CHECK(o.run_to_the_end());
+}
+
+TEST_CASE("net-config: a browser whose questions the network stack refuses says so, until one goes "
+          "out") {
+  office o;
+  o.give_addresses();
+  lone_service_browser printers(o.machine, o.loop, {.seed = secret, .type = "_ipp._tcp"});
+  auto& host = *o.network.hosts.front(); // the machine's
+  host.pages.fail_after = 0;
+  std::vector<lease> taken; // the stack has no buffer left to send with
+  while (taken.size() < 1000) {
+    lease one = host.tx.try_acquire();
+    if (one.empty())
+      break;
+    taken.push_back(std::move(one));
+  }
+  REQUIRE(taken.size() < 1000u);
+  io::cancel_source stop;
+  o.loop.spawn(printers.run(stop.token()));
+  o.run_for(seconds(3));
+  CHECK(printers.trouble() == mdns::trouble::not_sent);
+  taken.clear();
+  host.pages.recover();
+  o.run_for(seconds(10));
+  CHECK(printers.trouble() == mdns::trouble::none);
+  stop.request_cancel();
+  CHECK(o.run_to_the_end());
+}
+
+TEST_CASE("net-config: a service that says no text is told of in five seconds, though nobody says "
+          "more") {
+  lab t;
+  t.place.give_addresses();
+  fixed_buffer_pool<2048, 4> pool;
+  net::stack& other = t.place.network.add_host(30).net;
+  diary told;
+  t.start();
+  t.place.loop.spawn(keep(t.printers, t.place.loop, told));
+  t.place.run_for(seconds(1));
+  mdns::testing::message words;
+  words.printer("Laser", "laser.local", addr(30)); // and no text
+  t.place.loop.spawn(say(other, pool, 5353, mdns::group, std::move(words)));
+  t.place.run_for(seconds(5));
+  CHECK(told.lines == lines{"found Laser 631"});
+  CHECK(t.end());
 }
 
 TEST_CASE("net-config: a lone browser needs no name, and gets an address meanwhile") {
@@ -232,7 +302,7 @@ TEST_CASE("net-config: a lone browser needs no name, and gets an address meanwhi
     CHECK_EQ(printers.stats().questions, 0u);
     o.give_addresses();
     o.run_for(seconds(3));
-    CHECK(told.lines == lines{"came Laser 631"});
+    CHECK(told.lines == lines{"found Laser 631"});
     CHECK(printers.stats().questions > 0u);
     stop.request_cancel();
     CHECK(o.run_to_the_end());
@@ -324,8 +394,8 @@ TEST_CASE("net-config: a neighbor's name that would steer a display does not rea
   std::string raw;
   t.place.loop.spawn(keep(t.printers, t.place.loop, heard));
   t.place.run_for(seconds(5));
-  CHECK(heard.lines == lines{"came La?2Jser? 631"});
-  t.printers.each([&](const mdns::service_news& s) { raw = s.label(); });
+  CHECK(heard.lines == lines{"found La?2Jser? 631"});
+  t.printers.each([&](const net::service& s) { raw = s.label(); });
   CHECK_EQ(raw, std::string(label));
   CHECK(t.end());
 }
@@ -344,7 +414,7 @@ TEST_CASE("net-config: another's question counts for a browser only when all hea
       const io::ipv4_address to = way == 2 ? addr(2) : mdns::group;
       const auto look = [&](auto& printers) {
         o.run_for(milliseconds(2)); // before the first question, which goes at 20 ms or later
-        o.loop.spawn(ask(other, pool, port, to));
+        o.loop.spawn(say(other, pool, port, to, question()));
         o.run_for(seconds(1));
         suppressed[way] = static_cast<int>(printers.stats().suppressed);
         stop.request_cancel();

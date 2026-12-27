@@ -1,0 +1,152 @@
+// What a mdns::browse_table (vtr/mdns/browse.hpp) keeps of the records that it heard, for the parts
+// that are the same for every table: how long one is believed, and when a question goes out.
+//
+// A bare section number in this file, such as "(5.2)", is RFC 6762's.
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <vtr/core/intrusive.hpp>
+#include <vtr/dns/message.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/mdns/hash_tree.hpp>
+#include <vtr/random/siphash.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/time/timer_heap.hpp>
+
+namespace vtr::mdns::detail {
+
+inline constexpr std::uint16_t flush_bit = 0x8000;      // of a record's class (10.2)
+inline constexpr std::uint16_t truncated_flag = 0x0200; // of a message's header (7.2)
+
+// Whether a host gave itself this address, for its own link alone: it may have others.
+constexpr bool of_link_alone(const io::ipv6_address& a) noexcept {
+  return a.is_v4_mapped() ? a.v4().octet(0) == 169 && a.v4().octet(1) == 254 : a.is_link_local();
+}
+
+// Whether a time to live is that of a goodbye (10.1); the top bit means 0 (RFC 2181 8).
+constexpr bool is_goodbye(std::uint32_t ttl) noexcept { return ttl == 0 || ttl > 0x7fffffffu; }
+
+// How long a record is believed, and when it is asked for again.
+struct record_life {
+  static constexpr std::uint32_t longest_ttl = 86400; // believed at most a day
+
+  time::instant until = time::instant::min();
+  time::instant heard{};
+  time::instant ask_at = time::instant::max(); // max(): no more
+  std::uint32_t ttl = 0;                       // in seconds, as heard; 0: never heard
+  std::uint8_t step = 0;                       // which of its questions ask_at is
+  bool doubted = false;                        // since it was heard: browse_table::doubt()
+  bool leaving = false; // it said goodbye, or another took its place: its last second
+
+  [[nodiscard]] bool alive(time::instant now) const noexcept { return now < until; }
+
+  // Heard with this time to live. The next question is the caller's to plan.
+  void believe(std::uint32_t seconds, time::instant now) noexcept {
+    if (is_goodbye(seconds)) {
+      leaves(now);
+      return;
+    }
+    ttl = std::min(seconds, longest_ttl);
+    heard = now;
+    until = now + time::seconds(ttl);
+    doubted = leaving = false;
+  }
+  void leaves(time::instant now) noexcept {
+    until = std::min(until, now + time::seconds(1));
+    ask_at = time::instant::max();
+    leaving = true;
+  }
+  void doubt(time::instant now, time::duration rest, time::instant ask) noexcept {
+    until = std::min(until, now + rest);
+    ask_at = alive(now) ? ask : time::instant::max();
+    doubted = true;
+  }
+
+  // Its questions are at 80, 85, 90 and 95 % of its time, and up to 2 % later (5.2): the next one
+  // after `now`, however many have passed meanwhile. One alone of a life under a minute, and none
+  // of one under ten seconds.
+  template <class Between>
+  void plan_question(time::instant now, Between between) noexcept {
+    ask_at = time::instant::max();
+    if (doubted || leaving)
+      return;
+    const unsigned questions = ttl >= 60 ? 4 : ttl >= 10 ? 1 : 0;
+    for (step = 0; step < questions; ++step)
+      if (question_time() > now) {
+        ask_at = question_time() + between(ttl * std::int64_t{20});
+        return;
+      }
+  }
+  // When the planned question was due at the earliest.
+  [[nodiscard]] time::instant question_time() const noexcept {
+    return heard + time::milliseconds(std::int64_t{ttl} * 10 * (80 + 5 * step));
+  }
+};
+
+// The hash of a name, by which upper and lower case are one (16).
+inline std::uint64_t hash_of(const random::key& key, std::span<const std::uint8_t> name) noexcept {
+  std::uint8_t lower[dns::max_name + 1];
+  const std::size_t size = std::min(name.size(), sizeof lower);
+  for (std::size_t i = 0; i < size; ++i)
+    lower[i] = static_cast<std::uint8_t>(name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 32 : name[i]);
+  return random::siphash13(key, std::as_bytes(std::span(lower, size)));
+}
+
+// The hash of an address, in which every bit counts.
+inline std::uint64_t hash_of(const random::key& key, const io::ipv6_address& address) noexcept {
+  return random::siphash13(key, std::as_bytes(std::span(address.bytes)));
+}
+
+// Who sent records, for as long as something is known from there.
+struct sender : hash_node {
+  io::ipv6_address address{};
+  std::uint32_t services = 0; // that have not ended, and count for browse_config::most
+  std::uint32_t users = 0;    // services and hosts that point here
+  std::int64_t turn = 0;      // of its last first question
+};
+
+struct by_time : time::timer_node {};
+struct by_order : time::timer_node {};
+
+// What questions are about: a service or a host.
+struct subject : hash_node, by_time, by_order {
+  // The orders of questions: records that end soon, the first ones, the repeated ones.
+  static constexpr std::int64_t first_ones = std::int64_t{1} << 61, repeated = first_ones * 2;
+
+  sender* from = nullptr;
+  time::instant ask_missing = time::instant::max(); // for the parts that it lacks; max(): never
+  time::duration missing_wait{};                    // the pause after that question
+  std::int64_t turn = 0; // of its first question among the others; 0: none given yet
+  bool is_host = false;
+  bool repeats = false; // what it lacks was asked for already
+
+  // It lacks a part, or (not `lacks`) no more: when that is asked for.
+  void lack(bool lacks, time::instant ask) noexcept {
+    if (!lacks) {
+      ask_missing = time::instant::max();
+    } else if (ask_missing == time::instant::max()) {
+      ask_missing = ask;
+      missing_wait = time::seconds(1);
+      repeats = false;
+      turn = 0;
+    }
+  }
+  void asked_missing(time::instant now) noexcept {
+    ask_missing = now + missing_wait;
+    missing_wait = std::min(missing_wait * 2, time::seconds(3600)); // (5.2)
+    repeats = true;
+  }
+};
+
+// An address of a host, an IPv4 one mapped.
+struct host_address : hash_node {
+  host_address* next = nullptr;
+  io::ipv6_address address{};
+  record_life life{};
+};
+
+} // namespace vtr::mdns::detail

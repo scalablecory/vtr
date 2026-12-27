@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <vtr/core/endian.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/testing/detail/links_state.hpp>
@@ -144,10 +145,16 @@ made_up_group_socket links_state::open(made_up_link on, const station* of, std::
   return {net->devices, made};
 }
 
-ipv4_address links_state::next_address(made_up_link on) noexcept {
+station links_state::next_station(made_up_link on) noexcept {
   const std::size_t which = bridged ? 0 : static_cast<std::size_t>(on);
-  const ipv4_address own = places[which].info.ipv4;
-  return {own.value + 8 + ++given[which]};
+  const ipv4_address address{places[which].info.ipv4.value + 8 + ++given[which]};
+  const auto link = static_cast<std::uint16_t>(which + 1);
+  const auto host = static_cast<std::uint16_t>(address.value & 0xff);
+  // Of the documentation prefix (RFC 3849), one network for each link.
+  return {.on = on,
+          .address = address,
+          .link_local = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, link, host),
+          .wide = ipv6_address::from_groups(0x2001, 0xdb8, 0, link, 0, 0, 0, host)};
 }
 
 bool links_state::hears(const group_port& at, made_up_link sent_on) const noexcept {
@@ -158,31 +165,49 @@ bool links_state::hears(const group_port& at, made_up_link sent_on) const noexce
 void links_state::send(const group_port& from, const ipv6_endpoint& to,
                        std::span<const std::byte> bytes) {
   const link_info& own = at(from.on).info;
-  const ipv6_address source = from.of != nullptr            ? ipv6_address::mapped(from.of->address)
+  const ipv6_address source = from.of != nullptr            ? from.of->source_for(to.address())
                               : to.address().is_v4_mapped() ? ipv6_address::mapped(own.ipv4)
                                                             : own.ipv6[0];
+  if (from.of != nullptr && (from.of->off || source.is_any()))
+    return;
   const group_datagram what{{source, from.port}, to, {bytes.begin(), bytes.end()}};
   // Each machine in an event of its own; what it is then, it was not when this went out.
-  const made_up_link on = from.on;
-  net->world.after(from.of == nullptr ? to_itself : net->how.one_way,
-                   [this, on, what] { arrive(on, nullptr, what); });
+  carry(from.on, nullptr, from.of == nullptr, what);
   for (const station* each : stations)
-    net->world.after(each == from.of ? to_itself : net->how.one_way,
-                     [this, on, each, what] { arrive(on, each, what); });
+    carry(from.on, each, each == from.of, what);
+}
+
+bool links_state::happens(unsigned percent) noexcept {
+  std::array<std::byte, 4> drawn;
+  return percent != 0 && net->chance.fill(drawn) && load_be32(drawn.data()) % 100 < percent;
+}
+
+void links_state::carry(made_up_link on, const station* to, bool to_sender,
+                        const group_datagram& what) {
+  if (to_sender) {
+    net->world.after(to_itself, [this, on, to, what] { arrive(on, to, what); });
+    return;
+  }
+  const made_up_radio& radio = radios[static_cast<std::size_t>(on)];
+  if (happens(radio.lost))
+    return;
+  net->world.after(net->how.one_way, [this, on, to, what] { arrive(on, to, what); });
+  if (happens(radio.twice))
+    net->world.after(net->how.one_way + time::milliseconds(3),
+                     [this, on, to, what] { arrive(on, to, what); });
 }
 
 void links_state::arrive(made_up_link on, const station* at, const group_datagram& what) {
   const bool from_here = std::ranges::any_of(
       places, [&](const place& each) { return each.info.has(what.from.address()); });
   if (at != nullptr) {
-    if (std::ranges::find(stations, at) == stations.end() || (at->on != on && !bridged))
+    if (std::ranges::find(stations, at) == stations.end() || at->off || (at->on != on && !bridged))
       return;
-    const bool for_it = is_group(what.to.address())
-                            ? what.to.address().is_v4_mapped()
-                            : what.to.address() == ipv6_address::mapped(at->address);
+    const bool for_it = is_group(what.to.address()) ? !at->source_for(what.to.address()).is_any()
+                                                    : at->has(what.to.address());
     if (!for_it || (from_here && on == made_up_link::cable && !net->cable_in))
       return;
-    if (at->hears && what.from.address() != ipv6_address::mapped(at->address))
+    if (at->hears && !at->has(what.from.address()))
       at->hears(what);
   } else if (!from_here && on == made_up_link::cable && !net->cable_in) {
     return;
@@ -223,6 +248,16 @@ ipv4_address made_up_network::address_on(made_up_link which) const noexcept {
 void made_up_network::give_address(made_up_link which, ipv4_address address) noexcept {
   state_->links.at(which).info.ipv4 = address;
   state_->links.tell_change();
+}
+void made_up_network::give_address(made_up_link which, const io::ipv6_address& address) noexcept {
+  link_info& here = state_->links.at(which).info;
+  here.ipv6_count = 2; // after the link-local one
+  here.ipv6[1] = address;
+  here.ipv6_prefix[1] = 64;
+  state_->links.tell_change();
+}
+void made_up_network::radio(made_up_link which, made_up_radio how) noexcept {
+  state_->links.radios[static_cast<std::size_t>(which)] = how;
 }
 void made_up_network::bridge() noexcept {
   state_->links.bridged = true;

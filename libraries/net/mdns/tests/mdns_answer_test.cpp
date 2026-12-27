@@ -1,17 +1,16 @@
 // mdns_browse_test: the answer to one question (answer.hpp), and what a browse_table tells a
 // driver whose program takes its news in its own time.
-#include "browse_messages.hpp"
-
 #include <cstring>
 #include <memory>
 #include <optional>
 #include <vtr/mdns/answer.hpp>
 #include <vtr/mdns/browse.hpp>
+#include <vtr/mdns/testing/browse_messages.hpp>
 #include <vtr/mdns/trouble.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using namespace browse_test;
+using namespace mdns::testing;
 using time::instant;
 using time::milliseconds;
 using time::seconds;
@@ -45,6 +44,24 @@ TEST_CASE("mdns-answer: the address of the host that was asked for, wherever it 
     store_be16(moved.data() + section, 1);
     CHECK(asked_in(moved) == grinder);
   }
+}
+
+TEST_CASE("mdns-answer: a host's addresses, the first of each kind") {
+  constexpr auto wide = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x11);
+  constexpr auto near_by = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x11);
+  message m;
+  m.aaaa("grinder.local", near_by)
+      .aaaa("grinder.local", io::ipv6_address::loopback())
+      .aaaa("grinder.local", wide)
+      .aaaa("grinder.local", io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x12))
+      .a("grinder.local", grinder)
+      .a("grinder.local", other);
+  const auto all = mdns::addresses_in(m.bytes(), named("grinder.local"));
+  CHECK(all.four == grinder);
+  CHECK(all.six == wide);
+  CHECK(all.link_local == near_by);
+  const auto none = mdns::addresses_in(m.bytes(), named("kettle.local"));
+  CHECK(!none.four && !none.six && !none.link_local);
 }
 
 TEST_CASE("mdns-answer: what is no answer gives none") {
@@ -93,7 +110,18 @@ TEST_CASE("mdns-browse: news that nobody takes is due, and the next question is 
   CHECK(table.next_question(now) > now);
   CHECK(table.next_due(now) == now);
   REQUIRE(table.take_news(now).has_value());
-  CHECK(table.next_news(now) == now + seconds(60)); // when its address runs out
+  // Nobody has to look for the first half of its address' time, and then before that runs out.
+  CHECK(table.next_news(now) > now + seconds(30));
+  const instant end = now + seconds(60);
+  std::optional<mdns::service_news> gone;
+  for (int looks = 0; !gone; ++looks) {
+    REQUIRE(looks < 5);
+    REQUIRE(table.next_news(now) > now);
+    now = table.next_news(now);
+    gone = table.take_news(now);
+  }
+  CHECK(now == end);
+  CHECK(gone->what == mdns::service_change::gone);
 }
 
 TEST_CASE("mdns-browse: asked anew, the type is asked for as at the start") {

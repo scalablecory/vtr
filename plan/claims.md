@@ -320,12 +320,11 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
-  `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and the
-  page of Contour too, and the studio's new look with a third color in
+  `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and
+  the page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0271 (0269: the network
-  program on Hyper-V below; 0270: who is in the network).
+  the README. The PC's next free decision number is 0270.
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -422,9 +421,10 @@ Claude's reading, the protocol both leads follow:
   `net-config`, `dhcp` and `dhcp6` (no source of `dhcp`'s), a visitor in
   `libraries/net/net-config-testing`, `hal/hyperv-board` and `examples/clipboard`,
   `tools/netns/`.
-- **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
-  over any `net::network`, and the guide of `libraries/net/neighbors`; in `mdns`, the browser
-  (`browse.hpp` and `detail/browse_*`).
+- **PC lead, who is in the network** (2026-12-27, decision 0261's G): has landed,
+  `net::service_browser` over any `net::network` and `net::find_services`. What stays: a
+  trial with a real printer, which waits for the owner, and corrections in
+  `libraries/net/neighbors` and `mdns`' browser.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.

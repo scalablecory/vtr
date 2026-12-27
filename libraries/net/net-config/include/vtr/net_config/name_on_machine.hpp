@@ -8,7 +8,7 @@
 //
 // It is machine_name.hpp's, on the machine's stack, with random numbers from its board. Two
 // things are otherwise than on a system: nobody shares port 5353 here, so that a second
-// machine_name throws, and a service_browser can be made of it.
+// machine_name throws, and it is found, and finds others, over IPv4 alone.
 #pragma once
 
 #include <concepts>
@@ -22,9 +22,10 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
-#include <vtr/io/link_change.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/neighbors/name_state.hpp>
+#include <vtr/neighbors/neighbor_address.hpp>
+#include <vtr/net_config/detail/cable_watch.hpp>
 #include <vtr/net_config/machine.hpp>
 #include <vtr/net_config/machine_name.hpp>
 #include <vtr/random/entropy.hpp>
@@ -78,24 +79,15 @@ public:
     return find(name, find_limit, stop);
   }
 
+  [[nodiscard]] bool has_cable() const noexcept { return net_->has_cable(); } // the machine's
+
 private:
   task<void> beside(exec::open_scope& scope) {
-    scope.start(watch_cable(scope.token()));
+    scope.start(detail::each_time_cable_is_in(*net_, [this] { this->cable_in(); }, scope.token()));
     co_await on_stack::run(scope.token()); // ends when that is stopped, and then both do
   }
-  task<void> watch_cable(io::cancel_token stop) {
-    time::instant seen = net_->cable_since();
-    while (!stop.requested()) {
-      (void)co_await this->loop().sleep_for(io::link_look_period, stop);
-      const time::instant since = net_->cable_since();
-      if (since == seen || !net_->has_cable())
-        continue;
-      seen = since;
-      this->cable_in();
-    }
-  }
   // `name` is read until the first message has gone.
-  task<io::outcome<io::ipv4_address>> found(const char* name, dns::name wanted,
+  task<io::outcome<neighbor_address>> found(const char* name, dns::name wanted,
                                             io::cancel_token stop) {
     // What the stack sends to a group does not come back to it.
     if (const char* const mine = this->name(); mine != nullptr) {
@@ -105,7 +97,7 @@ private:
       std::memcpy(text, mine, size);
       std::memcpy(text + size, ".local", 7);
       if (own.assign(text) && equal(own, wanted))
-        co_return net_->tcp_ip().interface().address;
+        co_return neighbor_address(net_->tcp_ip().interface().address);
     }
     co_return co_await on_stack::find(name, stop);
   }
