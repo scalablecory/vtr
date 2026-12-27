@@ -771,6 +771,13 @@ public:
     op.template progress<"probe {round} of {rounds}">(round, rounds);
     claim = parts_of(op);
   }
+  // The claim's wait for the probe interval's timer until `until` (mdns::responder's observer
+  // `waiting`; its Timers are the executor, whose clock the logger reads).
+  void mdns_claim_waiting(operation_parts& claim, time::instant until) noexcept {
+    claim_op op = resumed<log::cat::mdns>(claim);
+    op.template wait<"timer">(until);
+    claim = parts_of(op);
+  }
   void mdns_claimed(operation_parts& claim, std::string_view hostname, bool renamed) noexcept {
     claim_op op = resumed<log::cat::mdns>(claim);
     claim = {};

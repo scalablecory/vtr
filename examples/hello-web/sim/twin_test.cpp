@@ -835,8 +835,11 @@ TEST_CASE("hello-web twin: mDNS logs every address it advertises after each chan
   // name served while there is no IPv4 one, so the loss alone is probed and announced too.
   // Each probing is a claim of the name (an operation): its probes and announcing, then
   // serving; a change while it runs cancels it, and the next claim begins.
-  const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n"
-                            "I mdns ~ probe 2 of 3\nI mdns ~ probe 3 of 3\n"
+  // Each probe waits the probe interval for the next step (decision 0244 amendment A4),
+  // which the next line ends.
+  const std::string waits = "I mdns = timer, 250 ms left\n";
+  const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n" + waits +
+                            "I mdns ~ probe 2 of 3\n" + waits + "I mdns ~ probe 3 of 3\n" + waits +
                             "I mdns ~ announcing\n";
   const std::string served = round + "I mdns vtr.local serving\n";
   CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (1 of 1, added)\n" + round +

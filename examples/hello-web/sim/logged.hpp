@@ -5,7 +5,9 @@
 // request line), with the time since its start after it, as the console writes it ("I http
 // 10.0.0.4 GET / HTTP/1.1 200 14 ms"); its start, progress and a cancelled end carry the
 // console's mark first ("I http > ...", "I ntp ~ ...", "I tls < cancelled";
-// vtr/log/console.hpp), so a prefix written for the outcome matches the end alone.
+// vtr/log/console.hpp), so a prefix written for the outcome matches the end alone. A wait
+// (decision 0244 amendment A4) is "I mdns = timer, 250 ms left", and its end "I mdns =
+// resumed", as the console writes them with its asides on.
 #pragma once
 
 #include <array>
@@ -34,9 +36,23 @@ std::string logged_line_of(const Recording& recording, std::size_t i) {
   std::string line =
       std::string(1, vtr::log::level_letter(r.lvl())) + " " + std::string(r.cat().text()) + " ";
   const vtr::log::kind k = r.kind();
-  if (k == vtr::log::kind::start || k == vtr::log::kind::progress || k == vtr::log::kind::cancelled)
+  const vtr::log::wait_mark wait = r.where->wait;
+  if (wait != vtr::log::wait_mark::none)
+    line += "= ";
+  else if (k == vtr::log::kind::start || k == vtr::log::kind::progress ||
+           k == vtr::log::kind::cancelled)
     line += std::string(vtr::log::operation_marker(k)) + " ";
   line += std::string(recording.message(i, buf));
+  if (wait == vtr::log::wait_mark::until) { // as the console writes it (console.hpp)
+    appended out{&line};
+    if (r.wait_left().ns > 0) {
+      out.write(", ");
+      vtr::log::write_elapsed(out, r.wait_left());
+      out.write(" left");
+    } else {
+      out.write(", due");
+    }
+  }
   if (k == vtr::log::kind::done || k == vtr::log::kind::failed) {
     appended out{&line};
     out.write(" ");

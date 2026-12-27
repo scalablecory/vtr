@@ -30,9 +30,10 @@
 //                                               operation held as its parts (operation_parts)
 //   mdns_claim_step(claim, state)               announcing
 //   mdns_probed(claim, round, rounds)           each probe sent
+//   mdns_claim_waiting(claim, until)            the probe interval's timer after a probe
 //   mdns_claimed(claim, hostname, renamed)      serving: the claim's end
 //   mdns_claim_failed(claim, why)               probing again, or no address: its end
-// The mDNS part's observer (mdns_reports.hpp) calls the five only with the event log.
+// The mDNS part's observer (mdns_reports.hpp) calls the six only with the event log.
 //   mdns_addresses(change, hostname)            the addresses the responder advertises changed
 //   ipv6_address(address, usable)               an IPv6 address became usable or went
 //   ipv6_dns(server)                            DHCPv6 named a DNS server (web::ipv6)
@@ -178,6 +179,10 @@ struct events_reports {
   template <class... Args>
   void mdns_probed(operation_parts& claim, const Args&... args) const noexcept {
     events->mdns_probed(claim, args...);
+  }
+  template <class... Args>
+  void mdns_claim_waiting(operation_parts& claim, const Args&... args) const noexcept {
+    events->mdns_claim_waiting(claim, args...);
   }
   template <class... Args>
   void mdns_claimed(operation_parts& claim, const Args&... args) const noexcept {

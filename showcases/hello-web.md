@@ -213,7 +213,7 @@ int vtr::platform::app_main() noexcept {
     web::link_local{},
     web::error_page{},
     web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug),
-    web::live_log{},
+    web::live_log{.records = 128},
     web::zoned_display{hello_web::display_look}
   );
 }

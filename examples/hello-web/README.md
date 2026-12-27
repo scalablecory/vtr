@@ -36,20 +36,23 @@ pool's chunks, each of the host's buffer pools with its buffers held and leased 
 request arenas' pages; amendment A5: the requests the server refused itself, per version,
 and the connections refused before a version was known), which the dashboard's server
 panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/log`, the
-live log as server-sent events (`web::live_log{}`, amendments A2 and A4: each console line
-as an event named for its level, an error line's "err", "dropped" with the count a stalled
-reader missed), which the log panel shows through `/log.js` (`log.js`, embedded the same
-way; a text log, it leaves out the asides the console leaves out, a request's "acked at"
-and the boot's steps) and the operations panel through `/waterfall.js` and `/zones.js`
-(`waterfall.js`: the display's lanes, a bar per operation, drawn from the same lines;
-`zones.js`: its zones, a row per operation, the chain of the row pointed at or clicked,
-and "you" on the page's own requests, which carry its `?you=` tag; no path shown, on the
-page or the display, holds a tag), `/cert`, the
-fingerprint and key pin of the certificate the host made, and two routes that fail:
-`/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
-which `fail` wraps in its own `order_failed` (`std::throw_with_nested`), `/fail/plain`
-throws an exception of its own whose what() holds markup. Responses carry Date once NTP
-set the clock (not from the RTC's time: nothing checked it).
+live log as server-sent events (`web::live_log{.records = 128}`, amendments A2 and A4:
+twice the default ring, so a reader that comes after the lease still gets the boot's
+lines, whatever the waits wrote before it; each console line as an event named for its
+level, an error line's "err", "dropped" with the count a stalled reader missed), which the
+log panel shows through `/log.js` (`log.js`, embedded the same way; a text log, it leaves
+out the asides the console leaves out, a request's "acked at" and the boot's steps) and
+the operations panel through `/waterfall.js` and `/zones.js` (`waterfall.js`: the
+display's lanes, a bar per operation, drawn from the same lines; `zones.js`: its zones, a
+row per operation, the chain of the row pointed at or clicked, a live row's wait after its
+state with the time left, "probe 1 of 3 · timer, 180 ms left", as the display shows it
+(decision 0244 amendment A4; the text log leaves waits out), and "you" on the page's own
+requests, which carry its `?you=` tag; no path shown, on the page or the display, holds a
+tag), `/cert`, the fingerprint and key pin of the certificate the host made, and two
+routes that fail: `/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises
+a `vtr::failure`, which `fail` wraps in its own `order_failed` (`std::throw_with_nested`),
+`/fail/plain` throws an exception of its own whose what() holds markup. Responses carry
+Date once NTP set the clock (not from the RTC's time: nothing checked it).
 
 ### The error page
 
@@ -348,6 +351,11 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   state the heap refuses closed at once (`refused_connections`), the next one served;
   HTTP/3's slots refused at start, so neither TCP port announces it, HTTP/2 sends no
   ALTSVC frame, and no QUIC connection is served. Mutations in `tests/mutations.json`.
+- `hello_web_dashboard_waits` (`tests/dashboard_waits_test.py`, 11 cases; skipped
+  without Node): log.js, zones.js and waterfall.js in Node, given /log's lines. A wait
+  after the row's state, or alone when both do not fit. The time left counting down,
+  under 10 ms in tenths, none under a millisecond or past the deadline. "resumed", the
+  next progress and "due" each handled. The text log leaving the wait out.
 - `hello_web_twin` (`sim/twin_ntp4.cpp`, 1 case): an IPv4-only NTP composition waits
   for its lease without polling, synchronizes through its DNS server, and follows
   lease loss and a replacement DNS server. The mutation spec is

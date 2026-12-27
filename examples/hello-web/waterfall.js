@@ -2,7 +2,8 @@
 // categories WC), a bar per operation over 4 s in its category's colour (CK's index;
 // live: a bright head; ended: faint; a tick when acked), 3 sub-rows, "+N"; the zones'
 // lines (zr; CZ: a category's zone), which zones.js's wfZones draws, WN a zone, one more
-// a lane the merge saves. Bars keep their place when times go from uptime to UTC.
+// a lane the merge saves. Bars keep their place when times go from uptime to UTC. Waits:
+// zones.js's zWaitOf.
 const WL=['http','tls','net','other'],WC=['http','tls','net','dns dhcp mdns ntp boot'],
 CK=['http','tls','dns','dhcp','mdns','net','ntp','boot'],CZ=[0,0,1,1,1,1,2,0],WN=9+CK.length-WL.length;
 const ops={},bars=WL.map(()=>[]),zr=[[],[],[]];let tl=0,ta=0,dirty=1,tu;
@@ -12,18 +13,19 @@ const p=s.split(':');return p[0]*3600+p[1]*60+ +p[2]}
 function wfNow(){return tl+performance.now()/1e3-ta}
 function wfRow(l,t){for(let r=0;r<3;r++)
 if(!bars[l].some(b=>b.row==r&&(b.e??1e9)>t-.06))return r;return 3}
-function wfLine(raw){const m=/^(\S+) ([A-Z]) (\S+) +(?:([>~<x]) #(\d+) (?:\(([^)]*)\) )?)?(.*?)(?: \(in #(\d+)\))?$/
+function wfLine(raw){const m=/^(\S+) ([A-Z]) (\S+) +(?:([>~<x=]) #(\d+) (?:\(([^)]*)\) )?)?(.*?)(?: \(in #(\d+)\))?$/
 .exec(raw.replace(/\x1b\[\d+m/g,''));if(!m)return;const lane=WC.findIndex(c=>c.split(' ').includes(m[3]));if(lane<0)return;
 const at=wfAt(m[1]),u=m[1][0]=='+';if(tl&&u!=tu){const d=at-wfNow();
 for(const L of bars)for(const b of L){b.s+=d;if(b.e!=null)b.e+=d}
-for(const r of zr)for(const o of r)if(o.s)o.s+=d;tl=0}tu=u;
+for(const r of zr)for(const o of r){if(o.s)o.s+=d;if(o.wu)o.wu+=d}tl=0}tu=u;
 if(at>=tl){tl=at;ta=performance.now()/1e3}
 const[,,,c,k,id,took,msg,p]=m,i=CK.indexOf(c),z=zr[CZ[i]],T=()=>bars[lane].push({s:at,e:at,tick:1,i});dirty=1;
 if(!k){T();z.push({st:'ev',c,label:msg,w:'',l:i})}
 else if(k=='>'){const b={s:at,e:null,row:wfRow(lane,at),i};bars[lane].push(b);
 z.push(ops[id]={st:'live',c,label:msg,w:'…',s:at,b,id:+id,p:+p||0,l:i})}
 else{const o=ops[id];if(!o){if(msg[0]=='a')T();return}
-o.w=msg.startsWith(o.label)?msg.slice(o.label.length).trim():msg;if(k=='~')return;
+if(k=='=')return zWaitOf(o,msg,at);
+o.wt='';o.w=msg.startsWith(o.label)?msg.slice(o.label.length).trim():msg;if(k=='~')return;
 o.st=k=='x'?'fail':'done';o.took=took;o.b.e=at;delete ops[id]}
 for(const r of zr)while(r.length>WN){const i=r.findIndex(o=>o.st!='live');
 if(i<0)break;r.splice(i,1)}}
