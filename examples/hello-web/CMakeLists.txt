@@ -307,8 +307,7 @@ endif()
 # The UEFI host's fetcher6_for in an IPv6 lab (tests/events_qemu_test.py --ipv6): the lease
 # names no DNS server, so upstream.test is looked up at DHCPv6's and fetched over IPv6 from
 # the SLAAC address, then over IPv4 once IPv6 is refused.
-if(VTR_FREESTANDING AND VTR_BUILD_TESTS AND TARGET hello_web_events6 AND
-   VTR_UEFI_ARCH STREQUAL "x86_64")
+if(VTR_FREESTANDING AND VTR_BUILD_TESTS AND TARGET hello_web_events6)
   add_test(NAME hello_web_events6_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/events_qemu_test.py
     $<TARGET_FILE_DIR:hello_web_events6>/hello_web_events6.img --arch ${VTR_UEFI_ARCH} --ipv6)

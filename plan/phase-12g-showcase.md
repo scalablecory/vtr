@@ -1116,17 +1116,18 @@ line), each part's absence still proven by a footprint gate.
                 race stays and is now there every run: tap0 shows the OFFER 3.0 s after
                 its DISCOVER (dnsmasq's ping, which never crosses tap0: no host answers
                 its ARP) and the 169.254/16 address announced 14.4 s before the OFFER;
-                each REQUEST from 0.0.0.0, which the test now requires. Claude's
-                decision: waiting for the bind keeps the race in every run; it costs the
-                test 16 s (DISCOVER 3 comes before the bind), 44 s instead of 27; the
-                alternative, the next DISCOVER after the checks, left the race out (a run
-                showed no 169.254/16 address before the OFFER). 5 of 5 passed (43.9 /
-                45.4 / 50.2 s). Cases: test_hello_lab's DhcpWatchTest and
-                StartBeforeDiscoverTest; a dhcp mutant sending the REQUEST from the bound
-                address, with `hello_web_qemu_no_rtc` as its oracle.
-          - [ ] netstack: fold `src/stack_udp_from.cpp` into `src/stack_udp.cpp` when next
-                touched; the linker drops an uncalled `send_from`, so the file saves
-                nothing.
+                each REQUEST from 0.0.0.0, which the test now requires. Claude's decision:
+                waiting for the bind keeps the race in every run; it costs the test 16 s
+                (DISCOVER 3 comes before the bind), 44 s instead of 27; the alternative,
+                the next DISCOVER after the checks, left the race out (a run showed no
+                169.254/16 address before the OFFER). 5 of 5 passed (44.0 / 46.9 / 50.4 s,
+                under its 60 s limit with load up to 10.8). Cases: test_hello_lab's
+                DhcpWatchTest and StartBeforeDiscoverTest; a dhcp mutant sending the
+                REQUEST from the bound address, with `hello_web_qemu_no_rtc` as its
+                oracle.
+          - [x] netstack: `udp_socket::send_from` is folded into `src/stack_udp.cpp`
+                (`src/stack_udp_from.cpp` is gone, its 4 mutation entries moved); the
+                linker drops an uncalled `send_from` all the same.
           - [x] Every host's client sends its ciaddr-0 messages from 0.0.0.0 (RFC 2131
                 4.1), not only a `broadcast_host`'s: INIT-REBOOT's REQUEST after a link
                 returns on console_dhcp_host (hello_minimal) left from the address it
@@ -1250,8 +1251,9 @@ line), each part's absence still proven by a footprint gate.
               a unique local address, so with both open Happy Eyeballs' winner followed
               the answers' order (one run in three went IPv4). Its mutation (the UEFI
               host's `fetch6_servers` dropping DHCPv6's servers) killed there.
-          - [ ] partial: x86-64 alone (the test is registered for x86_64; qemu-aarch64's
-                build of `hello_web_events6` is not booted in an IPv6 lab).
+          - [x] On qemu-aarch64 too: `hello_web_events6_qemu` is registered for both
+                architectures; 5 of 5 passed there (14.2 / 16.1 / 20.5 s, after a first
+                pass of 13.4 s). Its mutation entry is proven on kvm-x86_64 only.
       - [x] Tested on QEMU: DHCPv6's DNS server used alone on UEFI,
             `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the lease names no DNS server
             (dnsmasq sends no option 6), the routes, then `/now` NTP's time from the IPv6
