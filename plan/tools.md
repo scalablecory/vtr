@@ -3030,6 +3030,17 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N149.** From the self-review of a device that joins a real network (2026-12-27).
+  - [ ] A namespace trial as a tool, from the parts of `tools/netns/example_net.py`: a
+    program, the server's options, and a list such as `3:off 14:on` for the cable; it
+    prints both logs as one, by time. With a sweep over the length of an outage: a fault
+    that showed only from 11 to 16 s was found by chance.
+  - [ ] `usage.py refresh` keeps each `...` of an output where the lines around it still
+    match, and prints what it could not place.
+  - [ ] `check.py warm` gives the jobs of a finished preset to the others: linux-asan
+    built alone on one job for eight minutes.
+  - [ ] `commit_checks.py --commit` refuses a message file that is older than the last
+    commit.
 - [ ] **N148.** From the self-review of a drive's smaller erase (2026-12-27).
   - [ ] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
     differs by less than 1 % though the programs do different things: one of them links

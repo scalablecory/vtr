@@ -2067,7 +2067,9 @@ and is not changed, so nothing that is new here is used by an image yet.
       - "a board that comes with the library" breaks 4: wanted `static platform::pc pc;`,
         slice 5's other half (the Linux lead's files).
       - [ ] The PC as a board on a TAP device, `net-config`'s `examples/tap_board.hpp`,
-        and the two `tap_machine.hpp` of `dhcp` and `dhcp6` are three copies of one thing:
+        and the `tap_machine.hpp` of `dhcp`, `dhcp6`, `linklocal` and `mdns` are five
+        copies of one thing, 564 lines together, and `netstack`'s first program would be
+        the sixth:
         the ring, the clock, Ctrl-C, the card, and a cable that is watched. Wanted from a
         library of `hal/linux`: a card on a TAP device that says whether its cable is in,
         and a board with it. The alternative, one header that the examples share, is

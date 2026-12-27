@@ -41,16 +41,19 @@ the lead's messages are lost with it. This file stays.
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
-  and the footprint diff of `hello_web` and of an image that links the change, and for a web page `check_site.py` (two minutes,
-  both letters); the composition twins and the other users of a library that behaves
-  differently or changed a public header (their footprint tests too), which its own gate
-  does not run (`check.py list --users NAME` prints the commands); then fuzzing, in a job
-  of its own, with a look at how many inputs it tried; then the mutations; then commit
-  everything, `check.py warm NAME`, and the gate last. Each job reports on its own: a
-  chain hides a fault until its end. A fuzz target whose program is
-  built may run beside the mutations. The gate runs `ci.sh deps` itself: no run of your own
-  before it, for a later commit, a build tree configured again or a push to main voids that
-  pass. A tick that names a cause says whether the fault was seen again.
+  and the footprint diff of `hello_web` and of an image that links the change, and for a
+  web page `check_site.py` (two minutes, both letters); the composition twins and the
+  other users of a library that behaves differently or changed a public header (their
+  footprint tests too), which its own gate does not run (`check.py list --users NAME`
+  prints the commands); then fuzzing, in a job of its own, with a look at how many inputs
+  it tried; then the mutations; then commit everything, and **merge `origin/main`,
+  `cmake --preset` for each preset that it changed (until N147), `check.py warm NAME`, the
+  gate,** in this order with nothing between. Ask the lead first whether another merge to
+  main is due within the hour. Each job reports on its own: a chain hides a fault until
+  its end. A fuzz target whose program is built may run beside the mutations. The gate
+  runs `ci.sh deps` itself: no run of your own before it, for a later commit, a build tree
+  configured again or a push to main voids that pass. A tick that names a cause says
+  whether the fault was seen again.
 - **Commit each item as it is written,** in a pause without runs too, with "not run" in its
   message: nine items in the same two files could not be told apart later.
 - **An item that says a tool or a library does something wrong is reproduced first;** when
