@@ -6,9 +6,14 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   set(root ${CMAKE_CURRENT_BINARY_DIR}/site)
   # The curves of Contour's pictures. Of canvas it takes light.hpp alone, which needs fmath and no
   # more: the library's sources need log's memory, which has no form for 32-bit WebAssembly.
-  vtr_wasm_module(NAME curve_ink SOURCES ink/module.cpp DEPS wasm fmath)
+  vtr_wasm_module(NAME curve_ink SOURCES ink/module.cpp DEPS wasm raster fmath)
   target_include_directories(curve_ink PRIVATE ${VTR_ROOT}/libraries/media/canvas/include)
   target_compile_options(curve_ink PRIVATE -O3) # a frame of the moving curve is its work
+  vtr_browser_benchmark(NAME website_ink_bench SOURCES benchmarks/ink_bench.cpp DEPS raster fmath)
+  if(TARGET website_ink_bench_browser)
+    target_include_directories(website_ink_bench_browser
+      PRIVATE ${VTR_ROOT}/libraries/media/canvas/include)
+  endif()
   add_custom_target(website ALL VERBATIM
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/make_site.py --out ${root}/vtr
       --studio ${CMAKE_BINARY_DIR}/vtr/theme-studio/site
@@ -47,7 +52,8 @@ endif()
 
 vtr_example(NAME website_colors SOURCES colors.cpp DEPS theme OUTPUT colors.css)
 # The curves of Contour's pictures, which the site has as WebAssembly.
-vtr_test(NAME website_ink_test SOURCES tests/ink_test.cpp DEPS canvas)
+vtr_test(NAME website_ink_test SOURCES tests/ink_test.cpp DEPS canvas raster)
+vtr_benchmark(NAME website_ink_bench SOURCES benchmarks/ink_bench.cpp DEPS canvas raster fmath)
 if(VTR_BUILD_TESTS)
   # Both read the tree as it is, so they fail when a guide, a board's page or the program changed
   # in a way that the site does not follow.

@@ -496,10 +496,21 @@ Claude's reading:
   - It costs more than the SVG did: `examples/website/README.md` has the sizes, and a
     frame of the moving curve took 1.4, 1.8 and 2.2 ms at scales of 1, 1.5 and 2, where it
     was 0.9 (headless, with the card, the machine not quiet).
-  - [ ] The drawing belongs into a library: coverage of a stroke and of an area, as a part
-    of `canvas`, whose `stroke` goes by distance, segment by segment. `canvas` does not
-    build for 32-bit WebAssembly (`log`'s memory needs 64-bit pointers), so the site takes
-    its `light.hpp` alone.
+  - [x] What draws is a library, `raster` (decision 0268): how much of each pixel a stroke
+    or an area covers, in memory of the caller's. The owner (2026-12-26): "once the current
+    changes making them render properly are done and pushed, immediately start on this new
+    componentization part." The site's 392 compared pictures are the same to the bit. The
+    module is 32.8 KB, where it was 26.3: any number of crossings, gaps, far places, and
+    sharp bends, whose outer side was cut off.
+    - [ ] Faster, in WebAssembly and native (the owner, 2026-12-26): "then, once
+      componentization is done and pushed, start an optimization path testing both wasm and
+      native to make it run faster." `tools/perf/browser_bench.py raster_bench` and
+      `website_ink_bench` measure it; no number is from a quiet machine yet.
+    - [ ] An exactly upright flat end, or side of an area, is placed to 1/8 of a pixel. The
+      finer way is there (`shape::add`'s `fine`); with it 32 of the 392 pictures change, by
+      up to 1/8 in single pixels.
+    - [ ] Corners: a polygon that is filled, and a stroke with a bend that is no curve.
+    - [ ] It has not run on a real display.
   - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real
     printer.
 

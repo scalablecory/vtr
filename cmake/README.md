@@ -141,6 +141,7 @@ components of the registry's `components.wasm` and nothing else.
 |---|---|---|
 | `vtr_wasm_module` | `NAME`, `SOURCES`, `DEPS` | The module `NAME.wasm`, whose exports are the functions marked `VTR_WASM_EXPORT` |
 | `vtr_browser_test` | `NAME`, `PAGE`, `MODULES`, `FILES`, `EXPECT`, `SCREEN` (`srgb` or `p3`), `RUNNER` (a second test, `<name>_runner`, with the letters of GitHub's runner) | A ctest test that opens `PAGE` in a headless browser with [run_page.py](../tools/browser/run_page.py), beside its directory's files, each of `MODULES` as `/<target>.wasm`, each of `FILES` by its name and `/module.js`; it compares what the page reports with the file `EXPECT`. Skipped without a browser |
+| `vtr_browser_benchmark` | `NAME`, `SOURCES`, `DEPS` | The sources of a `vtr_benchmark` as the module `NAME_browser.wasm`, at `-O3`, and the test `NAME_browser_smoke`. [browser_bench.py](../tools/perf/browser_bench.py) runs both and prints them side by side |
 
 ## Variables set across directories
 

@@ -3276,6 +3276,18 @@ does not follow. Not `color`, `theme` and `text-grid`.
         breaks 1: wanted `auto logger = log::to(clock, sink);`.
       - Holds 3: another display is another view, and the log and its task are added
         without a change to the grid.
+- [ ] `raster` ([guide](../libraries/media/raster/USAGE.md)): a drawing said once, and shapes
+      with corners. Target example: examples/raster_target.cpp (new): the tide gauge of
+      `examples/raster_file.cpp` with its line told once, and an arrow at its last value.
+      - `line.stroke(places, 3, raster::ends::round);` breaks 1: the program says it twice,
+        once to count. Wanted: a call that takes the drawing and a way to get memory, such as
+        `raster::shape line(width, height, draw, get_bytes);`.
+      - "corners (a curve is always smooth" breaks 3: wanted `shape.fill(corners)`.
+      - Holds 2: a line is one call with its places and its width, and a share is a number
+        from 0 to 1.
+      - Holds 4: dashes, ends, areas and columns are there for who asks, and pixels of any
+        kind.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
