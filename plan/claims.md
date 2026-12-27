@@ -57,6 +57,12 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
+- **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
+  `plan/rules.md`; `plan/tools.md` E30): a new `tools/ci/history/`, its hooks in
+  `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
+  verdict recording. The PC's tools batches: please leave `tools/mutate/` to this until it
+  lands.
+
 - **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
   4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
   datagram socket path ECN needs (`libraries/io/async-io`'s datagram socket, `hal/linux`
