@@ -7,7 +7,7 @@ unlicensed (decision 0001).
 ## 0.1.0
 
 - Changed: `spi_nor_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES`
-  (on by default on Linux, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
+  (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: an `open` between two pieces of another operation sent the rest of it to a wrong
   place, and the operation reported success. It now ends with `state_conflict` (`closed`).
   `sizeof(device)` grows by 8 bytes.

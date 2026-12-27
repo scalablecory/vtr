@@ -7,7 +7,7 @@ unlicensed (decision 0001).
 ## 0.1.0
 
 - Changed: `sdio_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
-  by default on Linux, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
+  in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: a bus destroyed while an operation ran left the controller with an address inside
   it. It panics now.
   Usage guide unchanged: no call of it changes.

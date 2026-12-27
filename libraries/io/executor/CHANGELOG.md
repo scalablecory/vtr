@@ -5,7 +5,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - Changed: `executor_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES`
-  (on by default on Linux, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
+  (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: `run(task, sources...)` ends when its task has ended also with Clang at `-O2`,
   which could loop for ever or crash. Clang had put the task's frame on the stack and lost
   what a source changed in it (`bug-reports/clang/002-elided-frame-tail-call`). The two

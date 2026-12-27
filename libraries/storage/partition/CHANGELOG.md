@@ -5,7 +5,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - Changed: `partition_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES`
-  (on by default on Linux, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
+  (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - New (decision 0267), for a program that is about to write over a disk:
   `find_data.hpp`, whether one is blank; `whole_volume.hpp`, whether the volume that block
   0 names is there; `foreign_marks.hpp`, the marks of other systems; `begin_format.hpp`,
