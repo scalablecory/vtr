@@ -304,7 +304,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
 - Write and run each entry right after the test it proves (`--only new` for uncommitted
   entries, `--only branch` once committed, or `--match`), and rerun an entry as soon as
   its test, filter or oracle changes, not in a batch at the end. Never `--since main`
-  mid-work on a tool spec whose oracles share one glob: it selects them all.
+  mid-work on a tool spec whose oracles share one glob: it selects them all. A gate without
+  `--only` fails at its start while an entry of the branch has no verdict.
 - After a code edit, rerun with `--spec F --since main` (the entries added since main
   and those whose verdict the change can affect; it says what it left out and why), one
   spec per background job, smallest first, QEMU-oracle entries last (`--match`). Run

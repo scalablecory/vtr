@@ -13,9 +13,10 @@
 // A host that has said nothing for a while is asked whether it still answers (RNDIS's
 // KEEPALIVE). If it says nothing for as long again, or says no, that ends the device.
 //
-// What the host has not given back is never released: not on failure, nor by the destructor,
+// What the host has not given back is not released: not on failure, nor by the destructor,
 // which drops such leases: what they came from must live as long as the program. stop() is what
-// gets back all that the host lets go of, also after a rescind.
+// gets back all that the host lets go of, also after a rescind; what it lets go of later, the bus
+// releases then.
 #pragma once
 
 #include <array>
@@ -167,8 +168,9 @@ public:
   // not started). From the call on, receives and transmits are refused as `closed`, and
   // frames not yet taken are dropped. It can be started again. Takes a few drain_timeouts and
   // reply_timeouts at worst, and rescind_linger after a rescind. A host that has withdrawn the
-  // channel and does not say that it let go of the memory keeps it: those leases are empty, the
-  // bus releases them when it does, and frames being sent are dropped, never released.
+  // channel and does not say that it let go of the memory keeps it: those leases and the records'
+  // are empty, and the bus releases them, with the frames that were being sent, when the host lets
+  // go: when it answers after all, or the machine has left the bus.
   // Throws: `io_failure` (`host_timeout`): the host did not let go of a channel it still
   // offers. The device cannot be used again until it has, and another stop() then returns the
   // rest: once no memory is withheld (vmbus::withheld_pages), as after vmbus::disconnect.

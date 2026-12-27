@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `service_browser` is `neighbors`' class, on a `machine_name` as before and now on a
+  `net::machine` itself, with `find_services` beside it. What it tells is a
+  `net::service_news` with what the service says of itself, and `news->address` has the
+  port. It keeps as many as there are unless `most` is set (the default was 32), and tells
+  `found`, `changed` and `gone` once an address has settled. It asks anew when the cable
+  was out or the card has another hardware address. `lone_service_browser` takes a
+  `lone_browser_config`. `find` gives a `net::neighbor_address`; `v4()` is what it gave.
+  Its `trouble()` says when its last question did not go out.
+- Fixed: a `machine` made before its card had an address asked DHCPv6 servers as the
+  client of address zero, as every other such machine did. `any_address6::new_mac` tells
+  it the first.
+Usage guide unchanged: a program calls nothing for it.
 - `changing_card`: a card that says `mac_may_change` may have another hardware address
   when its adapter was replaced. `machine` takes it and sends nothing from the old one,
   ends what is open, and asks for addresses as another client; a `machine_name` goes on

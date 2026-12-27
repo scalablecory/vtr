@@ -80,6 +80,27 @@ class Parsing(unittest.TestCase):
         self.assertEqual((env['GLIBC_TUNABLES'], env['KEPT']), (insn.PLAIN, '1'))
         self.assertIn('-ERMS', insn.PLAIN)
 
+    def setUp(self):
+        there = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for preset in ('linux-clang', 'probe'):
+            (there / 'build' / preset / 'vtr/x').mkdir(parents=True)
+        (there / 'build/linux-clang/CMakeCache.txt').touch()
+        self.enterContext(mock.patch.object(insn, 'ROOT', str(there)))
+        self.built = []
+        self.enterContext(mock.patch.object(
+            insn, 'build', lambda preset, target, _: self.built.append((preset, target))))
+
+    def test_a_program_of_the_build_tree_is_built_before_it_is_counted(self):
+        for at in ('build/linux-clang/vtr/x/x_bench', 'build/probe/x_bench', 'x_bench'):
+            def names(binary, _):
+                self.assertEqual(self.built, [('linux-clang', 'x_bench')] * ('clang' in binary))
+                return ['op']
+            with mock.patch.object(insn, 'names', names), redirect_stdout(io.StringIO()), \
+                    mock.patch.object(insn.shutil, 'which', return_value='x'), \
+                    mock.patch.object(insn, 'measure', return_value=(1.0, [])):
+                insn.main([insn.ROOT + '/' + at])
+            self.built.clear()
+
     def base_rev(self, binary, *rev):
         """The program built for `insn.py BINARY --base-rev REV`, and what is printed."""
         def revision(root, name=None):
@@ -191,6 +212,7 @@ class Headers(unittest.TestCase):
         """(what with_headers gives, what it says), run in the fixture's root."""
         with tempfile.TemporaryFile('w+') as err, mock.patch('sys.stderr', err), \
                 mock.patch.object(insn.subprocess, 'run', self.there(subprocess.run)):
+            insn.build('linux-clang', 'lamp', str(self.root))
             got = insn.with_headers(str(self.root / folder), 'linux-clang', 'lamp',
                                     str(self.root / 'out'), str(self.root))
             err.seek(0)
@@ -212,12 +234,13 @@ class Headers(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, why):
                 self.variant(folder)
 
-    def test_a_program_that_does_not_build_is_not_compared(self):
+    def test_a_program_that_does_not_build_is_not_counted(self):
         (self.root / 'src/lamp.cpp').unlink()
-        with self.assertRaisesRegex(SystemExit, 'no lamp to compare with'):
+        with self.assertRaisesRegex(SystemExit, 'lamp of linux-clang is not built, so nothing'):
             self.variant()
 
     def test_base_headers_compares_with_that_program(self):
+        self.enterContext(mock.patch.object(insn, 'ROOT', str(self.root)))
         with mock.patch.object(insn, 'with_headers', return_value='old') as made, \
                 mock.patch.object(insn.shutil, 'which', return_value='x'), \
                 mock.patch.object(insn, 'names', return_value=['op']), \

@@ -42,7 +42,7 @@ int main() {
 
   sim::machine vm(host);
   hv::kept_adapter card(vm);
-  const hv::power_wish wish = vm.run(live(vm, card, &print), card);
+  const hv::power_wish wish = vm.run(live(vm, card, &print));
   std::puts(wish == hv::power_wish::restart ? "starting again" : "switching off");
   // guide: end
 }

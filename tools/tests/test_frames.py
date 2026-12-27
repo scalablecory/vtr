@@ -3,6 +3,7 @@ dwarfdump text written here (no compiler or binary needed)."""
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'frames'))
 import frames
@@ -369,6 +370,19 @@ class Subcommands(unittest.TestCase):
         rc, out = self.run_main(['list', 'BIN', '--nested'])
         self.assertNotIn('=', out)
         self.assertIn('x2', out)
+
+    def test_list_nested_to_a_depth(self):
+        def names(*args):
+            return [l.split()[1] for l in self.run_main(['list', 'BIN', 'caller', *args])[1]
+                    .splitlines()]
+        whole = ['ns::caller', 'ns::callee<>', 'ns::leaf', 'ns::leaf']
+        self.assertEqual(names('--nested'), whole)
+        self.assertEqual(names('--nested', '--depth', '2'), whole)
+        self.assertEqual(names('--nested', '--depth', '1'), [*whole[:2], 'ns::leaf'])
+        self.assertEqual(names('--depth', '1'), [*whole[:2], 'ns::leaf'])
+        for args in (['--depth'], ['--depth', 'x']):
+            with mock.patch('sys.stderr'):
+                self.assertEqual(self.run_main(['list', 'BIN', *args])[0], 2)
 
     def test_elided(self):
         rc, out = self.run_main(['elided', 'BIN'])

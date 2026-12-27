@@ -489,10 +489,16 @@ exec::when_all(web::serve<lamp_api>(net, home), watch_the_door(net, home));
   rebinding), and a change that another website's page asks for with 403. `web::called`
   allows a name. With `from_everywhere` every name is answered, since the server cannot
   know its own; the alternative, 421 there too, would refuse a phone that uses a name that
-  nobody listed. A change is taken from a page whose origin has the request's own Host,
-  port included, or a name in `web::called` at any port, and refused from every other. The
-  scheme is not compared: behind a server that ends TLS the page is `https` and the
-  request is not.
+  nobody listed. A server with `web::found_as` has a name (2026-12-27): it answers to
+  addresses, to names that only a network at home can have (one label, `.local`, `.lan`,
+  `.home.arpa`, `.internal`) and to those in `web::called`, and refuses the others
+  with 421. The alternative, its own name alone, would refuse what a router or Windows
+  calls it, and protects no better: no website can have such a name. Who gets that 421 is
+  often a person who typed a router's name, so its page links to the server's own name,
+  and a line tells the program's user which `web::called` allows it. A change is taken
+  from a page whose origin has the request's own Host, port included, or a name in
+  `web::called` at any port, and refused from every other. The scheme is not compared:
+  behind a server that ends TLS the page is `https` and the request is not.
 - **Servers that share a key file** make it one at a time, under a lock of the system
   (`flock` on the directory, on Windows a file that nobody else can open), and serve what
   is in it then. The wait for the lock ends after 2 s: a start never waits without a
@@ -729,6 +735,48 @@ task<void> show(net::service_browser& printers) {
 - **Not twice:** decision 0248 made both objects, and its calls stay. A1's mDNS part over
   a host's sockets is the same work.
 
+As built (`neighbors`), with what the sketch did not say:
+
+- **Two users, two forms.** Who wants a list asks once, `co_await
+  net::find_services(net, net::kind::printers)`, looks for two seconds, and is thrown a
+  `net::look_error` when this computer could not ask at all: an empty list means that
+  nobody answered. Who stays has the browser, which throws nothing of that kind and tells
+  its `trouble()`. The browser is made of a network or of a `machine_name`, and has
+  `next(stop)`, `next(limit)` and `each`.
+- **One list.** IPv4 and IPv6, each link and each type of service are conversations of
+  their own (RFC 6762 20). There is a `mdns::browse_table` for each link and family, which
+  asks for all types of the kind, and one list over them (`net::detail::service_book`).
+  Two announcements of one name are one service when they are of one type on one link, at
+  one host's name, or at one address on one link. A printer on the cable and the wireless
+  is one, and has gone when it has gone from both. Only the services of a name that
+  changed are compared anew, and nothing is remembered but what the program was told.
+- **Services and hosts are two tables** in `mdns::browse_table`, found by a keyed hash. A
+  host is asked for once and keeps all its addresses, however many services it has. Each
+  has its next time in a heap, so a message or a look costs about log2(n) steps for what
+  it changes. Before, a host's data lay in each of its services and a look went over all
+  of them: 16,000 services took 16 seconds of one core, and now take 23 ms. First
+  questions go before repeated ones and the senders take turns, so that a stranger's many
+  names do not hold back a printer's.
+- **`kind::printers`** is four types, since printers differ in what they offer: IPP, IPP
+  over TLS, port 9100 and LPD, in this order. The first that a printer has is given, and
+  one at port 0, which only keeps a name, is none. It is the only kind that ships.
+- **No bound that nobody set.** `most` is unset unless the program says a number, and
+  `left_out()` then counts who found no place. It counts devices, and the list over all
+  links alone decides who has a place: the tables of the links keep whatever a listed
+  device says, remember of all others only that somebody found no place, and ask again
+  when one is free. So nobody in the list loses anything to a newcomer, but for a sender
+  that has more than half of the places when another needs one. The table's 32 places of
+  decision 0248 are no more.
+- **Text of strangers.** `name`, `host` and `text["..."]` have a question mark for what
+  steers a display. `label()` and `text.raw()` have the bytes. HTML is escaped by who
+  writes the page.
+- **An address with its link.** `net::service_address` converts to the endpoint that
+  `net.connect` takes. A link-local one says its link, which that endpoint cannot
+  (`plan/reviews/2026-12-27-ipv6-endpoint-zone.md`).
+- **The bare stack** has the same class: `net-config` brings the ears that listen through
+  a `machine_name`'s port, or take the port on a `net::machine`. There a look waits for
+  the machine's first address before its two seconds begin.
+
 ### Found, and left where it is
 
 - **A card of either format** (`vtr::any_drive`) is one library's next step, not protocol
@@ -929,4 +977,12 @@ form that has to reach into `detail/`.
   `libraries/net/ntp-keeper/examples/door_diary.cpp`, against `ntp`'s own server on
   simulated cables. Partial: `time_keeper`; no image has asked, and no server outside
   these tests.
+- G's services: `printers` is `libraries/net/neighbors/examples/printers.cpp`, asked in a
+  network namespace; avahi is found as a printer on two links
+  (`net_linux_printers_avahi`), one is found on Windows' loopback interface
+  (`net_windows_links_test`), and an evening's coming and going runs on a made-up network
+  (`printer_evening_runs`). Messages of strangers are fuzzed (`neighbors_services_fuzz`).
+  A printer that speaks four ways over IPv4 and IPv6 takes 6,152 bytes. `hello_web` and
+  `fridge_uefi` do not change by a byte. Partial: no real
+  printer was met; a connection to a link-local address; IPv6 on the bare stack.
 - The pages linked under "Outside vtr".

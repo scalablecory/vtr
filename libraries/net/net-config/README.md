@@ -24,8 +24,9 @@ use.
   enumeration, `address_trouble`, of why there is no address.
 - `machine_name`: a name under `.local` with the services offered, the next name after a
   conflict, one enumeration of why there is none, and `find` for a neighbor's address.
-- `service_browser`: which services of one type come, move and go, on the port of a
-  `machine_name`; `lone_service_browser` is for a machine without one.
+- `service_browser` and `find_services`, `neighbors`' own, on a `machine` or on the port
+  of a `machine_name`: which services there are, and which come, change and go;
+  `lone_service_browser` is for a stack without either.
 - `resolver`: the addresses of a name, asked of the name servers that came with the
   machine's address, or with several.
 - `net-config-testing`, beside it, is a network in the program for tests, with servers of
@@ -62,8 +63,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
   its config.
 - `include/vtr/net_config/name_on_machine.hpp`: the same on a `machine`, made as on a
   system's network, which asks again after the cable was out.
-- `include/vtr/net_config/service_browser.hpp`: `basic_service_browser`,
-  `basic_lone_service_browser`, their limits and config.
+- `include/vtr/net_config/service_browser.hpp`: how `neighbors`' `service_browser` hears
+  and asks on a stack, and `basic_lone_service_browser` with its config.
+- `include/vtr/net_config/detail/cable_watch.hpp`: who is told when the cable is in anew.
 - `include/vtr/net_config/resolver.hpp`: `resolver`, its config and `knows_name_servers`.
 - `include/vtr/net_config/detail/address_waits.hpp`: the waits of the three address objects.
 - `include/vtr/net_config/detail/mdns_port.hpp`: port 5353 and the group, `find`, and the
@@ -130,8 +132,9 @@ also by an exception. A wait begun before the first `run` lasts until that one h
 
 Buffers come from the pages of `Pages`, a template parameter, `alloc::pages` unless named:
 one of 2048 bytes for each message, and none between two. Coroutine frames come from the
-default pool, and from there come the 450 bytes or so for each service that a browser
-knows, unless the program names another allocator. Nothing else is allocated.
+default pool, and from there come the 1200 bytes or so for each service that a browser
+knows, unless the program names another allocator, and the texts. Nothing else is
+allocated.
 
 ### Errors
 - `machine`: its constructor throws `invalid_argument` with a `machine_config_error`,
@@ -176,14 +179,14 @@ knows, unless the program names another allocator. Nothing else is allocated.
   240.
 - Sizes, x86-64: `leased_address` 1072 bytes, `any_address` 1352, `any_address6` 1448
   (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1272.
-- `machine_name` 1728 bytes and 3000 with one service, `service_browser` 464,
-  `lone_service_browser` 704; on `qemu-cortex-m` 1544, 2768, 432 and 576.
+- `machine_name` 1728 bytes and 3000 with one service, `service_browser` 544,
+  `lone_service_browser` 792; on `qemu-cortex-m` 1544, 2768, 384 and 536.
 - `resolver` 3448 bytes over IPv4 and 3520 with an `any_address6` among its address
   objects. It asks 3 servers at most, of the address objects in the order that they were
   given in, and remembers 8 answers. Frames of a lookup that waits for a server: 3.6
   kilobytes in four (GCC), 4.9 in three (Clang).
 - Up to 8 services with a `machine_name`, as `mdns::responder` has them. A browser knows
-  32, or as many as the program says; `left_out()` counts the rest.
+  as many as there are, or as the program says; `left_out()` counts the rest.
 
 Frames on x86-64, in bytes, by `tools/frames/frames.py`, GCC 14 (debug) and then Clang 20
 (optimized, which puts callees into their caller): `wait_for_address` 200 and 160,
@@ -232,20 +235,24 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
 - More than one network card.
 - A `machine` needs a board (`net::board`), and there is not yet a board that comes with
   the library: `examples/fridge/pc_board.hpp` is one to copy.
-- Names and services over IPv6, and a service's texts (TXT) in a browser.
+- Names and services over IPv6 on the native stack, which takes no part in `ff02::fb`: a
+  neighbor that has IPv6 alone is not found from it.
 - Name servers of a router for IPv4-only machines, search lists, and a hosts file for
   `resolver`.
 
 ## Verification
-`net_machine_test` (46 cases): `net::network`'s contract on `machine`, and the names
-contract of `neighbors` on its `machine_name`; a card whose hardware address changes, seen
-by a look at the cable or not, with IPv4, with IPv6 alone and with a name; forged frames,
-what a connect says without a cable, an address, a name server or an answer, each family
-alone and one after the other, every way that the cable and the address go, a loose plug,
-a check with the cable out, another network after each time without the cable and what
-goes out there, a tenth of the frames lost, each refused config, and the end: what was
-written just before it, and 240 seeds with routers and servers that go on talking. In QEMU
-it is `fridge_network_contract_qemu` (`examples/fridge`).
+`net_machine_test` (54 cases): `net::network`'s contract on `machine`, and the names
+contract of `neighbors` on its `machine_name`; `neighbors`' list of printers on it, with
+and without a cable and beside a name, and a browser when the cable was out for a moment
+and when its card has another address; a card whose hardware address changes, seen by a
+look at the cable or not, with IPv4, with IPv6 alone and with a name, what a DHCPv6 server
+knows it by, and when its neighbors follow; forged frames, what a connect says without a
+cable, an address, a name server or an answer, each family alone and one after the other,
+every way that the cable and the address go, a loose plug, a check with the cable out,
+another network after each time without the cable and what goes out there, a tenth of the
+frames lost, each refused config, and the end: what was written just before it, and 240
+seeds with routers and servers that go on talking. In QEMU it is
+`fridge_network_contract_qemu` (`examples/fridge`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

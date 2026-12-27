@@ -15,7 +15,7 @@ enum class trouble : std::uint8_t {
   own_name,    // it is this computer's own: its system is asked whether it answers for it
   taken,       // another machine has the name; another one is being tried (9)
   no_buffer,   // this machine has no memory for a message
-  not_sent,    // the machine's network stack did not take the last message
+  not_sent,    // the machine's network stack did not take the last message, or gives none
   port_taken,  // another program of this machine keeps UDP port 5353 to itself
   not_allowed, // the system does not let the program have the port or see its network
   all_taken,   // as taken, for so long that somebody may be answering for every name (9)
@@ -47,7 +47,7 @@ enum class trouble : std::uint8_t {
   case trouble::not_sent:
     break;
   }
-  return "this machine's network stack fails to send";
+  return "this machine's network stack fails to send or to receive";
 }
 
 } // namespace vtr::mdns

@@ -8,8 +8,8 @@
 const char* keep_diary(hv::scsi_address where, say_times say) {
   try {
     hv::machine vm; // throws on another hypervisor, and says what is missing
-    hv::storvsc controller(vm);
-    if (vm.run(write_diary(vm, controller, where, say), controller))
+    hv::disk_controller controller(vm);
+    if (vm.run(write_diary(vm, controller, where, say)))
       return nullptr;
     return "the disk is somebody else's, left alone";
   } catch (const vtr::failure& failed) {

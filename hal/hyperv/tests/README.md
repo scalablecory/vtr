@@ -143,12 +143,19 @@ while the host has it:
   devices stopped and the bus left after each end; no memory to share; a host that is
   silent about the bus, the clock, a device or the leave, how long that is waited for, and
   the run after it; a text for each code.
+- `hyperv_run_end_test`: the rules of a run's end as a table: for each way in which a
+  program, a device and the host can end, what `run` gives, what it tells, and how long
+  it waits.
+- `hyperv_device_test`: when a device may be made and destroyed, and the panics of the
+  other moments; the order in which devices are polled and stopped; the frames for a last
+  stop.
 - `hyperv_guest_memory_test`: each coroutine frame of a run refused in its turn, alone and
   with all that follow: the run ends by a name, and the machine leaves the bus.
 - `hyperv_kept_adapter_test`: adapters that are taken away, unplugged, silent, not to be
   started or kept by the host, each by its reason and with the pause after it; a receive
-  across them; the frames and the pages that are lost, counted; a card that `run` was not
-  given, and a machine that is destroyed before its card.
+  across them; the frames and the pages that are lost, counted; the frames in
+  the card's own page; a card outside of `run`, one that is made too late, and a machine
+  that is destroyed before its card.
 - `hyperv_shutdown_test`: each message, from copies of its exact size; a wish early, late,
   in the instant of a cancellation, or beside a failure of the program; a service that is
   switched off and on, that reads no answers, that cannot be signaled or that writes

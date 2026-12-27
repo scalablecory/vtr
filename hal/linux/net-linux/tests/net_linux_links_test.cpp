@@ -542,6 +542,25 @@ TEST_CASE("net linux links: a program that keeps port 5353 to itself is told of"
   net::run([](auto& net) { return port_is_kept(net); });
 }
 
+TEST_CASE(
+    "net linux links: without a descriptor left it says that, and not that the link is gone") {
+  CHECK_EQ(net_linux_test::said_in_child([] {
+             net::system_network net;
+             auto around = net.neighborhood(virtual_too);
+             const unsigned number = seen_links(around).all[0].number;
+             // The question for a link's name goes through a socket too.
+             net_linux_test::refuse(__NR_socket, EMFILE);
+             try {
+               auto group = around.join(number);
+             } catch (const vtr::out_of_space& e) {
+               std::fputs(e.is(vtr::errc::no_descriptors) ? "no descriptors" : e.what(), stderr);
+             } catch (const vtr::failure& e) {
+               std::fputs(e.what(), stderr);
+             }
+           }),
+           "no descriptors");
+}
+
 TEST_CASE("net linux links: a wait for a datagram ends with its stop and with its socket") {
   net::run([](auto& net) { return waits_end(net); });
 }

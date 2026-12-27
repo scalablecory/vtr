@@ -53,8 +53,8 @@ class Branch(unittest.TestCase):
         return subprocess.run([sys.executable, str(Path(root) / 'tools/mutate.py'), *args],
                               cwd=root, env=env, capture_output=True, text=True, timeout=60)
 
-    def lines(self):
-        return unproven.lines(str(self.root), self.base)
+    def lines(self, **how):
+        return unproven.lines(str(self.root), self.base, **how)
 
     def test_what_the_branch_added_and_never_ran_is_named(self):
         self.assertEqual(self.lines(), [])  # an entry of main's is not the branch's
@@ -64,8 +64,20 @@ class Branch(unittest.TestCase):
         self.assertEqual(self.lines(), [
             "[note] 3 of the branch's 3 mutation entries have no verdict that proves them:",
             '    a_mutations.json: 1-2: never ran', '    b_mutations.json: 0: never ran',
-            '    tools/mutate.py --spec a_mutations.json --only 1-2',
-            '    tools/mutate.py --spec b_mutations.json --only 0'])
+            '    tools/mutate.py --spec a_mutations.json --only 1-2; '
+            'tools/mutate.py --spec b_mutations.json --only 0'])
+
+    def test_one_whose_oracle_skips_here_is_a_note_whatever_the_mark(self):
+        skip = 'python3 -c "import unittest; T = type(\'T\', (unittest.TestCase,), dict(' \
+               'test_x=unittest.skip(\'no\')(lambda s: 0))); unittest.main()"'
+        self.specs(a=[entry('old'), entry('one', skip)])
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        note = ["[note] 1 of the branch's 1 mutation entries ran nowhere: its oracle skips on this "
+                'machine']
+        self.assertEqual(self.lines(mark='[FAIL]'), note)
+        self.specs(a=[entry('old'), entry('one', skip), entry('two')])
+        self.assertEqual([l.split(' ')[0] for l in self.lines(mark='[FAIL]')[:2]],
+                         ['[note]', '[FAIL]'])
 
     def test_one_that_was_killed_is_not_named_also_after_the_code_moved_on(self):
         self.specs(a=[entry('old'), entry('one', to='beta'), entry('two', to='gamma')])
@@ -119,10 +131,14 @@ class Gate(unittest.TestCase):
     def test_a_repository_without_main_or_with_a_broken_spec_stops_no_gate(self):
         ask = gate.unjudged_entries
         with patch.object(gate.merge_base, 'with_main', return_value=(None, None)):
-            self.assertEqual(ask(), [])
+            self.assertEqual(ask('[FAIL]'), [])
         with patch.object(gate.merge_base, 'with_main', return_value=('x', 'main')), \
                 patch.object(gate.unproven, 'lines', side_effect=ValueError('line 3')):
-            self.assertIn('is not known: line 3', ask()[0])
+            self.assertRegex(ask('[FAIL]')[0], r'^\[note\] .* is not known: line 3')
+        with patch.object(gate.merge_base, 'with_main', return_value=('x', 'main')), \
+                patch.object(gate.unproven, 'lines', return_value=[]) as lines:
+            ask('[FAIL]')
+        self.assertEqual(lines.call_args.kwargs, {'mark': '[FAIL]'})
 
 
 if __name__ == '__main__':

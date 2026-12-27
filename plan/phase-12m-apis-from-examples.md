@@ -351,20 +351,58 @@ stack) go together.
             which a rename gives (`web_server_https_test`, `web_server_name_test`).
       - [ ] Two servers that ask for one name can swap it over a restart, and browsers
             then warn: `net::machine_name` does not keep a name on disk (RFC 6762 9).
-    - [ ] `net::service_browser` over any network: today on a `net::machine` alone.
+    - [x] `net::service_browser` over any network, and `net::find_services`, which asks
+          once: each service once whatever links, families and types it comes by, with its
+          texts, and `kind::printers` for every printer (`neighbors_services_test`,
+          `neighbors_services_fuzz`, `net_machine_test`). On Linux avahi is the printer
+          (`net_linux_printers_avahi`), on Windows one on the loopback interface
+          (`net_windows_links_test`). The one on `net::machine` is the same class.
+          A model of a network with strangers, takeovers, lost packets and refused memory
+          (`neighbors_model.hpp`) agrees with it, with `most` and without: 30,000 random
+          networks for each of eight settings, of 25 steps each. It forgives being late by
+          a bounded time, and with refused memory what a refusal cost that device (some 120
+          times in 10,000 networks).
+      - [ ] No real printer was met. It needs the owner's yes, since it asks their home
+            network.
+      - [ ] EPZ-01: a neighbor that has a link-local IPv6 address alone is found, and
+            `net.connect` does not reach it, as `io::ipv6_endpoint` does not say on which
+            link an address is good (`plan/reviews/2026-12-27-ipv6-endpoint-zone.md`). The
+            Linux lead's.
+      - [ ] On a `net::machine` it asks over IPv4 alone: the native stack is not in the
+            group of IPv6.
+      - [ ] Two machines with one host name that offer one service name, each on a link of
+            its own, are given as one, with one address.
+      - [ ] A browser costs an image 75,168 bytes of `.text` and 10,000 of `.rodata`
+            (`fridge_uefi` on `kvm-x86_64` with a followed browser put in for a trial, a
+            sixth of it other parts of the stack that it brings in); one without
+            (`hello_web`, `fridge_uefi`) has none. What less would do is not looked for.
+            `freestanding_link_probe` grew by 38,592 bytes, which is not that cost: it has
+            a second table of its own and never calls `next()`, so most of the book's work
+            is not linked there. No image in the tree has a browser.
+      - [ ] A printer that speaks four ways over both families costs 6,152 bytes, for the
+            texts and for a list over all links beside the tables. What less would do is
+            not looked for.
+      - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
+            9,000 with the headers). No printer that needs more was met.
+      - [ ] `find_services` with `most` does not say that it left somebody out.
+      - [ ] `partial`, RFC 6762 6.1: the browser passes an NSEC over, and so asks for an
+            address or a text whose owner has said that there is none.
+      - [ ] A host that has many services and many addresses costs their product when it
+            changes them: one that offers 4,000 services was not looked at further.
     - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has
           the port too; 9, step 3 ("recommended"): a name found after a conflict is kept
           for the run and not on disk; 15.4 ("encourages"): it is not the one
           implementation of the computer.
-    - [ ] A neighbor that has IPv6 alone is not found: `find` gives an IPv4 address.
+    - [x] A neighbor that has IPv6 alone is found, by `find` too, whose address says its
+          link when it is good there alone (`neighbors_services_test`).
     - [x] A computer that wakes from sleep, its links unchanged, asks again whether its
           name is taken, before it says anything (RFC 6762 8 and 10.2, MUSTs): two clocks
           tell the sleep (`neighbors_test`, `net_linux_links_netns`,
           `net_windows_links_test`).
       - [ ] Seen with made-up clocks alone: no computer was put to sleep for it. Whether
             Windows' two clocks differ after its "modern standby" is not known.
-    - [ ] `neighbors` has no guide of its own: `web-server`'s shows the name of a server,
-          and `neighbors`' example the rest.
+    - [x] `neighbors` has its guide (`libraries/net/neighbors/USAGE.md`): the printers
+          that are there, a page of what was found, what comes and goes, and a name.
   - [ ] The first paragraphs of some guides, or their first programs, are for somebody
         other than their reader, or for two (record, "The libraries that were read"):
         `dns`, `netstack`, `http`, `http2` and `http3`, `quic`, `web` and `web-json`,
@@ -434,6 +472,8 @@ stack) go together.
           item 19): `stream_request` stays out of the connection's frame, and `mixed`
           takes a handler that is not awaited; then `guarded_handler`'s call returns
           nothing for a table of plain functions.
+      - [x] With `web::found_as` a server for everybody refuses the names of websites that
+        only point to it, 421 (decision 0261; `web_server_name_test`).
       - [ ] The longest silent connection gives way to a newcomer when the places of
         `web::limits{.connections = ...}` are taken. Today one client can hold them all,
         for 30 s and again.
@@ -1946,12 +1986,24 @@ and is not changed, so nothing that is new here is used by an image yet.
       - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
         bytes of it and says success, where `no_buffer_space` is expected (found 2026-12-24;
         `net-config` looks at its lease first). The Linux lead's.
-      - [ ] The browser over IPv6 alone, and the texts of a service (TXT): decision 0248,
-        "Not now".
+      - [x] The browser finds what has IPv6 alone, and has the texts of a service (TXT):
+        `neighbors`, decision 0261 (G).
       - Holds 3: the socket, clock, buffers, frames and times are the program's to choose.
       - Holds 4: a name, its services and the search for others, with `net-config`.
       - Holds 5: no example reaches inside the library.
       - Held by the release check: `vtr/mdns/responder.hpp config`.
+- [ ] `neighbors` ([guide](../libraries/net/neighbors/USAGE.md)): new with decision 0261
+      (G). An address that prints by itself, and an endpoint that knows its link.
+      Target example: examples/printers_target.cpp (new): prints the printers and connects
+      to each, also to one that has a link-local address alone.
+      - `vtr::io::text(printer.address).c_str());` breaks 1: wanted `printer.address);`.
+      - "A connection to a neighbor that has a link-local IPv6 address alone" breaks 4:
+        wanted an endpoint that knows its link (EPZ-01).
+      - Holds 2: a list, a change and an error each say what they are, and what stands in
+        the way is a sentence that a person can act on.
+      - Holds 3: how long, how many, which links, and a network of the test's own are an
+        option or a type away.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `linklocal` ([guide](../libraries/net/linklocal/USAGE.md)): an address from a server
       or one's own, in one object. Target example:
       `libraries/net/net-config/examples/router_comes_later.cpp`: today's hour with a router
@@ -3838,11 +3890,12 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] A real Hyper-V has run `machine` and `kept_adapter`: Windows 11's, on
             2026-12-26, two images, one run each. After 47 MB of writes without a flush
             `run` came back 0 ms after the program's end, with no trouble. The adapter was
-            taken away at 20 s; its memory was settled after 1026 ms, and no page stayed
-            with the host. In the 3 s after it the host changed 0 bytes of the 464 pages,
-            and 0 again after a stop under heavy sending. The adapter came back at 45 s
-            and the network with it, and so it did in the second run after the stop. The
-            guide's image kept its diary on the boot disk.
+            taken away at 20 s; its memory was settled after 1026 ms, of which our own
+            `rescind_linger` is 1000, and no page stayed with the host. In the 3 s after
+            it the host changed 0 bytes of the 464 pages, and 0 again after a stop under
+            heavy sending. The adapter came back at 45 s and the network with it, and so
+            it did in the second run after the stop. The guide's image kept its diary on
+            the boot disk.
             - [ ] `shutdown_requested` has not run there: the runner of the Windows PC has
                   no polite stop, and the owner decides about a change to it. To look at:
                   a stop and a restart that Hyper-V asks for, whether the wish comes again
@@ -3850,24 +3903,44 @@ does not follow. Not `color`, `theme` and `text-grid`.
                   not kept.
             - [ ] Whether the host sends out memory that it gave back: that needs a
                   capture on the host after a stop under heavy sending.
+            - [ ] How long after a withdrawal the host still writes to an adapter's
+                  memory. `rescind_linger` (1 s) assumes that it has stopped by then; a
+                  simulated device that takes up to 3 s wrote to pages given back in 88 of
+                  1,500 random machines. To measure: when the pages last change, under
+                  heavy receiving, with the adapter taken away.
             - [ ] A second start of the guide's diary, which tells the time before.
-      - [ ] `if (vm.run(write_diary(vm, controller, where, say), controller))` breaks 2: a
-            controller that `run` was not given blames the host after ten seconds, and
-            loses its rings. Wanted: `vm.run(write_diary(vm, controller, where, say))`, or
-            a panic that says what is missing, as `kept_adapter` has it.
-      - [ ] `static std::array<std::byte, 2048> buffer;` breaks 1: wanted
-            `co_await card.receive(stop)`, with a buffer of the machine's.
-      - [ ] "Addresses, names and sockets in one object" breaks 4: wanted a board for this
-            machine, so that it is `net::machine net(board);`. To start from: the concepts
-            `machine_card` and `board` in `net_config/machine.hpp`. `kept_adapter` has
-            what the first asks for (`link_up`, and `link_changed` for `io::link_change`).
-            The board has the events of `hv::machine`, `loop()`, the processor's random
-            numbers as entropy, and `make_card(frames)`, which returns the card. That is
-            made where it lies and not moved, and it asks its machine for memory while the
-            machine is on the bus: so either `net::machine`'s program runs inside
-            `hv::guest::run`, or the board joins and leaves the bus. It needs a component
-            above `hyperv` and `net-config`; `examples/fridge/pc_board.hpp` is a board for
-            a PC, and `net-config-testing`'s `office_board.hpp` one for tests.
+      - [x] `vm.run(write_diary(vm, controller, where, say))`: a device tells its machine
+            that it is there, and `run` has no list (decision 0269, items 1 to 4;
+            `hyperv_device_test`).
+      - [x] `co_await card.receive(stop)`, with a page of the machine's (decision 0269,
+            item 8; `hyperv_kept_adapter_test`).
+      - [x] Addresses, names and sockets in one object: `hv::board board(print);
+            net::machine net(board);`, in the component `hyperv-board`, with
+            [a guide](../hal/hyperv-board/USAGE.md) whose program is a clipboard for a
+            network, and its image `examples/clipboard` (decision 0269, items 5 to 10;
+            `hyperv_board_test`, `clipboard_day_runs`, `clipboard_qemu`).
+            - [x] A real Hyper-V has run `clipboard_uefi` (2026-12-27, Windows build
+                  26300, "Default Switch", 170 s): address and page, a text put and read;
+                  the adapter taken away and another given, after which it has another
+                  address, says its name again and still has the text; the 421 with its
+                  link and its line.
+                  - [ ] Not tried there: "Shut Down" (the runner has no polite stop),
+                        `clip.local` looked up from Windows, two clients at once.
+            - [ ] `int clipboard_machine(hv::board::print_line print, void (*restart)()) try {`
+                  breaks 1: every image writes the same lines around its program. Wanted
+                  `hv::run_machine("clip", program)`.
+            - [ ] `web::result<web::no_content_t, ...>` does not compile, so the
+                  clipboard's handler returns a bare `web::status`.
+            - [ ] A visitor for tests, who asks a server by its name from another computer
+                  of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
+                  Wanted in `net-config-testing`.
+            - [x] `hyperv_board_bench` on a quiet machine: 67.2 ns a turn on 2026-12-27.
+                  Before, 41.6 without the simulated office's turn: the second loop is 164
+                  of the 340 instructions between them.
+            - [ ] A host that falls silent in the middle of one network's life: the
+                  program waits, and only the next `net::machine` joins the bus again.
+            - [ ] Names that a router ends otherwise (`clip.fritz.box`) get a 421, and
+                  `web::called` is the program's to say, not the person's at home.
       - [ ] hello-web's adapter has a recovery of its own beside `kept_adapter`
             (`platforms/web-host/hyperv/include/vtr/web_host/hyperv_adapter.hpp`, 274
             lines, with the pause, the memory and the restart that `kept_adapter` has

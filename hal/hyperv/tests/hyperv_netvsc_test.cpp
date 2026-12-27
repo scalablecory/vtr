@@ -488,10 +488,8 @@ TEST_CASE("a rescind by a host that then says nothing costs the memory, not the 
   f.host.rescind(f.port.device);
   f.host.add(f.port.device);
   CHECK_EQ(f.stop(), ok);
-  CHECK(!f.back.rings && !f.back.receive_buffer && !f.back.work);
-  f.lost = 1; // the frame, dropped and never released
-  CHECK_EQ(f.buffers_free(), f.buffers - 1);
-  CHECK(f.back.records); // which the host never had
+  CHECK(!f.back.rings && !f.back.receive_buffer && !f.back.work && !f.back.records);
+  CHECK_EQ(f.buffers_free(), f.buffers - 1); // the host may still read it
   CHECK_EQ(f.memory.out, 4);
   CHECK_EQ(f.nic->sending(), 0u);
   CHECK_EQ(f.nic->stats().send_failed, 1u);
@@ -500,8 +498,13 @@ TEST_CASE("a rescind by a host that then says nothing costs the memory, not the 
   CHECK_EQ(f.start(), ok);
   CHECK_EQ(f.send(300), std::string("sent"));
   CHECK_EQ(f.stop(), ok);
-  CHECK(f.back.rings && f.back.receive_buffer && f.back.work);
+  CHECK(f.back.rings && f.back.receive_buffer && f.back.work && f.back.records);
   CHECK_EQ(f.buffers_free(), f.buffers - 1);
+  CHECK_EQ(f.memory.out, 8);
+  // It forgets the guest, and the frame and the memory come back.
+  CHECK_EQ(f.disconnect(), ok);
+  CHECK_EQ(f.buffers_free(), f.buffers);
+  CHECK_EQ(f.memory.out, 4);
 }
 
 TEST_CASE("the device says whether it runs, and what ended it until it is stopped") {

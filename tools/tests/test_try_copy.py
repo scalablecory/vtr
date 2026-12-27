@@ -23,7 +23,7 @@ FILES = {A: 'a', B: 'b', 'libraries/c/include/vtr/c/two.hpp': 'c',
          'src/lamp.cpp': '#include <vtr/a/one.hpp>\n', 'src/more.cpp': '\n',
          'src/iocp_loopback_only.cpp': '\n',
          'libraries/net/tests/other.cpp': '#include <vtr/a/one.hpp>\n', 'mine/one.hpp': 'mine',
-         'mine/two.hpp': 'mine'}
+         'mine/two.hpp': 'mine', '.gitignore': 'build\n'}
 
 
 @unittest.skipUnless(shutil.which('ninja'), 'no ninja')
@@ -99,8 +99,28 @@ class Try(unittest.TestCase):
     def test_a_copy_that_stands_for_no_one_header_is_refused(self):
         two = str(self.root / 'mine/two.hpp')
         self.fails('the tree has 2 headers two.hpp: say which with', '--copy', two)
-        self.fails('the tree has no headers vtr/d/two.hpp', '--copy', two + '=vtr/d/two.hpp')
         self.fails('no such file', '--copy', 'nosuch.hpp')
+
+    def test_a_header_that_the_tree_does_not_have_is_there_for_a_copy(self):
+        one, new = self.root / 'mine/one.hpp', self.root / 'mine/part.hpp'
+        new.write_text('new')
+        self.fails('the tree has no headers part.hpp: for a new one, say the name that #include '
+                   'has, --copy %s=vtr/x/part.hpp' % new, '--copy', str(new))
+        both = ['--copy', str(one), '--copy', '%s=vtr/a/part.hpp' % new]
+        self.fails('nothing that is compiled with the copies reads one', *both)
+        self.fails('nothing that is compiled with the copies reads one', *both[2:])
+        # The stand-in reads the includes of sources alone, so one of these has the new header's.
+        (self.root / 'src/lamp.cpp').write_text('#include <vtr/a/one.hpp>\n'
+                                                '#include <vtr/a/part.hpp>\n')
+        status, out = self.told(*both)
+        self.assertEqual(status, 0, out)
+        self.assertEqual((self.out / 'include/vtr/a/part.hpp').read_text(), 'new')
+        self.assertIn('with vtr/a/one.hpp, vtr/a/part.hpp, 2 source(s) compiled again', out)
+
+    def test_nothing_is_built_while_a_mutant_is_in_the_tree(self):
+        with patch.object(try_copy.held, 'refusal', return_value='[REFUSED] x'):
+            self.assertEqual(self.told('--copy', str(self.root / 'mine/one.hpp')),
+                             (2, '[REFUSED] x\n'))
 
     def test_a_program_without_the_header_is_no_answer(self):
         self.fails('lamp is not built from vtr/b/two.hpp', '--copy', '%s=b/two.hpp' % (

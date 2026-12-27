@@ -26,7 +26,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-import probe  # noqa: E402  the compilers and the include directories
+import probe_build  # noqa: E402  the compilers and the include directories
 
 MARK = re.compile(r'^//\s*calls\s*$', re.M)
 LOADED = re.compile(r'^(\.(?:text|l?rodata|l?data|bss|tbss|tdata|eh_frame|gcc_except_table|'
@@ -62,10 +62,10 @@ def size_of(compiler, flags, text):
     alone = ['-fno-ipa-icf'] if compiler == 'gcc' else []
     with tempfile.TemporaryDirectory() as d:
         obj = os.path.join(d, 'x.o')
-        p = subprocess.run([probe.COMPILERS[compiler], '-std=c++23', '-Os', '-ffp-contract=off',
-                            '-ffunction-sections', '-fdata-sections', *alone, *flags,
-                            *['-I' + i for i in probe.include_dirs()], '-x', 'c++', '-c', '-',
-                            '-o', obj], input=text, capture_output=True, text=True)
+        p = subprocess.run([probe_build.COMPILERS[compiler], '-std=c++23', '-Os',
+                            '-ffp-contract=off', '-ffunction-sections', '-fdata-sections', *alone,
+                            *flags, *['-I' + i for i in probe_build.include_dirs()], '-x', 'c++',
+                            '-c', '-', '-o', obj], input=text, capture_output=True, text=True)
         if p.returncode:
             raise RuntimeError('\n'.join([l for l in p.stderr.splitlines() if 'error:' in l][:3]))
         return loaded(subprocess.run(['size', '-A', '-d', obj], capture_output=True, text=True,
@@ -113,7 +113,7 @@ def main(argv=None):
             cells.append('error' if (s, c) in bad else '%d, %d' % got[s, c])
         print('%15s %15s  %s' % (*cells, s))
     for (s, c), why in bad.items():
-        print('[FAIL] %s: %s\n    %s' % (c, s, why.replace(probe.ROOT + '/', '')
+        print('[FAIL] %s: %s\n    %s' % (c, s, why.replace(probe_build.ROOT + '/', '')
                                          .replace('\n', '\n    ')))
     return 1 if bad else 0
 

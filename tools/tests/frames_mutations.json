@@ -65,7 +65,7 @@
    "from": "        times = f'  x{len(spans)}' if len(spans) > 1 else ''", "to": "        times = ''",
    "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
   {"file": "tools/frames/frames.py", "why": "the nested tree stops at the first level",
-   "from": "            lines += nested(by_name[typ], by_name, demangled, depth + 1)", "to": "            pass",
+   "from": "            lines += nested(by_name[typ], by_name, demangled, deepest, depth + 1)", "to": "            pass",
    "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
   {"file": "tools/frames/frames.py", "why": "an elided frame spans to the frame's end",
    "from": "            end = ms[i + 1]['offset'] if i + 1 < len(ms) else frame['size']\n            out.append", "to": "            end = frame['size']\n            out.append",
@@ -98,5 +98,10 @@
  {"file": "tools/frames/frames.py", "why": "a frame header without a site counts as one with the full tier", "from": "        if s['name'] == 'async_frame' and any(m['name'] == 'site' for m in s['members']):", "to": "        if s['name'] == 'async_frame':", "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
  {"file": "tools/frames/frames.py", "why": "any structure with a site counts as the frame header", "from": "        if s['name'] == 'async_frame' and any(m['name'] == 'site' for m in s['members']):", "to": "        if any(m['name'] == 'site' for m in s['members']):", "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
  {"file": "tools/frames/frames.py", "why": "check reads the budgets without the option for a binary with it", "from": "    key = async_key(structs, argv[3])", "to": "    key = argv[3]", "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
- {"file": "tools/frames/frames.py", "why": "budget writes the budgets without the option for a binary with it", "from": "    key = async_key(structs, key)", "to": "    key = key", "cmd": "python3 -m unittest -q tools/tests/test_frames.py"}
+ {"file": "tools/frames/frames.py", "why": "budget writes the budgets without the option for a binary with it", "from": "    key = async_key(structs, key)", "to": "    key = key", "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+ {"file": "tools/frames/frames.py", "why": "--depth is ignored and the whole tree is shown", "from": "        if depth < deepest:", "to": "        if depth < 32:", "cmd": "python3 -m unittest -q -f tools/tests/test_frames.py"},
+ {"file": "tools/frames/frames.py", "why": "--depth shows a level too few", "from": "nested(f, by_name, demangled, deepest or 32)", "to": "nested(f, by_name, demangled, (deepest or 32) - 1)", "cmd": "python3 -m unittest -q -f tools/tests/test_frames.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a header that the tree does not have is refused", "from": "    if meant and not found:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a new header that nobody reads gives the frames of the tree as those with it", "from": "    if unread:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a mutant in the tree is built as the tree", "from": "    why = held.refusal(ROOT)", "to": "    why = None", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"}
 ]

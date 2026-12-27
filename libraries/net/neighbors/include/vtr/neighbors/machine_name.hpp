@@ -56,6 +56,9 @@
 
 namespace vtr::net {
 
+template <class Source>
+struct service_source;
+
 // name_state, and on how many of its links the machine can be found.
 struct network_name_state : name_state {
   std::uint8_t links = 0;         // with an address now
@@ -140,11 +143,11 @@ public:
   }
 
   // The name that the others see, "coffee" or "coffee-2", without ".local"; null while there
-  // is none. Good until the next co_await.
+  // is none. The text lies in this object: a later name(), now() or wait_for_name() can change it.
   [[nodiscard]] const char* name() const noexcept {
     for (const place& at : places_)
       if (at.work != nullptr && at.work->has_name())
-        return at.work->responder.hostname();
+        return shown(0, at.work->responder.hostname());
     return nullptr;
   }
   // The name, and what stands in its way. With several links the trouble is that of the link
@@ -181,7 +184,8 @@ public:
   auto wait_for_name(io::cancel_token stop = {}) { return wait_for_name(name_limit, stop); }
 
   // The address of a neighbor, "grinder.local", or of this computer by its own name, from who
-  // answers first on any link; `timed_out` after `limit`. It needs no run(). Awaited at once.
+  // answers first on any link; `timed_out` after `limit`. An IPv4 one if it has one; a link-local
+  // one, with its link, for a machine without another. It needs no run(). Awaited at once.
   // Throws: `invalid_argument` for what is no name under .local, `out_of_space` when there is no
   // memory for the wait, `io_failure` (neighborhood_error::not_allowed) when the system shows the
   // program no links.
@@ -196,17 +200,23 @@ public:
   }
 
   // The name of the service at `index`, in the order given: "Coffee machine (2)" when another
-  // machine has "Coffee machine". Null for an index without one, and while it is on no link.
+  // machine has "Coffee machine". Null for an index without one, and while it is on no link. In
+  // this object, as name() is.
   [[nodiscard]] const char* service_name(std::size_t index) const noexcept
     requires(Services > 0)
   {
     for (const place& at : places_)
-      if (at.work != nullptr)
-        return at.work->responder.instance_name(index);
+      if (at.work != nullptr) {
+        const char* const now = at.work->responder.instance_name(index);
+        return now != nullptr ? shown(1 + index, now) : nullptr;
+      }
     return nullptr;
   }
 
 private:
+  template <class>
+  friend struct service_source; // service_browser.hpp: one that is made of this name
+
   struct link_work;
   // A link that there is, or whose work has not ended yet.
   struct place {
@@ -501,6 +511,13 @@ private:
     return static_cast<unsigned>(std::ranges::find(nearest_first, why) - nearest_first.begin());
   }
 
+  // A text of a link's work, which goes with the link, in a place that does not.
+  const char* shown(std::size_t which, const char* text) const noexcept {
+    std::array<char, 64>& here = shown_[which];
+    std::memcpy(here.data(), text, std::strlen(text) + 1); // one label: 63 bytes at most
+    return here.data();
+  }
+
   Network* net_;
   link_choice choice_;
   [[no_unique_address]] Pages pages_;
@@ -515,6 +532,8 @@ private:
   std::uint32_t sleeps_ = 0;                           // the neighborhood's at the last look
   std::array<place, max_links> places_{};
   mdns::own_messages own_;
+  // What name() (0) and service_name() gave last.
+  mutable std::array<std::array<char, 64>, 1 + Services> shown_{};
 };
 template <class Network, class... S>
 machine_name(Network&, const name_options&, const S&...)

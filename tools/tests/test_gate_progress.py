@@ -214,12 +214,31 @@ class Gate(gate_fakes.Alone):
         self.assertIn('\ncareless: not tried, no time was left after 50 s: a\n', out.getvalue())
         self.assertNotIn('0 bad', out.getvalue())
 
-    def test_the_mutation_entries_without_a_verdict_come_before_the_last_line(self):
-        self.unjudged.return_value = ['[note] 2 entries']
+    def test_mutation_entries_that_did_not_run_fail_the_gate_before_its_minutes(self):
+        self.unjudged.side_effect = lambda mark: [mark + ' 2 entries', '    a command']
         status, out = self.run_gate()
+        self.assertEqual((status, self.ran), (1, []))
+        self.prechecks.assert_not_called()
+        self.assertIn('[FAIL] 2 entries\n    a command', '\n'.join(out))
+        self.assertEqual(out[-1], 'gate tcp: FAILED at mutation entries that did not run; fix it '
+                                  'and run the gate again')
+        status, out = self.run_gate(keep_going=True)
+        self.assertEqual(status, 1)
+        self.assertIn('tests p2', self.ran)
+        self.assertIn('gate tcp: the mutation entries, named above, failed (shared by all)', out)
+
+    def test_with_only_they_are_a_note_before_the_last_line(self):
+        self.unjudged.side_effect = lambda mark: [mark + ' 2 entries']
+        status, out = self.run_gate(only='lint,tests')
         self.assertEqual((status, out[-2]), (0, '[note] 2 entries'))
-        self.assertIn('all steps passed', out[-1])
-        self.assertNotIn('[note] 2 entries', self.run_gate('lint')[1])  # it has other worries
+        self.assertIn('the steps lint, tests passed', out[-1])
+        self.assertNotIn('[note] 2 entries', self.run_gate('lint', only='lint,tests')[1])
+
+    def test_entries_that_cannot_run_here_stop_nothing(self):
+        self.unjudged.side_effect = lambda mark: ['[note] 2 entries skip here']
+        status, out = self.run_gate()
+        self.assertEqual(status, 0)
+        self.assertEqual(out.count('[note] 2 entries skip here'), 1)
 
     def test_how_far_main_is_ahead_comes_before_the_first_step(self):
         self.behind.return_value = 'main is 3 ahead'

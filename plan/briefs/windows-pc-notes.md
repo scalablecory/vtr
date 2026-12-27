@@ -20,6 +20,28 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The gate asks for the branch's mutants, and `probe.py` answers more** (2026-12-27,
+  tools batch 21). `check.py gate` without `--only` stops before its first step while a
+  mutation entry that the branch added or changed has no verdict that proves it, and
+  prints the one command that runs those; with `--only` it stays a note. `probe.py FILE`
+  finds the libraries to link by itself; `--against REV` says whether the machine code is
+  the same, and compares sizes, frames and instructions with those of REV; `-p` takes
+  several presets, and is refused beside `--cxx`. `insn.py` builds the program before it
+  counts. `commit_checks.py` refuses a subject that the branch's last commit has.
+- **`web::found_as` answers only to names that a network at home can have** (2026-12-27,
+  decision 0261, `web-server`). A website can point its name at a machine at home, and a
+  visitor's browser then reads and uses the server as that website's. So a server with a
+  name answers to addresses, `localhost`, one label (`lamp`), `.local`, `.lan`,
+  `.home.arpa`, `.internal` and what `web::called` lists. Any other Host is a 421, whose
+  page leads to the server's own name, and a line on the console says which `web::called`
+  would allow it. hello-web may have the same hole: I found no check of the Host in its
+  sources or in `platforms/web-host`, and have not tried it. When it takes `found_as`,
+  `http://vtr.fritz.box` needs a `web::called`.
+- **A program on Hyper-V with a network of its own** (2026-12-27, decision 0269):
+  `hv::board board(print); net::machine net(board);` in the new `hal/hyperv-board`. In
+  your files nothing has to change. For your adapter: `netvsc::stop` gives the frames of
+  an adapter that was taken away, and that the host never answered about, to the bus; they
+  come back when the bus is left, and were lost before.
 - **A drive erases only what is blank or its own** (2026-12-27, decision 0267): `drive`,
   `any-drive` and `partition`. Changed for who calls them: `erase_and_format()` refuses what
   bears another system's mark and says where; `table::primary_ok` and `backup_ok` became
@@ -97,8 +119,8 @@ Since a596484f9:
   - `web::binds_state` does not look at the function of a `web::events` route: a program
     whose object only a stream uses does not compile with `web::serve` ("no handler takes
     this object").
-  - `http::reason_phrase` has no words for 302, 303, 401 and 403: the status line reads
-    "302 Status".
+  - `http::reason_phrase` has no words for 302, 303, 401, 403 and 421 ("Misdirected
+    Request", RFC 9110 15.5.20): the status line reads "302 Status".
   - `web` has no public way to walk a table's routes or to ask for its first page.
     `detail/front_page.hpp` in `web-server` walks `route`, `group` and `routes` itself.
   - A buffered request's body is read whole before its handler can refuse it, so a stranger
@@ -1217,6 +1239,19 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   - `agents/vtr-worker.md`: after a merge of main that touches none of the branch's
     components, `ci.sh deps` and the changed components' tests, not the gate again; and what
     to do when `readme_image.py --check` fails for main's own drift (K2).
+- **What hello-web could throw away on Hyper-V** (2026-12-27, decision 0269). `hyperv` has
+  its own `kept_adapter`, which starts the next adapter when the host took one, and
+  `guest`, which joins and leaves the bus. `platforms/web-host/hyperv/` has 500 lines for
+  the same: `hyperv_adapter.hpp` 274, `hyperv_boot.hpp` 127, `hyperv_time.hpp` 55,
+  `hyperv_pages.hpp` 44. Not all of them go: the lines on the console, the counters and
+  the reset of decision 0207 are yours alone. In `hello_web_hyperv` the functions of
+  `adapter` have 27,914 bytes on x86-64; those of `kept_adapter` have 10,461 in
+  `clipboard_uefi`, where they do less. Nobody has tried the change.
+- **A few KB of `hello_web_hyperv` for one word, not tried:** `adapter::attempt` takes its
+  `channel_offer` by value. In `hyperv`'s `shutdown_requested` the same shape cost 25,088
+  bytes: Clang 20 merged the two frames and copied the offer's 120 bytes of user data one
+  by one. By `const&` they were gone. `adapter::start` has 7,145 bytes with 448 loads of
+  one byte. The offer has to live in the caller while `attempt` runs.
 
 ## Known gaps
 

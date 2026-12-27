@@ -119,14 +119,16 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - `net_linux_secret_file_test` (6 cases): a file that is written, read and replaced for
   its user alone, threads that write it at once, its lock between threads and programs,
   what an interrupted write leaves, and what cannot be done.
-- `net_linux_links_netns` (`net_linux_links_test`, 14 cases), in a network namespace: the
+- `net_linux_links_netns` (`net_linux_links_test`, 15 cases), in a network namespace: the
   contract suite of a neighborhood; links, cables and addresses that come and go; a sleep,
   by a clock that the test sets on; which links and addresses count; that a link's socket
   hears that link alone, leaves to the system's responder what is sent to the computer,
-  and sends with a TTL of 255; a name, also without IPv6.
+  and sends with a TTL of 255; that no descriptor is left; a name, also without IPv6.
 - `net_linux_beside_avahi_same-first`, `_same-later`, `_same-second` and `_other`: a
   program beside avahi on two links, by what a neighbor is told before, meanwhile and
   after; avahi started anew; both started up to 0.6 s apart.
+- `net_linux_printers_avahi`: a program finds avahi in the place of a printer on two
+  links, connects to it, keeps it when one link is cut, and finds it by IPv6 alone.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.

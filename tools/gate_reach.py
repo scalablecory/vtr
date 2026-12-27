@@ -54,6 +54,16 @@ def slowest(ctest_output, count):
     return sorted(times, key=lambda t: (-t[0], t[1]))[:count]
 
 
+def near_limit(ctest_output, limits_of):
+    """[(name, seconds, its limit)] of the tests that ended within the last quarter of their time
+    limit, slowest first. `limits_of(names)` gives {name: limit or None} and takes a moment, so
+    it is asked for those of some seconds alone (the shortest limit in the tree is 10)."""
+    long = {name: secs for secs, name in slowest(ctest_output, None) if secs >= 5}
+    limits = limits_of(list(long)) if long else {}
+    return [(name, secs, limits[name]) for name, secs in long.items()
+            if limits.get(name) and limits[name] * 3 / 4 < secs < limits[name]]
+
+
 # -- the standalone step
 
 def read(path):

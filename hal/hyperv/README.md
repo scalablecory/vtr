@@ -1,6 +1,6 @@
 # hyperv
 
-Status: experimental (0.1.0). Decisions 0200 to 0203, 0209 and 0265.
+Status: experimental (0.1.0). Decisions 0200 to 0203, 0209, 0265 and 0269.
 
 Names: target `vtr::hyperv`, include `<vtr/hyperv/...>`, namespace `vtr::hyperv`.
 
@@ -15,16 +15,20 @@ notes on other implementations; decision 0200 lists what was read. How to use it
 
 API, for a program:
 - `vtr/hyperv/guest.hpp`: `guest`, the machine as a program sees it: `run`, `trouble`,
-  `first`, `pages`, `loop`.
+  `first`, `pages`, `loop`; and `on_bus`, `poll` and `wait` for who has the loop already.
 - `vtr/hyperv/machine.hpp`: `machine`, the `guest` of an image.
+- `vtr/hyperv/disk_controller.hpp`: `disk_controller`, a machine's SCSI controller, whose
+  disks are `storvsc_disk`s.
 - `vtr/hyperv/kept_adapter.hpp`: `kept_adapter`, a network card that stays while the
   host's adapters come and go.
 - `vtr/hyperv/shutdown.hpp`: `shutdown_requested`, which waits for the host's wish that
   the machine goes off or starts again; `answer_shutdown`, the service's messages.
-- `vtr/hyperv/storvsc.hpp` and `vtr/hyperv/time_sync.hpp` (below), whose `start`, `open`
-  and `read_host_time` also take a machine, or a place that `first` found.
+- `vtr/hyperv/storvsc.hpp` and `vtr/hyperv/time_sync.hpp` (below), whose
+  `storvsc_disk::open` and `read_host_time` also take a machine.
 - `vtr/hyperv/guest_error.hpp`: `guest_error`, the codes of these, each text naming the
   device.
+- `vtr/hyperv/device.hpp`: `device`, what a driver derives from to be known to its
+  machine.
 
 And for who makes a machine or a driver from parts:
 - `vtr/hyperv/features.hpp`: `discover()` finds the interface by its signature and gives
@@ -80,8 +84,11 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/guest.hpp`, `src/guest.cpp`: the machine as its program sees it, and
   the run, from joining the bus to leaving it; `src/guest_clock.cpp` and
   `src/guest_storage.cpp`, the calls of the clock and the disks that take a machine;
-  `include/vtr/hyperv/detail/guest_run.hpp`, what `run` knows of a device and of the
-  program's result.
+  `include/vtr/hyperv/detail/guest_run.hpp`, the program's result;
+  `include/vtr/hyperv/detail/run_end.hpp`, the rules of a run's end, as values: what it
+  gives, what it tells, and how long it waits.
+- `include/vtr/hyperv/device.hpp`: the base of a machine's devices, and their life.
+- `include/vtr/hyperv/disk_controller.hpp`: the SCSI controller as such a device.
 - `include/vtr/hyperv/guest_error.hpp`: the codes and texts of that layer, a domain of
   their own.
 - `include/vtr/hyperv/machine.hpp`, `src/machine.cpp`: the machine of an image;
@@ -153,8 +160,10 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   tests kill.
 
 ## Ownership, cancellation, allocation
-A `guest` is made before its devices and destroyed after them; a `kept_adapter` that is
-left behind makes the machine panic. It gives devices memory from the page heap, in whole
+A `guest` is made before its devices and destroyed after them; a device that is left
+behind makes the machine panic, and so does one that is destroyed while `run` works with
+it. A `disk_controller` may be made in the program, a `kept_adapter` only before `run`. It
+gives devices memory from the page heap, in whole
 pages, which comes back when they stop. A `machine` takes four pages for itself, and one
 at a time for the bus's records. What a silent host keeps is lent to nobody else; the
 machine gets it back when the host lets it go, at the end of this `run` or of a later one,
@@ -197,10 +206,11 @@ pieces of memory `start` takes until `stop` returns them. `stop` waits for frame
 way out for `drain_timeout`; closing the channel gets back the rest, after a rescind once
 `rescind_linger` has passed. If the host does not close the channel, `stop` throws, and
 returns the memory when it is called again after a `disconnect`. If the host has withdrawn
-the channel, `stop` returns what did come back, empty leases for the rest, and the device
-can be started on another offer. What the host still has then, or when a running `netvsc`
-is destroyed, is the bus's, which releases it once the host has let go; but the leases of
-frames being sent are dropped, never released. After a `start` that was
+the channel and does not answer about it, `stop` returns empty leases for what the host
+still has, and the device can be started on another offer. That memory and the frames
+being sent are then the bus's, which releases them once the host has let go, at the latest
+when the bus is left. When a running `netvsc` is destroyed the memory goes the same way,
+but the leases of frames being sent are dropped, never released. After a `start` that was
 canceled or threw, `stop` returns the memory too, but for a receive buffer whose sharing
 did not succeed: the bus releases that one itself. If the channel was not opened, all
 three pieces are released, and `stop` has nothing to do. A received frame is copied, once,
@@ -227,7 +237,8 @@ the packets. Canceling it or destroying its coroutine closes the channel.
 **`kept_adapter`** has the memory of one adapter at a time, from the machine. A `receive`
 waits across adapters, and can be canceled or destroyed at any moment. A frame's lease
 goes back when the host has sent it, or was given a chance to; one that a silent host had
-is lost, and counted.
+is counted as lost, and goes back when the host answers after all or the machine has left
+the bus.
 
 **`shutdown_requested`** has five pages of the machine's while it waits. The host's wish
 is kept in the `guest` before the yes is sent, so a wait that is canceled in between does
@@ -245,8 +256,9 @@ not lose it.
   as below.
 - `kept_adapter`: an adapter that ends or does not start is no failure but a cable that is
   out, with `why_gone()`. `receive` and `try_transmit` throw `io_failure` (`adapter_kept`)
-  when the host keeps the memory of an adapter that it still offers. It panics when `run`
-  was not given it, as the wait would have no end. Its conversion boundary is `keep`.
+  when the host keeps the memory of an adapter that it still offers. Outside of
+  the machine's `run` it panics, as the wait would have no end. Its conversion boundary is
+  the work beside the program that keeps it.
 - `shutdown_requested`: `out_of_space`. A service that is missing, silent or makes no
   sense is met again after a pause.
 - Every constructor, `require`, `require_hyperv` and `vp_index`: `invalid_argument`
@@ -306,13 +318,14 @@ then reads the counter register. Times are 100 ns ticks, so a deadline is met at
 whole tick. `now()` holds for 292 years of partition time.
 
 A machine's `run` waits up to 100 s for the host to let the machine go; 1 s when the
-program failed or the host was silent in the last 5 s. A `kept_adapter` has 464 pages
-while there is an adapter: 128 for its rings, 256 to receive in, 39 for headers and 41 for
-its records. It tries again after 1 s, then 2, 4 and so on up to 60. `shutdown_requested`
-takes four pages for its rings and one for a message. An owed signal is repeated every 100
-ms. Measured in `guides_hyperv_demo` (Clang 20), these layers' frames have 56 to 1,328
-bytes; `run` holds some 1 KB while the program runs, and a `kept_adapter` some 2 KB. The
-objects: `machine` 1,912 bytes, `kept_adapter` 1,032, `storvsc` 9,776.
+program failed or the host was silent in the last 5 s, unless somebody called
+`needs_memory_back()`. A `kept_adapter` has 464 pages while there is an adapter: 128 for
+its rings, 256 to receive in, 39 for headers and 41 for its records. It tries again after
+1 s, then 2, 4 and so on up to 60. `shutdown_requested` takes four pages for its rings and
+one for a message. An owed signal is repeated every 100 ms. Measured in
+`guides_hyperv_demo` (Clang 20), these layers' frames have 56 to 1,328 bytes; `run` holds
+some 1 KB while the program runs, and a `kept_adapter` some 2 KB. The objects: `machine`
+1,936 bytes, `kept_adapter` 1,112, `disk_controller` 9,824.
 
 VMBus: 8190 pages to a piece of shared memory, so just under 32 MiB for a channel's two
 rings; channel ids up to 2047; a packet up to 512 KiB, or the ring's data less 16 bytes.
@@ -364,8 +377,10 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   costs what was shared. Size the slots and pools for a `close` that fails.
 - **After a rescind the host's word is not proof on every host.** OpenVMM answers a
   teardown without asking the device, which it closes after the rescind, and no message
-  says when. The bus takes no answer for 1 s: a device still writing then would write to
-  memory the guest uses again (decision 0201, item 4).
+  says when. The bus takes no answer for 1 s (`rescind_linger`). That a device has stopped
+  by then is an assumption: one that still writes would write to memory the guest uses
+  again (decision 0201, item 4). How long Hyper-V's needs has not been measured; it wrote
+  nothing in the 3 s after that second.
 - **A completion's transaction id is the host's word.** The channel checks only that some
   request is outstanding. Look the id up in an `io::op_table`; never index with it.
 - **A `page` in a coroutine's frame is not on a page.** Frames are aligned to 64 at most,
@@ -400,8 +415,6 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
 - **The yes to a shutdown is a promise.** The host does not switch the machine off after
   it: a program that does not, or `platform::reset()`s on `off`, leaves a machine that
   Hyper-V shows as not reacting. "Turn Off", "Reset" and `Restart-VM` send no wish.
-- **A device that `run` was not given hears nothing.** A `storvsc` then ends with "did not
-  answer in time" after 10 s and loses its rings; a `kept_adapter` panics.
 
 ## Not supported
 - Arm64 Hyper-V: discovery, hypercalls and register access differ (decision 0200, item 2).
@@ -420,17 +433,17 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   resets, DVD drives, the IDE and Fibre Channel controllers, and telling a swapped disk
   from the old one where the host does not say so (OpenVMM does not). That disks came or
   went is only counted (`bus_changes()`): the caller asks `find_disks()` which.
-- Addresses, names and sockets in one object: `kept_adapter` moves frames, and the network
-  above it is put together by hand.
+- Addresses, names and sockets: `hyperv-board` has them.
 - Of the integration services: heartbeat, key-value pairs and backup; hibernation, which
   is refused; and following the host's time after the first reading (decision 0209).
 - `machine` and `kept_adapter` have run on a real Hyper-V once (Windows 11, 2026-12-26). A
   leave after 47 MB of unflushed writes took no measurable time. An adapter that was taken
-  away let go of its memory after 1026 ms, and the network came back with the next
-  adapter. In 3 s the host changed no byte of the 464 pages returned, neither then nor
-  after a stop while frames were being sent. Not tried there: `shutdown_requested`, that
-  is a stop or a restart that Hyper-V asks for; whether the host still sends out memory
-  that it gave back; a second start of the guide's diary.
+  away had its memory settled after 1026 ms, of which the bus's own wait is 1000, and the
+  network came back with the next adapter. In the 3 s after that the host changed no byte
+  of the 464 pages returned, neither then nor after a stop while frames were being sent.
+  Not tried there: `shutdown_requested`, that is a stop or a restart that Hyper-V asks
+  for; whether the host still sends out memory that it gave back; a second start of the
+  guide's diary.
 - Memory whose physical address is not its virtual one: what the host reads is listed by
   address, as in every image here.
 - Auto-EOI, polled sources, periodic and lazy timers, timers 1 to 3, the APIC's registers

@@ -79,6 +79,9 @@ A network may do something of its own beside the program, as asking for its addr
 end at the latest, whatever timers there still are. When there are some, it says so in one
 line through the network's `tell(line)`, if it has that.
 
+Drivers whose timers never end have them on another loop, as `hyperv-board` does: `run`
+could not tell them from a sleeping coroutine of the program's.
+
 ## Limits and frames
 
 `connect` has no time limit of its own; each address gets the connector's 5 s

@@ -69,13 +69,13 @@ task<void> await_name(auto& names, exec::executor& loop, answer& out,
 }
 task<void> find(auto& names, exec::executor& loop, const char* name, answer& out,
                 std::optional<time::duration> limit = {}, io::cancel_token stop = {}) {
-  io::outcome<io::ipv4_address> got = std::unexpected(io::error::canceled);
+  io::outcome<net::neighbor_address> got = std::unexpected(io::error::canceled);
   if (limit)
     got = co_await names.find(name, *limit, stop);
   else
     got = co_await names.find(name, stop);
   if (got)
-    out.address = *got;
+    out.address = got->v4();
   else
     out.error = got.error();
   out.at = loop.now();
