@@ -10,8 +10,10 @@
 With --message the message is looked at first, and nothing runs when git would not take the file
 or it does not end with a Co-Authored-By line. --commit does that too, and commits when every
 check passed: the changes of the PATHs (files or directories, new and deleted files included)
-and nothing else, or without one what is staged. The checks still read the whole tree, so two
-commits can come from one state of it, and a part that needs the rest is not noticed.
+and nothing else, or without one what is staged. The mutation specs are then checked as the
+commit will hold them, in a checkout of that (4 s more), so an unfinished item's entries do not
+refuse a finished one's commit. The other checks still read the whole tree: two commits can come
+from one state of it, and a part that needs the rest is not noticed.
 
 The change is what differs from HEAD (staged, unstaged and untracked files, a deleted or
 renamed file under its old name too). Each check has a line as soon as it ends:
@@ -63,9 +65,11 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import contextlib
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -130,7 +134,7 @@ CHECKS = (
     ('py_lint', ['tools/lint/py_lint.py', '--changed', '{rev}'],
      lambda f: f.endswith('.py')),
     ('check-spec', ['tools/mutate.py', '--check-spec'], lambda f: not f.endswith('.md')),
-    ('mutants', ['tools/mutants_build.py', '{rev}'],
+    ('mutants', ['tools/mutants_build.py', '{rev}', '{of}'],
      lambda f: f.endswith('mutations.json') and not f.startswith('plan/')),
     ('usage', ['tools/usage/usage.py', 'check'], shows_usage),
     ('lines', ['tools/lint/added_lines.py', '{rev}'], lambda f: True),
@@ -138,6 +142,7 @@ CHECKS = (
     ('boards', ['tools/boards.py', 'check'], shows_on_boards),
     ('tool-tests', ['tools/ci/unit_tests.py', '{of}'], for_tool_tests),
 )
+OF_SPECS = ('check-spec', 'mutants')  # of a commit of a part, these two read that part alone
 
 
 def git(root, *args):
@@ -163,10 +168,10 @@ def not_staged(root):
                  (git(root, 'ls-files', '--others', '--exclude-standard', '-z') or ''))
 
 
-def run(cmd, root, running=None):
+def run(cmd, root, running=None, env=None):
     """(exit status, output, seconds). The process is in `running`, a set, meanwhile."""
     start = time.monotonic()
-    with subprocess.Popen([sys.executable, *cmd], cwd=root, stdout=subprocess.PIPE,
+    with subprocess.Popen([sys.executable, *cmd], cwd=root, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, errors='replace',
                           start_new_session=running is not None) as p:
         if running is not None:
@@ -189,13 +194,17 @@ def end(running, wait=5):
             time.sleep(0.05)
 
 
-def run_all(todo, root, whole):
+def run_all(todo, root, whole, places=None):
     """Runs the checks `todo`, {name: command}, side by side and prints each as it ends, a failed
     one with its output. GRACE seconds after the first failure the others are ended, but with
-    `whole`. Returns the names of those that failed."""
-    failed, running, until = [], set(), None
+    `whole`. `places`: {name: (directory, environment)} of those that do not run in `root`.
+    Returns the names of those that failed."""
+    failed, running, until, places = [], set(), None, places or {}
     with ThreadPoolExecutor(len(todo) or 1) as pool:
-        left = {pool.submit(run, cmd, root, running): name for name, cmd in todo.items()}
+        left = {}
+        for name, cmd in todo.items():
+            where, env = places.get(name, (root, None))
+            left[pool.submit(run, cmd, where, running, env)] = name
         try:
             while left:
                 ended = wait(left, until and max(0, until - time.monotonic()),
@@ -267,6 +276,37 @@ def commit(root, message, paths):
     return True
 
 
+@contextlib.contextmanager
+def as_committed(root, paths):
+    """A directory with the files as a commit of `paths`, or of what is staged, would hold them,
+    the environment in which git takes it for the checkout, and the files that the commit
+    changes."""
+    with tempfile.TemporaryDirectory(prefix='vtr-commit-') as d:
+        tree, index = os.path.join(d, 'tree'), os.path.join(d, 'index')
+        shutil.copyfile(os.path.join(root, git(root, 'rev-parse', '--git-path', 'index').strip()),
+                        index)
+        env = dict(os.environ, GIT_INDEX_FILE=index)
+        for cmd in ([['read-tree', 'HEAD'], ['add', '-A', '--', *paths]] if paths else []) + \
+                [['checkout-index', '-a', '--prefix=%s/' % tree]]:
+            subprocess.run(['git', *cmd], cwd=root, env=env, check=True)
+        taken = subprocess.run(['git', 'diff', '--cached', '--name-only', '--no-renames', '-z',
+                                'HEAD'], cwd=root, env=env, check=True, capture_output=True,
+                               text=True).stdout
+        env.update(GIT_WORK_TREE=tree,
+                   GIT_DIR=git(root, 'rev-parse', '--absolute-git-dir').strip())
+        yield tree, env, names(taken)
+
+
+def not_in_commit(root, paths):
+    """The changed files, or parts of one, that a commit of `paths` or of what is staged leaves."""
+    if not paths:
+        return not_staged(root)
+    mine = names(git(root, 'diff', '--name-only', '--no-renames', '-z', 'HEAD', '--', *paths) or
+                 '') | names(git(root, 'ls-files', '--others', '--exclude-standard', '-z', '--',
+                                 *paths) or '')
+    return changed(root, 'HEAD') - mine
+
+
 def main(argv=None, root=ROOT, checks=CHECKS):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -300,18 +340,27 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     base = base.strip()
     files = changed(root, base)
     whole = a.all or not files
-    todo = {name: [w.replace('{rev}', base) for w in cmd] for name, cmd, reads in checks
-            if whole or any(map(reads, files))}
-    if 'check-spec' in todo and not whole and not any(map(for_every_spec, files)):
-        todo['check-spec'] += ['--changed', base]
-    for name, _, reads in checks:
-        if name in todo and todo[name][-1] in ('{files}', '{of}'):
-            of = ['--of'] if todo[name][-1] == '{of}' else []
-            todo[name][-1:] = [] if whole else [*of, *sorted(filter(reads, files))]
-    skipped = [name for name, _, _ in checks if name not in todo]
-    if skipped:
-        print('[skip] no file that they read changed: %s' % ', '.join(skipped), flush=True)
-    failed = run_all(todo, root, a.keep_going)
+    rest = not_in_commit(root, a.paths) if a.commit is not None and not whole else ()
+    with contextlib.ExitStack() as stack:
+        of_spec, places = files, {}  # what the checks of the mutation specs read, and where
+        if any(map(dict((c[0], c[2]) for c in checks)['check-spec'], rest)):
+            tree, env, of_spec = stack.enter_context(as_committed(root, a.paths))
+            places['check-spec'] = tree, env
+            print('[note] the mutation specs are checked as the commit holds them, without %d '
+                  'changed file(s) that are not in it' % len(rest))
+        read_by = {name: of_spec if name in OF_SPECS else files for name, _, _ in checks}
+        todo = {name: [w.replace('{rev}', base) for w in cmd] for name, cmd, reads in checks
+                if whole or any(map(reads, read_by[name]))}
+        if 'check-spec' in todo and not whole and not any(map(for_every_spec, of_spec)):
+            todo['check-spec'] += ['--changed', base]
+        for name, _, reads in checks:
+            if name in todo and todo[name][-1] in ('{files}', '{of}'):
+                of = ['--of'] if todo[name][-1] == '{of}' else []
+                todo[name][-1:] = [] if whole else [*of, *sorted(filter(reads, read_by[name]))]
+        skipped = [name for name, _, _ in checks if name not in todo]
+        if skipped:
+            print('[skip] no file that they read changed: %s' % ', '.join(skipped), flush=True)
+        failed = run_all(todo, root, a.keep_going, places)
     if failed:
         print('failed: ' + ', '.join(failed))
     if a.commit is not None:

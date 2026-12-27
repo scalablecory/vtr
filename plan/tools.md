@@ -3027,16 +3027,19 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
-- [ ] **N139.** Faults that need a certain time between two programs, or a slow kernel.
-  (Self-review of the computer's own name, 2026-12-27.)
-  - [ ] A sweep over start times in `tools/netns/`: two commands, a range, a step, a count
-    and the line of a log that means a conflict; it prints the times against the failures.
-    It was written three times by hand. Next user: 12m's open second in which avahi still
-    renames the computer.
-  - [ ] A holder of the kernel's lock of links (rtnl) for a given share of the time, in a
-    namespace of its own: 16 of them made in 5 runs what a full machine shows once a day.
-    Next user: `net_linux_links_netns`.
-  - [ ] `commit_checks.py ... PATH...` checks the mutation specs of the staged files only.
+- [x] **N139.** Faults that need a certain time between two programs, or a slow kernel.
+  (Self-review of the computer's own name, 2026-12-27; tools batch 20.)
+  - [x] `tools/netns/sweep.py`: a sweep over start times, with two commands, a range, a
+    step, a count and the line that means a conflict; it prints the times against the
+    failures. Next user: 12m's open second in which avahi still renames the computer. Its
+    first run on that says more than a second: with avahi started 8.4 to 10.4 s after
+    `net_linux_coffee`, 13 of 55 trials renamed it, and none of 25 from 10.6 to 11.4 s.
+  - [x] `tools/netns/hold_links.py`: holders of the kernel's lock of links (rtnl) for a
+    given share of the time, in a namespace of their own. The repaired
+    `net_linux_links_netns` passed 5 of 5 runs beside them; before its repair it failed
+    5 of 10. One holder with long holds finds little (1 of 14): the line in front counts.
+  - [x] `commit_checks.py --commit FILE PATH...` checks the mutation specs as the commit
+    will hold them, in a checkout of it, and compiles the mutants of its specs only.
 - [ ] **N138.** Two comparisons that were made by hand with copies. (Self-review of
   raster's speed, 2026-12-27.)
   - [ ] `browser_bench.py --ab OLD NEW`: two builds' modules in turn in one browser, with
