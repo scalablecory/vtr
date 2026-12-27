@@ -13,7 +13,7 @@
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
 
-namespace {
+namespace unusable {
 
 // A block device that a program wrote itself, with memory_device's operations and nothing more.
 class own_device {
@@ -57,8 +57,6 @@ using device = tells;
 using device = finds;
 #endif
 
-} // namespace
-
 vtr::task<void> program(device& card) {
   vtr::fat::drive on(card);
 #if VTR_CASE >= 2
@@ -66,3 +64,5 @@ vtr::task<void> program(device& card) {
 #endif
   co_await on.append("/log.txt", "line\n");
 }
+
+} // namespace unusable
