@@ -202,13 +202,13 @@ TEST_CASE("device: the frames of a last stop are taken as a controller starts") 
   // A program that fails has only that one.
   kept.reset();
   pc.host.mute.clear();
-  const auto fail = [&](hv::guest& at) -> vtr::task<void> {
-    co_await make(at, kept);
+  const auto fail = [](vtr::task<void> first) -> vtr::task<void> {
+    co_await std::move(first);
     throw std::runtime_error("the program's own");
   };
   bool failed = false;
   try {
-    vm.run(fail(vm));
+    vm.run(fail(make(vm, kept)));
   } catch (const std::runtime_error&) {
     failed = true;
   }
