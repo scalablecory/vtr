@@ -28,7 +28,7 @@ class Linked(unittest.TestCase):
         lamp = self.program()
         self.assertEqual((lamp.output, lamp.objects), ('v/lamp/lamp.exe', [FIRST, MORE, GUARD]))
         self.assertEqual([Path(u['file']).name for u in lamp.sources],
-                         ['lamp.cpp', 'more.cpp', 'guard.cpp'])
+                         ['lamp.cpp', 'more.cpp', 'iocp_loopback_only.cpp'])
 
     def test_a_source_s_command_is_without_the_source_and_what_it_writes(self):
         lamp = self.program()

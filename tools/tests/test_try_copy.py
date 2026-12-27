@@ -20,7 +20,8 @@ import try_copy  # noqa: E402
 
 A, B = 'src/include/vtr/a/one.hpp', 'src/include/vtr/b/two.hpp'
 FILES = {A: 'a', B: 'b', 'libraries/c/include/vtr/c/two.hpp': 'c',
-         'src/lamp.cpp': '#include <vtr/a/one.hpp>\n', 'src/more.cpp': '\n', 'src/guard.cpp': '\n',
+         'src/lamp.cpp': '#include <vtr/a/one.hpp>\n', 'src/more.cpp': '\n',
+         'src/iocp_loopback_only.cpp': '\n',
          'libraries/net/tests/other.cpp': '#include <vtr/a/one.hpp>\n', 'mine/one.hpp': 'mine',
          'mine/two.hpp': 'mine'}
 

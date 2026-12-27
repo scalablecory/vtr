@@ -2899,8 +2899,10 @@ Done:
     had missed `m1_sim_hyperv_host`. (The lead, 2026-12-27.)
   - [x] `frames.py try TARGET --copy FILE[=HEADER]`: a program's frames with a changed
     copy of a header, beside those of the tree. (Self-review of the password, 2026-12-26.)
-  - [ ] `tools/winvm`: a command that links an example for the test machine alone, where it
-    may listen beyond loopback, and writes only into its own folder. (The same.)
+  - [x] `winvm.py link TARGET` links an example for the test machine alone, where it may
+    listen beyond loopback, and writes only into its own folder. (The same.)
+  - [ ] No program of `winvm.py link` has run in the machine yet: that its guard lets it
+    through there was seen only on another computer, given that computer's name and maker.
   - [x] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate
     chained behind a merge ran on conflict markers. (Self-review of raster, 2026-12-27.)
   - [x] `rewrap.py --fix` leaves out what `plan.py write`, `indexes.py write` and the other

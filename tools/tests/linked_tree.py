@@ -2,7 +2,8 @@
 build.ninja that ninja reads and a compile database. The compiler is a script that writes what it
 was told into the file after its -o; nothing else is compiled. For the tests of what reads a
 program's commands through tools/linked.py. `ninja -C BUILD lamp` makes the program, once its
-sources are written: src/lamp.cpp, more.cpp and guard.cpp, libraries/net/tests/other.cpp."""
+sources are written: src/lamp.cpp, more.cpp, iocp_loopback_only.cpp (the guard that the tree's
+Windows programs have) and libraries/net/tests/other.cpp."""
 import json
 from pathlib import Path
 import sys
@@ -38,7 +39,8 @@ rule STAMP
   command = touch $out
 build v/lamp/CMakeFiles/lamp.dir/lamp.cpp.obj: CC %(src)s/lamp.cpp
 build v/lamp/CMakeFiles/lamp.dir/more.cpp.obj: CC %(src)s/more.cpp
-build v/lamp/CMakeFiles/lamp.dir/__/net/tests/iocp_loopback_only.cpp.obj: CC %(src)s/guard.cpp
+build v/lamp/CMakeFiles/lamp.dir/__/net/tests/iocp_loopback_only.cpp.obj: CC $
+    %(src)s/iocp_loopback_only.cpp
 build v/lamp/lamp.exe: LINK v/lamp/CMakeFiles/lamp.dir/lamp.cpp.obj $
     v/lamp/CMakeFiles/lamp.dir/more.cpp.obj $
     v/lamp/CMakeFiles/lamp.dir/__/net/tests/iocp_loopback_only.cpp.obj%(rsp)s | v/net/vtr_net.lib
@@ -69,7 +71,7 @@ def make(root, preset='windows-clang', more='/implib:v/lamp/lamp.lib', rsp=''):
              cc, root, source.startswith('src/'), output, output, root, source)}
         for source, output in [
             ('libraries/net/tests/other.cpp', 'v/net/CMakeFiles/net.dir/other.cpp.obj'),
-            *zip(('src/lamp.cpp', 'src/more.cpp', 'src/guard.cpp'), OBJECTS)]]))
+            *zip(('src/lamp.cpp', 'src/more.cpp', 'src/iocp_loopback_only.cpp'), OBJECTS)]]))
     return build
 
 
