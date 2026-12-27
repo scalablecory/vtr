@@ -307,7 +307,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   one that does not proves nothing. Work on a library's size begins with one program for
   each public call (`tools/footprint/size_table.py`): two calls that do different things
   and cost the same link each other's steps, which no list of the largest symbols and no
-  diff against main shows. For shared state, also inspect an unaffected consumer
+  diff against main shows. How the hot paths keep their speed meanwhile: the `measure`
+  skill, section 3. For shared state, also inspect an unaffected consumer
   that still constructs the helper. Unchanged size or padding does not prove unchanged
   initialization or code; compare that consumer's instructions and layouts on each
   supported pointer width. Distinct plain source types need distinct constructing

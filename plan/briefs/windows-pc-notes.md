@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Where `hello_web` may lose code cheaply** (2026-12-27, read from its symbols on
+  `kvm-x86_64`, nothing tried; yours). A browser of the network lost 16 KB by three steps
+  (the `measure` skill, section 3). The same steps here: `[[gnu::cold]]` on
+  `web::format_status` (15,416 bytes) and `quic::encode_transport_parameters` (9,698),
+  then one function for what the 43 copies of `log::logger::push` share (30,313 together;
+  it is hot, so count its instructions). The table is in
+  `plan/self-reviews/2026-12-27-12m-browser-size.md`.
 - **`uring`'s `tap_device` sends nothing for the rest of its life once its interface was
   down for a moment** (2026-12-27, found with the new first programs of `dhcp`; yours, not
   repaired). `interface_gone` in `hal/linux/uring/src/tap.cpp` takes `EIO` for a deleted

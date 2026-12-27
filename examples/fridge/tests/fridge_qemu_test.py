@@ -52,9 +52,10 @@ class Lab(http.server.BaseHTTPRequestHandler):
 
 
 class Fridge:
-    """The image as it runs, its display and its cable."""
+    """The image as it runs, its display and its cable, which goes to `network` (QEMU's options
+    for n0)."""
 
-    def __init__(self, image, arch):
+    def __init__(self, image, arch, network=('-netdev', 'user,id=n0')):
         self.tmp = run_dir.make('fridge')
         self.out = qemu_run.output_file()
         variables, disk = os.path.join(self.tmp, 'vars.fd'), os.path.join(self.tmp, 'esp.img')
@@ -63,7 +64,7 @@ class Fridge:
         self.monitor = os.path.join(self.tmp, 'monitor')
         command = qemu_run.qemu_command(disk, variables, arch=arch,
                                         devices=['e1000e,netdev=n0,romfile='])
-        command += ['-netdev', 'user,id=n0', '-monitor', 'unix:%s,server,nowait' % self.monitor]
+        command += [*network, '-monitor', 'unix:%s,server,nowait' % self.monitor]
         self.proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=self.out,
                                      stderr=subprocess.STDOUT)
 

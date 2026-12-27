@@ -372,16 +372,23 @@ stack) go together.
             group of IPv6.
       - [ ] Two machines with one host name that offer one service name, each on a link of
             its own, are given as one, with one address.
-      - [ ] A browser costs an image 75,168 bytes of `.text` and 10,000 of `.rodata`
-            (`fridge_uefi` on `kvm-x86_64` with a followed browser put in for a trial, a
-            sixth of it other parts of the stack that it brings in); one without
-            (`hello_web`, `fridge_uefi`) has none. What less would do is not looked for.
-            `freestanding_link_probe` grew by 38,592 bytes, which is not that cost: it has
-            a second table of its own and never calls `next()`, so most of the book's work
-            is not linked there. No image in the tree has a browser.
-      - [ ] A printer that speaks four ways over both families costs 6,152 bytes, for the
-            texts and for a list over all links beside the tables. What less would do is
-            not looked for.
+      - [x] What a search costs an image: a fridge that finds by itself the hub to report
+            to (`fridge_home_uefi`) has 66,384 bytes of code more than one that is told
+            (`fridge_uefi`) on `kvm-x86_64`, and 66,296 on `qemu-aarch64`; it was 82,093
+            and 79,148. All that is loaded: 82,496 and 78,572 bytes, of 95,548 and 88,808;
+            the 58 functions more than before have unwind tables. `fridge_home_footprint`
+            holds it, and `fridge_footprint` that who does not search has none. The random
+            model prints the same to the byte with the code before and after, over 30,000
+            networks for each of nine settings, and no benchmark takes more instructions
+            (`mdns_browse_test`, `neighbors_services_test`).
+        - [ ] What is left is the work itself, or not the browser's: IGMP some 5 KB,
+              `net-config`'s port of the native stack 4 KB, `when_all` 3 KB. A second
+              shape of the list, for one link and one family, is not built.
+        - [ ] `mdns::take_block` and `give_block` are public and for the browser alone: to
+              `detail/`, when `browse.hpp` is next opened.
+      - [ ] A printer that speaks four ways over both families costs 6,152 bytes, one of
+            one type over IPv4 1,841, for the texts and for a list over all links beside
+            the tables. What less would do is not looked for.
       - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
             9,000 with the headers). No printer that needs more was met.
       - [ ] `find_services` with `most` does not say that it left somebody out.

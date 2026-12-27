@@ -14,16 +14,22 @@
 namespace vtr::mdns {
 
 namespace detail {
-// The name that `rdata` (in `message`) holds from its byte `at` on; false unless it is one
+// The name that `rdata` (in `message`) holds from its byte `at` on; of size 0 unless it is one
 // that ends with the data.
-inline bool name_in_data(std::span<const std::byte> message, std::span<const std::byte> rdata,
-                         std::size_t at, dns::name& out) noexcept {
-  if (rdata.size() <= at)
-    return false;
+[[gnu::noinline]] inline dns::name name_in_data(std::span<const std::byte> message,
+                                                std::span<const std::byte> rdata,
+                                                std::size_t at) noexcept {
+  dns::name out;
   const auto start = static_cast<std::size_t>(rdata.data() - message.data());
   dns::reader r(message);
   r.seek(start + at);
-  return r.read_name(out) && r.offset() == start + rdata.size();
+  if (rdata.size() <= at || !r.read_name(out) || r.offset() != start + rdata.size())
+    out.size = 0;
+  return out;
+}
+// A function of its own, for its two callers.
+[[gnu::noinline]] inline bool next_record(dns::reader& r, dns::reader::record& out) noexcept {
+  return r.read_record(out);
 }
 } // namespace detail
 
@@ -41,10 +47,23 @@ void browse_table<Memory, Note>::heard(std::span<const std::byte> message,
   if (h->opcode() != 0 || (h->flags & 0xf) != 0) // silently ignored (18.3, 18.11)
     return;
   catch_up(now);
+  unsigned ours = 0; // bit n: it asks for type n
+  for (unsigned i = 0; i < h->qdcount; ++i) {
+    dns::reader::question q;
+    if (!r.read_question(q)) {
+      ++stats_.malformed;
+      return;
+    }
+    // One that asks for unicast answers (5.4) brings none to us.
+    if (!h->is_response() && q.type == dns::type_ptr && q.qclass == dns::class_in)
+      ours |= 1u << type_of(detail::bytes_of(q.qname));
+  }
+  ours &= (1u << types_.size()) - 1;
   if (h->is_response())
     heard_response(r, *h, message, from, now, kept);
-  else
-    heard_query(r, *h, message, now);
+  // The rest of a truncated query's known answers is in messages to come (7.2).
+  else if (ours != 0 && (h->flags & detail::truncated_flag) == 0)
+    heard_query(r, *h, ours, message, now);
 }
 
 template <alloc::allocator Memory, class Note>
@@ -54,22 +73,15 @@ void browse_table<Memory, Note>::heard_response(dns::reader r, const dns::header
                                                 const io::ipv6_address& from, time::instant now,
                                                 Kept kept) noexcept {
   ++messages_;
-  for (unsigned i = 0; i < h.qdcount; ++i) {
-    dns::reader::question q;
-    if (!r.read_question(q)) {
-      ++stats_.malformed;
-      return;
-    }
-  }
   const unsigned records = unsigned{h.ancount} + h.nscount + h.arcount;
   // The records of one message come in any order: first the services, then their hosts, then
   // the hosts' addresses, and when all of these are known, what they replace.
   enum : std::uint8_t { pointers, services, addresses, replaced, passes };
+  dns::reader::record rr;
   for (unsigned pass = pointers; pass < passes; ++pass) {
     dns::reader at = r;
     for (unsigned i = 0; i < records; ++i) {
-      dns::reader::record rr;
-      if (!at.read_record(rr)) {
+      if (!detail::next_record(at, rr)) {
         if (pass == pointers)
           ++stats_.malformed;
         break; // what came before it counts
@@ -97,17 +109,18 @@ void browse_table<Memory, Note>::on_pointer(std::span<const std::byte> message,
                                             const dns::reader::record& rr,
                                             const io::ipv6_address& from, time::instant now,
                                             Kept kept) noexcept {
-  dns::name instance;
-  const std::size_t type = type_of({rr.rname.bytes, rr.rname.size});
-  if (type == types_.size() || !detail::name_in_data(message, rr.rdata, 0, instance) ||
-      type_of_instance(instance) != type)
+  const std::size_t type = type_of(detail::bytes_of(rr.rname));
+  if (type == types_.size())
     return;
-  service* s = find(instance);
+  const dns::name instance = detail::name_in_data(message, rr.rdata, 0);
+  if (type_of_instance(instance) != type)
+    return;
+  const std::span<const std::uint8_t> label(instance.bytes + 1, instance.bytes[0]);
+  service* s = find(label, type);
   if (s == nullptr) {
     if (detail::is_goodbye(rr.ttl))
       return;
-    s = new_service(instance, type, from, kept(std::span(instance.bytes + 1, instance.bytes[0])),
-                    now);
+    s = new_service(label, type, from, kept(label), now);
     if (s == nullptr)
       return;
   } else if (!s->srv.alive(now) && !detail::is_goodbye(rr.ttl)) {
@@ -128,23 +141,20 @@ void browse_table<Memory, Note>::on_service(std::span<const std::byte> message,
                                             const dns::reader::record& rr,
                                             const io::ipv6_address& from,
                                             time::instant now) noexcept {
-  if (type_of_instance(rr.rname) == types_.size())
-    return;
   service* const s = find(rr.rname);
-  dns::name target; // the root as the host means "not here" (RFC 2782)
-  if (s == nullptr || !detail::name_in_data(message, rr.rdata, 6, target) || target.size <= 1)
+  if (s == nullptr)
+    return;
+  const dns::name target = detail::name_in_data(message, rr.rdata, 6);
+  if (target.size <= 1) // the root as the host means "not here" (RFC 2782)
     return;
   // Port 0: it keeps the name for a service that it does not offer, or not any more (RFC 6763 8).
   // Then nothing about it is asked for: when it offers one, it says so.
   const std::uint16_t offered_at = load_be16(rr.rdata.data() + 4);
   const bool same =
-      s->srv.ttl != 0 && offered_at == s->port && (offered_at == 0 || equal(s->at->name, target));
+      s->srv.ttl != 0 && offered_at == s->port &&
+      (offered_at == 0 || same_name(detail::bytes_of(s->at->name), detail::bytes_of(target)));
   if (!same) {
-    // Another host or port replaces what is known only with the cache-flush bit, and only what
-    // is older than a second (10.2), or was said by the same neighbor: it has one place.
-    const bool replaces = (rr.rclass & detail::flush_bit) != 0 &&
-                          (now - s->srv.heard > time::seconds(1) || s->from->address == from);
-    if (detail::is_goodbye(rr.ttl) || (s->srv.alive(now) && !s->keeps_name() && !replaces))
+    if (!may_replace(*s, s->srv, s->keeps_name(), rr, from, now))
       return;
     if (offered_at != 0 && !move_to(*s, target)) { // no memory
       s->srv.leaves(now); // what is known is wrong: then it is asked for again
@@ -153,19 +163,37 @@ void browse_table<Memory, Note>::on_service(std::span<const std::byte> message,
     }
     s->port = offered_at;
   }
-  s->srv.believe(rr.ttl, now);
-  plan(s->srv, now);
-  if (offered_at == 0)
-    s->srv.ask_at = s->said.ask_at = time::instant::max();
-  if (arrange(*s, now) && !same && s->whole(now))
-    report(*s);
+  heard_again(*s, s->srv, rr.ttl, !same, now);
+}
+
+template <alloc::allocator Memory, class Note>
+bool browse_table<Memory, Note>::may_replace(const service& s, const record_life& old, bool nothing,
+                                             const dns::reader::record& rr,
+                                             const io::ipv6_address& from,
+                                             time::instant now) noexcept {
+  if (detail::is_goodbye(rr.ttl))
+    return false;
+  return nothing || !old.alive(now) ||
+         ((rr.rclass & detail::flush_bit) != 0 &&
+          (now - old.heard > time::seconds(1) || s.from->address == from));
+}
+
+template <alloc::allocator Memory, class Note>
+void browse_table<Memory, Note>::heard_again(service& s, record_life& life, std::uint32_t ttl,
+                                             bool changed, time::instant now) noexcept {
+  life.believe(ttl, now);
+  plan(life, now);
+  if (&life == &s.srv && s.port == 0)
+    s.srv.ask_at = s.said.ask_at = time::instant::max();
+  if (arrange(s, now) && changed && s.whole(now))
+    report(s);
 }
 
 template <alloc::allocator Memory, class Note>
 bool browse_table<Memory, Note>::keep_text(service& of, std::span<const std::byte> text) noexcept {
   std::byte* data = nullptr;
   if (!text.empty()) {
-    data = static_cast<std::byte*>(memory_.allocate(text.size(), 1));
+    data = static_cast<std::byte*>(take_block(memory_, text.size(), 1));
     if (data == nullptr) {
       ++stats_.no_memory;
       return false;
@@ -173,7 +201,7 @@ bool browse_table<Memory, Note>::keep_text(service& of, std::span<const std::byt
     std::memcpy(data, text.data(), text.size());
   }
   if (of.text_data != nullptr)
-    memory_.deallocate(of.text_data, of.text_size, 1);
+    give_block(memory_, of.text_data, of.text_size, 1);
   of.text_data = data;
   of.text_size = static_cast<std::uint16_t>(text.size());
   of.text_by = {};
@@ -184,17 +212,13 @@ bool browse_table<Memory, Note>::keep_text(service& of, std::span<const std::byt
 template <alloc::allocator Memory, class Note>
 void browse_table<Memory, Note>::on_text(const dns::reader::record& rr,
                                          const io::ipv6_address& from, time::instant now) noexcept {
-  if (type_of_instance(rr.rname) == types_.size())
-    return;
   service* const s = find(rr.rname);
   if (s == nullptr)
     return;
   const bool same =
       s->said.ttl != 0 && std::ranges::equal(rr.rdata, std::span(s->text_data, s->text_size));
   if (!same) {
-    const bool replaces = (rr.rclass & detail::flush_bit) != 0 && // as another host above
-                          (now - s->said.heard > time::seconds(1) || s->from->address == from);
-    if (detail::is_goodbye(rr.ttl) || (s->said.alive(now) && !replaces))
+    if (!may_replace(*s, s->said, false, rr, from, now))
       return;
     if (!keep_text(*s, rr.rdata)) {
       s->said.leaves(now); // as the place above
@@ -202,10 +226,7 @@ void browse_table<Memory, Note>::on_text(const dns::reader::record& rr,
       return;
     }
   }
-  s->said.believe(rr.ttl, now);
-  plan(s->said, now);
-  if (arrange(*s, now) && !same && s->whole(now))
-    report(*s);
+  heard_again(*s, s->said, rr.ttl, !same, now);
 }
 
 template <alloc::allocator Memory, class Note>
@@ -288,40 +309,21 @@ void browse_table<Memory, Note>::after_addresses(const dns::reader::record& rr,
 }
 
 template <alloc::allocator Memory, class Note>
-void browse_table<Memory, Note>::heard_query(dns::reader r, const dns::header& h,
+void browse_table<Memory, Note>::heard_query(dns::reader r, const dns::header& h, unsigned ours,
                                              std::span<const std::byte> message,
                                              time::instant now) noexcept {
-  // The rest of a truncated query's known answers is in messages to come (7.2).
-  unsigned ours = 0; // bit n: it asks for type n
-  for (unsigned i = 0; i < h.qdcount; ++i) {
-    dns::reader::question q;
-    if (!r.read_question(q)) {
-      ++stats_.malformed;
-      return;
-    }
-    // One that asks for unicast answers (5.4) brings none to us.
-    if (q.type == dns::type_ptr && q.qclass == dns::class_in)
-      ours |= 1u << type_of({q.qname.bytes, q.qname.size});
-  }
-  ours &= (1u << types_.size()) - 1;
-  if (ours == 0 || (h.flags & detail::truncated_flag) != 0)
-    return;
+  dns::reader::record rr;
   // An answer that it knows and we do not would be kept from us (7.3).
   for (unsigned i = 0; i < h.ancount; ++i) {
-    dns::reader::record rr;
-    if (!r.read_record(rr)) {
+    if (!detail::next_record(r, rr)) {
       ++stats_.malformed;
       return;
     }
-    const std::size_t type = type_of({rr.rname.bytes, rr.rname.size});
+    const std::size_t type = type_of(detail::bytes_of(rr.rname));
     if (rr.type != dns::type_ptr || type == types_.size())
       continue;
-    dns::name instance;
-    const service* const s =
-        detail::name_in_data(message, rr.rdata, 0, instance) && type_of_instance(instance) == type
-            ? find(instance)
-            : nullptr;
-    if (s == nullptr || !known_answer(*s, now))
+    const service* const s = find(detail::name_in_data(message, rr.rdata, 0));
+    if (s == nullptr || s->type != type || !known_answer(*s, now))
       ours &= ~(1u << type);
   }
   // Ours is planned for this second: it counts as asked.

@@ -23,6 +23,8 @@
 // that wait for a place or are not complete. So nothing that a new one says takes from a known
 // one a type, a link or an address. Whom a table had no room for is asked for when a place
 // becomes free, and when a service becomes known: it may have been left out itself, elsewhere.
+//
+// What is [[gnu::cold]] is compiled for its size: all that is not done for each message.
 #pragma once
 
 #include <array>
@@ -60,22 +62,25 @@ public:
 
   // Throws: `invalid_argument` (mdns::text_error::service_type) for a type that is none and for a
   // kind without any, and for `most` 0.
-  service_book(const service_kind& kind, std::uint32_t most, const random::key& seed,
-               Memory memory);
+  [[gnu::cold]] service_book(const service_kind& kind, std::uint32_t most, const random::key& seed,
+                             Memory memory);
   service_book(const service_book&) = delete;
   service_book& operator=(const service_book&) = delete;
-  ~service_book();
+  [[gnu::cold]] ~service_book();
 
   // A link is there from now on, or again: everybody on it is asked. Gives its place, for the
   // calls below. Throws: `out_of_space` when there is no memory or no place for it.
-  std::size_t open(const link_info& link, time::instant now);
+  [[gnu::cold]] std::size_t open(const link_info& link, time::instant now);
   // The link is as `link` says now. Throws: as open(), and the link goes on without what found
   // no memory.
-  void update(std::size_t at, const link_info& link, time::instant now);
+  void update(std::size_t at, const link_info& link, time::instant now) {
+    if (zones_[at]->link != link)
+      has_changed(at, link, now);
+  }
   // Nobody listens there any more: the link has gone, or the program stops.
-  void close(std::size_t at, time::instant now) noexcept;
+  [[gnu::cold]] void close(std::size_t at, time::instant now) noexcept;
   // The machine has slept.
-  void slept(time::instant now) noexcept;
+  [[gnu::cold]] void slept(time::instant now) noexcept;
 
   // A message that came to port 5353 on that link from port 5353 of `from`, an address of its
   // network (6, 11), and that this program did not send.
@@ -87,15 +92,16 @@ public:
     std::size_t size = 0;
     bool ipv6 = false;
   };
-  question write_question(std::size_t at, std::span<std::byte> out, time::instant now) noexcept;
+  [[gnu::cold]] question write_question(std::size_t at, std::span<std::byte> out,
+                                        time::instant now) noexcept;
   [[nodiscard]] time::instant next_question(std::size_t at, time::instant now) const noexcept;
 
   // Brings the list up to `now`, about `steps` services of it. False when there is more to do: a
   // long list is made in pieces, between which others have their turn.
-  bool work(time::instant now, unsigned steps) noexcept;
+  [[gnu::cold]] bool work(time::instant now, unsigned steps) noexcept;
   // The next thing that the program has not been told of, after work(); `all`: also what has not
   // settled yet.
-  std::optional<service_news> take_news(bool all) noexcept;
+  [[gnu::cold]] std::optional<service_news> take_news(bool all) noexcept;
   // When there may be more, after a call that gave nothing.
   [[nodiscard]] time::instant next_news(time::instant now) const noexcept;
   // Calls `visit(const service&)` for each that is there, after work().
@@ -106,7 +112,8 @@ public:
         visit(e.now);
   }
 
-  [[nodiscard]] mdns::browse_stats stats() const noexcept; // of all tables that there were
+  [[nodiscard, gnu::cold]] mdns::browse_stats
+  stats() const noexcept; // of all tables that there were
 
 private:
   struct talk;
@@ -172,54 +179,55 @@ private:
   };
 
   // Services: which group they are in.
-  void visit(talk& of, sight& s, bool there, time::instant now) noexcept;
-  [[nodiscard]] std::uint64_t hash_of(std::span<const std::uint8_t> label) const noexcept;
+  [[gnu::cold]] void visit(talk& of, sight& s, bool there, time::instant now) noexcept;
   group* find_group(std::span<const std::uint8_t> label, std::uint64_t hash) const noexcept;
-  group* group_of(const mdns::service_view& view) noexcept;
-  void take_out(sight& s) noexcept;
-  void mark(group& g) noexcept {
+  [[gnu::cold]] group* group_of(const mdns::service_view& view) noexcept;
+  [[gnu::cold]] void take_out(sight& s) noexcept;
+  [[gnu::cold]] void mark(group& g) noexcept {
     if (!g.in_dirty::linked())
       dirty_.push_back(g);
   }
-  void drop_if_empty(group& g) noexcept;
+  [[gnu::cold]] void drop_if_empty(group& g) noexcept;
 
   // A group: which of its services are the same, and what became of each.
-  void arrange(group& g, time::instant now) noexcept;
-  void look(sight& s, time::instant now) const noexcept;
-  [[nodiscard]] static bool related(const sight& a, const sight& b) noexcept;
-  static unsigned divide(group& g) noexcept; // how many parts
+  [[gnu::cold]] void arrange(group& g, time::instant now) noexcept;
+  [[gnu::cold]] void look(sight& s, time::instant now) const noexcept;
+  [[nodiscard, gnu::cold]] static bool related(const sight& a, const sight& b) noexcept;
+  [[gnu::cold]] static unsigned divide(group& g) noexcept; // how many parts
   // The part of it that `e` goes on as; 0: none.
-  [[nodiscard]] std::uint8_t part_for(const group& g, const entry& e) const noexcept;
-  [[nodiscard]] static bool taken(const group& g, std::uint8_t part) noexcept;
-  [[nodiscard]] static sight* best_of(const group& g, std::uint8_t part) noexcept;
-  entry* new_entry(group& g, std::uint8_t part, time::instant now) noexcept;
-  void settle(entry& e, sight& best, time::instant now) noexcept;
+  [[nodiscard, gnu::cold]] std::uint8_t part_for(const group& g, const entry& e) const noexcept;
+  [[nodiscard, gnu::cold]] static bool taken(const group& g, std::uint8_t part) noexcept;
+  [[nodiscard, gnu::cold]] static sight* best_of(const group& g, std::uint8_t part) noexcept;
+  [[gnu::cold]] entry* new_entry(group& g, std::uint8_t part, time::instant now) noexcept;
+  [[gnu::cold]] void settle(entry& e, sight& best, time::instant now) noexcept;
 
   // The program's list.
-  void tell(entry& e, time::instant now) noexcept;
+  [[gnu::cold]] void tell(entry& e, time::instant now) noexcept;
   // It has gone. One that the program was never told of is forgotten.
-  void goes(entry& e, time::instant now) noexcept;
-  void forget(entry& e) noexcept;
+  [[gnu::cold]] void goes(entry& e, time::instant now) noexcept;
+  [[gnu::cold]] void forget(entry& e) noexcept;
   // Takes the place of one of a sender that has more than half of them. False when there is none.
-  bool make_room(const io::ipv6_address& from, time::instant now) noexcept;
+  [[gnu::cold]] bool make_room(const io::ipv6_address& from, time::instant now) noexcept;
   // With `most` set: a name of which the program has a service has a place in every table.
   // `no_memory`: one of it got none, which is asked for again.
-  void keep_known(group& g, bool no_memory, time::instant now) noexcept;
-  void ask_who_was_left_out(time::instant now) noexcept;
-  void refused(time::instant now) noexcept { // memory
+  [[gnu::cold]] void keep_known(group& g, bool no_memory, time::instant now) noexcept;
+  [[gnu::cold]] void ask_who_was_left_out(time::instant now) noexcept;
+  [[gnu::cold]] void refused(time::instant now) noexcept { // memory
     ++past_.no_memory;
     retry_at_ = std::min(retry_at_, now + retry_after);
   }
 
-  void drop_talk(talk** at) noexcept;
+  // update(), when there is something to do.
+  [[gnu::cold]] void has_changed(std::size_t at, const link_info& link, time::instant now);
+  [[gnu::cold]] void drop_talk(talk** at) noexcept;
   void drop_closed(time::instant now) noexcept;
-  void drop_zone(std::size_t at) noexcept;
+  [[gnu::cold]] void drop_zone(std::size_t at) noexcept;
   // Tables for the families that the link has.
-  void fill(std::size_t at, time::instant now);
+  [[gnu::cold]] void fill(std::size_t at, time::instant now);
   // Memory for a `T`. Throws: `out_of_space`.
   template <class T>
-  void* room_for() {
-    void* const block = memory_.allocate(sizeof(T), alignof(T));
+  [[gnu::cold]] void* room_for() {
+    void* const block = mdns::take_block(memory_, sizeof(T), alignof(T));
     if (block == nullptr) {
       ++past_.no_memory;
       vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
@@ -227,9 +235,9 @@ private:
     return block;
   }
   template <class T>
-  void give_back(T* gone) noexcept {
+  [[gnu::cold]] void give_back(T* gone) noexcept {
     gone->~T();
-    memory_.deallocate(gone, sizeof(T), alignof(T));
+    mdns::give_block(memory_, gone, sizeof(T), alignof(T));
   }
   template <class Do>
   void in_zone(std::size_t at, Do call) noexcept {
@@ -238,7 +246,7 @@ private:
         call(t->found);
   }
   // What is good to reach has changed there.
-  void look_anew(std::size_t at) noexcept {
+  [[gnu::cold]] void look_anew(std::size_t at) noexcept {
     in_zone(at, [&](auto& found) {
       found.each_note([&](sight& s) {
         if (s.in != nullptr)

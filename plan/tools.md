@@ -3030,6 +3030,15 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N150.** From the self-review of what a search of the network costs an image
+  (2026-12-27).
+  - [ ] `footprint.py diff --elf OLD NEW` compares two saved images or two targets, with
+    parts named by regular expressions. The merge base has no new image, so today's `diff`
+    cannot say what one costs over another; four scratch scripts did.
+  - [ ] `footprint.py repeats IMAGE`: symbols grouped by their name without template
+    arguments, with count, sum and largest.
+  - [ ] `rewrap.py` leaves "Usage guide unchanged:" at the start of its line, where the
+    release check looks for it.
 - [ ] **N149.** From the self-review of a device that joins a real network (2026-12-27).
   - [ ] A namespace trial as a tool, from the parts of `tools/netns/example_net.py`: a
     program, the server's options, and a list such as `3:off 14:on` for the cable; it

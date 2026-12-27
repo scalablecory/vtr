@@ -1,14 +1,16 @@
 // The fridge's report on networks that exist only here: a made-up one, where the test plays the
 // web server, and a computer without an operating system on the cable of an office, where the
 // address, the names and the cable are played too. Neither takes time.
-#include "../fridge.hpp"
+#include "../home.hpp"
 
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vtr/net/run.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/net_config/machine.hpp>
+#include <vtr/net_config/service_browser.hpp>
 #include <vtr/net_config/testing/office.hpp>
 #include <vtr/net_config/testing/office_board.hpp>
 #include <vtr/testing/testing.hpp>
@@ -29,9 +31,10 @@ task<void> report_for(auto& net, fridge& inside, time::duration span) {
   co_await report(net, inside, enough.token());
 }
 
-// The laboratory's web server, on a machine of the office: it keeps the bodies.
-task<void> take_reports(net::stack& at, std::vector<std::string>& bodies, io::cancel_token stop) {
-  auto door = at.tcp6_listen(80);
+// The web server that the reports go to, on a machine of the office: it keeps the bodies.
+task<void> take_reports(net::stack& at, std::uint16_t port, std::vector<std::string>& bodies,
+                        io::cancel_token stop) {
+  auto door = at.tcp6_listen(port);
   while (true) {
     auto guest = co_await door.accept(stop);
     if (!guest)
@@ -90,7 +93,7 @@ TEST_CASE("fridge: on a computer of its own it reports by name, and says when th
   office.name_server.hosts[1] = {.name = "lab.example", .address = net::testing::addr(77)};
   io::cancel_source close;
   std::vector<std::string> bodies;
-  office.loop.spawn(take_reports(office.add_machine(77), bodies, close.token()));
+  office.loop.spawn(take_reports(office.add_machine(77), 80, bodies, close.token()));
   net::testing::office_board board(office);
   net::machine net(board, {.hostname = "fridge-3"});
   fridge inside(display);
@@ -104,4 +107,51 @@ TEST_CASE("fridge: on a computer of its own it reports by name, and says when th
   REQUIRE(shown.size() == 1);
   CHECK_EQ(shown[0], "this machine has no link: no cable is plugged in, or its other end is off");
   office.finish(close);
+}
+
+namespace {
+
+// An evening in the house: its computer is switched on, and off again.
+struct evening {
+  net::testing::office& house;
+  std::vector<std::string> bodies{};
+  std::vector<std::string> before{}, with_hub{}, after{}; // what the display said
+
+  task<void> pass(exec::executor& loop, io::cancel_source& over) {
+    co_await loop.sleep_for(15_s);
+    before = std::exchange(shown, {});
+    auto& hub = house.add_neighbor(
+        "house", {.instance = "The house", .type = "_home-assistant._tcp", .port = 8123});
+    io::cancel_source close;
+    house.loop.spawn(take_reports(hub.machine(), 8123, bodies, close.token()));
+    co_await loop.sleep_for(25_s);
+    with_hub = std::exchange(shown, {});
+    close.request_cancel();
+    hub.switch_off(); // it says goodbye
+    co_await loop.sleep_for(5_s);
+    after = std::exchange(shown, {});
+    over.request_cancel();
+  }
+  task<void> with_fridge(auto& net, fridge& inside) {
+    io::cancel_source over;
+    co_await exec::when_all(over, live_at_home(net, inside, over.token()), pass(net.loop(), over));
+  }
+};
+
+} // namespace
+
+TEST_CASE("fridge: at home it finds the hub by itself, and reports as long as that is there") {
+  shown.clear();
+  net::testing::office office;
+  net::testing::office_board board(office);
+  net::machine net(board, {.hostname = "fridge-3"});
+  fridge inside(display);
+  evening home{office};
+  net::run(net, [&](auto& on) { return home.with_fridge(on, inside); });
+  CHECK(home.before == std::vector<std::string>{"no hub in this house"});
+  CHECK(home.with_hub == std::vector<std::string>{"The house", "The house", "The house"});
+  CHECK(home.bodies == std::vector<std::string>{"4.0", "4.3", "4.6"});
+  CHECK(home.after == std::vector<std::string>{"no hub in this house"});
+  io::cancel_source none;
+  office.finish(none);
 }

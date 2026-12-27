@@ -445,9 +445,10 @@ Claude's reading, the protocol both leads follow:
   you have it.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): has landed,
   `net::service_browser` over any `net::network` and `net::find_services`. What stays: a
-  trial with a real printer, which waits for the owner; its size (75 KB of code in an
-  image), a new piece of work of 2026-12-27; and corrections: `libraries/net/neighbors`,
-  `mdns`' browser, and `examples/fridge`.
+  trial with a real printer, which waits for the owner, and corrections:
+  `libraries/net/neighbors`, `mdns`' browser, and `examples/fridge`, whose new
+  `fridge_home_uefi` finds by itself where to report. A search has 66 KB of code in an
+  image now, 16 KB less than before.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
@@ -485,12 +486,16 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): has landed; what stays is the item's open sub-items and corrections, in
   `libraries/storage/drive` and `partition`.
+- **PC lead, a disk in one line** (2026-12-27, 12m's items `block` and `partition`): a
+  partition found by its name and opened, a table made on a card, a block written, and a
+  program tried against a power cut at each write, without buffers or wrappers:
+  `libraries/storage/block` and `partition`, and their users in `libraries/storage/`.
+  Nothing in `hal/linux/uring`.
 - **PC lead, a device's program on your own Linux computer** (2026-12-27, 12m's
-  `net-config` item "The PC as a board on a TAP device"): a new component,
-  tap-board under `hal/linux`, over your `uring::tap_device` as it is; and with it the TAP
-  headers in the examples of `linklocal`, `mdns`, `dhcp`, `dhcp6` and `net-config` go.
-  Nothing in `hal/linux/uring` or `platforms/`. `netstack`'s first program, yours, could
-  take it.
+  `net-config` item "The PC as a board on a TAP device"): a new component, desk-board
+  under `hal/linux`, over your `uring::tap_device` as it is; and with it the TAP headers
+  in the examples of `linklocal`, `mdns`, `dhcp`, `dhcp6` and `net-config` go. Nothing in
+  `hal/linux/uring` or `platforms/`. `netstack`'s first program, yours, could take it.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
   decision 0266. Both parts have landed: `/` leads to the first page, the lines print that
   page's address, a taken port is named, the certificate has lamp-2 to lamp-9; and

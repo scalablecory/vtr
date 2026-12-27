@@ -52,13 +52,7 @@ void service_book<Memory>::drop_talk(talk** at) noexcept {
       take_out(s);
   });
   *at = gone->next;
-  const mdns::browse_stats& its = gone->found.stats();
-  past_.questions += its.questions;
-  past_.suppressed += its.suppressed;
-  past_.left_out += its.left_out;
-  past_.no_memory += its.no_memory;
-  past_.pushed_out += its.pushed_out;
-  past_.malformed += its.malformed;
+  past_ += gone->found.stats();
   give_back(gone);
 }
 
@@ -123,10 +117,8 @@ std::size_t service_book<Memory>::open(const link_info& link, time::instant now)
 }
 
 template <alloc::allocator Memory>
-void service_book<Memory>::update(std::size_t at, const link_info& link, time::instant now) {
+void service_book<Memory>::has_changed(std::size_t at, const link_info& link, time::instant now) {
   zone& here = *zones_[at];
-  if (here.link == link)
-    return;
   const bool elsewhere = here.link.returns != link.returns || here.link.ipv4 != link.ipv4;
   here.link = link;
   look_anew(at);
@@ -178,7 +170,7 @@ void service_book<Memory>::heard(std::size_t at, std::span<const std::byte> mess
   const auto kept = [this](std::span<const std::uint8_t> label) {
     if (most_ == mdns::no_limit)
       return false;
-    const group* const g = find_group(label, hash_of(label));
+    const group* const g = find_group(label, mdns::name_hash(names_key_, label));
     return g != nullptr && g->known;
   };
   for (talk* t = talks_; t != nullptr; t = t->next)
@@ -253,15 +245,8 @@ time::instant service_book<Memory>::next_news(time::instant now) const noexcept 
 template <alloc::allocator Memory>
 mdns::browse_stats service_book<Memory>::stats() const noexcept {
   mdns::browse_stats sum = past_;
-  for (const talk* t = talks_; t != nullptr; t = t->next) {
-    const mdns::browse_stats& its = t->found.stats();
-    sum.questions += its.questions;
-    sum.suppressed += its.suppressed;
-    sum.left_out += its.left_out;
-    sum.no_memory += its.no_memory;
-    sum.pushed_out += its.pushed_out;
-    sum.malformed += its.malformed;
-  }
+  for (const talk* t = talks_; t != nullptr; t = t->next)
+    sum += t->found.stats();
   return sum;
 }
 
