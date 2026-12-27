@@ -129,10 +129,12 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   `net_windows_guide_cost_runs`: programs of `net-linux`'s guide, from the same sources;
   the last gives the sizes on Windows (`tests/guide_cost.out`).
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
+- By hand, once, on a real home network (2026-12-26): a phone opened a program's web page
+  by its `.local` name.
 - **Not tested**: a machine with a real layered service provider, or without IPv6; a
-  refusal from another computer; names on a real link, where the sockets are bound to
-  every address and Windows' own responder answers too; two links at once; a computer that
-  really sleeps, "modern standby" included, for the tests change what its clocks say.
+  refusal from another computer; on a real link, a conflict over a name, and what Windows'
+  own responder answers beside the program; two links at once; a computer that really
+  sleeps, "modern standby" included, for the tests change what its clocks say.
 
 ## Benchmarks
 
