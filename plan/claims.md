@@ -349,10 +349,9 @@ Claude's reading, the protocol both leads follow:
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
   then, once componentization is done and pushed, start an optimization path testing both
-  wasm and native to make it run faster."): a new component in `libraries/media/` that says
-  how much of each pixel a stroke along a curve, or the area between two, covers; what draws
-  the site's curves moves onto it. Your `canvas` is used and not changed; what it would
-  gain from the new one goes into the notes to you.
+  wasm and native to make it run faster."): `libraries/media/raster` has landed, decision
+  0268, and the site draws with it. Now its speed: `raster`, `examples/website/ink/` and the
+  benchmark's WebAssembly side in `tools/bench/` and `tools/perf/browser_bench.py`.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
   0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in

@@ -26,6 +26,28 @@ function(vtr_wasm_module)
   _vtr_link_common(${A_NAME})
 endfunction()
 
+# vtr_browser_benchmark(NAME name SOURCES ... DEPS ...): the benchmark of the program <name>
+# (vtr_benchmark on the hosts, of the same sources) as a module, <name>_browser.wasm, and its smoke
+# run in a browser, <name>_browser_smoke. tools/perf/browser_bench.py <name> runs both, and puts
+# their numbers beside each other. It is optimized for speed, as a module is whose work is worth
+# measuring; the preset is for size.
+function(vtr_browser_benchmark)
+  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  if(NOT VTR_BUILD_BENCHMARKS)
+    return()
+  endif()
+  set(module ${A_NAME}_browser)
+  vtr_wasm_module(NAME ${module} SOURCES ${A_SOURCES} DEPS wasm bench ${A_DEPS})
+  target_compile_options(${module} PRIVATE -O3)
+  if(VTR_BUILD_TESTS)
+    add_test(NAME ${module}_smoke COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/browser/run_page.py
+      --mount / ${VTR_ROOT}/tools/bench/page --mount /module.js ${VTR_ROOT}/hal/wasm/page/module.js
+      --mount /bench.wasm $<TARGET_FILE:${module}> bench.html?quick)
+    set_tests_properties(${module}_smoke PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+    _vtr_build_target(${module}_smoke ${module})
+  endif()
+endfunction()
+
 # vtr_browser_test(NAME name PAGE dir/page.html MODULES target... [FILES file...]
 #   [EXPECT file] [SCREEN srgb|p3] [RUNNER]): opens the page in a headless browser and passes when
 # it reports success (tools/browser/run_page.py), and with EXPECT when what it reports is the

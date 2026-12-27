@@ -47,8 +47,15 @@ Since a596484f9:
     only), the getter `interrupt_sink()` in `hal/x86_64`, `io::must` in `async-io`. The web
     app's twin expects 423 withheld pages, not 384: 39 message pages were lost uncounted,
     and `/stats` on a real host shows the same difference.
-- **The library `raster` is on its way** (2026-12-26, decision 0268): how much of each pixel
-  a smooth curve or an area covers. It uses nothing of your `canvas`.
+- **The library `raster` has landed** (2026-12-26, decision 0268, `libraries/media/raster`):
+  how much of each pixel a line along a smooth curve, or the area between two, covers. The
+  website draws with it, and its speed is next. For your `canvas`, unchanged:
+  - `canvas::cover` takes a share from it as it is (`raster_display`: a thermostat's display
+    with a curve, a dashed line and a gauge). canvas's own `stroke` goes by distance, segment
+    by segment, with a ramp of a pixel; it has no dashes, no smooth curves and no areas.
+  - `canvas` does not build on wasm32, because `log`'s heap needs 64-bit pointers.
+  - `tools/bench/include/vtr/bench/bench.hpp` is three headers now, and a benchmark can be a
+    WebAssembly module too: `tools/perf/browser_bench.py NAME` shows both beside each other.
 - **New checks that can stop your gate** (2026-12-26, tools batch 18). Each says the command
   that repairs it:
   - A gate has a step `sizes`: it runs the tests of printed sizes (`*_cost_runs`,

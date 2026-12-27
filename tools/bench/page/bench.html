@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>A benchmark in the browser</title>
+<script type="module">
+// Times the benchmarks of /bench.wasm (vtr/bench/browser.hpp), and says a line for each as
+// vtr/bench/bench.hpp does. In the address: `quick` for a smoke run, `repeat` for how often each is
+// timed, `filter` for a part of its name.
+import { Module } from "/module.js";
+import { report } from "/_test/page.js";
+
+const asked = new URLSearchParams(location.search), quick = asked.has("quick"), filter = asked.get("filter") ?? "";
+const repeat = quick ? 1 : Number(asked.get("repeat") ?? 5);
+const module = await Module.load("/bench.wasm"), lines = [];
+if (quick) module.call("bench_smoke");
+for (let i = 0; i < module.call("bench_count"); ++i) {
+  const name = new TextDecoder().decode(module.view(module.call("bench_name", i), module.call("bench_name_length", i)));
+  if (!name.includes(filter)) continue;
+  const time = (count) => {
+    const start = performance.now();
+    module.call("bench_run", i, count);
+    return performance.now() - start;
+  };
+  // The browser compiles what runs often once more, and better: the counting is its time for that.
+  let count = quick ? 10 : 1, took = time(count);
+  while (!quick && took < 100) took = time(count *= 4);
+  const runs = [took];
+  while (runs.length < repeat) runs.push(time(count));
+  const median = runs.sort((a, b) => a - b)[runs.length >> 1];
+  lines.push(`${name.padEnd(48)} ${String(count).padStart(14)} iters ${(median * 1e6 / count).toFixed(2).padStart(12)} ns/op`);
+}
+await report(lines.length > 0, lines.length > 0 ? lines.join("\n") + "\n" : `no benchmark is named "${filter}"`);
+</script>

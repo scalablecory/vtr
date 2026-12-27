@@ -1048,6 +1048,8 @@ parts of the same area, each closed as a batch.
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
       - `theme` came with its guide in phase 12g's (j6a) (2026-12-24): an informed demo.
+      - `raster` came with its guide in phase 12q (2026-12-26): an informed demo. No second
+        reader has seen it.
 - [x] Batch 13a, the Linux backends: `hal/linux`. All eight have their guide, all
       informed demos, each tried by a fresh reader.
   - [x] `uring`, the last of the batch, in the full form: an informed demo. Two hundred
