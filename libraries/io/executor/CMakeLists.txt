@@ -8,6 +8,8 @@ vtr_test(NAME executor_exception_test SOURCES tests/executor_exception_test.cpp
   DEPS executor simulation)
 vtr_test(NAME executor_run_test SOURCES tests/executor_run_test.cpp DEPS executor simulation)
 vtr_test(NAME executor_launch_test SOURCES tests/executor_launch_test.cpp DEPS executor simulation)
+vtr_test(NAME executor_quiet_timer_test SOURCES tests/executor_quiet_timer_test.cpp
+  DEPS executor simulation)
 vtr_test(NAME executor_race_test SOURCES tests/executor_race_test.cpp DEPS executor simulation)
 vtr_test(NAME executor_callback_test SOURCES tests/executor_callback_test.cpp
   DEPS executor simulation)

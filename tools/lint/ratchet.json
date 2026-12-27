@@ -1328,6 +1328,7 @@
  "heavy-include": {
   "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp": ["include <memory>"],
   "libraries/media/wav/include/vtr/wav/file.hpp": ["include <fstream>"],
+  "libraries/net/web-client/include/vtr/web/file.hpp": ["include <fstream>"],
   "tools/bench/include/vtr/bench/bench.hpp": ["include <chrono>", "include <fstream>", "include <thread>"]
  },
  "value-call": {

@@ -180,12 +180,19 @@ stack) go together.
         `vtr::web`.
     - [x] Slice 1: `get`, `post` and `request` for `http` and `https`, `.within`, a stop,
           bodies in pieces and `text(limit)`; redirects by rules without I/O in `uri`,
-          fuzzed; a plain connection kept, a TLS one closed after its answer. Its
-          programs: `trains` and `fetch URL`, run against servers of Python and OpenSSL
-          by name, and by hand against a public one.
+          fuzzed; a plain connection kept. Its programs: `trains` and `fetch URL`, run
+          against servers of Python and OpenSSL by name, and by hand against a public one.
     - [x] Its errors: one list of its own, each text saying which step failed and why.
           Decision 0096 has the rule for a call with a token.
-    - [ ] Kept HTTPS connections, once an idle `tls-stream` gives its 70,415 bytes back.
+    - [x] Kept HTTPS connections, each with its 64 KiB until 90 seconds after its last
+          request, closed by a timer that keeps no program running
+          (`libraries/io/executor/include/vtr/exec/quiet_timer.hpp`), and first of all
+          when memory runs out.
+      - [ ] An idle `tls-stream` gives its buffers back, so that a kept connection costs
+            its keys and its socket alone.
+      - [ ] `web_client_bench`'s numbers for a kept https connection, in a quiet window.
+      - [ ] A machine without a socket for the connect is told `nobody_answers`:
+            `dns::connector` does not say why no attempt was made.
     - [ ] HTTP/2 where both sides offer it, once `http2`'s client reads bodies in pieces.
   - [ ] C. `web::serve` (record, "C. A web server in your own program"): what the `web`
         and `web-json` items ask for. Under it:
@@ -431,15 +438,25 @@ stack) go together.
       decision 0261. Target example: examples/fetch.cpp, over a connection that is kept.
       - "On Windows some https sites that Windows itself trusts are refused" breaks 4:
         wanted that Windows is asked for the authority that is missing (slice 2 above).
-      - "Keeping an https connection for the next request." breaks 3: wanted that it is
-        kept, as a plain one is (B above).
-      - [ ] Keep the connection of an answer without a body: the workaround in
-        `detail/exchange.hpp`, `end_well(false)`, goes when `http::client` tells that
-        bytes came behind such a head (`plan/briefs/windows-pc-notes.md`, "Known gaps").
-      - [ ] Read an answer that comes while a large body goes out: a 413 with a hang-up is
-        told as `cut_off` today. It needs a read beside the write, which `http::client`
-        does not have.
-      - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
+      - [x] The connection of an answer without a body is kept: the wire counts where
+        heads end (`head_ends` in `detail/wire.hpp`), as `http::client` does not tell that
+        bytes came behind one.
+      - [x] An answer that comes while a large body goes out is read, and a no ends the
+        sending (`send_and_listen` in `detail/exchange.hpp`).
+      - [x] `web.post(address, web::file(name))`, or any source of pieces.
+      - [ ] Both workarounds in `detail/` go when `http::client` has what
+        `plan/briefs/windows-pc-notes.md` proposes ("Known gaps").
+      - [ ] A POST that may be repeated (it carries a number of its own, an
+        `Idempotency-Key`) has no way to say so. With one, `{.may_repeat = true}`, it would
+        go over any kept connection and be asked again as a GET is. Without it a POST goes
+        over a kept connection within a second only: on the made-up network, 20 ms there
+        and back, one sent in the 20 ms around the server's own limit is lost, and never
+        one outside them; a program with a fixed period of 5, 60 or 75 s meets such a limit
+        each time, as servers have just these.
+      - [ ] `web::testing::server` answers a path with the same each time: a test of a
+        program that asks until a job is done wants `answers(path, {"running", "done"})`.
+      - [ ] A `web::file` blocks the loop while the disk gives a piece: the tree has no
+        file that is read beside the loop, by io_uring and IOCP.
       - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that
         unpacks an answer from a service that compresses whether asked or not.
       - Holds 1: a page is one call with its address, and a client is one line.

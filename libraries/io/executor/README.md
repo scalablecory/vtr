@@ -35,6 +35,8 @@ Footprint gate: `executor_footprint`
 
 - `include/vtr/exec/executor.hpp`: `executor`, schedule nodes, timers, sleeps,
   `deadline`, `spawn`, stall detection and statistics.
+- `include/vtr/exec/quiet_timer.hpp`: `quiet_timer`, for a library that gives something
+  back after a pause, which no program should wait for.
 - `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop`, `loop_config` and the
   concept `simulated_source`.
 - `include/vtr/exec/run.hpp`: `run` for a task with a result, for sources that cannot

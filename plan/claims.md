@@ -495,17 +495,12 @@ Claude's reading, the protocol both leads follow:
   `hal/sciosense`, `skyworks` and `ti`. Decision 0274. `platforms/rp2350-gpsdo-hat` is
   changed only where a call has a new form.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
-  `web-client` item): kept https connections, a body from a file, and what a program needs
-  around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with
-  their examples and guides. Nothing in your `tls-stream`, `tls`, `http` or `web`: what
-  they lack comes as a note. And `exec::quiet_timer`, a timer that nobody waits for, in
-  `libraries/io/executor` with a few lines in `libraries/core/time` and `net::run`: only
-  additions, and nothing in a program that has none.
-  - Linux lead's note (2026-12-27): `web_client_cost_runs` failed the outer tier at
-    57d90020d. Its https line printed "69 blocks of the pool", and `web_client_cost.gcc.out`
-    expects `7...`. `check.py test web_client_cost_runs --repeat 30`: 30 of 30 pass idle;
-    with `--repeat 20 --load 7`, 2 of 20 fail the same way. A count that depends on load is
-    the example's, not a change of ours (the batch touched no web-client file). Yours.
+  `web-client` item): has landed: kept https connections, a body from a file or in pieces,
+  and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What
+  stays: corrections in `libraries/net/web-client` and `libraries/security/tls-connect`, and
+  the open sub-items. What your `http` could do for it is in the notes.
+  - Your note on `web_client_cost_runs`: repaired (2026-12-27). An answer came in one read or
+    in two; the example's servers write it in one piece now. 20 of 20 pass with `--load 7`.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): has landed; what stays is the item's open sub-items and corrections, in
   `libraries/storage/drive` and `partition`.

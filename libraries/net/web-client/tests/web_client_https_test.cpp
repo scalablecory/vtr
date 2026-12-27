@@ -39,7 +39,7 @@ TEST_CASE("web client: a page over https, and a goodbye after it") {
   CHECK_EQ(w.heard[0],
            "GET / HTTP/1.1\r\nHost: server.test:" + std::to_string(w.secure_port) + "\r\n\r\n");
   CHECK_EQ(w.goodbyes, 1);
-  // The connection is not kept: the next request makes another.
+  // The connection is kept, and the next request goes over it.
   CHECK_EQ(w.run([](world& on, test_client& web) -> task<std::string> {
     on.address = on.secure_at("/");
     const std::string first = co_await world::ask(on, web);
@@ -47,8 +47,8 @@ TEST_CASE("web client: a page over https, and a goodbye after it") {
     co_return first + ", " + second;
   }),
            "200 OK: hello, 200 OK: hello");
-  CHECK_EQ(w.connections, 2);
-  CHECK_EQ(w.goodbyes, 2);
+  CHECK_EQ(w.connections, 1);
+  CHECK_EQ(w.goodbyes, 1); // when the client goes
 }
 
 TEST_CASE("web client: a certificate that is not good is told, and nothing is asked") {

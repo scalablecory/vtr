@@ -1,0 +1,8 @@
+$ upload https://photos.example/garden garden.jpg
+201 Created
+thank you
+$ upload https://photos.example/stamps garden.jpg
+403 Forbidden
+only stamps, please
+$ upload https://photos.example/garden gardn.jpg
+gardn.jpg: there is no file with this name

@@ -462,6 +462,32 @@ constexpr std::string_view nobody =
     "authentication_failure: its certificate is from nobody that is trusted here";
 } // namespace
 
+TEST_CASE("tls connect: a stream says until when the certificate is good that it was shown") {
+  meeting one;
+  const auto chain = one.theirs.who().chain;
+  const auto shown = x509::parse(chain[0]);
+  REQUIRE(shown.has_value());
+  const auto ends = [&](tls::connect_options with) {
+    std::int64_t said = 0;
+    CHECK_EQ(one.run([&](auto& net, auto& names, std::uint16_t port) {
+      return [](net::system_network& on, made_up_names& known, std::uint16_t at,
+                tls::connect_options how, std::int64_t* out) -> task<std::string> {
+        auto stream = co_await tls::connect(on, known, "server.test", at, how);
+        *out = stream.certificate_ends();
+        co_return co_await greet(std::move(stream));
+      }(net, names, port, with, &said);
+    }),
+             "hello\n");
+    return said;
+  };
+  CHECK_EQ(ends(one.theirs.options()), shown->not_after);
+  CHECK_EQ(ends({.exactly = chain[0], .clock = one.theirs.clock}), shown->not_after);
+  const auto listed = one.theirs.authorities()[0].der; // that only the system knows
+  x509::certificate_list list;
+  list.keep(std::make_unique<asked_system>(octets(listed.begin(), listed.end()), false));
+  CHECK_EQ(ends({.authorities = list, .clock = one.theirs.clock}), shown->not_after);
+}
+
 TEST_CASE("tls connect: an authority that only the system knows is asked for, once and only then") {
   using told_and_asked = asking::told_and_asked;
   random::system_source chance;

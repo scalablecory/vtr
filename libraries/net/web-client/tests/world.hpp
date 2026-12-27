@@ -6,6 +6,7 @@
 #include <charconv>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,8 +14,10 @@
 #include <vector>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/thrown.hpp>
+#include <vtr/io/within.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/made_up_names.hpp>
+#include <vtr/testing/testing.hpp>
 #include <vtr/tls/testing/secure_peer.hpp>
 #include <vtr/tls/testing/test_credentials.hpp>
 #include <vtr/web/client.hpp>
@@ -23,9 +26,6 @@ namespace fixture {
 
 using namespace vtr;
 using net::testing::made_up_names;
-using test_client = web::client<net::system_network, made_up_names>;
-using stream_type = net::system_network::stream_type;
-using listener_type = net::system_network::listener_type;
 
 inline constexpr io::ipv6_address loopback = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
 
@@ -35,12 +35,14 @@ inline std::string told(const vtr::failure& e) {
 }
 
 // What a server does then.
-enum class then { listens, hangs_up, sleeps, drips };
+// `ends` says, a while later, that nothing more will come, and hears no more either.
+enum class then { listens, hangs_up, sleeps, drips, ends };
 // What it says to one request, and what more a while later without being asked.
 struct reply {
   std::string bytes;
   then after = then::listens;
   std::string later = {};
+  bool new_key = false; // a secure server changes its key when it has answered
 };
 inline constexpr time::duration a_while = time::milliseconds(20);
 inline reply ok(std::string_view body) {
@@ -56,8 +58,9 @@ inline std::string first_line(std::string_view text) {
   return std::string(text.substr(0, text.find("\r\n")));
 }
 
+template <class Stream>
 struct plain_peer {
-  stream_type stream;
+  Stream stream;
   // Empty when the client is gone.
   task<std::string> hear(io::cancel_token stop) {
     std::string heard(4096, '\0');
@@ -74,8 +77,14 @@ struct plain_peer {
   }
 };
 
-class world {
+template <class Network, class Names = made_up_names>
+class basic_world {
+  using world = basic_world;
+  using stream_type = typename Network::stream_type;
+  using listener_type = typename Network::listener_type;
+
 public:
+  using test_client = web::client<Network, Names>;
   // A client's part, a coroutine without captures: what it returns, or what it throws as `told`
   // has it, is what `run` gives.
   using act = task<std::string> (*)(world&, test_client&);
@@ -90,13 +99,23 @@ public:
   bool trusts = true, lookup_hangs = false;
   const x509::certificate_list* list = nullptr; // whom to believe instead of theirs
   bool secure_door_sleeps = false;              // takes connections, and shakes no hands
+  time::duration keep_for = time::seconds(90);  // the client's option
+  bool standing_time = true;                    // `theirs.clock`, and not the network's
+  // How long the servers wait for the next request before they hang up, a secure one with a
+  // goodbye when they are polite.
+  time::duration patience = time::duration::max();
+  bool polite = true;
+  time::duration late = a_while; // before they say what a reply has for `later`
+  // When this is not 0 they answer as soon as they have so many bytes of a request.
+  std::size_t impatient_after = 0;
 
   // What was seen.
   std::vector<std::string> heard; // the requests
+  std::vector<int> over;          // the connection that each came over, from 1
   std::vector<std::string> asked; // the names that were looked up
   int connections = 0, goodbyes = 0;
   std::string host;
-  net::system_network* net = nullptr; // while it runs
+  Network* net = nullptr; // while it runs
   std::uint16_t port = 0, secure_port = 0;
 
   [[nodiscard]] std::string at(std::string_view path, std::string_view name = "lab.example") const {
@@ -109,9 +128,11 @@ public:
 
   std::string run(act client) {
     heard.clear();
+    over.clear();
     asked.clear();
     connections = goodbyes = 0;
-    return net::run([&](auto& on) { return both(on, *this, client); });
+    Network own;
+    return net::run(own, [&](auto& on) { return both(on, *this, client); });
   }
 
   // The usual part: asks for the path in `address`, or for all of it when it has a scheme, and
@@ -133,6 +154,8 @@ private:
     const std::size_t end = request.find("\r\n\r\n");
     if (end == std::string::npos)
       return false;
+    if (request.find("Transfer-Encoding: chunked") < end)
+      return request.ends_with("\r\n0\r\n\r\n");
     constexpr std::string_view name = "Content-Length: ";
     std::size_t length = 0;
     const std::size_t at = request.find(name);
@@ -143,23 +166,42 @@ private:
     return request.size() >= end + 4 + length;
   }
 
-  static task<void> talk(world& w, auto& peer, io::cancel_token stop) {
+  // What the client says, empty when it is gone; nothing when `stop` came first.
+  static task<std::optional<std::string>> hear(auto& peer, io::cancel_token stop) {
+    std::string said = co_await peer.hear(stop);
+    if (said.empty() && stop.requested())
+      co_return std::nullopt;
+    co_return said;
+  }
+  static task<void> talk(world& w, auto& peer, int number, io::cancel_token stop) {
     try {
       for (std::string request;;) {
-        while (!whole(request)) {
-          const std::string more = co_await peer.hear(stop);
-          if (more.empty()) {
-            w.goodbyes += stop.requested() ? 0 : 1;
+        while (!whole(request) && (w.impatient_after == 0 || request.size() < w.impatient_after)) {
+          const auto more =
+              co_await io::within(w.net->loop(), w.patience, stop,
+                                  [&](io::cancel_token end) { return hear(peer, end); });
+          if (!more) {
+            if constexpr (requires { peer.finish(); })
+              if (w.polite && !stop.requested())
+                co_await peer.finish();
             co_return;
           }
-          request += more;
+          if (more->empty()) {
+            ++w.goodbyes;
+            co_return;
+          }
+          request += *more;
         }
         w.heard.push_back(std::exchange(request, {}));
+        w.over.push_back(number);
         const reply said = w.answer(w.heard.back());
         if (!said.bytes.empty())
           co_await peer.say(said.bytes);
+        if constexpr (requires { peer.stream().update_key(true); })
+          if (said.new_key)
+            CHECK(peer.stream().update_key(true));
         if (!said.later.empty()) {
-          (void)co_await w.net->loop().sleep_for(a_while, stop);
+          (void)co_await w.net->loop().sleep_for(w.late, stop);
           co_await peer.say(said.later);
         }
         while (said.after == then::drips && !stop.requested()) {
@@ -168,17 +210,24 @@ private:
         }
         if (said.after == then::hangs_up)
           co_return;
-        if (said.after == then::sleeps)
+        if (said.after == then::ends) {
+          (void)co_await w.net->loop().sleep_for(a_while, stop);
+          if constexpr (requires { peer.stream(); })
+            (void)peer.stream().shutdown_write();
+          else
+            (void)peer.stream.shutdown_write();
+        }
+        if (said.after == then::sleeps || said.after == then::ends)
           (void)co_await w.net->loop().sleep_for(time::seconds(60), stop);
       }
     } catch (const vtr::failure&) { // the client hung up without a goodbye
     }
   }
-  static task<void> plain(world& w, stream_type stream, io::cancel_token stop) {
-    plain_peer peer{std::move(stream)};
-    co_await talk(w, peer, stop);
+  static task<void> plain(world& w, stream_type stream, int number, io::cancel_token stop) {
+    plain_peer<stream_type> peer{std::move(stream)};
+    co_await talk(w, peer, number, stop);
   }
-  static task<void> secure(world& w, stream_type stream, io::cancel_token stop) {
+  static task<void> secure(world& w, stream_type stream, int number, io::cancel_token stop) {
     if (w.secure_door_sleeps) {
       (void)co_await w.net->loop().sleep_for(time::seconds(60), stop);
       co_return;
@@ -186,7 +235,7 @@ private:
     tls::testing::secure_peer peer(*w.net, std::move(stream), w.theirs.who());
     const bool shaken = co_await peer.greet(stop);
     if (shaken)
-      co_await talk(w, peer, stop);
+      co_await talk(w, peer, number, stop);
     co_await peer.quiet();
   }
   static task<void> open(world& w, listener_type& door, bool safe, io::cancel_token stop) {
@@ -194,26 +243,27 @@ private:
       auto stream = co_await door.accept(stop);
       if (!stream)
         co_return;
-      ++w.connections;
-      w.net->loop().spawn(safe ? secure(w, std::move(*stream), stop)
-                               : plain(w, std::move(*stream), stop));
+      const int number = ++w.connections;
+      w.net->loop().spawn(safe ? secure(w, std::move(*stream), number, stop)
+                               : plain(w, std::move(*stream), number, stop));
     }
   }
 
-  static task<std::string> both(net::system_network& on, world& w, act client) {
+  static task<std::string> both(Network& on, world& w, act client) {
     w.net = &on;
     auto door = on.listen({loopback, 0});
     auto safe_door = on.listen({loopback, 0});
     w.port = door.local_endpoint().port();
     w.secure_port = safe_door.local_endpoint().port();
-    made_up_names names(on.loop(), {{"lab.example", loopback, dns::status::ok, w.lookup_hangs},
-                                    {"other.example", loopback},
-                                    {"server.test", loopback},
-                                    {"a.wild.test", loopback},
-                                    {"::1", loopback},
-                                    {"silent.example", {}, dns::status::timed_out},
-                                    {"broken.example", {}, dns::status::server_failure},
-                                    {"grinder.local", {}, dns::status::local_name}});
+    Names names(on.loop(), {{"lab.example", loopback, dns::status::ok, w.lookup_hangs},
+                            {"other.example", loopback},
+                            {"hanging.example", loopback, dns::status::ok, true},
+                            {"server.test", loopback},
+                            {"a.wild.test", loopback},
+                            {"::1", loopback},
+                            {"silent.example", {}, dns::status::timed_out},
+                            {"broken.example", {}, dns::status::server_failure},
+                            {"grinder.local", {}, dns::status::local_name}});
     io::cancel_source over;
     on.loop().spawn(open(w, door, false, over.token()));
     on.loop().spawn(open(w, safe_door, true, over.token()));
@@ -223,7 +273,11 @@ private:
                               : w.trusts        ? tls::trust(w.theirs.authorities())
                                                 : tls::trust(std::span<const x509::certificate>());
       test_client web(on, names,
-                      {.authorities = whom, .exactly = w.exactly, .clock = w.theirs.clock});
+                      {.authorities = whom,
+                       .exactly = w.exactly,
+                       .clock = w.standing_time ? tls::time_source(w.theirs.clock)
+                                                : tls::time_source(on.wall_clock()),
+                       .keep_for = w.keep_for});
       try {
         end = co_await client(w, web);
       } catch (const vtr::failure& e) {
@@ -241,5 +295,7 @@ private:
     co_return end;
   }
 };
+using world = basic_world<net::system_network>;
+using test_client = world::test_client;
 
 } // namespace fixture

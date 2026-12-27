@@ -41,7 +41,12 @@ public:
   timer_heap& operator=(const timer_heap&) = delete;
 
   [[nodiscard]] bool empty() const noexcept { return root_ == nullptr; }
+  // How many are in it, but for those that were left out of the count.
   [[nodiscard]] std::size_t size() const noexcept { return size_; }
+  // Leaves one of the nodes in it out of size(), and counts one of these again: before it is
+  // erased, or right after it was popped.
+  void leave_out_one() noexcept { --size_; }
+  void count_one_again() noexcept { ++size_; }
 
   // Earliest deadline, or instant::max() if empty.
   [[nodiscard]] instant next() const noexcept { return root_ ? root_->when : instant::max(); }

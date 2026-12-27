@@ -142,7 +142,7 @@ std::string network_state::seed_note() const {
   return how.in_pieces || chance.used() ? " (seed " + std::to_string(how.seed) + ")" : "";
 }
 std::int64_t network_state::unix_seconds() const noexcept {
-  return date + world.now().ns / 1'000'000'000;
+  return date + (world.now() + links.asleep).ns / 1'000'000'000;
 }
 test_authority& network_state::authority() {
   if (!signs)
@@ -173,7 +173,7 @@ void ended_otherwise(const std::string& expected, const std::exception_ptr& thre
 
 std::uint64_t made_up_time::unix_ns() const noexcept {
   return static_cast<std::uint64_t>(net_->date) * 1'000'000'000 +
-         static_cast<std::uint64_t>(net_->world.now().ns);
+         static_cast<std::uint64_t>((net_->world.now() + net_->links.asleep).ns);
 }
 
 made_up_network::made_up_network(made_up_config how) : state_(new detail::network_state(how)) {}
@@ -284,7 +284,8 @@ void made_up_network::after(time::duration wait, std::function<void()> then) {
   state_->world.after(wait, std::move(then));
 }
 void made_up_network::set_date(int year, unsigned month, unsigned day) {
-  state_->date = noon_of(year, month, day) - state_->world.now().ns / 1'000'000'000;
+  const std::int64_t passed = state_->unix_seconds() - state_->date;
+  state_->date = noon_of(year, month, day) - passed;
 }
 void made_up_network::settle() { state_->settle(); }
 std::string made_up_network::seed_note() const { return state_->seed_note(); }
