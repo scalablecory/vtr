@@ -668,20 +668,20 @@ TEST_CASE("web server password: wrong ones are told once a minute, with their nu
   play(
       at,
       [](scene& on) -> task<void> {
-        const auto tries = [&on](std::string fields) -> task<void> {
-          (void)co_await answer_to(on.net, with(std::move(fields)));
+        const auto tries = [](scene& at_it) -> task<void> {
+          (void)co_await answer_to(at_it.net, with("Authorization: Basic Onh4\r\n"));
         };
         for (int i = 0; i < 3; ++i)
-          co_await tries("Authorization: Basic Onh4\r\n");
+          co_await tries(on);
         (void)co_await answer_to(on.net, form("password=x"));
         (void)co_await answer_to(on.net, with(""));
         (void)co_await on.sleep(50_s);
-        co_await tries("Authorization: Basic Onh4\r\n");
+        co_await tries(on);
         (void)co_await on.sleep(10_s);
-        co_await tries("Authorization: Basic Onh4\r\n");
+        co_await tries(on);
         CHECK_EQ(on.net.told().size(), 4u);
-        co_await tries("Authorization: Basic Onh4\r\n");
-        co_await tries("Authorization: Basic Onh4\r\n");
+        co_await tries(on);
+        co_await tries(on);
         CHECK_EQ(on.net.told().size(), 4u);
         on.stop();
       },
