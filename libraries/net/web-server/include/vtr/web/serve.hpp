@@ -45,12 +45,14 @@
 // as any other, a 500: the server cannot tell it from a full disk. Nothing panics, nobody is
 // kept waiting for memory, and the next request is served if there is some again.
 //
-// Over https: the option web::https, in a header of its own (vtr/web/https.hpp).
+// Over https: the option web::https, in a header of its own (vtr/web/https.hpp). A name for the
+// others at home, http://lamp.local: web::found_as, likewise (vtr/web/found_as.hpp).
 //
 // The next step down: http::serve (vtr/http/server.hpp) with a web::router, where the listener,
 // the buffers and the limits are the program's.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <concepts>
 #include <cstddef>
@@ -202,6 +204,26 @@ const auto& secured_with(const std::tuple<Option...>& options) noexcept {
     return std::get<at>(options);
 }
 
+// The same of the name under .local (web::found_as).
+template <class Option>
+concept names_server = std::same_as<Option, not_named> || requires {
+  typename Option::template name_on<int>;
+  requires serve_option<Option>;
+};
+inline constexpr not_named has_no_name;
+template <class... Option>
+const auto& named_with(const std::tuple<Option...>& options) noexcept {
+  constexpr std::size_t at = [] {
+    std::size_t index = 0;
+    (void)((names_server<Option> ? false : (++index, true)) && ...);
+    return index;
+  }();
+  if constexpr (at == sizeof...(Option))
+    return has_no_name;
+  else
+    return std::get<at>(options);
+}
+
 template <class Api, net::network Network, class... State, class... Option>
 task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
                                std::tuple<Option...> options) {
@@ -227,12 +249,25 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
   const auto names = names_in(options);
   if constexpr (names.size() != 0 && std::same_as<security_type, in_the_clear>)
     check_names(names); // a certificate's names have more rules
-  server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type> it(
-      net, app, told_by<Option...>::make(options), security, option_of<port>(options).number,
-      everybody, option_of<limits>(options), option_of<times>(options), arenas);
+  const auto& name = named_with(options);
+  using name_type = typename std::remove_cvref_t<decltype(name)>::template name_on<Network>;
+  server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type,
+         name_type>
+      it(net, app, told_by<Option...>::make(options), security, name,
+         option_of<port>(options).number, everybody, option_of<limits>(options),
+         option_of<times>(options), arenas);
   if constexpr (names.size() != 0) {
     it.all().names = names;
     it.all().is_among = is_among;
+  }
+  // The certificate is for it too, as the last of them (detail/server.hpp).
+  constexpr bool certified =
+      !std::same_as<name_type, without_name> && !std::same_as<security_type, in_the_clear>;
+  [[maybe_unused]] std::array<std::string_view, certified ? names.size() + 1 : 0> with_name;
+  if constexpr (certified) {
+    std::ranges::copy(names, with_name.begin());
+    with_name.back() = name.whole();
+    it.all().names = with_name;
   }
   co_await it.run(option_of<io::cancel_token>(options));
 }
@@ -242,7 +277,8 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
 // Serves `Api` until it is stopped (the header comment). `args` are the program's state objects, as
 // they stand (`home`, not a copy), options, and at most one token. Throws, before it serves:
 // state_conflict (serve_error::port_taken, port_refused); invalid_argument (bad_limits, bad_times,
-// no_name); what the network's `listen` throws; out_of_space.
+// no_name, and an mdns::text_error for web::found_as); what the network's `listen` throws;
+// out_of_space.
 template <class Api, net::network Network, class... Args>
 task<void> serve(Network& net, Args&&... args) {
   static_assert(
@@ -262,6 +298,11 @@ task<void> serve(Network& net, Args&&... args) {
                 "arguments above): it is no option of vtr/web/serve_options.hpp, and no handler of "
                 "the table has a parameter for it, or it is const. To end the server give the "
                 "token, stop.token()");
+  static_assert((!(serve_option<Args> && detail::names_server<std::remove_cvref_t<Args>>) && ...) ||
+                    (std::same_as<std::remove_cvref_t<Args>, from_everywhere> || ...) ||
+                    !detail::has_loopback<Network>(),
+                "web::serve: web::found_as gives others a name for a server that refuses them; "
+                "let them in with web::from_everywhere{}, or leave the name out");
   auto state = std::tuple_cat(detail::as_state<Args>(args)...);
   return detail::serve_until_stopped<Api>(
       net, state, std::tuple_cat(detail::as_option<Args>(std::forward<Args>(args))...));

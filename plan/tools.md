@@ -2808,7 +2808,9 @@ Done:
 - [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
   sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
   an example links: both were found by hand, five rebuilds of one example. (12l usage7,
-  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.)
+  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.) With
+  `--base REV`, the members with offset and size before and after: where a class grew was
+  found by guessing. (12m's names on every network, 2026-12-26.)
 - [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
   exhaustion check of a server example in three lines; and `usage.py status` shows the
   `numbers` count as a warning column, at the first status run. (12l usage8, 2026-12-25.)
@@ -2836,13 +2838,32 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
+  - [ ] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
+    minutes, not 30 s (about ten harmless notes in `drive`'s gate).
+  - [ ] A gate that runs `ci.sh deps` again although a pass is on record says why
+    ("linux-asan was configured since").
+  - [ ] `commit_checks.py --commit FILE [PATH...]`: checks the whole tree and commits the
+    part.
+  - [ ] What `check.py warm` saves on a cold tree: one run with ccache off.
+  - [ ] `merge.py tests` and the gate also run the examples that print sizes
+    (`*_cost_runs`, `*_frames`) of the components that use a changed one, on each preset
+    that has them: `dns-windows`' resolver grew by 152 bytes, and `net-windows`'
+    `net_windows_guide_cost_runs` failed on main for hours. (Lead, 2026-12-26.)
+  - [ ] A gate that refuses by its price and names its parts can run them one after the
+    other with one `deps` and one lint (about 4 minutes). (12m's names, 2026-12-26.)
 - [ ] **N133.** The windows-clang tidy of a source that embeds a build product
-  (`audio_effect_windows_night_install.cpp`, `night.dll`) builds it first, or leaves the
-  source out by name: it fails the lint step of a tree in which the DLL was never built.
-  (The drives' follow-up, 2026-12-26.)
+  (`audio_effect_windows_night_install.cpp`, `night.dll`) builds it first: it failed the
+  lint step of a tree in which the DLL was never built. (The drives' follow-up,
+  2026-12-26.)
+  - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
+    beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
+  - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
 - [ ] **N131.** `careless.py` says in its last line when it tried nothing, and
   `check.py test` names what a test left in the temporary directory. (Self-review of 12m's
   desktop libraries, 2026-12-26.)
+  - [x] `careless.py`: "nothing was tried", and why, in place of "0 bad".
+  - [ ] `check.py test`.
 - [ ] **N134.** A limit on counted instructions, as `frames.json` is one on frames: a
   component whose README has bench numbers keeps a counts.json beside its benches (case,
   iterations, instructions on linux-clang), and a test of its own compares it by
@@ -2907,16 +2928,23 @@ Done:
   any-drive, 2026-12-26.)
   - [x] The gate's half: from five times the usual time and half a minute, and again each
     time that has doubled (`tools/gate_watch.py`).
-  - [ ] The size table.
-- [ ] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
+  - [x] The size table: `tests/sizes.json` has the rows, `vtr_size_programs` the programs.
+    `drive` has one, of which three rows of five differed from its README by 144 or 208
+    bytes of code.
+  - [ ] [fat](../libraries/storage/fat/README.md)'s table, which has the same form, and a
+    check of the tables that nobody has to start.
+- [x] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
   one sheet; and a gate's note on entries without a verdict names exactly those in its
   command. (12q runner-letters, 2026-12-26.)
   - [x] The note: a command for each spec, `--only 1-2,80`. The one before took what a later
     change can affect too, 62 entries where the gate had named two.
-  - [ ] `look.py --sheet`.
-- [ ] **N125.** `tools/fuzz/campaign.py --merge` keeps the committed seeds that have names (it
-  deleted them and brought about 900 files), and its text says what it deletes. (12o
-  third color, 2026-12-26.)
+  - [x] `look.py --sheet FILE.png`, with `--before DIR` for the pictures of an earlier run
+    and `--scale N`; the browser draws it.
+- [x] **N125.** `tools/fuzz/campaign.py --merge` says how many files it added and deleted, and
+  how many with names of their own stay. That it deleted named seeds too was not found
+  again: they have stayed since 2026-12-23, and a merge of `studio_link_fuzz` (30 s, 158
+  seeds) deleted 36 files, all with libFuzzer's names, and added 477. (12o third color,
+  2026-12-26; tools batch 17.)
 - [x] **N123.** A `*_fuzz_replay` test has a limit near its usual time, 60 s times the
   preset's scale (`vtr_fuzz`; most end within a second, the longest recorded one took 17 s
   on Windows, and 37 s under an emulator, whose limit is 1200 s): when Clang's code for
@@ -2949,7 +2977,12 @@ Done:
   2026-12-26.)
   - [x] The comparison of places is a function, `pushes` in `tools/browser/page.js`: given
     the controls and what each is about, it says what else moved.
-  - [ ] `website_contour_looks_test` still has a comparison of its own.
+  - [ ] `website_contour_looks_test` still has two comparisons of its own, and `pushes` as it
+    is would weaken both (tools batch 17 looked, and changed nothing): one goes through 36
+    settings at each of ten widths, heights included, without drawing a frame between them,
+    where `pushes` draws two frames a press and looks at no height; the other compares all
+    widths before and after one press that takes a while, and `pushes` waits for none. It
+    needs an `await` of the press and the heights as an option first.
   - [x] `run_page.py` prints the console's errors when a page gives no report.
   - [x] `precheck` names the other components that the branch changed, with the command
     that checks them all.

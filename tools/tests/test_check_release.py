@@ -204,6 +204,16 @@ class Matrices(unittest.TestCase):
             self.assertEqual(rc.matrix_scopes(comps, m / 'm'),
                              {'tcp': ['rfc1'], 'netstack': ['rfc1'], 'dhcp': ['rfc2']})
 
+    def test_a_shared_namespace_is_its_owners(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            header = 'namespace vtr::net {}\n'
+            m = make(tmp, {'m/rfc1.md': 'Scope: `net::dhcp_host_adapter`.\n\n| a |\n',
+                           'neighbors/include/vtr/neighbors/n.hpp': header,
+                           'netstack/include/vtr/net/s.hpp': header})
+            comps = [{'name': n, 'dir': str(m / n)} for n in ('neighbors', 'netstack')]
+            self.assertEqual(rc.registry.SHARED['neighbors'], 'netstack')
+            self.assertEqual(rc.matrix_scopes(comps, m / 'm'), {'netstack': ['rfc1']})
+
     def test_a_readme_must_name_its_matrices(self):
         comp = {'name': 'tcp'}
         scopes = {'tcp': ['rfc9293', 'rfc793']}

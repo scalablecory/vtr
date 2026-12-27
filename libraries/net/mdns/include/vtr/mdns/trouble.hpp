@@ -15,6 +15,9 @@ enum class trouble : std::uint8_t {
   taken,       // another machine has the name; another one is being tried (9)
   no_buffer,   // this machine has no memory for a message
   not_sent,    // the machine's network stack did not take the last message
+  port_taken,  // another program of this machine keeps UDP port 5353 to itself
+  not_allowed, // the system does not let the program have the port or see its network
+  all_taken,   // as taken, for so long that somebody may be answering for every name (9)
 };
 
 // Words for it, for a display or a log.
@@ -32,6 +35,12 @@ enum class trouble : std::uint8_t {
     return "another machine has the name";
   case trouble::no_buffer:
     return "this machine has no buffer free";
+  case trouble::port_taken:
+    return "another program on this machine keeps UDP port 5353 for itself";
+  case trouble::not_allowed:
+    return "this system does not let the program use its network for names";
+  case trouble::all_taken:
+    return "every name that was tried is taken on this network";
   case trouble::not_sent:
     break;
   }

@@ -152,15 +152,16 @@ frames.
 ### Size
 
 What a program links, in bytes, over the same program with the device alone (Clang 20,
-`-O2`, x86-64, `--gc-sections`, a `fat::drive` over `block::memory_device`):
+`-O2`, x86-64, `--gc-sections`, a `fat::drive` over `block::memory_device`), as
+`tools/footprint/size_table.py drive` measures it:
 
 | the program | code | constants |
 |---|---|---|
-| calls `append()`, for names in every alphabet | 175,920 | 15,048 |
-| the same with `fat::ascii_letters` | 175,488 | 14,304 |
+| calls `append()`, for names in every alphabet | 176,128 | 15,080 |
+| the same with `fat::ascii_letters` | 175,552 | 14,336 |
 | and calls `list()` | +5,360 | +144 |
 | or calls `keep()` | +7,648 | +176 |
-| calls `load()` alone, and so has no code that writes | 95,472 | 13,352 |
+| calls `load()` alone, and so has no code that writes | 95,616 | 13,384 |
 
 Each further type of device has nearly all of this code once more. Of the first line
 75,840 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in

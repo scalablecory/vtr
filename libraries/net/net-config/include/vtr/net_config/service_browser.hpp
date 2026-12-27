@@ -31,10 +31,10 @@
 #include <vtr/io/error.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/mdns/browse.hpp>
+#include <vtr/neighbors/run_waits.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net_config/detail/mdns_port.hpp>
 #include <vtr/net_config/detail/message_buffers.hpp>
-#include <vtr/net_config/detail/run_waits.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::net {
@@ -46,7 +46,7 @@ struct browser_limits {
 
 // `Memory`: where the services that it finds are kept.
 template <alloc::allocator Memory = alloc::default_pool>
-class basic_service_browser : public detail::run_waits, detail::mdns_listener {
+class basic_service_browser : public run_waits, detail::mdns_listener {
 public:
   // `names`, a machine_name, must outlive this, and its run() must run beside this one's.
   // `type` is "_name._tcp" or "_name._udp", and copied.
@@ -94,7 +94,7 @@ public:
       if (wake != time::instant::max())
         timer.emplace(loop(), late.source(), wake);
       if (const auto woken = co_await changed().wait(late.token()); !woken)
-        detail::wake_all(changed()); // the time came: next() may have something
+        wake_all(changed()); // the time came: next() may have something
     }
   }
 
@@ -135,10 +135,10 @@ private:
                     io::ipv4_address from) noexcept {
     auto& browser = static_cast<basic_service_browser&>(self);
     browser.table_.heard(message, io::ipv6_address::mapped(from), browser.loop().now());
-    detail::wake_all(browser.changed());
+    wake_all(browser.changed());
   }
   static void address_changed(detail::mdns_listener& self) noexcept {
-    detail::wake_all(static_cast<basic_service_browser&>(self).changed());
+    wake_all(static_cast<basic_service_browser&>(self).changed());
   }
   static constexpr detail::mdns_listener::calls told{&heard, &address_changed};
 

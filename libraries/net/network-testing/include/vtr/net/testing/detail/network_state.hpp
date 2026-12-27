@@ -12,6 +12,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/op_table.hpp>
+#include <vtr/net/testing/detail/links_state.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/net/testing/made_up_ports.hpp>
 #include <vtr/net/testing/test_authority.hpp>
@@ -117,6 +118,7 @@ struct network_state {
   std::deque<host> hosts;       // they stay where they are
   std::vector<door*> doors;     // the open ones
   std::vector<teller*> tellers; // the servers
+  links_state links{*this};     // for names under .local
   bool names_silent = false;
   std::uint16_t next_port = 49152;
   std::int64_t date; // when the world's time was 0, in seconds since 1970

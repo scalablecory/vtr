@@ -582,7 +582,7 @@ checked, another machine has it (the next one comes by itself), and the last thr
 leased_address:  1072 bytes
 any_address:     1352 bytes
 any_address6:    1448 bytes
-machine_name:    1720 bytes, with a service 2992
+machine_name:    1728 bytes, with a service 3000
 service_browser: 464 bytes
 lone_service_browser: 704 bytes
 resolver:        3448 bytes, with IPv6 3520

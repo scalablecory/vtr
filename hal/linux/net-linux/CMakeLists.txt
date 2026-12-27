@@ -5,13 +5,36 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME net-linux KIND hosted
   DEPS core coro time buffer random random-linux async-io executor dns dns-linux uring network x509
     x509-linux
-  SOURCES src/console.cpp src/secret_file.cpp src/system_network.cpp)
+  SOURCES src/console.cpp src/group_socket.cpp src/neighborhood.cpp src/secret_file.cpp
+          src/system_network.cpp)
 # Each sets up a ring, and names uring for that: none is registered where there is no io_uring.
 vtr_test(NAME net_linux_test SOURCES tests/net_linux_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_start_test SOURCES tests/net_linux_start_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_console_test SOURCES tests/net_linux_console_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_secret_file_test SOURCES tests/net_linux_secret_file_test.cpp
   DEPS net-linux)
+# It changes links and speaks to the group of multicast DNS: only in a namespace without a way out.
+vtr_test(NAME net_linux_links_test SOURCES tests/net_linux_links_test.cpp
+  DEPS net-linux uring neighbors)
+if(TARGET net_linux_links_test AND VTR_URING_RUNS)
+  set_tests_properties(net_linux_links_test PROPERTIES DISABLED TRUE)
+  add_test(NAME net_linux_links_netns COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/netns/run_in_netns.py --dummy home0 --addr 10.77.0.1/24 --addr6 fd77::1/64
+    -- $<TARGET_FILE:net_linux_links_test>)
+  set_tests_properties(net_linux_links_netns PROPERTIES
+    LABELS "netns;build-target:net_linux_links_test" TIMEOUT 60)
+  # A program beside the system's own responder, in namespaces of the script's.
+  add_executable(net_linux_coffee tests/net_linux_coffee.cpp)
+  target_link_libraries(net_linux_coffee PRIVATE vtr::net-linux vtr::neighbors)
+  _vtr_link_common(net_linux_coffee)
+  foreach(manner same-first same-later other)
+    add_test(NAME net_linux_beside_avahi_${manner} COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/net_linux_beside_avahi.py
+      $<TARGET_FILE:net_linux_coffee> ${manner})
+    set_tests_properties(net_linux_beside_avahi_${manner} PROPERTIES
+      LABELS "netns;build-target:net_linux_coffee" TIMEOUT 120 SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
 vtr_benchmark(NAME net_linux_bench SOURCES benchmarks/net_linux_bench.cpp DEPS net-linux)
 vtr_example(NAME net_linux_first SOURCES examples/net_linux_first.cpp DEPS net-linux uring
   OUTPUT examples/net_linux_first.out DRIVER examples/net_linux_first.py FOOTPRINT net-linux)

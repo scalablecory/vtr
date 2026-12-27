@@ -456,9 +456,15 @@ def main(argv):
     left = left_running(os.environ[MARK])
     if left:
         print('careless: still running at the end, and ended now:', ' '.join(left))
-    print('careless: %d bad%s; %d of %d example(s) tried, in %.0f s' % (
-        bad, ', and %d known (careless_known.json)' % faults if faults else '',
-        tried, len(names), time.monotonic() - began))
+    seconds = time.monotonic() - began
+    if tried:
+        print('careless: %d bad%s; %d of %d example(s) tried, in %.0f s' % (
+            bad, ', and %d known (careless_known.json)' % faults if faults else '',
+            tried, len(names), seconds))
+    else:  # "0 bad" was read as a pass
+        print('careless: nothing was tried: %s, in %.0f s' % (
+            'none of %d example(s), for the reasons above' % len(names) if names else
+            'no example was chosen', seconds))
     # A name that was asked for and could not be tried is no pass.
     return 1 if bad or left or repaired or (options.names and tried < len(names)) else 0
 

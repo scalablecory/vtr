@@ -132,23 +132,36 @@ struct not_secured {
   using secured_by = in_the_clear;
 };
 
-template <class Network, class Router, class Told, class Secured>
+// A server without web::found_as (vtr/web/found_as.hpp), and what stands in the place of that
+// option.
+struct not_named;
+struct without_name {
+  template <class Network>
+  without_name(Network&, const not_named&, std::string_view, std::uint16_t) noexcept {}
+};
+struct not_named {
+  template <class Network>
+  using name_on = without_name;
+};
+
+template <class Network, class Router, class Told, class Secured, class Name = without_name>
 class server {
   using listener_type = io::legacy_listener<typename Network::listener_type>;
   using stream_type = typename listener_type::stream_type;
   static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
+  static constexpr bool has_name = !std::same_as<Name, without_name>;
 
 public:
   // Listens. Throws: invalid_argument (bad_limits, bad_times); state_conflict (port_taken,
-  // port_refused); what the network's listen throws.
-  template <class Security>
-  server(Network& net, Router& router, Told told, const Security& secured, std::uint16_t port,
-         bool everybody, const web::limits& most, const web::times& waits,
+  // port_refused); what the network's listen throws; what net::machine_name's constructor does.
+  template <class Security, class Named>
+  server(Network& net, Router& router, Told told, const Security& secured, const Named& named,
+         std::uint16_t port, bool everybody, const web::limits& most, const web::times& waits,
          alloc::arena_memory* arenas)
       : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
         all_(most, waits, arenas),
         listener_(listen(net, port, everybody || !has_loopback<Network>())),
-        port_(listener_->local_endpoint().port()) {
+        port_(listener_->local_endpoint().port()), name_(net, named, Secured::scheme, port_) {
     all_.for_everybody = everybody || !has_loopback<Network>();
   }
   server(const server&) = delete;
@@ -164,6 +177,10 @@ public:
     if constexpr (in_secret)
       co_await secured_.begin(*net_, all_.names,
                               [this](std::string_view text) noexcept { tell(text); });
+    // The last one is the name under .local. Its certificate is all that it is for: another
+    // machine may have that name, whose pages may change nothing here.
+    if constexpr (in_secret && has_name)
+      all_.names = all_.names.first(all_.names.size() - 1);
     if constexpr (has_loopback<Network>())
       tell(serving_line(Secured::scheme, {loopback, port_}, all_.for_everybody, own_address())
                .view());
@@ -213,6 +230,11 @@ private:
       scope.start(watch_ctrl_c(scope, all_.ending.token()));
     if constexpr (!has_loopback<Network>() && requires { net_->own_address(); })
       scope.start(tell_address(all_.ending.token()));
+    if constexpr (has_name) {
+      const auto tells = [this](std::string_view text) noexcept { tell(text); };
+      scope.start(name_.run(all_.ending.token(), tells));
+      scope.start(name_.tell_changes(all_.ending.token(), tells));
+    }
     co_await io::accept_loop(*listener_, loop, admission{this, &scope}, scope.token());
     // In this order: nobody new, then who waits for nothing, then who has a request open.
     listener_.reset();
@@ -462,6 +484,7 @@ private:
   bool by_key_ = false;                   // Ctrl-C ended it
   std::optional<listener_type> listener_; // none once nobody new is let in
   std::uint16_t port_;                    // its own
+  [[no_unique_address]] Name name_;
 };
 
 } // namespace vtr::web::detail

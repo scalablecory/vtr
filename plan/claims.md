@@ -247,15 +247,15 @@ Claude's reading, the protocol both leads follow:
   lead: "find opportunities for us to add a compositional layer that takes fine-grained
   protocol work and exposes it with a refined mondern easy to consume API ... it's important
   for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
-  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 5**,
+  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 5 and 7**,
   the network and `web::client` on Linux, on Windows and in a test, and `web::serve` with
   `web::https{}` over HTTP/1.1: `network`, `net-linux`, `net-windows`, `network-testing`,
   `web-client`, `web-server`, `tls-connect`, the redirect rules in `uri` and `x509`'s
   `issue_for_names`; the PC keeps these for corrections, with `hal/windows/x509-windows` and
   `x509`'s lists of authorities and of distrusted certificates. `net::machine` is in
-  `libraries/net/net-config`, its program in `examples/fridge/`. **Now: slice 7**, a name
-  such as `coffee.local` for a program on Linux and Windows: `libraries/net/mdns`,
-  `net-config` and a new component `neighbors`.
+  `libraries/net/net-config`, its program in `examples/fridge/`. Slice 7, a name such as
+  `coffee.local` for a program on Linux and Windows, is in `libraries/net/neighbors` and
+  `mdns`: `net::machine_name`, and `web::found_as` for a server. Slice 6 is not begun.
   `platform::pc` and `platforms/` stay yours.
   `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
   lack goes into the notes to you. If you have a start-up or server call of this kind
@@ -339,11 +339,11 @@ Claude's reading, the protocol both leads follow:
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
-  decision 0266 first; a password with a limit on guesses, a short way to trust the
-  device's own certificate, a limit on connections that comes with
-  `web::from_everywhere`. `libraries/net/web-server`, its examples, and at most a new
-  component for the password. Nothing in your `web`, `http` or `tls`: what they lack goes
-  into the notes to you.
+  decision 0266. Now: a page at `/`, start lines that print its address, a taken port that
+  is named, a certificate that survives a rename. A password, and a short way to trust the
+  certificate, only after a trial on a phone. No limit that nobody configured.
+  `libraries/net/web-server` and its examples. Nothing in your `web`, `http` or `tls`: what
+  they lack goes into the notes to you.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

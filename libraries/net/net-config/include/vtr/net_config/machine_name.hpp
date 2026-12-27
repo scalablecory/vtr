@@ -35,11 +35,12 @@
 #include <vtr/mdns/responder.hpp>
 #include <vtr/mdns/text_error.hpp>
 #include <vtr/mdns/trouble.hpp>
+#include <vtr/neighbors/name_state.hpp>
+#include <vtr/neighbors/run_waits.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net_config/detail/mdns_port.hpp>
 #include <vtr/net_config/detail/message_buffers.hpp>
 #include <vtr/net_config/detail/question_log.hpp>
-#include <vtr/net_config/detail/run_waits.hpp>
 #include <vtr/random/siphash.hpp>
 #include <vtr/time/time.hpp>
 
@@ -62,62 +63,14 @@ struct machine_name_config {
   }
 };
 
-// An answer of now() and wait_for_change(). Two are equal when a program sees no difference.
-struct name_state {
-  char name[64]{}; // what the others see, without ".local"; empty while there is none
-  mdns::trouble trouble = mdns::trouble::not_running;
-  constexpr bool operator==(const name_state&) const noexcept = default;
-};
-
-namespace detail {
-// Throws: `invalid_argument` with the mdns::text_error of what is wrong with a name.
-inline void check_names(const machine_name_config& config, std::span<const mdns::service> list) {
-  using enum mdns::text_error;
-  if (!mdns::valid_hostname(config.hostname))
-    vtr::raise<vtr::invalid_argument>(host_name);
-  if (!config.valid())
-    vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
-  for (const mdns::service& s : list) {
-    std::size_t size = 0;
-    while (s.instance != nullptr && size < 64 && s.instance[size] != '\0' &&
-           static_cast<unsigned char>(s.instance[size]) >= 0x20 && s.instance[size] != 0x7f)
-      ++size;
-    if (size == 0 || size > 63 || s.instance[size] != '\0')
-      vtr::raise<vtr::invalid_argument>(service_name);
-    if (s.type == nullptr || !mdns::valid_service_type(s.type))
-      vtr::raise<vtr::invalid_argument>(service_type);
-    if (!mdns::valid_txt(s.txt))
-      vtr::raise<vtr::invalid_argument>(service_text);
-  }
-}
-
-// Of the last message: why it did not go out, if it did not.
-enum class unsent : std::uint8_t { no, no_buffer, refused };
-
-// What stands in the way of the name. `conflicts`: whether another machine has claimed it
-// since it was last ours.
-[[nodiscard]] constexpr mdns::trouble judge_name(mdns::state now, bool conflicts,
-                                                 unsent last) noexcept {
-  if (last == unsent::no_buffer)
-    return mdns::trouble::no_buffer;
-  if (now == mdns::state::waiting_address)
-    return mdns::trouble::no_address;
-  if (last == unsent::refused)
-    return mdns::trouble::not_sent;
-  if (now != mdns::state::probing)
-    return mdns::trouble::none;
-  return conflicts ? mdns::trouble::taken : mdns::trouble::checking;
-}
-} // namespace detail
-
-// `Services`: how many it can offer, 8 at most; a program that lists them need not count.
-// `Pages`: where the messages' buffers come from.
-template <std::size_t Services = 0, alloc::allocator Pages = alloc::pages>
-class machine_name
-    : public detail::state_waits<machine_name<Services, Pages>, name_state>,
+// The class of vtr/neighbors/name_state.hpp on a bare stack. A program that lists its services
+// need not count them.
+template <std::size_t Services, alloc::allocator Pages>
+class machine_name<Services, Pages, bare_stack>
+    : public state_waits<machine_name<Services, Pages>, name_state>,
       detail::message_buffers<detail::telling_pages<Pages, machine_name<Services, Pages>>>,
       public detail::mdns_port {
-  using waits = detail::state_waits<machine_name, name_state>;
+  using waits = state_waits<machine_name, name_state>;
   using buffers_part = detail::message_buffers<detail::telling_pages<Pages, machine_name>>;
 
 public:
@@ -161,7 +114,7 @@ public:
     conflicts_seen_ = responder_.stats().conflicts;
     failures_seen_ = responder_.stats().send_failures;
     while (!stop.requested()) {
-      last_ = detail::unsent::no;
+      last_ = unsent::no;
       co_await responder_.run(stop);
       // It ends early only without a buffer to receive into.
       (void)co_await this->loop().sleep_for(time::seconds(1), stop);
@@ -180,8 +133,8 @@ public:
       return state;
     if (const char* const mine = name())
       std::memcpy(state.name, mine, std::strlen(mine));
-    state.trouble = detail::judge_name(responder_.current(),
-                                       responder_.stats().conflicts != conflicts_seen_, last_);
+    state.trouble =
+        judge_name(responder_.current(), responder_.stats().conflicts != conflicts_seen_, last_);
     return state;
   }
 
@@ -222,8 +175,8 @@ public:
 
   // For telling_pages.
   void out_of_pages() noexcept {
-    last_ = detail::unsent::no_buffer;
-    detail::wake_all(this->changed());
+    last_ = unsent::no_buffer;
+    wake_all(this->changed());
   }
 
 private:
@@ -271,7 +224,9 @@ private:
   static exec::executor& checked(exec::executor& loop, const machine_name_config& config,
                                  const std::array<mdns::service, Services>& services,
                                  std::size_t given) {
-    detail::check_names(config, std::span<const mdns::service>(services).first(given));
+    check_host_and_services(config.hostname, std::span<const mdns::service>(services).first(given));
+    if (!config.valid())
+      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
     return loop;
   }
   static io::ipv4_address address_of(void* machine) noexcept {
@@ -292,24 +247,22 @@ private:
   void state_changed(mdns::state now) noexcept {
     if (now != mdns::state::probing)
       conflicts_seen_ = responder_.stats().conflicts;
-    detail::wake_all(this->changed());
+    wake_all(this->changed());
   }
   // A message goes out. The one before it has been counted, if it failed.
   void sending() noexcept {
     const std::uint64_t failures = responder_.stats().send_failures;
-    last_ = failures != failures_seen_ && last_ != detail::unsent::no_buffer
-                ? detail::unsent::refused
-                : detail::unsent::no;
+    last_ = failures != failures_seen_ && last_ != unsent::no_buffer ? unsent::refused : unsent::no;
     failures_seen_ = failures;
     if (!has_name())
-      detail::wake_all(this->changed());
+      wake_all(this->changed());
   }
 
   char hostname_[mdns::max_hostname + 1]{};
   [[no_unique_address]] std::array<mdns::service, Services> services_;
   std::uint64_t failures_seen_ = 0;  // the responder's count at its last message
   std::uint64_t conflicts_seen_ = 0; // and when the name was last its own
-  detail::unsent last_ = detail::unsent::no;
+  unsent last_ = unsent::no;
   telling_socket socket_;
   responder_type responder_;
 };

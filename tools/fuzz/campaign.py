@@ -25,7 +25,8 @@ one of them does not need may be another's.
 
 One line per target goes to stdout, in the table format of tools/fuzz/campaigns.md. Notes
 go to stderr: a target that ran under FEW inputs a second, whose clean result means little,
-an earlier reproducer, and what was not merged.
+an earlier reproducer, what was not merged, and how many files a merge added and deleted: 30 s of
+a target with 158 seeds added 477 and deleted 36, so look at `git status` before the commit.
 """
 import argparse
 import concurrent.futures
@@ -127,8 +128,8 @@ def fuzz(binary, seconds, log, corpora_read, work):
 
 def merge_corpus(binary, seeds, extra, shared, work):
     """Reduces the committed corpus `seeds` and the directories `extra` into `seeds`: the
-    number of files there afterwards, or None when libFuzzer failed (its output is in
-    <work>/merge.log) and nothing changed."""
+    numbers of files (there afterwards, added, deleted, with a name of their own), or None when
+    libFuzzer failed (its output is in <work>/merge.log) and nothing changed."""
     with MERGING, tempfile.TemporaryDirectory(dir=WORK) as tmp:
         before = files_in(seeds)
         # libFuzzer adds to the first directory only what covers more than its files do:
@@ -148,7 +149,8 @@ def merge_corpus(binary, seeds, extra, shared, work):
             shutil.copy(pathlib.Path(tmp, name), seeds / name)
         for name in before - result:
             (seeds / name).unlink()
-        return len(result)
+        return (len(result), len(result - before), len(before - result),
+                sum(not GENERATED.fullmatch(n) for n in result))
 
 
 def run(binary, seconds, merge, smoke=False, shared=False):
@@ -202,6 +204,10 @@ def notes(r, merge):
         out.append("[WARNING] %s: %s inputs in %d s are too few to mean much (under %d a "
                    "second): make one input cheaper, with a lower bound on its size or steps" % (
                        r["name"], format(r["runs"], ","), r["seconds"], FEW))
+    if r["merged"]:
+        out.append("[note] %s: the merge added %d and deleted %d of the files that libFuzzer names "
+                   "(40 hexadecimal digits); the %d with other names stay" % (
+                       r["name"], *r["merged"][1:]))
     if not merge and not r["failure"] and r["found"]:
         out.append("[note] %s: %s input(s) found stay in %s; --merge adds those that cover "
                    "more to the committed corpus" % (
@@ -228,7 +234,8 @@ def main(argv=None):
                          "target with the coverage gained" % SMOKE_SECONDS)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--merge", action=argparse.BooleanOptionalAction, default=False,
-                    help="merge what was found into the committed corpus")
+                    help="merge what was found into the committed corpus: adds files, and deletes "
+                         "those named by libFuzzer that the others make needless")
     ap.add_argument("--no-build", dest="build", action="store_false")
     a = ap.parse_args(argv)
     if a.build:
@@ -263,7 +270,7 @@ def main(argv=None):
             result = f"FAILED ({r['failure']})" if r["failure"] else "clean"
             cov, ft = r["cov"] or ("?", "?")
             print(f"| `{r['name']}` | {day} | {r['seconds']} | {r['runs']:,} | {cov} / {ft} | "
-                  f"{r['merged'] if r['merged'] is not None else '-'} | {result} |", flush=True)
+                  f"{r['merged'][0] if r['merged'] else '-'} | {result} |", flush=True)
             for line in notes(r, a.merge):
                 print(line, file=sys.stderr, flush=True)
     if a.smoke:
