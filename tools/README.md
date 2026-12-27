@@ -215,7 +215,11 @@ Components:
   default), removed also when the run is stopped (`tools/build_at.py`), and kept in
   `build/bases/`, per revision, compilers, preset and target, for the three revisions used
   last. With several, it ends with a sections line for each; it exits 2 when a build
-  fails. `footprint.py probe BINARY REGEX... [--top N]` shows, per pattern, what it
+  fails. `diff --symbols --patch FILE [--base REV] TARGET...` says what a change that is
+  only being tried costs: each TARGET at REV (HEAD) against the same with FILE (what `git
+  diff` prints) applied, in a temporary worktree, so nothing here is edited or built
+  (hello_minimal and hello_web on kvm-x86_64 with a warm ccache: 39 s, the next patch
+  21 s). `footprint.py probe BINARY REGEX... [--top N]` shows, per pattern, what it
   matches in an existing image or object as `check`'s patterns search (demangled names):
   the count, their bytes (and of code), the N largest; it exits 1 when one matches nothing
   (a `--require` or a limit on it would be vacuous), and builds nothing: run it before

@@ -980,9 +980,10 @@ Done:
 - [ ] **D31.** `footprint.py diff --symbols` truncates names and folds a coroutine's
   `.resume` and `.destroy` together: show the suffixes and whole names. (From the 12g
   close-(i) self-review, 2026-12-24.)
-- [ ] **D30.** `tools/footprint/variant.py PATCH`: build a program with a patch applied (a
-  feature disabled, a function moved) and diff it against the unpatched build, without a
-  worktree's edit-build-revert by hand. (From the 12g dashboard self-review, 2026-12-24.)
+- [x] **D30.** A program with a patch applied (a feature disabled, a function moved) is
+  compared with the unpatched build: `footprint.py diff --symbols --patch FILE` (E67), not
+  a script of its own, whose base, presets and output would be the same (2026-12-27).
+  (From the 12g dashboard self-review, 2026-12-24.)
 
 - [x] **D1.** `footprint.py diff` builds a base once and reuses it: its files are kept in
   `build/bases/` per revision, compilers, preset and target, for the three revisions used
@@ -1406,9 +1407,11 @@ Done:
 - [ ] **E66.** `rewrap.py --all FILE` refills every long paragraph, and leaves a README's
   field lines (`Untrusted input:`, `Footprint gate:`) on one line, as the release check reads
   them. With G5 and G23. (From the same self-review.)
-- [ ] **E67.** `footprint.py diff --patch FILE` measures what a patch costs in an image, in
-  a scratch copy, for a change that is only being tried (a shared table in `netstack`).
-  Today the files are edited in the tree and restored by hand. (From the `net-low-apis`
+- [x] **E67.**
+  `footprint.py diff --symbols --patch FILE [--base REV] TARGET[,TARGET] -p PRESET[,PRESET]`
+  measures what a patch costs in an image, in a scratch copy, for a change that is only
+  being tried: the base is kept, so the next patch is one build (2026-12-27; hello_web on
+  kvm-x86_64: 21 s). `--head REV` and `--base-patch` stay D4's. (From the `net-low-apis`
   self-review, 2026-12-24. Its wish for a comparison of two benchmark builds exists:
   `tools/bench/collect.py --ab`.)
 - [x] **E68.** A driver of an example puts it on a TUN or TAP device in `unshare -rn` and
