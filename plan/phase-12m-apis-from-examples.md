@@ -3195,9 +3195,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
       much more deep bass, and room made for it, in one line.
       - [x] `enhancer`, with its two knobs from 0 to 1, `yellow`, `orange` and `red`, and
             `room` (decision 0260).
-      - `vtr::audio::apply(*band, vtr::audio::gain(-vtr::contour::room(orange)), orange);`
-        breaks 3: the room is for the worst tone, so most recordings get softer than they
-        must. Wanted: a call that makes just the room that this recording needs.
+      - `vtr::audio::apply(*band, vtr::audio::with_room(vtr::contour::orange));` breaks 3:
+        the room is for the worst tone, so most recordings get softer than they must.
+        `needed_by` finds what this one needs, as a step of its own. Wanted: one call for
+        both.
       - Holds 1: one line in a chain, or around a whole file.
       - Holds 2: a setting is one word, and the middle stays as loud as it was.
       - Holds 4: the knobs turn while the music plays, from no change at all to the most.

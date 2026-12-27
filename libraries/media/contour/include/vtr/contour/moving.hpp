@@ -148,6 +148,19 @@ inline audio::decibels room_for_any_movement(moving how) noexcept {
   return room(how);
 }
 
+// The same with a room that is smaller by `less`, as for `enhancer`. The movement goes back first:
+// it is what needs the most, and another movement is heard at once. Then the bass is turned down.
+inline moving with_less(moving how, audio::decibels less) noexcept {
+  if (!(less.value > 0))
+    return how;
+  return detail::with_less_room(
+      detail::circuit::at_the_stops(how), less.value, [](moving& one, double most) {
+        one.movement = detail::knob_within(
+            one.movement, most, [&](double far) { return room(moving{one.bass, 0, far}).value; });
+        detail::turn_bass(one, most); // it needs less than that while there is a movement
+      });
+}
+
 // The curve while the knob is at `place` (`movement_filter::place`), for a program that draws it:
 // this filter comes to the three of `prepare` with the same bass. A place that the knob does not
 // get to is taken for the nearest one. Errors: as `prepare`.
@@ -393,52 +406,6 @@ private:
   signal_filter::section_coefficients filter_, next_, step_{0, 0, 0, 0, 0};
   std::array<memory, Room> heard_{};
 };
-
-namespace detail {
-// What runs in a chain; the calls are those of `audio::described`.
-template <unsigned Room>
-class running_moving {
-public:
-  std::expected<void, audio::error> start(const moving& how, double rate,
-                                          unsigned channels) noexcept {
-    if (const auto done = moves_.start(how, rate, channels); !done)
-      return std::unexpected(done.error() == error::invalid_rate ? audio::error::rate
-                                                                 : audio::error::setting);
-    asked_ = how;
-    return still_.start({how.bass, how.treble}, rate, channels);
-  }
-  std::expected<void, audio::error> change(const moving& how) noexcept {
-    if (how == asked_)
-      return {};
-    if (!circuit::numbers(how))
-      return std::unexpected(audio::error::setting);
-    // Another bass is heard only after a while, when its filters have settled. Until then the
-    // knob goes back to where it rests: a way that begins at one bass is too long from another.
-    waits_ = waits_ || how.bass != asked_.bass;
-    asked_ = how;
-    (void)moves_.change(waits_ ? moving{.bass = how.bass} : how);
-    return still_.change({how.bass, how.treble});
-  }
-  void process(std::span<double> frames) noexcept {
-    moves_.process(frames);
-    still_.process(frames);
-  }
-  void settle() noexcept {
-    moves_.settle();
-    still_.settle();
-    if (waits_ && !still_.changing()) {
-      waits_ = false;
-      (void)moves_.change(asked_);
-    }
-  }
-  // As that of `movement_filter`; from a chain, `sound.running<contour::moving>().place()`.
-  [[nodiscard]] double place() const noexcept { return moves_.place(); }
-
-private:
-  moving asked_{};     // the last setting that was taken
-  bool waits_ = false; // the movement, for the filters of another bass
-  movement_filter<Room> moves_;
-  running_enhancer<Room> still_;
-};
-} // namespace detail
 } // namespace vtr::contour
+
+#include <vtr/contour/detail/running_moving.hpp>

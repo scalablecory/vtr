@@ -488,8 +488,14 @@ the owner.
         Contour's effect. How much room to leave is a part that any effect in a chain can
         use, and which way it works is a setting that a UI shows.
       - [x] The design, as a proposal: decision 0264, `with_room(effect, way)` in `audio`.
-      - [ ] The part with its ways and tests, a shelf as its second user (a batch). `full`
-        is the default and changes no sound, so this does not wait for the owner.
+      - [ ] The part with its ways and tests, a shelf as its second user. `full` is the
+        default and changes no sound, so this does not wait for the owner.
+        - [x] `with_room` in `audio` with its four ways, a property test, a fuzz target
+          and the guide's program; `with_less` in `contour`, whose movement goes back
+          before the bass does, so that the knob goes on moving while the effect gives
+          way.
+        - [ ] The quiet numbers of its benchmark cases, the size of a program without it,
+          and the record's Evidence with the batch's gate.
       - [ ] The ways as a setting of `contour-windows`, with the room of now in
         `contour status`, and what was learned kept for each output (half a batch and a
         round in the machine, with the hour of real music).

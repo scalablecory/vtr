@@ -122,7 +122,9 @@ struct contour_effect {
   - `room(effect)`, the most it can need, in decibels. Contour has it. `full` and
     `remembers` use it. `audio` gets it for its shelves and `peak`: what they add.
   - `with_less(effect, 2_dB)`, the same effect with a room that is so much less. Only
-    `gives_way` uses it. For Contour that is less bass; for a shelf it is a smaller boost.
+    `gives_way` uses it. For Contour that is less movement, then less bass: another
+    bass stops the movement for 0.3 s each time, another movement is heard at once. For a
+    shelf it is a smaller boost.
   - An effect without the function that a way needs does not compile, and the error names
     the function. A shelf is the second user, in a test and in the guide.
 - **3. The ways.** Each is a type, so a program links only the one that it names.
