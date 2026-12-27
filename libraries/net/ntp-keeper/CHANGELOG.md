@@ -11,6 +11,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   that the look at it took is in `error`.
 - `ask_error::only_ipv6`: the server has IPv6 addresses alone, and this machine has no
   IPv6. It is told at once, not after `within`.
+- `ask_error::held_back`: this computer refuses to send the question, as its own firewall
+  makes it do. It is told after a second. A system without room to send ends in
+  `no_memory`.
 - A usage guide, `USAGE.md`, and its examples.
 - Hazards named: "One server is believed", "Nothing proves who answered", "The clock of a
   computer that sleeps stands still", "Who asks too often is refused", "A server whose

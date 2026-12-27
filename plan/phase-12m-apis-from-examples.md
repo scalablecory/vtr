@@ -286,6 +286,12 @@ stack) go together.
         - [ ] On a Windows with IPv6 disabled such a server ends in `no_way` after
               `within`, as read in the code: `net-windows` does not say that the machine
               has no IPv6.
+      - [x] `ask` tells why no question left this machine: its system refuses it, as its
+            own firewall does (`held_back`, after a second instead of ten), has no room
+            (`no_memory`), no IPv6, or no route. Tried on Linux with rules of iptables and
+            nft and a route that prohibits, which `clock_check_runs` keeps.
+        - [ ] Windows' own firewall is not tried: which error it gives a program that it
+              does not let out is read in the documentation alone (`WSAEACCES`).
     - [ ] Slice 6: `ntp::time_keeper`, after 12i's A2 has moved the clock to `ntp`; then
           HTTPS on a board, with it as the client's clock.
   - [ ] G. A name and the neighbors on Linux and Windows (record, "G. A name and the
@@ -307,16 +313,18 @@ stack) go together.
             shows. With 16 programs that hold the kernel's lock of links, the old test
             failed 2 of 5 runs and the new one none of 5.
       - [ ] A program can rename the computer. When `net::machine_name` has the computer's
-            own name and avahi starts 0.45 to 0.8 s after it, our second announcement
-            (RFC 6762 8.3) reaches avahi before its first probe. It holds the link-local
+            own name and avahi starts 0.45 to 0.8 s after it, our second announcement (RFC
+            6762 8.3) reaches avahi before its first probe. It holds the link-local
             address, which avahi's own records lack, so avahi sees a conflict and calls
             the computer `coffee-2`; `coffee.local` then had no answer for at least 3 s in
             some runs. Measured with 3 runs for each start time in steps of 0.05 s
             (2026-12-27): 15 of 15 from 0.60 to 0.80 s, 4 of 9 from 0.45 to 0.55 s, none
             of 60 at the other times up to 1.35 s. `net_linux_beside_avahi_same-later`
             found it, as a failure "under load"; it now starts avahi after both
-            announcements and does not show it. A program with a name of its own is not
-            concerned.
+            announcements and does not show it. A second window: when the program starts
+            up to 0.7 s after avahi registers its addresses, both probe, and 16 of 24 runs
+            renamed the computer; none of 18 later. A program with a name of its own is
+            not concerned.
     - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
       - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
             `porch_lamp_name`, with its port changed to 8090, was opened from a phone by

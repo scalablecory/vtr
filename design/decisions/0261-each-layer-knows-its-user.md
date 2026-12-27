@@ -648,7 +648,10 @@ std::println("{}", timebase::format(told.offset).c_str()); // 1.250 s behind
   answers; the next at once after a refusal, or after 2 s when the server wants to be
   asked less often, for it may be the same one; a silent one again after 2, 4 and 8 s. An
   address that the system throws for costs only its turn, and one that needs IPv6 where
-  the machine has none is not asked again. The limit is `.within`, 10 s.
+  the machine has none is not asked again. The limit is `.within`, 10 s. When no question
+  left this machine, `ask` says why: its system refuses (a firewall of its own; told after
+  the second refusal, a second later), has no room, has no IPv6, or no route. The last is
+  tried to the end, since a route comes back.
 - **The answer** has the offset with its direction, `clock_is_right()`, the error (half of
   the way, and the server's own root delay and dispersion), the round trip, the server's
   stratum and address, and `at(now)`, a clock for a device that has none: a `reading` with
