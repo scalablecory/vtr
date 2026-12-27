@@ -164,6 +164,9 @@ for (const which of [0, 1, 2]) {
 const offThird = '[aria-label^="Remove: Third"]';
 await choose(offThird);
 say("taken away", await hasThird());
+find('[data-form="0"] .view:not([hidden]) .title').focus();
+press("ArrowRight");
+say("the arrow keys go past its part to", page.document.activeElement.textContent);
 await choose("#harmony :checked");
 say("the choice pressed again", await hasThird());
 await choose(offThird);
@@ -227,6 +230,19 @@ say("mended", `${title()}, does not compile: ${!find("#not-yet").hidden}, ${awai
 await choose("#tab-chart");
 say("chart", `${page.document.querySelectorAll('[data-form="0"] .line-of').length} lines, in the theme: ${await has("series")}`);
 await type("#members", "3");
+await choose("#tab-dashboard");
+await choose("#chips button");
+const inBoard = (what) => [...page.document.querySelectorAll(`[data-form="0"] .board ${what}`)].filter((each) => each.checkVisibility()).length;
+say("dashboard", `${inBoard(".lane")} lanes, lines: ${inBoard(".event") >= 3}, the choice of colors: ${isSeen("#members")}, ` +
+  `their colors: ${new Set([...page.document.querySelectorAll('[data-form="0"] .lane i')].map((each) => page.getComputedStyle(each).backgroundColor)).size}`);
+await choose('[data-form="0"] .board [data-roles="danger-text"]');
+say("a line of it chosen", `${chipNames()}, chosen: ${page.document.querySelector(".board .chosen").textContent}`);
+find('[data-form="0"] .board .title').focus();
+press("ArrowLeft");
+say("from the first part back to the last line that is seen", `${page.document.activeElement.parentElement === [...page.document.querySelectorAll('[data-form="0"] .event:not([hidden])')].at(-1)}, ` +
+  `some have no room: ${page.document.querySelector('[data-form="0"] .event[hidden]') !== null}`);
+await choose("#chips button");
+await choose("#tab-chart");
 await choose("#chart-in");
 say("added", `${page.document.querySelectorAll('[data-form="0"] .line-of').length} lines, ${await has('series{"series", 3}')}`);
 await choose("#pin");

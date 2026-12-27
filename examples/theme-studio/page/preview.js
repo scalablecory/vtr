@@ -1,6 +1,6 @@
-// The things that wear the theme: a form, a page to read, a chart. Their parts are pictures of
-// controls and do nothing but be chosen, so each says which roles it shows, the one that a click
-// means first.
+// The things that wear the theme: a form, a page to read, a chart, a dashboard. Their parts are
+// pictures of controls and do nothing but be chosen, so each says which roles it shows, the one
+// that a click means first.
 
 // An element with its classes, attributes and children; text is only ever text.
 export function make(kind, settings = {}, ...children) {
@@ -96,10 +96,68 @@ const chart = () => [
     block("chart")),
 ];
 
-// Draws `members` lines in every chart, which is `wide` for a height of 214. The legend has the
+// A dashboard: the chart's colors as thin bars, and lines close together. A color of the chart is
+// made to be told apart from the others, not to be read, so the words are in the theme's text
+// colors, and the color stands beside them. Each lane says when that part was at work, in
+// hundredths of the hour.
+const lanes = [
+  ["Web", [0, 8], [11, 30], [34, 71], [76, 100]], ["Database", [4, 26], [36, 38], [41, 66], [80, 100]],
+  ["Mail", [18, 21], [47, 52], [73, 75]], ["Search", [12, 24], [43, 45], [58, 69], [88, 91]],
+  ["Payments", [27, 29], [61, 64], [93, 100]], ["Login", [2, 5], [33, 36], [70, 74], [95, 97]],
+  ["Files", [20, 40], [55, 57], [82, 90]], ["Backup", [50, 78]],
+];
+const events = [
+  // Each fits in a line of the narrowest telephone.
+  ["09:42", "Newsletter", "accent-text", "\u25cf sending"], ["09:41", "Payment", "danger-text", "\u2715 refused"],
+  ["09:40", "Order 2041", "success-text", "\u2713 paid"], ["09:38", "Search", "warning-text", "! slow"],
+  ["09:37", "Ada", "text-soft", "signed in"], ["09:35", "Order 2040", "success-text", "\u2713 paid"],
+  ["09:31", "48 photos", "text-soft", "resized"], ["09:30", "Order 2039", "success-text", "\u2713 sent"],
+  ["09:26", "Ben", "text-soft", "signed in"], ["09:24", "Mail to Eve", "danger-text", "\u2715 returned"],
+  ["09:20", "Order 2038", "success-text", "\u2713 sent"], ["09:17", "310 prices", "text-soft", "updated"],
+  ["09:12", "Eve", "text-soft", "signed in"], ["09:08", "Backup", "warning-text", "! late"],
+  ["09:05", "Order 2037", "success-text", "\u2713 sent"], ["09:01", "Shop", "text-soft", "opened"],
+];
+const dashboard = () => [
+  surface("card board", "surface",
+    block("board-head", part("title", "text", make("h3", {}, "The last hour")), part("soft", "text-soft", "Numbers are made up.")),
+    block("lanes"),
+    // The first is still going on: one part, on a tint.
+    block("events", ...events.map(([when, what, role, end], i) => i === 0
+      ? part("event going", "accent-tint accent-text", ...[when, what, end].flatMap((each) => [make("span", {}, each), " "]))
+      : block("event", part("", "text-faint", when), part("", "text", what), part("", role, end))))),
+];
+
+// Shows as many lines of each dashboard as there is height for: its preview is as high as the
+// highest of the others, and is never the highest itself.
+export function fitEvents(root) {
+  for (const place of root.querySelectorAll(".events")) {
+    for (const each of place.children) each.hidden = false;
+    const end = place.getBoundingClientRect().bottom + 0.5;
+    const over = [...place.children].filter((each) => each.getBoundingClientRect().bottom > end);
+    for (const each of over) each.hidden = true;
+  }
+}
+
+function drawLanes(root, members) {
+  for (const place of root.querySelectorAll(".lanes"))
+    place.replaceChildren(...lanes.slice(0, members).map(([name, ...bars], i) => {
+      const color = (each) => { each.style.background = `var(--series-${i})`; return each; };
+      return block("lane", make("small", {}, String(i + 1)), color(make("i")), make("span", {}, name),
+        block("bars", ...bars.map(([from, to]) => {
+          const bar = color(make("b"));
+          bar.style.left = `${from}%`;
+          bar.style.width = `${to - from}%`;
+          return bar;
+        })));
+    }));
+}
+
+// Draws `members` lines in every chart, which is `wide` for a height of 214, and as many lanes in
+// every dashboard. The chart's legend has the
 // values of the month under the pointer, or that the arrow keys chose, so that no value is read
 // off a color.
 export function drawCharts(root, members, wide) {
+  drawLanes(root, members);
   const right = wide - 8;
   const x = (month) => left + (right - left) * month / (months.length - 1);
   for (const place of root.querySelectorAll(".chart")) {
@@ -164,7 +222,7 @@ export function drawCharts(root, members, wide) {
   }
 }
 
-const views = { form, reading, chart };
+const views = { form, reading, chart, dashboard };
 
 // The two previews: light and dark, each with all the views.
 export function makePreviews(place, words) {
@@ -182,7 +240,8 @@ export function makePreviews(place, words) {
         each.setAttribute("aria-pressed", false);
         each.tabIndex = i === 0 ? 0 : -1;
         const what = words.get(each.dataset.roles.split(" ")[0]);
-        each.setAttribute("aria-label", each.textContent ? `${each.textContent}: ${what}` : what);
+        const says = each.textContent.trim();
+        each.setAttribute("aria-label", says ? `${says}: ${what}` : what);
       });
       out.append(view);
     }

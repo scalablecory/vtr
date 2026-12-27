@@ -3,7 +3,7 @@
 // "oklch(0.70165 0.22602 158.12)". What comes from the address goes to the module as it is, and
 // what the module answers is put on the page as text.
 import { Module } from "./module.js";
-import { drawCharts, make, makePreviews } from "./preview.js";
+import { drawCharts, fitEvents, make, makePreviews } from "./preview.js";
 
 const $ = (id) => document.getElementById(id);
 const rows = (text) => text.split("\n").filter(Boolean).map((line) => line.split("\t"));
@@ -490,8 +490,11 @@ function drawRecipe() {
 
 // ---- the previews
 
+const inChartColors = () => view === "chart" || view === "dashboard";
+// What is seen of a form's or a view's parts: some have only their room there, or not even that.
+const seenParts = (within) => [...within.querySelectorAll(".part:not(.away, [hidden], [hidden] > *)")];
 function partsOf(form) {
-  return [...forms[form].querySelectorAll(".view:not([hidden]) .part:not(.away), .level")];
+  return [...seenParts(forms[form].querySelector(".view:not([hidden])")), ...forms[form].querySelectorAll(".level")];
 }
 // The part that shows a role: one that is about it first.
 const partFor = (form, role) => partsOf(form).find((each) => each.dataset.roles.split(" ")[0] === role)
@@ -549,10 +552,11 @@ function drawPreviews() {
   if ($("shown").dataset.lines !== `${lines} ${wide}`) {
     $("shown").dataset.lines = `${lines} ${wide}`;
     drawCharts($("shown"), lines, wide);
+    fitEvents($("shown"));
   }
   $("members").value = lines;
   $("chart-in").textContent = charted ? "Take them out of the theme" : "Add them to the theme";
-  $("series").classList.toggle("away", view !== "chart" || (!oneColumn.matches && target.kind === "role"));
+  $("series").classList.toggle("away", !inChartColors() || (!oneColumn.matches && target.kind === "role"));
   for (const each of $("views").children) select(each, each.dataset.view === view);
 }
 function select(tab, selected) {
@@ -598,7 +602,8 @@ function drawNotes() {
 // The marks stand at their parts. Their places change with the view and the page's width, not
 // with a color.
 function placeMarks(anew = false) {
-  const key = JSON.stringify([view, groups.map(({ form, first, second, weight, says }) => [form, first, second, weight, says])]);
+  if (anew) fitEvents($("shown"));
+  const key = JSON.stringify([view, $("shown").dataset.lines, groups.map(({ form, first, second, weight, says }) => [form, first, second, weight, says])]);
   if (!anew && $("shown").dataset.marks === key) return;
   $("shown").dataset.marks = key;
   $("shown").querySelectorAll(".mark").forEach((each) => each.remove());
@@ -792,7 +797,7 @@ function takePaste() {
 
 function draw() {
   frame = 0;
-  module.call("refresh", view === "chart" ? members : 0);
+  module.call("refresh", inChartColors() ? members : 0);
   if (target.kind === "third" && !module.call("third")) aim({ kind: "seed" });
   document.querySelectorAll("[data-roles*=third]").forEach((each) => each.classList.toggle("away", !module.call("third")));
   takeScreens();
@@ -964,7 +969,7 @@ function listen() {
 
   forms.forEach((form, i) => {
     form.onclick = (event) => {
-      if (event.target.closest(".mark, .chart")) return;
+      if (event.target.closest(".mark, .chart, .lanes")) return;
       choosePart(event.target.closest("[data-roles]") ?? event.target.closest("[data-surface]"), i);
     };
     form.onkeydown = (event) => {
@@ -977,7 +982,7 @@ function listen() {
       const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      const all = [...at.closest(".view").querySelectorAll(".part:not(.away)")];
+      const all = seenParts(at.closest(".view"));
       const next = all[(all.indexOf(at) + step + all.length) % all.length];
       at.tabIndex = -1;
       next.tabIndex = 0;

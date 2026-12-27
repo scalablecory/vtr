@@ -16,7 +16,8 @@ when the page says so.
   field, with an example.
 - It can start from a gray: other colors that go with it are there at once, and the page
   says how to give the gray itself a color.
-- The theme worn by a form, a page of text and a chart, light and dark side by side. A
+- The theme worn by a form, an article, a chart and a dashboard, light and dark side by
+  side. A
   click on a part gives it a color of its own, in one form or in both, and what depends on
   it follows.
 - What the library finds stands at the part that it is about, in a person's words, with
@@ -119,8 +120,11 @@ sees it has P3.
   tenth does little or nothing.
 - What a screen reader gets of the page is tested, in one browser. How a certain one reads
   it aloud is not: nobody has used the page with one yet.
-- Not there yet (`plan/phase-12o-theme-studio.md`): light above white, and hello-web's
-  display.
+- The dashboard has the chart's colors as squares and bars, and its words in the theme's
+  text colors: a chart's colors are held apart from each other, not to a contrast for
+  small text. It is as high as the highest of the other previews, and shows the lines that
+  fit.
+- Not there yet (`plan/phase-12o-theme-studio.md`): light above white.
 - The first picture of the field is a coarse one, without its lines, and the fine one
   follows. The module works a field out in rows, each when it is needed, and the page has
   it do the rest between its frames, 10 ms at a time, or 4 while a slider moves. A load
@@ -166,7 +170,8 @@ sees it has P3.
   3840 pixel screen's: that the field is the largest thing on it, that there are three
   columns at most, that the title and the work have the same edges, that nothing pressed
   moves the rest, and that "Copy" is in the first window from 1280 by 800 on and the whole
-  snippet at 1920 by 950, but for one row where the letters are wider than Windows'.
+  snippet at 1920 by 950, but for one row where the letters are wider than Windows'. That
+  every word of the page can be read, and of the dashboard at both contrast levels.
 - `theme_studio_page_test_runner`, and so the others: the same with the letters of
   GitHub's runner, which are a fifth wider than Windows'.
 - `theme_studio_screen_test` (the same way, in a browser told that its screen has Display
@@ -174,7 +179,7 @@ sees it has P3.
   sheet and its switches, and a window that moves to a screen without P3, to one with
   Rec. 2020, and back.
 - `theme_studio_keys_test` (the same way): the page with real keys alone, and what the
-  browser tells a screen reader (its accessibility tree) of every control in nine states
+  browser tells a screen reader (its accessibility tree) of every control in ten states
   of the page: that none is missing, or without a name or a state. That each stop of the
   Tab key is seen, and where the focus goes after each step.
 - The first two have `tests/sliders.js`: each slider alone from end to end, and that the

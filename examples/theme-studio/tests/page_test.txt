@@ -42,6 +42,7 @@ choice 0: Your color, Second colorfound for you, Third colorfound for you; in th
 choice 1: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2, the colors of its dots: true, both others: 2
 choice 2: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2, the colors of its dots: true, both others: 2
 taken away: Your color, Second colorfound for you, Add a third color; in the code: false, in the address: false, its parts: 0
+the arrow keys go past its part to: They get a link by mail.
 the choice pressed again: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2
 added: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2
 the opposite: Your color, Second colorfound for you; in the code: false, in the address: false, its parts: 0, its second dot: false
@@ -63,6 +64,9 @@ fault: One thing to mend before this compiles, Does not compile yet: true, still
 it says: Quiet text is hard to read on the page.
 mended: Everything here can be read and told apart, does not compile: false, true
 chart: 5 lines, in the theme: false
+dashboard: 3 lanes, lines: true, the choice of colors: true, their colors: 3
+a line of it chosen: Your color, Second colorfound for you, Third colorfound for you, Main buttondark, Quiet textlight, Danger as textlight, follows, chosen: ✕ refused
+from the first part back to the last line that is seen: true, some have no room: true
 added: 3 lines, true
 pinned: true
 high: true

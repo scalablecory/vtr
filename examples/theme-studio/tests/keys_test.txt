@@ -20,9 +20,10 @@ at first: every control is there: true, without a name or a state: 0
   radio "High"
   combobox "Colors for" = every screen (expanded false, hasPopup menu)
   button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
-  tab "A form" (selected)
-  tab "A page to read"
-  tab "A chart"
+  tab "Form" (selected)
+  tab "Article"
+  tab "Chart"
+  tab "Dashboard"
   combobox "Seen by" = most people (expanded false, hasPopup menu)
   button "Page"
   button "Card"
@@ -149,9 +150,42 @@ the sheet: every control is there: true, without a name or a state: 0
   tab "C++"
   tab "CSS" (selected)
   checkbox "Finer than hex: oklch()"
+the dashboard: every control is there: true, without a name or a state: 0
+  tab "Form"
+  tab "Dashboard" (selected)
+  button "The last hour: Text"
+  button "Numbers are made up.: Quiet text"
+  button "09:42 Newsletter ● sending: Note"
+  button "09:41: Faint text"
+  button "Payment: Text"
+  button "✕ refused: Danger as text"
+  button "09:40: Faint text"
+  button "Order 2041: Text"
+  button "✓ paid: Success as text"
+  button "09:38: Faint text"
+  button "Search: Text"
+  button "! slow: Warning as text"
+  button "09:37: Faint text"
+  button "Ada: Text"
+  button "signed in: Quiet text"
+  button "The last hour: Text"
+  button "Numbers are made up.: Quiet text"
+  button "09:42 Newsletter ● sending: Note"
+  button "09:41: Faint text"
+  button "Payment: Text"
+  button "✕ refused: Danger as text"
+  button "09:40: Faint text"
+  button "Order 2041: Text"
+  button "✓ paid: Success as text"
+  button "09:38: Faint text"
+  button "Search: Text"
+  button "! slow: Warning as text"
+  button "09:37: Faint text"
+  button "Ada: Text"
+  button "signed in: Quiet text"
 the chart: every control is there: true, without a name or a state: 0
-  tab "A form"
-  tab "A chart" (selected)
+  tab "Chart" (selected)
+  tab "Dashboard"
   button "Trips a month: Text"
   button "In thousands. The numbers are made up.: Quiet text"
   slider "Month" = Dec: Metro 70, Bus 51, Bicycle 10, Tram 35, Ferry 4

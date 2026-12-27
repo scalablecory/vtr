@@ -90,7 +90,11 @@ Claude's reading:
           by nobody;
         - [ ] a lit mark (item 28);
       - [ ] charts keep sRGB colors on every screen (item 8);
-    - [ ] hello-web's display as a fourth thing that wears the theme;
+    - [x] a dashboard as a fourth thing that wears the theme, after hello-web's display,
+      in words that a visitor knows: a lane for each color of the chart and lines close
+      together. Its words are in the theme's text colors, which hold 4.5:1, and 7:1 at the
+      high level (`theme_studio_steady_test`); the views are one row at every width, and
+      are called Form, Article, Chart and Dashboard for that (2026-12-26);
     - [x] the time of a frame in a quiet window (2026-12-25, load 0.5 to 1.0, headless):
       while the field is dragged or the strength slid a frame's script takes 3.4 to 7.4 ms
       (median) and 4.7 to 8.6 ms (95th percentile), the longest of 2,640 frames 15.6 ms,
