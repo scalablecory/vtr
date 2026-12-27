@@ -22,7 +22,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazards, now in the README:
   "What the arena handed out dangles silently after a release."
   "An `arena_vector` does not know that its pieces went back"
-  "A growing pool is no limit." and "Not every mark of another arena is noticed."
+  "A growing pool is no limit." and "Not every mark of another arena is noticed." The one
+  about hooks and pool is now "Changing a `page_supply`'s hooks or pool while an arena
+  holds a block".
 - `rewind` takes its position by `const&` and checks the serial, restores the fields and
   only then hands the newer blocks to an out-of-line give-back; `release` has short paths
   for a heap page kept as the spare, a room held alone and a single block, and no second

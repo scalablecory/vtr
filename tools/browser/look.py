@@ -50,8 +50,8 @@ FRAME = """<!DOCTYPE html><title>look</title>
 <script>
 const { at, clicks, runner, wait } = %s, page = document.getElementById("page");
 const rest = (ms) => new Promise((done) => setTimeout(done, ms));
-const say = (passed, text) =>
-  fetch("/_test/report", { method: "POST", body: JSON.stringify({ passed, text }) });
+const say = async (passed, text) =>
+  (await import("/_test/page.js")).send({ passed, text });
 const none = (what) => { throw Error(`nothing is ${what}`); };
 // Runs a script among the names of the page's window. Not by an element of the page: its policy may
 // refuse one.
@@ -184,7 +184,9 @@ def take(folder, out, want, found, visit=browser.visit):
         site.shutdown()
         site.server_close()
     wrong = ['not found: ' + urllib.parse.quote(name) for name in site.missing]
-    if site.report and not site.report.get('passed'):
+    if not site.report:
+        wrong.append('no report from the page: the picture may show it half done')
+    elif not site.report.get('passed'):
         wrong += site.new(str(site.report.get('text')))
     if not path.exists():
         wrong.append('no picture')

@@ -70,6 +70,18 @@ class Run(unittest.TestCase):
                 ['x', '-p', 'linux-clang', '-j', '3'],
                 ['y,y_runner,z,website_calm_test,z_runner', '-p', 'wasm', '-j', '3']])
 
+    def test_the_audit_builds_the_site_and_looks_at_it_when_it_is_built(self):
+        for builds, looks, asked in ((0, 0, 2), (0, 1, 2), (1, 0, 1)):
+            answers = [builds, looks]
+            with mock.patch.object(check_site.subprocess, 'call') as unused:
+                calls = mock.Mock(side_effect=answers)
+                self.assertEqual(check_site.audit(3, calls), builds or looks)
+                unused.assert_not_called()
+            self.assertEqual(calls.call_count, asked)
+        with mock.patch.object(check_site, 'audit', return_value=1) as audit:
+            self.assertEqual(check_site.main(['audit', '-j', '2']), 1)
+        audit.assert_called_once_with(2)
+
     def test_the_letters_of_the_runner_are_for_the_browser_of_windows(self):
         for found, expected in (('edge', True), ('/x/chrome-headless-shell', False)):
             with mock.patch.object(check_site.browser, 'find', lambda f=found: f), \

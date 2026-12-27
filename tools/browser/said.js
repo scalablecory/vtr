@@ -1,13 +1,21 @@
 // What a test page's window says when something fails, for run_page.py, which puts this script first
 // into the page: also a page whose own script does not parse has it. The first report counts.
 {
-  const post = (path, value) => fetch(path, { method: "POST", body: JSON.stringify(value) });
+  // Tried again `left` times when the connection was lost. It never fails: that would be an error
+  // of the page, which this script would report.
+  const post = async (path, value, left = 0) => {
+    const sent = await fetch(path, { method: "POST", body: JSON.stringify(value) }).catch(() => null);
+    if (sent || left === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await post(path, value, left - 1);
+  };
   // What did not arrive stands with the error, which may come of it. Asked for now, since a failure
   // is sent at once: after a wait the page could have reported that it passed.
   let lacks = () => [];
   import("/_test/page.js").then((there) => { lacks = there.lacks; }, () => {});
-  const fail = (text) => post("/_test/report",
-    { passed: false, text: [text, ...lacks(window).filter((each) => !text.includes(each))].join("\n") });
+  // A failure that is sent again is before what the page reports meanwhile: page.js waits for it.
+  const fail = (text) => (window[Symbol.for("vtr failure")] ??= post("/_test/report",
+    { passed: false, text: [text, ...lacks(window).filter((each) => !text.includes(each))].join("\n") }, 5));
 
   // What was thrown, by its own words: the event has only "Uncaught " for an error that belongs to
   // a frame in which no script may run.

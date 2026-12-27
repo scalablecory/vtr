@@ -134,6 +134,33 @@ class TakeTest(unittest.TestCase):
                 self.assertEqual(look.take(self.dir / 'site', self.shot.parent, want,
                                            look.browser.find()), [wrong])
 
+    @unittest.skipUnless(look.browser.find(), 'no headless browser on this machine')
+    def test_a_report_that_was_lost_is_sent_again_in_a_browser(self):
+        takes, left = look.run_page.Request.do_POST, [0]
+
+        def loses(request):
+            if left[0] == 0:
+                takes(request)
+                return
+            left[0] -= 1
+            request.close_connection = True
+            request.connection.shutdown(socket.SHUT_RDWR)
+        with mock.patch.object(look.run_page.Request, 'do_POST', loses):
+            for click, wrong in (('', []), (' click=#none', ['nothing is #none'])):
+                left[0] = 2
+                want = look.picture('a sub/ 390x300 wait=0' + click)
+                self.assertEqual(look.take(self.dir / 'site', self.shot.parent, want,
+                                           look.browser.find()), wrong)
+                self.assertEqual(left, [0])
+
+    def test_a_picture_without_a_report_is_told(self):
+        def visit(found, url, seconds, shot, size, looks):
+            get(url)
+            Path(shot).write_text('new', encoding='utf-8')
+        self.assertEqual(look.take(self.dir / 'site', self.shot.parent,
+                                   look.picture('a sub/ 390x300'), 'x', visit),
+                         ['no report from the page: the picture may show it half done'])
+
     def test_a_browser_that_did_not_find_the_server_tries_again(self):
         self.assertEqual(self.take(late=2), [])
         self.assertEqual(len(self.visits), 3)

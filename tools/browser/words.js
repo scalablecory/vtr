@@ -1,5 +1,6 @@
 // Words of a page that a person cannot read: "/_test/words.js", for words.py, which looks at every
 // page of a site, and for a page test, which can look in each state that it brings about.
+import { isSeen, reached } from "./page.js";
 
 const near = 1; // pixels beside each other that are no fault
 const text = (node) => `"${node.data.trim().replace(/\s+/g, " ").slice(0, 40)}"`;
@@ -98,4 +99,64 @@ export function words(page) {
     }
   });
   return Object.assign([...faults], { looked });
+}
+
+// Pixels: a control's height (WCAG 2.2, 2.5.8) and the size of the type.
+const least_finger = 24, least_type = 12;
+
+// What is too large or too small on the window `page` as it is now, a text for each:
+//   wider than the window  the page can be scrolled sideways: by how much, and what reaches farthest;
+//   low for a finger       a control that is not pressed 12 pixels over or under its middle. Its
+//                          room may be larger than what is drawn. A link within a sentence is as
+//                          high as its line and is not told;
+//   small type             words of less than 12 pixels, as they are drawn in a picture's scale.
+export function sizes(page) {
+  const doc = page.document, faults = [], alike = new Map(), top = doc.documentElement, by = top.scrollWidth - top.clientWidth;
+  const add = (what, at, words) => { // those of one kind in one place become one line, with the words of the first
+    const kind = `${what}: ${at.id ? "" : `${about(at.parentElement)} `}${about(at)}`, one = alike.get(kind);
+    if (one) ++one.more; else alike.set(kind, { said: text({ data: words }), more: 0 });
+  };
+  if (by > near) {
+    const right = (each) => each.getBoundingClientRect().right;
+    const far = [...doc.body.querySelectorAll("*")].filter(isSeen).reduce((a, b) => right(b) > right(a) ? b : a, doc.body);
+    faults.push(`wider than the window by ${by}: ${about(far)}`);
+  }
+  const from = [page.scrollX, page.scrollY];
+  for (const each of doc.querySelectorAll("a[href], button, input, select, textarea, summary, [role=button], [tabindex='0']")) {
+    if (!isSeen(each) || each.disabled || each.type === "hidden" || each.closest("[inert]")) continue;
+    const box = each.getBoundingClientRect(), beside = [...each.parentElement.childNodes].some((one) => one.nodeType === 3 && one.data.trim());
+    if (box.width <= 2 || box.height <= 2 || (each.localName === "a" && beside && page.getComputedStyle(each).display === "inline")) continue;
+    // A label takes the finger for its field.
+    const all = [each, ...each.labels ?? []].filter((one) => one.getBoundingClientRect().height > 2);
+    if (all.some((one) => one.getBoundingClientRect().height >= least_finger - 0.5)) continue;
+    each.scrollIntoView({ block: "center", behavior: "instant" });
+    if (!all.some((one) => reached(one, (least_finger - 1) / 2))) add(`low for a finger, ${Math.round(box.height)}`, each, each.textContent);
+  }
+  page.scrollTo({ left: from[0], top: from[1], behavior: "instant" });
+  const walk = doc.createTreeWalker(doc.body, 4);
+  for (let node; (node = walk.nextNode());) {
+    const at = node.parentElement;
+    if (!node.data.trim() || at.closest("script, style, noscript, template") || !isSeen(at) || !around(page, at)) continue;
+    const drawing = at.closest("svg") && at.getScreenCTM?.(), scale = drawing ? Math.hypot(drawing.b, drawing.d) : 1;
+    const high = parseFloat(page.getComputedStyle(at).fontSize) * scale;
+    if (high < least_type - 0.05) add(`small type, ${high.toFixed(1)}`, at, node.data);
+  }
+  for (const [what, { said, more }] of alike) faults.push(what.replace(": ", `: ${said}${more ? ` and ${more} more` : ""} in `));
+  return faults;
+}
+
+// For a page test, which calls `look(page)` after each thing that changes the page (in what waits
+// for the page to be drawn, say) and reports `told()` at its end: the faults of all these states,
+// each once with the width at which it came first, or "none".
+export function reader() {
+  const faults = new Map();
+  let most = 0;
+  return {
+    look(page) {
+      const found = words(page);
+      most = Math.max(most, found.looked);
+      for (const each of found) if (!faults.has(each)) faults.set(each, `${page.innerWidth}: ${each}`);
+    },
+    told: () => [...faults.values()].join("; ") || (most ? "none" : "no words were looked at"),
+  };
 }

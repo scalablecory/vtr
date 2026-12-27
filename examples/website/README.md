@@ -117,7 +117,10 @@ examples/website/check_site.py
 
 It builds the site and runs the tests that it must pass on GitHub, several at a time, each
 page also in the letters that GitHub's machine has. That takes a minute or two, and it
-says whether the site passes.
+says whether the site passes. `examples/website/check_site.py audit` is for whoever
+changes a page: it lists, for each page and width, words that cannot be read, what is
+wider than the window, controls under 24 pixels high and type under 12, and fails no
+publication.
 
 Then `.github/workflows/website.yml` builds the site on GitHub, runs the same tests there
 and publishes it. A person starts it: Actions, website, Run workflow, on `main`. It needs

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -186,6 +187,55 @@ class Parsing(unittest.TestCase):
     def test_iterations_below_one_are_refused(self):
         with self.assertRaises(SystemExit), mock.patch('sys.stderr', io.StringIO()):
             insn.main(['bin', '--iterations', '0'])
+
+
+class Limit(unittest.TestCase):
+    """A run of insn.py on a stand-in program of two benchmarks, under a stand-in valgrind that
+    counts seven per operation, and the second only once the file `go` is there."""
+    VALGRIND = ('#!/usr/bin/env python3\nimport os, sys, time\nn, name = int(sys.argv[5]), '
+                'sys.argv[7]\nend = time.monotonic() + 40\n'
+                'while name == "second" and not os.path.exists("go") and '
+                'time.monotonic() < end:\n    time.sleep(0.05)\n'
+                'print("Collected :", 7 * n, file=sys.stderr)\n')
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        program = ('#!/usr/bin/env python3\nimport sys\nwant = sys.argv[4:]\n'
+                   'for name in ("first", "second"):\n    if not want or want[0] == name:\n'
+                   '        print(name + "    0 iters")\n')
+        for name, text in (('bench', program), ('valgrind', self.VALGRIND),
+                           ('callgrind_annotate', '')):
+            (self.root / name).write_text(text)
+            (self.root / name).chmod(0o755)
+
+    def start(self, *words):
+        p = subprocess.Popen(
+            [sys.executable, str(TOOLS / 'perf/insn.py'), './bench', *words], cwd=self.root,
+            env={**os.environ, 'PATH': '%s:%s' % (self.root, os.environ['PATH'])},
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        watch = threading.Timer(30, p.kill)
+        watch.start()
+        for clean in (p.stdout.close, p.stderr.close, p.wait, p.kill, watch.cancel):
+            self.addCleanup(clean)  # the last one first
+        return p
+
+    def test_at_the_limit_it_stops_and_names_the_benchmark(self):
+        out, err = self.start('--limit', '0.1', '--iterations', '500').communicate(timeout=25)
+        self.assertEqual(out, 'first: 7.0 instructions per operation\n')
+        self.assertEqual(err, "insn: stopped at the limit of 0.1 min in 'second': 1 of 2 "
+                              'benchmarks counted. Go on with fewer operations (--iterations '
+                              '50), one benchmark (--exact NAME) or more time (--limit '
+                              'MINUTES)\n')
+
+    def test_each_line_comes_as_its_benchmark_is_counted(self):
+        for limit in ('0.3', '0'):  # 18 s, and none
+            (self.root / 'go').unlink(missing_ok=True)
+            p = self.start('--limit', limit)
+            self.assertEqual(p.stdout.readline(), 'first: 7.0 instructions per operation\n')
+            (self.root / 'go').touch()
+            out, err = p.communicate()
+            self.assertEqual((p.returncode, out, err),
+                             (0, 'second: 7.0 instructions per operation\n', ''))
 
 
 @unittest.skipUnless(shutil.which('ninja'), 'no ninja')

@@ -536,6 +536,78 @@ class BaseDiff(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn('img.elf is not among the files of img at cccccccccccc', out)
 
+    def patch_diff(self, *args, head='head', dirty=''):
+        """`diff` with --patch: build_at's worktrees are mocked, and what is asked of them is in
+        self.asked."""
+        import contextlib
+        import shutil
+        import subprocess
+        self.asked = []
+        change = Path(self.tmp.name, 'a.patch')
+        change.write_text('a patch')
+
+        @contextlib.contextmanager
+        def patched(rev, path, root, base):
+            self.asked.append((rev, path, root, base))
+            if 'patch' in self.fail:
+                raise footprint.build_at.Failed('it does not apply', None, ['a.cpp: 3'])
+            yield 'c' * 40, '/scratch'
+
+        def in_worktree(check_py, sha, preset, targets, out, tree):
+            self.asked.append((sha, preset, tuple(targets), tree))
+            if preset in self.fail:
+                log = Path(out, preset + '-build.log')
+                log.write_text('the log')
+                raise footprint.build_at.Failed('build failed', str(log), ['y.cpp:2: error'])
+            for t in targets:
+                shutil.copyfile(self.objs[head], Path(out, t + '.elf'))
+        with patch.object(footprint.build_at, 'patched', patched), \
+                patch.object(footprint.build_at, 'in_worktree', in_worktree), \
+                patch.object(footprint.build_at, 'git', lambda *a: (
+                    subprocess.CompletedProcess(a, 0, dirty, ''))):
+            code, out = self.diff('--patch', str(change), *args)
+        self.assertEqual(self.asked[0][1:], (str(change), str(self.root), str(self.work)))
+        return code, out
+
+    def test_a_patch_is_compared_with_the_same_revision_without_it(self):
+        code, out = self.patch_diff('a,b', '-p', 'linux-clang,linux-gcc')
+        self.assertEqual(code, 0, out)
+        self.assertEqual([self.asked[0][0], *self.asked[1:]], ['HEAD'] + [
+            ('c' * 40, p, ('a', 'b'), '/scratch') for p in ('linux-clang', 'linux-gcc')])
+        # The base is built, and nothing in the tree is.
+        self.assertEqual(self.built, [('base', p, 'a', 'b') for p in ('linux-clang', 'linux-gcc')])
+        self.assertEqual(out.count('1 -> 1 names; 1 names differ'), 4, out)
+        self.assertNotIn('[note]', out)
+        self.patch_diff('a', '--base', 'v1')
+        self.assertEqual(self.asked[0][0], 'v1')
+
+    def test_a_patch_is_not_recorded_as_this_tree_s_comparison(self):
+        import footprint_due
+        with patch.object(footprint_due, 'digests', return_value={'a.hpp': 'd1'}):
+            self.assertEqual(self.patch_diff('a', '-p', 'kvm-x86_64')[0], 0)
+            self.assertFalse((self.root / footprint_due.RECORD).exists())
+            self.diff('a', '-p', 'kvm-x86_64')
+            self.assertTrue((self.root / footprint_due.RECORD).exists())
+
+    def test_what_a_patch_does_not_show_is_said(self):
+        self.assertIn('[note] what is not committed here is in neither',
+                      self.patch_diff('a', dirty=' M x.cpp\n')[1])
+        code, out = self.patch_diff('a', head='base')
+        self.assertEqual(code, 0)
+        self.assertIn('[note] the patch changes the size of nothing in a:', out)
+
+    def test_a_patch_that_does_not_apply_or_build_exits_2(self):
+        self.fail = {'patch'}
+        code, out = self.patch_diff('a')
+        self.assertEqual((code, self.built, len(self.asked)), (2, [], 1))
+        self.assertIn('it does not apply\n  a.cpp: 3', out)
+        self.fail = {'linux-gcc'}
+        code, out = self.patch_diff('a', '-p', 'linux-gcc,linux-clang')
+        self.assertEqual(code, 2)
+        self.assertIn('y.cpp:2: error', out)
+        self.assertEqual(Path(out.split('log: ')[1].split('\n')[0]).read_text(), 'the log')
+        self.assertIn('1 names differ', out)  # the other preset is shown
+
     def test_a_base_wants_symbols_and_a_target(self):
         import io
         from contextlib import redirect_stderr, redirect_stdout
@@ -546,6 +618,8 @@ class BaseDiff(unittest.TestCase):
         for argv in (['diff', '--base', 'main', 'img'],
                      ['diff', '--symbols', '--base', 'main', 'a', 'b'],
                      ['diff', 'img'],
+                     ['diff', '--symbols', '--patch', 'nosuch.patch', 'img'],
+                     ['diff', '--symbols', '--patch', self.objs['base'], 'a', 'b'],
                      ['diff', '--symbols', self.objs['base']]):
             with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()), \
                     patch.object(footprint.subprocess, 'run', refuse), \

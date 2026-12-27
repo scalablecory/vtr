@@ -192,6 +192,66 @@ class PagesTest(Folder):
             with self.subTest(what):
                 self.assertEqual(told[what], [fault] if fault else [])
 
+    def test_what_is_too_wide_too_low_for_a_finger_or_small_is_told_when_asked_for(self):
+        self.page('a.html', '''
+            <p id="far">a</p>
+            <p class="row"><a href="#">one</a></p><p class="row"><a href="#">two</a></p>
+            <p>A sentence with <a href="#">a link</a> in it.</p>
+            <button id="low">b</button><button id="fair">c</button><button class="roomy">d</button>
+            <button id="off" disabled>e</button><button id="gone">f</button>
+            <p><label class="lab"><input type="checkbox"> its words</label></p>
+            <div id="deep"></div><button id="under">g</button><button class="roomy">n</button>
+            <svg width="100" height="50" viewBox="0 0 200 100"><text y="50" id="drawn">h</text>
+            <text y="90" id="large">i</text></svg>
+            <p id="edge">j</p><p id="small">k <b>l</b></p><p id="hid">m</p>''', '''
+            html{scrollbar-width:none}#far{width:350px;background:red}
+            .row a{display:block;height:18px;margin:10px 0}
+            button{display:block;border:0;padding:0;margin:20px 0;height:20px;font:14px sans-serif}
+            #fair{height:24px}.roomy{position:relative}
+            .roomy::before{content:"";position:absolute;inset:-4px 0}#gone{visibility:hidden}
+            .lab{display:block;height:30px}#deep{height:2000px}
+            #drawn{font-size:16px}#large{font-size:24px}#edge{font-size:12px}
+            #small,#hid{font-size:11px}#hid{display:none}''')
+        self.assertEqual(self.main('--widths', '320', '--letters', 'system')[0], 0)
+        status, lines = self.main('--widths', '320', '--letters', 'system', '--sizes')
+        self.assertEqual((status, lines[:-1]), (1, ['/a.html  every width: ' + line for line in (
+            'wider than the window by 30: #far',
+            'low for a finger, 18: "one" and 1 more in p.row a',
+            'low for a finger, 20: "b" in #low',
+            'low for a finger, 20: "g" in #under',
+            'small type, 8.0: "h" in #drawn',
+            'small type, 11.0: "k" in #small',
+            'small type, 11.0: "l" in #small b')]))
+
+    def test_a_page_test_tells_the_faults_of_every_state_once(self):
+        self.page('in.html', '<p id="b">a word', '#b{width:300px;overflow:hidden}')
+        self.page('none.html', '')
+        (self.dir / 'all.html').write_text('''<!DOCTYPE html>
+            <iframe src="in.html" width="320" height="200"></iframe>
+            <iframe src="none.html"></iframe>
+            <script type="module">import { report } from "/_test/page.js";
+            import { reader } from "/_test/words.js";
+            if (document.readyState !== "complete") await new Promise((on) => { onload = on; });
+            const page = frames[0], none = frames[1], eyes = reader(), blind = reader(), out = [];
+            eyes.look(page);
+            blind.look(none);
+            out.push(blind.told());
+            eyes.look(none);
+            out.push(eyes.told());
+            const wide = (px) => { page.document.getElementById("b").style.width = px; };
+            wide("20px");
+            eyes.look(page);
+            document.querySelector("iframe").width = 310;
+            eyes.look(page);
+            wide("300px");
+            eyes.look(page);
+            await report(true, [...out, eyes.told()].join("|"));</script>''', encoding='utf-8')
+        report, _ = words.run_page.run(
+            [('/', str(self.dir))], 'all.html', 20, lambda url, seconds, tools: words.browser.visit(
+                words.browser.find(), url, seconds, tools=tools))
+        self.assertEqual(report['text'], 'no words were looked at|none|'
+                                         '320: cut off: "a word" by #b')
+
     def test_the_runners_wider_letters_and_each_width_are_looked_at(self):
         if not os.path.isfile(words.run_page.FONTS + '/DejaVuSans.ttf'):
             self.skipTest('no DejaVu Sans on this machine')

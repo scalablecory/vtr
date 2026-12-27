@@ -19,8 +19,22 @@ export function report(passed, text) {
     [passed, text] = [false, `no part of this page is named "${wanted}"`];
   if (passed && runner && !dressed) [passed, text] = [false, "no page had the runner's letters"];
   if (!passed) text = [text, ...lacks(window)].join("\n");
-  return fetch("/_test/report",
-    { method: "POST", body: JSON.stringify({ passed, text, part: wanted !== null }) });
+  return send({ passed, text, part: wanted !== null });
+}
+
+// Gives the server `report`, again when its connection was lost, as happens on a busy machine: of
+// two that arrive the server keeps the first. said.js, which can import nothing, has its own.
+export async function send(report) {
+  const failure = window[Symbol.for("vtr failure")]; // on its way (said.js)
+  if (failure) await failure;
+  for (let left = 5; ; left -= 1) {
+    try {
+      return await fetch("/_test/report", { method: "POST", body: JSON.stringify(report) });
+    } catch (error) {
+      if (left === 0) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
 }
 
 // What the frames of `page` are still loading, or asked for and did not get: a file whose connection
@@ -50,6 +64,24 @@ export async function until(is_so, what, most = 20000) {
     if (performance.now() > end) throw new Error([`waited in vain for ${what}`, ...lacks(window)].join("; "));
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+}
+
+// Whether the element `each` is drawn: no `hidden`, `display` or `visibility` of its own or of what
+// is around it says otherwise. It may be beyond the window.
+export const isSeen = (each) => each.checkVisibility({ visibilityProperty: true });
+
+// Whether `each` is drawn and stands in its window from its top to its bottom. One that is not
+// drawn has a box of zeros, which is inside of every window.
+export function inSight(each) {
+  const { top, bottom } = each.getBoundingClientRect();
+  return isSeen(each) && top >= 0 && bottom <= each.ownerDocument.defaultView.innerHeight;
+}
+
+// Whether a finger that lands `off` pixels over or under the middle of `each` still presses it. It
+// has to be in the window: nothing is pressed beyond that.
+export function reached(each, off = 14) {
+  const { left, right, top, bottom } = each.getBoundingClientRect();
+  return [-off, off].every((by) => each.contains(each.ownerDocument.elementFromPoint((left + right) / 2, (top + bottom) / 2 + by)));
 }
 
 // Gives the window `page` the letters of GitHub's runner (letters.js), when the test's address has
@@ -86,17 +118,16 @@ export async function pushes(frame, acts, widths = [1920, 1280, 1040, 960, 700, 
 // Remembers where everything stands on the window `page`. The function that it gives says what
 // begins more than a pixel from there now, the first thing alone, or "".
 function stands(page, own) {
-  const seen = (each) => each.checkVisibility({ visibilityProperty: true });
   const place = (each) => {
     const { left, top } = each.getBoundingClientRect();
     return [left + page.scrollX, top + page.scrollY];
   };
   const before = [...page.document.querySelectorAll("body *")]
-    .filter((each) => each.localName !== "wbr" && seen(each) && !each.closest(own) && !each.parentElement.closest("svg"))
+    .filter((each) => each.localName !== "wbr" && isSeen(each) && !each.closest(own) && !each.parentElement.closest("svg"))
     .map((each) => [each, place(each)]);
   return () => {
     for (const [each, was] of before) {
-      if (!each.isConnected || !seen(each)) continue;
+      if (!each.isConnected || !isSeen(each)) continue;
       const by = place(each).map((now, i) => Math.round(now - was[i]));
       if (by.every((far) => Math.abs(far) <= 1)) continue;
       return `${each.id || `${each.localName} "${each.textContent.trim().slice(0, 20)}"`} by ${by}`;

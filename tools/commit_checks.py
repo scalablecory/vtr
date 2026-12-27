@@ -3,19 +3,24 @@
 
     tools/commit_checks.py --message FILE && git commit -F FILE
     tools/commit_checks.py && git commit ...
-    tools/commit_checks.py --commit FILE [PATH...]
+    tools/commit_checks.py --commit FILE [--amend] [PATH...]
     tools/commit_checks.py --since REV      the branch's change since it left REV
     tools/commit_checks.py --all            every check, whatever changed
 
 With --message the message is looked at first, and nothing runs when git would not take the file,
 when it does not end with a Co-Authored-By line, or when it has the subject of the branch's last
-commit (merges aside): the text of that one, most likely, as the new one was not written. To
-amend that commit, leave --message out. --commit looks at it too, and commits when every check
-passed: the changes of the PATHs (files or directories, new and deleted files included)
-and nothing else, or without one what is staged. The mutation specs are then checked as the
-commit will hold them, in a checkout of that (4 s more), so an unfinished item's entries do not
-refuse a finished one's commit. The other checks still read the whole tree: two commits can come
-from one state of it, and a part that needs the rest is not noticed.
+commit (merges aside): the text of that one, most likely, as the new one was not written.
+--commit looks at it too, and commits when every check passed: the changes of the PATHs (files or
+directories, new and deleted files included) and nothing else, or without one what is staged.
+The mutation specs are then checked as the commit will hold them, in a checkout of that (4 s
+more), so an unfinished item's entries do not refuse a finished one's commit. The other checks
+still read the whole tree: two commits can come from one state of it, and a part that needs the
+rest is not noticed.
+
+With --amend that goes into the last commit, whose whole message FILE is then, with the old
+subject or another; without a PATH and with nothing staged the message alone changes. All that
+the commit will hold is checked, so what differs from the one before it. One that origin/main
+has is refused.
 
 The change is what differs from HEAD (staged, unstaged and untracked files, a deleted or
 renamed file under its old name too). Each check has a line as soon as it ends:
@@ -236,9 +241,9 @@ def tell(name, cmd, status, out, seconds):
     sys.stdout.flush()
 
 
-def bad_message(path, root):
+def bad_message(path, root, before='HEAD'):
     """Why `git commit -F path` would fail, make a commit without its attribution or repeat the
-    last commit's subject, or None."""
+    subject of the last commit of the branch up to `before`, or None."""
     try:
         with open(path, encoding='utf-8') as f:
             text = f.read().strip()
@@ -249,17 +254,28 @@ def bad_message(path, root):
     if not re.match(r'co-authored-by: \S', text.splitlines()[-1], re.I):
         return 'does not end with a Co-Authored-By line'
     subject = ' '.join(re.split(r'\n\s*\n', text)[0].split())  # its first paragraph, as git has it
-    last = (git(root, 'log', '-1', '--first-parent', '--no-merges', '--format=%h %s') or '').split()
+    last = (git(root, 'log', '-1', '--first-parent', '--no-merges', '--format=%h %s', before) or
+            '').split()
     if last[1:] == subject.split():
         return 'has the subject of the commit before, %s: write the new one\'s text into it' % (
             ' '.join(last))
     return None
 
 
-def nothing_to_commit(root, paths):
-    """Why a commit of `paths`, or of what is staged, would hold nothing of one of them, or None."""
+def not_to_amend(root):
+    """Why the last commit cannot be made again, or None."""
+    if git(root, 'rev-parse', '--verify', 'HEAD~') is None:
+        return 'there is no commit before the last one'
+    if git(root, 'merge-base', '--is-ancestor', 'HEAD', 'origin/main') is not None:
+        return 'the last commit is in origin/main already: make a new one'
+    return None
+
+
+def nothing_to_commit(root, paths, amend=False):
+    """Why a commit of `paths`, or of what is staged, would hold nothing of one of them, or None.
+    To `amend` one its message is enough."""
     if not paths:
-        return None if git(root, 'diff', '--cached', '--name-only') else \
+        return None if amend or git(root, 'diff', '--cached', '--name-only') else \
             'nothing is staged, and no PATH is given'
     for path in paths:
         if not git(root, 'status', '--porcelain', '--untracked-files=all', '--', path):
@@ -267,30 +283,32 @@ def nothing_to_commit(root, paths):
     return None
 
 
-def commit(root, message, paths):
-    """Commits `paths`, or what is staged; whether git did."""
+def commit(root, message, paths, amend=False):
+    """Commits `paths`, or what is staged, or puts it into the last commit; whether git did."""
     message = os.path.abspath(message)
     # `git add` refuses a path of which nothing is left, not even in the index: `git rm` was there.
     there = [p for p in paths if git(root, 'ls-files', '-co', '--exclude-standard', '--', p)]
     for cmd in ([['add', '-A', '--', *there]] if there else []) + \
-            [['commit', '-F', message, *(['--', *paths] if paths else [])]]:
+            [['commit', *(['--amend'] if amend else []), '-F', message,
+              *(['--', *paths] if paths else [])]]:
         p = subprocess.run(['git', *cmd], cwd=root, capture_output=True, text=True)
         if p.returncode:
             print('[FAIL] git %s: %s' % (cmd[0], (p.stdout + p.stderr).rstrip()))
             return False
     held_files = names(git(root, 'show', '--format=', '--name-only', '-z', 'HEAD') or '')
     left = len(changed(root, 'HEAD') or ())
-    print('[ok] committed %s: %d file(s)%s' % (
+    print('[ok] %s %s: %d file(s)%s' % (
+        'amended to' if amend else 'committed',
         (git(root, 'log', '-1', '--format=%h %s') or '').strip(), len(held_files),
         '; %d changed file(s) are left' % left if left else ''))
     return True
 
 
 @contextlib.contextmanager
-def as_committed(root, paths):
+def as_committed(root, paths, base):
     """A directory with the files as a commit of `paths`, or of what is staged, would hold them,
-    the environment in which git takes it for the checkout, and the files that the commit
-    changes."""
+    the environment in which git takes it for the checkout, and the files that differ there
+    from `base`, the commit before it."""
     with tempfile.TemporaryDirectory(prefix='vtr-commit-') as d:
         tree, index = os.path.join(d, 'tree'), os.path.join(d, 'index')
         shutil.copyfile(os.path.join(root, git(root, 'rev-parse', '--git-path', 'index').strip()),
@@ -300,7 +318,7 @@ def as_committed(root, paths):
                 [['checkout-index', '-a', '--prefix=%s/' % tree]]:
             subprocess.run(['git', *cmd], cwd=root, env=env, check=True)
         taken = subprocess.run(['git', 'diff', '--cached', '--name-only', '--no-renames', '-z',
-                                'HEAD'], cwd=root, env=env, check=True, capture_output=True,
+                                base], cwd=root, env=env, check=True, capture_output=True,
                                text=True).stdout
         env.update(GIT_WORK_TREE=tree,
                    GIT_DIR=git(root, 'rev-parse', '--absolute-git-dir').strip())
@@ -324,6 +342,7 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     ap.add_argument('--all', action='store_true')
     ap.add_argument('--message', metavar='FILE')
     ap.add_argument('--commit', metavar='FILE')
+    ap.add_argument('--amend', action='store_true')
     ap.add_argument('-k', '--keep-going', action='store_true')
     ap.add_argument('paths', nargs='*', metavar='PATH')
     a = ap.parse_args(argv)
@@ -332,7 +351,15 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     if a.commit is not None and (a.message is not None or a.since != 'HEAD'):
         ap.error('--commit takes neither --message nor --since')
     message = a.message if a.commit is None else a.commit
-    why = message is not None and bad_message(message, root)
+    if a.amend:
+        if message is None or a.since != 'HEAD':
+            ap.error('--amend goes with --commit FILE or --message FILE, without --since')
+        why = not_to_amend(root)
+        if why:
+            print('[FAIL] --amend: %s; nothing was checked' % why)
+            return 2
+        a.since = 'HEAD~'
+    why = message is not None and bad_message(message, root, a.since if a.amend else 'HEAD')
     if why:
         print('[FAIL] the message file %s %s; nothing was checked' % (message, why))
         return 2
@@ -340,7 +367,7 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     if why:
         print(why)
         return 2
-    why = a.commit is not None and nothing_to_commit(root, a.paths)
+    why = a.commit is not None and nothing_to_commit(root, a.paths, a.amend)
     if why:
         print('[FAIL] %s; nothing was checked' % why)
         return 2
@@ -354,7 +381,7 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     with contextlib.ExitStack() as stack:
         of_spec, places = files, {}  # what the checks of the mutation specs read, and where
         if any(map(dict((c[0], c[2]) for c in checks)['check-spec'], rest)):
-            tree, env, of_spec = stack.enter_context(as_committed(root, a.paths))
+            tree, env, of_spec = stack.enter_context(as_committed(root, a.paths, base))
             places['check-spec'] = tree, env
             print('[note] the mutation specs are checked as the commit holds them, without %d '
                   'changed file(s) that are not in it' % len(rest))
@@ -381,9 +408,9 @@ def main(argv=None, root=ROOT, checks=CHECKS):
         if why:
             print(why)
             return 2
-        return 0 if commit(root, a.commit, a.paths) else 1
+        return 0 if commit(root, a.commit, a.paths, a.amend) else 1
     rest = not_staged(root)
-    if rest and a.since == 'HEAD':
+    if rest and (a.amend or a.since == 'HEAD'):
         print('[note] %d changed file(s) not staged, and checked all the same: %s%s' % (
             len(rest), ', '.join(sorted(rest)[:3]), ', ...' if len(rest) > 3 else ''))
     return 1 if failed else 0
