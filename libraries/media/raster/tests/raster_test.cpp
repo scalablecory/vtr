@@ -1,13 +1,16 @@
-// What a shape covers of each pixel, against its definition, every point nearer to the curve than
-// half the width, counted on a fine grid (raster_shares.hpp).
+// What a shape covers of each pixel, against two plain counts: of what lies within its edges
+// (edge_area.hpp), and by its definition, every point nearer to the curve than half the width, on a
+// fine grid (raster_shares.hpp).
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <random>
 #include <utility>
 #include <vector>
 
 #include <vtr/testing/testing.hpp>
 
+#include "../fuzz/edge_area.hpp"
 #include "raster_shares.hpp"
 
 namespace {
@@ -39,7 +42,70 @@ places hill(double top, double middle, double low = 30) {
   }
   return out;
 }
+// The same curve by eight times as many places.
+places finer(const places& through) {
+  places out;
+  const raster::smooth curve(through);
+  for (std::size_t i = 0; i + 1 < through.size(); ++i)
+    for (int k = 0; k < 8; ++k)
+      out.push_back(curve.at(i, static_cast<float>(k) / 8).at);
+  out.push_back(through.back());
+  return out;
+}
 } // namespace
+
+TEST_CASE("raster: a chart's shapes are the area within their curves, to 1/90 of a pixel") {
+  for (const double middle : {15.3, 27.3, 41.8}) {
+    const places one = hill(20, middle), other = hill(9, middle - 6, 34);
+    const auto off = [](auto draw) {
+      drawn is(wide, high, [&](raster::shape& of) { draw(of, [](const places& a) { return a; }); });
+      const drawn fine(wide, high, [&](raster::shape& of) { draw(of, finer); });
+      return farthest(shares::of(is.of), raster::sweep_parts::plain(fine.of, 512));
+    };
+    const auto near = [&](auto draw) { CHECK(off(draw) < 1 / 90.0); };
+    near([&](raster::shape& of, auto by) { of.stroke(by(one), 6, raster::ends::round); });
+    near([&](raster::shape& of, auto by) { of.stroke(by(one), 1); });
+    near([&](raster::shape& of, auto by) {
+      of.stroke(by(one), 3, raster::ends::flat, {7.3f, 5.1f});
+    });
+    near([&](raster::shape& of, auto by) { of.between(by(one), by(other)); });
+    near([&](raster::shape& of, auto by) { // two that cross
+      of.stroke(by(one), 2);
+      of.stroke(by(other), 2);
+    });
+    near([&](raster::shape& of, auto by) {
+      of.clip({5.3f, 11.4f, 50.6f, 28.2f});
+      of.stroke(by(one), 4);
+    });
+  }
+}
+
+TEST_CASE("raster: any shape is the area within its edges, to 1/25 of a pixel, most to 1/200") {
+  std::mt19937 random(3);
+  const auto places_of = [&random](std::size_t count) {
+    places out;
+    for (std::size_t i = 0; i < count; ++i) {
+      const float across = static_cast<float>(random() % 512) / 8 - 2;
+      out.push_back({across, static_cast<float>(random() % 352) / 8 - 2});
+    }
+    return out;
+  };
+  std::vector<double> off;
+  for (int i = 0; i < 300; ++i) {
+    const places one = places_of(1 + random() % 6), other = places_of(1 + random() % 6);
+    const float width = 0.5f + static_cast<float>(random() % 256) / 32;
+    drawn it(wide, high, [&](raster::shape& of) {
+      if (i % 2 == 0)
+        of.stroke(one, width, raster::ends::round);
+      else
+        of.between(one, other);
+    });
+    off.push_back(farthest(shares::of(it.of), raster::sweep_parts::plain(it.of, 256)));
+  }
+  std::ranges::sort(off);
+  CHECK(off.back() < 1 / 25.0);
+  CHECK(off[off.size() * 9 / 10] < 1 / 200.0);
+}
 
 TEST_CASE("raster: a stroke covers of each pixel what is nearer to its curve than half its width") {
   // The grid itself is off by about 1/80 where an edge is nearly level.
