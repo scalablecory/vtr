@@ -132,7 +132,8 @@ inside a program. `hyperv_board_silence_test` (9 cases): what one network leaves
 next when the host does not answer, coroutines that nobody waits for, two machines before
 one DHCPv6 server, a second network beside the first, and a wait that outlives the board.
 `hyperv_board_random_test` (2 cases): 200 random machines from fixed seeds, and 200 whose
-programs also read a disk and the clock and wait for a shutdown. `clipboard_day_runs`:
+programs also read a disk and the clock and wait for a shutdown; 50 of each in a build
+without optimization. `clipboard_day_runs`:
 the clipboard by its name, across a change of the adapter.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what

@@ -376,8 +376,14 @@ bool lives(std::uint64_t seed, bool has_company) {
   return in.wrong_address == 0 && in.beside == 0;
 }
 
+#ifdef __OPTIMIZE__
+constexpr std::uint64_t machines = 200;
+#else
+constexpr std::uint64_t machines = 50; // each takes seven times as long
+#endif
+
 void all_live(bool have_company) {
-  for (std::uint64_t seed = 1; seed <= 200; ++seed) {
+  for (std::uint64_t seed = 1; seed <= machines; ++seed) {
     const bool well = testing::holds_in_child([=] { return lives(seed, have_company); }, 30);
     if (!well)
       std::printf("seed %llu\n", static_cast<unsigned long long>(seed));
