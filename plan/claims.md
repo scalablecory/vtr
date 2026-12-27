@@ -290,6 +290,12 @@ Claude's reading, the protocol both leads follow:
   which the owner asked for on 2026-12-26, with a third color in `libraries/media/theme`
   (a theme that does not ask for it stays the same to the bit). It reads and never changes your
   guides, hello-web's source and the README. The next free decision number is 0260.
+  - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
+    display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
+    `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
+    mark the QUIC client rows under Network), `lines.toml`'s h3 `rows` gained `QUIC client`,
+    with `make_site_test` expecting the finale's QUIC row and allowing earlier ones, and a
+    mutation entry. Change them as you see fit.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,

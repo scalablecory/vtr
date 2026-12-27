@@ -355,5 +355,6 @@
  {"file": "examples/website/page/contour.css", "from": "minmax(6.25rem, auto) auto;", "to": "auto auto;", "test": "website_contour_looks_test", "preset": "wasm", "why": "on a telephone the player pushes down what is below it"},
  {"file": "examples/website/page/contour.css", "from": "#softer[hidden] { display: inline !important; visibility: hidden; }", "to": "", "test": "website_contour_looks_test", "preset": "wasm", "why": "a sentence that comes with the song pushes the chart down"},
  {"file": "examples/website/page/contour.css", "from": "  .save { min-height: 13rem; }\n", "to": "", "test": "website_contour_looks_test", "preset": "wasm", "why": "on a telephone what is said of the saved file pushes down the rest"},
- {"file": "examples/website/page/contour.js", "from": "now === \"original\" || !form;", "to": "now === \"original\";", "test": "website_contour_test", "preset": "wasm", "why": "a button offers to save when there is no song"}
+ {"file": "examples/website/page/contour.js", "from": "now === \"original\" || !form;", "to": "now === \"original\";", "test": "website_contour_test", "preset": "wasm", "why": "a button offers to save when there is no song"},
+ {"file": "examples/website/lines.toml", "from": "rows = 'ALPN h3|HTTP/3|QUIC client'", "to": "rows = 'ALPN h3|HTTP/3'", "test": "website_make_test", "why": "web::h3's line marks its QUIC connections' rows in the Network zone, not only its handshake and requests"}
 ]
