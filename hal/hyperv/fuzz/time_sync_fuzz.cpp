@@ -4,11 +4,12 @@
 //   'd'  a whole reading on the simulated host (testing/time_sync_model.hpp): a byte for the
 //        kinds of versions it names, then 3 bytes for each of its messages, the first of which
 //        says where to change it (or, 255, to cut it there), and the others to what;
-//   'x'  the rest is hexadecimal text (blanks and line ends ignored) for one of the above, as
-//        the seeds are.
+//   'x'  see seed_text.hpp.
 // Whatever the host does: an answer is as long as its message and says that it is one; a
 // reading is of a time since 1970 and of a moment that has been; a whole reading ends by its
 // deadline, and every page comes back.
+#include "seed_text.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -149,24 +150,6 @@ void run(cursor in) {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-  if (size == 0 || data[0] != 'x') {
-    run({data, size});
-    return 0;
-  }
-  std::vector<std::uint8_t> decoded;
-  int high = -1;
-  for (std::size_t i = 1; i < size; ++i) {
-    const char c = static_cast<char>(data[i]);
-    const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-    if (digit < 0)
-      continue;
-    if (high < 0) {
-      high = digit;
-    } else {
-      decoded.push_back(static_cast<std::uint8_t>(high << 4 | digit));
-      high = -1;
-    }
-  }
-  run({decoded.data(), decoded.size()});
+  seed::decode({data, size}, [](auto in) { run({in.data(), in.size()}); });
   return 0;
 }

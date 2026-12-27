@@ -51,6 +51,8 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_diary_test SOURCES tests/hyperv_diary_test.cpp DEPS hyperv)
   vtr_fuzz(NAME hyperv_time_sync_fuzz SOURCES fuzz/time_sync_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/time_sync_corpus)
+  vtr_fuzz(NAME hyperv_shutdown_fuzz SOURCES fuzz/shutdown_fuzz.cpp DEPS hyperv
+           CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/shutdown_corpus)
   vtr_fuzz(NAME hyperv_host_fuzz SOURCES fuzz/host_fuzz.cpp DEPS hyperv
            CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
   vtr_fuzz(NAME hyperv_vmbus_fuzz SOURCES fuzz/vmbus_fuzz.cpp DEPS hyperv

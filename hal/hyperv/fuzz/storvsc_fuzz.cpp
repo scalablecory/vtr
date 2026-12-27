@@ -4,12 +4,13 @@
 //   'd'  the whole driver on the simulated host (testing/storvsp_model.hpp): 3 bytes to
 //        change one byte of one answer while it starts, 3 to change one of a disk's answers, then
 //        steps, each an operation and its operands;
-//   'x'  the rest is hexadecimal text (blanks and line ends ignored) for one of the above, as
-//        the seeds are.
+//   'x'  see seed_text.hpp.
 // Whatever the host does, every lease comes back exactly once, none while the host may still
 // use it, and a write is a success only if the host was heard to say so, for all of it. While
 // the host has not lied, no flush is a success for a write made to another disk, or through a
 // channel since closed.
+#include "seed_text.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -399,24 +400,6 @@ void run(cursor in) {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
-  if (size == 0 || data[0] != 'x') {
-    run({data, size});
-    return 0;
-  }
-  std::vector<std::uint8_t> decoded;
-  int high = -1;
-  for (std::size_t i = 1; i < size; ++i) {
-    const char c = static_cast<char>(data[i]);
-    const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-    if (digit < 0)
-      continue;
-    if (high < 0) {
-      high = digit;
-    } else {
-      decoded.push_back(static_cast<std::uint8_t>(high << 4 | digit));
-      high = -1;
-    }
-  }
-  run({decoded.data(), decoded.size()});
+  seed::decode({data, size}, [](auto in) { run({in.data(), in.size()}); });
   return 0;
 }
