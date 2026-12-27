@@ -52,6 +52,8 @@
 namespace vtr::hyperv {
 
 class storvsc_disk;
+class guest; // guest.hpp has both
+struct device_place;
 
 // Requests one controller can have in flight, all its disks together.
 inline constexpr std::size_t storvsc_requests = 64;
@@ -71,6 +73,16 @@ struct storvsc_config {
   }
 };
 
+// The same for a controller that takes its memory from its machine.
+struct storvsc_options {
+  std::size_t ring_pages = 16; // of each of its two rings
+  time::duration request_timeout = time::seconds(180);
+  // start() panics on what this refuses: less than two pages, and more than the bus can share.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return ring_pages >= 2 && ring_pages <= gpadl_pages_max / 2 && request_timeout.ns >= 4;
+  }
+};
+
 // Counters, of all the disks together.
 struct storvsc_stats {
   std::uint64_t reads = 0, writes = 0, flushes = 0; // that ended well
@@ -86,6 +98,7 @@ class storvsc {
 public:
   // All outlive the object.
   storvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept;
+  explicit storvsc(guest& vm) noexcept; // the same three of a machine's
   // No coroutine waits on the controller or its disks. Without a stop() before, the leases of
   // requests the host has not completed are dropped, never released.
   ~storvsc();
@@ -100,6 +113,11 @@ public:
   // `state_conflict` (`channel_in_use`) unless the controller is new or was stopped.
   task<bool> start(channel_offer offer, lease rings, storvsc_config config,
                    io::cancel_token token = {});
+  // The same with memory of the machine's: `co_await controller.start(vm.first(scsi_class))`. The
+  // guest's run() stops the controller, which gives the memory back.
+  // Throws: as above, but for a silent host `io_failure` (`guest_error::controller_silent`); the
+  // same kind (`no_controller`) where the machine has none; `out_of_space` without memory.
+  task<void> start(device_place place, storvsc_options options = {});
 
   // Ends the controller, whatever state it is in, and returns the rings' memory (empty if it
   // was not started). From the call on, requests are refused as `closed`; those in flight have
@@ -124,6 +142,8 @@ public:
 
   // Whether requests are taken.
   [[nodiscard]] bool running() const noexcept { return stage_ == stage::running && !failed_; }
+  // Whether it failed because the host left a request without an answer.
+  [[nodiscard]] bool host_silent() const noexcept { return failed_ == io::error::timed_out; }
   [[nodiscard]] storage_version version() const noexcept { return version_; }
   // The most one request may move, as the host said.
   [[nodiscard]] std::uint32_t max_transfer_bytes() const noexcept { return max_transfer_; }
@@ -269,6 +289,10 @@ public:
   // storvsc_error's `no_disk`, `not_a_disk`, `not_ready` and `command_failed`;
   // `protocol_failure` (`bad_reply`).
   task<bool> open(lease scratch, io::cancel_token token = {});
+  // The same with a page of the machine's.
+  // Throws: as above, but for a silent host `io_failure` (`guest_error::disk_silent`);
+  // `out_of_space` without memory.
+  task<void> open(guest& vm);
 
   // --- io::block_device ----------------------------------------------------------------
   // Values: canceled, only before the request is sent, as the host takes none back; and

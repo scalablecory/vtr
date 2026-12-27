@@ -1,0 +1,52 @@
+// A virtual machine that listens to its network until somebody chooses "Shut Down" or "Restart" in
+// Hyper-V. The program itself: it runs on the simulated host of hyperv_adapter.cpp, and in the
+// image of hyperv_life.cpp.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <variant>
+#include <vtr/exec/when_any.hpp>
+#include <vtr/hyperv/guest.hpp>
+#include <vtr/hyperv/kept_adapter.hpp>
+#include <vtr/hyperv/shutdown.hpp>
+#include <vtr/io/link_change.hpp>
+
+// guide: adapter
+namespace hv = vtr::hyperv;
+
+using print_line = void (*)(const char* format, ...);
+
+// Tells of each frame until `stop`. The adapter may be taken away meanwhile, and another added.
+inline vtr::task<void> tell_frames(hv::kept_adapter& card, print_line print,
+                                   vtr::io::cancel_token stop) {
+  static std::array<std::byte, 2048> buffer;
+  while (!stop.requested()) {
+    const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
+    if (got.status) // or it was longer than the buffer, or we are to stop
+      print("a frame of %u bytes\n", static_cast<unsigned>(got.buffer.size()));
+  }
+}
+
+inline vtr::task<void> tell_cable(hv::kept_adapter& card, vtr::exec::executor& loop,
+                                  print_line print, vtr::io::cancel_token stop) {
+  while (const auto in = co_await vtr::io::link_change(card, loop, stop)) {
+    const auto& mac = card.mac().bytes;
+    if (*in)
+      print("the network is there, as ...:%02x:%02x\n", static_cast<unsigned>(mac[4]),
+            static_cast<unsigned>(mac[5]));
+    else
+      print("no network: %s\n", card.why_gone());
+  }
+}
+
+// Until somebody chooses "Shut Down" or "Restart" in Hyper-V. Whoever calls this has promised to do
+// it then: the host has our yes.
+inline vtr::task<hv::power_wish> live(hv::guest& vm, hv::kept_adapter& card, print_line print) {
+  const auto first = co_await vtr::exec::when_any(
+      [&](auto stop) { return tell_frames(card, print, stop); },
+      [&](auto stop) { return tell_cable(card, vm.loop(), print, stop); },
+      [&](auto stop) { return hv::shutdown_requested(vm, stop); });
+  co_return *std::get<2>(first.value); // the other two end only when they are told to
+}
+// guide: end

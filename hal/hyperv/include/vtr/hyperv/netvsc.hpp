@@ -184,6 +184,12 @@ public:
   // dropped.
   [[nodiscard]] receive_awaiter receive(lease buffer, io::cancel_token token = {}) noexcept;
 
+  // The next frame that has come, without a wait: as receive(), and nothing when there is none.
+  // What ended the device is not said here (check()). Not while a receive() waits.
+  [[nodiscard]] std::optional<io::completion<std::size_t>> try_receive(lease& buffer) noexcept {
+    return stage_ == stage::running ? take(buffer) : std::nullopt;
+  }
+
   // no_buffer_space, a value, when every slot is in use or the ring is full.
   // Throws: `invalid_argument` for an empty frame or one over the MTU; `io_failure` with what
   // ended the device; `state_conflict` (closed) if it is not running.

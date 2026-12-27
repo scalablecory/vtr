@@ -127,6 +127,8 @@ struct host_channel {
 class vmbus_host {
 public:
   vmbus_host(hypervisor& hv, virtual_loop& loop) : hv_(&hv), loop_(&loop) {}
+  [[nodiscard]] hypervisor& hyper() const noexcept { return *hv_; }
+  [[nodiscard]] virtual_loop& clock() const noexcept { return *loop_; }
 
   // --- what a test sets ----------------------------------------------------------------
   std::set<std::uint32_t> versions = {0x40000, 0x40001, 0x50000, 0x50001,

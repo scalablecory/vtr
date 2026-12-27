@@ -1,0 +1,242 @@
+// "Shut Down" and "Restart" from the host (shutdown.hpp): the messages alone, and the wait on the
+// simulated service.
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+#include <vtr/core/endian.hpp>
+#include <vtr/hyperv/guest.hpp>
+#include <vtr/hyperv/shutdown.hpp>
+#include <vtr/hyperv/testing/machine.hpp>
+#include <vtr/hyperv/testing/shutdown_model.hpp>
+#include <vtr/testing/testing.hpp>
+
+namespace {
+
+namespace hv = vtr::hyperv;
+namespace sim = vtr::hyperv::testing;
+using hv::power_wish;
+using hv::shutdown_heard;
+using sim::shutdown_service;
+using vtr::time::seconds;
+
+using bytes = std::vector<std::byte>;
+
+// answer_shutdown on a copy of exactly the message's size, so that a sanitizer sees a read past it.
+struct answered {
+  shutdown_heard heard{};
+  bytes message;
+  power_wish wish{};
+  [[nodiscard]] std::uint32_t status() const { return vtr::load_le32(&message[20]); }
+};
+answered ask(const bytes& message, bool& agreed) {
+  const std::unique_ptr<std::byte[]> copy(new std::byte[message.size()]);
+  std::ranges::copy(message, copy.get());
+  answered out;
+  out.heard = hv::answer_shutdown({copy.get(), message.size()}, agreed, out.wish);
+  out.message.assign(copy.get(), copy.get() + message.size());
+  return out;
+}
+
+struct pc {
+  sim::hypervisor hypervisor;
+  sim::virtual_loop clock;
+  sim::vmbus_host host{hypervisor, clock};
+  shutdown_service power{host};
+  sim::machine vm{host};
+  vtr::time::instant start = clock.now();
+
+  explicit pc(bool offered = true) {
+    if (offered)
+      host.add(power.device);
+  }
+  ~pc() {
+    for (const std::string& each : host.violations)
+      CHECK_EQ(each, std::string("no violation"));
+  }
+  template <class What>
+  void at(int when, What what) {
+    clock.after(seconds(when), what);
+  }
+  [[nodiscard]] double now() const { return static_cast<double>((clock.now() - start).ns) / 1e9; }
+};
+
+vtr::task<power_wish> go(hv::guest& vm) { co_return co_await hv::shutdown_requested(vm); }
+vtr::task<std::optional<power_wish>> go_within(hv::guest& vm, vtr::time::duration span) {
+  vtr::io::cancel_source stop;
+  const vtr::exec::executor::deadline end(vm.loop(), stop, vm.loop().now() + span);
+  co_return co_await hv::shutdown_requested(vm, stop.token());
+}
+
+} // namespace
+
+TEST_CASE("shutdown message: the newest version that we want is agreed") {
+  sim::hypervisor hypervisor;
+  sim::virtual_loop clock;
+  sim::vmbus_host host(hypervisor, clock);
+  shutdown_service service(host);
+  bool agreed = false;
+  const answered got = ask(service.negotiation(), agreed);
+  CHECK(got.heard == shutdown_heard::versions);
+  CHECK(agreed);
+  CHECK_EQ(got.status(), 0u);
+  CHECK(got.message[25] == std::byte{5});               // a transaction's response
+  CHECK_EQ(vtr::load_le16(&got.message[18]), 16);       // the body's length
+  CHECK_EQ(vtr::load_le16(&got.message[28]), 1);        // one framework
+  CHECK_EQ(vtr::load_le16(&got.message[30]), 1);        // and one version,
+  CHECK_EQ(vtr::load_le32(&got.message[36]), 3u);       // 3.0
+  CHECK_EQ(vtr::load_le32(&got.message[40]), 0x10003u); // and 3.1, though 3.2 was there
+
+  service.kinds = {{1, 0}, {3, 0}};
+  CHECK_EQ(vtr::load_le32(&ask(service.negotiation(), agreed).message[40]), 3u);
+}
+
+TEST_CASE("shutdown message: no version in common is said, and ends an agreement") {
+  sim::hypervisor hypervisor;
+  sim::virtual_loop clock;
+  sim::vmbus_host host(hypervisor, clock);
+  shutdown_service service(host);
+  service.kinds = {{1, 0}, {3, 2}, {4, 1}};
+  bool agreed = true;
+  const answered got = ask(service.negotiation(), agreed);
+  CHECK(got.heard == shutdown_heard::refused);
+  CHECK(!agreed);
+  CHECK_EQ(vtr::load_le32(&got.message[28]), 0u);
+  service.kinds = {{3, 1}};
+  service.frameworks = {{1, 0}};
+  CHECK(ask(service.negotiation(), agreed).heard == shutdown_heard::refused);
+}
+
+TEST_CASE("shutdown message: what each wish is, and its answer") {
+  struct row {
+    std::uint32_t flags;
+    shutdown_heard heard;
+    power_wish wish;
+  };
+  const row rows[] = {{0, shutdown_heard::wish, power_wish::off},
+                      {1, shutdown_heard::wish, power_wish::off}, // forced
+                      {2, shutdown_heard::wish, power_wish::restart},
+                      {3, shutdown_heard::wish, power_wish::restart},
+                      {4, shutdown_heard::declined, {}}, // to hibernate
+                      {6, shutdown_heard::declined, {}},
+                      {8, shutdown_heard::declined, {}},
+                      {0x80000000, shutdown_heard::declined, {}}};
+  for (const row& each : rows) {
+    bool agreed = true;
+    const answered got = ask(shutdown_service::wish(each.flags), agreed);
+    CHECK(got.heard == each.heard);
+    CHECK(got.wish == each.wish);
+    CHECK_EQ(got.status(), each.heard == shutdown_heard::wish ? 0u : 0x80004005u);
+    CHECK(got.message[25] == std::byte{5});
+    CHECK(agreed);
+  }
+}
+
+TEST_CASE("shutdown message: what makes no sense gets no answer") {
+  bool agreed = false;
+  const bytes wish = shutdown_service::wish(0);
+  CHECK(ask(wish, agreed).heard == shutdown_heard::malformed); // no version is agreed
+  agreed = true;
+  bytes cut(wish.begin(), wish.begin() + 40); // the flags are its last four bytes
+  vtr::store_le32(&cut[4], 32);
+  CHECK(ask(cut, agreed).heard == shutdown_heard::wish);
+  for (std::size_t size = 0; size < cut.size(); ++size) {
+    bytes shorter(cut.begin(), cut.begin() + static_cast<std::ptrdiff_t>(size));
+    if (size >= 8)
+      vtr::store_le32(&shorter[4], static_cast<std::uint32_t>(size - 8));
+    const answered got = ask(shorter, agreed);
+    CHECK(got.heard == shutdown_heard::malformed);
+    CHECK(got.message == shorter); // left as it was
+  }
+  bytes longer = cut; // it says that it is longer than it is
+  vtr::store_le32(&longer[4], 33);
+  CHECK(ask(longer, agreed).heard == shutdown_heard::malformed);
+}
+
+TEST_CASE("shutdown message: another kind is declined") {
+  bool agreed = true;
+  const answered got = ask(shutdown_service::message(4, bytes(24)), agreed);
+  CHECK(got.heard == shutdown_heard::declined);
+  CHECK_EQ(got.status(), 0x80004005u);
+}
+
+TEST_CASE("shutdown: a wish ends the wait, after the host has its yes") {
+  for (const std::uint32_t flags : {0u, 1u, 2u, 3u}) {
+    pc pc;
+    pc.at(7, [&] { pc.power.ask(flags); });
+    const power_wish got = pc.vm.run(go(pc.vm));
+    CHECK(got == ((flags & 2) != 0 ? power_wish::restart : power_wish::off));
+    CHECK(pc.power.status == std::vector<std::uint32_t>{0});
+    CHECK(pc.now() >= 7);
+    CHECK(pc.now() < 7.1);
+    CHECK_EQ(pc.vm.pages_out(), 0);
+  }
+}
+
+TEST_CASE("shutdown: a wish from before the program listened is heard") {
+  pc pc;
+  pc.power.ask();
+  CHECK(pc.vm.run(go(pc.vm)) == power_wish::off);
+}
+
+TEST_CASE("shutdown: hibernation is refused, and the next wish is heard") {
+  pc pc;
+  pc.at(3, [&] { pc.power.ask(shutdown_service::hibernate); });
+  pc.at(5, [&] { pc.power.ask(); });
+  CHECK(pc.vm.run(go(pc.vm)) == power_wish::off);
+  CHECK(pc.power.status == std::vector<std::uint32_t>({0x80004005, 0}));
+  CHECK_EQ(pc.power.opened, 1);
+}
+
+TEST_CASE("shutdown: a service that is switched on later, off and on again") {
+  pc pc(false);
+  pc.at(50, [&] { pc.host.add(pc.power.device); });
+  pc.at(60, [&] { pc.host.rescind(pc.power.device); });
+  pc.at(90, [&] { pc.host.add(pc.power.device); });
+  pc.at(100, [&] { pc.power.ask(); });
+  CHECK(pc.vm.run(go(pc.vm)) == power_wish::off);
+  CHECK(pc.now() < 100.1);
+  CHECK_EQ(pc.power.opened, 2);
+}
+
+TEST_CASE("shutdown: it ends without a wish when it is asked to") {
+  for (const bool offered : {true, false}) {
+    pc pc(offered);
+    CHECK(!pc.vm.run(go_within(pc.vm, seconds(4))).has_value());
+    CHECK(pc.now() >= 4);
+    CHECK(pc.now() < 4.2);
+    CHECK(pc.power.status.empty());
+    CHECK_EQ(pc.vm.pages_out(), 0);
+  }
+}
+
+TEST_CASE("shutdown: a service that does not work is met again and again, not faster and faster") {
+  pc refusing;
+  refusing.power.device.refuse_open = true;
+  int opens = 0;
+  CHECK(!refusing.vm.run(go_within(refusing.vm, seconds(300))).has_value());
+  opens = static_cast<int>(refusing.host.count(hv::channel_message_type::open));
+  CHECK(opens >= 6); // after 1, 2, 4, 8, 16, 32, 60, 60 s
+  CHECK(opens <= 12);
+  CHECK_EQ(refusing.vm.pages_out(), 0);
+
+  pc old;
+  old.power.kinds = {{1, 0}};
+  CHECK(!old.vm.run(go_within(old.vm, seconds(300))).has_value());
+  CHECK(old.power.opened >= 6);
+  CHECK(old.power.opened <= 12);
+}
+
+TEST_CASE("shutdown: no memory is said at once") {
+  pc pc;
+  pc.vm.no_memory = true;
+  bool said = false;
+  try {
+    (void)pc.vm.run(go(pc.vm));
+  } catch (const vtr::out_of_space& failed) {
+    said = failed.is(hv::guest_error::no_memory);
+  }
+  CHECK(said);
+}
