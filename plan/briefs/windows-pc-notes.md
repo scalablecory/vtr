@@ -30,6 +30,13 @@ Since a596484f9:
   [a patch](../reviews/2026-12-27-ci-drops-vtr-seed.patch) does the same in
   `tools/ci/run.py`, which is yours. Until then a search says that only one seed was run,
   but ctest shows a passing test's output only with `-V`.
+  - **For `netstack`, if you want it:** [a
+    patch](../reviews/2026-12-27-netstack-outage.patch) puts the bulk transfer's 20 seeds
+    on `sim::search` and adds a case in which nothing passes for 0.3 to 8 s in the middle
+    of the upload (50 seeds; the bulk cases take 0.7 s together). `tcp` with no
+    retransmission timer after the first timeout still passes the 20 uploads; the new case
+    breaks at seed 1, with 41,944 of 2,097,152 bytes received. It is no hole in your
+    tests: at least seven of `tcp`'s own cases fail with that fault.
 - **Tools for many worktrees on one disk** (2026-12-27, tools batch 23, after a full disk
   stopped this PC). `tools/merge.py builds` lists whose build folders can go and why the
   others stay, `--delete NAME` deletes one's; `tools/half_written.py` finds what a crash

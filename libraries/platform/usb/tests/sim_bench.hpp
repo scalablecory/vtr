@@ -2,11 +2,10 @@
 // ECM function on its port), root-port enumeration, and an ECM device brought up on it.
 #pragma once
 
-#include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
-#include <vtr/sim/world.hpp>
+#include <vtr/sim/test_bench.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
@@ -24,41 +23,29 @@ using usb::testing::ecm_model;
 using usb::testing::sim_host;
 
 // A simulated bus: virtual time, an executor, the host, an ECM function on its port.
-struct bench {
+struct bench : sim::test_bench {
   explicit bench(ecm_model::options o = {}, unsigned channels = 4) : hc(channels), fn(o) {
     hc.attach(&fn);
   }
-  ~bench() { hc.shutdown(); }
-  sim::world w;
-  sim::virtual_clock clock{w};
-  exec::executor ex{time::clock_ref(clock)};
+  ~bench() override { hc.shutdown(); }
+  sim::world& w = world;
+  exec::executor& ex = loop;
   sim_host hc;
   ecm_model fn;
   fixed_buffer_pool<2048, 32> pool;
 
-  // Runs until `t` finishes; false on a stall (nothing to do, no timer), after `limit`
-  // of virtual time, or after `max_spins` turns of the loop (a spin).
-  bool run(task<void> t, time::duration limit = time::seconds(60), int max_spins = 1'000'000) {
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
-    const time::instant end = w.now() + limit;
-    for (int spins = 0; !hook.done; ++spins) {
-      if (spins > max_spins)
+  // Runs until `t` finishes; false on a stall (nothing to do, no timer), when it takes
+  // longer than `within` of virtual time, or after more than `max_turns` turns of the loop (a
+  // spin, also one in which a little time passes at each turn).
+  bool run(task<void> t, time::duration within = time::seconds(60), int max_turns = 1'000'000) {
+    struct counted {
+      int turns = 0;
+      bool poll() noexcept {
+        ++turns;
         return false;
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= hc.poll();
-      if (progress)
-        continue;
-      const time::instant d = ex.next_timer();
-      if (d == time::instant::max() || d > end)
-        return false;
-      w.wait(d);
-    }
-    return true;
+      }
+    } counter;
+    return try_run(std::move(t), within, hc, counter) == end::done && counter.turns <= max_turns;
   }
 };
 
