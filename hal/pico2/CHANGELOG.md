@@ -16,6 +16,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   `i2s` takes it. The simulated board has an amplifier that takes the samples from the
   pins. New dependencies on `i2s` and `buffer`. Known hazard: a sound that is cut off
   clicks.
+- `usb_text`, text over the USB cable that powers the board (decision 0280), and
+  `usb_text_as` for a board with a number of its own. It goes on after the program's end,
+  and with `watchdog` a panic's words are said after the restart. The simulated board has a
+  computer at its cable. New dependency on `usb-device`. Known hazards: "A long
+  computation while the computer meets the board", "The number that the computer sees".
+- A usage guide, whose first program talks over the cable.
 - The list says each pin's level at rest (`rest.hpp`): until the program writes, and again
   after a panic, a fault or the end. The start-up sets it, also after the watchdog's
   restart; `started_the_board` tells whether a watchdog's restart was the cause.

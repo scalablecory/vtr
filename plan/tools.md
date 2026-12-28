@@ -2966,6 +2966,16 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N170.** From the self-review of a secret that a program keeps (2026-12-28).
+  - [ ] The gate of a component whose public header changed compiles its users on
+    linux-gcc and runs nothing: `net-linux` leaked the name `vtr::secrets` into each
+    network program, and 820 `.cpp` files say `using namespace vtr;`.
+  - [ ] It says which `vtr` headers and namespaces a public header newly brings.
+  - [ ] `mutate.py` names the case that skips in an oracle and proposes a `filter`, before
+    it compiles the mutants.
+  - [ ] 41 entries that had been run from a list in the scratchpad counted as "never ran"
+    at the gate: why?
+  - [ ] `check.py test NAME -p A,B` runs the presets side by side.
 - [ ] **N169.** A check that notices LLVM #230940, where Clang for Windows loses a value
   on its way out of a `try` and a destructor may act twice
   (`bug-reports/clang/003-value-lost-between-exception-pads/`). (The PC's lead asked for

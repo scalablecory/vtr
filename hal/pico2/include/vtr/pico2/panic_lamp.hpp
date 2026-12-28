@@ -11,7 +11,9 @@
 // Every other pin that the program drove has the level of the list (rest.hpp).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vtr/pico2/pins.hpp>
 #include <vtr/pico2/rest.hpp>
 #include <vtr/pico2/start_error.hpp>
@@ -34,9 +36,10 @@ void blink_round(std::uint8_t blinks, auto&& write, auto&& rest) noexcept {
 }
 
 // Never returns. It takes the pins out of their reset, where they still are after a panic that
-// came before the start.
-template <class Chip>
-[[noreturn]] void show_panic(const Chip& chip) noexcept {
+// came before the start. `meanwhile()`, if there is one, is called again and again, some thousand
+// times in each half of a blink; it makes the blinks longer by its own time.
+template <class Chip, class Meanwhile = std::nullptr_t>
+[[noreturn]] void show_panic(const Chip& chip, Meanwhile meanwhile = {}) noexcept {
   using namespace rp2350;
   using registers = typename Chip::registers;
   resets<registers> held(chip.at(base::resets));
@@ -54,9 +57,14 @@ template <class Chip>
     blink_round(
         detail::blinks, [&](bool on) { pins.write(led_pin, on); },
         [&] {
-          for (std::uint32_t n = turns; n != 0; --n)
+          for (std::uint32_t n = turns; n != 0; --n) {
             asm volatile("");
+            if constexpr (!std::is_same_v<Meanwhile, std::nullptr_t>)
+              if (n % 1024 == 0)
+                meanwhile();
+          }
         });
+  (void)meanwhile;
 }
 
 } // namespace vtr::pico2

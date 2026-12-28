@@ -12,10 +12,23 @@
 #include <vtr/throw_trace/print.hpp>
 #include <vtr/throw_trace/printer.hpp>
 
+#if !__STDC_HOSTED__
+// What an image's platform wants done before the first word of a program that ends: a motor's pin
+// let go, since the text takes milliseconds. Null where the platform has none.
+extern "C" [[gnu::weak]] void vtr_program_ends() noexcept;
+#endif
+
 namespace vtr::throw_trace {
 namespace {
 
 constexpr std::string_view heading = "terminate, with this exception:\n";
+
+#if !__STDC_HOSTED__
+void tell_platform() noexcept {
+  if (vtr_program_ends != nullptr)
+    vtr_program_ends();
+}
+#endif
 
 void print_last(const std::exception_ptr& thrown) noexcept {
   detail::write_line(heading);
@@ -85,6 +98,9 @@ void print_uncaught() noexcept {
 // Not in an opened namespace: that would make coro's one this component's as well, to the
 // footprint checks (tools/registry.py).
 void vtr::detail::escaped_detached(const char* name, const std::exception_ptr& failure) noexcept {
+#if !__STDC_HOSTED__
+  vtr::throw_trace::tell_platform();
+#endif
   vtr::throw_trace::print_last(failure);
   panic_escaped(name, failure);
 }
@@ -93,6 +109,7 @@ void vtr::detail::escaped_detached(const char* name, const std::exception_ptr& f
 #if !__STDC_HOSTED__
 namespace std {
 void terminate() noexcept {
+  vtr::throw_trace::tell_platform();
   vtr::throw_trace::print_current();
   vtr_panic_handler("std::terminate", "", 0);
 }

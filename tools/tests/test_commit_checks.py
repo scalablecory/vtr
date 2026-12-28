@@ -260,7 +260,9 @@ finally:
         path = self.root / 'message'
         for text, why in ((None, 'cannot be read'), ('\n', 'is empty'),
                           ('subject\n\nbody\n', 'does not end with a Co-Authored-By line'),
-                          (good + 'more\n', 'does not end with')):
+                          (good + 'more\n', 'does not end with'),
+                          (good + '\nA-Session: 1\n', 'does not end with'),
+                          ('subject\n\nA-Session: 1\n', 'does not end with')):
             with self.subTest(why):
                 if text is not None:
                     path.write_text(text)
@@ -268,8 +270,9 @@ finally:
                 self.assertEqual((status, out.count('\n')), (2, 1), out)
                 self.assertIn(why, out)
         self.assertIn('cannot be read', self.run_it('--message', str(self.root))[1])  # a directory
-        path.write_text(good)
-        self.ran('--message', str(path))
+        for text in (good, good + 'A-Session: https://a.b/1\n'):
+            path.write_text(text)
+            self.ran('--message', str(path))
 
     def test_the_text_of_the_last_commit_is_refused_also_behind_a_merge(self):
         message = self.to_commit()

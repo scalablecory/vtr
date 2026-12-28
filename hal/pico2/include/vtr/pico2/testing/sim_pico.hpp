@@ -33,8 +33,11 @@
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/pico2/basic_computer.hpp>
+#include <vtr/pico2/last_words.hpp>
 #include <vtr/pico2/testing/sim_sound.hpp>
+#include <vtr/pico2/testing/sim_usb.hpp>
 #include <vtr/pico2/testing/sim_wires.hpp>
+#include <vtr/pico2/text_sink.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/pwm.hpp>
@@ -82,6 +85,9 @@ public:
     [[nodiscard]] std::uint32_t dma_address(const void* memory, std::size_t size) const {
       return of_->sound.dma.address_of(memory, size);
     }
+    [[nodiscard]] last_words& words() const noexcept { return of_->words; }
+    void go_on_after_end(const after_end* what) const noexcept { of_->ending = what; }
+    [[nodiscard]] std::uint32_t build() const noexcept { return of_->build; }
 
   private:
     sim_pico* of_;
@@ -108,6 +114,28 @@ public:
   rp2350::testing::pwm_model pwm;
   // PIO0, the DMA, and an amplifier: `sound.connect(20, 18)`.
   sim_sound sound{pins};
+  // The USB socket, for a sim_computer (sim_usb.hpp).
+  sim_usb usb;
+  // The memory that no start-up clears, and what the program's part goes on with after its end.
+  last_words words{};
+  const after_end* ending = nullptr;
+  std::uint32_t build = 1; // which program is on the board
+  // The program computes for so long, and touches no register.
+  void compute(time::duration much) noexcept { pass(much.ns); }
+  // The end of the program, as a start-up does it: `last` is said, and what goes on after the end
+  // is called for so long.
+  void end_program(const char* last, time::duration much) {
+    if (ending != nullptr)
+      ending->over();
+    if (*last != '\0')
+      say(last);
+    serve_after_end(much);
+  }
+  void serve_after_end(time::duration much) {
+    for (const std::int64_t end = now_ns_ + much.ns; now_ns_ < end; pass(20'000))
+      if (ending != nullptr)
+        ending->serve();
+  }
   // When it ends the chip would start anew. The board only notes that, and counts it as a fault.
   rp2350::testing::watchdog_model dog;
   // What the end of the watchdog does to the chip, now: every block goes into its reset, and each
@@ -117,6 +145,7 @@ public:
     pins.reset_sio();
     sound.listen();
     dog.begin_anew();
+    ending = nullptr;
     enabled_ = pending_ = 0;
     masked = false;
   }
@@ -165,7 +194,7 @@ public:
     return in_reset + unknown + ticks.unknown + taken + clocks.faults() + pins.faults() +
            timer.s.faults() + i2c[0].faults() + i2c[1].faults() + uart[0].faults() +
            uart[1].faults() + pwm.registers.faults() + pwm.cut + pwm.unmodelled + sound.faults() +
-           dog.registers.faults() + dog.psm.faults() + (dog.ended ? 1 : 0);
+           dog.registers.faults() + dog.psm.faults() + (dog.ended ? 1 : 0) + usb.faults();
   }
   // The interrupt lines that the program has enabled.
   [[nodiscard]] std::uint64_t enabled() const noexcept { return enabled_; }
@@ -252,6 +281,7 @@ private:
       sound.dma.reset();
     if (lost(block_reset::pio0))
       sound.pio.reset();
+    usb.model.hold_in_reset(lost(block_reset::usbctrl));
   }
   static constexpr bool is_pll(unsigned bit) noexcept {
     return bit == static_cast<unsigned>(rp2350::block_reset::pll_sys) ||
@@ -286,6 +316,8 @@ private:
         up |= std::uint64_t{1} << io_bank0_line;
     if (pwm.interrupt())
       up |= std::uint64_t{1} << rp2350::pwm_interrupt_line;
+    if (usb.model.interrupts())
+      up |= std::uint64_t{1} << usb_line;
     return up | sound.lines();
   }
   void look() noexcept {
@@ -333,6 +365,7 @@ private:
     sound.pass(counted(sound_part_, clocks.sys_hz()));
     dog.tick(counted(dog_part_, runs(3u << 17) ? ticks.watchdog.hz(clocks.ref_hz()) : 0));
     now_ns_ = ns;
+    usb.pass(ns);
     chips_time.advance(static_cast<std::uint64_t>(ns / 1000) - chips_time.now_us());
     for (sim_uart& u : uart)
       u.pass(ns, clocks.peri_hz(), pins);
@@ -376,6 +409,9 @@ private:
       }
       if (sound.can_interrupt(enabled_) && (next < 0 || next > sound_look_ns))
         next = sound_look_ns;
+      if (const std::int64_t computer = usb.until_computer();
+          computer >= 0 && (next < 0 || computer < next))
+        next = computer;
       if (next < 0)
         vtr::panic("sim_pico: the program sleeps for ever: no interrupt that it enabled can come");
       pass(next);
@@ -384,7 +420,7 @@ private:
     slept_ns += now_ns_ - from;
   }
 
-  static constexpr unsigned io_bank0_line = 21;
+  static constexpr unsigned io_bank0_line = 21, usb_line = 14;
   // How often a sleep looks for an interrupt of the PIO or the DMA: a sixth of a frame.
   static constexpr std::int64_t sound_look_ns = 3'400;
 
