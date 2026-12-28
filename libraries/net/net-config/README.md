@@ -262,7 +262,7 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (80 cases): a thousand names at once; three name servers that disagree;
+`net_machine_test` (81 cases): a thousand names at once; three name servers that disagree;
 `net::network`'s contract on `machine`, and the names contract of `neighbors` on its
 `machine_name`; `neighbors`' list of printers on it, with and without a cable and beside a
 name, and a browser when the cable was out for a moment and when its card has another

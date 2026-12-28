@@ -83,6 +83,13 @@ TEST_CASE("machine: a hundred names at once are all found, a thousand too, and a
   }
 }
 
+TEST_CASE("machine: its lookups take all its sockets but four, and one at least") {
+  CHECK_EQ(net::detail::ports_for_names(16), 12u);
+  CHECK_EQ(net::detail::ports_for_names(5), 1u);
+  CHECK_EQ(net::detail::ports_for_names(4), 1u);
+  CHECK_EQ(net::detail::ports_for_names(0), 1u);
+}
+
 TEST_CASE("machine: with the fewest sockets that it may have, a hundred names at once are found "
           "through what is left of them") {
   office_far_away in({.limits = {.udp_sockets = 4}});

@@ -93,7 +93,9 @@ TEST_CASE("dns crowd: a port takes questions no longer when so many slow names c
     in.run([](crowd& on, std::size_t count) -> task<void> {
       const std::array all{server, nobody, third};
       on.names.take_servers(std::span(all).first(count));
-      for (int i = 0; i < 12'000; ++i) { // 1,500 a second; each is asked up to three times
+      // 1,500 a second; each is asked up to three times. With 16 s of them the line is so long
+      // that all the ports are open.
+      for (int i = 0; i < (count == 1 ? 24'000 : 12'000); ++i) {
         on.start(std::format("name{}.test", i));
         if (i % 300 == 299)
           (void)co_await on.bench.loop.sleep_for(milliseconds(200));
@@ -101,11 +103,29 @@ TEST_CASE("dns crowd: a port takes questions no longer when so many slow names c
       (void)co_await on.bench.loop.sleep_for(seconds(120));
     }(in, servers));
     CHECK(in.sockets.most_open <= 12u);
+    CHECK(servers != 1 || in.sockets.most_open == 12u);
     CHECK(in.oldest_port_joined() < milliseconds(servers == 1 ? 2100 : 3440));
     CHECK_EQ(in.ports_seen_by_two(), 0u);
     CHECK_EQ(in.sockets.open_now, 0u);
     // They did stand in line: the last lookups took longer than the servers' own time.
     CHECK(in.ends.back().took > seconds(15));
+  }
+}
+
+TEST_CASE(
+    "dns crowd: ten names at once have six ports to themselves with one server, and share one "
+    "with three, whose other ports are kept back") {
+  for (const std::size_t servers : {1uz, 3uz}) {
+    crowd in(12);
+    in.run([](crowd& on, std::size_t count) -> task<void> {
+      const std::array all{server, nobody, third};
+      on.names.take_servers(std::span(all).first(count));
+      for (int i = 0; i < 10; ++i)
+        on.start(std::format("name{}.test", i));
+      (void)co_await on.bench.loop.sleep_for(seconds(1));
+    }(in, servers));
+    CHECK_EQ(in.found(), 10u);
+    CHECK_EQ(in.sockets.opened, servers == 1 ? 6u : 1u); // the other four join them
   }
 }
 
@@ -171,7 +191,7 @@ TEST_CASE("dns crowd: a crowd of a server that takes 7 or 9 s is answered, thoug
       (void)co_await on.bench.loop.sleep_for(seconds(40));
     }(in));
     CHECK_EQ(in.found(), 6000u);
-    CHECK(in.sockets.most_open < 12u); // nobody wanted the socket of an old port
+    CHECK(in.sockets.most_open < 12u); // no old port had to close for another
     CHECK(in.oldest_port_joined() < milliseconds(2100));
   }
 }

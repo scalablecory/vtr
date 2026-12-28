@@ -1,6 +1,6 @@
 # 0281: Many names at once
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-28)
 - Date: 2026-12-28
 - Phase: 12m
 - Governs: `libraries/net/dns/`, `libraries/net/net-config/`, `hal/linux/dns-linux/`,
@@ -28,10 +28,12 @@ descriptors end somewhere too.
    port is to one server. It takes questions for a youth `t` and closes with its last one,
    which lasts 10 s at most (three waits, so that a late answer to the first asking still
    counts). What stood in the pace's line on its way, and would last longer, stays all the
-   same until somebody wants a port and finds no socket for it. Then it asks the rest as a
-   new question from another port, and an answer to the old one is lost. (At first it
-   moved whether or not a socket was wanted: of 6,000 names in 4 s, from a server that
-   takes 7 s, 5,228 were found, with 8 of the 12 ports open. Now all are.) Each of `s`
+   same while there is a socket for another port. With none left it asks the rest as a new
+   question from another port, and an answer to the old one is lost. (At first it always
+   moved: of 6,000 names in 4 s, from a server that takes 7 s, 5,228 were found, with 8 of
+   the 12 ports open. Now all are, also of 20,000. To wait until somebody had asked for a
+   socket in vain was tried too: under 24,000 names in 16 s, of a server that says
+   nothing, a port then took questions for 4.65 s, and with this rule 2.0 s.) Each of `s`
    servers has `r` ports in reserve, and a port of the reserve is opened only when its
    server has no young one. So they begin `t` apart, and with `t` = 10 s / (`r` - 1) the
    first has closed when the last grows old. The ports beyond `s` times `r` are for
@@ -195,7 +197,9 @@ them and is not built: it would be a limit to know of.
 - `libraries/net/dns/tests/dns_shared_ports_test.cpp`: each lookup of a crowd compared
   with the same one on a port of its own, end and nanosecond.
 - `libraries/net/dns/tests/dns_crowd_ports_test.cpp`: the bounds of item 1 over three
-  minutes of silent servers, with 16, 8 and 4 sockets and one to three servers.
+  minutes of silent servers, with 16, 8 and 4 sockets and one to three servers; 6,000
+  names in 4 s from a server that takes 7 or 9 s; an answer that comes when no buffer is
+  free.
 - `libraries/net/dns/tests/dns_crowd_model_test.cpp`: two minutes of names that many want,
   at random, with the pace and 16 sockets, against what their servers say.
 - `hal/linux/dns-linux/tests/dns_linux_dropped_test.cpp` and `dns_windows_test`: the task

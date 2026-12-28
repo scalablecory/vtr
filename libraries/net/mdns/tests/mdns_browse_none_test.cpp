@@ -434,15 +434,15 @@ TEST_CASE("mdns-browse-none: it is taken back by a goodbye, by a record that is 
 }
 
 TEST_CASE("mdns-browse-none: a place too is asked for once its denial says goodbye") {
-  for (const bool goodbye : {false, true}) {
+  // A time to live with the top bit is none (RFC 2181 8).
+  for (const std::uint32_t ttl : {120u, 0u, 0x80000001u}) {
     follower f(with({}));
     f.hear(message().ptr(service, 86400).has_only(service, {}));
     f.run(seconds(5));
     const instant since = f.now;
-    if (goodbye)
-      f.hear(message().has_only(service, {}, 0));
+    f.hear(message().has_only(service, {}, ttl));
     f.run(seconds(2));
-    CHECK_EQ(how_often(f, service, dns::type_srv, since), goodbye ? 2u : 0u);
+    CHECK_EQ(how_often(f, service, dns::type_srv, since), ttl == 120 ? 0u : 2u);
   }
 }
 

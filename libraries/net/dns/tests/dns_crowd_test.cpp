@@ -103,12 +103,16 @@ TEST_CASE("dns crowd: a report that a datagram was refused ends nobody's questio
 }
 
 TEST_CASE("dns crowd: nobody joins a port whose socket has failed") {
-  crowd in;
+  crowd in(2);
   in.sockets.fails = 1;
+  in.react = [](const seen_query& query) { // the second one stays on the port
+    return reaction{.script = {.any_other = address},
+                    .delay = milliseconds(query.name == "second" ? 100 : 10)};
+  };
   in.run([](crowd& on) -> task<void> {
     on.start("first.test");
     on.start("second.test");
-    (void)co_await on.bench.loop.sleep_for(milliseconds(20)); // one of them saw the failure
+    (void)co_await on.bench.loop.sleep_for(milliseconds(20)); // the first one saw the failure
     CHECK_EQ(on.sockets.opened, 1u);
     on.start("third.test");
     (void)co_await on.bench.loop.sleep_for(seconds(20));

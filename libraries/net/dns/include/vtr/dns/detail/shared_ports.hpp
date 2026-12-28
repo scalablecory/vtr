@@ -78,8 +78,8 @@ public:
 
   // The longest that a question stays on a port: a server's three waits of a resolver's default
   // config, so that a late answer to the first asking still counts. One that the pace held up on
-  // its way stays longer while there is a socket for whoever comes; when there was none, it asks
-  // the rest from another port, as a new question, and the answer to the old one is lost.
+  // its way stays longer while there is a socket for another port; with none left it asks the rest
+  // from another port, as a new question, and an answer to the old one is lost.
   static constexpr time::duration drain = time::seconds(10);
   // The shortest youth of a port.
   static constexpr time::duration shortest_youth = time::seconds(2);
@@ -133,13 +133,13 @@ public:
     if (open_ones < free_ || (young == nullptr && open_ones < most_)) {
       auto fresh = open_port(now, server);
       if (fresh) {
-        wanted_ = false;
+        wanted_ = open_ones + 1 >= most_; // it was the last one: the next needs an old one's end
         return place(**fresh);
       }
       if (known == nullptr)
         return std::unexpected(fresh.error());
     }
-    wanted_ = wanted_ || young == nullptr; // the old ones are to close
+    wanted_ = wanted_ || young == nullptr; // the source has fewer than it was said to have
     if (known == nullptr)                  // all have failed, or are full
       return std::unexpected(io::error::no_descriptors);
     return place(*known);
@@ -158,7 +158,7 @@ private:
           server(to) {}
     plain_socket socket;
     time::instant opened;
-    time::instant closes; // while one is wanted, no question asks here whose wait would end later
+    time::instant closes; // while `wanted`, no question asks here whose wait would end later
     bool* wanted;         // wanted_
     endpoint server;      // that its first question went to, and all others while there is a choice
     intrusive_list<place> questions;
@@ -185,7 +185,7 @@ private:
     return made;
   }
   static void close(port* gone) noexcept {
-    *gone->wanted = false; // there is a socket for it now
+    *gone->wanted = false; // now there is a socket
     gone->~port();
     alloc::default_pool::deallocate<sizeof(port), alignof(port)>(gone);
   }
@@ -195,7 +195,7 @@ private:
   std::uint16_t most_;         // ports open at once
   std::uint16_t free_ = 0;     // of them, for whoever comes
   std::uint32_t youth_ms_ = 0; // so long a port takes questions
-  bool wanted_ = false;        // a question found no young port and no socket for one since
+  bool wanted_ = false;        // no socket is left for another port: an old one is to close
   intrusive_list<port> ports_;
   pace<Pace> line_;
 };
@@ -298,8 +298,8 @@ public:
     }
     return false;
   }
-  // When the question is to have left the port, so that another can be opened. While nobody wants
-  // one it may stay: an answer to its first asking would find the port closed.
+  // When the question is to have left the port, so that another can be opened. While there is a
+  // socket for that it may stay: an answer to its first asking would find the port closed.
   [[nodiscard]] time::instant closes_by() const noexcept {
     return *on_->wanted ? on_->closes : time::instant::max();
   }

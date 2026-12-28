@@ -1251,6 +1251,9 @@ Each batch of 12l appends its components' items under its own heading below.
         | 30 | `block`, `drive`, `exfat`, `fat`, `kept`, `flash`, `partition` | leave: they cut the power at every write, where a seed only makes the bytes |
         | 19 | `gpsdo`, `clocksim` and four others, `sync`, `random`, `hyperv`, `hyperv-board` | leave: numbers in, numbers out, and no messages to tell of |
 
+        Those of `mdns`, `neighbors` and `net-config` were to be done with the batch of
+        2026-12-28, which did not come to them; its own new tests have searches.
+
         And 140 files make a `virtual_clock` by hand, 73 with a loop of their own that ends
         with their task: a `sim::test_bench` is both.
       - [ ] Five of our loops say more than is so. 19 of them, all over a lossy network,
