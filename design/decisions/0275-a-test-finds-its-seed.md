@@ -96,6 +96,10 @@ knew its number and nothing else: no line anywhere said that a message had been 
 - 2,000 seeds over UDP and 300 of TCP over Ethernet, with every fault, gave the same trace
   hash, count and end time before and after, watched and not. `simulation_story_test`
   keeps twelve such hashes.
+- The traces of 520 tests from before and after (482 programs, 115,875 simulated worlds)
+  are the same but for two: `sd_test` has the 1,000 runs of its new searches, and
+  `mdns_test` differs from itself in 36 of its 548 worlds from one start to the next,
+  because its seed is the address of a variable.
 - With a TCP that sets no timer after its first timeout, `netstack`'s twenty uploads pass,
   and the case with an outage breaks at seed 1
   (`plan/reviews/2026-12-27-netstack-outage.patch`).
