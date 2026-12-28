@@ -1007,6 +1007,10 @@ Done:
   gate, over an hour after they were written; that gate's tidy step took 7 s for the 59
   files of seven components, on a built tree. (From the self-review of a chip on a wire,
   2026-12-27.)
+- [ ] **C81.** `check.py precheck NAME` also runs the `*_frames` tests of NAME whose
+  program is built (about 2 s each). A new coroutine in `usb::sockets` had no budget: that
+  was told by the closing gate, over three hours after its commit, and the gate had to run
+  again. (From the self-review of a Pi in a screenful, 2026-12-27.)
 
 ## D. footprint.py and image sizes
 
@@ -2298,6 +2302,11 @@ Done:
 - [x] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed, and
   `--fix --whole` refuses a file under `plan/`: on a whole file it had rewrapped other
   sessions' paragraphs, 1,760 lines of 12m's file among them. (12l usage6, 2026-12-25.)
+- [ ] **G75.** `usage.py check`, which `commit_checks.py` runs, also tells of a changed
+  guide what `check_release.py` finds in its shape and its grade: a first section that
+  does not open with a whole example, a gap that the README does not state. The commits of
+  two guides passed it, and the gate's release step refused both. (From the self-review of
+  a Pi in a screenful, 2026-12-27.)
 
 ## H. Perf, bench and the lock
 

@@ -4607,8 +4607,12 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [ ] `dwc2_root_watch_test` takes 19 to 75 s on linux-gcc and 93 to over 120 s in
             the unoptimized standalone build, whose limit is 120 s: a gate failed by it
             once and passed the next time, with main's build of the test as slow as the
-            branch's. `dwc2_next_port_test` takes 63 s there. Wanted: smaller, or split
-            as `dwc2_sockets_test` is.
+            branch's. `dwc2_next_port_test` takes 63 s there. Each of its two cases makes
+            566 beds of 3.9 simulated seconds, with a look every 125 µs: 17.7 million
+            looks. More than half of that time is the end of a bed: `~watch_case()` always
+            lets 2 s go by. In a changed copy that stops when each `run()` has ended it was
+            8.6 million, and the contract still held. Wanted: that, after a look at what
+            an early end no longer sees (a watcher that acts after its `run()`).
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by

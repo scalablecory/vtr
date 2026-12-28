@@ -382,7 +382,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   the code and answer each with a test yourself; the reader gets the list and what is
   left. For whatever has two halves or shares a port, the list is a table: every way to
   end against everybody who is still there. For a device: what if it was already so before
-  the program began, stops in the middle, or never stops? For what judges (a test helper,
+  the program began, stops in the middle, or never stops? For a promise about what comes
+  over a wire: what can come, when, who looks when, and what nobody can see; the reader
+  gets that table before there is code. For what judges (a test helper,
   a check, a gate): each thing that it can be asked against each way in which it could
   stay silent, and each sentence that it prints against what else could be so. A finding
   is repaired as its cell of such a table, not as the reader's case.
@@ -718,7 +720,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   it); when it is skipped although a required library changed, the output names the
   cheaper check. While a batch is open, `check.py gate --changed`; a finished item is
   gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its log), not
-  only its last lines, and fix them all before the next run.
+  only its last lines, and fix them all before the next run. That holds for an early gate
+  too: a line that is left there, without its reason in your notes, is found again by the
+  closing gate, which then runs twice.
 
 ## Before you report
 
