@@ -45,6 +45,15 @@ constexpr bool has_name(const partition::partition_info& part, std::u16string_vi
   return all.substr(0, all.find(u'\0')) == name;
 }
 
+// Whether block 1 is a GPT's header, damaged or not.
+constexpr bool begins_gpt(std::span<const std::byte> block) noexcept {
+  constexpr std::string_view signature = "EFI PART";
+  for (std::size_t i = 0; i < signature.size(); ++i)
+    if (block[i] != static_cast<std::byte>(signature[i]))
+      return false;
+  return true;
+}
+
 constexpr error not_ours(partition::contents what) noexcept {
   switch (what) {
   case partition::contents::table:
@@ -206,7 +215,11 @@ auto basic_drive<D, System, Clock>::same_medium(bool may_be_unreadable) -> task<
       const std::uint32_t size = window_.geometry().block_size;
       for (int left = tries;;) {
         window_.forget_failure();
-        const auto got = co_await window_.read_blocks(0, 1, vtr::lease::borrow(work().first(size)));
+        // Any block will do. The first one may be the one that cannot be read, and the next is its
+        // copy.
+        const std::uint64_t at = (tries - left) % 2 == 0 ? 0 : System::first_block_copy;
+        const auto got =
+            co_await window_.read_blocks(at, 1, vtr::lease::borrow(work().first(size)));
         if (got.status)
           break;
         const bool is_gone = detail::medium_is_gone(got.status.error());
@@ -279,6 +292,7 @@ template <io::block_device D, class System, class Clock>
 void basic_drive<D, System, Clock>::drop() noexcept {
   volume_.abandon();
   open_ = lent_ = asked_ = broken_off_ = false;
+  window_.mounted(nullptr);
   window_.forget_failure();
   if (!window_.may_hold_memory())
     memory_.release();
@@ -346,7 +360,7 @@ bool basic_drive<D, System, Clock>::take_memory(std::uint32_t block_size) {
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::open_volume(bool read_only, mender mends, repairs which)
     -> task<cause> {
-  cause failed = co_await find_volume();
+  cause failed = co_await find_volume(nullptr, true);
   if (!failed && beside_damaged_)
     failed = co_await is_shown_ours();
   if (!failed)
@@ -375,11 +389,14 @@ template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::mount(bool read_only) -> task<cause> {
   // First, so that a medium that goes away meanwhile is another one.
   seen_.opened(window_.device());
+  window_.mounted(&seen_);
   auto mounting = System::mount(volume_, window_, sectors(), read_only);
   const auto mounted = co_await std::move(mounting);
   open_ = mounted.has_value();
-  if (open_)
+  if (open_) {
+    window_.forget_failure(); // of a block that has a copy
     co_return cause{};
+  }
   if (mounted.error() == System::no_volume && window_.has_all())
     co_return co_await what_is_there();
   co_return why(mounted.error());
@@ -410,7 +427,8 @@ bool basic_drive<D, System, Clock>::may_be_meant(
 // counts the volumes in `out_there`.
 template <io::block_device D, class System, class Clock>
 template <class Other>
-auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> task<cause> {
+auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there, bool asks_copy)
+    -> task<cause> {
   std::expected<partition::table<>, partition::error> found;
   for (bool looked = false;;) {
     window_.take_all();
@@ -430,6 +448,12 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
     }
     if (looked) {
       const errc code = window_.failure() ? *window_.failure() : errc::not_connected;
+      if (asks_copy && !found && partition_.empty() && !detail::medium_is_gone(code)) {
+        beside_damaged_ = false;
+        const bool is_whole = co_await is_one_volume();
+        if (is_whole)
+          co_return cause{};
+      }
       co_return device_failure(code);
     }
     looked = true;
@@ -453,9 +477,13 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
     if (!may_be_meant(part))
       continue;
     if (partition_.empty()) {
-      if (const cause failed = co_await read_first_block(part.first))
-        co_return failed;
-      if (!System::begins_volume(first_block(), window_.geometry().block_size, part.count)) {
+      if (const cause failed = co_await read_first_block(part.first)) {
+        if (!asks_copy || failed == cause(error::no_medium) || !detail::is_for_files(part))
+          co_return failed;
+        const bool begins = co_await copy_says(part.first, part.count);
+        if (!begins)
+          co_return failed;
+      } else if (!System::begins_volume(first_block(), window_.geometry().block_size, part.count)) {
         const auto other = partition::volume_in(first_block());
         beside_damaged_ = beside_damaged_ ||
                           (detail::is_for_files(part) && (!other || *other == System::on_disk));
@@ -476,6 +504,38 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
   window_.take(chosen->first, chosen->count);
   for_files_ = detail::is_for_files(*chosen);
   co_return cause{};
+}
+
+// Whether the copy of a first block that cannot be read says that a volume of this file system
+// begins at `first`. mount() looks at that copy once more, and closer.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::copy_says(std::uint64_t first, std::uint64_t count)
+    -> task<bool> {
+  if (count <= System::first_block_copy)
+    co_return false;
+  const cause failed = co_await read_first_block(first + System::first_block_copy);
+  co_return !failed && partition::volume_in(first_block()) == System::on_disk &&
+      System::begins_volume(first_block(), window_.geometry().block_size, count);
+}
+
+// For a medium whose block 0 cannot be read, and with it what the medium is: whether one volume of
+// this file system has all of it. One that had such a volume and was divided later may have its
+// copy still. So a GPT's header, or any volume where a first partition begins, is a no.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::is_one_volume() -> task<bool> {
+  const io::block_geometry shape = window_.geometry();
+  cause failed = co_await read_first_block(1);
+  if (failed || detail::begins_gpt(first_block()))
+    co_return false;
+  for (const std::uint64_t at : {63u, 2048u, 8192u, 32768u}) { // of 512 bytes: old PCs, all since,
+    const std::uint64_t block = at * 512 / shape.block_size;   // and cards from the factory
+    if (block >= shape.block_count)
+      break;
+    failed = co_await read_first_block(block);
+    if (failed || partition::volume_in(first_block()))
+      co_return false;
+  }
+  co_return co_await copy_says(0, shape.block_count);
 }
 
 // For a volume that find_volume() took beside a damaged one: which_partition, unless the program's

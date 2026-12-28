@@ -144,7 +144,7 @@ frames.
   `keep()` or `append()` that says so has removed eight.
 - A table with more partitions than `partition::table<>` holds is `which_partition`.
 - On an open drive an `append()` is two writes and two flushes, if the file does not grow
-  into a new cluster, and a `keep()` 13 flushes over FAT and 7 over exFAT. FAT takes one
+  into a new cluster, and a `keep()` 15 flushes over FAT and 7 over exFAT. FAT takes one
   more for each new name in a part of the directory where no long name was. Opening and
   closing takes two or three more. A medium that is there gets no request to look for it.
 - A call on a drive that is held open reads one block, to see whether the medium was away.
@@ -248,7 +248,14 @@ nothing of the disk, has none of the code that looks whose it is.
   hidden: `load()` on a closed drive, which repairs nothing, throws `corrupt`, if `keep()`
   has left no whole copy beside it.
 - **A card that cannot read a sector after a cut.** When that is a sector of the
-  directory, the files in it are lost. `kept` holds one value on such a disk.
+  directory, the files in it are lost. `kept` holds one value on such a disk. What the
+  card has twice is read from the other place, and the repair writes it again: the first
+  block of FAT32 and exFAT, and a sector of FAT's table. exFAT's map of free space is made
+  anew. FAT12 and FAT16, on small cards, have no copy of the first block.
+- **An old copy of a first block can speak for a volume that is gone,** when the block
+  itself cannot be read. The drive does not take it on a disk that has a GPT, or a volume
+  where a first partition begins, nor for a partition whose type is not for files; and it
+  writes only when the `.ours` file is there, or after `repair()`.
 - **After a cut a PC may show only `<name>.1A2B3C4D.new`**, with all of the bytes, until
   the next `keep()` or `append()` to that file.
 - **Somebody who empties the file on a PC**, after such a cut and before the next
@@ -296,6 +303,8 @@ tests are the same cases over exFAT.
   beginning is left; blocks that cannot be read.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
+- `drive_unreadable_test` (9 cases): a first block or a sector of the table that cannot be
+  read, on a drive open and closed; copies that must not be believed.
 - `drive_step_test` (8 cases): each call broken off at each frame. `drive_refused_test` (5
   cases): no pages, and none kept.
 - `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write

@@ -281,6 +281,8 @@
    "vtr::drive::basic_drive<>::write": 256
   },
   "GNU-Debug-async": {
+   "vtr::drive::basic_drive<>::copy_says": 256,
+   "vtr::drive::basic_drive<>::is_one_volume": 384,
    "vtr::drive::basic_drive<>::append": 448,
    "vtr::drive::basic_drive<>::append_once": 448,
    "vtr::drive::basic_drive<>::begin": 256,
@@ -351,6 +353,8 @@
    "vtr::drive::basic_drive<>::write": 320
   },
   "GNU-Debug-exfat-async": {
+   "vtr::drive::basic_drive<>::copy_says": 256,
+   "vtr::drive::basic_drive<>::is_one_volume": 384,
    "vtr::drive::basic_drive<>::append": 448,
    "vtr::drive::basic_drive<>::append_once": 512,
    "vtr::drive::basic_drive<>::begin": 256,

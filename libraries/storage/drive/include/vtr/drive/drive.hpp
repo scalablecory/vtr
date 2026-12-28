@@ -467,8 +467,13 @@ private:
   [[gnu::noinline]] task<cause> mount(bool read_only);
   [[gnu::noinline]] task<cause> mount_again();
   [[gnu::noinline]] task<cause> settle();
+  // `asks_copy`: a volume whose first block cannot be read is taken when its copy says that it is
+  // one. Nobody who chooses what to erase asks a copy: it can be of a volume that is long gone.
   template <class Other = void>
-  [[gnu::noinline]] task<cause> find_volume(volumes_there* out_there = nullptr);
+  [[gnu::noinline]] task<cause> find_volume(volumes_there* out_there = nullptr,
+                                            bool asks_copy = false);
+  [[gnu::noinline]] task<bool> copy_says(std::uint64_t first, std::uint64_t count);
+  [[gnu::noinline]] task<bool> is_one_volume();
   [[gnu::noinline]] task<cause> is_shown_ours();
   [[gnu::noinline]] task<cause> find_medium();
   bool may_be_meant(const partition::partition_info& part) const noexcept;

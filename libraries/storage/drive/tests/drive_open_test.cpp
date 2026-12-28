@@ -124,7 +124,7 @@ TEST_CASE("a first look that fails is made once more, after find_medium()") {
   CHECK(r.append("2\n").ok());
   CHECK_EQ(r.in.looks, 2u);
   r.in.fail_at = 1;
-  r.in.fail_count = 2;
+  r.in.fail_count = 1000; // the whole card, and not only its first block, which can have a copy
   const auto lost = r.append("3\n");
   CHECK(lost.kind == thrown::io_failure);
   CHECK(lost.code == errc::io_failure);
@@ -748,8 +748,15 @@ TEST_CASE("a partition whose first boot region is damaged is taken, and not free
   bytes[2048 * 512 + 110] = std::byte{3}; // the number of FATs
   card one(bytes);
   rig r(&one);
+  // It is read from the second one. To write it wants the first one whole again, which is a repair,
+  // and nothing says that the card is this program's.
+  CHECK(run(r.in, r.on.holds(ours)).ok());
+  CHECK(r.append("1\n").is(drive_error::needs_repair));
+  CHECK(one.bytes() == bytes);
+  REQUIRE(run(r.in, r.on.repair()).ok());
   REQUIRE(r.append("1\n").ok());
   CHECK(loaded(one, ours) == "1\n");
+  CHECK(one.bytes()[2048 * 512 + 110] == std::byte{1});
 
   bytes[2060 * 512 + 110] = std::byte{3}; // and in the second region
   card both(bytes);

@@ -6,6 +6,12 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Fixed: a card whose first block, or a sector of whose FAT, could not be read after a
+  power cut was an I/O failure for ever, though the card has a copy. The drive opens it,
+  repairs it when it is the program's, and goes on. Nothing that erases looks at a copy.
+  New hazard: "An old copy of a first block can speak for a volume that is gone".
+- Changed: a `keep()` over FAT takes two flushes more, so that no cut takes both tables.
+  Usage guide unchanged: the calls are the same.
 - Fixed: on x86, a card that was exchanged for a blank one while `erase_and_format()` or
   `partition_to_erase()` looked at its FAT volume could end the program, by a division by
   zero. Nothing had been written.

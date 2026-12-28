@@ -10,6 +10,7 @@
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/drive/detail/medium.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/legacy.hpp>
@@ -29,6 +30,7 @@ class window {
     window* of;
     Request request;
     bool skipped = false; // skip_reads(): it says nothing about the medium
+    bool reads = false;
     bool await_ready() noexcept { return request.await_ready(); }
     decltype(auto) await_suspend(std::coroutine_handle<> waiter) noexcept {
       return request.await_suspend(waiter);
@@ -39,22 +41,22 @@ class window {
         return done;
       if constexpr (requires { done.status; }) {
         if (!done.status)
-          of->failed(done.status.error());
-        else
-          of->answered_ = true;
+          of->failed(done.status.error(), reads);
+        else if (!of->answered(reads))
+          done.status = std::unexpected(io::error::io_failure);
       } else if (!done) {
-        of->failed(done.error());
+        of->failed(done.error(), false);
       }
       return done;
     }
   };
   template <class Make>
-  auto note(Make make, bool skipped = false) {
+  auto note(Make make, bool skipped = false, bool reads = false) {
     if constexpr (requires(const D& device) {
                     { device.ready() } -> std::same_as<bool>;
                   })
       refuses_ = !device_->ready();
-    return noted<decltype(make())>{this, make(), skipped};
+    return noted<decltype(make())>{this, make(), skipped, reads};
   }
 
 public:
@@ -80,11 +82,23 @@ public:
 
   // The code of the last request that failed, since forget_failure().
   [[nodiscard]] std::optional<errc> failure() const noexcept { return failure_; }
-  void forget_failure() noexcept { failure_.reset(); }
+  void forget_failure() noexcept {
+    failure_.reset();
+    may_read_ = is_another_ = false;
+  }
   // While `on`, a request that failed is the last one until forget_failure(): the device refuses
   // those after it. A medium that was away can be there again at once, and what a volume has in
   // its memory must not get to it.
   void stop_at_failure(bool on) noexcept { stops_ = on; }
+  // While a volume is mounted, from the medium that `from` says (null: none is), a read that failed
+  // is not the last one: what cannot be read may have a copy. On a device that goes on by itself
+  // with another medium (counts_medium) no write follows, whatever stop_at_failure() said, until a
+  // read has succeeded on the same medium. One that another medium answered fails, and so does
+  // everything after it.
+  void mounted(const medium_seen<D>* from) noexcept {
+    mounted_ = from;
+    may_read_ = false;
+  }
   // While `on`, no read gets to the medium, and each fails: for a format of one with blocks that
   // cannot be read, which would else be the last request.
   void skip_reads(bool on) noexcept { skips_ = on; }
@@ -105,18 +119,18 @@ public:
     return note(
         [&] {
           return io::make_legacy_block_op(buffer, [&] {
-            const std::uint64_t at = skips_ ? ~std::uint64_t{0} : on_device(lba, count);
+            const std::uint64_t at = skips_ ? ~std::uint64_t{0} : on_device(lba, count, true);
             return device_->read_blocks(at, count, std::move(buffer), stop);
           });
         },
-        skips_);
+        skips_, true);
   }
   auto write_blocks(std::uint64_t lba, vtr::lease data, io::cancel_token stop = {},
                     io::block_write how = io::block_write::none) {
     const std::uint64_t count = data.size() / shape_.block_size;
     return note([&] {
       return io::make_legacy_block_op(data, [&] {
-        return device_->write_blocks(on_device(lba, count), std::move(data), stop, how);
+        return device_->write_blocks(on_device(lba, count, false), std::move(data), stop, how);
       });
     });
   }
@@ -125,25 +139,53 @@ public:
   }
 
 private:
-  void failed(errc code) noexcept {
-    if (!stops_ || !failure_) // else this one was only refused
+  // Whether the next request must not get to the device, for the one that failed before it.
+  [[nodiscard]] bool stopped(bool read) const noexcept {
+    if (!failure_)
+      return false;
+    if (is_another_)
+      return true;
+    if (may_read_)
+      return counts_medium<D> && !read;
+    return stops_;
+  }
+  void failed(errc code, bool read) noexcept {
+    if (!stopped(read)) { // else this one was only refused
       failure_ = code;
+      may_read_ = read && mounted_ != nullptr && !medium_is_gone(code);
+    } else if (!read && stops_) {
+      may_read_ = false; // the volume has lost a write, and nothing after it is to follow
+    }
     shut_down_ = shut_down_ || (code == errc::closed && !refuses_);
   }
+  // False when it was another medium that answered.
+  bool answered(bool read) noexcept {
+    answered_ = true;
+    if (!read || !failure_ || !may_read_)
+      return true;
+    may_read_ = false;
+    is_another_ = !mounted_->is_same(*device_);
+    if (!is_another_)
+      failure_.reset();
+    return !is_another_;
+  }
   // A block outside of the window becomes one that no device has, and is refused there.
-  [[nodiscard]] std::uint64_t on_device(std::uint64_t lba, std::uint64_t count) const noexcept {
+  [[nodiscard]] std::uint64_t on_device(std::uint64_t lba, std::uint64_t count,
+                                        bool read) const noexcept {
     const bool inside = lba < shape_.block_count && count <= shape_.block_count - lba;
-    const bool stopped = stops_ && failure_;
-    return inside && !stopped ? first_ + lba : ~std::uint64_t{0};
+    return inside && !stopped(read) ? first_ + lba : ~std::uint64_t{0};
   }
 
   D* device_;
+  const medium_seen<D>* mounted_ = nullptr; // mounted()
   io::block_geometry shape_{};
   std::uint64_t first_ = 0;
   std::optional<errc> failure_;
   bool all_ = false;
-  bool stops_ = false; // stop_at_failure()
-  bool skips_ = false; // skip_reads()
+  bool may_read_ = false;   // the last failure was a read's: mounted()
+  bool is_another_ = false; // the read after it was answered, by another medium
+  bool stops_ = false;      // stop_at_failure()
+  bool skips_ = false;      // skip_reads()
   // The device was not ready() when it got the last request: it refused it, and its controller
   // never saw the memory. sd::card and msc::disk say `closed` then too.
   bool refuses_ = false;
