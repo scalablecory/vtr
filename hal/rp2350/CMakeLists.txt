@@ -10,6 +10,8 @@ vtr_library(NAME rp2350 KIND driver HEADER_ONLY
   DEPS core regs serial-bus arm designware time gpio pwm async-io i2s buffer barrier usb-device)
 vtr_test(NAME rp2350_usb_device_test SOURCES tests/rp2350_usb_device_test.cpp
   DEPS rp2350 regs usb-device)
+vtr_test(NAME rp2350_usb_host_test SOURCES tests/rp2350_usb_host_test.cpp
+  DEPS rp2350 regs usb-device usb executor pools simulation)
 vtr_test(NAME rp2350_clocks_test SOURCES tests/clocks_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_timer_gpio_test SOURCES tests/timer_gpio_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_tasks_test SOURCES tests/rp2350_tasks_test.cpp

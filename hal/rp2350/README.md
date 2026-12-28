@@ -295,6 +295,7 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   moment of the program, with each packet lost, and with each open point of the datasheet
   both ways; a second request, one that arrives during a call for the first, a halt and a
   packet taken back, cycle by cycle.
+- `rp2350_usb_host_test` (1 case): `usb`'s host enumerates the device and reads its text.
 - `rp2350_target_probe` compiles every block for the Cortex-M33 over the real addresses.
 The models and cases are in `tests/README.md`; the mutation specs in `tests/mutations.json`.
 

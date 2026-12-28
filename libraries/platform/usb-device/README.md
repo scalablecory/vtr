@@ -91,7 +91,8 @@ and counted; the reader finds the number.
   does not read then. Whether Windows does was not tried. A computer that has set DTR once
   gets nothing while DTR is down, so nothing is lost there.
 - **A program that never sets DTR hears nothing after one that did**, until the cable was
-  out: the device takes it for nobody. Such a program has a setting for DTR.
+  out: the device takes it for nobody. Nothing comes? Take the cable out and put it back, or
+  switch DTR on in the program.
 - **A packet may come twice when its acknowledgement was lost** and the computer did not
   ask for it again: after a reset of the bus, or when its reader left at that moment.
 - **A computer gives up a device that does not answer in time.** While it meets the
