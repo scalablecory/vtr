@@ -390,7 +390,9 @@ Components:
 
 The last line's tidy (outer runs `tidy-changed`) uses the native source profiles in
 `tools/tidy_profiles.py` and requires their compile databases. It refreshes `build.ninja` before analysis and fingerprints
-all compile variants, cross arguments and their union of recorded header dependencies.
+all compile variants, cross arguments and their union of recorded header dependencies; a
+source the profile's build never built has none recorded, and the include directories its
+compile commands name inside the tree stand for them.
 A source outside the database requires explicit CTest ownership through a
 `compiler-contract:<absolute-source-path>` label and that exact source argument in
 every owning command. These compiler contract tests count separately from AST analysis;
