@@ -144,7 +144,7 @@ bool port<Uart, Characters>::poll() noexcept {
   // they came: a UART may keep some for a while before it interrupts.
   if (empty && tail_ != line_ && now - last_ >= pause_)
     drop(stats_.unfinished);
-  if (settling_ && !any && now >= settled_)
+  if (settling_ && now >= settled_)
     settling_ = false; // the line was silent: what comes now begins a line
   const bool resumed = resume_waiter();
   return any || resumed;
@@ -161,7 +161,7 @@ time::instant port<Uart, Characters>::next_deadline() const noexcept {
 
 template <receiver Uart, std::size_t Characters>
 void port<Uart, Characters>::add(char c) noexcept {
-  const bool ends = c == '\r' || (c == '\n' && !after_cr_);
+  const bool ends = c == '\r' || c == '\n';
   const bool rest_of_end = c == '\n' && after_cr_;
   after_cr_ = c == '\r';
   if (rest_of_end)
@@ -214,7 +214,6 @@ void port<Uart, Characters>::doubt_all(std::uint64_t& reason) noexcept {
 
 template <receiver Uart, std::size_t Characters>
 std::uint64_t& port<Uart, Characters>::reason_of(flaw what) noexcept {
-  settling_ = false; // the line was not silent: it is dropped to its end
   after_cr_ = false;
   return what == flaw::lost ? stats_.lost : stats_.damaged;
 }

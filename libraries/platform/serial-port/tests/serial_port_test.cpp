@@ -57,6 +57,8 @@ struct bench {
       for (;;) {
         const std::string_view line = co_await port.read_line(std::span(room).first(room_size));
         got.emplace_back(line);
+        for (std::size_t behind = room_size; behind < room.size(); ++behind)
+          CHECK(room[behind] == '\0');
       }
     } catch (const vtr::state_conflict& why) {
       closed = why.is(vtr::errc::closed);
@@ -87,12 +89,15 @@ struct bench {
     }
     return take();
   }
-  // The same, with a look at each character.
+  // The same, with a look at each character, and between two when the port wants one.
   lines sends_slowly(std::string_view text) {
     lines all;
-    for (const char c : text)
-      for (std::string& line : sends({&c, 1}))
+    for (const char c : text) {
+      silence(vtr::serial::testing::character_time(wire.rate));
+      wire.arrives({c});
+      for (std::string& line : take())
         all.push_back(std::move(line));
+    }
     return all;
   }
   // Nothing comes for so long, and the loop looks when the port wants it.
@@ -177,6 +182,27 @@ TEST_CASE("serial port: a BREAK drops the line it lies in, and what follows it t
   on.wire.arrives({0, flaw::line_break});
   CHECK(on.sends("o\nthree\n") == lines{"one", "three"});
   CHECK(on.port.stats().damaged == 1);
+  on.port.stop();
+}
+
+TEST_CASE("serial port: a line with two flaws is counted once, and a line end behind one ends it") {
+  bench on;
+  on.reads();
+  on.wire.arrives({'o', flaw::damaged});
+  on.wire.arrives({'n', flaw::damaged});
+  CHECK(on.sends("e\ntwo\n") == lines{"two"});
+  CHECK(on.port.stats().damaged == 1);
+  // The LF is not that of the CR: a line lies between them, of which nothing is left.
+  on.wire.arrive_together("three\r");
+  on.wire.arrives({'x', flaw::damaged});
+  CHECK(on.sends("\nfour\n") == lines{"three", "four"});
+  // A whole line that goes for a loss is counted beside the damaged one behind it.
+  on.wire.arrive_together("five\nsi");
+  on.wire.arrives({'x', flaw::damaged});
+  on.wire.arrives({0, flaw::lost, false});
+  CHECK(on.take().empty());
+  CHECK(on.port.stats().damaged == 3);
+  CHECK(on.port.stats().lost == 1);
   on.port.stop();
 }
 
@@ -440,6 +466,24 @@ TEST_CASE("serial port: a UART that never runs empty holds the loop for a bounde
   CHECK(on.port.poll());
   CHECK(on.port.stats().too_long == 1);
   on.port.stop();
+
+  struct endless { // a line in each look at the longest, and none that is given
+    unsigned taken = 0;
+    std::uint32_t baud() const noexcept { return 115'200; }
+    void listen(bool) noexcept {}
+    std::optional<vtr::serial::character> take() noexcept {
+      ++taken;
+      return vtr::serial::character{'x'};
+    }
+  } broken;
+  hand_clock clock;
+  vtr::serial::port<endless&> port(clock, broken);
+  port.start();
+  CHECK(broken.taken <= 1000);
+  broken.taken = 0;
+  CHECK(port.poll());
+  CHECK(broken.taken <= 1000); // 87 ms of a wire at that rate
+  port.stop();
 }
 
 TEST_CASE("serial port: two tasks that wait are refused by a panic") {

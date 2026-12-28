@@ -103,7 +103,7 @@ One task reads at a time. The port belongs to one core, and to its loop.
 - Serial ports of Linux and Windows.
 
 ## Verification
-- `serial_port_test` (29 cases): each reason for which a line is dropped, that the line
+- `serial_port_test` (30 cases): each reason for which a line is dropped, that the line
   after it is given, `stop`, `start` again, a token, a UART that never runs empty, and
   random streams at the wire's speed against what the device sent and a model that
   requires each undisturbed line.

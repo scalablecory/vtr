@@ -215,8 +215,33 @@ TEST_CASE("pi serial port: a shutdown ends the wait with closed, and a second st
     }
     CHECK(why == errc::closed);
     on.port.start();
-    on.port.start(); // one that runs begins anew
     co_await two_lines(on);
+    on.chip.serial_sends("1");
+    co_await on.computer.time().sleep_for(milliseconds(10));
+    on.port.start(); // one that runs begins anew, and knows nothing of the 1
+    on.chip.serial_sends("2.5 kg\r\n13.5 kg\r\n");
+    const std::string got = co_await on.line();
+    CHECK_EQ(got, "13.5 kg");
+  }(one));
+  one.port.shutdown();
+  pi::serial_port other(one.computer, 9'600); // its place in the loop is free again
+  other.start();
+}
+
+TEST_CASE("pi serial port: it asks the loop for a look, and for none when it is off") {
+  desk one;
+  CHECK(one.port.next_deadline() == time::instant::max());
+  one.port.start();
+  one.computer.run([](desk& on) -> task<void> {
+    co_await on.computer.time().sleep_for(seconds(1));
+    // An interrupt that never comes costs no more than that.
+    CHECK_EQ((on.port.next_deadline() - on.world.now()).ns, pi::look_period.ns);
+    on.chip.serial_sends("1");
+    co_await on.computer.time().sleep_for(milliseconds(60));
+    CHECK((on.port.next_deadline() - on.world.now()).ns <=
+          milliseconds(41).ns); // a line has stopped
+    on.port.shutdown();
+    CHECK(on.port.next_deadline() == time::instant::max());
   }(one));
 }
 

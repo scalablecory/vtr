@@ -206,6 +206,39 @@ TEST_CASE("pi computer: a late answer to a question that nobody asks any more is
   }(one));
 }
 
+TEST_CASE("pi computer: an answer at any moment around the limit is the one to its own question") {
+  int in_time = 0, too_late = 0;
+  for (time::duration after = bcm2835::mailbox_wait - milliseconds(30);
+       after < bcm2835::mailbox_wait * 3 + milliseconds(30); after += milliseconds(3)) {
+    desk one;
+    one.chip.mailbox.late = true;
+    one.chip.firmware.temperature_mc = 40'000;
+    one.world.after(after, [&one] { // one of the two is asked at that time, or just was
+      one.chip.mailbox.answer_held();
+      one.chip.mailbox.late = false;
+    });
+    one.computer.run(
+        [](desk& on, time::instant answered, int& first_known, int& first_not) -> task<void> {
+          for (int each = 0; each < 6; ++each) {
+            const auto began = on.now();
+            const auto heat = co_await on.computer.temperature();
+            const auto supply = co_await on.computer.power_supply();
+            if (each == 0)
+              ++(heat.known() ? first_known : first_not);
+            if (heat.known())
+              CHECK_EQ(heat.degrees(), 40);
+            CHECK(!supply.weak() && !supply.was_weak()); // no heat is taken for it
+            CHECK(on.now() - began <= bcm2835::mailbox_wait * 4);
+            if (began >= answered + bcm2835::mailbox_wait)
+              CHECK(heat.known() && supply.known());
+          }
+          CHECK(on.now() >= answered);
+        }(one, one.now() + after, in_time, too_late));
+  }
+  CHECK(in_time > 5);
+  CHECK(too_late > 500);
+}
+
 TEST_CASE("pi computer: a wrong answer says why it is none") {
   struct row {
     void (*fault)(bcm2835::testing::firmware_model&, bool on);

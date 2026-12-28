@@ -185,8 +185,9 @@ throws. A full send queue is a value, `no_buffer_space`.
 
 - `raspberry_pi_board_test`: 7 cases: the addresses, each board's number, a refusal by
   name, a firmware that is silent, wrong or damaged, and the caches.
-- `raspberry_pi_computer_test`: 17 cases: the firmware's answers by interrupt and without,
-  its silence, its refusals and its return, the parts' places, and the destructor.
+- `raspberry_pi_computer_test`: 18 cases: the firmware's answers by interrupt and without,
+  at each moment around the limit, its silence, its refusals and its return, the parts'
+  places, and the destructor.
 - `raspberry_pi_screen_test`: 7 cases: a picture and a page of text, the firmware's order
   of colors and length of a line, and each way in which there is none.
 - `raspberry_pi_parcels_test`: 8 cases: the example's screen over a silence, and with each
@@ -197,9 +198,9 @@ throws. A full send queue is a value, `no_buffer_space`.
 - `raspberry_pi_card_slot_test`: 9 cases on the simulated Pi: a card met, written and
   read; the interrupt, a dead line, a busy card; no card, one pulled out, a start that
   fails half way, a shutdown.
-- `raspberry_pi_serial_port_test`: 10 cases: lines by the interrupt and without it, the
+- `raspberry_pi_serial_port_test`: 11 cases: lines by the interrupt and without it, the
   pins, damage and loss, lines cut by the start, the cable or a stop, at four baud rates,
-  starts that fail, a shutdown.
+  starts that fail, a shutdown, and when it asks to be looked at.
 - `raspberry_pi_scale_test`: 5 cases: the scale's display while the cable is out between
   two lines, twice, or plugged in later, a weight below zero, lines that are none, and
   control characters from the wire.

@@ -52,9 +52,10 @@ TEST_CASE("pi scale: a cable that is out between two lines, twice, shows no rest
     at.sends(second * 1000, "12.50 kg\r\n");
   at.sends(4000, "2.50 kg\r\n"); // it was out since a moment after 3 s, until after the 1
   at.sends(6000, ".50 kg\r\n");
-  at.run(10);
+  at.sends(10'000, "12.60 kg\r\n"); // one of the same length, that comes once
+  at.run(11);
   CHECK(at.tops == std::vector<std::string>{"12.50 kg"});
-  CHECK_EQ(at.scale.stats().lines, 9u); // the port knows of nothing
+  CHECK_EQ(at.scale.stats().lines, 10u); // the port knows of nothing
 }
 
 TEST_CASE("pi scale: a cable that is plugged in later shows no rest of a weight") {

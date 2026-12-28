@@ -85,6 +85,19 @@ TEST_CASE("pl011 receiver: a character with a wrong parity is damaged too") {
   CHECK(got->placed);
 }
 
+TEST_CASE("pl011 receiver: an overrun whose characters somebody took is told after a set-up") {
+  rig<false> on;
+  for (std::size_t i = 0; i < model::depth + 1; ++i)
+    on.arrives('a');
+  on.hw.rx.clear(); // by whoever had the UART before
+  on.set_up();
+  on.port.listen(true);
+  const auto got = on.port.take();
+  REQUIRE(got.has_value());
+  CHECK(got->what == vtr::serial::flaw::lost);
+  CHECK(!on.port.take().has_value());
+}
+
 TEST_CASE("pl011 receiver: a port gives the lines around a damaged one, and sends") {
   still_clock clock;
   model hw;
