@@ -140,6 +140,22 @@ and the pins' table.
 (PSM's WDSEL). `rp2350_watchdog_test.cpp` covers each call, times out of range, a tick
 that does not start, and a watchdog that already runs.
 
+## rp2350_i2s_test
+
+`i2s_bench.hpp` puts the models of the PIO and the DMA on one time, in which the
+processor's register accesses take cycles too, and an `i2s_ear` on the wires. The program
+is called only while an interrupt line is up, so a missing interrupt is a hang that the
+bench reports. The DMA model counts a trigger without a store barrier before it, a FIFO
+written over, two channels on one request, a program between the steps of an abort.
+
+`rp2350_i2s_test.cpp` numbers the frames that it writes, so a frame that is lost, heard
+twice or out of place is seen. It covers the contract suite; 40 seeds of random lateness
+and random lengths; a second write at 61-cycle steps around the end of the first; silence
+behind a lease in whose buffer more stands; each width of a sample in seven slots; the
+rates; a cancel at 397-cycle steps; `stop()` at 211-cycle steps, with the wires low and
+the next start; the port destroyed; a bus error in each channel; memory that answers late;
+a task that is gone; pins and channels that are another's.
+
 ## Equivalent mutants
 
 - EN cleared at a DMA abort: CHAIN_TO pointed at itself already stops RP2350-E5's chain;

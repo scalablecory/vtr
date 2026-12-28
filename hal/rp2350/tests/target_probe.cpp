@@ -9,6 +9,7 @@
 #include <vtr/rp2350/dma.hpp>
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/i2c.hpp>
+#include <vtr/rp2350/i2s.hpp>
 #include <vtr/rp2350/pio.hpp>
 #include <vtr/rp2350/pio_programs.hpp>
 #include <vtr/rp2350/pwm.hpp>
@@ -30,6 +31,7 @@ bool rp2350_probe_uart();
 bool rp2350_probe_dma();
 bool rp2350_probe_pwm();
 bool rp2350_probe_watchdog();
+bool rp2350_probe_i2s();
 
 // Slice 0, whose output A is GPIO 16. No waveform is applied here: that takes a task.
 bool rp2350_probe_pwm() {
@@ -40,6 +42,28 @@ bool rp2350_probe_pwm() {
   const bool resumed = slice.poll();
   slice.stop();
   return !resumed && !pin->current().enabled;
+}
+
+// Sound at GPIO 20 with its clocks at 18 and 19. No write is made here: that takes a task.
+namespace {
+struct own_addresses {
+  std::uint32_t operator()(const void* memory, std::size_t) const noexcept {
+    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(memory));
+  }
+};
+} // namespace
+bool rp2350_probe_i2s() {
+  rp::pio::block<mmio_bus<>> pio{mmio_bus<>(rp::base::pio0)};
+  rp::dma<mmio_bus<>> copies{mmio_bus<>(rp::base::dma)};
+  rp::i2s_transmitter<mmio_bus<>, own_addresses> sound(
+      pio, copies, {}, {.sys_hz = 150'000'000, .data_pin = 20, .clock_pin = 18});
+  auto port = sound.open({});
+  if (!port)
+    return false;
+  auto write = port->write(vtr::lease{});
+  const bool polled = sound.poll();
+  port->stop();
+  return write.await_ready() || polled || sound.gaps() != 0;
 }
 
 bool rp2350_probe_watchdog() {

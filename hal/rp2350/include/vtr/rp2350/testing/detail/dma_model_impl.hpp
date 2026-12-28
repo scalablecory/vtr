@@ -290,6 +290,7 @@ inline void dma_model::w_ch(void* c, sp::slot& sl, std::uint64_t written) noexce
   switch (reg) {
   case r::read_addr:
     k.read = v;
+    k.told = true;
     break;
   case r::al3_read_addr_trig:
     k.read = v;
@@ -317,6 +318,12 @@ inline void dma_model::write_ctrl(unsigned c, std::uint32_t v, bool triggers_it)
   if (k.busy && ((k.ctrl ^ v) & keep_mask & ~(r::ctrl_en | (0xfu << r::ctrl_chain_to_shift))))
     ++live;
   k.ctrl = v & keep_mask;
+#if defined(VTR_BARRIER_TRACE)
+  if (k.told && (v & r::ctrl_en) != 0) {
+    k.told = false;
+    unordered += order_.ordered() ? 0 : 1;
+  }
+#endif
   if (triggers_it && v != 0)
     trigger(c);
 }

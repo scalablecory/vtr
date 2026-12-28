@@ -1,0 +1,541 @@
+// I2S over PIO and DMA, against models of both: what an ear on the three wires hears, bit by bit,
+// is what the program wrote, whatever the program does meanwhile.
+#include "i2s_bench.hpp"
+
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <string_view>
+#include <vector>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace i2s_tests;
+using i2s::error;
+
+static_assert(i2s::controller<bench::controller_type>);
+static_assert(i2s::output<bench::port_type>);
+
+namespace {
+
+constexpr auto no_error = static_cast<error>(0xff);
+error why(const i2s::completion& of) { return of.status ? no_error : of.status.error(); }
+
+// Frames whose samples count up, never 0, so that each frame says which one it is.
+constexpr std::uint32_t most_frames = 16'000;
+std::int32_t left_of(std::uint32_t frame) {
+  return static_cast<std::int32_t>(2 * (frame % most_frames) + 1);
+}
+vtr::lease numbered(bench& on, std::uint32_t first, std::uint32_t frames) {
+  vtr::lease out = on.pool.try_acquire();
+  const auto bytes = out.append(4 * frames);
+  for (std::uint32_t i = 0; i < frames; ++i) {
+    i2s::store_sample(bytes, 2 * i, 16, left_of(first + i));
+    i2s::store_sample(bytes, 2 * i + 1, 16, left_of(first + i) + 1);
+  }
+  return out;
+}
+
+// What was heard, as runs of numbered frames with the silence before each. Empty when a frame is
+// neither silent nor a whole numbered one.
+struct heard_run {
+  std::uint32_t first = 0, frames = 0, silence = 0;
+};
+std::vector<heard_run> runs_of(const bench& on) {
+  std::vector<heard_run> out;
+  std::uint32_t silence = 0;
+  for (const auto& each : on.chip.ear.frames) {
+    if (each.silent()) {
+      ++silence;
+      continue;
+    }
+    const auto left = static_cast<std::uint32_t>(each.sample(each.left, 16));
+    if (left % 2 != 1 || each.sample(each.right, 16) != static_cast<std::int32_t>(left) + 1)
+      return {};
+    const std::uint32_t number = left / 2;
+    if (out.empty() || silence != 0 || number != out.back().first + out.back().frames)
+      out.push_back({number, 0, silence});
+    ++out.back().frames;
+    silence = 0;
+  }
+  return out;
+}
+
+vtr::task<void> write_into(bench::port_type& port, vtr::lease data, i2s::completion& out,
+                           vtr::io::cancel_token cancel = {}) {
+  out = co_await port.write(std::move(data), cancel);
+}
+
+// A program with two buffers, as i2s::play is one: while one plays the other is filled.
+struct told_write {
+  std::uint32_t first = 0, frames = 0;
+  bool gap = false;
+};
+struct player {
+  bench& on;
+  bench::port_type& port;
+  std::uint32_t writes = 0; // still to make
+  std::uint32_t next = 0;
+  std::vector<told_write> told{};
+  bool good = true;
+
+  vtr::task<void> half() {
+    while (writes != 0) {
+      --writes;
+      const std::uint32_t frames = 1 + on.any(40), first = next;
+      next += frames;
+      const std::size_t place = told.size();
+      told.push_back({first, frames, false});
+      const auto done = co_await port.write(numbered(on, first, frames));
+      good = good && done.status.has_value() && done.transferred == 4 * frames;
+      told[place].gap = done.discontinuity;
+    }
+  }
+  vtr::task<void> both() { co_await vtr::when_all(half(), half()); }
+};
+
+// Whether the ear heard just what was told: every frame once and in order, and silence before a
+// write only when it said so.
+std::string_view fault_of(const bench& on, const player& by) {
+  std::vector<heard_run> heard = runs_of(on);
+  if (heard.empty())
+    return "a frame is not one of the program's";
+  std::uint32_t at = 0;
+  std::size_t run = 0;
+  for (const told_write& each : by.told) {
+    const bool begins = run < heard.size() && heard[run].first == each.first && at == each.first;
+    if (at != 0 && begins != each.gap)
+      return begins ? "a gap was not told" : "a gap was told and not heard";
+    if (begins && at != 0 && heard[run].silence == 0)
+      return "frames are missing";
+    if (begins)
+      ++run;
+    at += each.frames;
+  }
+  if (run != heard.size())
+    return "a gap in the middle of a write";
+  std::uint32_t frames = 0;
+  for (const heard_run& each : heard)
+    frames += each.frames;
+  return frames == at ? "" : "not every frame was heard";
+}
+
+} // namespace
+
+TEST_CASE("rp2350 i2s: it passes the I2S contract as a controller that plays") {
+  for (const std::string_view name : i2s::testing::case_names) {
+    const auto on = std::make_unique<contract_bench>(name == "wide_samples" ? 32 : 16);
+    const auto said = i2s::testing::run_case(*on, name);
+    if (!said.ok())
+      std::fprintf(stderr, "  i2s contract case %s failed at line %d: %s\n", said.suite_case,
+                   said.line, said.expr);
+    CHECK(said.ok());
+    CHECK_EQ(on->chip.faults(), 0u);
+  }
+}
+
+TEST_CASE("rp2350 i2s: over random lateness each frame is heard once, and each gap is told") {
+  unsigned gaps = 0, joined = 0;
+  for (std::uint64_t seed = 1; seed <= 40; ++seed) { // 600 passed too, once
+    const auto on = std::make_unique<bench>();
+    on->dice = vtr::random::seeded_source(seed);
+    on->chip.access_cycles = 1 + on->any(60);
+    on->lateness = [](bench& self) -> std::uint64_t {
+      switch (self.any(4)) {
+      case 0:
+        return 0;
+      case 1: // about as long as the FIFO holds
+        return self.any(6 * frame_cycles);
+      case 2: // about as long as two writes
+        return self.any(90 * frame_cycles);
+      default:
+        return self.any(400);
+      }
+    };
+    auto port = on->sound.open({});
+    REQUIRE(port.has_value());
+    player by{*on, *port, 20};
+    REQUIRE(on->run(by.both()));
+    CHECK(by.good);
+    CHECK_EQ(fault_of(*on, by), "");
+    CHECK_EQ(on->chip.faults(), 0u);
+    unsigned told = 0;
+    for (const told_write& each : by.told)
+      told += each.gap ? 1 : 0;
+    CHECK_EQ(on->sound.gaps(), told);
+    gaps += told;
+    joined += static_cast<unsigned>(by.told.size()) - told;
+  }
+  CHECK(gaps > 100); // both kinds are there
+  CHECK(joined > 300);
+}
+
+TEST_CASE("rp2350 i2s: a write that comes at any moment around the end of the one before") {
+  unsigned gaps = 0, joined = 0;
+  for (std::uint64_t late = 0; late < 7 * frame_cycles; late += 61) {
+    const auto on = std::make_unique<bench>();
+    auto port = on->sound.open({});
+    REQUIRE(port.has_value());
+    i2s::completion first, second;
+    done_hook ended_first, ended_second;
+    vtr::start_detached(write_into(*port, numbered(*on, 0, 9), first), &ended_first);
+    (void)on->sound.poll();
+    // The player is through before the FIFO is empty: four frames before the end.
+    while (on->chip.dma.busy(0))
+      on->chip.pass(1);
+    on->chip.pass(late);
+    vtr::start_detached(write_into(*port, numbered(*on, 9, 5), second), &ended_second);
+    while (!ended_second.done)
+      REQUIRE(on->step());
+    CHECK(ended_first.done);
+    const std::vector<heard_run> heard = runs_of(*on);
+    REQUIRE(!heard.empty());
+    CHECK_EQ(heard.size(), second.discontinuity ? 2u : 1u);
+    CHECK_EQ(heard.back().first + heard.back().frames, 14u);
+    CHECK_EQ(heard.front().first, 0u);
+    CHECK_EQ(on->chip.faults(), 0u);
+    ++(second.discontinuity ? gaps : joined);
+  }
+  CHECK(gaps > 50);
+  CHECK(joined > 100);
+}
+
+TEST_CASE("rp2350 i2s: after a late write's place there is silence, not what lies behind it") {
+  bench on;
+  auto port = on.sound.open({});
+  REQUIRE(port.has_value());
+  // The lease ends in the middle of its buffer, and more numbered frames stand behind it.
+  vtr::lease data = numbered(on, 0, 200);
+  data.set_region(0, 4 * 100);
+  i2s::completion done;
+  REQUIRE(on.run(write_into(*port, std::move(data), done)));
+  CHECK(done.status.has_value());
+  on.pass(500); // and nobody looks
+  const std::vector<heard_run> heard = runs_of(on);
+  REQUIRE(heard.size() == 1);
+  CHECK_EQ(heard[0].frames, 100u);
+  CHECK(on.chip.ear.frames.size() >= 599); // the clocks run on, with silence
+  CHECK_EQ(on.chip.ear.stops, 0u);
+  CHECK_EQ(on.sound.gaps(), 0u); // the end of a sound is none
+  CHECK_EQ(on.chip.faults(), 0u);
+}
+
+TEST_CASE("rp2350 i2s: every width of a sample in every slot is heard as it was written") {
+  for (const unsigned slot : {8u, 9u, 16u, 17u, 24u, 31u, 32u})
+    for (unsigned bits = 8; bits <= slot; ++bits) {
+      const auto on = std::make_unique<bench>(slot);
+      i2s::stream_config config;
+      config.sample_bits = static_cast<std::uint8_t>(bits);
+      config.slot_bits = static_cast<std::uint8_t>(slot);
+      auto port = on->sound.open(config);
+      REQUIRE(port.has_value());
+      const auto top = static_cast<std::int32_t>((std::uint32_t{1} << (bits - 1)) - 1);
+      const std::int32_t said[8] = {top, -top - 1, 1, -1, -top, 0x55, top / 3, 2};
+      vtr::lease data = on->pool.try_acquire();
+      const auto bytes = data.append(8 * i2s::sample_bytes(config.sample_bits));
+      for (std::uint32_t i = 0; i < 8; ++i)
+        i2s::store_sample(bytes, i, config.sample_bits, said[i]);
+      i2s::completion done;
+      REQUIRE(on->run(write_into(*port, std::move(data), done)));
+      CHECK(done.status.has_value());
+      const auto& frames = on->chip.ear.frames;
+      REQUIRE(frames.size() >= 4);
+      for (std::size_t i = 0; i < 4; ++i) {
+        CHECK_EQ(frames[i].sample(frames[i].left, bits), said[2 * i]);
+        CHECK_EQ(frames[i].sample(frames[i].right, bits), said[2 * i + 1]);
+      }
+      if (slot > bits) { // zeros behind the sample
+        CHECK_EQ(frames[1].right << bits, 0u);
+      }
+      CHECK_EQ(on->chip.faults(), 0u);
+    }
+}
+
+TEST_CASE("rp2350 i2s: 48 kHz is exact, 44.1 kHz off by 41 millionths, no edge by over a cycle") {
+  struct row {
+    std::uint32_t rate, really;
+    std::uint64_t cycles; // for 1000 frames, from the divider
+  };
+  for (const row each : {row{48'000, 48'000, 3'125'000}, row{44'100, 44'098, 3'401'500}}) {
+    bench on;
+    i2s::stream_config config;
+    config.frame_rate = each.rate;
+    auto port = on.sound.open(config);
+    REQUIRE(port.has_value());
+    CHECK_EQ(port->frame_rate(), each.really);
+    i2s::completion done;
+    REQUIRE(on.run(write_into(*port, numbered(on, 0, 10), done)));
+    on.pass(1200);
+    const auto& frames = on.chip.ear.frames;
+    REQUIRE(frames.size() > 1001);
+    const std::uint64_t took = frames[1001].at - frames[1].at;
+    CHECK(took >= each.cycles - 1);
+    CHECK(took <= each.cycles + 1);
+    CHECK(on.chip.ear.longest - on.chip.ear.shortest <= 1);
+  }
+  using rp::pio::i2s_clock_for;
+  i2s::stream_config config;
+  for (const std::uint32_t rate :
+       {8'000u, 11'025u, 16'000u, 22'050u, 32'000u, 88'200u, 96'000u, 176'400u, 192'000u})
+    for (const std::uint8_t slot : {std::uint8_t{16}, std::uint8_t{24}, std::uint8_t{32}}) {
+      config.frame_rate = rate;
+      config.slot_bits = slot;
+      CHECK(i2s_clock_for(sys_hz, config).has_value());
+    }
+  config.frame_rate = 768'000; // 3.05 cycles a bit clock's quarter are too few to be right
+  config.slot_bits = 32;
+  CHECK(!i2s_clock_for(sys_hz, config).has_value());
+  config.frame_rate = 4; // and this divider is too large
+  CHECK(!i2s_clock_for(sys_hz, config).has_value());
+}
+
+TEST_CASE("rp2350 i2s: a cancel ends the playing write with a whole frame, and the next follows") {
+  unsigned in_the_middle = 0;
+  for (std::uint64_t when = 0; when < 14 * frame_cycles; when += 397) {
+    const auto on = std::make_unique<bench>();
+    on->chip.access_cycles = 1 + when % 41;
+    auto port = on->sound.open({});
+    REQUIRE(port.has_value());
+    vtr::io::cancel_source source;
+    i2s::completion first, second, third;
+    done_hook ended[3];
+    vtr::start_detached(write_into(*port, numbered(*on, 0, 12), first, source.token()), &ended[0]);
+    vtr::start_detached(write_into(*port, numbered(*on, 100, 5), second), &ended[1]);
+    vtr::start_detached(write_into(*port, numbered(*on, 105, 5), third), &ended[2]);
+    (void)on->sound.poll();
+    on->chip.pass(when);
+    source.request_cancel();
+    while (!ended[2].done)
+      REQUIRE(on->step());
+    CHECK(ended[0].done);
+    CHECK(second.status.has_value());
+    CHECK(third.status.has_value());
+    CHECK(!second.discontinuity);
+    CHECK(!third.discontinuity);
+    const std::vector<heard_run> heard = runs_of(*on);
+    REQUIRE(!heard.empty());
+    CHECK_EQ(heard.back().first, 100u);
+    CHECK_EQ(heard.back().frames, 10u);
+    CHECK_EQ(heard.back().silence, 0u);
+    const std::uint32_t went = heard.size() == 1 ? 0 : heard.front().frames;
+    CHECK_EQ(first.transferred, 4 * went);
+    if (went == 12) {
+      CHECK(first.status.has_value());
+    } else {
+      CHECK(why(first) == error::canceled);
+      ++in_the_middle;
+    }
+    CHECK_EQ(on->chip.faults(), 0u);
+  }
+  CHECK(in_the_middle > 20);
+}
+
+TEST_CASE("rp2350 i2s: a cancel of the write that the chip already knows takes it out") {
+  bench on;
+  auto port = on.sound.open({});
+  REQUIRE(port.has_value());
+  vtr::io::cancel_source source;
+  i2s::completion done[3];
+  done_hook ended[3];
+  vtr::start_detached(write_into(*port, numbered(on, 0, 50), done[0]), &ended[0]);
+  vtr::start_detached(write_into(*port, numbered(on, 200, 50), done[1], source.token()), &ended[1]);
+  vtr::start_detached(write_into(*port, numbered(on, 50, 50), done[2]), &ended[2]);
+  (void)on.sound.poll();
+  on.pass(10);
+  source.request_cancel();
+  (void)on.sound.poll();
+  CHECK(ended[1].done);
+  CHECK(why(done[1]) == error::canceled);
+  CHECK_EQ(done[1].transferred, 0u);
+  while (!ended[2].done)
+    REQUIRE(on.step());
+  const std::vector<heard_run> heard = runs_of(on);
+  REQUIRE(heard.size() == 1);
+  CHECK_EQ(heard[0].frames, 100u);
+  CHECK_EQ(on.sound.gaps(), 0u);
+  CHECK_EQ(on.chip.faults(), 0u);
+}
+
+TEST_CASE("rp2350 i2s: stop() ends the clocks and the DMA at once, with the wires low") {
+  for (std::uint64_t when = 0; when < 15 * frame_cycles; when += 211) {
+    const auto on = std::make_unique<bench>();
+    auto port = on->sound.open({});
+    REQUIRE(port.has_value());
+    i2s::completion done[3];
+    done_hook ended[3];
+    for (std::uint32_t i = 0; i < 3; ++i)
+      vtr::start_detached(write_into(*port, numbered(*on, 6 * i, 6), done[i]), &ended[i]);
+    (void)on->sound.poll();
+    on->chip.pass(when);
+    port->stop();
+    CHECK(!on->chip.pio.level(data_pin));
+    CHECK(!on->chip.pio.level(clock_pin));
+    CHECK(!on->chip.pio.level(clock_pin + 1));
+    CHECK(!on->chip.dma.active());
+    const std::uint64_t edges = on->chip.ear.word_edges;
+    on->pass(20);
+    CHECK_EQ(on->chip.ear.word_edges, edges);
+    CHECK(on->chip.ear.stops <= 1); // none when it had not begun
+    while (on->sound.poll()) {
+    }
+    std::uint32_t told = 0;
+    for (std::uint32_t i = 0; i < 3; ++i) {
+      REQUIRE(ended[i].done);
+      CHECK(why(done[i]) == error::stopped);
+      told += done[i].transferred / 4;
+    }
+    // The frame that was on the wires counts as played; the ear drops it.
+    std::uint32_t heard = 0;
+    for (const auto& each : on->chip.ear.frames)
+      heard += each.silent() ? 0 : 1;
+    CHECK(told >= heard);
+    CHECK(told <= heard + 1);
+    // It can be started again, and begins as at first.
+    i2s::completion again;
+    on->chip.ear.frames.clear();
+    REQUIRE(on->run(write_into(*port, numbered(*on, 1000, 6), again)));
+    CHECK(again.status.has_value());
+    CHECK(!again.discontinuity);
+    const std::vector<heard_run> after = runs_of(*on);
+    REQUIRE(after.size() == 1);
+    CHECK_EQ(after[0].first, 1000u);
+    CHECK_EQ(after[0].frames, 6u);
+    CHECK_EQ(after[0].silence, 0u);
+    CHECK_EQ(on->chip.faults(), 0u);
+  }
+}
+
+TEST_CASE("rp2350 i2s: a port that goes in the middle ends the sound, and can be opened again") {
+  bench on;
+  i2s::completion done;
+  done_hook ended;
+  {
+    auto port = on.sound.open({});
+    REQUIRE(port.has_value());
+    vtr::start_detached(write_into(*port, numbered(on, 0, 100), done), &ended);
+    (void)on.sound.poll();
+    on.pass(20);
+    CHECK(on.chip.dma.active());
+  }
+  CHECK(!on.chip.dma.active());
+  CHECK(!on.chip.pio.active());
+  (void)on.sound.poll();
+  CHECK(ended.done);
+  CHECK(why(done) == error::stopped);
+  CHECK(!on.chip.line());
+  i2s::stream_config other;
+  other.frame_rate = 44'100;
+  CHECK(on.sound.open(other).has_value());
+}
+
+TEST_CASE("rp2350 i2s: a bus error is told, and the writes behind it are played") {
+  for (const unsigned channel : {0u, 1u}) {
+    bench on;
+    on.chip.access_cycles = 60; // so that the ear hears the clock stop, and begins anew
+    auto port = on.sound.open({});
+    REQUIRE(port.has_value());
+    i2s::completion done[3];
+    done_hook ended[3];
+    for (std::uint32_t i = 0; i < 3; ++i)
+      vtr::start_detached(write_into(*port, numbered(on, 50 * i, 50), done[i]), &ended[i]);
+    (void)on.sound.poll();
+    on.pass(10);
+    on.chip.dma.fail_next(channel, true);
+    while (!ended[2].done)
+      REQUIRE(on.step());
+    CHECK(why(done[0]) == error::fault);
+    CHECK_EQ(done[0].transferred, channel == 0 ? 4u * 14 : 4u * 50); // four in the FIFO
+    CHECK(done[1].status.has_value());
+    CHECK(done[1].discontinuity);
+    CHECK(done[2].status.has_value());
+    CHECK(!done[2].discontinuity);
+    CHECK_EQ(on.sound.faults(), 1u);
+    CHECK_EQ(on.sound.gaps(), 1u);
+    const std::vector<heard_run> heard = runs_of(on);
+    REQUIRE(heard.size() == 2);
+    CHECK_EQ(heard[1].first, 50u);
+    CHECK_EQ(heard[1].frames, 100u);
+    CHECK_EQ(on.chip.dma.refused + on.chip.dma.live, 0u);
+  }
+}
+
+TEST_CASE("rp2350 i2s: memory that does not answer in time is a gap that is told") {
+  bench on;
+  auto port = on.sound.open({});
+  REQUIRE(port.has_value());
+  i2s::completion done;
+  done_hook ended;
+  vtr::start_detached(write_into(*port, numbered(on, 0, 100), done), &ended);
+  (void)on.sound.poll();
+  on.pass(20);
+  on.chip.memory_is_slow = true;
+  on.pass(12);
+  on.chip.memory_is_slow = false;
+  while (!ended.done)
+    REQUIRE(on.step());
+  CHECK(done.status.has_value());
+  CHECK(done.discontinuity);
+  CHECK_EQ(on.sound.gaps(), 1u);
+  const std::vector<heard_run> heard = runs_of(on);
+  REQUIRE(heard.size() == 2); // both sides are still where they were
+  CHECK_EQ(heard[0].frames + heard[1].frames, 100u);
+  CHECK(heard[1].silence >= 7);
+}
+
+TEST_CASE("rp2350 i2s: the lease of a task that is gone stays until the chip has read it") {
+  bench on;
+  auto port = on.sound.open({});
+  REQUIRE(port.has_value());
+  i2s::completion never;
+  {
+    auto waits = write_into(*port, numbered(on, 0, 50), never);
+    waits.handle().resume();
+    (void)on.sound.poll();
+    on.pass(10);
+    CHECK(on.chip.dma.active());
+  }
+  CHECK_EQ(on.sound.in_flight(), 1u);
+  const std::size_t free = on.pool.available();
+  while (on.sound.in_flight() != 0)
+    REQUIRE(on.step());
+  CHECK_EQ(on.pool.available(), free + 1);
+  CHECK(!on.chip.dma.active());
+}
+
+TEST_CASE("rp2350 i2s: what is another's is not taken") {
+  bench on;
+  rp::i2s_wiring wires{.sys_hz = sys_hz, .data_pin = 22, .clock_pin = 26};
+  {
+    auto port = on.sound.open({});
+    REQUIRE(port.has_value());
+    // The same state machine, then its program's room, then a channel that copies.
+    bench::controller_type same(on.pio, on.copies, addresses{&on.chip}, wires);
+    CHECK(same.open({}).error() == error::in_use);
+    wires.state_machine = 1;
+    bench::controller_type same_room(on.pio, on.copies, addresses{&on.chip}, wires);
+    CHECK(same_room.open({}).error() == error::in_use);
+  }
+  rp::dma_config waits;
+  waits.read = rp::testing::dma_model::sram_base;
+  waits.write = waits.read + 4;
+  waits.count = 1;
+  waits.treq = rp::dreq::spi0_tx;
+  for (const unsigned channel : {0u, 1u}) {
+    REQUIRE(on.copies.start(channel, waits).has_value());
+    CHECK(on.sound.open({}).error() == error::in_use);
+    CHECK(on.copies.abort(static_cast<std::uint16_t>(1u << channel)));
+  }
+  i2s::stream_config other;
+  other.format = i2s::format::left_justified;
+  CHECK(on.sound.open(other).error() == error::unsupported);
+  other = {};
+  other.role = i2s::role::target;
+  CHECK(on.sound.open(other).error() == error::unsupported);
+  auto port = on.sound.open({});
+  REQUIRE(port.has_value());
+  vtr::lease odd = numbered(on, 0, 4);
+  odd.set_region(1, 8); // samples that begin at an odd address
+  i2s::completion done;
+  REQUIRE(on.run(write_into(*port, std::move(odd), done)));
+  CHECK(why(done) == error::invalid_argument);
+}

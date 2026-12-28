@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <functional>
 #include <vector>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/rp2350/dma.hpp>
 #include <vtr/rp2350/testing/model_bus.hpp>
 
@@ -56,6 +57,9 @@ public:
   unsigned busy_lead = 2; // BUSY reads low for the abort's last `busy_lead` steps
   unsigned bandwidth = 0; // transfers a step across all channels (0: no limit)
   unsigned live = 0, refused = 0, unaligned = 0, unsupported = 0, abort_triggers = 0;
+  // Channels enabled on an address that the processor wrote with no store barrier since the last
+  // (vtr/barrier/dma.hpp), so that what is there may come later: only with VTR_BARRIER_TRACE.
+  unsigned unordered = 0;
   std::array<unsigned, 16> completions{}, triggers{};
   std::uint64_t steps = 0;
 
@@ -93,6 +97,7 @@ private:
     unsigned aborting = 0;
     bool late_trigger = false; // triggered in its abort's last step (RP2350-E5)
     int inject = 0;
+    bool told = false; // the processor gave it an address, and has not enabled it since
   };
   // The program's memory on the bus, in the order of the addresses.
   struct window {
@@ -105,6 +110,10 @@ private:
   std::uint32_t intr_ = 0, abort_ = 0;
   int last_writer_ = -1; // the channel that last completed a write
   unsigned rr_ = 0;      // the low-priority channel served first in the next step
+
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check order_{};
+#endif
 
   static dma_model& self(void* c) noexcept { return *static_cast<dma_model*>(c); }
 
