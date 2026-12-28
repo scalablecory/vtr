@@ -11,7 +11,7 @@
 // guide: tone
 constexpr vtr::i2s::stream_config sound_form{
     .frame_rate = 48'000, .channels = 2, .sample_bits = 16};
-// 20 ms of it: the program has the half of that to make the next 10 ms.
+// 20 ms of it: `play` asks for 10 ms at a time, while the 10 ms before it play.
 constexpr std::size_t sound_bytes = vtr::i2s::bytes_for(vtr::time::milliseconds(20), sound_form);
 
 // A triangle wave: `next()` is one sample of it, in 32 bits.

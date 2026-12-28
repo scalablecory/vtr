@@ -82,6 +82,9 @@ computer (`tests/frames.json` has their budgets).
 - **Latency is the queue.** What is queued plays before anything written later; a caller
   that needs low latency keeps the queue short (two buffers). With `play` it is the whole
   of its memory.
+- **A function of `play` or `record` holds up a controller without DMA.** Its `poll()`
+  cannot run meanwhile, and the driver's own limit counts, not half of the memory: 0.98 ms
+  on a Raspberry Pi 3 with 16 bits. A longer call is a gap each time, and is told as one.
 
 ## Not supported
 - Sample formats other than linear PCM in little-endian containers (no float, no
@@ -100,8 +103,9 @@ computer (`tests/frames.json` has their budgets).
   together, gap counters, a cancel mid-buffer, closing with operations pending, an
   abandoned write, a full queue, no clock in the target role and the sample helpers.
 - `i2s_stream_test`: `play` and `record` over it: each frame once and in order in every
-  width, gaps, silence, each end, a throw, what is refused; `i2s_stream_frames` holds
-  their frames to `tests/frames.json`.
+  width, gaps, silence, a second loop over a block, what is refused, and each end: a
+  failure, a stop and a throw from the first call on, and both on one port, begun again or
+  destroyed; `i2s_stream_frames` holds their frames to `tests/frames.json`.
 - The mutation specs, killed by the two tests, are in `tests/mutations.json`.
 - The examples of the usage guide run as tests, but for `examples/i2s_pi.cpp`, which is
   only compiled.

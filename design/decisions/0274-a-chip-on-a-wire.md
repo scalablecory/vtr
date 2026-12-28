@@ -79,9 +79,12 @@ itself.
     - Samples are in 32-bit full scale, whatever the wire carries.
     - The memory is one piece, the program's, and is used as two halves. It is declared
       before the controller, which may still use it when the task is gone.
-    - The function that is late is told by `after_gap()`, once.
-    - A half that fails or throws stops the port, so that the other one ends too. A stop
-      by the token leaves the port alone: a recording beside it goes on.
+    - The function that is late is told by `after_gap()`, once, two calls later: a
+      controller knows of a gap when it has played the block behind it.
+    - A half that fails, or whose function throws, stops the port, so that the other one
+      ends too, and the function is not called again. A half that was stopped or canceled
+      leaves the port alone, and so does a task that is destroyed: a recording beside it
+      goes on, or has begun again.
     - Two channels only. Others are `unsupported`, and served by `write` and `read`.
 
 ## Consequences
@@ -91,9 +94,9 @@ A driver has no arrays, wait loops and error conversions of its own any more, an
 needs a `default`, and one over `i2s::error` a new value.
 
 The synchronous buses still hold the core while bytes move, a bus on pins for 16 µs a byte
-and more. `play` serves a program whose function is done within half of its memory; on a
-Raspberry Pi the controller has to be served about every millisecond besides, until it
-takes the samples from memory by itself.
+and more. `play` serves a program whose function is done within half of its memory. On a
+Raspberry Pi it has to be done within a millisecond, however large the memory is, until
+that controller takes the samples from memory by itself.
 
 We revisit item 3 when a chip's page does not fit a stack, item 6 when a chip needs the
 bytes that come during a command, and item 12 when a program has a port with four or eight
@@ -118,10 +121,10 @@ Sizes, for a Cortex-M33 with GCC 14 (`qemu-cortex-m`) unless a line says otherwi
 | A small program with a button | 5944 before, 5128 after |
 | `gpio::button` | 16 |
 | what waits in the caller's frame, `pressed()` | 144 |
-| the frames of `i2s::play`, five, taken once | 596 |
+| the frames of `i2s::play`, five, taken once | 580 |
 
 On a 64-bit computer the button has 24 bytes, a wait 232, and the frames of `play` have
-1272 with GCC (`linux-gcc`, not optimized). `i2s_stream_frames` holds `play` and `record`
+1264 with GCC (`linux-gcc`, not optimized). `i2s_stream_frames` holds `play` and `record`
 to a budget with both compilers.
 
 The figures in items 1 and 3 are from a prototype that is not in the tree: the firmware
@@ -130,4 +133,6 @@ above with only that change.
 A fresh reader went through the drivers' calls and the button and found eleven faults,
 most of them where an edge, a stop and the end of the 20 ms fall into one moment. They
 were repaired by classes, and 300 random runs of contacts agree with a plain count of
-their rests (`gpio_button_test`).
+their rests (`gpio_button_test`). A later look at `play`, `record` and the three devices
+found a sound that went on for ever when its first call failed, a lamp that a wet button
+could switch off, and a fan that believed a stopped thermometer; each is a test now.

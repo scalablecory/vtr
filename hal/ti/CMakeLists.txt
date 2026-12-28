@@ -9,6 +9,8 @@ vtr_library(NAME ti KIND driver HEADER_ONLY DEPS serial-bus)
 vtr_test(NAME ti_test SOURCES tests/ti_test.cpp DEPS ti serial-bus)
 vtr_test(NAME ti_tasks_test SOURCES tests/ti_tasks_test.cpp
   DEPS ti serial-bus i2c spi coro executor pools core)
+vtr_test(NAME ti_lamp_test SOURCES tests/ti_lamp_test.cpp
+  DEPS ti serial-bus gpio coro executor async-io simulation)
 vtr_fuzz(NAME ti_tmp117_fuzz SOURCES fuzz/tmp117_fuzz.cpp DEPS ti serial-bus
          CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
 vtr_benchmark(NAME ti_bench SOURCES benchmarks/ti_bench.cpp DEPS ti serial-bus)

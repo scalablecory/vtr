@@ -3,6 +3,7 @@
 // a chip but the thermometer.
 #pragma once
 
+#include <algorithm>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/gpio/button.hpp>
@@ -13,9 +14,10 @@
 #include <vtr/ti/tmp117.hpp>
 
 // guide: lamp
-constexpr double first_limit = 30; // degrees
+constexpr double first_limit = 30, highest_limit = 40; // degrees
 
-// Once a second: the lamp goes dark only for a new temperature that is not over `limit`.
+// Once a second: the lamp goes dark only for a new temperature that is not over `limit`. When
+// nobody watches any more it is lit.
 vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& lamp,
                       const double& limit, void (*say)(const char*), vtr::io::cancel_token stop) {
   while (!stop.requested()) {
@@ -25,9 +27,10 @@ vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& 
       say(describe(now.error()));
     co_await vtr::io::pause_until(time, time.now() + vtr::time::seconds(1), stop);
   }
+  lamp.write(true);
 }
 
-// A short press puts the limit up by a degree, a long one puts it back.
+// A short press puts the limit up by a degree, up to the highest, a long one puts it back.
 vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& limit,
                           void (*say)(const char*), vtr::io::cancel_token stop) {
   vtr::gpio::button button(pin, time);
@@ -37,7 +40,7 @@ vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& l
       got = co_await vtr::io::within(time, vtr::time::milliseconds(800), stop,
                                      [&](auto end) { return button.released(end); });
     if (got)
-      limit += 1;
+      limit = std::min(limit + 1, highest_limit);
     else if (got.error() == vtr::gpio::error::timed_out) // it is still down
       limit = first_limit;
     else

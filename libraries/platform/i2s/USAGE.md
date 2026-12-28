@@ -6,8 +6,8 @@ take them or not. I2S is the wire for both: a small chip turns the numbers into 
 sound into numbers.
 
 Here you write a function that fills frames with numbers, or looks at them. It is called
-again and again, always a little ahead of the sound. If it was too late, the next call
-says so.
+again and again, always a little ahead of the sound. If it was too late, a later call says
+so.
 
 ## A first program
 
@@ -70,7 +70,7 @@ is all of it:
 ```cpp
 constexpr vtr::i2s::stream_config sound_form{
     .frame_rate = 48'000, .channels = 2, .sample_bits = 16};
-// 20 ms of it: the program has the half of that to make the next 10 ms.
+// 20 ms of it: `play` asks for 10 ms at a time, while the 10 ms before it play.
 constexpr std::size_t sound_bytes = vtr::i2s::bytes_for(vtr::time::milliseconds(20), sound_form);
 
 // A triangle wave: `next()` is one sample of it, in 32 bits.
@@ -102,17 +102,20 @@ vtr::task<vtr::i2s::error> play_a440(vtr::i2s::port auto& port, std::span<std::b
 
 A frame is one sample for each side. Samples always have 32 bits, whatever goes over the
 wire: the port plays as many of the upper ones as it was opened for. A frame that you
-leave out is silent.
+leave out is silent. A second loop over the same block finds what the first one left, so a
+second voice is added with `+=`.
 
 `play` divides the memory in two. One half plays while your function fills the other, so
-it has 10 ms for that here. When it took longer, the listener heard silence, and
-`after_gap()` tells the next call. More memory gives you more time, and all of it is also
-the delay between your function and the ear. The memory must outlive the controller that
-reads it, so declare it first.
+it has 10 ms at most for that here, and less on a controller that your program has to
+serve ([below](#put-it-on-a-board)). When it took longer, the listener heard silence, and
+two calls later `after_gap()` says so. All of the memory is also the delay between your
+function and the ear. The memory must outlive the controller that reads it, so declare it
+first.
 
 `play` goes on until the port is stopped or fails, or until you request the token that you
 gave it last, and returns which. That token leaves the port open for the next sound, and a
-`record` that runs beside it on the same port goes on.
+`record` that runs beside it on the same port goes on. Your function can end the sound
+with it too.
 
 Nothing is allocated for a block. When it starts, `play` takes the frames of five
 coroutines from the heap: about 600 bytes on a Cortex-M33, and at most 1.3 KB on a 64-bit
@@ -197,10 +200,12 @@ real one can settle.
 
 The Pi's I2S holds 1.3 ms of this sound, and the loop has to refill it, at most
 `controller.service_slack()` after `next_due()`: 0.98 ms here, and 0.48 ms for samples of
-more than 16 bits. Your function's work is part of that time. A program that is busy for
-longer needs a controller that takes the samples from memory by itself, and this driver
-does not. To do something else beside the sound, give `exec::run` an executor and the
-other controllers too, as [the gpio guide](../gpio/USAGE.md) does with its pins.
+more than 16 bits. So that, and not half of the memory, is the time that one call of your
+function has here, and so has anything else in the program. More memory makes it worse:
+each call then has more frames to fill. A program that is busy for longer needs a
+controller that takes the samples from memory by itself, and this driver does not. To do
+something else beside the sound, give `exec::run` an executor and the other controllers
+too, as [the gpio guide](../gpio/USAGE.md) does with its pins.
 
 The start-up maps the memory from 0x3f00'0000 on as device memory. Link `vtr::bcm2835`
 too. A microphone's data goes to pin 38 of the header (GPIO 20), which needs `alt0` like

@@ -82,13 +82,15 @@ library.
 ## Put it on a board
 
 This is a whole device: a lamp that is lit when it gets too warm, and a button for the
-limit. A short press puts the limit up by a degree, a long one puts it back to 30.
+limit. A short press puts the limit up by a degree, a long one puts it back to 30. The
+limit ends at 40, so that a wet button cannot switch the warning off.
 
 <!-- example: examples/ti_lamp.hpp#lamp -->
 ```cpp
-constexpr double first_limit = 30; // degrees
+constexpr double first_limit = 30, highest_limit = 40; // degrees
 
-// Once a second: the lamp goes dark only for a new temperature that is not over `limit`.
+// Once a second: the lamp goes dark only for a new temperature that is not over `limit`. When
+// nobody watches any more it is lit.
 vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& lamp,
                       const double& limit, void (*say)(const char*), vtr::io::cancel_token stop) {
   while (!stop.requested()) {
@@ -98,9 +100,10 @@ vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& 
       say(describe(now.error()));
     co_await vtr::io::pause_until(time, time.now() + vtr::time::seconds(1), stop);
   }
+  lamp.write(true);
 }
 
-// A short press puts the limit up by a degree, a long one puts it back.
+// A short press puts the limit up by a degree, up to the highest, a long one puts it back.
 vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& limit,
                           void (*say)(const char*), vtr::io::cancel_token stop) {
   vtr::gpio::button button(pin, time);
@@ -110,7 +113,7 @@ vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& l
       got = co_await vtr::io::within(time, vtr::time::milliseconds(800), stop,
                                      [&](auto end) { return button.released(end); });
     if (got)
-      limit += 1;
+      limit = std::min(limit + 1, highest_limit);
     else if (got.error() == vtr::gpio::error::timed_out) // it is still down
       limit = first_limit;
     else
@@ -128,7 +131,8 @@ vtr::task<void> guard(auto& time, auto& sensor, auto& pin, auto& lamp, void (*sa
 ```
 
 `latest` sets the sensor up when it has to, so a sensor that is plugged in later is found
-by the same line that reads it. While there is no new temperature, the lamp is lit.
+by the same line that reads it. While there is no new temperature, the lamp is lit. A new
+temperature or a new limit shows at the next look, up to a second later.
 
 The board is a Raspberry Pi Pico 2 with no operating system. The sensor's SDA is on GPIO 2
 and SCL on GPIO 3, the button is between GPIO 4 and ground, and the lamp on GPIO 17:

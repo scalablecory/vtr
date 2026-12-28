@@ -19,8 +19,13 @@
 //
 // `memory` is used as two halves. One is played (or filled) by the controller while the
 // function has the other, so the function has to be done within the time of one half: 10 ms
-// of the 20 above. When it was not, the listener heard silence, or frames were lost, and the
-// next block says so: `block.after_gap()`.
+// of the 20 above. When it was not, the listener heard silence, or frames were lost, and a
+// later block says so: `block.after_gap()`.
+//
+// **A controller without DMA leaves less time.** Its poll() moves the samples, and cannot run
+// while the function does, or anything else that holds the core. The driver says how long it
+// can wait (0.98 ms on a Raspberry Pi 3, vtr/bcm2835/pcm.hpp). More `memory` does not help
+// there: each call then has more frames to make.
 //
 // **What it takes**, in two places:
 //   `memory`   `bytes_for` says how much. It is declared before the controller, which may
@@ -64,18 +69,31 @@ struct stereo {
 
 namespace detail {
 struct no_more_frames {}; // the end of a block
+
+// Frame `at` of `bytes`, whose samples have `bits` bits, in 32-bit full scale.
+constexpr stereo load_frame(std::span<const std::byte> bytes, std::uint32_t at,
+                            std::uint8_t bits) noexcept {
+  const auto full = [&](std::uint32_t index) {
+    return static_cast<std::int32_t>(static_cast<std::uint32_t>(load_sample(bytes, index, bits))
+                                     << (32 - bits));
+  };
+  return {full(2 * at), full(2 * at + 1)};
+}
 } // namespace detail
 
 // A block to be played, which play() gives to its function: `for (i2s::stereo& frame : block)`.
-// Every frame is silence until it is given a value, also those behind a `break`. Valid while
-// the function runs.
+// Every frame is silence until it is given a value, also those behind a `break`. A second loop
+// finds what the first one left, in the bits that are played, so `+=` adds a voice. Valid
+// while the function runs.
 class frames {
 public:
   // Holds one frame, and stores it when it goes on or ends. For a range-for.
   class iterator {
   public:
     iterator(std::span<std::byte> room, std::uint32_t count, std::uint8_t bits) noexcept
-        : room_(room), count_(count), bits_(bits) {}
+        : room_(room), count_(count), bits_(bits) {
+      load();
+    }
     iterator(const iterator&) = delete;
     iterator& operator=(const iterator&) = delete;
     ~iterator() {
@@ -86,12 +104,16 @@ public:
     iterator& operator++() noexcept {
       store();
       ++at_;
-      frame_ = {};
+      load();
       return *this;
     }
     bool operator==(detail::no_more_frames) const noexcept { return at_ == count_; }
 
   private:
+    void load() noexcept {
+      if (at_ != count_)
+        frame_ = detail::load_frame(room_, at_, bits_);
+    }
     void store() noexcept {
       store_sample(room_, 2 * at_, bits_, frame_.left >> (32 - bits_));
       store_sample(room_, 2 * at_ + 1, bits_, frame_.right >> (32 - bits_));
@@ -109,7 +131,8 @@ public:
   [[nodiscard]] iterator begin() const noexcept { return {room_, count_, bits_}; }
   [[nodiscard]] detail::no_more_frames end() const noexcept { return {}; }
   [[nodiscard]] std::uint32_t size() const noexcept { return count_; }
-  // Whether the listener heard silence since the function was called last: it was late.
+  // Whether the listener heard silence because a call came too late. It is told once, two calls
+  // after that one: when the block behind the silence has been played.
   [[nodiscard]] bool after_gap() const noexcept { return gap_; }
 
 private:
@@ -128,7 +151,7 @@ public:
   public:
     iterator(std::span<const std::byte> bytes, std::uint32_t at, std::uint8_t bits) noexcept
         : bytes_(bytes), at_(at), bits_(bits) {}
-    stereo operator*() const noexcept { return {sample(2 * at_), sample(2 * at_ + 1)}; }
+    stereo operator*() const noexcept { return detail::load_frame(bytes_, at_, bits_); }
     iterator& operator++() noexcept {
       ++at_;
       return *this;
@@ -136,10 +159,6 @@ public:
     bool operator==(const iterator& other) const noexcept { return at_ == other.at_; }
 
   private:
-    std::int32_t sample(std::uint32_t index) const noexcept {
-      return static_cast<std::int32_t>(static_cast<std::uint32_t>(load_sample(bytes_, index, bits_))
-                                       << (32 - bits_));
-    }
     std::span<const std::byte> bytes_;
     std::uint32_t at_;
     std::uint8_t bits_;
@@ -164,55 +183,59 @@ private:
 
 namespace detail {
 
-// What the two halves share: why the stream ended, which is `stopped` until one knows better.
+// What the two halves share.
 struct stream_end {
-  error why = error::stopped;
+  bool over = false;          // a half has ended: the other one asks for no further block
+  error why = error::stopped; // a failure goes before `canceled`, and that before `stopped`
 };
 
-// Stops the port when a half ends, so that the other one ends too: also when the program's
-// function threw. A half that was canceled leaves that out, for the other one was as well.
+// A half ended with `why`. After a failure the port is stopped, so that the other half ends
+// too. A stop and a cancel have reached that one already, or it sees `over`: to stop the port
+// for them would end what somebody has begun on it since.
 template <class Port>
-class stops_port {
-public:
-  explicit stops_port(Port& port) noexcept : port_(&port) {}
-  stops_port(const stops_port&) = delete;
-  stops_port& operator=(const stops_port&) = delete;
-  ~stops_port() {
-    if (port_ != nullptr)
-      port_->stop();
-  }
-  // The half ended with `why`.
-  void ended(error why, stream_end& out_end) noexcept {
-    if (why != error::stopped && out_end.why == error::stopped)
-      out_end.why = why;
-    if (why == error::canceled)
-      port_ = nullptr;
-  }
+void half_ended(Port& port, stream_end& out_end, error why) noexcept {
+  out_end.over = true;
+  if (why == error::stopped)
+    return;
+  if (out_end.why == error::stopped || out_end.why == error::canceled)
+    out_end.why = why;
+  if (why != error::canceled)
+    port.stop();
+}
 
-private:
-  Port* port_;
-};
+// Calls the program's function with a block. When it throws, that is a failure of this half.
+template <class Port, class Function, class Block>
+void show_block(Port& port, stream_end& out_end, Function& function, Block block) {
+  struct unless_done {
+    Port& port;
+    stream_end& end;
+    bool done = false;
+    ~unless_done() {
+      if (done)
+        return;
+      end.over = true;
+      port.stop();
+    }
+  } call{port, out_end};
+  function(std::move(block));
+  call.done = true;
+}
 
 template <port Port, class Fill>
 task<void> play_half(Port& port, std::span<std::byte> memory, Fill& fill, io::cancel_token stop,
                      stream_end& out_end) {
-  stops_port<Port> guard(port);
   const std::uint8_t bits = port.config().sample_bits;
   const auto count = static_cast<std::uint32_t>(memory.size() / frame_bytes(port.config()));
-  for (bool gap = false;;) {
-    if (stop.requested()) {
-      guard.ended(error::canceled, out_end);
-      co_return;
-    }
+  for (bool gap = false; !out_end.over;) {
+    if (stop.requested())
+      co_return half_ended(port, out_end, error::canceled);
     vtr::lease buffer = vtr::lease::borrow(memory);
     const std::span<std::byte> room = buffer.append(static_cast<std::uint32_t>(memory.size()));
     std::ranges::fill(room, std::byte{});
-    fill(frames(room, count, bits, gap));
+    show_block(port, out_end, fill, frames(room, count, bits, gap));
     const completion played = co_await port.write(std::move(buffer), stop);
-    if (!played.status) {
-      guard.ended(played.status.error(), out_end);
-      co_return;
-    }
+    if (!played.status)
+      co_return half_ended(port, out_end, played.status.error());
     gap = played.discontinuity;
   }
 }
@@ -220,16 +243,14 @@ task<void> play_half(Port& port, std::span<std::byte> memory, Fill& fill, io::ca
 template <port Port, class Look>
 task<void> record_half(Port& port, std::span<std::byte> memory, Look& look, io::cancel_token stop,
                        stream_end& out_end) {
-  stops_port<Port> guard(port);
   const std::uint8_t bits = port.config().sample_bits;
   const auto count = static_cast<std::uint32_t>(memory.size() / frame_bytes(port.config()));
-  for (;;) {
+  while (!out_end.over) {
     const completion got = co_await port.read(vtr::lease::borrow(memory), count, stop);
-    if (!got.status) {
-      guard.ended(got.status.error(), out_end);
-      co_return;
-    }
-    look(heard(got.buffer.bytes(), count, bits, got.discontinuity));
+    if (!got.status)
+      co_return half_ended(port, out_end, got.status.error());
+    if (!out_end.over) // the other half may have ended meanwhile
+      show_block(port, out_end, look, heard(got.buffer.bytes(), count, bits, got.discontinuity));
   }
 }
 
@@ -255,6 +276,8 @@ inline result<std::size_t> half_of(const stream_config& config,
 // `fill` is called with an i2s::frames, first for the two blocks with which the sound begins.
 // After `stop` what is left of the blocks is not played, and the port goes on: one port can
 // play and record at once, each from a memory of its own, and any other end stops both.
+// `fill` ends the sound with that token. A port.stop() in there lets the block play that it
+// is making, and in the first call it stops nothing, since nothing is played yet.
 // `port`, `memory` and what `fill` refers to outlive the task.
 // Throws: what `fill` throws, once the port is stopped; out_of_space (no_space) when there is
 // no memory for the coroutines, before anything is played.

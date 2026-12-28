@@ -3,6 +3,7 @@
 // what is refused before it begins.
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -147,7 +148,7 @@ TEST_CASE("i2s stream: what is heard is shown once, in order, in 32-bit full sca
   }
 }
 
-TEST_CASE("i2s stream: a player that is late is told so once, by the next block") {
+TEST_CASE("i2s stream: a player that is late is told so once, two calls later") {
   bench b;
   std::vector<bool> gaps;
   b.world.after(milliseconds(135), [&b] { b.stop.request_cancel(); }); // each half again
@@ -165,7 +166,7 @@ TEST_CASE("i2s stream: a player that is late is told so once, by the next block"
     told += gap ? 1 : 0;
   CHECK_EQ(told, 1);
   CHECK(b.far.silent > 0);
-  CHECK(!gaps[0] && !gaps[1] && !gaps[2] && !gaps[3]);
+  CHECK(gaps[5]); // the fourth call was late, and its block has been played before the sixth
 }
 
 TEST_CASE("i2s stream: a listener that is late is told how the block came after a loss") {
@@ -305,17 +306,160 @@ TEST_CASE("i2s stream: nothing is asked for or played with a stop that was there
 }
 
 TEST_CASE("i2s stream: what the function throws ends both halves and comes out of the await") {
-  for (const bool playing : {true, false}) {
-    bench b;
-    int calls = 0;
-    const auto third_throws = [&](auto) {
-      if (++calls == 3)
-        throw std::runtime_error("the third");
-    };
-    CHECK(b.run(throws(playing ? i2s::play(b.port, b.memory, third_throws)
-                               : i2s::record(b.port, b.memory, third_throws))));
-    CHECK_EQ(calls, 3);
-    CHECK_EQ(b.controller.in_flight(), 0u);
+  for (const bool playing : {true, false})
+    for (const int which : {1, 2, 3}) { // in the first call of play() nothing plays yet
+      bench b;
+      int calls = 0;
+      const auto fails = [&](auto) {
+        if (++calls == which)
+          throw std::runtime_error("no sound");
+      };
+      CHECK(b.run(throws(playing ? i2s::play(b.port, b.memory, fails)
+                                 : i2s::record(b.port, b.memory, fails))));
+      CHECK_EQ(calls, which);
+      CHECK_EQ(b.controller.in_flight(), 0u);
+    }
+}
+
+TEST_CASE("i2s stream: a throw ends the sound at once, and what waits is not played") {
+  bench b;
+  int calls = 0;
+  (void)b.run(throws(i2s::play(b.port, b.memory, [&](i2s::frames) {
+    if (++calls == 3)
+      throw std::runtime_error("no sound");
+  })));
+  // The third call came when the first block had been played, and the second had just begun.
+  CHECK(b.far.played.size() < 480 + 48);
+}
+
+TEST_CASE("i2s stream: a port that is stopped from inside the function calls it no more") {
+  for (const bool playing : {true, false})
+    for (const int which : {1, 2, 3}) {
+      if (playing && which == 1)
+        continue; // nothing plays yet, so nothing is stopped
+      bench b;
+      int calls = 0;
+      const auto stops = [&](auto) {
+        if (++calls == which)
+          b.port.stop();
+      };
+      CHECK_EQ(b.run(playing ? i2s::play(b.port, b.memory, stops)
+                             : i2s::record(b.port, b.memory, stops)),
+               error::stopped);
+      CHECK_EQ(calls, which);
+      CHECK_EQ(b.controller.in_flight(), 0u);
+    }
+}
+
+TEST_CASE("i2s stream: a first block that the port refuses ends the sound") {
+  bench b;
+  std::array<std::array<std::byte, 4>, decltype(b.controller)::queue_depth> own{};
+  const auto fill_queue = [&](std::size_t at) -> task<void> {
+    vtr::lease one = vtr::lease::borrow(own[at]);
+    (void)one.append(4);
+    (void)co_await b.port.write(std::move(one));
+  };
+  int asked = 0;
+  error end{};
+  const auto play = [&]() -> task<void> {
+    end = co_await i2s::play(b.port, b.memory, [&](i2s::frames) { ++asked; });
+  };
+  const auto all = [&]() -> task<int> {
+    co_await when_all(fill_queue(0), fill_queue(1), fill_queue(2), fill_queue(3), fill_queue(4),
+                      fill_queue(5), fill_queue(6), fill_queue(7), play());
+    co_return asked;
+  };
+  static_assert(decltype(b.controller)::queue_depth == 8);
+  CHECK_EQ(b.run(all()), 1); // the other half does not ask
+  CHECK_EQ(end, error::no_buffer_space);
+}
+
+TEST_CASE("i2s stream: a player and a listener that begin again at once do not end each other") {
+  bench b;
+  b.world.after(milliseconds(40), [&b] { b.controller.fail_next(error::fault); });
+  b.world.after(milliseconds(200), [&b] { b.stop.request_cancel(); });
+  int played = 0, heard = 0;
+  const auto play = [&]() -> task<void> {
+    while (++played < 100) {
+      const error end = co_await i2s::play(b.port, b.memory, [](i2s::frames) {}, b.stop.token());
+      if (end == error::canceled)
+        co_return;
+    }
+  };
+  const auto record = [&]() -> task<void> {
+    const std::span<std::byte> memory = std::span(b.bytes).last(twenty_ms);
+    while (++heard < 100) {
+      const error end = co_await i2s::record(b.port, memory, [](i2s::heard) {}, b.stop.token());
+      if (end == error::canceled)
+        co_return;
+    }
+  };
+  const auto both = [&]() -> task<int> {
+    co_await when_all(play(), record());
+    co_return 0;
+  };
+  (void)b.run(both());
+  CHECK_EQ(played, 2);
+  CHECK_EQ(heard, 2);
+}
+
+TEST_CASE("i2s stream: a player that is destroyed leaves the listener on the same port alone") {
+  bench b;
+  int asked = 0, blocks = 0;
+  std::optional<task<error>> playing;
+  b.world.after(milliseconds(1), [&] {
+    playing.emplace(i2s::play(b.port, b.memory, [&](i2s::frames) { ++asked; }));
+    playing->handle().resume();
+  });
+  b.world.after(milliseconds(33), [&] { playing.reset(); });
+  b.world.after(milliseconds(95), [&b] { b.stop.request_cancel(); });
+  CHECK_EQ(b.run(i2s::record(
+               b.port, std::span(b.bytes).last(twenty_ms), [&](i2s::heard) { ++blocks; },
+               b.stop.token())),
+           error::canceled);
+  CHECK_EQ(blocks, 9); // of 10 ms each
+  CHECK_EQ(asked, 5);  // two at 1 ms, and one at 11, 21 and 31
+}
+
+TEST_CASE("i2s stream: a failure is told although the other half was canceled, in either order") {
+  struct {
+    int stops = 0;
+    void stop() noexcept { ++stops; }
+  } port;
+  for (const bool failure_first : {false, true}) {
+    i2s::detail::stream_end end;
+    i2s::detail::half_ended(port, end, failure_first ? error::fault : error::canceled);
+    CHECK(end.over);
+    CHECK_EQ(port.stops, failure_first ? 1 : 0);
+    i2s::detail::half_ended(port, end, failure_first ? error::canceled : error::fault);
+    CHECK_EQ(end.why, error::fault);
+    CHECK_EQ(port.stops, 1);
+    port.stops = 0;
+  }
+}
+
+TEST_CASE("i2s stream: a second loop over a block adds to the first, in every width") {
+  for (const int bits : {8, 16, 24, 32}) {
+    bench b({.frame_rate = 48'000, .sample_bits = static_cast<std::uint8_t>(bits)});
+    b.world.after(milliseconds(15), [&b] { b.stop.request_cancel(); });
+    (void)b.run(i2s::play(
+        b.port, b.memory,
+        [&](i2s::frames block) {
+          std::int32_t at = 0;
+          for (stereo& frame : block)
+            frame.left = scaled(-(++at % 50), bits);
+          for (stereo& frame : block) {
+            frame.left += scaled(3, bits);
+            frame.right = scaled(9, bits);
+          }
+        },
+        b.stop.token()));
+    constexpr std::int32_t block = twenty_ms / 2 / 8; // the first one, in the widest form
+    REQUIRE(b.far.played.size() >= block);
+    int wrong = 0;
+    for (std::int32_t at = 1; at <= block; ++at)
+      wrong += b.far.played[static_cast<std::size_t>(at - 1)] == stereo{3 - at % 50, 9} ? 0 : 1;
+    CHECK_EQ(wrong, 0);
   }
 }
 

@@ -50,8 +50,8 @@ Footprint gate: `ti_footprint`.
   `valid()`, reading decoder and driver.
 - `include/vtr/ti/testing/dac8830_model.hpp`, `include/vtr/ti/testing/tmp117_model.hpp`:
   the register models, for the tests of programs that use the parts.
-- `tests/ti_test.cpp`, `tests/ti_tasks_test.cpp`: the drivers over the models; the models
-  under a program's own tasks.
+- `tests/ti_test.cpp`, `tests/ti_tasks_test.cpp`, `tests/ti_lamp_test.cpp`: the drivers
+  over the models; the models under a program's own tasks; the lamp of the examples.
 - `tests/mutations.json`: the mutations the tests kill.
 
 ### Where it lives, and why
@@ -131,7 +131,10 @@ EEPROM. No coroutines.
   every operation ends within its bound of waits and every reading returned is plausible.
 - `ti_tasks_test`: a task of the program reads the TMP117's model, sees it unplugged and
   sets the DAC8830's, through `i2c::immediate` and `spi::immediate`.
-- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by `ti_test`.
+- `ti_lamp_test`: the example's lamp stays lit in the heat when its button's contacts open
+  and close for ever, and is lit when its program ends.
+- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by the test
+  that it names.
 
 ## Benchmarks
 `ti_bench` (a DAC write, a TMP117 read, over a bus that answers at once): 0.2 and 0.1

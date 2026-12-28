@@ -9,7 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   numbers in 32-bit full scale, for a port with two channels. The two buffers on the way,
   the bytes and the end are the library's; a gap is told by `after_gap()`. `bytes_for`
   says how much memory a length of sound needs. The guide's programs are written with
-  them.
+  them. Known hazard: a function of `play` or `record` holds up a controller without DMA.
 - A new error, `timed_out`, from `io::within`. Breaking for a `switch` over all values.
 - The guide's programs are run by `exec::run` (decision 0243).
 - `describe(error)`: what happened and what to look at, for the person who runs the

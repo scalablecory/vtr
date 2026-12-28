@@ -8,6 +8,7 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pwm/inverted.hpp>
 #include <vtr/pwm/sim.hpp>
+#include <vtr/serial_bus/driver.hpp>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/ti/testing/tmp117_model.hpp>
@@ -24,6 +25,11 @@ int main() {
   auto thermometer = vtr::i2c::chip_at(bus, buffers, 0x48, 100'000);
   auto fan = vtr::pwm::attach_inverted(timer, 0);
   if (!wire.attach(0x48, part) || !thermometer || !fan)
+    return 1;
+  // An earlier program has stopped the thermometer, which still has its value of then.
+  measures.advance(1'000'000);
+  vtr::serial_bus::i2c_device before(wire, 0x48);
+  if (!before.write(vtr::serial_bus::bytes(0x01, 0x06, 0x20)))
     return 1;
 
   vtr::sim::world world;
