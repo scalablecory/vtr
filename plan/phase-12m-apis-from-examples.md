@@ -1294,6 +1294,11 @@ Each batch of 12l appends its components' items under its own heading below.
             as much. By a sum none would fail then, and a lookup alone would pay nothing.
             It needs a way from the lookup that joins into the wait inside
             `resolver::ask`, and a server must not count as silent after 0.5 s.
+          - [ ] A question could keep its port until its end, and none would move: all
+            four faults that readers found in the hand-over between ports could not exist
+            then. The price is a weaker bound under a flood, 4.65 s for a port's age in
+            place of 2.0 with 12 ports, 9.6 in place of 3.3 with 4. If a fifth fault turns
+            up there, take the moving out in place of a repair.
           - [ ] `neighbors` has a copy of `mdns`' `take_block` and `give_block`: 1,034
             bytes more in an image with both (`fridge_home_uefi`), half of what its
             search's limit was raised by; the rest is the NSEC records. One pair in

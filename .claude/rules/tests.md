@@ -411,6 +411,10 @@ Search this list before writing a fake, a run loop or an RNG:
   seed never comes from an address, a clock or a process number: its failure could not be
   run again. Seeds vary the dice, not the world: beside the search stands a list of worlds
   (how many servers, calls at once, what is dead and for how long, servers that disagree).
+- A model lists at its top what it leaves out, each with the test that has it. Its inputs
+  include what the new code is for: a model of shared questions asks one name twice, and a
+  server there is slower than the first wait. A plain older way to the same answer (the
+  resolver without sharing) is the best judge: run both on one world and compare.
 - "Nothing was lost" of such a search counts when it reports how often it was in each cell
   of its table of promises and events, with no cell at 0; events come in pairs, one after
   the other; after a failure the same object goes on in at least half of the runs; the
