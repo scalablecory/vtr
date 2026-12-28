@@ -99,6 +99,7 @@ volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache,
       reinterpret_cast<std::uintptr_t>(cache.data()) % disk.buffer_alignment)
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
+  ++mount_number_; // what root() gave before is no handle of this mount
   // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
   struct forget {
     D** device;
@@ -401,7 +402,7 @@ task<result<void>> volume<D, CacheSectors, Letters>::remove(std::string_view pat
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
 task<result<void>> volume<D, CacheSectors, Letters>::next(dir_cursor& c, entry_info& out) {
-  if (c.mount != mount_number_)
+  if (dev_ == nullptr || c.mount != mount_number_)
     co_return std::unexpected(error::invalid_argument);
   if (c.of_file)
     co_return std::unexpected(error::not_dir);

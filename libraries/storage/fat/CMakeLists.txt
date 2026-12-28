@@ -6,6 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME fat KIND portable HEADER_ONLY
   DEPS core buffer coro async-io block charconv partition drive)
 vtr_test(NAME fat_test SOURCES tests/fat_test.cpp DEPS fat block pools)
+vtr_test(NAME fat_unmounted_test SOURCES tests/fat_unmounted_test.cpp DEPS fat block)
 vtr_test(NAME fat_cache_test SOURCES tests/fat_cache_test.cpp DEPS fat block)
 vtr_test(NAME fat_directory_test SOURCES tests/fat_directory_test.cpp DEPS fat block)
 vtr_test(NAME fat_names_test SOURCES tests/fat_names_test.cpp DEPS fat block)

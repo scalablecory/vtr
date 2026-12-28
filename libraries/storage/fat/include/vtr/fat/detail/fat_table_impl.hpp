@@ -10,6 +10,8 @@ namespace vtr::fat {
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
 task<result<std::uint32_t>> volume<D, CacheSectors, Letters>::fat_get(std::uint32_t n) {
+  if (dev_ == nullptr) // the cache may still have what an earlier mount read
+    co_return std::unexpected(error::invalid_argument);
   if (n >= l_.cluster_count + 2)
     co_return std::unexpected(error::corrupt);
   for (;;) {

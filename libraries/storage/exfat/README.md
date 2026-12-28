@@ -251,13 +251,14 @@ must finish before the volume is destroyed. An `exfat::file` is a plain value (f
 cluster, cluster count, lengths, the positions of its entry set): two handles writing one
 file, a handle kept across `remove` or `rename` of its file, or a directory handle kept
 while that directory grows, are not supported (the volume cannot see them). A handle or
-cursor of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one
-volume object it fits again). `open` with `write = false`, or of a file marked read-only,
-gives a handle whose writes and truncates fail with `read_only`. Nothing else is
-allocated, but coroutine frames come from the default pool (the deepest chain is a create
-in a growing directory: `open`, `create_entry`, `free_run`, `grow_dir`, `grow`, `extend`,
-`attach`, `fat_put`, `load`, `sector`, `victim`, `sync`, `write_back`, the device's
-awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
+cursor of an earlier mount is refused (`invalid_argument`; after 32,768 mounts of one
+volume object it fits again), and so is every call on a volume that is not mounted. `open`
+with `write = false`, or of a file marked read-only, gives a handle whose writes and
+truncates fail with `read_only`. Nothing else is allocated, but coroutine frames come from
+the default pool (the deepest chain is a create in a growing directory: `open`,
+`create_entry`, `free_run`, `grow_dir`, `grow`, `extend`, `attach`, `fat_put`, `load`,
+`sector`, `victim`, `sync`, `write_back`, the device's awaiter; `search`, `put_set` and
+`grow_dir` hold a 608-byte set each).
 
 ## Limits and frames
 

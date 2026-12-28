@@ -22,7 +22,8 @@ enum class error : std::uint8_t {
   invalid_name,
   too_large,        // a file past 4 GiB - 1
   read_only,        // also after an unmount() that failed at its last step
-  invalid_argument, // a bad path or offset, a lease with no room, a handle of an earlier mount
+  invalid_argument, // a bad path or offset, a lease with no room, a handle of an earlier mount,
+                    // any call on a volume that is not mounted
   needs_repair,     // found dirty at mount: writes wait for repair() (check.hpp)
   writes_lost,      // a flush failed after file data had left the cache: what was written since
                     // the last sync() that succeeded may be lost, and nothing more is written

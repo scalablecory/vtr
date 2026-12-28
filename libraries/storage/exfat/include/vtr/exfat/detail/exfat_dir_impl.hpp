@@ -339,6 +339,8 @@ task<result<void>> volume<D, CacheSectors>::locate(std::string_view path, file& 
   if (what.up != nullptr)
     *what.up = root();
   what.name = {};
+  if (dev_ == nullptr) // the cache may still have what an earlier mount read
+    co_return std::unexpected(error::invalid_argument);
   for (std::size_t at = 0;;) {
     // Not find(): it calls memchr, which freestanding runtimes lack; nor substr(), which can throw.
     while (at < path.size() && path[at] == '/')

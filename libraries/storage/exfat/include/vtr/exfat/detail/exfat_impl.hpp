@@ -97,6 +97,7 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
       reinterpret_cast<std::uintptr_t>(cache.data()) % disk.buffer_alignment)
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
+  ++mount_number_; // what root() gave before is no handle of this mount
   if (copies != copy_use::read)
     pass_over_ = nullptr;
   // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
@@ -376,7 +377,7 @@ task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::s
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::next(dir_cursor& c, entry_info& out) {
-  if (c.dir.mount != mount_number_)
+  if (dev_ == nullptr || c.dir.mount != mount_number_)
     co_return std::unexpected(error::invalid_argument);
   if (!c.dir.is_dir())
     co_return std::unexpected(error::not_dir);

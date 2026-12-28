@@ -304,7 +304,7 @@ task<result<check_report>> checker<V, Job>::run_all()
 template <class V, check_job Job>
 task<result<check_report>> checker<V, Job>::run() {
   const layout& geo = v.l_;
-  if (bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
+  if (!v.mounted() || bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
     co_return std::unexpected(error::invalid_argument);
   if (fix && (v.ro_ || v.closing_))
     co_return std::unexpected(error::read_only);

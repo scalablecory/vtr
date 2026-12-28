@@ -9,6 +9,7 @@ vtr_library(NAME exfat KIND portable HEADER_ONLY
 # soak.
 vtr_test(NAME exfat_test SOURCES tests/exfat_test.cpp DEPS exfat block TIMEOUT 600)
 vtr_test(NAME exfat_check_test SOURCES tests/exfat_check_test.cpp DEPS exfat block)
+vtr_test(NAME exfat_unmounted_test SOURCES tests/exfat_unmounted_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_cache_test SOURCES tests/exfat_cache_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_run_test SOURCES tests/exfat_run_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_mend_test SOURCES tests/exfat_mend_test.cpp DEPS exfat block)

@@ -236,12 +236,12 @@ cancellable, must not run concurrently on one volume (there is no lock), and eac
 finish before the volume is destroyed. A `fat::file` is a plain value (first cluster,
 size, entry position): two handles writing one file, or a handle kept across `remove` or
 `rename` of its file, are not supported (the volume cannot see them). A handle or cursor
-of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one volume
-object it fits again). `open` with `write = false` gives a handle whose writes fail with
-`read_only`. No allocation; coroutine frames come from the default pool (the deepest chain
-is a path lookup: `open`, `locate`, `find`, `search`, `load`, `sector`, `victim`, `sync`,
-`write_back`, the device's awaiter; `search` holds a scan state with a UTF-16 name of 520
-bytes).
+of an earlier mount is refused (`invalid_argument`; after 32,768 mounts of one volume
+object it fits again), and so is every call on a volume that is not mounted. `open` with
+`write = false` gives a handle whose writes fail with `read_only`. No allocation;
+coroutine frames come from the default pool (the deepest chain is a path lookup: `open`,
+`locate`, `find`, `search`, `load`, `sector`, `victim`, `sync`, `write_back`, the device's
+awaiter; `search` holds a scan state with a UTF-16 name of 520 bytes).
 
 Work on cached sectors is done by plain functions; a coroutine is awaited only to bring a
 sector in, which suspends on the device. Where symmetric transfer is not a tail call

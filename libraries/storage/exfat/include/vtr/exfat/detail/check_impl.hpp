@@ -362,7 +362,7 @@ task<result<void>> checker<V, Fix>::decide_and_act() {
 template <class V, bool Fix>
 task<result<check_report>> checker<V, Fix>::run() {
   const layout& geo = v.l_;
-  if (bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
+  if (!v.mounted() || bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
     co_return std::unexpected(error::invalid_argument);
   if (fix && (v.ro_ || v.closing_))
     co_return std::unexpected(error::read_only);
