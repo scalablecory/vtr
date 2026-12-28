@@ -167,6 +167,7 @@ struct totals {
   unsigned whole_cards = 0, cards_with_nothing = 0, mended = 0, mended_by_copies = 0;
   unsigned lists = 0, whole_lists = 0;
   unsigned of[static_cast<unsigned>(lost::count)][3] = {}; // met; with files; all files
+  std::map<std::string, unsigned> causes{};                // of the cards that give nothing
 };
 
 struct rescue {
@@ -235,6 +236,26 @@ struct rescue {
     return true;
   }
 
+  // What a card that gives no file has lost of what every file needs, and what the drive says.
+  std::string cause_of(const std::string& open_text) const {
+    const file_system_layout on = layout_of(was.bytes);
+    std::string text;
+#if !defined(DRIVE_TESTS_EXFAT)
+    text = on.type == fat::fat_type::fat32 ? "FAT32" : "FAT12 or FAT16";
+    text += now.is_lost(0) ? ", the first block" : "";
+    text += now.is_lost(6) && on.type == fat::fat_type::fat32 ? ", the backup" : "";
+    text += now.is_lost(on.reserved) ? ", the first FAT's first" : "";
+    text += now.is_lost(on.reserved + on.fat_sectors) ? ", the second FAT's first" : "";
+    text += now.is_lost(was.root[0]) ? ", the root's first" : "";
+#else
+    text = "exFAT";
+    text += now.is_lost(0) ? ", the first block" : "";
+    text += now.is_lost(on.fat_offset) ? ", the FAT's first" : "";
+    text += now.is_lost(was.root[0]) ? ", the root's first" : "";
+#endif
+    return text + ": " + open_text;
+  }
+
   void look_at_lists(test_drive& on, slot& in, std::string_view when) {
     for (const auto& [path, names] : was.inside) {
       const auto got = run(in, on.list(path));
@@ -265,6 +286,7 @@ struct rescue {
     }
     std::map<std::string, bool> has;
     unsigned plainly = 0, by_copies = 0;
+    std::string open_text;
     {
       slot in;
       in.put(now.one);
@@ -274,6 +296,7 @@ struct rescue {
       look_at_lists(on, in, "at first");
       trial.must(in.changes() == 0, "reading writes nothing");
       const auto opened = run(in, on.open_from_copies());
+      open_text = opened.ok() ? "it opens, and no file can be read" : opened.text;
       trial.note("open_from_copies: {}", opened.ok() ? "open" : opened.text);
       for (const auto& [path, text] : was.files)
         if (opened.ok() && ask(on, in, path, text, "from copies") && !has[path])
@@ -291,6 +314,8 @@ struct rescue {
     all.said_lost += static_cast<unsigned>(was.files.size()) - back;
     all.whole_cards += back == was.files.size();
     all.cards_with_nothing += back == 0;
+    if (back == 0)
+      ++all.causes[cause_of(open_text)];
     if (met.size() == 1) {
       ++all.of[met[0]][0];
       all.of[met[0]][1] += back != 0;
@@ -351,6 +376,8 @@ TEST_CASE("a card that lost sectors gives back its files or says which it cannot
   for (unsigned i = 0; i < static_cast<unsigned>(lost::count); ++i)
     std::printf("  %s: %u cards, %u give files, %u all\n", names_of_lost[i], all.of[i][0],
                 all.of[i][1], all.of[i][2]);
+  for (const auto& [text, cards_of] : all.causes)
+    std::printf("  no file, %u cards: %s\n", cards_of, text.c_str());
   CHECK(all.by_copies != 0);
   CHECK(all.said_lost != 0);
   CHECK(all.whole_lists != 0);

@@ -173,6 +173,34 @@ TEST_CASE("exfat lost: without its FAT sector a directory ends behind its first 
   }
 }
 
+// Without the root's first sector the map of free space is not known, nor the table of letters.
+TEST_CASE("exfat lost: sector 0 and the root's first sector do not take the other names") {
+  const card of = make(mid_blocks, {.sectors_per_cluster = 16}, "");
+  const std::uint64_t root = of.on.cluster_sector(of.directory);
+  disk d(of.bytes, false);
+  auto health = healthy(mid_blocks);
+  d.dev.torn_blocks_fail(health);
+  health[0] = health[static_cast<std::size_t>(root)] = block_health::unreadable;
+  fs<> f(d);
+  REQUIRE(f.mount_from_copies());
+  CHECK(f.vol.reads_copy());
+  std::size_t found = 0;
+  for (std::size_t i = 0; i < many; ++i) {
+    const auto got = f.get("/" + name_of(i));
+    CHECK_EQ(got.has_value(), !std::ranges::contains(of.in[i], root));
+    found += got.has_value();
+    if (got)
+      CHECK(same(got, bytes_of(i)));
+    else
+      CHECK(got.error() == exfat::error::io);
+  }
+  CHECK(found > many / 2);
+  CHECK(wait(d.dev, f.vol.free_bytes()).has_value() == false);
+  REQUIRE(f.unmount());
+  CHECK(!f.repair_from_copies());
+  CHECK(d.media == of.bytes);
+}
+
 TEST_CASE("exfat lost: another card is no directory that ends") {
   const card of = make(mid_blocks, {.sectors_per_cluster = 1}, "/pictures");
   const card other = make(mid_blocks, {.sectors_per_cluster = 1, .serial = 99}, "/pictures");

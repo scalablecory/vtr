@@ -28,7 +28,7 @@ enum class trouble : unsigned { none, cut, bad_sector, failures, pulled, count }
 struct seen_troubles {
   unsigned of[static_cast<unsigned>(trouble::count)][static_cast<unsigned>(torn::count)] = {};
   unsigned second_cuts = 0, full = 0, unreadable_files = 0, broken_calls = 0, days = 0;
-  unsigned lost_cards = 0, by_copies = 0;
+  unsigned lost_cards = 0, by_copies = 0, half_written = 0;
   unsigned went_on = 0,
            cuts_after = 0; // the station did after a call that failed, and then the cut
 };
@@ -192,12 +192,18 @@ struct station {
     return stays_bad || std::ranges::contains(health, block::block_health::unreadable);
   }
 
-  // Every file as this drive reads it.
-  void look(station_drive& on, std::string_view when) {
+  // Every file as this drive reads it. `repaired`: each of them has to come.
+  void look(station_drive& on, std::string_view when, bool repaired = false) {
     for (station_file& f : files) {
       const auto got = run(in, on.load(f.path, std::span(memory)));
       if (!got.ok()) {
-        trial.must(hurt, "{}, day {}: {} can be read, and not: {}", when, day, f.path, got.text);
+        // The entries of an exFAT file can lie in two sectors, of which the cut let one be written:
+        // until a repair the file that was being changed cannot be opened (exfat's README, 6).
+        const bool half_written =
+            kit::is_exfat && !repaired && !f.is_known() && got.is(kit::system::error::corrupt);
+        all.half_written += half_written && !hurt;
+        trial.must(hurt || half_written, "{}, day {}: {} can be read, and not: {}", when, day,
+                   f.path, got.text);
         ++all.unreadable_files;
         continue;
       }
@@ -354,7 +360,7 @@ struct station {
     trial.note("  repair: {}", mended.empty() ? "done" : mended);
     trial.must(mended.empty() || hurt, "day {}: a card that can be read is mended, and not: {}",
                day, mended);
-    look(on, "after the repair");
+    look(on, "after the repair", mended.empty());
     if (!mended.empty()) {
       ++all.lost_cards;
       over = true;
@@ -719,9 +725,10 @@ TEST_CASE("on a hundred bad days nothing that was safe is lost in silence") {
   CHECK(sim::search(40, bad_days, std::ref(all)));
   std::printf(
       "%u days, %u calls broken off, %u times gone on after one, %u cuts then, %u second cuts, %u "
-      "full cards, %u files that could not be read, %u repairs from copies, %u cards given up\n",
+      "full cards, %u files that could not be read, %u of them half written on a sound card, %u "
+      "repairs from copies, %u cards given up\n",
       all.days, all.broken_calls, all.went_on, all.cuts_after, all.second_cuts, all.full,
-      all.unreadable_files, all.by_copies, all.lost_cards);
+      all.unreadable_files, all.half_written, all.by_copies, all.lost_cards);
   CHECK(all.cuts_after != 0);
   for (const auto& kind : all.of)
     CHECK(kind[0] != 0);

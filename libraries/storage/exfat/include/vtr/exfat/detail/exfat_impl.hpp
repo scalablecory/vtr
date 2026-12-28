@@ -173,7 +173,9 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
   // the mark is, has to be whole before anything is written.
   was_dirty_ = (l_.flags & volume_flag::dirty) != 0 || l_.from_backup;
   needs_repair_ = !ro_ && was_dirty_;
-  if (l_.from_backup || (!ro_ && !was_dirty_)) {
+  // The bitmap is unknown (0 clusters) only to who saves files, when the root's sector with its
+  // entry is lost: then nothing shows whether the backup still speaks of this disk.
+  if (bm_.clusters != 0 && (l_.from_backup || (!ro_ && !was_dirty_))) {
     // The clusters of the bitmap, the up-case table and the root are allocated: one the
     // bitmap calls free would go to the next file, and mkdir zeroes what it takes (P12S-20).
     // A bitmap that cannot be read needs a repair too, which makes it anew.
