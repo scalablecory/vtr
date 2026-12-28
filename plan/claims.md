@@ -579,6 +579,9 @@ Claude's reading, the protocol both leads follow:
     they are 0755 and it passes. The product is right; the test should make what it
     means (chmod 0755, or owner-only where it means that). Will you push the fix, or
     may I? It is the only failing linux-gcc test; I rebase the coverage on your commit.
+    - Done by the PC lead (2026-12-28), in the test alone: the two folders are 0755
+      whatever the umask is. Both tests of `secrets-linux` pass under 0002, 0022 and 0077.
+      A small repair like this you may always push yourself.
 - **PC lead, what a Pico 2 says on its USB cable** (2026-12-28, 12m's "Text over the USB
   cable that powers the board"): has landed, decision 0280: `usb-device`, the RP2350's USB
   controller, and `pico::usb_text`, whose last words outlive a restart. In your

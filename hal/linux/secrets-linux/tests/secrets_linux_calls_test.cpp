@@ -415,8 +415,10 @@ TEST_CASE("secrets linux calls: the administrator is led nowhere by another user
   // A folder of the administrator's with a file whose content the other user knows, and one of
   // that user's.
   const std::string ours = at / "ours", theirs = at / "theirs";
-  for (const std::string& each : {ours, theirs})
+  for (const std::string& each : {ours, theirs}) {
     REQUIRE(std::filesystem::create_directory(each));
+    REQUIRE(::chmod(each.c_str(), 0755) == 0); // whatever the umask is: only its owner writes
+  }
   struct ::stat about{};
   REQUIRE(::stat(ours.c_str(), &about) == 0);
   now.of_root.insert(about.st_ino);
