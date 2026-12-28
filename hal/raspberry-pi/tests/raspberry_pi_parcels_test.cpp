@@ -296,6 +296,53 @@ void harm_each(bool two, fault what, vtr::time::duration gap, int second = 0) {
     CHECK_EQ(told, 0);
 }
 
+// One parcel after the other, each scanned until it is on the list: again only when the screen
+// asks. How often each was scanned, and how often it asked.
+struct effort {
+  std::array<int, 3> scans{};
+  std::size_t asked = 0;
+  std::vector<std::string> list;
+};
+vtr::task<void> careful(parcel_bench& on, computer_type& computer, effort& out) {
+  constexpr std::array<std::string_view, 3> codes{first_code, next_code, other_code};
+  co_await computer.time().sleep_for(seconds(3));
+  for (std::size_t n = 0; n < codes.size(); ++n)
+    for (bool again_please = true; again_please && out.scans[n] < 5;) {
+      type(on.scanner, codes[n]);
+      ++out.scans[n];
+      co_await computer.time().sleep_for(milliseconds(2500)); // they look at the screen
+      const std::size_t asked = read(list_of(on), true).asked;
+      again_please = asked != out.asked;
+      out.asked = asked;
+    }
+  out.list = list_of(on);
+  on.stop.request_cancel();
+}
+
+effort with_care(parcel_bench& on, harm& it) {
+  computer_type computer(on.chip);
+  pi::text_screen<640, 360> screen(computer);
+  pi::usb_port usb(computer);
+  vtr::usb::any_scanner scanner(usb, computer.time());
+  screen.start();
+  usb.start();
+  scanner.start();
+  effort out;
+  parcel_list list;
+  computer.run(
+      [](auto& bench, auto& pi, auto& from, text::grid& page, parcel_list& parcels,
+         effort& took) -> vtr::task<void> {
+        co_await vtr::exec::when_all(
+            vtr::io::cancel_token{},
+            [&](auto) { return count_parcels(from, page, parcels, bench.stop.token()); },
+            [&](auto) { return careful(bench, pi, took); });
+        co_await from.close();
+      }(on, computer, scanner, screen.page(), list, out),
+      it);
+  usb.shutdown();
+  return out;
+}
+
 // Between two parcels: at once, before a lost Enter is told, just after that, and later.
 constexpr vtr::time::duration gaps[] = {milliseconds(300), milliseconds(700), milliseconds(1100),
                                         seconds(3)};
@@ -329,6 +376,30 @@ TEST_CASE("pi parcels: a split without an answer costs a scan at most, and that 
 TEST_CASE("pi parcels: the same with two scanners that type at once") {
   harm_each(true, fault::late, milliseconds(700));
   harm_each(true, fault::unanswered, seconds(2));
+}
+
+TEST_CASE("pi parcels: whoever is asked once scans once more, whichever split was lost") {
+  for (const fault what : {fault::late, fault::unanswered}) {
+    int again_once = 0, nth = 0;
+    for (;; ++nth) {
+      parcel_bench on;
+      harm it{&on, what, nth};
+      const effort took = with_care(on, it);
+      if (!it.done)
+        break;
+      const int scans = took.scans[0] + took.scans[1] + took.scans[2];
+      if (scans > 4 || took.asked > 1)
+        std::fprintf(stderr, "  split %d: %d scans, asked %zu times\n", nth, scans, took.asked);
+      CHECK(scans <= 4); // of three parcels
+      CHECK_EQ(took.asked, static_cast<std::size_t>(scans - 3));
+      const reading at_the_end = read(took.list, true);
+      CHECK(at_the_end.right);
+      CHECK_EQ(at_the_end.missing, 0u);
+      again_once += scans == 4;
+    }
+    CHECK(nth >= 48);
+    CHECK(again_once >= nth / 2); // else this has harmed nothing
+  }
 }
 
 TEST_CASE("pi parcels: two splits that come late, one soon after the other, hide no scan") {

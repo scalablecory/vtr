@@ -38,8 +38,12 @@ An answer of "nothing to say" between two reads settles nothing: the PID stays a
 ## Alternatives
 
 - **Ask the device what is down now** (GET_REPORT, or SET_IDLE so that it repeats
-  itself). It would settle a doubt at rest. Many scanners stall it or answer wrongly, and
-  a wrong "nothing was lost" is the one answer that may not be.
+  itself). It would settle a doubt at rest. A scanner may stall it or answer wrongly,
+  which nobody here can measure, and a wrong "nothing was lost" is the one answer that may
+  not be.
+- **Tell a scanner by its speed**, and take what it types a second after a lost Enter for
+  a new line. It fails for a scanner that pauses in a code, as one that sends by radio
+  can: with a report lost before the pause, the rest of the number passes for a whole one.
 - **Clear the endpoint's halt**, so that both begin at DATA0. It forgets the one thing
   that tells.
 - **The driver settles it alone** and gives a read an end only once it knows. A read would
@@ -63,6 +67,11 @@ An answer of "nothing to say" between two reads settles nothing: the PID stays a
   never changes its PID is found.
 - **5. A halt ends a doubt as a loss.** Both sides begin at DATA0 after it.
 - **6. A canceled read may be in doubt too.** The pipe keeps that for the next one.
+- **7. Two readings that agree are a line.** After a scan that lost its Enter, and was
+  told so, what comes next still counts as its rest (decision 0273, item 6), but for one
+  case: the same characters once more, six or more, nothing lost among them, and an Enter.
+  Then the person has scanned again, and that is the line. A loss that takes one Enter
+  leaves the number before it whole, so whoever is asked scans once more, not twice.
 
 Only `dwc2` sets `in_doubt`. xHCI and OHCI keep the PID in the controller, and their
 errors stay errors.
@@ -74,6 +83,12 @@ although it was whole.
 
 A single loss still costs what it did: the report, and the one after it.
 
+Item 7 passes half a number in one case: the number is six characters or more, then what
+was lost, then the same characters again to its end, and whoever types it stops for a
+second just there. With one key lost, a number of 13 digits is so once in a million,
+before the stop and the loss are counted. We accept that. Somebody who scans another
+parcel first, or a code of five characters or fewer, is asked a second time as before.
+
 We revisit item 3 when a device shows that it is asked in vain too often.
 
 ## Evidence
@@ -81,7 +96,10 @@ We revisit item 3 when a device shows that it is asked in vain too often.
 `dwc2_doubt_test` runs each row of the table, and every order of three of nine fates of a
 read, with a report or none before each of five reads: 23,328 runs, in none of which a
 report was missing without the reader knowing. `raspberry_pi_parcels_test` harms each
-split transaction of two scans in turn, singly and in pairs, with one scanner and two.
+split transaction of two scans in turn, singly and in pairs, with one scanner and two. In
+its case "whoever is asked once scans once more", somebody scans three parcels and scans
+again when asked: whichever split is lost or late, that is once at most.
+`usb_any_scanner_test` cuts a number of 20 digits at each of them.
 
 The model of the hub had an error that hid the row "heard that it was taken": an answer
 that was lost on its way to the controller was kept for the next read, as no hub does

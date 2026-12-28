@@ -4775,10 +4775,12 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
           - [ ] Two reads in doubt with no report between them cannot be settled so, and
                 count as a loss: the scan after them, within ten seconds, is asked for
                 again although it may be whole.
-        - After a scan whose Enter was lost the first one after it is refused as well,
-          since it may be the rest of that one: the person scans three times. A scanner's
-          own speed would tell the two apart (its keys come within milliseconds), but a
-          person at a number pad is slow, and half a number must not pass for a whole one.
+        - [x] After a scan whose Enter was lost, the same code scanned once more is taken:
+              two readings that agree (decision 0277, item 7; `usb_any_scanner_test`,
+              `raspberry_pi_parcels_test`). A scanner's speed does not do: one that pauses
+              in a code would pass half a number.
+          - [ ] Another parcel scanned first, and a code of five characters or fewer, are
+                still refused once after it.
         - Dearer: the splits served in the interrupt handler, which ends both. A paint in
           slices does not do alone: the smallest, one line of text, is near the limit.
       - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.

@@ -9,6 +9,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `hid::keyboard` counts such reads as `doubts` and no longer as `read_errors`, and
   `usb::any_scanner` gives a line of which nothing was lost. `scanner_stats` has `doubts`.
   Usage guide unchanged: a scanner's program is the same, and asks less often.
+- `usb::any_scanner` gives a code that is scanned again after its Enter was lost
+  (`typed_lines::fewest_again`): before, the scan after such a one was always refused, and
+  a person scanned three times.
 - `root_watch_contract` ends each case with its `run()`s, has a case for what comes after
   them, and takes a millisecond a turn on a bed with a `turn` while nothing moves.
   Usage guide unchanged: the contract is for the tests of controllers.

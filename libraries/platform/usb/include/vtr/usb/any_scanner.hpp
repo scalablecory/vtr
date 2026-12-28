@@ -35,10 +35,12 @@
 //
 // A damaged line is told at its Enter, or `settle` after its last character or the first report
 // that was lost of it: the Enter may be what was lost. What follows up to the next Enter is taken
-// for the rest of it, so two lines of which the first lost its Enter are told as one. A report that
-// is lost while nobody types counts against the line that begins within `patience` of it, as its
-// first character may be what it was. If none begins then, only stats().faults tells of it. While a
-// scanner cannot be read at all, that is told again every `patience`.
+// for the rest of it, so two lines of which the first lost its Enter are told as one. Only when the
+// same `fewest_again` characters or more are typed again after that, and an Enter, is that the
+// line: whoever is asked to scan again does so once. A report that is lost while nobody types
+// counts against the line that begins within `patience` of it, as its first character may be what
+// it was. If none begins then, only stats().faults tells of it. While a scanner cannot be read at
+// all, that is told again every `patience`.
 //
 // A read that fails is not yet a report that was lost: where the controller can tell the two apart
 // (host.hpp, "in_doubt"), the next report says so, and a line of which nothing was lost is good.
@@ -140,6 +142,9 @@ public:
   static constexpr std::size_t room = 1024;
   // The longest line: a Code 128 or a Data Matrix of a parcel is shorter.
   static constexpr std::size_t most_characters = 128;
+  // The shortest line that is taken for the one before it, typed again. The rest of a long number
+  // would have to repeat its beginning to pass for that.
+  static constexpr std::size_t fewest_again = 6;
   // How long what is typed may still belong to what came before.
   static constexpr time::duration settle = time::seconds(1);
   // How long a line without a fault may pause: somebody types a number by hand.
@@ -148,6 +153,12 @@ public:
   // The line that a scanner is typing, in its task.
   struct part : auto_unlink_hook { // of open_, while somebody is still to be told of it
     [[nodiscard]] bool lost() const noexcept { return damaged || too_long; }
+    // Whether what was refused was typed again, whole.
+    [[nodiscard]] bool again() const noexcept {
+      return clean && refused >= fewest_again && length == 2 * refused &&
+             std::string_view(text.data(), refused) ==
+                 std::string_view(text.data() + refused, refused);
+    }
     // Why it is one that nobody gets.
     [[nodiscard]] line_loss why() const noexcept {
       return !damaged ? (too_long ? line_loss::too_long : line_loss::unfinished)
@@ -157,11 +168,13 @@ public:
 
     std::array<char, most_characters> text{};
     std::uint8_t length = 0;
-    bool untouched = true; // no key came since it was plugged in
-    bool begun = false;    // something came of it: a character, or two faults close together
-    bool typed = false;    // a character came of it: then `begun` is set too
-    bool fresh = false;    // one came since it was told as lost: then `typed` is set too
-    bool told = false;     // as lost, and nothing came since, not even a fault
+    std::uint8_t refused = 0; // how much of `text` was there when it was last told as damaged
+    bool clean = false;       // nothing was lost or unclear since then
+    bool untouched = true;    // no key came since it was plugged in
+    bool begun = false;       // something came of it: a character, or two faults close together
+    bool typed = false;       // a character came of it: then `begun` is set too
+    bool fresh = false;       // one came since it was told as lost: then `typed` is set too
+    bool told = false;        // as lost, and nothing came since, not even a fault
     bool damaged = false, too_long = false;
     time::instant settled{};  // from then on a line that begins is a new one
     time::instant last{};     // when something of it, or a fault, came last

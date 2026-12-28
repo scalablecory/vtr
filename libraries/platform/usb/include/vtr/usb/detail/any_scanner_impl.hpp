@@ -90,6 +90,7 @@ inline void typed_lines::fault(part& of, time::instant now) noexcept {
     of.due = now + settle;
   }
   of.damaged = true;
+  of.clean = false;
   of.last = now;
   went_on(of, was_due);
 }
@@ -98,8 +99,10 @@ inline void typed_lines::fault(part& of, time::instant now) noexcept {
 inline void typed_lines::type(part& of, char c, bool clear) noexcept {
   constexpr char escape = '\x1b';
   const time::instant was_due = of.due;
-  if (!clear || c == 0 || c == escape)
+  if (!clear || c == 0 || c == escape) {
     of.damaged = true;
+    of.clean = false;
+  }
   if (c == '\n') {
     finish(of);
     return;
@@ -107,6 +110,8 @@ inline void typed_lines::type(part& of, char c, bool clear) noexcept {
   if (c == '\b') {
     if (of.length != 0)
       --of.length;
+    if (of.length < of.refused)
+      of.clean = false; // that line goes on
   } else if (of.length == of.text.size()) {
     of.too_long = true;
   } else {
@@ -131,7 +136,11 @@ inline void typed_lines::went_on(part& of, time::instant was_due) noexcept {
 }
 
 inline void typed_lines::finish(part& of) noexcept {
-  const std::size_t length = of.length;
+  std::size_t length = of.length;
+  if (of.again()) { // the second reading is whole, and agrees with the first
+    length = of.refused;
+    of.damaged = false;
+  }
   if (of.lost()) {
     if (!of.told)
       lose(of.damaged ? line_loss::damaged : line_loss::too_long);
@@ -143,7 +152,7 @@ inline void typed_lines::finish(part& of) noexcept {
     put('\n');
     ++stats.lines;
   }
-  of.length = 0;
+  of.length = of.refused = 0;
   of.damaged = of.too_long = of.begun = of.typed = of.fresh = false;
   went_on(of, of.due);
 }
@@ -184,6 +193,9 @@ inline void typed_lines::look(time::instant now) noexcept {
     if (late == nullptr)
       return;
     lose(late->why());
+    // One without its Enter may go on, and lost nothing that its number would show.
+    late->refused = late->damaged ? late->length : std::uint8_t{0};
+    late->clean = true;
     late->damaged = late->told = true; // what still comes is the rest of it
     late->fresh = false;
     intrusive_list<part>::erase(*late);
