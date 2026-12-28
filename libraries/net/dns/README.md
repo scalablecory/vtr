@@ -435,7 +435,7 @@ cases) compares what a lookup says with a plain model over 52,871 cases of what 
 three servers do, how their list changes and who else asks. `dns_shared_ports_test` (1
 case) runs crowds of lookups over shared ports and, in the same world, over a port for
 each: every one ends alike and at the same nanosecond. `dns_pace_test` (4 cases) compares
-when questions leave with the rule, `dns_crowd_test` (28 cases) lets one of many fail: its
+when questions leave with the rule, `dns_crowd_test` (29 cases) lets one of many fail: its
 port, its ID, its connection, the lookup that began a question for others. It also sends
 requests with little patience after one another for one name (`dns_crowd_memory_test`, 1
 case, refuses each frame while such lookups begin), and counts, over

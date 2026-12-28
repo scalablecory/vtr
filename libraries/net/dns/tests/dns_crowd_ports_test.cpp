@@ -33,6 +33,24 @@ task<void> look_up_two(crowd& in, Names& names, std::array<std::optional<status>
   in.bench.loop.spawn(look_up_plainly(names, "second.test", ends[1])); // its answer lies in that
   (void)co_await in.bench.loop.sleep_for(seconds(1)); // one, and the first has taken the other
 }
+struct one_a_second {
+  static constexpr std::int64_t burst = 1;
+  static constexpr duration gap = seconds(1);
+};
+// The first name's second asking, at 2 s, has to wait for 0.9 s, and its answer comes meanwhile,
+// into the last buffer.
+template <class Names>
+task<void> wait_behind_another(crowd& in, Names& names, buffer_pool& few,
+                               std::array<std::optional<status>, 2>& ends) {
+  in.bench.loop.spawn(look_up_plainly(names, "first.test", ends[0]));
+  (void)co_await in.bench.loop.sleep_for(milliseconds(1900));
+  in.bench.loop.spawn(look_up_plainly(names, "second.test", ends[1]));
+  (void)co_await in.bench.loop.sleep_for(milliseconds(200));
+  const vtr::lease taken = few.try_acquire();
+  REQUIRE(!taken.empty());
+  CHECK(few.try_acquire().empty()); // the first lookup listens with the other one
+  (void)co_await in.bench.loop.sleep_for(seconds(20));
+}
 struct scarcity {
   std::size_t sockets, ports, servers;
   duration oldest; // a port that takes a question is younger
@@ -174,6 +192,22 @@ TEST_CASE("dns crowd: a lookup whose answer another one has read needs no buffer
   in.run(look_up_two(in, names, ends));
   CHECK(ends[0] == status::ok);
   CHECK(ends[1] == status::ok);
+}
+
+TEST_CASE("dns crowd: a question whose answer came while it stood in line needs no buffer to be "
+          "asked again") {
+  crowd in;
+  in.delay = milliseconds(2500);
+  dns::detail::shared_ports<scripted_sockets, exec::executor, one_a_second> places(
+      scripted_sockets{&in.bench.network(), &in.sockets}, in.bench.loop, 1);
+  fixed_buffer_pool<2048, 2> few;
+  dns::resolver<decltype(places), exec::executor, 0> names(places, in.bench.loop, few,
+                                                           {.seed = {1, 2}});
+  names.set_servers(std::span(&server, 1));
+  std::array<std::optional<status>, 2> ends;
+  in.run(wait_behind_another(in, names, few, ends));
+  CHECK(ends[0] == status::ok);
+  CHECK_EQ(std::ranges::count(in.queries, "first", &seen_query::name), 1);
 }
 
 TEST_CASE("dns crowd: an answer that another lookup has read counts, though the time ends in the "
