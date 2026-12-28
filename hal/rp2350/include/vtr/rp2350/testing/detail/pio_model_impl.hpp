@@ -3,6 +3,7 @@
 // pio_model.hpp, which then finishes this file's definitions.
 #pragma once
 
+#include <algorithm>
 #include <vtr/rp2350/testing/pio_model.hpp> // IWYU pragma: keep
 
 namespace vtr::rp2350::testing {
@@ -27,12 +28,14 @@ inline pio_model::pio_model() {
     s.add(r::instr_mem0 + 4 * i, 4, regs::access::wo, 0, nullptr, &w_imem, this);
   for (unsigned i = 0; i < 4; ++i) {
     const std::uint32_t g = r::sm0 + r::sm_stride * i;
-    s.add(g + r::clkdiv, 4, regs::access::rw, 0x10000);
-    s.add(g + r::execctrl, 4, regs::access::rw, 0x1f << 12, &r_execctrl, nullptr, this);
+    s.add(g + r::clkdiv, 4, regs::access::rw, 0x10000, nullptr, &w_config, this);
+    s.add(g + r::execctrl, 4, regs::access::rw, 0x1f << 12, &r_execctrl, &w_config, this);
     s.add(g + r::shiftctrl, 4, regs::access::rw, 0xc0000, nullptr, &w_shiftctrl, this);
     s.add(g + r::addr, 4, regs::access::ro, 0, &r_addr, nullptr, this);
     s.add(g + r::instr, 4, regs::access::rw, 0, &r_instr, &w_instr, this);
-    s.add(g + r::pinctrl, 4, regs::access::rw, 5u << 26);
+    s.add(g + r::pinctrl, 4, regs::access::rw, 5u << 26, nullptr, &w_config, this);
+    for (std::uint32_t at = 0; at < r::sm_stride; at += 4)
+      sm_[i].config[at / 4] = reg(g + at);
   }
   s.add(r::gpiobase, 4, regs::access::rw, 0);
   s.add(r::intr, 4, regs::access::ro, 0, &r_intr, nullptr, this);
@@ -43,8 +46,70 @@ inline pio_model::pio_model() {
 }
 
 inline void pio_model::run(std::uint64_t cycles) {
-  for (std::uint64_t i = 0; i < cycles; ++i)
+  while (cycles != 0) {
+    const std::uint64_t quiet = quiet_for(cycles - 1);
+    if (quiet != 0) {
+      cycle += quiet;
+      for (sm_state& m : sm_)
+        if (m.enabled)
+          m.div_acc += static_cast<std::uint32_t>(256 * quiet);
+      cycles -= quiet;
+    }
     tick();
+    --cycles;
+  }
+}
+
+// How many of the next `most` cycles change nothing but the clock dividers: the pins are as the
+// synchronisers have seen them, and no state machine has a cycle.
+inline std::uint64_t pio_model::quiet_for(std::uint64_t most) const noexcept {
+  const std::uint32_t now = levels();
+  if (now != hist_[0] || now != hist_[1])
+    return 0;
+  std::uint64_t least = most;
+  if (!stimulus.empty())
+    least = std::min(least, stimulus.front().cycle > cycle ? stimulus.front().cycle - cycle : 0);
+  for (const sm_state& m : sm_) {
+    if (!m.enabled)
+      continue;
+    const std::uint32_t wanted = divider(m); // the cycle in which div_acc gets there is its own
+    least = std::min<std::uint64_t>(least,
+                                    m.div_acc + 256 >= wanted ? 0 : (wanted - m.div_acc - 1) / 256);
+  }
+  return least;
+}
+
+inline std::uint32_t pio_model::divider(const sm_state& m) noexcept {
+  const std::uint32_t clkdiv = m.config[pio::regs_::clkdiv / 4]; // INT.FRAC in 1/256
+  return (clkdiv >> 16) == 0 ? 65536u * 256u : (clkdiv >> 8) & 0xffffff;
+}
+
+// What a reset of the block leaves: it is as at power-on, and drives no pin.
+inline void pio_model::reset() noexcept {
+  namespace r = pio::regs_;
+  const auto bus = [this](std::uint32_t at, std::uint32_t v) {
+    s.bus().write<std::uint32_t>(at, v);
+  };
+  bus(r::ctrl, 0);
+  for (unsigned i = 0; i < 4; ++i) {
+    const std::uint32_t g = r::sm0 + r::sm_stride * i;
+    bus(g + r::clkdiv, 0x10000);
+    bus(g + r::execctrl, 0x1f << 12);
+    bus(g + r::shiftctrl, 0xc0000);
+    bus(g + r::pinctrl, 5u << 26);
+    const auto config = sm_[i].config;
+    sm_[i] = {};
+    sm_[i].config = config;
+  }
+  for (std::uint32_t off : {r::irq0_inte, r::irq0_inte + 4, r::irq1_inte, r::irq1_inte + 4,
+                            r::gpiobase, r::input_sync_bypass})
+    bus(off, 0);
+  s.poke(r::fdebug, 0);
+  imem_ = {};
+  irq_ = 0;
+  std::array<writes, 4> none{};
+  none[0].lvl_mask = none[0].dir_mask = ~0u;
+  apply(none);
 }
 
 inline std::uint32_t pio_model::levels() const noexcept {
@@ -72,11 +137,7 @@ inline std::uint32_t pio_model::reg(std::uint32_t off) const noexcept {
 }
 
 inline std::uint32_t pio_model::smreg(unsigned i, std::uint32_t r) const noexcept {
-  return reg(pio::regs_::sm0 + pio::regs_::sm_stride * i + r);
-}
-
-inline bool pio_model::enabled(unsigned i) const noexcept {
-  return (reg(pio::regs_::ctrl) >> i) & 1u;
+  return sm_[i].config[r / 4];
 }
 
 inline unsigned pio_model::tx_depth(unsigned i) const noexcept {
@@ -102,18 +163,15 @@ inline void pio_model::tick() {
   hist_[0] = now;
   std::array<writes, 4> w{};
   for (unsigned i = 0; i < 4; ++i)
-    if (enabled(i) && clock_enable(i))
+    if (sm_[i].enabled && clock_enable(i))
       step(i, w[i]);
   ++cycle; // what cycle t writes is on the pins from cycle t + 1
   apply(w);
 }
 
 inline bool pio_model::clock_enable(unsigned i) noexcept {
-  const std::uint32_t cd = smreg(i, pio::regs_::clkdiv);
-  std::uint32_t div = (cd >> 8) & 0xffffff; // INT.FRAC in 1/256
-  if ((cd >> 16) == 0)
-    div = 65536u * 256u;
   sm_state& m = sm_[i];
+  const std::uint32_t div = divider(m);
   m.div_acc += 256;
   if (m.div_acc >= div) {
     m.div_acc -= div;
@@ -598,6 +656,7 @@ inline void pio_model::w_ctrl(void* c, sp::slot& sl, std::uint64_t) noexcept {
       m.restart(i);
     if ((v >> (8 + i)) & 1u)
       m.sm_[i].div_acc = 0;
+    m.sm_[i].enabled = ((v >> i) & 1u) != 0;
   }
   if (v & 0x1ff0000u)
     ++m.unsupported;   // the neighbouring blocks' controls
@@ -676,6 +735,7 @@ inline std::uint64_t pio_model::r_execctrl(void* c, sp::slot& sl) noexcept {
 inline void pio_model::w_shiftctrl(void* c, sp::slot& sl, std::uint64_t) noexcept {
   auto& m = self(c);
   auto& sm = m.sm_[sm_of(sl.offset)];
+  sm.config[pio::regs_::shiftctrl / 4] = static_cast<std::uint32_t>(sl.value);
   const std::uint32_t joins = static_cast<std::uint32_t>(sl.value) & 0xc000c000u;
   if (joins != sm.joins) { // FIFOs are flushed when a join changes (Table 1053)
     sm.tx.clear();
@@ -684,6 +744,11 @@ inline void pio_model::w_shiftctrl(void* c, sp::slot& sl, std::uint64_t) noexcep
   }
   if (joins & 0xc000u)
     ++m.unsupported;
+}
+
+inline void pio_model::w_config(void* c, sp::slot& sl, std::uint64_t) noexcept {
+  const std::uint32_t in_group = (sl.offset - pio::regs_::sm0) % pio::regs_::sm_stride;
+  self(c).sm_[sm_of(sl.offset)].config[in_group / 4] = static_cast<std::uint32_t>(sl.value);
 }
 
 inline std::uint64_t pio_model::r_addr(void* c, sp::slot& sl) noexcept {

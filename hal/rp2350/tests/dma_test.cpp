@@ -215,6 +215,106 @@ TEST_CASE("rp2350 dma: an abort that never finishes is reported, bounded") {
   CHECK(!d.abort(1u << 8));
 }
 
+TEST_CASE("rp2350 dma: a disarmed channel is not started by a chain") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  REQUIRE(d.arm(9, copy(ram, ram + 0x300, 4)).has_value());
+  dma_config first = copy(ram, ram + 0x100, 16);
+  first.chain_to = 9;
+  first.treq = dreq::spi1_rx;
+  bool request = false;
+  m.dreqs[dreq::spi1_rx] = [&request] { return request; };
+  REQUIRE(d.start(8, first).has_value());
+  REQUIRE(d.disarm(9));
+  request = true;
+  CHECK(wait(d, 8) == dma_state::done);
+  m.step(20);
+  CHECK_EQ(m.triggers[9], 0u);
+  CHECK(d.state(9) == dma_state::idle);
+  // Armed again, the same chain starts it.
+  REQUIRE(d.arm(9, copy(ram, ram + 0x300, 4)).has_value());
+  REQUIRE(d.start(8, first).has_value());
+  CHECK(wait(d, 8) == dma_state::done);
+  CHECK(wait(d, 9) == dma_state::done);
+}
+
+TEST_CASE("rp2350 dma: a channel that is disarmed while it runs gets to its end first") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  fill(m, ram, 8, 5);
+  // Started at each step of the disarming, before it and in the middle of it.
+  for (unsigned at = 0; at < 12; ++at) {
+    REQUIRE(d.arm(9, copy(ram, ram + 0x300, 8)).has_value());
+    const unsigned before = m.completions[9];
+    unsigned left = at;
+    m.on_step = [&] {
+      if (left-- == 0)
+        m.s.bus().write<std::uint32_t>(dma_regs::multi_chan_trigger, 1u << 9);
+    };
+    REQUIRE(d.disarm(9));
+    m.on_step = nullptr;
+    m.step(30);
+    CHECK(!m.busy(9));
+    const bool ran = m.completions[9] != before;
+    CHECK_EQ(d.remaining(9), 0u); // never cut in its middle
+    CHECK_EQ(d.state(9) == dma_state::done, ran);
+    d.acknowledge(9);
+  }
+  // One that waits for ever cannot be let to its end: it goes on, and the caller hears so.
+  dma_config stuck = copy(ram, ram + 0x100, 4);
+  stuck.treq = dreq::spi1_rx;
+  REQUIRE(d.start(9, stuck).has_value());
+  CHECK(!d.disarm(9));
+  CHECK(m.busy(9));
+}
+
+TEST_CASE("rp2350 dma: a channel raises the interrupt line only where it is asked to") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  d.enable_interrupt(3, true);
+  d.enable_interrupt(4, true);
+  d.enable_interrupt(4, false);
+  REQUIRE(d.start(4, copy(ram, ram + 0x100, 4)).has_value());
+  CHECK(wait(d, 4) == dma_state::done);
+  CHECK_EQ(m.pending(), 0u);
+  REQUIRE(d.start(3, copy(ram, ram + 0x100, 4)).has_value());
+  CHECK(wait(d, 3) == dma_state::done);
+  CHECK_EQ(m.pending(), 1u << 3);
+  d.acknowledge(3);
+  CHECK_EQ(m.pending(), 0u);
+  CHECK_EQ(d.read_address(3), ram + 4);
+}
+
+TEST_CASE("rp2350 dma: a channel that writes another's count and address starts it, and a zero "
+          "address does not") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  const auto put = [&](std::uint32_t at, std::uint32_t v) {
+    for (unsigned i = 0; i < 4; ++i)
+      *m.mem(at + i) = static_cast<std::uint8_t>(v >> (8 * i));
+  };
+  fill(m, ram + 0x40, 4, 0x21);
+  // Two sets of {count, address}: memory to copy, then nothing.
+  put(ram, 4);
+  put(ram + 4, ram + 0x40);
+  put(ram + 8, 0);
+  put(ram + 12, 0);
+  dma_config data = copy(ram + 0x80, ram + 0x100, 1);
+  data.chain_to = 1;
+  REQUIRE(d.arm(0, data).has_value());
+  dma_config loader = copy(ram, base::dma + dma_regs::ch(0, dma_regs::al3_trans_count), 2);
+  loader.size = dma_size::word;
+  loader.ring_bits = 3;
+  REQUIRE(d.start(1, loader).has_value());
+  m.step(100);
+  CHECK_EQ(m.triggers[0], 1u);
+  CHECK_EQ(m.triggers[1], 2u); // at first, and by the chain
+  CHECK_EQ(word(m, ram + 0x100), word(m, ram + 0x40));
+  CHECK_EQ(*m.mem(ram + 0x104), 0u);
+  CHECK(!m.active());
+  CHECK_EQ(m.live + m.unaligned + m.refused, 0u);
+}
+
 // --- SPI frames to and from a TDC ---------------------------------------------------------------
 
 namespace {

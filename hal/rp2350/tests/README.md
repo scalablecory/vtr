@@ -34,15 +34,17 @@ drain: only ever pulled low).
 ## rp2350_pio_test
 
 `pio_model.hpp` is a PIO block that executes instructions cycle by cycle: all nine
-instructions, delay and side-set, wrap, FIFOs and joins, autopush and autopull as
-11.5.4's pseudocode, the fractional divider, two-cycle input synchronisers and their
-bypass, the output priority, forced and EXEC'd instructions with their stall.
+instructions, delay and side-set, wrap, FIFOs and joins, autopush and autopull as 11.5.4's
+pseudocode, the fractional divider, two-cycle input synchronisers and their bypass, the
+output priority, forced and EXEC'd instructions with their stall. It passes over cycles in
+which nothing can happen, and a case compares that with one cycle at a time.
 
 `pio_test.cpp` covers the encoder against hand-encoded words and the datasheet's pioasm
 output; the driver; the edge capture for an edge at each phase, a pulse train, a pin
 high at the start, X wrapping in each loop, a full FIFO; the divider's period and high
 time to the cycle; the placer's moves by +7 and -5 cycles for exactly one period; a
-capture and a divider started together reading one count.
+capture and a divider started together reading one count; FIFOs thrown away; the flags'
+interrupt line.
 
 ## rp2350_spi_test
 
@@ -88,16 +90,19 @@ served first, bus errors that halt without chaining, MODE trigger-self, rings, t
 with RP2350-E5's behaviours (the last writer's CHAIN_TO firing as its abort ends; a
 trigger in the abort's last step completing empty) and BUSY dropping before CHAN_ABORT
 clears. Misuse is counted: a running channel reprogrammed, a restart during an abort,
-unaligned transfers.
+unaligned transfers. A test's own memory has a place on its bus (`address_of`), so a
+sanitizer sees a channel read what is gone.
 
 `dma_test.cpp` covers a copy; refused configs touching nothing; a busy channel; chaining
 and a multi-channel trigger; read and write errors and their clearing; an abort of a
 stalled channel that had written, with no chain firing and an immediate restart that
-transfers; an abort that never ends; an SPI frame to a TDC by DMA, 64 bytes with a slow
-shifter and no overrun, an exchange past its deadline with nothing going out later, a DMA
-error in an exchange, an open during one refused; the edge captures streamed into an
-eight-word ring through many wraps, each 300 cycles after the last, the FIFO kept empty; a
-lapped consumer told and resynced; bad rings.
+transfers; an abort that never ends; a channel disarmed at rest, at each step of a run and
+while it is stuck; the interrupt line; a channel that another one loads with memory, or
+with nothing; an SPI frame to a TDC by DMA, 64 bytes with a slow shifter and no overrun,
+an exchange past its deadline with nothing going out later, a DMA error in an exchange, an
+open during one refused; the edge captures streamed into an eight-word ring through many
+wraps, each 300 cycles after the last, the FIFO kept empty; a lapped consumer told and
+resynced; bad rings.
 
 The ring's period being a multiple of its size (positions kept across the count's reload
 every 2^28 words) is a static_assert: the model cannot run that far.

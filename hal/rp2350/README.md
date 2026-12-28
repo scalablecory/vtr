@@ -122,7 +122,9 @@ Footprint gate: `rp2350_footprint`.
   idle, running, done (INTR) or error (READ_ERROR or WRITE_ERROR, 12.6.7); `clear_error`
   waits for BUSY low and clears the flags. `abort(mask)` follows 12.6.8.3 with
   RP2350-E5's workaround: EN cleared and CHAIN_TO pointed at the channel itself, then
-  CHAN_ABORT written and polled clear, then BUSY, then INTR cleared. DREQ numbers
+  CHAN_ABORT written and polled clear, then BUSY, then INTR cleared. `disarm` lets a short
+  sequence end and starts no other, and `enable_interrupt` gives a channel's end to the
+  processor's line DMA_IRQ_0. DREQ numbers
   (Table 1254) are in `dreq::`. `fifo_ring` streams a peripheral FIFO into a ring of
   2^n words for ever (MODE trigger-self, the write address wrapping): the PIO edge
   captures. The consumer takes words in order from `pending` and is told `overrun` when
@@ -149,7 +151,8 @@ Footprint gate: `rp2350_footprint`.
   `testing/detail/clocks_model_impl.hpp`), `testing/models.hpp` (the timer
   and the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp`
   (bodies in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
-  `testing/i2c_model.hpp`, `testing/dma_model.hpp`, `testing/pwm_model.hpp`,
+  `testing/i2c_model.hpp`, `testing/dma_model.hpp` (bodies in
+  `testing/detail/dma_model_impl.hpp`), `testing/pwm_model.hpp`,
   `testing/watchdog_model.hpp`, `testing/ticks_model.hpp` (the tick generators, which
   `pico2`'s simulated board uses), and `testing/model_bus.hpp`, the bus with the atomic
   aliases under all of the others.

@@ -731,7 +731,7 @@
   "hal/rp2350/include/vtr/rp2350/spi.hpp": ["parameter `d` of `spi_master::abort_exchange`", "parameter `d` of `spi_master::poll_exchange`", "parameter `d` of `spi_master::start_exchange`", "parameter `g` of `gpio_chip_selects::gpio_chip_selects`", "parameter `i` of `gpio_chip_selects::deselect`", "parameter `i` of `gpio_chip_selects::select`", "parameter `m` of `spi_cr0`", "parameter `n` of `spi_master::start_exchange`", "parameter `r` of `spi_master::transfer`", "parameter `v` of `spi_slave::get`", "parameter `v` of `spi_slave::put`", "parameter `w` of `spi_master::transfer`"],
   "hal/rp2350/include/vtr/rp2350/testing/clocks_model.hpp": ["member `m` of `clocks_model::pll`"],
   "hal/rp2350/include/vtr/rp2350/testing/detail/pio_model_impl.hpp": ["local `m` in `pio_model::execute`", "local `r` in `pio_model::execute`", "local `v` in `pio_model::execute`"],
-  "hal/rp2350/include/vtr/rp2350/testing/dma_model.hpp": ["local `m` in `w_ch`", "member `s` of `dma_model`"],
+  "hal/rp2350/include/vtr/rp2350/testing/dma_model.hpp": ["member `s` of `dma_model`"],
   "hal/rp2350/include/vtr/rp2350/testing/gpio_bus.hpp": ["member `m` of `gbus`"],
   "hal/rp2350/include/vtr/rp2350/testing/i2c_model.hpp": ["member `m` of `model_lines`", "member `s` of `i2c_model`"],
   "hal/rp2350/include/vtr/rp2350/testing/models.hpp": ["member `s` of `timer_model`", "name `l` in `live_with_pad`", "name `l` in `live`"],
