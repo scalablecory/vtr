@@ -161,7 +161,7 @@ throws. A full send queue is a value, `no_buffer_space`.
   name, a firmware that is silent, wrong or damaged, and the caches.
 - `raspberry_pi_computer_test`: 17 cases: the firmware's answers by interrupt and without,
   its silence, its refusals and its return, the parts' places, and the destructor.
-- `raspberry_pi_screen_test`: 6 cases: a picture and a page of text, the firmware's order
+- `raspberry_pi_screen_test`: 7 cases: a picture and a page of text, the firmware's order
   of colors and length of a line, and each way in which there is none.
 - `raspberry_pi_parcels_test`: 5 cases: the example's screen over a silence, and with each
   split transaction of a scan lost in turn. `kernel_parcel_counter_qemu` boots it on

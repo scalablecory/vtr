@@ -230,6 +230,7 @@ TEST_CASE(
   rig one;
   auto fw = one.fw();
   one.hw.late = true;
+  const unsigned before = m::test_memory::cleans;
   for (int again = 0; again < 3; ++again) { // three copies are out
     one.ask();
     (void)one.round(fw.channel());
@@ -238,6 +239,7 @@ TEST_CASE(
   }
   CHECK_EQ(one.hw.held.size(), 3u);
   const unsigned cleans = m::test_memory::cleans;
+  CHECK_EQ(cleans, before + 1); // written once
   one.vc.temperature_mc = 45'000;
   one.hw.answer_held(1);
   CHECK_EQ(one.round(fw.channel()), 1);

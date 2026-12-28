@@ -76,13 +76,14 @@ struct memory {
     }
     return phys_addr{first + place * page_bytes + (address - page)};
   }
-  // The words from a physical address to the end of its page; empty for one that nobody asked for.
+  // A page of words from a physical address on, as a question may go on in the next page; empty for
+  // an address that nobody asked for.
   static std::span<std::uint32_t> words_at(std::uint64_t physical) noexcept {
     const std::uint64_t place = (physical - first) / page_bytes;
     if (physical < first || place >= used)
       return {};
     const std::uint64_t offset = (physical - first) % page_bytes;
-    return {reinterpret_cast<std::uint32_t*>(pages[place] + offset), (page_bytes - offset) / 4};
+    return {reinterpret_cast<std::uint32_t*>(pages[place] + offset), page_bytes / 4};
   }
   static void clean(std::span<const std::byte>) noexcept { ++cleans; }
   static void invalidate(std::span<const std::byte>) noexcept { ++invalidates; }

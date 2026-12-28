@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <new>
 #include <optional>
 #include <vtr/coro/detached.hpp>
 #include <vtr/raspberry_pi/computer.hpp>
@@ -163,8 +164,27 @@ TEST_CASE("pi screen: a firmware that does not answer is said, and a later start
   CHECK(one.screen.view().valid());
 }
 
+TEST_CASE("pi screen: it starts wherever it lies in memory, its question across two pages too") {
+  using picture = pi::screen<640, 360>;
+  constexpr std::size_t page = 4096;
+  static_assert(sizeof(picture) < page && page % alignof(picture) == 0);
+  sim::world world;
+  sim_chip chip(world);
+  sim_chip::computer_type computer(chip);
+  alignas(page) static std::array<std::byte, 2 * page> room;
+  for (std::size_t at = page - sizeof(picture); at <= page; at += alignof(picture)) {
+    auto* screen = new (room.data() + at) picture(computer);
+    CHECK_EQ(end_of([&] { screen->start(); }).words, "");
+    CHECK(screen->view().valid());
+    screen->~picture();
+  }
+}
+
 TEST_CASE("pi screen: its start while others wait for the firmware leaves them their answers") {
   wall one;
+  (void)one.computer.check();
+  alignas(64) std::array<std::uint32_t, 64> words{};
+  REQUIRE(one.computer.firmware().use(words).has_value());
   one.computer.run([](wall& on) -> task<void> {
     std::optional<bool> known;
     const auto ask = [](wall& of, std::optional<bool>& out) -> task<void> {
@@ -176,4 +196,8 @@ TEST_CASE("pi screen: its start while others wait for the firmware leaves them t
     co_await on.computer.time().sleep_for(milliseconds(150));
     CHECK(known == true);
   }(one));
+  // The next questions do not go through the memory of the screen.
+  const auto before = one.computer.firmware().use(words);
+  REQUIRE(before.has_value());
+  CHECK(before->data() == words.data());
 }

@@ -4586,6 +4586,24 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
         breaks 1: each program repeats three lines about interrupts, and binds the numbers.
         Wanted `pi::interrupts`, which does both.
+      - [ ] A paint can cost a scan. A slow scanner behind the 3B's hub is read by split
+            transactions, whose second half may come 250 µs late at most; after that the
+            report is lost, and the scan is asked for again. The loop that serves them
+            also paints. A page of 640 by 360 that scrolls is about 3.9 million
+            instructions, and its top line about 180,000 (linux-clang, x86-64, from
+            `text_grid_bench` under `insn.py`: 281,450 for a row of 128 characters). The
+            first is longer than 250 µs on any Pi 3; the second is near it. No time was
+            taken on a Pi.
+        - A paint harms only when it begins between the two halves. One that follows a
+          scanner's own report does not: 1,440 scans with one scanner and 2,880 with two,
+          each painted at up to 600 µs a row, lost none on the simulated Pi. Not measured:
+          a paint that a clock or the network starts, since the model wakes a program only
+          where a frame begins.
+        - A poll that is lost while nobody scans makes the next scan within ten seconds be
+          asked for again, although nothing of it was lost. The data PID of the packet
+          after it would tell the two apart, in `dwc2`.
+        - Cures: the splits served in the interrupt handler, or a paint in slices
+          (`text_grid::grid::paint_pass`, whose slices would have to be smaller).
       - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.

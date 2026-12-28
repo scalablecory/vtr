@@ -106,6 +106,15 @@ TEST_CASE("pi computer: without its interrupt an answer comes at the next look")
         CHECK(heat.known());
         CHECK(on.now() - began <= pi::look_period);
       }
+      on.chip.mailbox.late = true; // while one is out, the loop looks at each period
+      heard<pi::heat> heat;
+      start_detached(ask_heat(on, heat));
+      co_await on.computer.time().sleep_for(milliseconds(1));
+      CHECK_EQ(on.chip.mailbox.held.size(), 1u);
+      CHECK(on.computer.next_deadline() == on.now() + pi::look_period);
+      on.chip.mailbox.answer_held();
+      co_await on.computer.time().sleep_for(pi::look_period);
+      CHECK(heat.answer.has_value());
     }(one));
     CHECK_EQ(one.chip.interrupts(pi::mailbox_interrupt), 0u);
   }

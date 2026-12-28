@@ -34,6 +34,8 @@ block that is not there, and that no memory is still mapped for the USB controll
 - A picture that a text grid fills, in both orders of colors, with a longer line than it
   asked for. `text_screen` has no page before its start, nor after one that failed.
 - Each way in which there is no picture has its words, and gives back what it took.
+- It starts at each place in a page of memory, also where its question to the firmware
+  lies across two.
 
 ## raspberry_pi_parcels_test
 
