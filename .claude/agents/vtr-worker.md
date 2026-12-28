@@ -387,7 +387,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   what reads a stranger's bytes, when a connection or stream is ended, a client too) ask
   the lead for a fresh reader when the first tests are green, before mutants, documents
   and gates, and wait for the answer before the mutation run: a mutant shows that a line
-  is tested, never that a case is missing. The fixes of findings about lifetimes get a
+  is tested, never that a case is missing or that the test promises the wrong thing. A
+  test that ends its world at a certain line names what comes after that line. What a
+  reader calls unknowable goes into the reader's notes file, with its path in the report.
+  The fixes of findings about lifetimes get a
   second look by the same reader. A finding is repaired as a class: which other values of
   this field, and which other fields read the same way, do the same? A function that is
   taken apart gets the list of its refusals first, each with its new place. A finding that

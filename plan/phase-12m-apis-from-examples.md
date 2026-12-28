@@ -3397,6 +3397,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                   - [ ] The board does not see whether a cable is in (a Pico 2 has a pin
                         for it), draws what it draws while the computer sleeps, has no
                         serial number, and cannot be sent to its boot loader over USB.
+                  - [ ] `usb_device_bench`'s numbers are older than the library's last
+                        changes: taken again in the next quiet window.
                   - [ ] Other functions than text: CDC-ECM (a board that is a network
                         adapter), mass storage, HID; and DWC2's device mode, for a
                         Raspberry Pi Zero 2 W, under the same `usb-device`.
