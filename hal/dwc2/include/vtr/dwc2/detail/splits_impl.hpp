@@ -356,11 +356,12 @@ std::optional<std::uint32_t> host<B, Dma>::split_ended(unsigned c, std::uint32_t
     return over(0);
   }
   // An interrupt IN packet may be lost now: the TT has it from the device, and gives it to nobody
-  // else. Only a start split that the core did not send has taken nothing.
-  const bool not_sent =
-      !split.complete && (hcint & bits::hcint_frmovrun) && !(hcint & bits::hcint_xacterr);
-  if (periodic && ch.in && !not_sent)
-    return over((hcint & bits::hcint_datatglerr) ? bits::hcint_datatglerr : bits::hcint_xacterr);
+  // else. No register says that a start split which overran its frame did not go out.
+  if (periodic && ch.in) {
+    const std::uint32_t named =
+        hcint & (split.complete ? bits::hcint_datatglerr : bits::hcint_frmovrun);
+    return over(named != 0 && !(hcint & bits::hcint_xacterr) ? named : bits::hcint_xacterr);
+  }
   if (++split.errors >= split_tries) {
     if (!periodic)
       split_lose(c);
@@ -417,6 +418,9 @@ void host<B, Dma>::split_drop(unsigned c, io::error why) noexcept
   usb::transfer& t = *ch_[c].t;
   const bool in = ch_[c].in, data = ch_[c].stage == stage_kind::transfer;
   const std::uint32_t packets = packets_moved(c), moved = end_stage(c);
+  if (in && t.p->type == usb::transfer_type::interrupt &&
+      (split_.channels[c].complete || why == io::error::io_failure))
+    detail::judge(*t.p, detail::heard::unknown); // the hub may have a packet of the device
   if (data && in)
     t.buffer.commit(std::min(moved, t.buffer.tailroom()));
   if (data && (packets & 1))

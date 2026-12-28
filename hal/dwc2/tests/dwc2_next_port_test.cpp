@@ -3,6 +3,7 @@
 // device, so only a hub's ports can leave two devices at address 0: a high-speed hub with
 // full-speed devices, reached in splits by the port that was reset last, and with high-speed
 // ones, which nothing but their address tells apart.
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
@@ -71,22 +72,26 @@ struct hub_ports {
       out = co_await x.ports.start(x.on, {});
   }
 
-  // One turn is a microframe.
+  // One turn is a microframe, or up to a millisecond when nothing moved in the last: a wait of
+  // tens of milliseconds has no state that a turn for each microframe of it would show.
   bool run(task<void> t, int at = -1, const std::function<void()>& disturb = {}) {
     struct hook_t : detached_hook {
       bool done = false;
     } hook;
     hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
     start_detached(std::move(t), &hook);
-    for (turns = 0; !hook.done && turns < 400'000; ++turns) { // 50 s
+    bool moved = true;
+    const time::instant limit = world.now() + time::seconds(50);
+    for (turns = 0; !hook.done && world.now() < limit; ++turns) {
       if (turns == at)
         disturb();
-      world.wait(world.now() + time::microseconds(125));
-      dev.step();
-      drv.poll();
-      ex.fire_timers();
-      while (ex.run_ready(64) > 0) {
-      }
+      const time::instant next = world.now() + time::microseconds(125);
+      world.wait(moved ? next : std::clamp(ex.next_timer(), next, next + time::microseconds(875)));
+      moved = dev.step();
+      moved |= drv.poll();
+      moved |= ex.fire_timers() > 0;
+      while (ex.run_ready(64) > 0)
+        moved = true;
     }
     return hook.done;
   }

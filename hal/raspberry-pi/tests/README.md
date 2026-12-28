@@ -44,15 +44,32 @@ The usage guide's parcel counter, by what its screen shows.
 - A firmware that is silent for a while: no old heat, and no parcel lost.
 - Each split transaction of a scan in turn comes late, or stays without an answer, with
   one scanner and with two that type at once, and with 0.3 to 3 s between two parcels.
-  Every scan is on the screen as it was, or the person is asked for the last ones again.
-  Nothing else is there. Whoever then scans all of them again, as long as the screen asks,
-  has each on the list once.
-- A poll that is lost while nobody scans, and two reads that fail after a parcel was
-  counted: nothing is counted twice.
+  Every scan is on the screen as it was, or the person is asked for the last ones again,
+  and only then. Nothing else is there. Whoever then scans all of them again, as long as
+  the screen asks, has each on the list once. The same with two late splits, one to three
+  apart.
+- Three parcels, one after the other, by somebody who scans again when asked: whichever
+  split is lost or late, that is once at most.
+- A scanner that is not asked, or sends a report twice, and a poll that is lost while
+  nobody scans: every scan is on the list, and nobody is asked. One exception: a scanner
+  that is not asked before its very first report, of which nobody knows yet where its data
+  PID begins.
+- Three reads that fail after a parcel was counted: nothing is counted twice.
 - A scanner whose reads all fail, and a loop that is late at each of them: the screen says
   so within two seconds, and again every ten.
 - A scanner that is closed: why stays on the screen, and the program goes on, since at its
   end the Pi switches off.
+
+## raspberry_pi_random_scans_test
+
+Twelve random codes of eight digits a run, with random pauses, through a hub.
+
+- 60 random runs in which one split in 25 to 2,000 is late, unanswered, lost, sent twice,
+  broken or overrun, and in some the scanner's endpoint halts, the scanner is pulled out,
+  or its data PID never goes back: each number that is read was scanned.
+- 40 runs with one harm in 2,000: fewer than one question for four harms, and more than
+  nine scans in ten are read.
+- 4 runs without harm: no question, and every scan is read.
 
 ## raspberry_pi_serial_port_test
 
@@ -66,6 +83,9 @@ The usage guide's parcel counter, by what its screen shows.
   second and 100 seconds later: that rest is not given. QEMU showed this first.
 - Starts that fail: a baud rate, a clock of 0, a silent firmware, an interrupt that cannot
   be bound; the next start runs. A shutdown while a task waits.
+- A hundred characters at 9600 baud take 104 to 108 ms, and another task runs meanwhile. A
+  scale that is asked answers, and one that is silent is given up after two seconds. A
+  write ends with a UART that stands still, a token and a shutdown, and the next is whole.
 
 ## raspberry_pi_scale_test
 

@@ -19,7 +19,8 @@ start-up code and no interrupt handler: those are the platform's.
   of its parts and the loop. It asks the firmware for the heat and the power supply
   without holding the program up.
 - The screen at the HDMI socket, as pixels or as a page of text.
-- The serial port at the header: whole lines, by `serial-port`.
+- The serial port at the header: whole lines, texts to a printer, and a scale that is
+  asked, by `serial-port`.
 - The watchdog, which starts the Pi again when the program hangs.
 - The board, for who has a loop of their own: checked with the firmware before anything is
   touched, refused by its name when its chip is another one. The firmware's other answers
@@ -52,7 +53,8 @@ computer.run(work(computer, usb));
 ```
 
 Examples: `examples/parcel_counter.hpp` and `examples/scale_display.hpp`, each on the
-simulated Pi and as an image that a test boots on QEMU's. With a `board` and a loop of the
+simulated Pi and as an image that a test boots on QEMU's; `examples/parcel_scale.hpp`, a
+scale that is asked, on the simulated Pi. With a `board` and a loop of the
 program's: `examples/raspberry_pi_first.cpp` on the simulated Pi, and
 `examples/raspberry_pi_desk.cpp`, the same program on a board, which a test boots on
 QEMU's. `examples/raspberry_pi_library.cpp` and `examples/raspberry_pi_library_pi.cpp` are
@@ -136,7 +138,9 @@ device touches no memory.
 | a time that the watchdog cannot count (`watchdog_error`) | `invalid_argument` | `invalid_argument` |
 
 A question to the firmware does not throw: its answer is `known()` or not, within two
-seconds. Lines of the serial port that are dropped are counted (`stats()`).
+seconds. Lines of the serial port that are dropped are counted (`stats()`). What its
+`write()` and `ask()` throw is in [`serial-port`'s
+README](../../libraries/platform/serial-port/README.md#errors).
 
 `what()` says which. A refusal of the firmware to switch USB on is an error only when the
 controller then does not answer: some firmwares say so of one that is on. An empty slot
@@ -171,12 +175,14 @@ throws. A full send queue is a value, `no_buffer_space`.
   a jump past it leaves a device that writes into memory which somebody else has by then.
   Make the board and the USB port `static`.
 - **On a 3B a slow scanner can lose a digit while the program paints.** The scan is told
-  as a bad one, and never as a wrong number: whoever scans is asked to do it again.
+  as a bad one, and never as a wrong number: whoever scans is asked to do it again. A
+  paint while nobody scans costs nothing.
 
 ## Not supported
 
-- To ask the scale for a weight and go on meanwhile: the UART's `put()` waits for room,
-  and the loop with it.
+- A second serial port: the header has one, so a scale and a label printer do not go
+  together.
+- Flow control at the serial port: a printer that says "wait" is not heard.
 - After a crash the Pi switches off, and nothing starts it again. The watchdog starts one
   that hangs.
 - The Raspberry Pi 1, the first 2B, the Zero and the Zero W (32-bit chips), and the 4 and
@@ -196,17 +202,20 @@ throws. A full send queue is a value, `no_buffer_space`.
   places, and the destructor.
 - `raspberry_pi_screen_test`: 7 cases: a picture and a page of text, the firmware's order
   of colors and length of a line, and each way in which there is none.
-- `raspberry_pi_parcels_test`: 8 cases: the example's screen over a silence, and with each
-  split transaction of a scan lost in turn, at four distances between two parcels; a
+- `raspberry_pi_random_scans_test`: 3 cases: random codes over a bus that is harmed at
+  random: no number is read that nobody scanned, and few are asked for again.
+- `raspberry_pi_parcels_test`: 11 cases: the example's screen over a silence, and with
+  each split transaction of a scan lost in turn, at four distances between two parcels; a
   parcel that is scanned again counts once; a scanner that cannot be read is told of.
   `kernel_parcel_counter_qemu` boots it on QEMU's Raspberry Pi 3B, types codes and reads
   the screen.
 - `raspberry_pi_card_slot_test`: 9 cases on the simulated Pi: a card met, written and
   read; the interrupt, a dead line, a busy card; no card, one pulled out, a start that
   fails half way, a shutdown.
-- `raspberry_pi_serial_port_test`: 11 cases: lines by the interrupt and without it, the
+- `raspberry_pi_serial_port_test`: 14 cases: lines by the interrupt and without it, the
   pins, damage and loss, lines cut by the start, the cable or a stop, at four baud rates,
-  starts that fail, a shutdown, and when it asks to be looked at.
+  starts that fail, a shutdown, when it asks to be looked at, a text that goes out while
+  the loop goes on, a scale that is asked, and each way in which a write ends early.
 - `raspberry_pi_scale_test`: 5 cases: the scale's display while the cable is out between
   two lines, twice, or plugged in later, a weight below zero, lines that are none, and
   control characters from the wire.

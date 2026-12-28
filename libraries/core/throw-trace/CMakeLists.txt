@@ -196,8 +196,15 @@ if(VTR_BUILD_TESTS AND TARGET throw_trace_test AND NOT VTR_FREESTANDING)
   # and only find's own reference can fail the link.
   separate_arguments(probe_flags UNIX_COMMAND
     "${CMAKE_CXX_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}")
+  # A cross preset names its target in CMAKE_CXX_COMPILER_TARGET, which CMake puts on its
+  # own compile lines and not in CMAKE_CXX_FLAGS: the probe links the preset's archive, so
+  # it compiles for the same target.
+  set(probe_target "")
+  if(CMAKE_CXX_COMPILER_TARGET)
+    set(probe_target --target=${CMAKE_CXX_COMPILER_TARGET})
+  endif()
   add_test(NAME throw_trace_needs_capture COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
-    ${probe_flags} -Wl,--gc-sections -I${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${probe_target} ${probe_flags} -Wl,--gc-sections -I${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/throw_trace_needs_capture.cpp
     $<TARGET_FILE:vtr_throw_trace> -o${CMAKE_CURRENT_BINARY_DIR}/throw_trace_unwrapped)
   set_property(TEST throw_trace_needs_capture APPEND PROPERTY LABELS

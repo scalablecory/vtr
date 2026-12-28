@@ -15,6 +15,13 @@
 //   };
 //   CHECK_EQ(serial::testing::broken_promise<my_rig>(), "");
 //
+// And what a serial::sender promises (sender.hpp), when the rig has these too:
+//
+//     void passes();                               // the time of one character on the wire
+//     std::string out();                           // the characters whose last bit has left the
+//     pin
+//   CHECK_EQ(serial::testing::broken_sender_promise<my_rig>(), "");
+//
 // Each case has a rig of its own.
 #pragma once
 
@@ -22,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <vtr/serial/receiver.hpp>
+#include <vtr/serial/sender.hpp>
 
 namespace vtr::serial::testing {
 
@@ -235,7 +243,67 @@ std::string_view setting_up_broken() {
   return all.values == "2" && all.flaws() == 0 ? "" : "that is told once";
 }
 
+template <class Rig>
+std::string_view sending_broken() {
+  Rig rig;
+  auto& uart = rig.uart();
+  uart.listen(true);
+  if (!uart.drained() || !uart.room())
+    return "a UART that was given nothing is drained, and has room";
+  std::string given;
+  for (int round = 0; round < 2; ++round) { // full, then with one more behind that
+    while (uart.room()) {
+      if (given.size() == 5000)
+        return "a UART that sends nothing is full at some time";
+      given += static_cast<char>('a' + given.size() % 26);
+      uart.send(given.back());
+    }
+    if (uart.drained())
+      return "what was given is not out at once";
+    if (round == 0) {
+      rig.passes();
+      rig.passes();
+      if (!uart.room())
+        return "there is room again when one is out";
+    }
+  }
+  if (rig.raised())
+    return "sending does not interrupt";
+  for (std::size_t steps = 0; !uart.drained(); ++steps) {
+    if (steps == given.size() + 2)
+      return "it is drained when the last one is out";
+    rig.passes();
+  }
+  if (rig.out().size() < given.size())
+    return "it is not drained while the last one is on the wire";
+  return rig.out() == given ? "" : "all of them go out, in their order";
+}
+
+// Whoever sends reads registers that may forget what the receiver has to tell.
+template <class Rig>
+std::string_view sending_hides() {
+  Rig rig;
+  rig.uart().listen(true);
+  for (std::size_t i = 0; i < Rig::depth + 1; ++i)
+    rig.arrives('a');
+  (void)rig.uart().drained();
+  if (take_all(rig).what != flaw::lost)
+    return "a loss that the sender's look came upon is told";
+  for (std::size_t i = 0; i < Rig::depth + 1; ++i)
+    rig.arrives('a');
+  if (rig.uart().room())
+    rig.uart().send('x');
+  return take_all(rig).what == flaw::lost ? "" : "a loss that the sender's look came upon is told";
+}
+
 } // namespace detail
+
+// The first promise of a sender that is not kept, or nothing.
+template <class Rig>
+std::string_view broken_sender_promise() {
+  const std::string_view broken = detail::sending_broken<Rig>();
+  return broken.empty() ? detail::sending_hides<Rig>() : broken;
+}
 
 // The first promise that is not kept, or nothing.
 template <class Rig>

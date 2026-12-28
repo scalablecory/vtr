@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `usb::pipe::in_doubt` (decision 0277): after an interrupt read that failed, a controller
+  that can tell says that perhaps nothing was lost, and the next packet settles it.
+  `hid::keyboard` counts such reads as `doubts` and no longer as `read_errors`, with one
+  for each start and each halt (whether the keyboard's data toggle went back too), and
+  `usb::any_scanner` gives a line of which nothing was lost. `scanner_stats` has `doubts`.
+  Usage guide unchanged: a scanner's program is the same, and asks less often.
+- `usb::any_scanner` gives a code that is scanned again after its Enter was lost
+  (`typed_lines::fewest_again`): before, the scan after such a one was always refused, and
+  a person scanned three times.
+- `root_watch_contract` ends each case with its `run()`s, has a case for what comes after
+  them, and takes a millisecond a turn on a bed with a `turn` while nothing moves.
+  Usage guide unchanged: the contract is for the tests of controllers.
 - `usb::any_scanner` (`vtr/usb/any_scanner.hpp`, decision 0273): whole lines from barcode
   scanners and number pads, with nothing beside it. A line of which something was lost is
   never given: `read_line()` says in its turn that there was one, and why; or that one may

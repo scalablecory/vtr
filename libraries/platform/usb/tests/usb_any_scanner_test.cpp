@@ -5,8 +5,10 @@
 
 #include <array>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/any_scanner.hpp>
 
@@ -350,6 +352,115 @@ TEST_CASE("usb any_scanner: a scan whose Enter is lost is told a second later, a
   }(b));
 }
 
+namespace {
+
+// Types `what`, of which the last report that has a key is lost, and the one after it.
+task<void> cut(scan_bench& on, std::string_view what) {
+  type(on.first, what);
+  while (on.first.reports.size() > 2)
+    co_await on.sleep(milliseconds(1));
+  on.first.lose_next = 2;
+  const std::string got = co_await on.line();
+  CHECK_EQ(got, "(damaged)");
+}
+
+} // namespace
+
+TEST_CASE("usb any_scanner: a scan whose Enter was lost is given when it is scanned again once") {
+  scan_bench b;
+  b.run([](scan_bench& on) -> task<void> {
+    for (const std::string_view code : {"400638133393", "123456"})
+      for (const auto after : {milliseconds(10), milliseconds(30'000)}) {
+        co_await cut(on, std::string(code) + "\n");
+        co_await on.sleep(after);
+        type(on.first, std::string(code) + "\n78\n");
+        const std::string got = co_await on.lines();
+        CHECK_EQ(got, std::string(code) + " 78");
+      }
+    CHECK_EQ(on.part.stats().damaged, 4u);
+    CHECK_EQ(on.part.stats().lines, 8u);
+  }(b));
+}
+
+TEST_CASE("usb any_scanner: the rest of a number is never given, wherever a key of it was lost") {
+  // Somebody who types stops for a moment there, or a scanner that sends by radio does.
+  static constexpr std::string_view number = "40063813339311234567";
+  for (std::size_t at = 1; at < number.size(); ++at) {
+    scan_bench b;
+    b.run([](scan_bench& on, std::size_t lost) -> task<void> {
+      co_await cut(on, number.substr(0, lost + 1));
+      type(on.first, number.substr(lost + 1));
+      type(on.first, "\n78\n");
+      const std::string got = co_await on.lines();
+      if (lost + 1 == number.size()) // the rest is an Enter alone, which is told already
+        CHECK_EQ(got, "78");
+      else
+        CHECK_EQ(got, "(damaged) 78");
+    }(b, at));
+  }
+}
+
+TEST_CASE(
+    "usb any_scanner: what is typed after a cut line is the same line only when it is whole") {
+  struct row {
+    const char* what;
+    std::string_view cut; // its last key is lost
+    std::string_view then;
+    unsigned lost = 0; // reports of `then`, from its third digit on
+    bool escapes = false;
+  };
+  constexpr row rows[] = {
+      {"another code", "123456\n", "123457\n"},
+      {"a longer one", "123456\n", "1234567\n"},
+      {"a shorter one", "123456\n", "12345\n"},
+      {"fewer characters than are sure", "12345\n", "12345\n"},
+      {"two that lost a digit each", "1111111", "1111111\n", 2},
+      {"one with a key that types nothing", "123456\n", "123456\n", 0, true},
+      {"a correction of the first", "1234567", "\b7123457\n"},
+  };
+  for (const row& r : rows) {
+    scan_bench b;
+    b.run([](scan_bench& on, const row& of) -> task<void> {
+      co_await cut(on, of.cut);
+      for (const char c : of.then)
+        if (c == '\b')
+          on.first.type(backspace);
+        else
+          type(on.first, std::string_view(&c, 1));
+      if (of.lost != 0) {
+        const std::size_t all = on.first.reports.size();
+        while (on.first.reports.size() > all - 4)
+          co_await on.sleep(milliseconds(1));
+        on.first.lose_next = of.lost;
+      }
+      if (of.escapes) {
+        const std::size_t all = on.first.reports.size();
+        while (on.first.reports.size() > all - 4)
+          co_await on.sleep(milliseconds(1));
+        on.first.reports.insert(on.first.reports.begin(),
+                                {usb::testing::bytes(4, std::byte{0})}); // too short
+      }
+      const std::string got = co_await on.lines();
+      if (got != "(damaged)")
+        std::fprintf(stderr, "  %s: %s\n", of.what, got.c_str());
+      CHECK_EQ(got, "(damaged)");
+    }(b, r));
+  }
+}
+
+TEST_CASE("usb any_scanner: a number typed by hand that repeats itself after a pause is no scan "
+          "again") {
+  scan_bench b;
+  b.run([](scan_bench& on) -> task<void> {
+    type(on.first, "123456");
+    std::string got = co_await on.line(seconds(12));
+    CHECK_EQ(got, "(unfinished)"); // nothing was lost: it is 123456123456
+    type(on.first, "123456\n");
+    got = co_await on.lines();
+    CHECK_EQ(got, "(damaged)");
+  }(b));
+}
+
 TEST_CASE("usb any_scanner: a code without an Enter is told, each time, and never given") {
   scan_bench b;
   b.run([](scan_bench& on) -> task<void> {
@@ -506,6 +617,64 @@ TEST_CASE("usb any_scanner: a line that fits exactly waits, one whose Enter does
     co_await on.sleep(seconds(60));
     CHECK_EQ(on.part.stats().no_room, 2u);
   }(b));
+}
+
+namespace {
+
+// A keyboard of which a test says what its driver has counted.
+struct counted_keyboard {
+  usb::hid::keyboard_stats counted{};
+  std::vector<usb::hid::key_event> keys{};
+  [[nodiscard]] const usb::hid::keyboard_stats& stats() const noexcept { return counted; }
+  std::optional<usb::hid::key_event> next() {
+    if (keys.empty())
+      return std::nullopt;
+    const auto key = keys.front();
+    keys.erase(keys.begin());
+    return key;
+  }
+  void press(std::uint8_t usage) {
+    ++counted.reports;
+    keys.push_back({usage, true, 0, 0});
+  }
+};
+struct still_clock {
+  time::instant at{};
+  [[nodiscard]] time::instant now() const noexcept { return at; }
+};
+
+} // namespace
+
+TEST_CASE("usb any_scanner: two doubts are a loss, also when both are seen in one look") {
+  constexpr std::uint8_t digit = 0x1e, line_end = 0x28;
+  for (const unsigned doubts : {1u, 2u, 3u})
+    for (const bool at_once : {false, true}) {
+      usb::typed_lines lines;
+      usb::typed_lines::part of;
+      counted_keyboard keys;
+      still_clock clock{time::instant{} + seconds(100)};
+      const auto look = [&] { lines.take(of, usb::socket{}, keys, clock); };
+      for (const std::uint8_t usage : {digit, digit}) {
+        keys.press(usage);
+        look();
+      }
+      for (unsigned n = 0; n < doubts; ++n) {
+        ++keys.counted.doubts;
+        if (!at_once)
+          look();
+      }
+      look();
+      for (const std::uint8_t usage : {digit, line_end}) {
+        keys.press(usage);
+        look();
+      }
+      std::array<char, 40> room{};
+      const auto line = lines.next(room);
+      REQUIRE(line.has_value());
+      CHECK_EQ(line->good(), doubts == 1);
+      CHECK_EQ(lines.stats.doubts, std::uint64_t{doubts});
+      lines.gone(of);
+    }
 }
 
 TEST_CASE("usb any_scanner: forget() leaves only what is typed from then on") {

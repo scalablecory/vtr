@@ -95,7 +95,7 @@ import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ci import cost, dependents, scope, stale  # noqa: E402
+from ci import cost, dependents, scope, stale, tidy_contracts  # noqa: E402
 from mutate import held  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -1816,10 +1816,12 @@ def stage_shared(preset, listed, names, dl):
     """PRESET's tests NAMES (of its ctest LISTED) within its share of the last line: by
     owner (test_groups), nearest the dependency root first (the manifest's order, then
     the applications by name), in rounds of what dependents.choose predicts to fit, as
-    linux-gcc-dependents does. When nothing fits at the first round, the cheapest group
-    runs, inside the tier's deadline, so each preset runs something. A round's work ends
-    dependents.STOP seconds before its share does. The groups not reached are the
-    result's `unreached`, as PRESET:GROUP."""
+    linux-gcc-dependents does. On linux-clang the compiler-contract tests run first, in
+    a round of their own (tidy's prerequisite, tidy_contracts.ast_sources). When nothing
+    fits at the first round, the cheapest group runs, inside the tier's deadline, so
+    each preset runs something. A round's work ends dependents.STOP seconds before its
+    share does. The groups not reached are the result's `unreached`, as
+    PRESET:GROUP."""
     bdir, select = os.path.join(ROOT, 'build', preset), selection(preset)
     try:
         with open(os.path.join(bdir, 'vtr-manifest.json')) as stream:
@@ -1833,12 +1835,16 @@ def stage_shared(preset, listed, names, dl):
         if mine:
             groups[g] = mine
     order = dependents.candidates(groups, manifest, ROOT, set(), True, lambda a, d: True)
-    # tidy's prerequisite: a source outside the compile database is compiled by its
-    # compiler-contract test (tidy_contracts.ast_sources), so the groups holding one go
-    # first, in a round of their own: a share that ends before the scope does still
-    # leaves the tidy them.
-    contracts = {t['name'] for t in listed.get('tests', ())
-                 if any(lb.startswith('compiler-contract:') for lb in test_labels(t))}
+    # tidy's prerequisite (linux-clang alone; tidy_contracts.ast_sources): a source
+    # outside the compile database is compiled by the tests taking it as an argument
+    # (tidy_contracts.required), so those tests go first, in a round of their own: a
+    # share that ends before the scope does still leaves the tidy them. The round runs
+    # them alone, not the whole groups holding them: the groups' other tests are the
+    # share's to fit.
+    contracts = set()
+    if preset == 'linux-clang':
+        srcs = tidy_groups(tidy_sources()).get('linux-clang', [])
+        contracts = tidy_contracts.required(bdir, srcs, listed.get('tests', []))
     due = {g for g in order if contracts.intersection(groups[g])}
     mine = share(preset, dl)
     sdl = Deadline(max(0, min(mine, dl.left()) - dependents.STOP))
@@ -1855,7 +1861,8 @@ def stage_shared(preset, listed, names, dl):
         left = [g for g in left if work[g][0] or work[g][1]]
         priced = {c: prices.of(c) for cmds, _ in work.values() for c in cmds}
         taken, rest = dependents.choose(left, work, priced, sdl.left(), JOBS)
-        if not rounds and any(g in due for g in left):
+        contract_round = not rounds and any(g in due for g in left)
+        if contract_round:
             taken = [g for g in left if g in due]
             rest = [g for g in left if g not in due]
         rdl = sdl
@@ -1872,9 +1879,11 @@ def stage_shared(preset, listed, names, dl):
             break
         rounds += 1
         tests = {n for g in taken for n in groups[g]}
+        if contract_round:
+            tests &= contracts
         guess = dependents.ROUND + dependents.predict(
-            {c for g in taken for c in work[g][0]}, [s for g in taken for s in work[g][1]],
-            priced, JOBS)
+            {c for g in taken for c in work[g][0]},
+            [s for g in taken for s in work[g][1] if s in tests], priced, JOBS)
         began = time.monotonic()
         r = as_result(stage_preset(preset, select, rdl, False, only=tests, tag=preset))
         timing.append('%.0f s predicted, %.0f s taken' % (guess, time.monotonic() - began))
@@ -1885,6 +1894,16 @@ def stage_shared(preset, listed, names, dl):
             return r
         ledger = Ledger('test-' + preset)  # as the round left it, at its new binaries
         fps.update(dict(test_units(preset, select, set(names)) or []))
+        if contract_round:
+            # Only their contract tests ran: a group whose tests are all contracts and
+            # passed is done; the others come back for their remaining tests.
+            finished = [g for g in taken if all(n in contracts and ledger.done(n, fps.get(n))
+                                                for n in groups[g])]
+            done += finished
+            left = [g for g in order if g in (set(rest) | set(taken)) - set(finished)]
+            if r.state == 'left':
+                break
+            continue
         if r.state == 'left':  # stopped at its share: what did not pass is not reached
             cut = [g for g in taken if any(not ledger.done(n, fps.get(n)) for n in groups[g])]
             done += [g for g in taken if g not in cut]

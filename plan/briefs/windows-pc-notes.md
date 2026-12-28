@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A Raspberry Pi 3 that loses no scan, and a serial port that is asked** (2026-12-28,
+  decision 0277, 0273 items 13 and 14): a packet of a keyboard or scanner whose read
+  failed is in doubt until the next one's PID settles it (`usb::pipe::in_doubt`), and
+  `serial::port` has `write()` and `ask()`. In your `platforms/aarch64-kernel` nothing
+  changed; its images with a USB keyboard or a serial port are some hundred bytes larger.
+  The UART drivers in `hal/arm`, `bcm2835` and `cadence` have a new `drained()`.
+- **A kit that measures a sound device** (13d section 5) is in `research/`, in no tier.
+  Nobody but the owner starts its `measure.exe`.
 - **A start in a bad network fails less often, and a wrong "no such name" is not kept**
   (2026-12-27): `dns` asks each server three times, not two; "no such name" is only
   remembered when every server before the one that said it has said it too

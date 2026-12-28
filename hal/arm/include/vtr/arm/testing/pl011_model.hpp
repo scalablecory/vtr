@@ -63,7 +63,10 @@ public:
   std::deque<std::uint8_t> wire; // what left the transmitter with no peer
   unsigned misuse = 0, breaks_sent = 0;
   bool break_pending = false;
-  bool step_on_fr = true;    // false: the line moves only on step() (a test counting FIFO entries)
+  bool step_on_fr = true; // false: the line moves only on step() (a test counting FIFO entries)
+  // With `shifts`: a character that has left the FIFO is on the line for one step more, and the
+  // UART busy (FR.BUSY, 3.3.2). It is in `wire` from its first bit on.
+  bool shifts = false, shifting = false;
   std::uint32_t latched = 0; // OE and the error bits, until ICR clears them
   // QEMU's PL011 (hw/char/pl011.c): its receive trigger is 1 whatever IFLS says, RX is
   // raised only when a character arrives into an empty FIFO and stays until ICR clears
@@ -91,6 +94,7 @@ public:
   // One character time on the line.
   void step() noexcept {
     pl011_model* to = target();
+    shifting = shifts && !tx.empty();
     if (!tx.empty()) {
       if (!to) {
         wire.push_back(tx.front());
@@ -182,7 +186,7 @@ private:
     if (m.step_on_fr)
       m.step();
     std::uint32_t v = 0;
-    if (!m.tx.empty())
+    if (!m.tx.empty() || m.shifting)
       v |= 1u << 3; // BUSY
     if (m.rx.empty())
       v |= 1u << 4;

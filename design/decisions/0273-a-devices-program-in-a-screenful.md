@@ -74,7 +74,8 @@ than whether it works: what does the person see when it does not?
   scanner has its own line until its Enter, so two never mix. A report that was lost, a
   key with no character here, a scanner pulled out in the middle, the first line after a
   scanner is plugged in: each gives `damaged`. After a line that lost its Enter, what
-  comes up to the next Enter counts as its rest. `missed` is a loss while nobody was known
+  comes up to the next Enter counts as its rest, unless it is the same code once more:
+  that was scanned again (decision 0277). `missed` is a loss while nobody was known
   to scan, often of nothing. `stats().faults` counts the faults that nobody is told of. A
   program that asks for a scan again shows a number that it has already, and does not
   count it again.
@@ -105,6 +106,33 @@ than whether it works: what does the person see when it does not?
   the weight away when nobody knows them any more, and show nothing that is no weight.
 - **12. A watchdog takes a duration**, never fires before its time, and refuses one that
   it cannot count. `pi::watchdog` has it without an address.
+- **13. `write()` sends all of a text or throws**, and the loop goes on meanwhile. It ends
+  when the last character has left the pin, since a short question lies in the UART's
+  memory at once and would end well with a UART whose clock is off. The program's timers
+  tell it when to look again, by the baud rate, so a driver gives three functions
+  (`serial::sender`) and no interrupt. The text is borrowed until the end (decision 0119).
+  A UART that sends nothing for 128 characters and `line_pause()` more is an
+  `io_failure`: the longest time that a full one needs before it takes the next character.
+- **14. `ask()` is one call**, since each part of it can go wrong in a program, and a
+  wrong weight looks like a right one. **A question goes out only on a quiet wire that
+  owes nothing.** The port, not the task, keeps until when the question before may be
+  answered: its task may be gone, or the port started anew, while the answer is still to
+  come. Then all that comes is thrown away until nothing has come for `line_pause()`: old
+  lines, the second line of an answer, an ETX or a prompt behind a line's end. That costs
+  a program which asks again at once a tenth of a second for each question, and one that
+  asks once a second nothing. The alternative, to take the first line at once, gave the
+  weight of one parcel to the next. Behind a question that had no answer, the first line
+  pays nothing, and the patience is waited out: else one late answer gives each parcel
+  from then on the weight of the one before. What is owed ends after 10 s at most, a
+  choice that was not measured on a device: who asks with `duration::max()` means "until
+  it answers", and not that no label is printed after it. A wire that is never quiet is a
+  failure of its own, since its cure is another than that of a silent device; that a
+  device is silent is an outcome. What no port can tell: an answer that comes later than
+  its patience, a second line later than the pause, a line that the device sends unasked
+  behind the question, and an echo. Tasks that ask or write take turns in the order in
+  which they came, and a question's turn ends with its answer or its patience: two tasks
+  that ask one scale is what a person writes. A `read_line()` beside an `ask()` panics,
+  since a line does not say for whom it is.
 
 ### What each costs
 
@@ -116,7 +144,7 @@ Sizes are of 64 bits (GCC, on the simulated Pi).
 | a question to the firmware | 64 in the frame that asks, no frame of its own | nothing |
 | `pi::screen` | 256 | nothing; the picture is the firmware's memory |
 | `pi::text_screen<640, 360>` | 4,032, with its cells | nothing |
-| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame |
+| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (272 bytes with Clang, 552 with GCC) and each `ask()` (440 and 1,040) |
 | `usb::any_scanner` | 1,328 | frames for the sockets, each scanner and each hub, two for each line read; buffers of 2 KB |
 | `usb::any_keyboard` | 4,840 | as the scanner |
 | `pi::watchdog` | 24 | nothing |
@@ -136,11 +164,11 @@ on QEMU's Pi (`kernel_parcel_counter_qemu`); the display of a scale is a second 
 (`kernel_scale_display_qemu`).
 
 A paint can cost a scan. A slow scanner behind the 3B's hub is read in two halves, and the
-second may not come late. When the program paints between them, the person is asked to
-scan again though the scan was good. Phase 12m has the cures and their sizes.
+second may not come late. When the program paints between them, a digit can be lost, and
+the person is asked to scan again. When nothing was lost, nobody is asked (decision 0277).
 
-A program that sends through a UART holds its loop: at 9600 baud a character takes a
-millisecond. There is no `write()` of the port yet.
+A printer that says "wait", by XON and XOFF or by a wire, is not heard: `write()` knows no
+flow control.
 
 A pause is seen when the loop looks. A loop that stands still while a cable goes out and
 comes back in a line sees no pause, and gives a line without its middle.
@@ -171,5 +199,9 @@ from the arrival now, and requires each undisturbed line.
 Only a real Pi can answer: whether the mailbox interrupts as the devicetree says (bank 0,
 number 1; the BCM2835 manual does not describe the mailbox); how the firmware fits 640 by
 360 to a display; how fast its memory takes a picture; the power supply's bits under load;
-a slow scanner behind the 3B's own hub; the PL011 at the header while the firmware gave it
-to the radio; the watchdog, which QEMU's Pi answers by starting again at once.
+a slow scanner behind the 3B's own hub, whether that hub gives a report in two parts, and
+what the controller then says (decision 0277); the PL011 at the header while the firmware
+gave it to the radio; whether a UART says that it is at rest (PL011, mini UART, Cadence)
+only when the last stop bit is out, and never for a moment between its memory and its
+shift register, where a `write()` would end one character too soon; the watchdog, which
+QEMU's Pi answers by starting again at once.

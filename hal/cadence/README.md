@@ -151,7 +151,7 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
 ## Verification
 - `cadence_test`: the UART against a register model: the baud table, init and its FIFO
   resets (also one that never ends), the bounded transmit wait, receive and its interrupt,
-  and the contract of `serial-port`'s receivers.
+  and the contracts of `serial-port`'s receivers and senders.
 - `cadence_gem_test` against the register model: init and its every failure, the packet
   contract, the rings, forged write-backs, each transmit error (the program woken, the next
   frame sent), DMA refusals, shutdown, the interrupt, `set_link`, the MDIO port and the PHY

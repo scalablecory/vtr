@@ -323,8 +323,30 @@ TEST_CASE("hid: a halted endpoint is cleared and the keyboard reads on") {
   f.settle(time::milliseconds(100));
   CHECK_EQ(f.fn.halts_cleared, 1u);
   CHECK_EQ(f.kbd.stats().halts, 1u);
+  // Whether the keyboard's toggle went back: at its start, and after the halt.
+  CHECK_EQ(f.kbd.stats().doubts, 2u);
   CHECK_EQ(f.hc.toggle_mismatches, 0u); // DATA0 on both sides after the clear
   CHECK_EQ(f.typed(), "gh");
+}
+
+TEST_CASE("hid: a report that seems to come again is one doubt, until a packet settles it") {
+  fixture f;
+  REQUIRE(f.started.has_value());
+  f.start_run();
+  f.fn.press(0, {0x0a});
+  f.settle(time::milliseconds(100));
+  const auto before = f.kbd.stats();
+  for (unsigned round = 1; round <= 2; ++round) {
+    f.hc.fail_with = io::error::timed_out; // what a controller says of a repeat
+    f.hc.fail_in_doubt = true;
+    f.hc.fail_next = 2; // the second says nothing new
+    f.settle(time::milliseconds(100));
+    CHECK_EQ(f.kbd.stats().doubts, before.doubts + round);
+    f.fn.press(0, {static_cast<std::uint8_t>(0x0a + round)}); // a packet settles it
+    f.settle(time::milliseconds(100));
+  }
+  CHECK_EQ(f.kbd.stats().read_errors, before.read_errors);
+  CHECK_EQ(f.typed(), "ghi");
 }
 
 TEST_CASE("hid: destroying a keyboard panics while run() reads it") {

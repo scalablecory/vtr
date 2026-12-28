@@ -461,6 +461,7 @@ inline bool sim_host::poll() noexcept {
     progress = true;
     if (fail_next > 0) {
       --fail_next;
+      t->p->in_doubt = t->p->in_doubt || fail_in_doubt;
       finish(run_[i], std::unexpected(fail_with));
     } else {
       begin(run_[i]);
@@ -587,6 +588,7 @@ inline bool sim_host::step(chan& c) {
                   pkt.size());
     c.at += pkt.size();
     p.toggle = !p.toggle;
+    p.in_doubt = false;
     if (pkt.size() < p.max_packet || c.at == t.requested)
       finish(c, c.at);
     return true;

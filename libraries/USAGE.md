@@ -158,7 +158,7 @@ No guide yet: network, network-testing.
 - [pwm](platform/pwm/USAGE.md): servos, fans and lamps set by the length of a pulse. **informed demo**
 - [regs](platform/regs/USAGE.md): device registers that know what they allow. **shippable**
 - [serial-bus](platform/serial-bus/USAGE.md): talk to a chip on I2C or SPI, and test it without one. **informed demo**
-- [serial-port](platform/serial-port/USAGE.md): whole lines from a scale, a GPS receiver or a terminal. **informed demo**
+- [serial-port](platform/serial-port/USAGE.md): whole lines from a scale, and labels to a printer. **informed demo**
 - [spi](platform/spi/USAGE.md): SPI chips driven while the program does something else. **informed demo**
 - [topology](platform/topology/USAGE.md): which processors share a core, a cache or memory. **shippable**
 - [usb](platform/usb/USAGE.md): keyboards, sticks and network adapters without an operating system. **informed demo**

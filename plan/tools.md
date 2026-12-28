@@ -1850,9 +1850,9 @@ Done:
       shares: linux-asan 3 (...)"); they are not a backlog and the stage passes. What
       the shares leave out is the libraries' own tests on that preset, which the gates
       run per component (`check.py gate`: linux-gcc, linux-clang, linux-asan). The
-      `Share` cases of `tools/tests/test_ci_dependents.py` (12; a two-stage last line
-      under `main()`); `tools/tests/ci_dependents_mutations.json`, 25, 24 killed and one
-      equivalent kept as `"expect": "survives"`.
+      `Share` cases of `tools/tests/test_ci_dependents.py` (13; a two-stage last line
+      under `main()`); `tools/tests/ci_dependents_mutations.json`, 24 entries for them,
+      23 killed and one equivalent kept as `"expect": "survives"`.
       - [x] Tidy, fuzz and the tree stages run on their shares too (the lead,
         2026-12-24): `under_share` in `tools/ci/run.py` gives each of them (tidy,
         boot-netns, release, packages, standalone, fuzz, interop-runner) the deadline of
@@ -1885,15 +1885,36 @@ Done:
         tests show the shares; the first last line is its first real run.
       - [x] Two fixes from M5's first real last line (2026-12-28; `ctest_jobs`,
         `physical_cores` and `stage_shared` in `tools/ci/run.py`; `TestJobs` in
-        `tools/tests/test_ci_labels.py`; the `Share` case
-        `test_compiler_contract_tests_run_first_in_a_round_of_their_own`; one mutation
-        each, killed). ctest runs one job per physical core (`ctest_jobs`; 4 here, where 8
-        at once timed out `fat_torn_test` and `kept_power_test`, 35 and 41 s alone and 77
-        and 85 CPU-s at load 12, and `fat_exfat_format_test`, `gpsdo_days_runs` and
-        `website_make_test`). And a preset's compiler-contract tests go first, in a round
-        of their own: `tidy` fails until they are passed on the linux-clang ledger
+        `tools/tests/test_ci_labels.py`). ctest runs one job per physical core
+        (`ctest_jobs`; 4 here, where 8 at once timed out `fat_torn_test` and
+        `kept_power_test`, 35 and 41 s alone and 77 and 85 CPU-s at load 12, and
+        `fat_exfat_format_test`, `gpsdo_days_runs` and `website_make_test`). And on
+        linux-clang the compiler-contract tests go first, in a round of their own: `tidy`
+        fails until they are passed on the linux-clang ledger
         (`tidy_contracts.ast_sources`), which a share that ends before the scope does
-        cannot be relied on to reach.
+        cannot be relied on to reach. The round runs only the tests that compile sources
+        outside the compile database (`tidy_contracts.required`; 236 here, not the 272
+        labelled: 36 labelled `theme_refused` tests compile a source the database has),
+        and only on linux-clang. `Share` cases
+        `test_linux_clang_runs_its_compiler_contract_tests_first_in_a_round_of_their_own`
+        and `test_other_presets_do_not_take_a_contract_round`; 3 mutations, killed.
+      - [x] Three fixes from the first full last line (2026-12-28 05:16, 3585 s of 3600,
+        failed: tidy, linux-aarch64; deps-full 430 s, linux-gcc 1198 s with 2655 of 2655
+        passed at 4 jobs, linux-clang's 283 s share). The contract round of that run
+        forced whole groups first (552 tests, 238 s) and cut 4; now it is as above. (1)
+        `tidy` failed before any unit: 7 sources outside the compile database had owners
+        without the `compiler-contract:` label (28 tests: `random_dropped`,
+        `random_predictable`, `crypto_dropped`, `crypto_predictable`,
+        `x509_crypto_dropped`, `x509_crypto_refused`, `random_linux_dropped`); their
+        CMakeLists set it (`hal/linux/random-linux`, `libraries/core/random`,
+        `libraries/security/crypto`, `libraries/security/x509-crypto`). (2)
+        linux-aarch64's `throw_trace_needs_capture` linked the preset's aarch64 archive
+        with the host target: its probe command takes
+        `--target=${CMAKE_CXX_COMPILER_TARGET}` when set
+        (`libraries/core/throw-trace/CMakeLists.txt`). (3) `throw_trace_print_test`'s
+        handler case saw QEMU user mode's own abort message after the handler's line under
+        the emulated preset: it checks the handler's line is the last the program wrote,
+        QEMU's line after it allowed.
     - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
       dominates these compiles; unmeasured, and the probe build failed on file-local
       names in charconv, http, web, x509, http3, hyperv, the netstack test variants, the
@@ -2904,6 +2925,14 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
+  - [ ] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
+    break a rule and the first three stories. A shell loop with a process for each seed
+    did it eight times.
+  - [ ] `check.py gate --price` counts a preset that is not built in minutes, inside its
+    estimate (8 min 55 s to 18 min 44 s were told, 20 min 13 s it took), and proposes no
+    part that the gate itself then refuses (`bcm2835,dwc2,usb`).
+  - [ ] Its number for `tests linux-asan bcm2835` is 2 min 50 s, and it took 5 min 0 s.
 - [ ] **N165.** From the self-review of tools batch 25 (2026-12-27). At a load above 20
   `check.py precheck` takes 86 to 127 s, and that is when it is used.
   - [ ] It leaves the usage guides to its release check when that one runs, once it is

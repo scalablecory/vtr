@@ -396,12 +396,15 @@ Search this list before writing a fake, a run loop or an RNG:
   numbers for the same seed, so make them from the engine's bits. The bound of a
   statistical check comes from a run at least ten times as long as the test's.
 - A loop over seeds is a `sim::search` (`vtr/sim/search.hpp`) where the test has a
-  simulated world. It is run once with 300 seeds before its number is chosen (a plain
-  `for` loop: `tools/more_seeds.py FILE:LINE`), and what breaks there is repaired or named
-  in a comment. A seed never comes from an address, a clock or a process number: its
-  failure could not be run again. Seeds vary the dice, not the world: beside the search
-  stands a list of worlds (how many servers, calls at once, what is dead and for how long,
-  servers that disagree).
+  simulated world. Before its number is chosen it is run once with as many seeds as fit
+  into a minute, at least 300 (a plain `for` loop: `tools/more_seeds.py FILE:LINE`), and
+  what breaks there is repaired or named in a comment. The ranges of its dice stand beside
+  what the interface accepts (`duration::max()`, a gap longer than the pause): a reader
+  finds the ranges that are missing, not more seeds. What the model forgives is a list of
+  clauses, each about one event by its own clock, never a time span after a bad one. A
+  seed never comes from an address, a clock or a process number: its failure could not be
+  run again. Seeds vary the dice, not the world: beside the search stands a list of worlds
+  (how many servers, calls at once, what is dead and for how long, servers that disagree).
 - Code that writes a name or a record over several slots of a medium has a case in which
   it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`
@@ -519,6 +522,12 @@ server, nor sends one anything (a child process's environment included).
 A new measure of a recording (sound, a capture, a trace) first runs over one whose value is
 known, also shifted and with pieces lost, before any run that takes minutes. A script
 deletes a recording only when its verdict is good.
+
+A program that names what it sees (a diagnosis, a kind of device or file) has "nothing",
+"missing" and "cannot tell" as its first answers, each with a case. Another author then
+tries it with kinds that its own author has not listed, the truth written down first; the
+report counts known kinds with new numbers apart from new kinds. The numbers it tells are
+checked as well as the name, and a repaired kind gets two variants with other numbers.
 
 A benchmark is run once at full length before it is committed, not only with `--quick`: a
 server's limit of requests on a connection, or the range of a clock, shows only there.

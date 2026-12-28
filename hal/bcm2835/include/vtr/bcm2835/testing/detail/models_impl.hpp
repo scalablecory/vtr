@@ -241,7 +241,7 @@ inline aux_model::aux_model() {
           v |= 1u << 1;
         if (m.fifo_room)
           v |= 1u << 5;
-        if (m.fifo_room == 8)
+        if (m.fifo_room == 8 && !m.on_wire)
           v |= 1u << 6;
         return v;
       },

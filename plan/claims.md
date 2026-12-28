@@ -482,10 +482,10 @@ Claude's reading, the protocol both leads follow:
   and a `--match` that finds nothing ends with 1. What stays: corrections of it. What
   N159 asks of `tools/ci/run.py` is in the notes.
 - **PC lead, a kit that measures a real sound device** (2026-12-27, phase 13d section 5,
-  "Measure the owner's own ZOs"): one WAV of test signals, and a program that reads the
-  recording of it, both tried on simulated devices. A new program in `examples/`, and
-  additions in `libraries/media/` (not `color`, `theme`) where a measurement belongs
-  there.
+  "Measure the owner's own ZOs"): has landed, all of it in
+  `research/projects/smartvektor/measuring_kit/`, in no build and no tier. Nobody but the
+  owner starts its `measure.exe`. What stays: corrections there; its three headers that
+  become libraries after the evening are a claim of their own then.
 - **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): has landed,
   decision 0275: `sim::test_bench`, a search over seeds that names the one that breaks a
   rule, and its story in words. What stays: corrections in those new headers, its examples
@@ -520,11 +520,10 @@ Claude's reading, the protocol both leads follow:
   not include, and the lines that register two images; their sources are in
   `hal/raspberry-pi/examples`. Say so here if you would rather have it elsewhere.
 - **PC lead, a Pi that loses no scan** (2026-12-27, 12m's open sub-items of
-  `raspberry-pi`, `dwc2` and `serial-port`): a late second half of a split transaction is
-  settled by the next packet's data PID; one scan, not two, after a lost Enter; a port
-  that can be written to without holding the loop; the Pi's examples on `pi::computer`;
-  the slow `dwc2` tests. In `hal/dwc2`, `hal/raspberry-pi`, `hal/bcm2835`, `hal/cadence`,
-  `libraries/platform/usb` and `serial-port`. Of your `platforms/aarch64-kernel` nothing.
+  `raspberry-pi`, `dwc2` and `serial-port`): has landed, decision 0277, and 0273 items 13
+  and 14: a scan harmed on the bus is asked for again instead of lost or misread, and a
+  serial port can be written to and asked. What stays: corrections and the open sub-items
+  there. Of your `platforms/aarch64-kernel` nothing.
   - **Question for the Linux lead** (2026-12-27): a device that crashed stays dark, since
     a panic ends in `finish(1)`. May we build `vtr::platform::after_crash()` as 12m's
     `aarch64` item designs it (a weak symbol that a program may define; today's end stays
@@ -534,6 +533,12 @@ Claude's reading, the protocol both leads follow:
     `platforms/aarch64-kernel/demo/guides_{desk,library,usb}_demo.cpp`, which
     `pi::computer` would replace. May we rewrite those three files and their `SOURCES` and
     `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
+- **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`, may
+  take decision 0279): a key read, or made and kept, in one call; a file locked with a
+  passphrase (Argon2id, its memory the caller's);
+  `uri::site`, `with_host` and `without_fragment`. In `libraries/security/crypto`,
+  `libraries/net/uri`, `vtr/net/secret_file.hpp` and the two `net` components that write
+  secrets. Nothing in `tls`, `web` or `http`.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
   has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
   is held, a wire that is turned round said once, and a sound as a function of frames.

@@ -1,52 +1,40 @@
-// Wakes a PC from a Raspberry Pi 3B without an operating system. A start-up of your own calls it
-// once, with the memory from 0x3f00'0000 on mapped as device memory and the caches on.
-#include "wake.hpp"
+// The program for a Raspberry Pi 3B, on a simulated one: its network chip on its hub, and a PC that
+// sleeps at the other end of the cable.
+#include "pi_bench.hpp"
+#include "wake_pi.hpp"
 
-#include <vtr/aarch64/aarch64.hpp>
+#include <cstdio>
 #include <vtr/core/failure.hpp>
-#include <vtr/exec/executor.hpp>
-#include <vtr/exec/interrupt.hpp>
-#include <vtr/exec/on_line.hpp>
-#include <vtr/exec/run.hpp>
-#include <vtr/pools/paged_buffer_pool.hpp>
-#include <vtr/raspberry_pi/board.hpp>
-#include <vtr/raspberry_pi/network_socket.hpp>
-#include <vtr/raspberry_pi/usb_port.hpp>
 
-// guide: pi
-namespace hw = vtr::aarch64;
-namespace pi = vtr::raspberry_pi;
+using sim_pi = vtr::raspberry_pi::testing::sim_pi<vtr::sim::world>;
 
-struct board_lines { // your start-up's: opens a line that its interrupt handler shut
-  static void open(unsigned line) noexcept;
-};
-using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
+namespace {
 
-vtr::task<void> morning(auto& network, vtr::buffer_pool& buffers, vtr::exec::executor& time,
-                        vtr::io::mac_address who, bool& awake) {
-  awake = co_await wake(network, buffers, time, who);
+// The PC looks at its cable a hundred times a second, as long as the program runs.
+void stay_plugged_in(vtr::sim::world& world, sleeping_pc& pc) {
+  (void)pc.poll();
+  world.after(vtr::time::milliseconds(10), [&world, &pc] { stay_plugged_in(world, pc); });
 }
 
-// The start-up has bound pi::usb_interrupt to line 0 of `interrupts`.
-bool wake_from_pi(vtr::exec::executor& time, hw::idle_source& idle, interrupt_source& interrupts,
-                  vtr::io::mac_address who) {
-  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
-  static pi::usb_port usb(board);
-  static vtr::paged_buffer_pool<> buffers{2048};
-  static pi::network_socket network(usb, board, time, buffers);
+} // namespace
+
+int main() {
+  static vtr::sim::world world; // simulated time
+  static sim_pi chip(world);
+  static vtr::usb::testing::hub_model hub{5};
+  static vtr::lan95xx::testing::lan95xx_model network_chip{
+      {.eeprom_mac = vtr::io::mac_address::broadcast(), .bulk_packet = 512}};
+  static sleeping_pc pc{.world = world, .chip = network_chip};
+  network_chip.speed = hub.speed = vtr::usb::speed::high;
+  hub.plug(1, &network_chip);
+  chip.usb.attach(&hub);
+  stay_plugged_in(world, pc);
+
+  static sim_pi::computer_type computer(chip);
   try {
-    usb.start();     // the firmware switches it on
-    network.start(); // and knows the Pi's own address
+    std::puts(wake_from_pi(computer, pc.address) ? "it is awake" : "it does not wake up");
   } catch (const vtr::failure& e) {
-    hw::print("the Pi: %s\n", e.what());
-    return false;
+    std::printf("the Pi: %s\n", e.what());
+    return 1;
   }
-  vtr::exec::on_line usb_line(interrupts, 0, usb);
-  bool awake = false;
-  vtr::exec::run(
-      time, with_network(usb, network, time, buffers, morning(network, buffers, time, who, awake)),
-      idle, interrupts, usb_line);
-  usb.shutdown(); // or it goes on writing into the buffers
-  return awake;
 }
-// guide: end
