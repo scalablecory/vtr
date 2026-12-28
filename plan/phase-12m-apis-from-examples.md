@@ -1239,26 +1239,34 @@ Each batch of 12l appends its components' items under its own heading below.
         with their task: a `sim::test_bench` is both.
       - [ ] Five of our loops say more than is so. 19 of them, all over a lossy network,
         ran in a scratch copy with 300 seeds in place of their 2 to 16 (three of
-        `net-config` with 60; 2026-12-27, g++-14); 14 held. No fault of a library is shown
-        by the five, but for the first it is a question:
+        `net-config` with 60; 2026-12-27, g++-14); 14 held. What the five were:
         - [ ] "machine: a cable that loses every tenth frame costs time and nothing else"
           (`net_config_machine.cpp`, 5 seeds): 22 of 300 end with an exception, the first
           at seed 6. 18 say "no name server answered" (`dns::config` asks in 2 rounds), 4
           "this machine has no address". Is that enough patience for one frame in ten?
-        - [ ] "tcp: paced transfers under loss and reordering complete, both ways, every
-          seed" (`tcp_test_pacing.cpp`, 6 seeds): 9 of 300 panic, the first at 43, in the
-          test's own `harness::connect()`. The assertion says that no SYN is there; by
-          reading, the SYN was lost and `front()` reads an empty queue.
+        - [x] "tcp: paced transfers under loss and reordering complete, both ways, every
+          seed" (`tcp_test_pacing.cpp`) holds for 3000 seeds, and runs 300. It was the
+          test's own: its `harness::connect()` took a SYN from the wire that had been
+          lost, where now the client's timer sends the next. "random loss and reordering
+          still deliver every byte in order" (`tcp_test_basics.cpp`) held for 3000 as it
+          was, and runs 300 too. Neither takes `sim::search`: `simulation` links
+          `netstack`, which links `tcp`, and five of `tcp`'s test builds compile their own
+          copy of it.
         - [ ] "quic lossy link" (`connection_test.cpp`, 12 seeds) and "quic tls: lossy
-          links" (`tls_test.cpp`, 6): one handshake in 300, seed 101 in both, does not end
-          within the library's 10 s (`handshake_timeout`). In the first, 10 more runs had
-          no corrupt packet, which the test asks for.
-        - [ ] "http3 server: answers_acknowledged..." (`http3_streams_test.cpp`, 16 seeds,
-          30 % loss): 3 of 300 take longer than the test's 10 s after the GOAWAY. Two end
-          after 13.9 and 13.1 s (seeds 72 and 175); in seed 95 the connection ends by its
-          idle timeout of 30 s, with every answer acknowledged and
-          `answers_acknowledged()` still false. Why nothing was sent for 30 s is not
-          known.
+          links" (`tls_test.cpp`, 6) say more than is so at 10 % loss: in seed 101 the
+          client's first four packets, at 0, 1, 3 and 7 s, all fail, and the handshake
+          ends at the library's 10 s. No fault: 3 of 10,000 at 10 % loss, none at 5 %.
+          Beside it a small fault of the endpoint, QBL-01: a damaged first packet keeps a
+          slot for 10 s and shuts its client out. Both wait as a patch for the Linux lead
+          (`plan/reviews/2026-12-27-quic-bad-link.patch`, the text beside it).
+        - [ ] "http3 server: answers_acknowledged..." (`http3_streams_test.cpp`, 16 seeds)
+          says more than is so at 30 % loss: nine probes in a row found no way there and
+          back, each after twice the time, and the tenth was due after the idle timeout
+          of 30 s (seed 95; 72 and 175 are the same, and end). No fault: it is RFC 9002
+          6.2.1's rule, the client had everything, and none of 3000 runs at 10 % took
+          over 1.7 s. A polite stop is bounded: with the network dead after the last
+          answer, `serve` returned after 5.1 to 7.0 s. The patch gives the test 100 seeds
+          at 10 %.
       - [ ] A search has no limit in real time: a run that computes for ever ends with the
         test runner's limit, and its seed is not named. 60 s for a run was considered; it
         would be the one answer that depends on the machine.
