@@ -324,6 +324,7 @@ TEST_CASE("a song beyond full scale is limited and a broken one is refused") {
     s[0][300000] = std::nan("");
     return s;
   };
+  f.who.to_say["Type ok"] = [] { return "ok"; }; // the input is nearly at its end
   f.who.to_say["Which song"] = [&] {
     ++asked;
     return "x.wav";
