@@ -140,7 +140,7 @@ public:
   [[nodiscard]] bool watching() const noexcept { return names_watch_ && !names_watch_->lost(); }
 
 private:
-  template <class, class, io::timer_service>
+  template <class, class, io::timer_service, class>
   friend class machine_resolver;
   template <class, class, class, class, io::timer_service, class>
   friend class searching_resolver;

@@ -590,7 +590,7 @@ where others reach the machine, and `net.ipv4().now().trouble` why there is no a
 the words below.
 
 - **A network with IPv6 alone, or IPv4 alone,** needs nothing from you. An address of the
-  family that is missing fails at once, except in the first 15 seconds after the start or
+  family that is missing fails at once, except in the first 20 seconds after the start or
   the cable's return, when the answer may still be on its way.
 - **What was open when the cable went for long** ends with an error, and never hangs.
 
@@ -653,7 +653,7 @@ any_address6:    1448 bytes
 machine_name:    1728 bytes, with a service 3000
 service_browser: 544 bytes
 lone_service_browser: 792 bytes
-resolver:        3448 bytes, with IPv6 3520
+resolver:        3456 bytes, with IPv6 3528
 frames sent:    15 in the first minute
                 107 after 23 hours, with a lease of an hour
 ```

@@ -258,8 +258,7 @@ machine(Board&, const machine_config&) -> machine<typename Board::card_type>;
 // three seconds longer than for an address at most.
 template <machine_card Card>
 class machine<Card>::resolver_type : public machine_names {
-  friend dns::machine_resolver<typename detail::resolver_sockets<true>::sockets,
-                               typename detail::resolver_sockets<true>::streams, exec::executor>;
+  friend typename detail::resolver_sockets<true>::resolver;
 
 public:
   explicit resolver_type(machine& on)
@@ -271,6 +270,7 @@ private:
   task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop) {
     const time::instant began = machine_->loop_->now();
     dns::result found{.code = dns::status::no_servers};
+    std::uint32_t asked_in = 0; // the network of this lookup's last try: another may look up beside
     do {
       if (!this->known(host, type, {})) {
         const bool waited = co_await machine_->until(needed::name_server, stop);
@@ -283,9 +283,10 @@ private:
         network_ = machine_->network_;
         this->flush();
       }
+      asked_in = network_;
       found = co_await machine_names::look_up(host, type, stop);
       // A server of a network that the machine has left meanwhile could not answer.
-    } while (network_ != machine_->network_ && found.code != dns::status::ok &&
+    } while (asked_in != machine_->network_ && found.code != dns::status::ok &&
              found.code != dns::status::canceled);
     // An address that cannot be used yet is not given yet: who gets it connects at once, with
     // less patience than a DHCP server needs.

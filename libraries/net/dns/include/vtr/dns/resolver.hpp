@@ -252,12 +252,12 @@ namespace detail {
 inline const config& checked(const config& c);
 } // namespace detail
 
-// `Slots`: cached answers and remembered failures (name and type); 0 keeps no answer, and
-// one failure. `Frames`: where the resolver's coroutine frames come from (decision 0040).
-// `Streams`: a stream_source for the TCP retry of a truncated answer (RFC 7766 5), or
-// no_streams. `Order`: as_given, or silent_last, which asks a dead server after the others
-// (server_order.hpp). The member functions' bodies are in detail/resolver_impl.hpp and
-// detail/in_turn_impl.hpp, included at the end.
+// `Slots`: cached answers and remembered failures (name and type); 0 keeps no answer, and one
+// failure. `Frames`: where the resolver's coroutine frames come from (decision 0040). `Streams`: a
+// stream_source for the TCP retry of a truncated answer (RFC 7766 5), or no_streams. `Order`:
+// as_given, or silent_last, which asks a dead server after the others, or silent_last_renewed,
+// which has look_before_each too (server_order.hpp). The member functions' bodies are in
+// detail/resolver_impl.hpp and detail/in_turn_impl.hpp, included at the end.
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
           class Frames = vtr::alloc::default_pool, class Streams = no_streams,
           class Order = as_given>
@@ -265,7 +265,8 @@ class resolver {
   static_assert(vtr::frame_allocator_source<Frames>);
   static constexpr bool has_tcp = !std::is_same_v<Streams, no_streams>;
   static_assert(!has_tcp || stream_source<Streams>);
-  static constexpr bool has_order = std::is_same_v<Order, silent_last>;
+  static constexpr bool has_order =
+      std::is_same_v<Order, silent_last> || std::is_same_v<Order, silent_last_renewed>;
   static_assert(has_order || std::is_same_v<Order, as_given>);
 
 public:
@@ -308,6 +309,14 @@ public:
   // The recursive servers, asked in order (one named again and more than max_servers are
   // dropped). Port 0 means 53. Clears the cache: answers from other servers may differ.
   void set_servers(std::span<const endpoint> servers) noexcept;
+  // `look(who)` is called before each question of a lookup, and may call set_servers: a lookup
+  // whose servers are silent then asks one that the machine has heard of meanwhile, before it
+  // asks the others again. `who` outlives this.
+  void look_before_each(void (*look)(void* who) noexcept, void* who) noexcept
+    requires std::is_same_v<Order, silent_last_renewed>
+  {
+    order_.look_before_each(look, who);
+  }
   // Empties the cache, remembered failures too: for a host whose link or address is back. A
   // query under way still answers its own lookup, and its answer or failure is not kept: it
   // was asked for before. Which servers are silent is forgotten too.
@@ -363,6 +372,40 @@ private:
   // resolve's questions to the servers, the silent ones last (server_order.hpp).
   vtr::task<result> ask_in_turn(const name& wanted, std::uint16_t type, io::cancel_token stop)
     requires has_order;
+  // The servers as one lookup of ask_in_turn saw them last, and how often it has asked each.
+  struct asked_servers {
+    std::array<endpoint, max_servers> each{};
+    std::array<std::uint8_t, max_servers> times{};
+    std::size_t count = 0;
+
+    // Whether `now` are others. One that stays keeps its count, and a new one begins with 0.
+    bool take(std::span<const endpoint> now) noexcept {
+      const auto had = std::span<const endpoint>(each).first(count);
+      if (std::ranges::equal(had, now))
+        return false;
+      asked_servers next;
+      next.count = now.size();
+      for (std::size_t i = 0; i < now.size(); ++i) {
+        next.each[i] = now[i];
+        const auto old = std::ranges::find(had, now[i]);
+        if (old != had.end())
+          next.times[i] = times[static_cast<std::size_t>(old - had.begin())];
+      }
+      *this = next;
+      return true;
+    }
+    [[nodiscard]] unsigned least() const noexcept { // of one at least
+      return *std::ranges::min_element(std::span(times).first(count));
+    }
+    // The first in `order` that was asked `so_often`, which one of them was.
+    [[nodiscard]] std::size_t first_with(unsigned so_often,
+                                         const silent_last::order& order) const noexcept {
+      std::size_t i = 0;
+      while (i + 1 < count && times[order[i]] != so_often)
+        ++i;
+      return order[i];
+    }
+  };
   // Where `server` is among the servers now; server_count_ when it is not.
   std::size_t place_of(const endpoint& server) const noexcept
     requires has_order

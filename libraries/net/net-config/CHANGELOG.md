@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A `machine` on a cable that loses frames connects by name far more often: with one frame
+  in ten lost, 1 start in 14 failed. A server asked again gets the same question, whose
+  late answer counts, and three questions in place of two (`dns`);
+  `machine_config::patience` is 40 s, not 30; and beside an IPv6 address, a DHCP server
+  that is slow to confirm its offer is waited for, as one that is slow to make it, for 20
+  s and not 15. In a network without a DHCP server a connect says so 10 s later than
+  before, and in one with IPv6 alone a connect to an IPv4 address 5 s later. A lookup
+  whose name servers are silent asks one that the machine has heard of meanwhile as its
+  next question. New hazard: A bad cable can end a program's first connect.
 - `net::board` says what a device's program may ask of a board: `off()`, the token of its
   switch (decision 0271).
 Usage guide unchanged: its fridge ends by itself; `desk-board`'s guide has a device that

@@ -120,10 +120,10 @@ The address objects must outlive a `resolver` made with them, and it must outliv
 lookups, which it counts: its destructor asserts that none is under way. It has no `run`.
 Each lookup compares the servers that the address objects have now with those it knows,
 and others empty its memory. An IPv6 server counts when there is an IPv6 address to ask it
-from. When all were silent and others have come meanwhile, those are asked once. Without
-an address it has no servers, and a lookup ends with `no_servers` at once. A lookup copies
-its name at the call. It holds a buffer of 2048 bytes for each lookup that waits for a
-server.
+from. It compares them again before each question, so servers that come while the first
+are silent are asked next. Without an address it has no servers, and a lookup ends with
+`no_servers` at once. A lookup copies its name at the call. It holds a buffer of 2048
+bytes for each lookup that waits for a server.
 
 `run(stop)` works until `stop` is requested, and may be called again after it has ended.
 Any number of tasks may wait. A wait ends with the address or the new state, with
@@ -142,7 +142,7 @@ allocated.
   random numbers, `out_of_space`, and what the card throws. `connect` throws
   `connection_failure` (`network_unreachable`) when the machine has no way to there;
   `trouble()` says which it is, and `net::connect`, `tls::connect` and `web::client` throw
-  that: `not_running`, `no_cable`, `no_address`, `no_name_server`. In the first 15 s, and
+  that: `not_running`, `no_cable`, `no_address`, `no_name_server`. In the first 20 s, and
   as long after the cable is back, a machine with one kind of address waits for the other
   before it says that a server of both kinds refuses. `listen` and `bind` throw
   `invalid_argument` for a place that is not this machine. `start` throws `out_of_space`,
@@ -181,7 +181,7 @@ allocated.
   (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1272.
 - `machine_name` 1728 bytes and 3000 with one service, `service_browser` 544,
   `lone_service_browser` 792; on `qemu-cortex-m` 1544, 2768, 384 and 536.
-- `resolver` 3448 bytes over IPv4 and 3520 with an `any_address6` among its address
+- `resolver` 3456 bytes over IPv4 and 3528 with an `any_address6` among its address
   objects. It asks 3 servers at most, of the address objects in the order that they were
   given in, and remembers 8 answers. Frames of a lookup that waits for a server: 3.6
   kilobytes in four (GCC), 4.9 in three (Clang).
@@ -198,6 +198,9 @@ limit; `run` of `leased_address` 104 and 432, of `any_address` 176 and 1432, of
 of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it hears.
 
 ## Known hazards
+- **A bad cable can end a program's first connect.** On one that loses one frame in
+  twenty, some 1 start in 1000 fails, and on one that loses one in ten up to 1 in 50: a
+  program that has to go on asks again, as the machine does.
 - **What was on its way when the cable went may still go out.** A `machine` looks at its
   cable four times a second. What it hands to the card before it has seen that the cable
   is out can lie there and go out when the cable is back, perhaps in another network.
@@ -241,7 +244,7 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (55 cases): `net::network`'s contract on `machine`, and the names
+`net_machine_test` (57 cases): `net::network`'s contract on `machine`, and the names
 contract of `neighbors` on its `machine_name`; `neighbors`' list of printers on it, with
 and without a cable and beside a name, and a browser when the cable was out for a moment
 and when its card has another address; a card whose hardware address changes, seen by a
@@ -250,9 +253,10 @@ knows it by, and when its neighbors follow; forged frames, what a connect says w
 cable, an address, a name server or an answer, each family alone and one after the other,
 every way that the cable and the address go, a loose plug, a check with the cable out,
 another network after each time without the cable and what goes out there, a name asked
-for in the last one, a tenth of the frames lost, each refused config, and the end: what
-was written just before it, and 240 seeds with routers and servers that go on talking. In
-QEMU it is `fridge_network_contract_qemu` (`examples/fridge`).
+for in the last one, 900 starts with one frame in a hundred lost, which all connect, and
+900 with one in ten, of which 3 % may fail, each refused config, and the end: what was
+written just before it, and 240 seeds with routers and servers that go on talking. In QEMU
+it is `fridge_network_contract_qemu` (`examples/fridge`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

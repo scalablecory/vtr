@@ -93,4 +93,22 @@ private:
   std::array<record, most_servers> servers_{};
 };
 
+// silent_last for a machine that hears of its servers while a lookup runs: `look(who)` is called
+// before each question. Two pointers that only who needs them pays for.
+class silent_last_renewed : public silent_last {
+public:
+  void look_before_each(void (*look)(void* who) noexcept, void* who) noexcept {
+    look_ = look;
+    who_ = who;
+  }
+  void look_again() const noexcept {
+    if (look_ != nullptr)
+      look_(who_);
+  }
+
+private:
+  void (*look_)(void* who) noexcept = nullptr;
+  void* who_ = nullptr;
+};
+
 } // namespace vtr::dns

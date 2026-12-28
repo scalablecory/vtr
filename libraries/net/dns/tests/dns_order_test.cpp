@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -25,8 +26,9 @@ using reply = server_script::reply;
 namespace {
 
 using sockets = net::legacy::udp_socket_source;
+// As silent_last alone, but for the cases that call look_before_each.
 using patient = dns::resolver<sockets, exec::executor, 8, alloc::default_pool, dns::no_streams,
-                              dns::silent_last>;
+                              dns::silent_last_renewed>;
 
 // Host 1 asks hosts 2, 3 and 4. All know a.test to d.test; the first alone knows inside.test.
 struct office {
@@ -325,6 +327,67 @@ TEST_CASE("dns order: of three servers the last is taken away while a lookup is 
   t.wait(seconds(20));
   REQUIRE(found);
   CHECK_EQ(t.scripts[2].queries, 0u);
+}
+
+namespace {
+// What a program hears of its name servers while a lookup runs: `after` that time there are the
+// first `count`, or the `count` from another one on at each look.
+struct news {
+  office& place;
+  duration after{};
+  std::size_t count = 0;
+  bool restless = false;
+  std::size_t looks = 0;
+  bool told = false;
+  static void look(void* who) noexcept {
+    news& self = *static_cast<news*>(who);
+    const std::span<const io::ipv4_endpoint> all = self.place.endpoints;
+    if (self.restless)
+      self.place.asked.set_servers(all.subspan(self.looks++ % 2, self.count));
+    else if (self.place.sim.ex.now() - instant{} >= self.after && !std::exchange(self.told, true))
+      self.place.asked.set_servers(all.first(self.count));
+  }
+};
+} // namespace
+
+TEST_CASE("dns order: a server that comes while the first is silent is asked next") {
+  office t(1);
+  news of{.place = t, .after = seconds(1), .count = 2};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = reply::silent;
+  CHECK_EQ(t.say("a.test"), "found, 2 s");
+  CHECK_EQ(t.queries(), "1 1 0");
+}
+
+TEST_CASE("dns order: one that comes late has three questions of its own, and the first no more") {
+  office t(1);
+  news of{.place = t, .after = seconds(3), .count = 2};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = t.scripts[1].mode = reply::silent;
+  // 2 and 4 s for the first alone, the same for the second, and 4 s for each at the end.
+  CHECK(t.resolve("a.test").code == dns::status::timed_out);
+  CHECK_EQ(t.took_ms / 1000, 20);
+  CHECK_EQ(t.queries(), "3 3 0");
+}
+
+TEST_CASE("dns order: servers that are others at each look end a lookup after nine questions") {
+  office t(1);
+  news of{.place = t, .count = 1, .restless = true};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = t.scripts[1].mode = reply::silent;
+  CHECK(t.resolve("a.test").code == dns::status::timed_out);
+  CHECK_EQ(t.took_ms / 1000, 18);
+  CHECK_EQ(t.queries(), "5 4 0");
+}
+
+TEST_CASE("dns order: a lookup whose servers are gone ends, and says that there are none") {
+  office t;
+  news of{.place = t, .after = seconds(1), .count = 0};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = reply::silent;
+  CHECK(t.resolve("a.test").code == dns::status::no_servers);
+  CHECK_EQ(t.took_ms, 2000);
+  CHECK_EQ(t.queries(), "1 0 0");
 }
 
 TEST_CASE("dns order: with no buffer free a lookup ends at once, in this order too") {

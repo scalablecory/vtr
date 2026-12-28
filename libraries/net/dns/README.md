@@ -30,7 +30,8 @@ API:
   `status` with `describe`, `family`,
   `named_endpoint` (a service's endpoint by name), `named_pool` (every address of a name,
   an NTP pool's), `located_set`, `dns::build_query`, `dns::parse_response`.
-- `vtr/dns/server_order.hpp`: `as_given` and `silent_last`, the resolver's `Order`.
+- `vtr/dns/server_order.hpp`: `as_given`, `silent_last` and `silent_last_renewed`,
+  the resolver's `Order`.
 - `vtr/dns/hosts.hpp`: `find_in_hosts`, `known_here`. `vtr/dns/hosts_table.hpp`:
   `hosts_table`, for a long text.
 - `vtr/dns/search_list.hpp`: `search_list`. `vtr/dns/either_family.hpp`:
@@ -165,8 +166,11 @@ minutes, then one lookup tries it in its place. "No such name" from a server tha
 in for a silent earlier one is given and not remembered, because the earlier one may know
 more. When all are silent the order is the given one. A server that no query can be sent
 to, for want of a way there, costs no time: the next one is asked at once. Only a round of
-which no query could leave takes its 2 or 4 s. `set_servers` and `flush` forget it.
-With `as_given`, the default, none of this is in the program.
+which no query could leave takes its 2 or 4 s. `set_servers` and `flush` forget it. A
+lookup under way sees each `set_servers` before its next question: a server that is new
+comes next, with three questions of its own, one that is gone is asked no more, and nine
+questions are the most. `silent_last_renewed` has `look_before_each` too, for whoever must
+look for the servers. With `as_given`, the default, none of this is in the program.
 
 `known_here(name, family, hosts, now)` answers what no server is asked for, in this order:
 `localhost` and the names under it (127.0.0.1 and ::1, RFC 6761 6.3), the names of a
@@ -333,7 +337,7 @@ their types. `dns_failures_test` (14 cases) checks what is remembered of a failu
 how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
 its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
 `dns_late_test` (4 cases) has a slow server and a silent one: late answers, and the waits.
-`dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
+`dns_order_test` (24 cases) lets servers die, come back and change under `silent_last`,
 `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,

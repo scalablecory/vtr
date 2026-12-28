@@ -342,7 +342,7 @@ TEST_CASE("machine: with one kind of address, a server that refuses is not the m
       in.office.dhcp.now = manner::silent;
     const auto told = net::run(in.net, [](auto& on) { return refused_by_both(on); });
     CHECK(told[0].error == net::connect_error::nobody_answers);
-    CHECK(told[0].seconds < 15); // an address of the other kind may still come
+    CHECK(told[0].seconds < 20); // an address of the other kind may still come
     CHECK(!told[1].error);
     CHECK(told[2].error == net::connect_error::nobody_answers);
     CHECK(told[2].seconds < 1);

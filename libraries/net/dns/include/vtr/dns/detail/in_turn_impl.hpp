@@ -7,6 +7,9 @@
 
 namespace vtr::dns {
 
+// Each server is asked `attempts` times, the one that was asked least before the others. So a
+// server that is set while the lookup runs comes next, with tries of its own, and one that stays
+// is not asked more often for it (RFC 9520 3.1).
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_in_turn(
@@ -19,46 +22,55 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
   question last;
   bool any_failure = false, any_asked = false;
   bool passed_over = false; // a server that no query could be sent to
-  bool round_asked = false; // of this round, whether one could
+  bool round_asked = true;  // of this round, whether one could
   time::instant round_began = timers_->now();
-  time::duration wait = cfg_.timeout;
-  std::array<std::uint8_t, max_servers> asked{}; // how often, by this lookup
-  silent_last::order order = order_.round(server_count_, timers_->now());
-  unsigned round = 0;
-  std::size_t next = 0; // in `order`
+  asked_servers mine;
+  silent_last::order order{};
+  unsigned round = config::max_attempts; // how often each was asked when it began; none has yet
   // "There is none", from a server that stands in for a silent one, while an earlier one is
   // asked once more; `ok` without it.
   result denied;
   denied.code = status::ok;
   std::size_t denied_by = 0;
 
-  while (!stop.requested()) {
+  for (unsigned asks = 0; !stop.requested(); ++asks) {
+    if constexpr (std::is_same_v<Order, silent_last_renewed>)
+      order_.look_again();
+    const bool others = mine.take(std::span(servers_).first(server_count_));
+    if (mine.count == 0) { // they are gone, and with them what they said
+      out.code = status::no_servers;
+      co_return out;
+    }
+    if (others && denied.code != status::ok)
+      break;
     std::size_t at = 0;
     if (denied.code != status::ok) {
-      const auto earlier = order_.worth_another(denied_by, asked, config::max_attempts);
+      const auto earlier = order_.worth_another(denied_by, mine.times, config::max_attempts);
       if (!earlier)
         break;
       at = *earlier;
     } else {
-      if (next >= server_count_) {
+      const unsigned least = mine.least();
+      if (others || least != round) {
         // A round of which no query could leave takes its time all the same: who asks again
         // at once would else never stop.
-        if (!round_asked)
-          co_await wait_out(round_began + wait, stop);
+        if (!round_asked && !others)
+          co_await wait_out(round_began + (round == 0 ? cfg_.timeout : later_wait()), stop);
+        if (least >= cfg_.attempts)
+          break;
+        round = least;
         round_asked = false;
         round_began = timers_->now();
-        if (++round >= cfg_.attempts)
-          break;
-        wait = later_wait();
-        order = order_.round(server_count_, timers_->now());
-        next = 0;
+        order = order_.round(mine.count, timers_->now());
       }
-      at = order[next++];
+      at = mine.first_with(least, order);
     }
-    if (at >= server_count_) // there are fewer now (set_servers)
+    // Servers that change for ever do not keep a lookup for ever.
+    if (asks == max_servers * config::max_attempts)
       break;
-    ++asked[at];
-    auto r = co_await ask(last, servers_[at], wanted, type, wait, stop);
+    ++mine.times[at];
+    const time::duration wait = round == 0 ? cfg_.timeout : later_wait();
+    auto r = co_await ask(last, mine.each[at], wanted, type, wait, stop);
     if (r.kind == outcome::answer) {
       if (r.answer.code != status::ok && (order_.stands_in(at) || passed_over)) {
         denied = r.answer;
