@@ -16,6 +16,10 @@ vtr_test(NAME dns_order_test SOURCES tests/dns_order_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_rule_test SOURCES tests/dns_rule_test.cpp
   DEPS dns netstack executor simulation)
+vtr_test(NAME dns_shared_ports_test SOURCES tests/dns_shared_ports_test.cpp
+  DEPS dns executor simulation)
+vtr_test(NAME dns_pace_test SOURCES tests/dns_pace_test.cpp
+  DEPS dns executor simulation)
 vtr_test(NAME dns_words_test SOURCES tests/dns_words_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_hosts_test SOURCES tests/dns_hosts_test.cpp DEPS dns)

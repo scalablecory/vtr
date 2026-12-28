@@ -1,0 +1,324 @@
+// Many questions over few UDP ports: a socket_source for dns::resolver whose sockets are places on
+// shared ports. A machine has few sockets (net::stack_limits, a process's descriptors), and a
+// program may look up a hundred names at once. machine_resolver.hpp has it between its lookups and
+// its sockets; a dns::resolver over a plain source has none of this.
+//
+// A question gets a port of its own, which the source draws at random, while fewer than `most`
+// ports are young. After that it joins the young port with the fewest questions, or, when the
+// source has no socket left, the port with the fewest of all. Nobody waits for one: without any
+// port the question is refused at once (decision 0124). A port is young for `joined_for`, so that
+// under steady load too the ports change, and it closes with its last question.
+//
+// RFC 5452 9.2 wants random ports, several of them at once, and random IDs, and 9.1 that an answer
+// fits its question. Each question here has a port and an ID as before, no other question on its
+// port to the same server has that ID, and an answer counts for the one question that it repeats.
+//
+// The questions of a port read its socket by turns: one lookup has the turn, takes each datagram,
+// and gives it to the question that it fits. One without the turn waits until the turn or its
+// answer comes, or its own time ends. Whoever goes (answered, canceled, or its frame destroyed)
+// passes the turn on, so while somebody waits, somebody has the turn. What the socket reports of
+// an earlier datagram (ICMP) names no question, so it ends none.
+//
+// It belongs to one core, as its resolver does. Questions end before it (asserted).
+#pragma once
+
+#include <coroutine>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <new>
+#include <utility>
+#include <vtr/allocators/pool.hpp>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/endian.hpp>
+#include <vtr/core/intrusive.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/dns/detail/pace.hpp>
+#include <vtr/dns/either_family.hpp>
+#include <vtr/dns/message.hpp>
+#include <vtr/dns/resolver.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/completion.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/random/generator.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::dns::detail {
+
+// So many young ports a resolver has at most, unless it is told another number: the 16 sockets of
+// net::stack_limits without the 4 that a net::machine needs for itself.
+inline constexpr std::size_t usual_ports = 12;
+
+template <socket_source Source, io::timer_service Timers, class Pace = usual_pace>
+class shared_ports {
+  using plain_socket = typename Source::socket_type;
+  struct port;
+
+public:
+  class place;
+  using turn_to_ask = typename pace<Pace>::turn;
+  using socket_type = place;
+  using endpoint = typename plain_socket::endpoint_type;
+
+  // So long questions join a port. It is older than that only until its last one ends.
+  static constexpr time::duration joined_for = time::seconds(2);
+  // More than this would leave too few IDs to draw from.
+  static constexpr std::size_t most_questions = 16'384;
+
+  // `timers` outlives this.
+  shared_ports(Source source, Timers& timers, std::size_t most) noexcept
+      : source_(std::move(source)), timers_(&timers), most_(most) {}
+  shared_ports(const shared_ports&) = delete;
+  shared_ports& operator=(const shared_ports&) = delete;
+  ~shared_ports() { VTR_ASSERT(ports_.empty()); }
+
+  // A place for one question. The failure is the source's, when there is no port to share.
+  io::result<place> open() {
+    const time::instant now = timers_->now();
+    port* young = nullptr; // with the fewest questions, as `any` has
+    port* any = nullptr;
+    std::size_t young_ones = 0;
+    for (port& each : ports_) {
+      if (each.broken || each.count >= most_questions)
+        continue;
+      if (any == nullptr || each.count < any->count)
+        any = &each;
+      if (now >= each.opened + joined_for)
+        continue;
+      ++young_ones;
+      if (young == nullptr || each.count < young->count)
+        young = &each;
+    }
+    if (young != nullptr && young_ones >= most_)
+      return place(*young);
+    auto fresh = open_port(now);
+    if (fresh)
+      return place(**fresh);
+    if (any == nullptr)
+      return std::unexpected(fresh.error());
+    return place(*any);
+  }
+
+  [[nodiscard]] const Source& source() const noexcept { return source_; }
+  // Each query that leaves takes a turn of it first, also one that asks again.
+  [[nodiscard]] pace<Pace>& line() noexcept { return line_; }
+
+private:
+  // A socket and who asks through it.
+  struct port : auto_unlink_hook {
+    port(plain_socket from, time::instant now) noexcept : socket(std::move(from)), opened(now) {}
+    plain_socket socket;
+    time::instant opened;
+    intrusive_list<place> questions;
+    std::size_t count = 0;   // of them
+    place* reader = nullptr; // who has the turn
+    bool broken = false;     // it failed: nobody joins
+  };
+
+  io::result<port*> open_port(time::instant now) {
+    void* const room = alloc::default_pool::allocate<sizeof(port), alignof(port)>();
+    if (room == nullptr)
+      return std::unexpected(io::error::no_buffer_space);
+    // Given back too when the source throws.
+    struct held {
+      void* room;
+      ~held() { alloc::default_pool::deallocate<sizeof(port), alignof(port)>(room); }
+    } mine{room};
+    auto opened = source_.open();
+    if (!opened)
+      return std::unexpected(opened.error());
+    port* const made = ::new (std::exchange(mine.room, nullptr)) port(std::move(*opened), now);
+    ports_.push_back(*made);
+    return made;
+  }
+  static void close(port* gone) noexcept {
+    gone->~port();
+    alloc::default_pool::deallocate<sizeof(port), alignof(port)>(gone);
+  }
+
+  Source source_;
+  Timers* timers_;
+  std::size_t most_;
+  intrusive_list<port> ports_;
+  pace<Pace> line_;
+};
+
+// One question's place on a port, which a resolver uses as its socket. Beside a socket's calls it
+// has those that share the port: `ask_as` before the question leaves; then, before each receive,
+// `may_receive`, and without the turn a wait that a `waiting` object can end; after each,
+// `is_for_another`; and `rest` whenever its lookup does not read for a while.
+template <socket_source Source, io::timer_service Timers, class Pace>
+class shared_ports<Source, Timers, Pace>::place : public auto_unlink_hook {
+  using completion = io::completion<io::datagram_info<endpoint>>;
+  using plain_receive =
+      decltype(std::declval<plain_socket&>().receive_from(vtr::lease(), io::cancel_token()));
+
+public:
+  using endpoint_type = endpoint;
+
+  place(place&& from) noexcept : on_(std::exchange(from.on_, nullptr)) {
+    VTR_ASSERT(from.asked_ == nullptr); // it moves only before it is used
+    if (on_ != nullptr) {
+      intrusive_list<place>::erase(from);
+      on_->questions.push_back(*this);
+    }
+  }
+  place& operator=(place&&) = delete;
+  ~place() {
+    if (on_ == nullptr)
+      return;
+    port* const was = std::exchange(on_, nullptr);
+    intrusive_list<place>::erase(*this);
+    if (--was->count == 0)
+      close(was);
+    else if (was->reader == this)
+      pass_turn(*was);
+  }
+
+  // The ID for a question to `server`, which no other question to it on this port has. `asked`
+  // outlives the place.
+  template <class Random>
+  std::uint16_t ask_as(Random& random, const endpoint& server, const name& asked,
+                       std::uint16_t type) noexcept {
+    std::uint16_t id;
+    do
+      id = static_cast<std::uint16_t>(random.next32());
+    while (has_question(server, id));
+    server_ = server;
+    asked_ = &asked;
+    type_ = type;
+    id_ = id;
+    return id;
+  }
+
+  // Whether this lookup may receive now: its answer is there, or it has the turn, or takes it.
+  bool may_receive() noexcept {
+    if (!answer_.empty())
+      return true;
+    if (on_->reader == nullptr)
+      on_->reader = this;
+    return on_->reader == this;
+  }
+  // While it lives, `wake` is canceled when may_receive has become true.
+  class waiting {
+  public:
+    waiting(place& who, io::cancel_source& wake) noexcept : who_(&who) { who.wake_ = &wake; }
+    waiting(const waiting&) = delete;
+    waiting& operator=(const waiting&) = delete;
+    ~waiting() { who_->wake_ = nullptr; }
+
+  private:
+    place* who_;
+  };
+  // Whether what was received is no concern of this question: an answer to another one, which has
+  // it now, or a report about a datagram that anybody here sent.
+  bool is_for_another(completion& got) noexcept {
+    if (!got.status) {
+      const io::error failure = got.status.error();
+      if (io::is_datagram_outcome(failure) && failure != io::error::canceled &&
+          failure != io::error::no_buffer_space && reports_ < most_reports) {
+        ++reports_;
+        return true;
+      }
+      on_->broken |= failure != io::error::canceled && failure != io::error::no_buffer_space;
+      return false;
+    }
+    const auto message = got.buffer.bytes();
+    if (message.size() < 2)
+      return false;
+    const std::uint16_t id = load_be16(message.data());
+    for (place& each : on_->questions) {
+      if (!each.is(got.status->source, id))
+        continue;
+      if (&each == this || !each.answer_.empty() ||
+          !parse_response(message, id, *each.asked_, each.type_))
+        return false; // its own, or nobody's
+      each.answer_ = std::move(got.buffer);
+      each.info_size_ = got.status->size;
+      if (each.wake_ != nullptr)
+        each.wake_->request_cancel();
+      return true;
+    }
+    return false;
+  }
+  // Gives the turn to the next who waits. An answer still comes to this place.
+  void rest() noexcept {
+    if (on_->reader == this)
+      pass_turn(*on_);
+  }
+
+  // The answer that another lookup read, or the socket's next datagram.
+  class receive_awaiter {
+  public:
+    receive_awaiter(place& at, vtr::lease buffer, io::cancel_token stop)
+        : at_(&at), read_([&] { return at.on_->socket.receive_from(std::move(buffer), stop); }) {}
+    receive_awaiter(const receive_awaiter&) = delete;
+    receive_awaiter& operator=(const receive_awaiter&) = delete;
+    bool await_ready() noexcept { return !at_->answer_.empty() || read_.wait.await_ready(); }
+    template <class Promise>
+    auto await_suspend(std::coroutine_handle<Promise> who) noexcept {
+      return read_.wait.await_suspend(who);
+    }
+    completion await_resume() {
+      if (at_->answer_.empty())
+        return read_.wait.await_resume();
+      return {io::datagram_info<endpoint>{.size = at_->info_size_, .source = at_->server_},
+              std::move(at_->answer_)};
+    }
+
+  private:
+    place* at_;
+    awaited_op<plain_receive> read_;
+  };
+  receive_awaiter receive_from(vtr::lease buffer, io::cancel_token stop = {}) {
+    return {*this, std::move(buffer), stop};
+  }
+  auto send_to(vtr::lease buffer, endpoint to, io::cancel_token stop = {}) {
+    return on_->socket.send_to(std::move(buffer), to, stop);
+  }
+  [[nodiscard]] endpoint local_endpoint() const noexcept { return on_->socket.local_endpoint(); }
+
+private:
+  friend class shared_ports;
+  // So many reports of ICMP one question takes: a socket that says the same for ever is broken.
+  static constexpr std::uint8_t most_reports = 100;
+
+  explicit place(port& at) noexcept : on_(&at) {
+    ++at.count;
+    at.questions.push_back(*this);
+  }
+
+  [[nodiscard]] bool is(const endpoint& server, std::uint16_t id) const noexcept {
+    return asked_ != nullptr && id_ == id && server_ == server;
+  }
+  [[nodiscard]] bool has_question(const endpoint& server, std::uint16_t id) const noexcept {
+    for (const place& each : on_->questions)
+      if (&each != this && each.is(server, id))
+        return true;
+    return false;
+  }
+  // To the one that has waited here longest, or to nobody. The last thing that its caller does
+  // with the port.
+  static void pass_turn(port& at) noexcept {
+    at.reader = nullptr;
+    for (place& each : at.questions)
+      if (each.wake_ != nullptr) {
+        at.reader = &each;
+        each.wake_->request_cancel();
+        return;
+      }
+  }
+
+  port* on_;
+  const name* asked_ = nullptr; // null until the question is known, and the next four with it
+  endpoint server_{};
+  std::uint16_t type_ = 0, id_ = 0;
+  std::uint8_t reports_ = 0;
+  std::size_t info_size_ = 0;         // of `answer_`
+  vtr::lease answer_;                 // read by another lookup
+  io::cancel_source* wake_ = nullptr; // of a lookup that waits
+};
+
+} // namespace vtr::dns::detail

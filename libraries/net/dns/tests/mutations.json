@@ -88,8 +88,8 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "    if (!(c.status->source == server)) {",
-  "to": "    if (!(c.status->source.address() == server.address())) {",
+  "from": "    if (!(got.status->source == server)) {",
+  "to": "    if (!(got.status->source.address() == server.address())) {",
   "test": "dns_test",
   "why": "an answer from another port is ignored"
  },
@@ -706,7 +706,7 @@
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  asked.buffer.reset();", "to": "  (void)asked;", "test": "dns_exhaustion_test", "why": "the query's buffer is back before the answer's is taken: a lookup needs one"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if (!asked.status && ran_short(asked.status.error())) {", "to": "  if (!asked.status && ran_short(asked.status.error()) && false) {", "test": "dns_exhaustion_test", "why": "a stack with no buffer for the query ends the lookup, instead of a wait for an answer to nothing"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "      ++stats_.no_buffer;\n      a.kind = outcome::no_resources;\n      co_return a;", "to": "      ++stats_.no_buffer;\n      a.kind = outcome::no_resources;\n      co_await wait_out(until, stop);\n      co_return a;", "test": "dns_exhaustion_test", "why": "with no buffer for the answer the lookup ends at once, not after the attempt's time"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "      if (ran_short(c.status.error())) {", "to": "      if (ran_short(c.status.error()) && false) {", "test": "dns_exhaustion_test", "why": "a receive that ends no_buffer_space ends the lookup at once"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "      if (ran_short(got.status.error())) {", "to": "      if (ran_short(got.status.error()) && false) {", "test": "dns_exhaustion_test", "why": "a receive that ends no_buffer_space ends the lookup at once"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    a.kind = ran_short(conn.error()) ? outcome::no_resources : tcp_failed(src, stop);", "to": "    a.kind = tcp_failed(src, stop);", "test": "dns_exhaustion_test", "why": "a TCP connect with no socket or buffer is this host's shortage, not the server's failure"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    a.kind = ran_short(w.status.error()) ? outcome::no_resources : tcp_failed(src, stop);", "to": "    a.kind = tcp_failed(src, stop);", "test": "dns_exhaustion_test", "why": "so is a TCP write with no buffer"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "!c.status && ran_short(c.status.error()) ?", "to": "!c.status && ran_short(c.status.error()) && false ?", "test": "dns_exhaustion_test", "why": "so is a TCP read with no buffer"},
@@ -717,7 +717,7 @@
  {"file": "libraries/net/dns/include/vtr/dns/message.hpp", "from": "++pointers > max_labels + 1)", "to": "++pointers > max_labels * 8)", "test": "dns_test", "why": "a longer chain of pointers is refused, so that a name costs a bounded time"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "      if (last.flushes == flushes_ && ", "to": "      if ((last.flushes == flushes_ || true) && ", "test": "dns_test", "why": "an answer asked for before set_servers or flush is not kept"},
  {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "    ++flushes_;", "to": "    (void)flushes_;", "test": "dns_test", "why": "flush() tells the lookups under way"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "        c.buffer.reset();", "to": "        (void)c;", "test": "dns_test", "why": "the truncated answer's buffer is back before the TCP retry takes one"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "        got.buffer.reset();", "to": "        (void)got;", "test": "dns_test", "why": "the truncated answer's buffer is back before the TCP retry takes one"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "  if (detail::given_address(host, out)) {", "to": "  if (detail::given_address(host, out) && false) {", "test": "dns_test", "why": "an address as the host is its own answer (RFC 1123 2.1)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    type = type_aaaa;\n    std::memcpy(out", "to": "    type = type_a;\n    std::memcpy(out", "test": "dns_test", "why": "an IPv6 address answers type_aaaa, not type_a"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    out.code = status::no_data;\n    out.addresses[0] = {};", "to": "    out.code = status::no_data;", "test": "dns_test", "why": "an address of the other type is not left in the answer"},

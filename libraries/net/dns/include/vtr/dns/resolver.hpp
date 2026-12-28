@@ -301,6 +301,9 @@ public:
   using socket_type = typename Sockets::socket_type;
   using endpoint = typename socket_type::endpoint_type;
   static constexpr std::size_t max_servers = most_servers;
+  // Whether a socket is a place on a port that other lookups' questions share: only over
+  // detail/shared_ports.hpp, which machine_resolver has.
+  static constexpr bool shares_ports = requires(socket_type& place) { place.may_receive(); };
 
   // The constraints name no member: GCC 14 deduces the class's arguments from a constructor
   // only when its constraints can be read from outside the class. Both throw:
