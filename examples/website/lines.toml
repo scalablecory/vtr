@@ -72,7 +72,7 @@ says = "The server logs what it does, at a level for each subject. This line ask
 parts = ["Event log"]
 rows = '^NTP .*(slewed|→ (unused|pending|unfit|outlier))'
 
-["web::live_log{}"]
+["web::live_log{"]
 says = "Streams that log to browsers as it happens. The long bar among the requests is a client that is reading it."
 rows = '/log'
 lanes = [0]
