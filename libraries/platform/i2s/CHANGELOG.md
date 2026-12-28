@@ -4,8 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- The guide's programs are run by `exec::run` (decision 0243), and `play` returns why it
-  ended.
+- `vtr/i2s/stream.hpp`: `i2s::play(port, memory, fill)` and `i2s::record(port, memory,
+  look)`, sound as a function of frames (decision 0274). The program gives or takes
+  numbers in 32-bit full scale, for a port with two channels. The two buffers on the way,
+  the bytes and the end are the library's; a gap is told by `after_gap()`. `bytes_for`
+  says how much memory a length of sound needs. The guide's programs are written with
+  them.
+- A new error, `timed_out`, from `io::within`. Breaking for a `switch` over all values.
+- The guide's programs are run by `exec::run` (decision 0243).
 - `describe(error)`: what happened and what to look at, for the person who runs the
   program.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a

@@ -3218,15 +3218,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
-- [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
-      Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
-      function that fills or looks at frames of numbers, with no buffer and no second task.
-      - `co_await vtr::when_all(play_from(one, port, sound, end_one),` breaks 1: wanted
-        `co_await i2s::stream(port, memory, fill)`.
-      - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
-        breaks 1: wanted `frame = {sample, sample};`.
-      - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
-        breaks 1: wanted `for (const auto [left, right] : got.frames())`.
+- [x] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound is a function of frames,
+      `co_await i2s::play(port, memory, fill)` with `frame = {sample, sample};`, and
+      `co_await i2s::record(port, memory, look)` with
+      `for (const auto [left, right] : block)` (decision 0274; `vtr/i2s/stream.hpp`). The
+      tone and the meter are written with them, with no buffer and no second task.
+      - [ ] `pi::pcm_controller controller(registers(0x3f20'3000), clocks, clock);` breaks 1:
+            the addresses of the chip's blocks. Wanted: a board that knows its own.
+      - [ ] `say(describe(vtr::exec::run(play_a440(*port, memory, gaps), controller)));`
+            breaks 4: the Pi's controller has to be served about every millisecond. Wanted:
+            one that takes the samples from memory by itself (DMA).
+      - Holds 2: what ended a sound is returned, with a text for each.
       - [x] The guide's programs are run by `exec::run` (decision 0243), and need no loop
             of their own.
       - [x] Its errors have a text each.
@@ -3253,10 +3255,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       say it, `pwm::pulse(milliseconds(20), microseconds(1500))` and
       `pwm::duty(25'000, 0.30)` (decision 0243; `vtr/pwm/say.hpp`). The guide's programs
       are written with them and with `exec::run`.
-      - [ ] `speed.polarity = pwm::polarity::inverted; // the transistor turns it back`
-            breaks 1: how the wire is connected is said for every pulse. Wanted
-            `timer.attach(0, pwm::polarity::inverted)`.
+      - [x] How the wire is connected is said once, `pwm::attach_inverted(timer, 0)`
+            (decision 0274; `vtr/pwm/inverted.hpp`).
+      - [ ] `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the
+            addresses of the chip's blocks. Wanted: a board that knows its own.
       - [x] Its errors have a text each.
+      - Holds 2: a waveform is said in hertz and parts, or as a pulse.
+      - Holds 4: what a servo, a lamp and a fan need is there; the rest is in "Not
+        supported".
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
 - [x] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading is in volts,

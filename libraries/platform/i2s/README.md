@@ -1,6 +1,6 @@
 # i2s
 
-Status: experimental (0.1.0). Decision 0088.
+Status: experimental (0.1.0). Decisions 0088, 0274.
 
 Names: target `vtr::i2s`, include `<vtr/i2s/...>`, namespace `vtr::i2s`.
 
@@ -13,6 +13,8 @@ The controllers are in `hal/` (`hal/bcm2835`'s PCM block, and `hal/designware`, 
 them) and pass this library's contract suite on their register models.
 [USAGE.md](USAGE.md) shows it in use.
 
+- `play(port, memory, fill)`, `record(port, memory, look)`: sound as a function that fills
+  or looks at frames of two numbers, until something ends it; `bytes_for(length, config)`.
 - `stream_config{frame_rate, channels, sample_bits, slot_bits, format, role}`: formats
   `i2s`, `left_justified`, `right_justified`, `dsp_a`, `dsp_b` (TDM with more than two
   channels); the port as clock `controller` or `target`.
@@ -34,6 +36,7 @@ Footprint gate: `i2s_footprint`.
 ## Files
 - `include/vtr/i2s/i2s.hpp`: errors, the configuration, sample helpers, the checks, the
   completion, the concepts.
+- `include/vtr/i2s/stream.hpp`: `play`, `record`, their blocks of frames, `bytes_for`.
 - `include/vtr/i2s/sim.hpp`: the simulated controller, its sink and source interfaces,
   options and counters.
 - `include/vtr/i2s/testing/contract.hpp`: the contract suite.
@@ -53,28 +56,39 @@ or not whole frames, and a read of no frames or into a lease without room, are r
 once (`invalid_argument`), the lease back unchanged.
 
 ## Ownership, cancellation, allocation
-Nothing is allocated; the controller holds a fixed `op_table` of `Depth` slots, and a full
-table refuses at once with `no_buffer_space`. The lease belongs to the operation until its
-completion returns it. A cancel of a queued operation completes it with nothing moved
-and the operations around it continue in order; a cancel of the one on the wire stops it
-at the next frame boundary and reports the bytes moved, and the next starts after it with
-no gap. An abandoned operation (its task destroyed) is canceled as above and keeps its
-slot and lease until that terminal completion.
+Only `play` and `record` allocate, their coroutine frames; the memory for the sound is the
+program's. The controller holds a fixed `op_table` of `Depth` slots, and a full table
+refuses at once with `no_buffer_space`. The lease belongs to the operation until its
+completion returns it. A cancel of a queued operation completes it with nothing moved and
+the operations around it continue in order; a cancel of the one on the wire stops it at
+the next frame boundary and reports the bytes moved, and the next starts after it with no
+gap. An abandoned operation (its task destroyed) is canceled as above and keeps its slot
+and lease until that terminal completion.
+
+### Errors
+Outcomes and failures are values: a completion's `status`, and what `play` and `record`
+return. These two throw what the program's function throws, once the port is stopped, and
+`out_of_space` (`no_space`) without memory for their frames, before anything is played.
 
 ## Limits and frames
 `Depth` operations (default 8); up to 16 channels a frame in the simulator. In the
 target role with no bit clock, an operation fails with `timeout` at
-`options::bound` (100 ms) past its expected end: a missing clock never hangs a task. No
-coroutine frames of its own.
+`options::bound` (100 ms) past its expected end: a missing clock never hangs a task. A
+`write` or `read` has no coroutine frame of its own. `play` and `record` have five each,
+made once at the start: about 600 bytes on a Cortex-M33 and at most 1.3 KB on a 64-bit
+computer (`tests/frames.json` has their budgets).
 
 ## Known hazards
 - **Latency is the queue.** What is queued plays before anything written later; a caller
-  that needs low latency keeps the queue short (two buffers).
+  that needs low latency keeps the queue short (two buffers). With `play` it is the whole
+  of its memory.
 
 ## Not supported
 - Sample formats other than linear PCM in little-endian containers (no float, no
   compressed or DSD streams); per-channel masks; changing the configuration of an open
   port (close and reopen).
+- `play` and `record` for a port whose channels are not two (`unsupported`): `write` and
+  `read` serve it.
 - Linux's own sound devices (ALSA): the controllers are for programs without an operating
   system.
 
@@ -82,13 +96,13 @@ coroutine frames of its own.
 - `i2s_test`: the simulated controller passes the contract suite (open checks; play;
   back to back; underrun; capture; overrun; 24-bit samples in 32-bit slots; four-slot TDM;
   invalid requests; stop; cancel before and of a queued write; injected failures) with
-  every format and with a narrow controller (I²S only, clock controller only). It also
-  tests: the divided frame rate and frame timing; writes queued together never
-  overlapping; gap counters; a cancel mid-buffer stopping at a frame with the next buffer
-  following at once; closing the port with operations pending; an abandoned write
-  canceled and its lease kept until it ends; a full queue; no clock in the target role;
-  the sample helpers.
-- The mutation specs, each killed by `i2s_test`, are in `tests/mutations.json`.
+  every format and with a narrow controller. It also tests frame timing, writes queued
+  together, gap counters, a cancel mid-buffer, closing with operations pending, an
+  abandoned write, a full queue, no clock in the target role and the sample helpers.
+- `i2s_stream_test`: `play` and `record` over it: each frame once and in order in every
+  width, gaps, silence, each end, a throw, what is refused; `i2s_stream_frames` holds
+  their frames to `tests/frames.json`.
+- The mutation specs, killed by the two tests, are in `tests/mutations.json`.
 - The examples of the usage guide run as tests, but for `examples/i2s_pi.cpp`, which is
   only compiled.
 

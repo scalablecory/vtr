@@ -2,13 +2,18 @@
 // Raspberry Pi's.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vtr/coro/task.hpp>
-#include <vtr/coro/when_all.hpp>
-#include <vtr/i2s/i2s.hpp>
+#include <vtr/i2s/stream.hpp>
 
 // guide: tone
+constexpr vtr::i2s::stream_config sound_form{
+    .frame_rate = 48'000, .channels = 2, .sample_bits = 16};
+// 20 ms of it: the program has the half of that to make the next 10 ms.
+constexpr std::size_t sound_bytes = vtr::i2s::bytes_for(vtr::time::milliseconds(20), sound_form);
+
 // A triangle wave: `next()` is one sample of it, in 32 bits.
 struct tone {
   tone(std::uint32_t hz, std::uint32_t frame_rate)
@@ -19,41 +24,19 @@ struct tone {
     return (up < 1 << 30 ? up : 0x7fff'ffff - up) - (1 << 29); // a quarter of full loudness
   }
   std::uint32_t step, phase = 0;
-  std::uint32_t gaps = 0; // times that the listener heard silence in between
 };
 
-// Plays `sound` from `memory`, again and again, until the port is stopped or fails. One that
-// fails stops the port, so that the other one below ends too.
-vtr::task<void> play_from(std::span<std::byte> memory, vtr::i2s::port auto& port, tone& sound,
-                          vtr::i2s::error& out_end) {
-  const auto form = port.config();
-  const auto frames = static_cast<std::uint32_t>(memory.size() / vtr::i2s::frame_bytes(form));
-  for (;;) {
-    vtr::lease buffer = vtr::lease::borrow(memory);
-    const auto room = buffer.append(frames * vtr::i2s::frame_bytes(form));
-    for (std::uint32_t i = 0; i < frames; ++i) {
-      const std::int32_t sample = sound.next() >> (32 - form.sample_bits);
-      for (std::uint32_t side = 0; side < form.channels; ++side) // left, then right
-        vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);
+// Plays 440 Hz until the port is stopped or fails, and returns which. `out_gaps` counts how
+// often the listener heard silence in between.
+vtr::task<vtr::i2s::error> play_a440(vtr::i2s::port auto& port, std::span<std::byte> memory,
+                                     int& out_gaps) {
+  tone a440(440, port.frame_rate());
+  co_return co_await vtr::i2s::play(port, memory, [&](vtr::i2s::frames block) {
+    out_gaps += block.after_gap() ? 1 : 0;
+    for (vtr::i2s::stereo& frame : block) {
+      const std::int32_t sample = a440.next();
+      frame = {sample, sample};
     }
-    const auto played = co_await port.write(std::move(buffer));
-    if (!played.status) {
-      out_end = played.status.error();
-      if (out_end != vtr::i2s::error::stopped)
-        port.stop();
-      co_return;
-    }
-    sound.gaps += played.discontinuity ? 1 : 0;
-  }
-}
-
-// Plays from two memories in turn: while one buffer plays, the other waits behind it. Returns
-// why it ended.
-vtr::task<vtr::i2s::error> play(vtr::i2s::port auto& port, tone& sound, std::span<std::byte> one,
-                                std::span<std::byte> two) {
-  vtr::i2s::error end_one{}, end_two{};
-  co_await vtr::when_all(play_from(one, port, sound, end_one),
-                         play_from(two, port, sound, end_two));
-  co_return end_one == vtr::i2s::error::stopped ? end_two : end_one;
+  });
 }
 // guide: end
