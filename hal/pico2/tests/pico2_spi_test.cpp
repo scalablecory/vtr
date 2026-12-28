@@ -237,6 +237,7 @@ TEST_CASE("pico spi: a chip that starts slowly gets its fast clock with rate()")
   CHECK(slow);
   CHECK(slow_text.contains("given in Hz"));
   const auto now = std::move(chip);
+  // NOLINTNEXTLINE(bugprone-use-after-move): that is what it refuses
   const auto [gone, gone_text] = vtr::testing::panics_with([&] { chip.rate(1'000'000); });
   CHECK(gone);
   CHECK(gone_text.contains("moved from"));

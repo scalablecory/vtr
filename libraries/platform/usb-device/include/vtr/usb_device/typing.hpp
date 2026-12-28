@@ -5,6 +5,7 @@
 //   const auto line = co_await keys.read_line();       // a typed_line, up to 80 characters
 //   const char key = co_await keys.read();
 //   ... after device.poll():  keys.serve(text, cable), and keys.resume()
+//   ... after a sleep:        keys.rested(now)
 //
 // **A line is shown while it is typed**, since a terminal shows nothing by itself, and Backspace
 // takes the last character back. CR, LF, and CR LF end it. An empty line is one too. Other control
@@ -18,11 +19,12 @@
 // that is opened once more while it is open (another program beside the terminal) ends no line.
 //
 // **Nothing is lost without a word.** What the program has not read yet waits in the computer, for
-// `patience` after the last read ended: a program computes, and asks again. After that, and before
-// the first read, what comes is thrown away, for a computer waits up to 30 s with the end of a
-// terminal whose text nobody took (Linux). The next read tells the terminal. A read that is stopped
-// or destroyed keeps what was typed of its line for the next read_line(). The beginning of a line
-// whose port closes goes without a word: who typed it is not there any more.
+// `patience` after the last read ended, or while another task computes and this one waits: a
+// program computes, and asks again. After that, and before the first read, what comes is thrown
+// away, for a computer waits up to 30 s with the end of a terminal whose text nobody took (Linux).
+// The next read tells the terminal. A read that is stopped or destroyed keeps what was typed of its
+// line for the next read_line(). The beginning of a line whose port closes goes without a word: who
+// typed it is not there any more.
 //
 // **A port that sends back what it gets** (Linux, before a terminal has switched its echo off)
 // would give the program its own words as commands, and what is shown here would go in circles. So
@@ -33,13 +35,24 @@
 // a line has ended after that time: from then on somebody types, and the two characters mean
 // nothing.
 //
-// Two cases where not all can wait. When there is no room for more before the answer, and the board
-// has said nothing in this opening, what is there was typed, and is given. When it has said
-// something, that may be its own words: it is thrown away, and told.
+// **An echo may also come on while the port is open**, and nothing tells the board. So a line that
+// the board itself has said within the last quarter to half a second is not given at once: the
+// question goes out again, and the line is given when it has no echo. Somebody who types the
+// board's own sentence right after it waits 110 ms. Only a line that ends with CR LF, as the
+// board's do, can be one: Enter in most terminals is a CR alone, and a script's line ends with an
+// LF. For 20 ms after a text the reader waits for the rest of a key or a line, to tell which it is.
 //
-// What this cannot see: an echo that is later than a whole line that was typed meanwhile; an echo
-// that is switched on in an open port; and a computer without DTR, whose program may leave in the
-// middle of a line that the next one ends.
+// Where not all can wait for an answer, because more comes than there is room for, each line is
+// looked at alone: what may be the board's is thrown away, and told; the rest is given.
+//
+// What this cannot see:
+// - An echo that is later than these times. It may be given, and answered, once for each time that
+//   it comes; and of the question, once it comes, the board knows it.
+// - An echo that comes on while somebody types: the letters of that line, and its Enter, may come
+//   double, and a line of less than eight characters may be given twice. Of a paste whose lines end
+//   with CR LF, and of which more than `serial::kept` was shown, lines may be given twice.
+// - `stty -hupcl`, and a computer without DTR: a program may leave in the middle of a line, and
+//   what the next one types goes on with it.
 #pragma once
 
 #include <array>
@@ -155,10 +168,15 @@ public:
   [[nodiscard]] reading<char, true> read(io::cancel_token stop) noexcept;
 
   // For the part of the board, after each device::poll(): takes what came to `text`, a serial, and
-  // shows it there. True when the device wants to be polled again for it. `rested` is false when
-  // the program has computed since the last call, and never slept: what comes to a waiting read
-  // then may be as old as that.
-  bool serve(auto& text, auto& cable, bool rested = true) noexcept;
+  // shows it there. True when the device wants to be polled again for it.
+  bool serve(auto& text, auto& cable) noexcept;
+  // And after each sleep of the processor, for a read that waits: the time until `now` was none in
+  // which the program computed. What such a read finds more than `patience` later is as old as it
+  // may be, and thrown away.
+  void rested(time::instant now) noexcept {
+    if (reads_)
+      wanted_until_ = now + patience;
+  }
   // Resumes a task whose read has ended, if there is one. From the program's loop only.
   bool resume() noexcept;
   // As it was made, for another `text`. No task waits.
@@ -236,6 +254,12 @@ private:
     return echo_may_come() || (border_.here && border_.echo) ? echoed_ : 0;
   }
   void ask(time::instant now, bool after_text) noexcept;
+  void ask_about_this(time::instant now) noexcept; // about what is here
+  // The next character, which is not here any more.
+  char use() noexcept {
+    sure_ = static_cast<std::uint8_t>(sure_ - (sure_ != 0 ? 1 : 0));
+    return came_[at_++];
+  }
   void see_what_was_said(auto& text) noexcept;
   void forget_words(auto& text, std::uint32_t place) noexcept;
   // What comes next: it was typed, or it may be the board's own words, and typed_ is its length; or
@@ -284,6 +308,7 @@ private:
   std::uint8_t at_ = 0, size_ = 0;
   std::uint8_t echoed_ = 0; // the last characters of it that may begin the question's echo
   std::uint8_t before_ = 0; // the first ones, that came before the question was quiet
+  std::uint8_t sure_ = 0;   // the first ones, that were here when the last question was asked
   std::uint8_t typed_ = 0;  // the first ones, that are known not to be the board's
   // The next one came after a pause, or behind the board's own words or a line that ended
   // otherwise.

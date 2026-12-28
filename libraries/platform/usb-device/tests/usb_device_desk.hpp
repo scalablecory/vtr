@@ -24,12 +24,11 @@ struct desk : bench {
   std::vector<std::string> lines{}; // that the program was given
   std::string pressed{};            // and the keys
   std::string answer{};             // what it says to each line; the line comes behind it
-  bool rested = true;               // since the last poll, or it computed
   vtr::task<void> program{};
 
   desk() {
     also = [this] {
-      if (keys.serve(text, chip, std::exchange(rested, true)))
+      if (keys.serve(text, chip))
         device.poll();
       (void)keys.resume();
     };

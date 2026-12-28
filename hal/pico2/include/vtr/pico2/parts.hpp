@@ -20,6 +20,8 @@
 //   stop() noexcept       the end, also when start() of this part or of another one threw, so it
 //                         may come without a start(). After it the chip uses none of the part's
 //                         memory
+//   woke() noexcept       if the part has it: the processor has slept, so the time since the last
+//                         poll() was not one in which the program computed
 //
 // What several parts have in common (the counter behind two PWM pins) is a type that each of
 // them names as `common`, made of the same Chip, with a poll() and a stop() of its own. The

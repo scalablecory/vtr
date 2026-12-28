@@ -251,6 +251,11 @@ void basic_computer<Chip, Wires...>::wait(time::instant until) noexcept {
       return;
   }
   chip_.sleep();
+  const auto tell = [](auto& one) {
+    if constexpr (requires { one.woke(); })
+      one.woke();
+  };
+  (tell(part<Wires>()), ...);
   timer.disarm(alarm);
   timer.acknowledge(alarm);
   // A line that is still up is pending again at once: that costs one more round of the loop,

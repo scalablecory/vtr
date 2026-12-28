@@ -123,9 +123,13 @@ struct usb_text_t : wiring {
     }
     bool poll() noexcept {
       move();
-      return hears_ != nullptr && hears_(*this);
+      return hears_ != nullptr && hears_(*this, false);
     }
     static void stop() noexcept {}
+    void woke() noexcept {
+      if (hears_ != nullptr)
+        (void)hears_(*this, true);
+    }
 
   private:
     using registers = typename Chip::registers;
@@ -155,7 +159,12 @@ struct usb_text_t : wiring {
       hears_ = &hear;
       return keys();
     }
-    static bool hear(part& me) noexcept {
+    // `woke`: the processor has slept until now.
+    static bool hear(part& me, bool woke) noexcept {
+      if (woke) {
+        keys().rested(me.clock_.now());
+        return false;
+      }
       if (me.over_)
         keys().no_more();
       const bool moved = keys().serve(me.text_, me.usb_);
@@ -230,8 +239,9 @@ struct usb_text_t : wiring {
     usb_device::device<controller, usb_device::serial<>> device_;
     time::instant budget_at_{};                // when `say` held the core last
     std::int64_t budget_ns_ = longest_hold.ns; // for how long it still may, at that time
-    bool (*hears_)(part&) noexcept = nullptr;  // once the program has read what is typed
-    bool over_ = false, keeps_ = false;        // the program has ended; what it says is kept
+    // Once the program has read what is typed.
+    bool (*hears_)(part&, bool) noexcept = nullptr;
+    bool over_ = false, keeps_ = false; // the program has ended; what it says is kept
   };
 };
 template <const usb_device::identity& Who>

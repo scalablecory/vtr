@@ -253,6 +253,20 @@ vtr::task<void> read_compute_read(sim_pico& board, auto& text, std::vector<std::
   }
   co_await answer_lines(text, got);
 }
+vtr::task<void> compute_beside(auto& computer, sim_pico& board,
+                               const std::vector<std::string>& got) {
+  while (got.empty())
+    co_await computer.time().sleep_for(milliseconds(1));
+  for (unsigned n = 0; n < 20; ++n)
+    board.compute(seconds(1));
+}
+vtr::task<void> read_beside(auto& computer, sim_pico& board, auto& text,
+                            std::vector<std::string>& got) {
+  vtr::exec::task_scope other(computer.time());
+  CHECK(other.spawn(compute_beside(computer, board, got)));
+  co_await answer_lines(text, got);
+  co_await other.join();
+}
 vtr::task<void> type_and_wait(sim_computer& it, std::string& seen) {
   person one{.types = "go\r", .reads = milliseconds(20)};
   co_await sit_down(it, one);
@@ -278,6 +292,18 @@ TEST_CASE("pico typing: what was typed while a program computed for long is not 
     computer.run(pause(computer.time(), milliseconds(100)));
     CHECK_EQ(seen, "end\r\n");
   }
+}
+
+TEST_CASE("pico typing: nor when another task computed while one waited for a line") {
+  slow_pico board;
+  std::string seen;
+  sim_computer pc(board.usb);
+  pc.begin(type_and_wait(pc, seen));
+  text_list computer(board.chip(), pico::usb_text);
+  auto [text] = computer.start();
+  std::vector<std::string> got;
+  computer.run(read_beside(computer, board, text, got));
+  CHECK(got == (std::vector<std::string>{"go", "end"}));
 }
 
 namespace {

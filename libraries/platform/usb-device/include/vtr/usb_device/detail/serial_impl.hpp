@@ -257,15 +257,15 @@ bool serial<Kept>::said(std::uint32_t from, std::string_view heard, bool ended,
       ++end;
     if (end == head_ || kept_[end % Kept] == '\r') // the program's
       return true;
-    // It was typed, and so may the next be that ends like it, as those of a paste do.
-    return left != 0 ? much >= long_enough : anew || whole;
+    // It was typed, and so may the next be that ends in the same few letters, as those of a paste.
+    return much >= long_enough || (left == 0 && (anew || whole));
   };
   for (count end = head_ - from < head_ - oldest ? from : oldest; end != head_; ++end) {
     const char next = kept_[end % Kept];
     if ((!ended || next == '\r' || next == shown_end) && same(end))
       return true;
   }
-  return false;
+  return !ended && same(head_); // up to where the computer has read
 }
 
 template <std::size_t Kept>
