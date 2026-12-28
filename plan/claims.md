@@ -529,6 +529,11 @@ Claude's reading, the protocol both leads follow:
     a panic ends in `finish(1)`. May we build `vtr::platform::after_crash()` as 12m's
     `aarch64` item designs it (a weak symbol that a program may define; today's end stays
     the default), in `platforms/uefi-common`, `aarch64-kernel` and `mps2-an505`?
+  - **And a second one** (2026-12-27): the desk's, the library's and `dwc2`'s images each
+    have a loop of their own in
+    `platforms/aarch64-kernel/demo/guides_{desk,library,usb}_demo.cpp`, which
+    `pi::computer` would replace. May we rewrite those three files and their `SOURCES` and
+    `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
   has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
   is held, a wire that is turned round said once, and a sound as a function of frames.
