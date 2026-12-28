@@ -5,7 +5,8 @@ For every library whose README says `Status: preview` or `stable` (the released 
 under libraries/ and hal/: a standalone configure, build and install into one prefix
 (dependencies come with it, built from sibling sources), then a consumer project outside
 the tree that does `find_package(vtr-<name> <version> REQUIRED)`, links `vtr::<name>` and
-compiles a file including every public header the package installed. Where the package
+compiles a file including every public header the package installed, but for those of
+tests/consumer/not_in_one_program.txt. Where the package
 brings vtr's page source with it, the program takes a page and gives it back. It must link
 and end with status 0. A request for the next minor version must fail (0.x minors are
 breaking: SameMinorVersion).
@@ -66,15 +67,18 @@ def run(cmd, log, cwd=None):
 
 
 def headers(src):
-    """The public ones: a header in detail/ is the library's own (dependency-rules.md)."""
+    """The public ones that one program can have: a header in detail/ is the library's own
+    (dependency-rules.md), and tests/consumer/not_in_one_program.txt says which go alone."""
     inc = os.path.join(src, 'include')
+    with open(os.path.join(ROOT, 'tests', 'consumer', 'not_in_one_program.txt')) as f:
+        alone = {line.split()[0] for line in f if line.startswith('vtr/')}
     out = []
     for dirpath, dirs, files in os.walk(inc):
         dirs[:] = [d for d in dirs if d != 'detail']
         for fn in sorted(files):
             if fn.endswith('.hpp'):
                 out.append(os.path.relpath(os.path.join(dirpath, fn), inc))
-    return sorted(out)
+    return sorted(set(out) - alone)
 
 
 def check(name, src, version):
