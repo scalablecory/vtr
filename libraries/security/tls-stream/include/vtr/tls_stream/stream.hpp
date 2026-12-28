@@ -107,6 +107,7 @@
 #include <concepts>
 #include <coroutine>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <span>
@@ -152,6 +153,25 @@ template <class H>
 concept pump_hook = std::same_as<H, no_pump_hook> || requires(H& hook, std::size_t n) {
   { hook.sealed(n, n) } noexcept;
   { hook.written(n) } noexcept;
+};
+
+// What the stream waits on before a transport read (decision 0244 amendment A4): during the
+// handshake the peer's flight; after it, the rest of a record of which `have` bytes came
+// (`need` the whole record's, header included, once its header has; 0 before), or, with
+// nothing of one, the next record.
+struct read_wait {
+  // What the read is for.
+  enum class on : std::uint8_t { peer_flight, record_rest, next_record };
+  on what;
+  std::size_t have;
+  std::size_t need;
+};
+// A pump hook that also follows the reads' waits: `reading(wait)` before each transport read
+// the stream makes, on the reading coroutine; it must not throw, resume a coroutine or
+// destroy the state. A hook without it is told nothing of them, at no cost.
+template <class H>
+concept read_wait_hook = requires(H& hook, const read_wait& wait) {
+  { hook.reading(wait) } noexcept;
 };
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
@@ -470,6 +490,9 @@ private:
   next advance() noexcept;
   vtr::task<io::outcome<void>> fill_input(io::cancel_token token);
   void drop_input(std::size_t count) noexcept;
+  // What the next transport read waits for (read_wait): `in` holds the unread start of one
+  // record when a read is needed.
+  [[nodiscard]] read_wait read_wait_now() const noexcept;
   void ensure_pump() noexcept;
   void fill_queue() noexcept;
   vtr::task<void> pump();

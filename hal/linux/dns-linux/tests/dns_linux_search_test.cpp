@@ -107,7 +107,7 @@ TEST_CASE("dns linux: a server that fails ends the search, and the answer says a
   const auto failed = t.resolve(asked, "printer");
   CHECK_EQ(failed.code, status::server_failure);
   CHECK_EQ(failed.full_name(), "printer.office.example");
-  CHECK_EQ(t.scripts[0].queries, 2u); // each of a lookup's two rounds, for the one name
+  CHECK_EQ(t.scripts[0].queries, 1u); // for the one name
 }
 
 TEST_CASE("dns linux: the hosts file knows a short name before any suffix, and a whole name of it "

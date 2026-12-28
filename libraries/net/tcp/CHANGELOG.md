@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::retransmit_deadline()` and `persist_deadline()`, the armed timers'
+  deadlines (`time::instant::max()` when not armed), for a driver that shows what an
+  operation waits on (decision 0244 amendment A4).
+- `connection_stats` moved, unchanged, into `detail/connection_stats.hpp`, which `tcp.hpp`
+  includes.
+Usage guide unchanged: two accessors that the guide's programs do not need.
 - The usage guide begins with a web server on a TUN device of Linux, which `curl` visits
   (`examples/tcp_web.cpp`, its server in `examples/page_server.hpp`). The simulated line
   and its download are under "Testing your program", as is `tcp_page`, a silent visitor

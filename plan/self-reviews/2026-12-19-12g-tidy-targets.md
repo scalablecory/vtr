@@ -1,7 +1,7 @@
 # Tidy target profiles and coverage self-review
 
 Date: 2026-12-19. Author: the `vtr-worker` for `codex/m5-tidy-targets`.
-Plan item: [phase 12g, M5 validation](../phase-12g-showcase.md#m5-validation),
+Plan item: [phase 12g, M5 validation](../done/phase-12g-showcase.md#m5-validation),
 "Repair the outer tier's runtime and MCU tidy failures (2026-12-18)".
 Implementation commits: `b39a4e23`, `e0323c66`. Reviewed merge: `b68037bc`.
 Main was merged before writing this review. The lead reported no conflicts or

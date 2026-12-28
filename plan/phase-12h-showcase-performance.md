@@ -1945,3 +1945,115 @@ M5 leftovers that neither block the dashboard nor add a feature, moved word for 
     bare 500 finds none either and the connection closes unanswered. HTTP/1.1 answers
     `abort()` followed by a throw (head unsent) with the 500 or the page, HTTP/2 resets:
     the two protocols differ there, as before this change.
+- From phase 12g, the DHCP client's frames for a host that is not a broadcast_host:
+  - [ ] The client's frames grow with it for a host that is not a
+        `broadcast_host`: `dhcp_cost`'s peak is 1696 bytes with Clang
+        (1616 before, +80), 2328 with GCC as before. Not looked into: the
+        send's awaiter is one type either way.
+- From phase 12g, hello-web's mutation entries not yet rerun at this code:
+  - [ ] Rerun the older entries of examples/hello-web/tests/mutations.json (the NTP,
+    event-log and IPv6 ones, about 45) that `mutate.py --spec ... --since main`
+    selected only because the twin's sources changed; the fold reran the 34 whose
+    test or file it changed. The https credentials and mDNS-rename work adds 60 more
+    whose files it changed (56 in hello-web's spec, 52 linux-gcc and 4 kvm-x86_64; 4
+    in web-app's, kvm-x86_64), not rerun: `--since main` selected 235 (about 5.3 h).
+  - [ ] Rerun `examples/hello-web/tests/mutations.json` over the entries whose file or
+    oracle these changes touched: `--since main` selected all 136 (about 2.8 h, 37 of
+    them on QEMU), since hello.cpp and the web-host headers feed every oracle. The 22
+    entries this work added ran (18 killed, 4 expected survivors); the other 114 did
+    not. Split the run by `--match` into jobs under the outer tier's budget, or run
+    it in a quiet window.
+- From phase 12g, a burst of SYNs to a neighbour the client has no entry for:
+  - [ ] A burst of SYNs to a server the client has no neighbour entry for waits for
+        ARP, and the client's queue drops those past it, so they come a second later
+        with the SYN's retransmission (24 at once from a cold cache: 16 together, 8
+        at 1 s). The case warms the cache first; the native stack's neighbour queue
+        and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
+        netstack's to revisit.
+- From phase 12g, the pictures' retake at a quiet end:
+  - [ ] The end load (7.75) was another job's, arrived during the run; the guest's
+        own busy share on the status bar is its core's, but a retake at a quiet end
+        would make the record cleaner.
+- From phase 12g, the console line for an invalid option:
+  - [ ] The console line for an option that is not valid is printed by no
+        test: no image is built with such an option (the queue it builds,
+        none, is tested hosted).
+- From phase 12g, a screendump during a frame's copy pass:
+  - [ ] A screendump during that copy pass can still mix two frames (GOP's
+        framebuffer has no page flip); the pass is a few row copies long, against
+        the whole frame's drawing before. Not reproduced either way: the next
+        retake's frames are read for it.
+- From phase 12g, T3's measured regression:
+  - [ ] Measured regression, M6 performance work (phase 13's perf milestone): every
+        task await costs 29 instructions more with the option on, the default on
+        Linux and on the kvm-x86_64, kvm-x86_64-1core, qemu-aarch64 and
+        qemu-aarch64-kernel images. Instructions per operation (`insn.py`,
+        linux-clang, off against on):
+
+        | benchmark | off | on |
+        |---|---|---|
+        | coro create+await+destroy child (default pool) | 48.1 | 77.1 |
+        | coro chain of 8 awaits, the leaf returns | 1861.2 | 1963.2 |
+        | coro chain of 8, the leaf throws | 177249.7 | 177272.7 |
+        | http client sequential | 3443.2 | 3742.2 |
+        | http client pipelined, one coroutine | 4959.2 | 5515.2 |
+        | http client pipelined, eight coroutines | 4539.0 | 5058.4 |
+
+        Wall time, ns/op (`tools/bench/collect.py --ab`, 5 runs, fastest median;
+        Intel Core i7-4810MQ, 8 hardware threads, not pinned, clang 20 optimized;
+        under the lock, 1-minute load 0.95 to 0.99):
+
+        | benchmark | off | on | on/off |
+        |---|---|---|---|
+        | coro chain of 8 awaits, the leaf returns | 162.9 | 173.6 | 1.066 |
+        | coro chain of 8, the leaf throws | 17321.9 | 17171.2 | 0.991 |
+        | coro create+await+destroy child (default pool) | 5.3 | 10.0 | 1.876 |
+        | coro create+await+destroy child (single-instance pool) | 5.3 | 9.9 | 1.859 |
+        | http client sequential | 353.6 | 413.1 | 1.168 |
+        | http client pipelined, one coroutine | 560.2 | 621.1 | 1.109 |
+        | http client pipelined, eight coroutines | 510.1 | 573.6 | 1.124 |
+
+        Claude's reading: the +4.7 ns an await costs, more than 29 instructions
+        take, comes from the dependent store and load through the TLS slot (each
+        enter reads what the leave before it wrote). Tried: a start and a task's
+        resume set the current frame without testing it (`async_enter_left`): 81.1
+        to 77.1 instructions, kept; folding leave and enter into one hand-over at
+        the await and at the task's end: 82.1, reverted; a global in place of the
+        `thread_local`: about one instruction an access, refused, since one build
+        holds threaded programs; the site from the awaiter's own return address
+        without `vtr_async_await`: not possible in portable code
+        (`__builtin_return_address(0)` there is the resume's caller, labels as
+        values stop inlining, inline assembly is barred).
+- From phase 12g, what a live operation waits on:
+  - [ ] `zoned_sink` grows 40 bytes a line for the wait, whether a program's log
+        writes waits or not. The alternative, as for the corner pointer: a
+        `[[no_unique_address]]` member chosen by the feature, which would need
+        the sink to be a template over it.
+  - [ ] `hello_web_qemu`'s BootWatch relies on /log's ring still holding the
+        boot's lines when it connects, after the lease. One slower lease or more
+        NTP traffic before it removes that margin, at any ring size. The test
+        should read the boot lines as they happen, or the feed should keep them.
+  - [ ] A response sent through TLS tells no TCP send wait: the sealing
+        path passes no connection to `say_sending`.
+  - [ ] "peer's window" and its end are tested in `hello_web_delivery`
+        alone. In the twin the server's last write finds the window open
+        on every run of the paused-reader sweep, so its wait is for
+        acknowledgments.
+  - [ ] A dual-stack fetch (`web::fetcher6`) passes no watch to its
+        connect.
+  - [ ] `send_wait_of` (netstack `stack_streams.cpp`) names a wait by the
+        timer armed. No test reaches a closed window with the
+        retransmission timer armed (told "acknowledgment") or with neither
+        timer armed (told "peer's window" with no deadline). Its mutant
+        proves only the persist case.
+  - [ ] The record wait names no amount: its bytes held and the record's
+        length would be stale for the later records of a bulk upload, which
+        tells one wait. A per-record amount would need one record per TLS
+        record.
+  - [ ] NTP's poll: no wait row. A live operation per association would add rows
+        to the first screen. The alternative is ntp reporting its due time on
+        `queried`.
+  - [ ] The fetcher's lookups (through `dns_hook`) report no waits; neither
+        does a TCP retry of a truncated DNS answer.
+  - [ ] The Linux host's NTP lookups (`reported_resolver`) take the same watch.
+        No test reads them from /log.

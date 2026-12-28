@@ -50,9 +50,9 @@ inline std::uint32_t parse_page_bytes(std::string_view option, std::string_view 
 }
 
 // A resolver timeout's value (`--dns-timeout-ms`, dns::config::timeout: the first round's
-// wait per name server, doubled each round): 10 to 60000 ms, as parse_bounded reads it.
-// Under 10 ms a loopback answer can lose to the timer; at a minute a question no server
-// answers already waits three minutes per server (dns::config::attempts' two rounds).
+// wait per name server, twice that in each later one): 10 to 60000 ms, as parse_bounded
+// reads it. Under 10 ms a loopback answer can lose to the timer; at a minute a question no
+// server answers already waits five minutes per server (dns::config::attempts' three rounds).
 inline std::uint32_t parse_timeout_ms(std::string_view option, std::string_view text) {
   return parse_bounded(option, text, 10, 60'000, "a timeout", " ms");
 }

@@ -10,7 +10,11 @@ vtr_test(NAME dns_sweep_test SOURCES tests/dns_sweep_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_failures_test SOURCES tests/dns_failures_test.cpp
   DEPS dns netstack executor simulation)
+vtr_test(NAME dns_late_test SOURCES tests/dns_late_test.cpp
+  DEPS dns netstack executor simulation)
 vtr_test(NAME dns_order_test SOURCES tests/dns_order_test.cpp
+  DEPS dns netstack executor simulation)
+vtr_test(NAME dns_rule_test SOURCES tests/dns_rule_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_words_test SOURCES tests/dns_words_test.cpp
   DEPS dns netstack executor simulation)

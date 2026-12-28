@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/core/panic.hpp>
@@ -30,10 +31,10 @@ namespace vtr::dns {
 
 // The sockets, the buffers, the list of servers and the calls. Who derives from it has
 // `look_up(host_text, type, stop)`, a task of a dns::result or of a type derived from it, and
-// makes this its friend.
-template <class Sockets, class Streams, io::timer_service Timers>
+// makes this its friend. `Order` is silent_last or silent_last_renewed (server_order.hpp).
+template <class Sockets, class Streams, io::timer_service Timers, class Order = silent_last>
 class machine_resolver {
-  using resolver_type = resolver<Sockets, Timers, 8, alloc::default_pool, Streams, silent_last>;
+  using resolver_type = resolver<Sockets, Timers, 8, alloc::default_pool, Streams, Order>;
 
 public:
   using endpoint = typename resolver_type::endpoint;
@@ -109,6 +110,13 @@ protected:
     std::ranges::copy(now, servers_.begin());
     server_count_ = now.size();
     resolver_.set_servers(servers());
+  }
+
+  // `look(who)` is called before each question of a lookup, and may call take_servers.
+  void look_before_each(void (*look)(void* who) noexcept, void* who) noexcept
+    requires std::is_same_v<Order, silent_last_renewed>
+  {
+    resolver_.look_before_each(look, who);
   }
 
   // What is known of `host` without a server (known_here), for a type that is an address's.

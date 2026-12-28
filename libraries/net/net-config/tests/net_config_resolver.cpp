@@ -200,6 +200,50 @@ TEST_CASE("net-config resolver: servers that come while the first are silent are
   }
 }
 
+TEST_CASE("net-config resolver: a lookup that begins without an address says so at once, and the "
+          "one under way goes on with its server") {
+  four_lab t;
+  t.start();
+  t.place.name_server.mode = reply::silent;
+  std::optional<dns::result> first;
+  t.place.loop.spawn(look(t.names, "www.example.com", family::ipv4, seconds(100), &first));
+  t.place.run_for(seconds(1));
+  t.address.cable_in(); // as in another network: the address is gone at once
+  t.place.run_for(milliseconds(10));
+  REQUIRE(t.address.now().address.is_any());
+  CHECK_EQ(say(t.place, t.names, "www.example.com"), nobody);
+  CHECK(t.names.servers().empty());
+  CHECK(!first);
+  t.place.name_server.mode = reply::answer; // and the address comes back
+  t.place.run_for(seconds(20));
+  REQUIRE(first);
+  CHECK(first->code != status::no_servers);
+  CHECK_EQ(say(t.place, t.names, "www.example.com"), www4);
+  CHECK(t.end());
+}
+
+TEST_CASE("net-config resolver: a name server that was silent before the address went is asked "
+          "in its place again once there is one") {
+  office place;
+  place.router6 = office::router::managed;
+  net::leased_address four(place.machine, place.loop, {.seed = {1, 2}});
+  net::resolver names(place.machine, place.loop, {.seed = {5, 6}}, four);
+  io::cancel_source stop, again;
+  place.loop.spawn(four.run(stop.token()));
+  place.run_for(seconds(20));
+  place.name_server.mode = reply::silent;
+  CHECK_EQ(say(place, names, "www.example.com"), dns::describe(status::timed_out));
+  stop.request_cancel();
+  place.run_for(seconds(5));
+  CHECK_EQ(say(place, names, "www.example.com"), nobody);
+  place.name_server.mode = reply::answer;
+  place.loop.spawn(four.run(again.token()));
+  place.run_for(seconds(20));
+  CHECK_EQ(say(place, names, "www.example.com"), www4); // the failure is forgotten too
+  again.request_cancel();
+  CHECK(place.run_to_the_end());
+}
+
 TEST_CASE("net-config resolver: more servers than three are left out") {
   office place;
   place.router6 = office::router::managed;

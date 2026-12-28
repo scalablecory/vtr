@@ -10,6 +10,7 @@ vtr_test(NAME canvas_scan_test SOURCES tests/canvas_scan_test.cpp DEPS canvas qr
 vtr_test(NAME canvas_lanes_test SOURCES tests/canvas_lanes_test.cpp DEPS canvas)
 vtr_test(NAME canvas_chain_test SOURCES tests/canvas_chain_test.cpp DEPS canvas)
 vtr_test(NAME canvas_visitor_test SOURCES tests/canvas_visitor_test.cpp DEPS canvas)
+vtr_test(NAME canvas_wait_test SOURCES tests/canvas_wait_test.cpp DEPS canvas)
 vtr_fuzz(NAME canvas_zoned_fuzz SOURCES fuzz/zoned_fuzz.cpp DEPS canvas
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME canvas_bench SOURCES benchmarks/canvas_bench.cpp DEPS canvas)

@@ -237,6 +237,33 @@ TEST_CASE("dhcp: a remembered address that another host uses is declined and ask
   CHECK(world.binds(seconds(20)));
 }
 
+TEST_CASE("dhcp: a REQUEST for the remembered address that nobody answers is sent again at the "
+          "deadline the client said it waits on") {
+  refusal_world world({.away = true}, remembered);
+  REQUIRE(world.network.run_until([&] { return world.server.requests.size() >= 2; }, seconds(30)));
+  const std::vector<waits_host::told>& waits = world.host.waits;
+  REQUIRE(!waits.empty());
+  const waits_host::told& first = waits.front();
+  CHECK(first.wait.what == dhcp::wait::on::answer);
+  CHECK(first.at < world.server.requests[0]);
+  // RFC 2131 4.1's first back-off: 4 s, +/- 1 s.
+  CHECK(first.wait.until >= first.at + seconds(3));
+  CHECK(first.wait.until <= first.at + seconds(5));
+  CHECK(world.server.requests[1] >= first.wait.until);
+  CHECK(world.server.requests[1] <= first.wait.until + milliseconds(50));
+}
+
+TEST_CASE("dhcp: a DISCOVER nobody answers is sent again at the deadline of the offer the "
+          "client said it waits on") {
+  refusal_world world({.away = true});
+  REQUIRE(world.discovers(2, seconds(30)));
+  REQUIRE(!world.host.waits.empty());
+  const waits_host::told& first = world.host.waits.front();
+  CHECK(first.wait.what == dhcp::wait::on::offer);
+  CHECK(world.server.discovers[1] >= first.wait.until);
+  CHECK(world.server.discovers[1] <= first.wait.until + milliseconds(50));
+}
+
 TEST_CASE("dhcp: a stop while it asks for its remembered address keeps it, and releases nothing") {
   for (const auto at : {dhcp::state::rebooting, dhcp::state::selecting}) {
     refusal_world world({.away = true}, remembered);

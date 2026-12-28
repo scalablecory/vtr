@@ -170,6 +170,14 @@ to 4). This file is how tests are written here.
   `libraries/formats/json/tests/json_conformance_test.cpp`, `new char[size]`). A view into
   a longer buffer, whose next bytes would complete what the view cuts off, gets a case of
   its own.
+- A test whose exact counts depend on Clang's eliding coroutine frames puts that in one
+  flag that is false under the sanitizers too (clang's `__has_feature(address_sanitizer)`,
+  gcc's `__SANITIZE_ADDRESS__`): they keep frames the optimized image elides (`elides` in
+  `examples/hello-web/sim/memory_test.cpp`).
+- A hand-made symbol table that names a function by an address range ends the range at
+  the next function (for a coroutine, its destroy function after its resume function), not
+  at a fixed byte count: instrumentation stretches functions past it (`running_symbols` in
+  `libraries/net/web/tests/web_error_test.cpp`).
 - The Edit and Write tools decode a valid `\uXXXX` you type into the character, even in
   a C++ raw string: write such a backslash as `\x5c` (`"\x5cu00e9"`), and check the
   input bytes of a test about escapes.
@@ -391,7 +399,9 @@ Search this list before writing a fake, a run loop or an RNG:
   simulated world. It is run once with 300 seeds before its number is chosen (a plain
   `for` loop: `tools/more_seeds.py FILE:LINE`), and what breaks there is repaired or named
   in a comment. A seed never comes from an address, a clock or a process number: its
-  failure could not be run again.
+  failure could not be run again. Seeds vary the dice, not the world: beside the search
+  stands a list of worlds (how many servers, calls at once, what is dead and for how long,
+  servers that disagree).
 - Code that writes a name or a record over several slots of a medium has a case in which
   it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`
@@ -401,15 +411,16 @@ Search this list before writing a fake, a run loop or an RNG:
 ## Time
 
 A test that takes more than a minute is a defect (`CLAUDE.md`). The minute is the time
-ctest reports for it on linux-gcc in `tools/ci.sh build-test linux-gcc` (eight tests at
-once) with the machine at the load two build-heavy agents make (a 1-minute load average
-up to 16). Other presets run it slower, bounded by its timeout times the preset's
-`VTR_TEST_TIME_SCALE` (`cmake/vtr.cmake`). A long test under ASan runs at a small size;
-the full-size scenario runs on linux-gcc and linux-clang. A test that waits on a real
-peer (chrony, testssl, tlsfuzzer) is held to the same minute. A test that proves a
+ctest reports for it on linux-gcc in `tools/ci.sh build-test linux-gcc` (one test per
+physical core: `ctest_jobs` in `tools/ci/run.py`, four on the 4-core, 8-thread dev
+machine, at most eight) with the machine at the load two build-heavy agents make (a
+1-minute load average up to 16). Other presets run it slower, bounded by its timeout times
+the preset's `VTR_TEST_TIME_SCALE` (`cmake/vtr.cmake`). A long test under ASan runs at a
+small size; the full-size scenario runs on linux-gcc and linux-clang. A test that waits on
+a real peer (chrony, testssl, tlsfuzzer) is held to the same minute. A test that proves a
 deadline runs its program with short timeouts of its own, never the shipped defaults; when
-the program takes no such option, the missing option is an open sub-item with the time
-it costs.
+the program takes no such option, the missing option is an open sub-item with the time it
+costs.
 
 A new network test that asserts which address family or path wins runs five times before
 its first commit: RFC 6724's default policy ranks IPv4 above a ULA, so one pass can hide a

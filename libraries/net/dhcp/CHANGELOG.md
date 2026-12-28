@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a host may follow what the client waits on (`wait_host`: optional
+  `waiting(const wait&)` and `waited()`): an offer or an answer until its retransmission,
+  or the conflict check's timer, each with the deadline of the timer armed; a state change
+  ends it. A host without them costs nothing (decision 0244 amendment A4).
+Usage guide unchanged: the guide's programs show no wait; a host that draws them is the
+web host's.
+
 - The usage guide's first program gets its address from dnsmasq on a TAP device
   (`dhcp_first`), and the second says there what it meets (`dhcp_watch`): a server that
   comes late, one without an address left, and one that changes its mind. The servers with

@@ -256,12 +256,20 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     // parent, and the handler's copy for it.
     struct no_connection {};
     struct no_handler {};
+    struct no_waits {};
     constexpr bool followed = reports_events<Reports>;
+    // With the event log, where the reads' waits go (tls_pump_marks' `waits`): the events
+    // and the handshake's deadline.
+    struct read_waits {
+      typename reports_events_of<Reports>::type events = nullptr;
+      time::instant until{};
+    };
     struct handshake_outcome {
       bool ok = false;
       [[no_unique_address]] decltype(self.reports_.handshake_started(io::ipv6_address{})) op;
       [[no_unique_address]] std::conditional_t<followed, connection_watch, no_connection> conn;
       [[no_unique_address]] std::conditional_t<followed, std::optional<Handler>, no_handler> served;
+      [[no_unique_address]] std::conditional_t<followed, read_waits, no_waits> waits;
     } shake;
     if constexpr (followed) {
       io::ipv6_address peer{};
@@ -276,8 +284,22 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     auto& state =
         sl.state.emplace(*sl.conn, std::move(in),
                          tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain}, f);
-    if constexpr (followed)
+    if constexpr (followed) {
       shake.conn.follow_tls(state);
+      // The deadline below's, read the same way a moment before it.
+      shake.waits = {.events = self.reports_.events, .until = t.now() + self.timeout_};
+      auto& hook = state.hook();
+      hook.wait_ctx = &shake;
+      hook.waits = [](void* ctx, tls_pump_marks::read_told what) noexcept {
+        auto& s = *static_cast<handshake_outcome*>(ctx);
+        // tls_waits.hpp's, found on the events' type.
+        if (what == tls_pump_marks::read_told::flight)
+          tls_flight_waiting(*s.waits.events, s.op, s.waits.until);
+        else
+          tls_record_waiting(*s.waits.events, s.conn,
+                             what == tls_pump_marks::read_told::record_over);
+      };
+    }
     {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(t, src.source(), t.now() + self.timeout_);
@@ -353,8 +375,10 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
                                        state.peer_failed());
       }
     }
-    if constexpr (followed)
+    if constexpr (followed) {
+      state.hook().waits = nullptr; // the connection's operation has ended
       self.connection_ended(shake.conn);
+    }
     state.close();
     co_await state.quiesce(); // the last send is done with the slot's buffers
     sl.state.reset();

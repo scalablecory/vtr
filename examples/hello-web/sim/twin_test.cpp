@@ -835,8 +835,11 @@ TEST_CASE("hello-web twin: mDNS logs every address it advertises after each chan
   // name served while there is no IPv4 one, so the loss alone is probed and announced too.
   // Each probing is a claim of the name (an operation): its probes and announcing, then
   // serving; a change while it runs cancels it, and the next claim begins.
-  const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n"
-                            "I mdns ~ probe 2 of 3\nI mdns ~ probe 3 of 3\n"
+  // Each probe waits the probe interval for the next step (decision 0244 amendment A4),
+  // which the next line ends.
+  const std::string waits = "I mdns = timer, 250 ms left\n";
+  const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n" + waits +
+                            "I mdns ~ probe 2 of 3\n" + waits + "I mdns ~ probe 3 of 3\n" + waits +
                             "I mdns ~ announcing\n";
   const std::string served = round + "I mdns vtr.local serving\n";
   CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (1 of 1, added)\n" + round +
@@ -897,9 +900,63 @@ TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it f
   CHECK(t.logged_line("I dns AAAA pool.ntp.org: ")
             .starts_with("I dns AAAA pool.ntp.org: no records of the type "));
   CHECK(t.logged_line("I dns A pool.ntp.org → ").starts_with("I dns A pool.ntp.org → 10.0.0.10 "));
+  // Each lookup waits for the server's answer (decision 0244 amendment A4), the deadline
+  // the resolver armed: its first round's 2 s from the query's leaving; the server's mapped
+  // address (the resolver's dual-stack socket) as IPv4. The local name's lookups first.
+  std::string lookups;
+  for (const std::string& line : t.logged())
+    if (line.starts_with("I dns > ") || line.starts_with("I dns = "))
+      lookups += line + "\n";
+  const std::string wait = "I dns = answer from 10.0.0.1, 2.0 s left\n";
+  CHECK_EQ(lookups, "I dns > AAAA time.home.arpa\n" + wait + "I dns > A time.home.arpa\n" + wait +
+                        "I dns > AAAA pool.ntp.org\n" + wait + "I dns > A pool.ntp.org\n" + wait);
   CHECK_EQ(t.request("/now").code, 200);
   CHECK(!t.logged_line("I http 10.0.0.4 GET /now HTTP/1.1 200 ").empty());
   CHECK(t.logged_line("E http ").empty());
+}
+
+TEST_CASE("hello-web twin: on a link that loses frames each lookup's waits are its rounds', "
+          "each told once with its own round's deadline, and the lookup then ends") {
+  // 20 % loss both ways, fixed seeds. A lost query or answer ends its round at the
+  // resolver's deadline, and the next round waits twice as long (dns::config::timeout,
+  // doubled; three rounds, dns::config::attempts): "2.0 s left", then "4.0 s left" twice,
+  // never a fourth, and each wait once.
+  const std::string first = "I dns = answer from 10.0.0.1, 2.0 s left";
+  const std::string second = "I dns = answer from 10.0.0.1, 4.0 s left";
+  int retried = 0;
+  for (const std::uint64_t seed : {1u, 2u, 3u, 4u, 5u, 6u}) {
+    twin t(seed, sim::link_config{.loss = 0.2}, four);
+    (void)t.sim.run_until([] { return false; }, seconds(30));
+    (void)t.logged();
+    const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+    for (const hello_twin::logged_op& start : ops) {
+      if (start.what != log::kind::start || !start.line.starts_with("I dns > "))
+        continue;
+      std::vector<std::string> waits;
+      bool ended = false;
+      for (const hello_twin::logged_op& op : ops) {
+        if (op.id != start.id || &op == &start)
+          continue;
+        if (op.what == log::kind::progress && op.line.starts_with("I dns = ")) {
+          CHECK(!ended); // no wait after the lookup's end
+          waits.push_back(op.line);
+        } else if (op.what == log::kind::done || op.what == log::kind::failed) {
+          ended = true;
+        }
+      }
+      CHECK(ended);
+      REQUIRE(!waits.empty());
+      CHECK(waits.size() <= 3u);
+      CHECK_EQ(waits[0], first);
+      if (waits.size() >= 2u) {
+        CHECK_EQ(waits[1], second);
+        ++retried;
+      }
+      if (waits.size() == 3u)
+        CHECK_EQ(waits[2], second);
+    }
+  }
+  CHECK(retried > 0); // the control: the loss made some lookup take its second round
 }
 
 TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answer") {

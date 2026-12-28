@@ -5,9 +5,12 @@
 // in every hello-web twin; the TLS client's state is tls_client.hpp's.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -73,10 +76,14 @@ inline std::string altsvc_text(const std::string& payload) {
 // Opens a TLS connection to `to` with ALPN "h2", sends `gets` (streams 1, 3, ...) then `raw`
 // (whole frames, on the stream IDs after them), and records every frame the server sends
 // until `streams` streams have ended (END_STREAM or RST_STREAM), a GOAWAY, or the server's
-// close.
+// close. `stream_window` is the client's SETTINGS_INITIAL_WINDOW_SIZE; it returns none of
+// what it receives to any window, unless `reopen`: then a stream whose DATA has spent its
+// window gets one WINDOW_UPDATE of `reopen` bytes, once.
 template <class Tls, class Endpoint>
 task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector<h2_get> gets,
-                     std::string raw, std::size_t streams, h2_seen* out) {
+                     std::string raw, std::size_t streams, h2_seen* out,
+                     std::uint32_t stream_window = http2::default_window,
+                     std::uint32_t reopen = 0) {
   static constexpr std::string_view alpn[] = {"h2"};
   auto s = co_await connect_to(client, to);
   if (!s)
@@ -93,6 +100,7 @@ task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector
     io::legacy_stream<decltype(state.handle())> hs(state.handle());
     http2::config cfg;
     cfg.side = http2::role::client;
+    cfg.initial_window_size = stream_window;
     http2::stats st;
     auto store = std::make_unique<http2::connection_storage<>>();
     http2::connection c(cfg, store->view(), st);
@@ -115,6 +123,8 @@ task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector
         co_await io::write_all(hs, std::move(bytes), io::cancel_token{}, io::write_option::flush);
     bool open = sent_all.status.has_value();
     std::size_t have = 0, ended = 0;
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> data_of; // each stream's DATA bytes
+    std::vector<std::uint32_t> reopened;
     while (open && ended < streams) {
       auto r =
           co_await hs.read(vtr::lease::borrow(std::span(in).subspan(have)), io::cancel_token{});
@@ -139,6 +149,24 @@ task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector
           open = false;
         std::memmove(in.data(), in.data() + size, have - size);
         have -= size;
+        if (reopen == 0 || h.type != http2::frame_type::data)
+          continue;
+        auto it = std::find_if(data_of.begin(), data_of.end(),
+                               [&](const auto& seen) { return seen.first == h.stream; });
+        if (it == data_of.end())
+          it = data_of.insert(data_of.end(), {h.stream, 0});
+        it->second += h.length;
+        if (it->second < stream_window ||
+            std::find(reopened.begin(), reopened.end(), h.stream) != reopened.end())
+          continue;
+        reopened.push_back(h.stream);
+        std::array<std::byte, http2::frame_header_size + 4> update{};
+        const std::size_t n = http2::write_window_update(update.data(), h.stream, reopen);
+        vtr::lease frame = vtr::lease::borrow(std::span(update.data(), n));
+        frame.commit(static_cast<std::uint32_t>(n));
+        const auto updated = co_await io::write_all(hs, std::move(frame), io::cancel_token{},
+                                                    io::write_option::flush);
+        open = updated.status.has_value();
       }
     }
   }

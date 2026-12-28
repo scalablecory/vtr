@@ -131,7 +131,7 @@ public:
 #endif
     // The DHCP host is the set's reported_dhcp_host (uefi_services.hpp, with the event log).
     static_cast<typename Context::dhcp_host&>(context.running.host)
-        .report_to(this, &option_part::dhcp_changed);
+        .report_to(this, &option_part::dhcp_changed, &option_part::dhcp_waits);
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
@@ -249,6 +249,27 @@ private:
                            io::ipv4_address address) noexcept {
     auto* self = static_cast<option_part*>(target);
     self->events_.dhcp_state(self->lease_, from, to, address);
+  }
+  // What the client waits on (reported_dhcp_host's other hook), a wait of the lease's open
+  // operation (decision 0244 amendment A4): "offer" or "answer" until the retransmission,
+  // "timer" for the conflict check's, each with the timer's deadline (the client's Timers are
+  // the executor, whose clock the logger reads). A wait's end writes no record: the client
+  // ends one only by a state change, whose record (dhcp_state's, or the lease's end at
+  // bound) follows in the same step and takes the wait away, so /log's ring holds one line
+  // per wait.
+  static void dhcp_waits(void* target, const dhcp::wait& started) noexcept {
+    auto* self = static_cast<option_part*>(target);
+    typename events_type::lease_op op =
+        self->events_.logger().template resume<log::level::info, log::cat::dhcp>(self->lease_);
+    if (op.open()) {
+      if (started.what == dhcp::wait::on::offer)
+        op.template wait<"offer">(started.until);
+      else if (started.what == dhcp::wait::on::answer)
+        op.template wait<"answer">(started.until);
+      else
+        op.template wait<"timer">(started.until);
+    }
+    self->lease_ = op.release();
   }
 
   // With web::zoned_display, the boot's steps taken before the part was built: the platform

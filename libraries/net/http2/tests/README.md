@@ -91,7 +91,7 @@ What each test checks; the README's Verification is the summary.
   trickled in before each `read_timeout` answered 408 at it for the buffered, streaming
   and mixed kinds beside streams answered as usual, none when unset, a deadline left by an
   ended request not ending the connection, and a negative one refused.
-- `http2_window_test` (9 cases): a PING answer written before the DATA its window update
+- `http2_window_test` (12 cases): a PING answer written before the DATA its window update
   lets out (RFC 9113 6.7); the window deadline (`window_timeout`), the client driven
   by hand: a response whose stream window stays closed reset (CANCEL) at the deadline
   while other requests on the connection are answered, two held from different times
@@ -99,7 +99,11 @@ What each test checks; the README's Verification is the summary.
   buffer for three rounds, a response whose window reopens before each deadline sent
   whole past five deadlines in all, none reset when unset, a streaming handler's write
   refused and its task ended (counted once while it lingers past another stream's
-  deadline), and a negative one refused.
+  deadline), and a negative one refused; and the handler's `window_waiting`, told once
+  when a response starts to wait for the stream's window (its credit, bytes held and the
+  deadline it is reset at, nothing for a response the window takes at once) and for the
+  connection's; and its `window_waited`, told once a wait as the response's DATA goes
+  again after each reopening, none for a response reset while it waits.
 - `http2_altsvc_test` (7 cases): the ALTSVC frame of a handler naming alternative
   services (RFC 7838 4): one per connection on stream 0 before the response's HEADERS,
   the origin lower case without port 443 (another port and an IPv6 literal kept), an
