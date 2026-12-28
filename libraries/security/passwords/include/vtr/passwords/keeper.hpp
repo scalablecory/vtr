@@ -10,6 +10,11 @@
 //   const auto answer = co_await passwords.check({.typed = typed, .kept = kept});
 //   if (!answer) co_return "wrong name or password";
 //   if (answer.outdated()) { ... }                           // keep it again
+//   // And let them in only if the name still has the line `kept`.
+//
+// An answer is about the line that was given. During an await the user may take another password or
+// go, and somebody else may take the name: the guide's program (examples/club_door.cpp) looks
+// again.
 //
 // What is kept, what the answers mean, and why a name that nobody has is asked about as well:
 // vtr/crypto/password.hpp, whose calls do the same and let nothing else run meanwhile.

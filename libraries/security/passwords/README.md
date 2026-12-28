@@ -82,9 +82,19 @@ is as it was. The library catches nothing.
 - **A stranger can fill the line.** Each login that anybody sends costs 0.03 s of the
   core, and real users wait behind them. Look at `waiting()` before `check`, and say "try
   again" from the number on that you choose.
-- **After an await the user may have changed.** Between `check` and the line that a later
-  `keep` gives, the user may have taken another password, or have gone. Look again before
-  you write: the guide's program does.
+- **After an await the user may have changed.** While `check` and `keep` are awaited, the
+  user may take another password or go, and somebody else may take the name. An answer is
+  about the line that was given. Before you let anybody in, and before you write, look
+  whether the name still has that line: the guide's `opens_for` does both.
+- **A `std::optional` around an answer is true for a wrong password.** An answer does not
+  become one by `=` or `return`. `std::optional<login_answer> a(co_await ...)`, `emplace`,
+  `std::make_optional` and an assignment to one that is there do compile, and so with
+  `std::expected`. Ask `if (*a)`.
+- **The dynamic loader may keep 32 bytes.** When a program built with Clang calls a
+  function for the first time, glibc's loader puts the processor's registers aside on the
+  stack. In them was half of the 64 bytes made from the first password of the run, from
+  which words can be tried. Linked with `-Wl,-z,now` (or started with `LD_BIND_NOW=1`) a
+  program resolves its functions at the start, and nothing was found.
 - **A line with more memory than the keeper has is slower, and gives it back in one go.**
   A check of it takes new pages from the system. With a keeper of 19 MiB three times
   through, a wrong password took 30 ms, and 70 ms for a line of 46 MiB once through, which
@@ -114,11 +124,13 @@ refused, not checked.
   refusals.
 - `passwords_memory_test` (3 cases): a page heap that refuses, at the start and at a login
   whose line needs more, and that is not asked when the keeper was given enough.
-- `passwords_refused_*`: a check in a race, and `has_value()`, do not compile.
+- `passwords_club_test` (4 cases): the guide's `opens_for`, with a member who takes
+  another password, leaves, or whose name somebody else takes, at each turn of a login.
+- `passwords_refused_*`: a check in a race, `has_value()`, and an answer that becomes a
+  `std::optional` or `std::expected` by `=` or `return`, do not compile.
 - `vtr_freestanding_probe` compiles it for the no-OS targets.
 - `club_door_runs`, `club_rush_runs`: the guide's programs. In the first, two people sign
-  up under one name at the same time, and one member's line is damaged. No test has a
-  member who leaves while a login is under way.
+  up under one name at the same time, and one member's line is damaged.
 - `tests/mutations.json` has the faults that these tests are known to find.
 
 ## Benchmarks

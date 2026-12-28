@@ -37,17 +37,27 @@ struct club {
     co_return members.try_emplace(name, line).second; // after the wait: two may want one name
   }
 
-  task<bool> opens_for(std::string name, std::string typed) {
-    const auto found = members.find(name);
-    const std::string kept = found == members.end() ? "" : found->second; // empty: nobody
-    const auto answer = co_await passwords.check({.typed = typed, .kept = kept});
-    if (answer.outdated()) {
-      const std::string anew(co_await passwords.keep(typed));
-      const auto now = members.find(name); // who may have gone, or taken another password
-      if (now != members.end() && now->second == kept)
-        now->second = anew;
+  // Yes only when `name` still has the line that was checked: meanwhile the member may have gone,
+  // or taken another password, or somebody new has the name.
+  task<passwords::login_answer> opens_for(std::string name, std::string typed) {
+    while (true) {
+      const std::string kept = line_of(name);
+      const auto answer = co_await passwords.check({.typed = typed, .kept = kept});
+      if (!answer)
+        co_return answer;
+      std::string line = kept;
+      if (answer.outdated()) // kept at a lower cost than today's
+        line = co_await passwords.keep(typed);
+      if (line_of(name) == kept) {
+        members[name] = line;
+        co_return answer;
+      } // else once more, with the line that is there now
     }
-    co_return bool(answer);
+  }
+
+  std::string line_of(const std::string& name) const { // empty: nobody has that name
+    const auto found = members.find(name);
+    return found == members.end() ? "" : found->second;
   }
 };
 
@@ -63,7 +73,7 @@ task<void> sign_up(club& club, std::string name, std::string typed) {
 task<void> knock(club& club, std::string name, std::string typed) {
   bool opens = false;
   try {
-    opens = co_await club.opens_for(name, typed);
+    opens = bool(co_await club.opens_for(name, typed));
   } catch (const std::exception& e) { // the line is damaged, or there is no memory
     std::println(stderr, "for the club alone: {}: {}", name, e.what());
   }
@@ -144,6 +154,10 @@ calls do for you:
 
 What the program itself has to do:
 
+- **A yes is about the line that you gave.** While ada waits at the door she may leave the
+  club, or change a password that somebody else knows, and another ada may sign up.
+  `opens_for` says yes only if the name still has that line, and else looks once more.
+  With a database, let it change the line only where it is still the old one.
 - **A name that is taken stays with its owner.** `join` looks after the wait, as two
   people may ask for one name at the same time. If it wrote the line in any case, a
   stranger could sign up as ada and be ada.
@@ -171,13 +185,18 @@ long as for a new one.
 No cost saves a password like `123456`, which is the first that a thief tries. Ask for
 twelve characters or more, and take long ones.
 
-When you change the cost, leave the memory as it is or raise it. If you lower it, a line
-that was kept with more takes longer than a name that nobody has, and so tells that the
-name is there. Each check of it also takes new memory and gives it back in one go: with
-256 MiB everybody else waits 0.02 s for that. If you have such lines, give the keeper
-memory for the largest of them as its last argument:
+When you change the cost, lower neither the memory nor the work, which is the memory times
+the passes. A line that was kept with more of either takes longer than a name that nobody
+has, and so tells that the name is there: from 64 MiB three times through to once, 178 ms
+where the others take 62. Such lines do not move by themselves either. `outdated()` is
+false for a line that has as much of both as today's cost, or more: it stays until its
+user takes a new password.
+
+A line with more memory than today's also takes new memory at each check and gives it back
+in one go: with 256 MiB everybody else waits 0.02 s for that. If you have such lines, give
+the keeper memory for the largest of them as its last argument:
 `std::vector<crypto::argon2_block> memory(old_cost.blocks());`, which lives longer than
-the keeper. Then nobody waits, and little is left of the difference.
+the keeper. Then nobody waits, and what the memory alone adds is small.
 
 ### Refuse when too many wait
 
@@ -221,7 +240,10 @@ not made. `keep` gives an empty `std::optional`.
 
 To end a login when its connection closes, ask the token to stop from the task that sees
 it close. A check does not compile in `exec::when_any` or `exec::first_answer`: a race is
-won by whoever has an answer, and "wrong password" is one.
+won by whoever has an answer, and "wrong password" is one. Let your own function return
+the `login_answer`, as `opens_for` does, and the same is true of it. A `task<bool>` would
+compile there, and its "no" could win. For the same reason an answer does not go into a
+`std::optional` by `=`: `if (answer)` would be true for every answer.
 
 ### Leave no copy of what was typed
 

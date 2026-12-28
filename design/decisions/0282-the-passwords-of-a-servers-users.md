@@ -84,11 +84,23 @@ design is Claude's; the PC lead chose it over the one with threads.
   `keep` has the usual form.
 - **11. Whoever stops waiting leaves the line at the loop's next turn,** and a run that
   nobody waits for ends after its slice.
-- **12. No spelling that compiles takes a wrong password for a yes.** The answer has no
-  `has_value()`, and does not go into `exec::when_any` or `exec::first_answer`, where
-  whoever has an answer wins. Each of these fails to compile with a sentence that names
-  the way that works, a `cancel_token`. `io::within` takes a check, whose false it passes
-  on.
+- **12. The usual spellings that would take a wrong password for a yes do not compile.**
+  The answer has no `has_value()`, and does not go into `exec::when_any` or
+  `exec::first_answer`, where whoever has an answer wins. Each of these fails to compile
+  with a sentence that names the way that works, a `cancel_token`. `io::within` takes a
+  check, whose false it passes on. Nor does an answer become a `std::optional` or a
+  `std::expected` by `=` or `return`, as `if (a)` would then ask whether there is an
+  answer. Three ways stay open, since the type cannot close them: such a box made by
+  parentheses or braces, `emplace` or `std::make_optional`; an assignment to one that is
+  there; and a program's own `task<bool>` around the check, whose false can win a race.
+  The README names the first two, and the guide's function returns the answer itself.
+- **13. That the name still has the line which was checked is the program's to ask.** A
+  yes is about a line, and during the await its owner may go or take another password.
+  `club_door`'s `opens_for` holds the rule, and `passwords_club_test` tries it at each
+  turn. A call that takes "read the line" and "write it" would hold it for everybody, but
+  it is not small: with a database both are awaited, and the write has to change the line
+  only if it is still the old one, which the store must do and the library cannot see. No
+  program in the tree has such a store yet.
 
 ### Not now
 

@@ -1,7 +1,8 @@
-// No spelling that compiles takes a wrong password for a yes: a check is not raced, where the first
-// answer wins, and has no has_value(). One refusal per VTR_CASE, each failing with the sentence
-// that its CMake test expects (CMakeLists.txt); case 0, what a program writes instead, must
-// compile.
+// The spellings that would take a wrong password for a yes and do not compile: a check is not
+// raced, where the first answer wins, has no has_value(), and does not become a std::optional or a
+// std::expected by `=` or `return`. One refusal per VTR_CASE, each failing with the sentence that
+// its CMake test expects (CMakeLists.txt); case 0, what a program writes instead, must compile.
+#include <expected>
 #include <optional>
 #include <string_view>
 #include <vtr/exec/when_any.hpp>
@@ -45,5 +46,20 @@ task<bool> login(exec::executor& loop, passwords::keeper& passwords, std::string
 #elif VTR_CASE == 6
   const auto heard = co_await exec::first_answer(look, visitor_gone);
   co_return bool(heard);
+#elif VTR_CASE == 7
+  const std::optional<passwords::login_answer> answer = co_await check({});
+  co_return bool(answer);
+#elif VTR_CASE == 8
+  const std::expected<passwords::login_answer, int> answer = co_await check({});
+  co_return bool(answer);
+#elif VTR_CASE == 9
+  const std::optional<crypto::password_answer> answer =
+      co_await io::within(loop, time::seconds(1), check);
+  co_return bool(answer);
+#elif VTR_CASE == 10
+  const auto look = [&]() -> std::optional<crypto::password_answer> {
+    return crypto::check_password({.typed = typed, .kept = kept}, crypto::weak_cost{{64, 1}});
+  };
+  co_return bool(look());
 #endif
 }

@@ -32,6 +32,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vtr/core/failure.hpp>
@@ -95,6 +97,13 @@ public:
                   "cancel_token, and ask that to stop.");
     return false;
   }
+  // Nor does `std::optional<password_answer> a = check(...)`, or the same with std::expected: `if
+  // (a)` would then ask whether there is an answer. Such a box made by another spelling, as
+  // `std::optional<password_answer> a(check(...))`, does compile: ask what is in it, `if (*a)`.
+  template <class Self, class T>
+  operator std::optional<T>(this Self&&) = delete;
+  template <class Self, class T, class E>
+  operator std::expected<T, E>(this Self&&) = delete;
 
 private:
   bool right_;

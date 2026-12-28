@@ -6,6 +6,9 @@ vtr_library(NAME passwords KIND portable HEADER_ONLY
   DEPS core coro time random allocators async-io executor sync crypto)
 vtr_test(NAME passwords_keeper_test SOURCES tests/passwords_keeper_test.cpp
   DEPS passwords simulation)
+# Includes examples/club_door.cpp, the guide's program.
+vtr_test(NAME passwords_club_test SOURCES tests/passwords_club_test.cpp
+  DEPS passwords net-system)
 # Its page source is one that refuses, so it is a program of its own.
 vtr_test(NAME passwords_memory_test SOURCES tests/passwords_memory_test.cpp
   DEPS passwords simulation)
@@ -21,13 +24,16 @@ if(TARGET passwords_keeper_test AND VTR_COMPILE_TESTS)
   set(refused_definitions "$<TARGET_PROPERTY:passwords_keeper_test,COMPILE_DEFINITIONS>")
   file(GENERATE OUTPUT ${refused_flags} CONTENT
     "-I$<JOIN:${refused_includes},\n-I>\n$<$<BOOL:${refused_definitions}>:-D$<JOIN:${refused_definitions},\n-D>>\n")
-  foreach(n RANGE 6)
+  foreach(n RANGE 10)
     add_test(NAME passwords_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/passwords_refused.cpp)
     set_tests_properties(passwords_refused_${n} PROPERTIES TIMEOUT 60 LABELS
       "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/passwords_refused.cpp")
-    if(NOT n EQUAL 0)
+    if(n GREATER 6)
+      set_tests_properties(passwords_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "conversion from .*_answer.* to .*std::(optional|expected)<.*ambiguous")
+    elseif(n GREATER 0)
       set_tests_properties(passwords_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a check of a password is not raced")
     endif()

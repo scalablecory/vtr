@@ -22,17 +22,27 @@ struct club {
     co_return members.try_emplace(name, line).second; // after the wait: two may want one name
   }
 
-  task<bool> opens_for(std::string name, std::string typed) {
-    const auto found = members.find(name);
-    const std::string kept = found == members.end() ? "" : found->second; // empty: nobody
-    const auto answer = co_await passwords.check({.typed = typed, .kept = kept});
-    if (answer.outdated()) {
-      const std::string anew(co_await passwords.keep(typed));
-      const auto now = members.find(name); // who may have gone, or taken another password
-      if (now != members.end() && now->second == kept)
-        now->second = anew;
+  // Yes only when `name` still has the line that was checked: meanwhile the member may have gone,
+  // or taken another password, or somebody new has the name.
+  task<passwords::login_answer> opens_for(std::string name, std::string typed) {
+    while (true) {
+      const std::string kept = line_of(name);
+      const auto answer = co_await passwords.check({.typed = typed, .kept = kept});
+      if (!answer)
+        co_return answer;
+      std::string line = kept;
+      if (answer.outdated()) // kept at a lower cost than today's
+        line = co_await passwords.keep(typed);
+      if (line_of(name) == kept) {
+        members[name] = line;
+        co_return answer;
+      } // else once more, with the line that is there now
     }
-    co_return bool(answer);
+  }
+
+  std::string line_of(const std::string& name) const { // empty: nobody has that name
+    const auto found = members.find(name);
+    return found == members.end() ? "" : found->second;
   }
 };
 // guide: end
@@ -49,7 +59,7 @@ task<void> sign_up(club& club, std::string name, std::string typed) {
 task<void> knock(club& club, std::string name, std::string typed) {
   bool opens = false;
   try {
-    opens = co_await club.opens_for(name, typed);
+    opens = bool(co_await club.opens_for(name, typed));
   } catch (const std::exception& e) { // the line is damaged, or there is no memory
     std::println(stderr, "for the club alone: {}: {}", name, e.what());
   }
