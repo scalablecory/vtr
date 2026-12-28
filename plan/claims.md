@@ -543,6 +543,13 @@ Claude's reading, the protocol both leads follow:
   `uri::site`, `with_host` and `without_fragment`. In `libraries/security/crypto`,
   `libraries/net/uri`, `vtr/net/secret_file.hpp` and the two `net` components that write
   secrets. Nothing in `tls`, `web` or `http`.
+- **PC lead, what a Pico 2 says on its USB cable** (2026-12-28, 12m's "Text over the USB
+  cable that powers the board", and the device-side USB stack that 13f's item on the
+  Zero 2 W starts with; decision 0280): a new component beside `usb` for a device's side,
+  its serial function, the RP2350's USB controller with a register model, and
+  `pico::usb_text` in the Pico's list. New files there, in `hal/rp2350`, `hal/pico2` and
+  `platforms/rp2350-pico2`. In `libraries/platform/usb` only what both sides share, if
+  anything. Not DWC2's device mode and not CDC-ECM: they stay free to take.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
   has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
   is held, a wire that is turned round said once, and a sound as a function of frames.
