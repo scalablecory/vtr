@@ -12,5 +12,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   and hears what is said.
 - `pwm`, a pin that switches by itself, straight or `inverted`, and `watchdog`. A part of
   the list may name what it has in `common` with others.
-- Known hazards: "Two names swapped", "An unmasked interrupt", "A PWM pin goes on by
-  itself", "A wait that holds the core".
+- The list says each pin's level at rest (`rest.hpp`): until the program writes, and again
+  after a panic, a fault or the end.
+- Known hazards: "Two names swapped", "An unmasked interrupt", "A program that hangs still
+  decides", "A wait that holds the core".

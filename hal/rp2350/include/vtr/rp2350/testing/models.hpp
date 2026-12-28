@@ -152,6 +152,25 @@ public:
     outside[pin] = to;
     update();
   }
+  // What a reset of the blocks leaves (RESETS): IO_BANK0's functions, edges and interrupts, and
+  // PADS_BANK0's pads, isolated without an output. SIO keeps its registers.
+  void reset(bool io_bank, bool pads_bank) noexcept {
+    for (unsigned p = 0; p < gpio_count; ++p) {
+      if (io_bank)
+        io.poke(gpio_regs::ctrl(p), 0x1f);
+      if (pads_bank) {
+        pads.poke(gpio_regs::pad(p), 0x116);
+        pad_was_[p] = 0x116;
+        latched_[p] = pad_latch{false, false, false, true};
+      }
+    }
+    for (std::uint32_t bank = 0; io_bank && bank < edges_.size(); ++bank) {
+      edges_[bank] = 0;
+      io.poke(gpio_regs::proc0_inte0 + 4 * bank, 0);
+      io.poke(gpio_regs::proc0_intf0 + 4 * bank, 0);
+    }
+    update();
+  }
   [[nodiscard]] std::uint32_t ctrl(unsigned pin) const noexcept {
     return static_cast<std::uint32_t>(io.peek(gpio_regs::ctrl(pin)));
   }

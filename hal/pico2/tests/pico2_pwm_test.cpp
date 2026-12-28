@@ -74,6 +74,33 @@ TEST_CASE("pico pwm: an inverted one says what the far end of the wire gets") {
   CHECK_EQ(board.faults(), 0u);
 }
 
+TEST_CASE("pico pwm: one that is high at rest is so until an apply is in effect") {
+  sim_pico board;
+  const auto rests = [&](unsigned pin) { return board.high_share(pin) == 1; };
+  {
+    pico::basic_computer computer(board.chip(), pico::pwm<16, pico::high>,
+                                  pico::pwm<17, pico::high>, pico::pwm<2, pico::high>);
+    bool all = true; // from the first moment on, also while the pin changes hands
+    board.at(microseconds(100), [&] { all = all && board.pins.level[16]; });
+    auto [fan, other, alone] = computer.start();
+    CHECK(rests(16) && rests(17) && rests(2));
+    CHECK_EQ(board.pins.transitions(16), 1u); // to high, once
+    CHECK(all);
+    CHECK(fan.current() == pwm::waveform{.polarity = pwm::polarity::inverted});
+    // A refused one changes nothing.
+    REQUIRE(computer.run(set(other, pwm::duty(1'000, 0.5))).has_value());
+    CHECK(near(board.high_share(17), 0.5));
+    CHECK(!computer.run(set(fan, pwm::duty(440, 0.5))).has_value());
+    CHECK(rests(16));
+    REQUIRE(computer.run(set(fan, pwm::duty(1'000, 0.25))).has_value());
+    CHECK(near(board.high_share(16), 0.25));
+    REQUIRE(computer.run(set(alone, pwm::duty(1'000, 0))).has_value());
+    CHECK_EQ(board.high_share(2), 0.0);
+    CHECK_EQ(board.faults(), 0u);
+  }
+  CHECK(rests(16) && rests(17) && rests(2));
+}
+
 TEST_CASE("pico pwm: a change sleeps until its period begins") {
   sim_pico board;
   pico::basic_computer computer(board.chip(), pico::pwm<2>);

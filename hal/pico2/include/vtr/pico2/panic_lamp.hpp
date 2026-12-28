@@ -8,12 +8,12 @@
 // empty loop. It takes about 0.3 s if a turn takes 3 cycles. On the ring oscillator that the
 // chip starts with, that is with its usual 11 MHz; the datasheet allows 4.6 to 96.
 //
-// Every other pin stays as it is. A lamp or a heater that was on stays on, and a fan keeps its
-// speed.
+// Every other pin that the program drove has the level of the list (rest.hpp).
 #pragma once
 
 #include <cstdint>
 #include <vtr/pico2/pins.hpp>
+#include <vtr/pico2/rest.hpp>
 #include <vtr/pico2/start_error.hpp>
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/rp2350.hpp>
@@ -41,6 +41,7 @@ template <class Chip>
   using registers = typename Chip::registers;
   resets<registers> held(chip.at(base::resets));
   (void)held.release(reset_bit(block_reset::io_bank0) | reset_bit(block_reset::pads_bank0));
+  rest_pins(chip);
   auto pins = detail::gpio_of(chip);
   (void)pins.output(led_pin, false);
   // Which source the processor's clock has: 2 is a PLL, once the clocks have settled.

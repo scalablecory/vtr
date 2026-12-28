@@ -118,5 +118,8 @@ int vtr::platform::app_main() noexcept {
   return 0;
 #elif defined(VTR_CASE_failed)
   return 1;
+#elif defined(VTR_CASE_ended)
+  an505::end_is_good = true;
+  return 0;
 #endif
 }

@@ -10,6 +10,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/pico2/parts.hpp>
+#include <vtr/pico2/rest.hpp>
 #include <vtr/pico2/start_error.hpp>
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/rp2350.hpp>
@@ -85,19 +86,20 @@ public:
   //   auto [lamp, button] = computer.start();
   //
   // Throws an io_failure with a start_error, or what a part throws. The parts that had started
-  // are stopped then, and outputs keep their levels. It may be called again after that. Panics
-  // when the computer has started.
+  // are stopped then, and each output has the level of the list. It may be called again after
+  // that. Panics when the computer has started.
   auto start() {
     if (started_)
       vtr::panic("pico2: start() of a computer that has started");
     chip_.mask_interrupts();
     begin_chip();
-    unfinished rest{this};
+    unfinished begun{this};
     (start_if<Wires::speaks, Wires>(), ...);
     (start_if<!Wires::speaks, Wires>(), ...);
-    rest.of = nullptr;
+    begun.of = nullptr;
     to_nvic(nvic::enable);
     started_ = true;
+    detail::resting = rest; // from here on the program can write to its pins
     detail::blinks = 0;
     return std::tie(part<Wires>()...);
   }
@@ -152,6 +154,8 @@ private:
   static constexpr std::uint64_t lines = ((std::uint64_t{1} << alarm) | ... | Wires::interrupts);
   static constexpr std::uint32_t blocks =
       (rp2350::reset_bit(rp2350::block_reset::timer0) | ... | (Wires::blocks | Wires::shared));
+  static constexpr detail::rest_levels rest{(0u | ... | Wires::drives),
+                                            (0u | ... | Wires::rests_high)};
 
   // The parts that started, when a later one threw.
   struct unfinished {
@@ -181,7 +185,10 @@ private:
     if constexpr ((lines >> 32) != 0)
       bus.template write<std::uint32_t>(what + 4, static_cast<std::uint32_t>(lines >> 32));
   }
+  // The pins first: they are the program's own then, and what drove them can stop.
   void stop() noexcept {
+    detail::to_rest(chip_, rest);
+    detail::resting = {};
     to_nvic(nvic::disable);
     (part<Wires>().stop(), ...);
     commons_.stop();
@@ -228,6 +235,7 @@ void basic_computer<Chip, Wires...>::begin_chip() {
   resets<registers> held(chip_.at(base::resets));
   if (!held.release(reset_bit(block_reset::io_bank0) | reset_bit(block_reset::pads_bank0)))
     detail::refuse(start_error::pins);
+  detail::to_rest(chip_, rest);
   (part<Wires>().first(), ...);
   clocks<registers> tree({chip_.at(base::clocks), chip_.at(base::xosc), chip_.at(base::pll_sys),
                           chip_.at(base::pll_usb), chip_.at(base::resets)});

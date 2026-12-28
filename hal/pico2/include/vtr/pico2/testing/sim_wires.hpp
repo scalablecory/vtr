@@ -122,6 +122,20 @@ public:
     if (model.tx.empty())
       done_ns_ = 0;
   }
+  // As after a reset of the block: what it had not sent yet is lost.
+  void reset() noexcept {
+    namespace p = arm::pl011;
+    for (const std::uint32_t zero :
+         {p::ibrd::offset, p::fbrd::offset, p::lcr_h::offset, p::imsc::offset, p::dmacr::offset})
+      model.s.poke(zero, 0);
+    model.s.poke(p::cr::offset, 0x300);
+    model.s.poke(p::ifls::offset, 0x12);
+    model.tx.clear();
+    model.rx.clear();
+    model.latched = 0;
+    model.break_pending = false;
+    done_ns_ = 0;
+  }
   [[nodiscard]] unsigned faults() const noexcept { return model.s.faults() + model.misuse; }
 
 private:

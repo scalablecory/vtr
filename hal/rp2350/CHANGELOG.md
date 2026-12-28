@@ -9,6 +9,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   dependency on `pwm`. Known hazards: a PWM output that goes on after a panic, and what a
   stopped slice takes over.
   Usage guide unchanged: it is about PIO programs and tasks, and `pico2` hands both out.
+- `testing/models.hpp`: the pins' model has a reset of its blocks.
 - `testing/i2c_model.hpp`: a device on the bus can be a chip's own model
   (`serial_bus::sim::i2c_target`), such as `ti`'s TMP117.
   Usage guide unchanged: it is for a board's simulation, and `pico2` has that.

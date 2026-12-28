@@ -16,6 +16,7 @@ extern void (*__init_array_start[])();
 extern void (*__init_array_end[])();
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept;
 void vtr_pico2_fault() noexcept;
+void vtr_pico2_rest() noexcept; // board.cpp
 }
 
 namespace vtr::platform::detail {
@@ -75,6 +76,7 @@ extern "C"
 // `frame`: what the processor stacked: r0 to r3, r12, lr, pc, xPSR.
 extern "C" [[noreturn, gnu::used]] void
 vtr_pico2_fault_report(const std::uint32_t* frame) noexcept {
+  vtr_pico2_rest(); // before the text, which takes milliseconds
   using vtr::platform::detail::say;
   using vtr::platform::detail::say_hex;
   const std::uint32_t cfsr = load(scb_cfsr);

@@ -10,7 +10,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   include(${VTR_ROOT}/cmake/vtr-pico2.cmake)
   vtr_library(NAME rp2350-pico2 KIND platform
     DEPS core allocators coro executor unwind cortex_m pico2
-    SOURCES src/startup.cpp src/runtime.cpp ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
+    SOURCES src/startup.cpp src/runtime.cpp src/board.cpp
+      ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
   # The memory functions must not be recognized as themselves (a loop turned into a call).
   set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
     "-fno-builtin;-fno-tree-loop-distribute-patterns")
@@ -32,7 +33,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     # The start-up on a Cortex-M33 that QEMU has, and each way in which a program ends
     # (tests/rp2350_pico2_start.cpp): the vector table, the variables, the sleep with interrupts
     # masked, and what a panic says.
-    foreach(case ok uncaught overflow fault unmasked failed)
+    foreach(case ok uncaught overflow fault unmasked failed ended)
       vtr_mcu_image(NAME pico2_start_${case} SOURCES tests/rp2350_pico2_start.cpp
         DEPS rp2350-pico2 cortex_m LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)
       target_compile_definitions(pico2_start_${case} PRIVATE VTR_CASE_${case})
@@ -42,19 +43,23 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       ARGS --forbid WRONG
       EXPECT "before the sleep ends it: ok" "comes in the sleep ends it: ok"
       "is pending again: ok" "cause is gone: ok" "end it for good: ok" "start-up ok")
+    # Each end puts the pins at rest first, and says why after it.
     vtr_qemu_test(NAME pico2_start_uncaught_qemu IMAGE pico2_start_uncaught TIMEOUT 20
       ARGS --expect-status 35 EXPECT "vtr panic: std::terminate"
-      "uncaught N3vtr10io_failureE: the crystal does not start")
+      "pins at rest\\s+uncaught N3vtr10io_failureE: the crystal does not start")
     vtr_qemu_test(NAME pico2_start_overflow_qemu IMAGE pico2_start_overflow TIMEOUT 20
       ARGS --expect-status 35 EXPECT "vtr panic: the stack is full"
-      "vtr exception 0000000[36]: cfsr 00100000")
+      "pins at rest\\s+vtr exception 0000000[36]: cfsr 00100000")
     vtr_qemu_test(NAME pico2_start_fault_qemu IMAGE pico2_start_fault TIMEOUT 20
       ARGS --expect-status 35 EXPECT "vtr panic: cpu exception"
-      "vtr exception 00000003: cfsr 00010000 .* pc 1000")
+      "pins at rest\\s+vtr exception 00000003: cfsr 00010000 .* pc 1000")
     vtr_qemu_test(NAME pico2_start_unmasked_qemu IMAGE pico2_start_unmasked TIMEOUT 20
-      ARGS --expect-status 35 EXPECT "vtr panic: an interrupt was taken: .* keeps them masked")
+      ARGS --expect-status 35 EXPECT
+      "pins at rest\\s+vtr panic: an interrupt was taken: .* keeps them masked")
     vtr_qemu_test(NAME pico2_start_failed_qemu IMAGE pico2_start_failed TIMEOUT 20
-      ARGS --expect-status 35 EXPECT "vtr panic: the program ended with a failure")
+      ARGS --expect-status 35 EXPECT "pins at rest\\s+vtr panic: the program ended with a failure")
+    vtr_qemu_test(NAME pico2_start_ended_qemu IMAGE pico2_start_ended TIMEOUT 20
+      ARGS --forbid "vtr panic" EXPECT "pins at rest")
     # What the runtime costs in instructions, which QEMU counts: the same in every run.
     vtr_mcu_image(NAME pico2_runtime_bench SOURCES benchmarks/runtime_bench.cpp
       DEPS rp2350-pico2 cortex_m LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)

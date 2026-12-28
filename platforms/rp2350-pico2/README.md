@@ -50,6 +50,7 @@ Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
 - `src/startup.cpp`: the vector table, the boot ROM's block, reset, the report of a fault.
 - `src/runtime.cpp`: memory functions, panic, the memory for tasks. Mirrored in
   `platforms/mps2-an505/src/runtime.cpp`.
+- `src/board.cpp`: what both do with the board's own blocks.
 - `link.ld`: 4 MB of flash, 512 KB of memory with a stack of 16 KB at its end.
 - `cmake/vtr-pico2.cmake`: `vtr_pico2_image`.
 - `tools/image-builder/elf2uf2.py`: writes the `.uf2` file.
@@ -68,6 +69,8 @@ processor's limit register and is a panic, not overwritten memory.
 ### Errors
 
 `app_main` is `noexcept`. An exception that leaves it is a panic that prints its text.
+After a panic, a fault, a full stack and a return from `app_main`, every pin has the level
+that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
 
 ## Limits and frames
 
@@ -92,7 +95,9 @@ processor's limit register and is a panic, not overwritten memory.
   with the program, its vectors, and the boot ROM's block within the first 4 KB.
 - `pico2_start_ok_qemu`: variables, constructors, tasks and the sleep, on `mps2-an505`.
   `pico2_start_uncaught_qemu`, `pico2_start_overflow_qemu`, `pico2_start_fault_qemu`,
-  `pico2_start_unmasked_qemu` and `pico2_start_failed_qemu`: what each panic says.
+  `pico2_start_unmasked_qemu` and `pico2_start_failed_qemu`: what each panic says, and
+  that the pins are at rest before it; `pico2_start_ended_qemu`: that they are after a
+  return.
 - `pico2_runtime_bench_qemu`: what the runtime costs, below.
 - `elf2uf2_test`: the writer of the file.
 - `pico2_blink_footprint`: a blinking lamp has no I2C, PIO, DMA or serial port in it.

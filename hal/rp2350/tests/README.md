@@ -121,8 +121,9 @@ was cut (`cut`) and a mode that it does not have (`unmodelled`).
 `pwm_test.cpp` runs `pwm`'s contract suite twice, woken by the interrupt and looked at now
 and then, and covers the period and duty on the pins, a servo's slow period, a duty that
 begins with a period, a period or polarity that goes through the inactive level, an output
-switched off, two outputs with one period, both changed at one wrap, `stop()`, a channel
-that was moved from, the rounding of periods against its bound, and the pins' table.
+switched off, one that idles high, two outputs with one period, both changed at one wrap,
+`stop()`, a channel that was moved from, the rounding of periods against its bound, and
+the pins' table.
 
 ## rp2350_watchdog_test
 

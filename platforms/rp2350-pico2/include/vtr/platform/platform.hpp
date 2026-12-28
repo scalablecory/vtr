@@ -20,8 +20,9 @@
 namespace vtr::platform {
 
 // The program. It is called with interrupts masked, and leaves them so. When it returns 0 the
-// board sleeps for ever, its pins as they are; anything else is a panic. An exception that
-// leaves it is one too: `noexcept`, so that the text of what was thrown is printed.
+// board sleeps for ever, or until a watchdog that runs starts it anew; anything else is a panic.
+// An exception that leaves it is one too: `noexcept`, so that the text of what was thrown is
+// printed. After each of them every pin has the level of the list (vtr/pico2/rest.hpp).
 int app_main() noexcept;
 
 // Writes text as printf does (vtr/core/printf.hpp has the conversions) to the part of the

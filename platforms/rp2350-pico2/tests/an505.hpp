@@ -44,9 +44,20 @@ struct text_part {
   }
 };
 
+// Whether a return from app_main is a success, and ends QEMU.
+inline constinit bool end_is_good = false;
+
 // Timer 0 (a CMSDK timer): control, value, reload, and its interrupt's state.
 inline constexpr std::uintptr_t timer = 0x50000000;
 inline constexpr std::uintptr_t timer_value = timer + 4, timer_reload = timer + 8,
                                 timer_raised = timer + 0xc;
 
 } // namespace an505
+
+// What src/board.cpp does with a Pico 2, which this board is not: it is said instead. One
+// translation unit of an image includes this header.
+extern "C" void vtr_pico2_rest() noexcept {
+  an505::to_uart("pins at rest\n", 13);
+  if (an505::end_is_good)
+    vtr::cortex_m::semihosting_exit(33);
+}

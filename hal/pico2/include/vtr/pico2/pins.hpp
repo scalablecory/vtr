@@ -4,30 +4,16 @@
 
 #include <cstdint>
 #include <vtr/pico2/parts.hpp>
-#include <vtr/rp2350/gpio.hpp>
-#include <vtr/rp2350/rp2350.hpp>
+#include <vtr/pico2/rest.hpp> // IWYU pragma: export
 
 namespace vtr::pico2 {
 
-// The level that an output has from the start on.
-enum class level : bool { low, high };
-inline constexpr level low = level::low, high = level::high;
-
-namespace detail {
-// The pins' registers, made at each use: for a mapped chip they are constants.
-template <class Chip>
-auto gpio_of(const Chip& chip) noexcept {
-  return rp2350::gpio<typename Chip::registers>({chip.at(rp2350::base::io_bank0),
-                                                 chip.at(rp2350::base::pads_bank0),
-                                                 chip.at(rp2350::base::sio)});
-}
-} // namespace detail
-
-// `output<17, high>`: a gpio::toggle_output. It has its level before the chip's clocks are
-// started, and keeps it when the start fails and after a panic.
+// `output<17, high>`: a gpio::toggle_output, with the level that the pin has when nobody decides
+// (rest.hpp). It has it before the chip's clocks are started.
 template <unsigned Pin, level At>
 struct output_t : wiring {
   static constexpr std::uint64_t pins = pin_bit<Pin>();
+  static constexpr std::uint32_t drives = pins, rests_high = At == level::high ? pins : 0;
   // What start() gives for it.
   template <class Chip>
   class part {
@@ -39,7 +25,7 @@ struct output_t : wiring {
     [[nodiscard]] bool read() noexcept { return detail::gpio_of(chip_).read(Pin); }
 
     // For the computer only (parts.hpp).
-    void first() noexcept { (void)detail::gpio_of(chip_).output(Pin, At == level::high); }
+    static void first() noexcept {}
     static void start(auto&) noexcept {}
     static bool poll() noexcept { return false; }
     static void stop() noexcept {}

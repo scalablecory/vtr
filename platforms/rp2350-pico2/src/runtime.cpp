@@ -19,6 +19,7 @@
 // bottom of the main stack, from link.ld's symbols. __pages_bytes is an absolute symbol: its
 // address is the region's size.
 extern "C" std::byte __pages_start[], __pages_bytes[];
+extern "C" void vtr_pico2_rest() noexcept; // board.cpp: nobody decides any more over the pins
 
 namespace {
 // One core: the system pages and the default pool have no synchronization.
@@ -71,6 +72,7 @@ void print(const char* format, ...) noexcept {
 [[noreturn]] void finish(int status) noexcept {
   if (status != 0)
     vtr_panic_handler("the program ended with a failure", "", 0);
+  vtr_pico2_rest();
   for (;;)
     pico2::mapped_chip::sleep();
 }
@@ -160,9 +162,11 @@ int atexit(void (*)()) { return 0; }
 }
 [[noreturn]] void abort() { vtr_panic_handler("abort", "", 0); }
 
-// The text goes to who takes text, if anybody does; the lamp shows it to everybody.
+// The pins first, for a text takes milliseconds. The text goes to who takes text, if anybody does;
+// the lamp shows it to everybody.
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
   vtr::pico2::mapped_chip::mask_interrupts();
+  vtr_pico2_rest();
   using vtr::platform::detail::say;
   say("\nvtr panic: ");
   say(message);
@@ -195,6 +199,7 @@ extern "C" [[gnu::weak]] void vtr_print_exception(void (*out)(char) noexcept) no
 // throw_trace::print_uncaught has one that prints the exception with its trace.
 namespace std {
 [[gnu::weak]] void terminate() noexcept {
+  vtr_pico2_rest();
   if (vtr_print_exception != nullptr && vtr::pico2::console != nullptr)
     vtr_print_exception([](char c) noexcept { vtr::platform::write(&c, 1); });
   vtr_panic_handler("std::terminate", "", 0);

@@ -5,14 +5,19 @@
 //   auto [fan] = computer.start();
 //   const auto set = co_await fan.apply(vtr::pwm::duty(25'000, 0.30)); // 25 kHz, 30 % of it high
 //
-// `pwm<16, pico::inverted>` is for a wire that is turned round on its way, as by a transistor
-// that pulls it low while the pin is high: what is asked for is then what the far end gets.
+// The list also says what the pin does when nobody decides (rest.hpp), that is until the first
+// `apply` and after the program's end:
 //
-// The pin is low from the start of the board to the first `apply`, and again when the computer
-// ends. With `inverted` the far end is high meanwhile: a fan with four wires turns at full speed.
+//   pwm<16>             low: a lamp or a heater is off
+//   pwm<16, high>       high
+//   pwm<16, inverted>   for a wire that is turned round on its way, as by a transistor that
+//                       pulls it low while the pin is high. What is asked for is then what the
+//                       far end gets, which is high when nobody decides: a fan with four wires
+//                       turns at full speed. It is so too while the board has no power or is in
+//                       its reset, so nothing that must be off belongs at such a wire
 //
-// **It goes on by itself, also when the program stands still or has panicked.** For something
-// that must not go on as it was, put a `watchdog` in the list (watchdog.hpp).
+// **It goes on by itself when the program stands still.** For something that must not go on as
+// it was, put a `watchdog` in the list too (watchdog.hpp).
 //
 // The chip has eight counters with two outputs each. GPIO 16 and 17 are the two of one, 18 and 19
 // of the next, and so on. **Two outputs of one counter have one period**: while one is enabled,
@@ -52,11 +57,24 @@ struct pwm_counter : rp2350::pwm_slice<typename Chip::registers> {
 };
 } // namespace detail
 
-// The type of `pwm<16>`.
-template <unsigned Pin, wire To>
+// The type of `pwm<16>`. `As` is `low` or `high`, the pin's level at rest, or `inverted`.
+template <unsigned Pin, auto As>
 struct pwm_t : wiring {
+  static_assert(std::is_same_v<decltype(As), level> || std::is_same_v<decltype(As), wire>,
+                "after its pin a pwm takes low, high or inverted");
   static constexpr unsigned slice = rp2350::pwm_slice_of(Pin), output = rp2350::pwm_output_of(Pin);
   static constexpr std::uint64_t pins = pin_bit<Pin>();
+  static constexpr bool is_high = [] {
+    if constexpr (std::is_same_v<decltype(As), level>)
+      return As == level::high;
+    return false;
+  }();
+  static constexpr bool is_inverted = [] {
+    if constexpr (std::is_same_v<decltype(As), wire>)
+      return As == wire::inverted;
+    return false;
+  }();
+  static constexpr std::uint32_t drives = pins, rests_high = is_high ? pins : 0;
   static constexpr std::uint32_t shared = rp2350::reset_bit(rp2350::block_reset::pwm);
   static constexpr std::uint32_t channels = 1u << (2 * slice + output);
   static constexpr std::uint64_t interrupts = std::uint64_t{1} << rp2350::pwm_interrupt_line;
@@ -67,7 +85,7 @@ struct pwm_t : wiring {
   using pin_type = typename common<Chip>::channel;
   template <class Chip>
   using channel_type =
-      std::conditional_t<To == wire::inverted, vtr::pwm::inverted<pin_type<Chip>>, pin_type<Chip>>;
+      std::conditional_t<is_inverted, vtr::pwm::inverted<pin_type<Chip>>, pin_type<Chip>>;
 
   // What start() gives for it: a pwm::channel.
   template <class Chip>
@@ -79,7 +97,8 @@ struct pwm_t : wiring {
     static void first() noexcept {}
     template <class... Wires>
     void start(basic_computer<Chip, Wires...>& computer) noexcept {
-      if (auto pin = computer.template common<common<Chip>>().attach(output))
+      if (auto pin = computer.template common<common<Chip>>().attach(
+              output, is_high ? vtr::pwm::polarity::inverted : vtr::pwm::polarity::normal))
         static_cast<channel_type<Chip>&>(*this) = channel_type<Chip>(*std::move(pin));
       rp2350::pad_config pad;
       pad.pull_mode = rp2350::pull::none;
@@ -96,7 +115,7 @@ struct pwm_t : wiring {
     [[no_unique_address]] Chip chip_;
   };
 };
-template <unsigned Pin, wire To = wire::straight>
-inline constexpr pwm_t<Pin, To> pwm{};
+template <unsigned Pin, auto As = level::low>
+inline constexpr pwm_t<Pin, As> pwm{};
 
 } // namespace vtr::pico2

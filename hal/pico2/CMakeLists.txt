@@ -10,6 +10,7 @@ vtr_library(NAME pico2 KIND driver HEADER_ONLY
 vtr_test(NAME pico2_computer_test SOURCES tests/pico2_computer_test.cpp DEPS pico2 regs)
 vtr_test(NAME pico2_wires_test SOURCES tests/pico2_wires_test.cpp DEPS pico2 gpio i2c ti)
 vtr_test(NAME pico2_pwm_test SOURCES tests/pico2_pwm_test.cpp DEPS pico2 pwm)
+vtr_test(NAME pico2_ends_test SOURCES tests/pico2_ends_test.cpp DEPS pico2 pwm i2c ti)
 vtr_benchmark(NAME pico2_bench SOURCES benchmarks/pico2_bench.cpp DEPS pico2)
 vtr_example(NAME pico2_crossing SOURCES examples/pico2_crossing.cpp examples/pico2_crossing.hpp
   DEPS pico2 OUTPUT examples/pico2_crossing.out)

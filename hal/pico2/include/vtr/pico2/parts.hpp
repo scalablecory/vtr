@@ -12,9 +12,10 @@
 // The part is made before the chip runs: its constructor touches no register. Then:
 //
 //   part(const Chip&)     the chip's registers are `chip.at(address)`
-//   first() noexcept      the pads and pins are there, and no other clock or block: for what
-//                         must have its level at once
-//   start(computer&)      everything runs. Throws when it does not start
+//   first() noexcept      a start begins: the last moment before the blocks are reset. The chip
+//                         may be as an earlier start that failed has left it
+//   start(computer&)      everything runs. Throws when it does not start. It leaves a pin that
+//                         the part drives at the level that `rests_high` says
 //   poll() noexcept       in each round of the loop. True when it resumed a task
 //   stop() noexcept       the end, also when start() of this part or of another one threw, so it
 //                         may come without a start(). After it the chip uses none of the part's
@@ -42,6 +43,8 @@ consteval std::uint64_t pin_bit() {
 // What a part takes, each nothing unless it says otherwise.
 struct wiring {
   static constexpr std::uint64_t pins = 0;       // GPIOs that are its own
+  static constexpr std::uint32_t drives = 0;     // those that it drives to a level (rest.hpp)
+  static constexpr std::uint32_t rests_high = 0; // and of these, those that are high at rest
   static constexpr std::uint32_t blocks = 0;     // blocks of the chip that are its own (RESETS)
   static constexpr std::uint32_t shared = 0;     // blocks that several parts may use
   static constexpr std::uint32_t channels = 0;   // PWM outputs: bit 2 * slice, + 1 for B

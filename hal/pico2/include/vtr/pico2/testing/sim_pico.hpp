@@ -240,22 +240,32 @@ private:
       else
         bus.template write<std::uint32_t>(offset, value);
     });
-    if (block == rp2350::base::resets) {
-      if (held(static_cast<unsigned>(rp2350::block_reset::timer0)))
-        forget_timer();
-      for (unsigned n = 0; n < i2c.size(); ++n)
-        if (held(static_cast<unsigned>(rp2350::block_reset::i2c0) + n))
-          i2c[n].reset();
-      if (held(static_cast<unsigned>(rp2350::block_reset::pwm)))
-        pwm.reset();
-    }
+    if (block == rp2350::base::resets)
+      forget();
     look();
   }
-  // TIMER0's state goes in its reset, and the I2C blocks' and the PWM's. The other blocks keep
-  // theirs, which the chip's do not.
+  // What is in its reset has lost its state. Only the PLLs keep theirs, which the chip's do not.
+  void forget() noexcept {
+    using rp2350::block_reset;
+    const auto lost = [&](block_reset block, unsigned n = 0) {
+      return held(static_cast<unsigned>(block) + n);
+    };
+    if (lost(block_reset::timer0))
+      forget_timer();
+    for (unsigned n = 0; n < 2; ++n) {
+      if (lost(block_reset::i2c0, n))
+        i2c[n].reset();
+      if (lost(block_reset::uart0, n))
+        uart[n].reset();
+    }
+    if (lost(block_reset::pwm))
+      pwm.reset();
+    pins.reset(lost(block_reset::io_bank0), lost(block_reset::pads_bank0));
+  }
   void forget_timer() noexcept {
     namespace t = rp2350::timer_regs;
     auto bus = timer.s.bus();
+    timer.s.poke(t::dbgpause::offset, 6);
     bus.write<std::uint32_t>(t::armed::offset, 0xf);
     bus.write<std::uint32_t>(t::inte::offset, 0);
     bus.write<std::uint32_t>(t::intr::offset, 0xf);

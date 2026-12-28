@@ -28,21 +28,27 @@ on a board: QEMU has no RP2350.
    The alternative was an object for each part, made from the computer, as on the
    Raspberry Pi: there most parts are blocks of their own, here all share the pins.
 2. **`start()` throws**, a `vtr::failure` that says what did not start. The parts that had
-   started are stopped, outputs keep their levels, and it may be called again. Nothing is
-   taken from the chip in the constructor.
-3. **Outputs have their levels first**, before the clocks. A lamp that means "still hot" is
-   on when the crystal does not start.
+   started are stopped, and it may be called again. Nothing is taken from the chip in the
+   constructor.
+3. **The list says the level that a pin has when nobody decides**: from the start, before
+   the clocks run, until the program writes, and again from a panic, a fault, a full
+   stack, an exception out of `run`, a start that failed and the end of the program. It is
+   one rule for outputs and PWM pins, so the list is where a program says what is safe: a
+   lamp that means "still hot" is lit, a heater is off, a fan turns. The alternative, that
+   a pin keeps what was last written, left a dark lamp dark for ever after a panic. A
+   program that hangs still decides, until the watchdog of item 11 ends it.
 4. **Interrupts stay masked in the whole program** and there is no handler. The lines of the
    parts in the list are enabled, so that one that is pending ends the sleep, also when it
    came before the sleep began. Every wake looks at all parts. A handler for each part, as
    `hal/cortex_m` has, would need a vector table that the program fills, and state shared
    with it. An interrupt that is taken all the same is a panic that says so.
-5. **A panic blinks the board's lamp**, since most boards have nothing else to say it with: a
-   start that failed as many times as its error's number says, anything else on and on. What
-   is common to every program (`start_error`: pins, crystal, clocks, blocks, timer) fails
-   before a serial port works, so the count is all there is. A part has an error and a text
-   of its own, so that a program holds only the texts of its parts, and `text` starts before
-   the other parts and says them. All other pins stay as they are.
+5. **A panic blinks the board's lamp**, since most boards have nothing else to say it
+   with: a start that failed as many times as its error's number says, anything else on
+   and on. What is common to every program (`start_error`: pins, crystal, clocks, blocks,
+   timer) fails before a serial port works, so the count is all there is. A part has an
+   error and a text of its own, so that a program holds only the texts of its parts, and
+   `text` starts before the other parts and says them. All other pins go to their levels
+   of item 3 first.
 6. **A program runs in a test as it is.** `basic_computer` is a template over the chip, and
    `testing::sim_pico` is one made of the register models of `hal/rp2350`, with a time that
    passes and a processor that sleeps. The list is a constant (`pico::parts`) and the tasks
@@ -61,6 +67,8 @@ on a board: QEMU has no RP2350.
     0.1 ms of a program that has nothing to do in it, for more code in every list with a
     bus. The buffers lie in the part, before the bus, where a program cannot put them in the
     wrong order.
+11. **The watchdog is a part that a task calls**, never the computer: `run` comes round
+    also when the task that matters waits for ever.
 
 ## Consequences
 
@@ -74,9 +82,10 @@ on a board: QEMU has no RP2350.
 
 ## Evidence
 
-- `pico2_start_ok_qemu` and its five neighbours (`platforms/rp2350-pico2/tests/`): items 4,
-  7 and 8 on QEMU's Cortex-M33.
-- `pico2_computer_test`: items 1 to 5 on the simulated Pico. `pico2_wires_test`: items 5 and
-  10. `ti_lamp_pico2_test`: item 6, with a whole program.
+- `pico2_start_ok_qemu` and its six neighbours (`platforms/rp2350-pico2/tests/`): items 3,
+  4, 7 and 8 on QEMU's Cortex-M33.
+- `pico2_computer_test`: items 1 to 5 on the simulated Pico. `pico2_ends_test`: item 3.
+  `pico2_wires_test`: items 5 and 10. `pico2_pwm_test`: items 3 and 11.
+  `ti_lamp_pico2_test`: item 6, with a whole program.
 - RP2350 datasheet: 5.5.2 and 5.5.3 (UF2), 5.9.5 (image definition), 7.5 (resets), 8.1
   (clocks), 8.5 (ticks), 9 (GPIO), 12.1 (UART), 12.2 (I2C), 12.8 (timer).

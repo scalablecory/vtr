@@ -332,6 +332,42 @@ TEST_CASE("pwm slice: a period is within half a count of its divider, and gives 
   CHECK((rp2350::pwm_period_of(65'535) == rp2350::pwm_period{1, 65'535}));
 }
 
+TEST_CASE("pwm slice: an output that idles high is high until an apply is in effect") {
+  bench board;
+  for (const unsigned n : {0u, 1u}) {
+    CHECK(!board.block.level(0, n));
+    auto out = board.first.attach(n, pwm::polarity::inverted);
+    REQUIRE(out.has_value());
+    CHECK(board.block.level(0, n));
+    CHECK(!out->current().enabled);
+    // Refused while the other output runs with another period: what comes back is the idle level.
+    auto other = board.first.attach(1 - n);
+    REQUIRE(other.has_value());
+    const auto apply = [](auto& to, waveform wave, bool& good) -> vtr::task<void> {
+      const auto got = co_await to.apply(wave);
+      good = got.has_value();
+    };
+    bool good = false;
+    REQUIRE(board.run(apply(*other, pwm::duty(1'000, 0.5), good)));
+    CHECK(good);
+    REQUIRE(board.run(apply(*out, pwm::duty(440, 0.5), good)));
+    CHECK(!good);
+    for (int round = 0; round < 3; ++round) {
+      board.pass(500'000);
+      (void)board.poll();
+      CHECK_EQ(board.block.high(0, n), board.block.period(0));
+    }
+    REQUIRE(board.run(apply(*out, pwm::duty(1'000, 0), good)));
+    CHECK(good);
+    CHECK_EQ(board.block.high(0, n), 0u);
+    REQUIRE(board.run(apply(*other, pwm::duty(1'000, 0), good))); // so that stop() cuts no pulse
+    CHECK_EQ(board.faults(), 0u);
+    board.first.stop();
+    CHECK(!board.block.level(0, n) && !board.block.level(0, 1 - n));
+  }
+  CHECK_EQ(board.faults(), 0u);
+}
+
 TEST_CASE("pwm slice: the shortest and the longest period, and what lies past them") {
   bench board;
   auto out = board.attach(0);

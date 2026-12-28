@@ -39,6 +39,7 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <new>
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/io/cancel.hpp>
@@ -148,11 +149,21 @@ public:
   pwm_slice& operator=(const pwm_slice&) = delete;
 
   // An output, 0 for A and 1 for B: invalid_argument for another one, in_use when it is taken.
-  [[nodiscard]] pwm::result<channel> attach(std::uint32_t which) noexcept {
+  // `idle` inverted: the output is high until the first apply is in effect, and stays so when
+  // that is refused. The block is out of its reset then: this writes to it.
+  [[nodiscard]] pwm::result<channel> attach(std::uint32_t which,
+                                            pwm::polarity idle = pwm::polarity::normal) noexcept {
     if (which >= outputs_.size())
       return std::unexpected(pwm::error::invalid_argument);
     if (std::exchange(outputs_[which].taken, true))
       return std::unexpected(pwm::error::in_use);
+    if (idle == pwm::polarity::inverted) {
+      pwm::update_slot& slot = outputs_[which].slot;
+      slot.~update_slot();
+      ::new (&slot) pwm::update_slot(pwm::waveform{.polarity = idle});
+      inverted_ |= inversion_of(which);
+      write(pwm_regs::csr, inverted_ | (running_ ? pwm_regs::csr_en : 0u));
+    }
     return channel(this, which);
   }
 
@@ -183,6 +194,9 @@ private:
   };
 
   [[nodiscard]] std::uint32_t bit() const noexcept { return 1u << number_; }
+  [[nodiscard]] static constexpr std::uint32_t inversion_of(unsigned which) noexcept {
+    return which == 0 ? pwm_regs::csr_a_inv : pwm_regs::csr_b_inv;
+  }
   // A register of the slice, and one of the block.
   void write(std::uint32_t reg, std::uint32_t value) noexcept {
     set(pwm_regs::slice_size * number_ + reg, value);
@@ -287,7 +301,7 @@ void pwm_slice<Bus>::advance(unsigned which) noexcept {
     return;
 
   const pwm::waveform wanted = slot.target();
-  const std::uint32_t inversion = which == 0 ? pwm_regs::csr_a_inv : pwm_regs::csr_b_inv;
+  const std::uint32_t inversion = inversion_of(which);
   const std::uint32_t turned =
       wanted.polarity == pwm::polarity::inverted ? inverted_ | inversion : inverted_ & ~inversion;
   const shape next = wanted.enabled ? shape_of(wanted) : shape{period_, 0};
