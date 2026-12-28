@@ -2926,9 +2926,11 @@ Done:
 ## N. Other tools
 
 - [ ] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
-  - [ ] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
-    break a rule and the first three stories. A shell loop with a process for each seed
-    did it eight times.
+  - [x] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
+    break a rule and the first three stories, and stops at 100 of them or where a repeat
+    does not end, with the range that is left. 29,000 evenings of the guide's careful shop
+    took 0.24 s in one process. Without it a search reads one variable more. A shell loop
+    with a process for each seed did it eight times. (Tools batch 26, 2026-12-28.)
   - [ ] `check.py gate --price` counts a preset that is not built in minutes, inside its
     estimate (8 min 55 s to 18 min 44 s were told, 20 min 13 s it took), and proposes no
     part that the gate itself then refuses (`bcm2835,dwc2,usb`).

@@ -195,7 +195,7 @@ def moved_to(rel, text, root, limit=4):
     """The files of `rel`'s component, other than `rel`, that hold `text` (a split moved
     an entry's code there and left the entry pointing at the old file; 12g host review
     fixes self-review), sorted, at most `limit`; [] for text of less than 8 characters,
-    which would be found by chance."""
+    which would be found by chance. A spec holds it as a quotation, so none is named."""
     if len(text.strip()) < 8:
         return []
     rel = os.path.normpath(rel)
@@ -207,7 +207,7 @@ def moved_to(rel, text, root, limit=4):
         for f in sorted(files):
             path = os.path.join(d, f)
             other = os.path.relpath(path, root)
-            if other == rel or os.path.getsize(path) > 1 << 20:
+            if other == rel or f.endswith('mutations.json') or os.path.getsize(path) > 1 << 20:
                 continue
             try:
                 if text in read_text(path):

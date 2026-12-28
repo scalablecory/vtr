@@ -66,6 +66,7 @@ class SpecCheck(unittest.TestCase):
                            'lib/c/src/old.cpp': 'int old_value;\n',
                            'lib/c/include/c/new.hpp': 'return parse_header(x);\n',
                            'lib/c/build/gen.cpp': 'return parse_header(x);\n',
+                           'lib/c/a/x_mutations.json': '["return parse_header(x);"]\n',
                            'lib/d/src/d.cpp': 'return parse_header(x);\n'}.items():
             Path(self.root, path).parent.mkdir(parents=True, exist_ok=True)
             Path(self.root, path).write_text(text)

@@ -17,6 +17,7 @@ def oracle_env():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     env['VTR_HISTORY'] = '0'
     env.pop('VTR_SEED', None)  # one seed of a sim::search may miss what another finds
+    env.pop('VTR_SEEDS', None)  # and so may others than the test's own
     return env
 
 

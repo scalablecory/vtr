@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `VTR_SEED=n` runs that seed alone and tells its whole story. `sim::test_bench` is a
   world with a clock, a network and an executor in it, and the loop that turns them;
   `sim::trial` the same without the world, for a test that has one (decision 0275).
+- `VTR_SEEDS=301-30000` runs a search over those seeds, on past the ones that break a
+  rule: three stories, and the list of the broken seeds.
 - `sim::buffers`: a pool that a test can make refuse.
 - `datagram_network::config()`: the weather can change while a test runs.
 - `world::watch`: a `watcher` hears of each message that the world's networks carry, and

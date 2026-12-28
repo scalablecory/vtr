@@ -441,7 +441,7 @@
   "from": "        subdirs[:] = sorted(s for s in subdirs if s not in SKIP_DIRS", "to": "        subdirs[:] = sorted(s for s in subdirs if s not in ()",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_spec.py"},
  {"file": "tools/mutate/spec.py", "why": "the entry's own file is named as where its text moved",
-  "from": "            if other == rel or os.path.getsize(path) > 1 << 20:", "to": "            if os.path.getsize(path) > 1 << 20:",
+  "from": "            if other == rel or f.endswith(", "to": "            if f.endswith(",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_spec.py"},
  {"file": "tools/mutate/spec.py", "why": "with no CMakeLists.txt above, the whole tree is searched",
   "from": "    return os.path.dirname(rel)\n\n\ndef moved_to", "to": "    return ''\n\n\ndef moved_to",
@@ -1167,5 +1167,7 @@
  {"file": "tools/mutate/spec.py", "why": "check-spec: every entry of a moved directory is told whole", "from": "        if told <= TOLD_WHOLE:", "to": "        if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_spec.py"},
  {"file": "tools/mutate/spec.py", "why": "check-spec: the entries that were not told whole are not counted", "from": "            left += 1", "to": "            pass", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_spec.py"},
  {"file": "tools/mutate/spec.py", "why": "check-spec: a letter outside ASCII is told in another form than the spec's", "from": "json.dumps(v, ensure_ascii=False)) for k", "to": "json.dumps(v)) for k", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_spec.py"},
- {"file": "tools/mutate/spec.py", "why": "check-spec: an entry is told after its first problem and again after the last", "from": "        if entry is None or (i + 1 < len(problems) and", "to": "        if entry is None or (False and", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_spec.py"}
+ {"file": "tools/mutate/spec.py", "why": "check-spec: an entry is told after its first problem and again after the last", "from": "        if entry is None or (i + 1 < len(problems) and", "to": "        if entry is None or (False and", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_spec.py"},
+ {"file": "tools/mutate/spec.py", "from": "f.endswith('mutations.json') or ", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_spec.py", "why": "a stale entry is sent to the spec that quotes it"},
+ {"file": "tools/mutate/oracle.py", "from": "    env.pop('VTR_SEEDS', None)", "to": "    env.get('VTR_SEEDS', None)", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_oracle.py", "why": "a mutant is judged by the seeds that VTR_SEEDS names"}
 ]

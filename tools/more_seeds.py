@@ -13,8 +13,8 @@ What fails after the loop is listed apart: a test that asks there for a sum over
 ("one of them lost a packet") fails with one seed alone, and that says nothing about the seed.
 
 A loop that is not of that form, a source that does not build and a loop that no process reached are
-said to be not looked at, and nothing passes (exit 2). A `sim::search` needs no copy: give it the
-number, or VTR_SEED for one. Exit 0: every seed passed; 1: some failed."""
+said to be not looked at, and nothing passes (exit 2). A `sim::search` needs no copy:
+VTR_SEEDS=301-30000 runs those seeds, VTR_SEED=6 one. Exit 0: every seed passed; 1: some failed."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -71,8 +71,8 @@ class Loop:
         start = sum(len(r) + 1 for r in rows[:line - 1])
         here = code[start:start + len(rows[line - 1])]
         if re.search(r'\bsearch\s*\(', here):
-            raise Bad('that is a sim::search: it needs only the number, in the test itself, and '
-                      'VTR_SEED=N runs one seed')
+            raise Bad('that is a sim::search, which needs no copy: VTR_SEEDS=301-30000 '
+                      'tools/check.py test NAME "CASE" runs those seeds')
         at = here.find('for')
         found = LOOP.match(code, start + at) if at >= 0 else None
         if not found:
