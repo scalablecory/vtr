@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -32,6 +33,7 @@
 #include <Windows.h>
 #include <aclapi.h>
 #include <sddl.h>
+#include <winioctl.h>
 
 using namespace vtr;
 using secrets::error;
@@ -266,6 +268,80 @@ TEST_CASE("secrets windows: a link leads to the file, and stays") {
   CHECK(refusal_of([&] { (void)read_or_make(link); }) == error::cannot_read);
   CHECK(refusal_of([&] { secrets::replace(link, bytes_of("x")); }) == error::cannot_write);
   CHECK_EQ(at.files(), 1u);
+}
+
+namespace {
+
+// Makes `link` a second name of the folder `to`: a junction, for which no right is needed.
+bool join(const std::filesystem::path& link, const std::filesystem::path& to) {
+  if (!std::filesystem::create_directory(link))
+    return false;
+  const std::wstring name = L"\\??\\" + to.wstring();
+  const auto size = static_cast<WORD>(name.size() * sizeof(wchar_t));
+  // REPARSE_DATA_BUFFER, which only the headers for drivers have: the tag, the size of what is
+  // behind it, then where two names lie, and the names, each with its end.
+  std::vector<std::byte> all(16 + size + 2 * sizeof(wchar_t));
+  const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+  const std::array<WORD, 6> numbers{static_cast<WORD>(all.size() - 8),         0, 0, size,
+                                    static_cast<WORD>(size + sizeof(wchar_t)), 0};
+  std::memcpy(all.data(), &tag, sizeof tag);
+  std::memcpy(all.data() + 4, numbers.data(), sizeof numbers);
+  std::memcpy(all.data() + 16, name.data(), size);
+  const HANDLE folder =
+      ::CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (folder == INVALID_HANDLE_VALUE)
+    return false;
+  DWORD none = 0;
+  const bool done = ::DeviceIoControl(folder, FSCTL_SET_REPARSE_POINT, all.data(),
+                                      static_cast<DWORD>(all.size()), nullptr, 0, &none, nullptr);
+  (void)::CloseHandle(folder);
+  return done;
+}
+
+} // namespace
+
+TEST_CASE("secrets windows: a folder with a second name is one folder") {
+  const directory at;
+  REQUIRE(std::filesystem::create_directory(at.path / "real"));
+  REQUIRE(join(at.path / "other", at.path / "real"));
+  const std::string real = at / u8"real/a.key", other = at / u8"other/a.key";
+  const std::string first = read_or_make(other);
+  CHECK(read_or_make(real) == first);
+  secrets::replace(other, bytes_of("new"));
+  CHECK_EQ(secrets::read(real)->content.text(), "new");
+  {
+    const auto held = secrets::lock(other);
+    CHECK(held.has_value());
+    CHECK(!secrets::lock(real).has_value());
+  }
+  // Both have rights: whoever may change either one chooses which file is found.
+  constexpr const wchar_t* open = L"D:P(A;OICI;FA;;;OW)(A;;0x40;;;BU)";
+  REQUIRE(set_rights(at, L"real", open));
+  CHECK(refusal_of([&] { (void)read_or_make(other); }) == error::folder_is_open);
+  REQUIRE(set_rights(at, L"real", L"D:P(A;OICI;FA;;;OW)"));
+  CHECK_EQ(read_or_make(other), "new");
+  REQUIRE(set_rights(at, L"other", open));
+  CHECK(refusal_of([&] { (void)read_or_make(other); }) == error::folder_is_open);
+  CHECK_EQ(read_or_make(real), "new");
+}
+
+TEST_CASE("secrets windows: a folder's second name is no file, and one to nothing neither") {
+  const directory at;
+  REQUIRE(std::filesystem::create_directory(at.path / "real"));
+  REQUIRE(join(at.path / "key", at.path / "real"));
+  const auto refused = [&] {
+    CHECK(refusal_of([&] { (void)read_or_make(at / u8"key"); }) == error::cannot_read);
+    CHECK(refusal_of([&] { secrets::replace(at / u8"key", bytes_of("x")); }) ==
+          error::cannot_write);
+    CHECK(refusal_of([&] { secrets::make(at / u8"key", bytes_of("x")); }) == error::already_there);
+  };
+  refused();
+  REQUIRE(std::filesystem::remove(at.path / "real"));
+  refused();
+  CHECK_EQ(at.files(), 1u);
+  CHECK(!secrets::read(at / u8"key/a.key").has_value());
+  CHECK(refusal_of([&] { (void)read_or_make(at / u8"key/a.key"); }) == error::cannot_write);
 }
 
 TEST_CASE("secrets windows: a folder where others may take the file away is refused") {

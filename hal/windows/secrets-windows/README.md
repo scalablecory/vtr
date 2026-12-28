@@ -64,7 +64,7 @@ Groups in an access list are not looked into: one that has only this user in it 
 
 ## Verification
 
-`secrets_windows_test` (19 cases), on Windows (decision 0210 item 5), in the
+`secrets_windows_test` (21 cases), on Windows (decision 0210 item 5), in the
 `windows-clang` preset: the access list that a new file has and what is refused, folders,
 links (where this user may make one), long names, what an ended program left, threads at
 once, a file replaced while it is read, the lock, and a console without a window

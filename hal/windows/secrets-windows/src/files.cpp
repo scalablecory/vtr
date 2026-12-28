@@ -262,20 +262,34 @@ bool in_the_end(Call call) noexcept {
 constexpr DWORD share_all = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
 // Whether others can take away what lies in this folder, or the folder's own rights. Who may only
-// make new files there cannot: our file's own rights keep them out.
+// make new files there cannot: our file's own rights keep them out. A folder that is a second name
+// of another one (a junction) has rights of its own, and both count: with either one, others
+// choose which file is found.
 known others_in(const std::wstring& folder) noexcept {
   const ourselves us;
-  PSID owner = nullptr;
-  PACL list = nullptr;
-  local<void> both;
-  if (!us.known() ||
-      ::GetNamedSecurityInfoW(folder.c_str(), SE_FILE_OBJECT,
-                              OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
-                              nullptr, &list, nullptr, &both.what) != ERROR_SUCCESS)
+  if (!us.known())
     return known::not_known;
-  if (list == nullptr || (owner != nullptr && other(owner, us)))
-    return known::yes;
-  return given_by(list, us, 0, everything | FILE_DELETE_CHILD).others_can_write;
+  known out = known::no;
+  for (const DWORD itself : {DWORD{0}, DWORD{FILE_FLAG_OPEN_REPARSE_POINT}}) {
+    const owned one(::CreateFileW(folder.c_str(), READ_CONTROL, share_all, nullptr, OPEN_EXISTING,
+                                  FILE_FLAG_BACKUP_SEMANTICS | itself, nullptr));
+    PSID owner = nullptr;
+    PACL list = nullptr;
+    local<void> both;
+    known can = known::not_known;
+    if (one.open() &&
+        ::GetSecurityInfo(one.get(), SE_FILE_OBJECT,
+                          OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr,
+                          &list, nullptr, &both.what) == ERROR_SUCCESS)
+      can = list == nullptr || (owner != nullptr && other(owner, us))
+                ? known::yes
+                : given_by(list, us, 0, everything | FILE_DELETE_CHILD).others_can_write;
+    if (can == known::yes)
+      return can;
+    if (can == known::not_known)
+      out = can;
+  }
+  return out;
 }
 
 struct windows_files {
