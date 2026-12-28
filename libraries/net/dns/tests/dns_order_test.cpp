@@ -420,7 +420,7 @@ TEST_CASE("dns order: a lookup remembers who was silent in it, also when flush f
     t.wait(seconds(1));
     REQUIRE(found);
     CHECK(found->code == dns::status::ok);
-    CHECK_EQ(t.queries(), third_comes ? "2 1 1" : "2 1 0");
+    CHECK_EQ(t.queries(), "2 1 0"); // the third stands behind the one that said no
   }
 }
 
@@ -445,16 +445,35 @@ TEST_CASE("dns order: \"no such name\" from a stand-in that is gone is not given
   CHECK_EQ(t.queries(), "1 1 3");
 }
 
-TEST_CASE("dns order: \"no such name\" from a stand-in that stays is given when the new server "
-          "says nothing") {
+TEST_CASE("dns order: \"no such name\" from a stand-in is its own once the silent one is gone") {
   office t;
-  t.scripts[2].mode = reply::silent;
   news of{.place = t, .asked_second = 1, .from = 1, .count = 2};
   t.asked.look_before_each(news::look, &of);
   t.scripts[0].mode = reply::silent;
-  // Those that it has now are the second, whose no is its own, and the third.
-  CHECK_EQ(t.say("third.test"), "there is no such name, 4 s");
-  CHECK_EQ(t.queries(), "1 2 1");
+  // Those that it has now are the second, which is the first of them, and the third.
+  CHECK_EQ(t.say("third.test"), "there is no such name, 2 s");
+  CHECK_EQ(t.queries(), "1 1 0");
+}
+
+TEST_CASE("dns order: a server that comes and cannot say does not end the lookup while the first "
+          "may only have lost a packet") {
+  office t(1);
+  t.scripts[1].mode = reply::server_failure;
+  news of{.place = t, .after = seconds(1), .count = 2};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = reply::silent;
+  t.sim.ex.spawn(office::back_after(t, milliseconds(1900)));
+  CHECK_EQ(t.say("inside.test"), "found, 2 s");
+  CHECK_EQ(t.queries(), "2 1 0");
+}
+
+TEST_CASE("dns order: \"no such name\" from the second is not remembered when the first could not "
+          "say, as a router does that was just switched on") {
+  office t;
+  t.scripts[0].mode = reply::server_failure;
+  CHECK_EQ(t.say("inside.test"), "there is no such name, 0 s");
+  t.scripts[0].mode = reply::answer;
+  CHECK_EQ(t.say("inside.test"), "found, 0 s");
 }
 
 TEST_CASE("dns order: one that comes late has three questions of its own, and the first no more") {

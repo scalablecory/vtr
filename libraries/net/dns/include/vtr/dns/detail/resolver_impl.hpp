@@ -152,70 +152,6 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
-vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::resolve(
-    const char* host, std::uint16_t type, io::cancel_token stop) {
-  result out;
-  out.type = type;
-  name wanted;
-  if (!host || !wanted.assign(host) || detail::address_size(type) == 0) {
-    out.code = status::bad_name;
-    co_return out;
-  }
-  if (detail::given_address(host, out)) {
-    out.expires = timers_->now() + time::seconds(cfg_.max_ttl);
-    co_return out;
-  }
-  if (const auto* e = find(wanted, type); e && timers_->now() < e->answer.expires) {
-    out = e->answer;
-    out.from_cache = true;
-    ++(e->held != 0             ? stats_.failure_hits
-       : out.code == status::ok ? stats_.cache_hits
-                                : stats_.negative_hits);
-    co_return out;
-  }
-  if (server_count_ == 0) {
-    out.code = status::no_servers;
-    co_return out;
-  }
-  ++stats_.queries;
-  if constexpr (has_order)
-    co_return co_await ask_in_turn(wanted, type, stop);
-  const std::uint32_t flushes_before = flushes_;
-  question last;
-  bool any_failure = false, asked = false;
-  bool silence = true; // in the last round: only then the next may bring more
-  time::duration wait = cfg_.timeout;
-  for (unsigned round = 0; round < cfg_.attempts && silence && !stop.requested(); ++round) {
-    silence = false;
-    for (std::size_t i = 0; i < server_count_ && !stop.requested(); ++i) {
-      auto r = co_await ask(last, servers_[i], wanted, type, wait, stop);
-      if (r.kind == outcome::answer) {
-        if (last.flushes == flushes_)
-          store(wanted, type, r.answer);
-        co_return r.answer;
-      }
-      if (r.kind == outcome::no_resources) { // answered at once (decision 0124 item 3)
-        out.code = status::no_resources;
-        co_return out;
-      }
-      any_failure |= r.kind == outcome::failure;
-      silence |= r.kind == outcome::timeout;
-      asked |= r.asked;
-    }
-    wait = later_wait();
-  }
-  out.code = stop.requested() ? status::canceled
-             : any_failure    ? status::server_failure
-                              : status::timed_out;
-  // Not when no query left this host: no server has failed then, and the host's own link or
-  // address may be back at any moment.
-  if (out.code != status::canceled && (any_failure || asked) && flushes_before == flushes_)
-    remember(wanted, type, out);
-  co_return out;
-}
-
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
-          class Streams, class Order>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& last, endpoint server,
                                                                    const name& q,
                                                                    std::uint16_t type,
@@ -259,9 +195,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     co_return a;
   }
   a.asked = asked.status.has_value();
-  if constexpr (has_order)
-    if (!a.asked) // ask_in_turn has another server to ask meanwhile, or waits
-      co_return a;
+  if (!a.asked) // the lookup has another server to ask meanwhile, or waits
+    co_return a;
   while (!stop.requested() && timers_->now() < until) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);

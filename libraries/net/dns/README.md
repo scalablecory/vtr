@@ -62,8 +62,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
   stream source concepts, `named_endpoint`, `named_pool`, declared with their contracts.
 - `include/vtr/dns/detail/resolver_impl.hpp`: the bodies of `parse_response` and of
   `resolver`'s, `named_endpoint`'s and `named_pool`'s member functions.
-- `include/vtr/dns/detail/in_turn_impl.hpp`: the round over the servers of a resolver with
-  `silent_last`.
+- `include/vtr/dns/detail/in_turn_impl.hpp`: a lookup, which asks the servers in turn.
+- `include/vtr/dns/detail/next_question.hpp`: `step_after`, the rule that says whom a
+  lookup asks next, and what a "no such name" is worth.
 - `include/vtr/dns/server_order.hpp`: `silent_last`, which of its servers were silent.
 - `include/vtr/dns/host_text.hpp`: `host_text`, a name copied at the call, or made of a
   short one and a suffix.
@@ -140,8 +141,24 @@ takes a limit, a cancel token or both; `timed_out` is the limit's end.
   server that does not recurse (RA clear: a lame server; RFC 2308 2.2, RFC 1034 5.3.3). An
   empty NOERROR without an SOA or NS records from a recursive server is no data (RFC 2308
   2.2, type 3), not cached.
-- A round follows only one in which a server was silent. Servers that all replied with a
-  failure would do the same again at once, and the lookup ends `server_failure`.
+- A lookup fails when no server of the list as it is now may still say something. One that
+  replied with a failure is asked again only when another was silent since: at once it
+  would say the same. So servers that all replied with one end it `server_failure`.
+- "No such name", or no address of the kind, is remembered only when the first server of
+  the list said it: a company's first server knows names that its second does not. From
+  another one it is final only for this lookup. A server before that one is asked first
+  when it has not been, or once more when it was silent; when it failed, or was silent to
+  the end, the no is given and not remembered. One that is known as silent at that moment
+  is not asked for it, or a dead first server would make each misspelt name slow: the no
+  is given at once and not remembered. For `as_given` that is one that missed a question
+  of this lookup. The price: while the first server is dead, a program that asks for a
+  wrong name again and again asks the network each time.
+- A server that no query can be sent to, for want of a way there, costs no time: the next
+  one is asked at once. Only a round of which no query could leave takes its 2 or 4 s.
+- A lookup sees each `set_servers` before its next question: a server that is new comes
+  next, with three questions of its own; one that is gone is asked no more, and what it
+  said does not count; with none it goes on with those that it has. Nine questions are the
+  most.
 - No socket or no buffer, at any step, ends the lookup at once with `no_resources`, and no
   further server is asked (decision 0124 item 3); counted as `no_socket` and `no_buffer`.
 - CNAME chains in the answer are followed (up to eight links; an answer with a loop or a
@@ -164,17 +181,10 @@ takes a limit, a cancel token or both; `timed_out` is the limit's end.
 
 With `silent_last` as its `Order` a resolver asks the servers in another order when one is
 dead: after two questions in a row without a reply a server is asked last for five
-minutes, then one lookup tries it in its place. "No such name" from a server that stands
-in for a silent earlier one is given and not remembered, because the earlier one may know
-more. When all are silent the order is the given one. A server that no query can be sent
-to, for want of a way there, costs no time: the next one is asked at once. Only a round of
-which no query could leave takes its 2 or 4 s. `flush` forgets which were silent;
-`set_servers` keeps it of those that stay. A lookup under way knows itself who missed a
-question in it, and sees each `set_servers` before its next question: a server that is new
-comes next, with three questions of its own, also after another server's "no such name";
-one that is gone is asked no more; with none it goes on with those that it has; and nine
-questions are the most. `silent_last_renewed` has `look_before_each` too, for whoever must
-look for the servers. With `as_given`, the default, none of this is in the program.
+minutes, then one lookup tries it in its place. When all are silent the order is the given
+one. `flush` forgets which were silent; `set_servers` keeps it of those that stay.
+`silent_last_renewed` has `look_before_each` too, for whoever must look for the servers.
+With `as_given`, the default, none of this is in the program.
 
 `known_here(name, family, hosts, now)` answers what no server is asked for, in this order:
 `localhost` and the names under it (127.0.0.1 and ::1, RFC 6761 6.3), the names of a
@@ -342,7 +352,9 @@ how long, and the config's ranges. `dns_sweep_test` (9 cases) stops a lookup, or
 its servers, at every 5 ms; destroys its task at every 10; refuses each frame; floods it
 with forgeries; asks for a year; and cuts an answer that comes late.
 `dns_late_test` (4 cases) has a slow server and a silent one: late answers, and the waits.
-`dns_order_test` (31 cases) lets servers die, come back and change under `silent_last`,
+`dns_order_test` (33 cases) lets servers die, come back and change under `silent_last`,
+`dns_rule_test` (3 cases) compares what a lookup says with a plain model over 35,676 cases
+of what two and three servers do, how their list changes and who else asks,
 `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,

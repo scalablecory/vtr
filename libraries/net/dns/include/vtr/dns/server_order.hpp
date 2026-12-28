@@ -3,9 +3,8 @@
 // silent_last (decision 0248 item 11): a server that is silent is asked after the others for
 // five minutes, so that a dead first server costs two lookups their two seconds, and not each
 // one. The order is the program's otherwise, because a company's first server knows names that
-// the second does not. For the same reason "there is no such name" from a server that stands
-// in for an earlier, silent one is given to the program and not remembered. Who missed a question
-// a lookup knows itself: these records may be forgotten while it runs.
+// the second does not. What "there is no such name" from a server is worth while one before it is
+// silent is detail/next_question.hpp's rule.
 #pragma once
 
 #include <array>
@@ -17,7 +16,7 @@ namespace vtr::dns {
 
 inline constexpr std::size_t most_servers = 3; // a resolver's
 
-// The servers are asked as they were given. The default: it has no state and no code.
+// The servers are asked as they were given. The default: it has no state.
 struct as_given {};
 
 // The silent ones are asked last. One resolver's record of its servers, each by its place in
@@ -42,7 +41,7 @@ public:
     std::size_t placed = 0;
     for (std::size_t i = 0; i < count; ++i) {
       record& each = servers_[i];
-      last[i] = each.unanswered >= silent_after && now < each.trial_at;
+      last[i] = is_silent(i, now);
       if (last[i])
         continue;
       if (each.unanswered >= silent_after)
@@ -73,10 +72,9 @@ public:
       servers_[i] = from[i] < most_servers ? had[from[i]] : record{};
   }
 
-  // How many questions in a row the server has not replied to, silent_after at most. While it is
-  // not 0, one that is asked after it speaks for one that may know more.
-  [[nodiscard]] unsigned owed_by(std::size_t server) const noexcept {
-    return servers_[server].unanswered;
+  // Whether the server is known as silent, and asked last for it.
+  [[nodiscard]] bool is_silent(std::size_t server, time::instant now) const noexcept {
+    return servers_[server].unanswered >= silent_after && now < servers_[server].trial_at;
   }
 
 private:

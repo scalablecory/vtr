@@ -21,6 +21,7 @@
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/dns/detail/next_question.hpp>
 #include <vtr/dns/host_text.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/dns/server_order.hpp>
@@ -196,10 +197,10 @@ struct config {
   random::key seed;
   // How long a server gets in the first round over the servers; twice that in each later one.
   time::duration timeout = time::seconds(2);
-  // Rounds, 1 to max_attempts. With three, a network that loses one packet in ten fails one
-  // lookup in some 150; with two, one in 28. A lone server that is dead costs 10 s, not 6. A
-  // round follows only one in which a server was silent: those that all said at once that they
-  // cannot say would say the same again.
+  // How often a server is asked, 1 to max_attempts. With three, a network that loses one packet
+  // in ten fails one lookup in some 150; with two, one in 28. A lone server that is dead costs
+  // 10 s, not 6. One that said that it cannot say is asked again only when another was silent
+  // since: at once it would say the same.
   unsigned attempts = 3;
   std::uint32_t max_ttl = 86400;         // answers cached at most this long (seconds)
   std::uint32_t max_negative_ttl = 3600; // and negative ones (RFC 2308 5: 1 to 3 hours)
@@ -370,17 +371,18 @@ private:
   vtr::task<result> resolve_copy(host_text host, std::uint16_t type, io::cancel_token stop) {
     co_return co_await resolve(host.c_str(), type, stop);
   }
-  // resolve's questions to the servers, the silent ones last (server_order.hpp).
-  vtr::task<result> ask_in_turn(const name& wanted, std::uint16_t type, io::cancel_token stop)
-    requires has_order;
-  // The servers as one lookup of ask_in_turn saw them last, how often it has asked each, and what
-  // came of its last question to each: a lookup knows this itself, since `order_` may forget it
-  // or learn from another lookup meanwhile.
+  // The servers as one lookup saw them last, and what it knows of each: it knows this itself,
+  // since `order_` may forget it or learn from another lookup meanwhile.
   struct asked_servers {
-    enum class came : std::uint8_t { nothing_yet, reply_of_no_use, silence, unsent };
+    // A server's "no such name" or "no address of this kind", when it is said_no.
+    struct no_answer {
+      time::instant expires{};
+      std::uint32_t flushes = 0; // flushes_ at its question
+      status code = status::no_such_name;
+    };
     std::array<endpoint, max_servers> each{};
-    std::array<std::uint8_t, max_servers> times{};
-    std::array<came, max_servers> last{};
+    std::array<detail::asked_server, max_servers> of{};
+    std::array<no_answer, max_servers> no{};
     std::size_t count = 0;
 
     // Whether `now` are others. One that stays keeps what is known of it.
@@ -394,32 +396,31 @@ private:
         next.each[i] = now[i];
         const auto old = static_cast<std::size_t>(std::ranges::find(had, now[i]) - had.begin());
         if (old < count) {
-          next.times[i] = times[old];
-          next.last[i] = last[old];
+          next.of[i] = of[old];
+          next.no[i] = no[old];
         }
       }
       *this = next;
       return true;
     }
-    [[nodiscard]] unsigned least() const noexcept { // of one at least
-      return *std::ranges::min_element(std::span(times).first(count));
+    // The one at `at` was silent, so one that failed before may know more by now.
+    void was_silent(std::size_t at) noexcept {
+      for (detail::asked_server& server : of)
+        if (server.last == detail::came::failure)
+          server.last = detail::came::failure_before;
+      of[at].last = detail::came::silence;
     }
-    // The first in `order` that was asked `so_often`, which one of them was.
-    [[nodiscard]] std::size_t first_with(unsigned so_often,
-                                         const silent_last::order& order) const noexcept {
+    // The first in `order` that may still say something and was asked `so_often`; there is one.
+    [[nodiscard]] std::size_t first_in(const silent_last::order& order, unsigned so_often,
+                                       unsigned attempts) const noexcept {
       std::size_t i = 0;
-      while (i + 1 < count && times[order[i]] != so_often)
+      while (i + 1 < count && !(of[order[i]].times == so_often && of[order[i]].may_say(attempts)))
         ++i;
       return order[i];
     }
   };
-  // What ask_in_turn has to know of the servers before the one at `at` (in_turn_impl.hpp).
-  [[nodiscard]] unsigned owed_by(const asked_servers& mine, std::size_t at) const noexcept
-    requires has_order;
-  [[nodiscard]] bool stands_in(const asked_servers& mine, std::size_t at) const noexcept
-    requires has_order;
-  [[nodiscard]] std::size_t worth_another(const asked_servers& mine, std::size_t at) const noexcept
-    requires has_order;
+  // Writes which of them are known as silent now.
+  void look_who_is_silent(asked_servers& mine) const noexcept;
   // Where `server` is among the servers now; server_count_ when it is not.
   std::size_t place_of(const endpoint& server) const noexcept
     requires has_order

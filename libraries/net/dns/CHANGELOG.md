@@ -16,6 +16,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: servers that all reply with a failure (SERVFAIL, REFUSED) are asked once for a
   lookup, not once a round: they would say the same again at once. A program that asks ten
   times a second for an hour of failures sends a server some 125 queries.
+- Fix: "no such name" was remembered, for an hour at most, though the first server had not
+  said it: it had failed, as a router does that was just switched on, was silent, was not
+  asked yet when it came to the list, or had just answered another lookup. Now it is
+  remembered only when the first server said it, in either order, and a server before the
+  one that said it is asked first unless it failed or is known as silent. So with a dead
+  first server a wrong name is asked for anew each time. A lookup's frames are larger by
+  304 bytes (GCC's Debug build) and 144 (Clang's).
+- Fix: a server that came to the list and answered with a failure ended a lookup in which
+  the first had only missed one question.
+- Changed: with `as_given` too a server that no query can be sent to costs no time, and a
+  lookup sees that the servers changed.
 - With `silent_last`, `set_servers` keeps what is known of a silent server that stays;
   `flush` forgets it, and so does a time without servers. A lookup under way asks a server
   that `set_servers` brings as its next question, also when a stand-in has said "no such
