@@ -91,7 +91,7 @@ task<void> basic_drive<D, System, Clock>::append(std::string_view path,
                                                  std::span<const std::byte> bytes) {
   co_await turns_.wait();
   call now(*this);
-  cause failed = co_await begin(now, &basic_drive::repair_volume);
+  cause failed = co_await begin(now, &to_write);
   if (!failed) {
     std::optional<std::uint64_t> old_size;
     failed = co_await change([&] { return append_once(path, bytes, old_size); });
@@ -107,7 +107,7 @@ task<void> basic_drive<D, System, Clock>::keep(std::string_view path,
   co_await turns_.wait();
   call now(*this);
   // `true`: the old file may be somebody else's there.
-  cause failed = co_await begin(now, &basic_drive::repair_volume, true);
+  cause failed = co_await begin(now, &to_write, true);
   if (!failed) {
     const std::uint32_t checksum = crc32(bytes);
     failed = co_await change([&] { return replace(path, bytes, checksum); });
@@ -121,7 +121,7 @@ template <io::block_device D, class System, class Clock>
 task<void> basic_drive<D, System, Clock>::make_directory(std::string_view path) {
   co_await turns_.wait();
   call now(*this);
-  cause failed = co_await begin(now, &basic_drive::repair_volume);
+  cause failed = co_await begin(now, &to_write);
   if (!failed)
     failed = co_await change([&] { return make_directory_once(path); });
   failed = co_await end(now, failed);
@@ -134,7 +134,7 @@ task<bool> basic_drive<D, System, Clock>::remove(std::string_view path) {
   co_await turns_.wait();
   call now(*this);
   bool there = false;
-  cause failed = co_await begin(now, &basic_drive::repair_volume, true); // as in keep()
+  cause failed = co_await begin(now, &to_write, true); // as in keep()
   if (!failed)
     failed = co_await change([&] { return remove_once(path, there); });
   failed = co_await end(now, failed);
@@ -302,15 +302,19 @@ auto basic_drive<D, System, Clock>::write(typename System::file& file, std::uint
 template <io::block_device D, class System, class Clock>
 template <class Once>
 auto basic_drive<D, System, Clock>::change(Once once) -> task<cause> {
+  if (only_to_read_)
+    co_return last_failure_; // of the repair that open() tried
   if (volume_.read_only())
     co_return volume_error::read_only; // and settle(), which mounts for writing, has no reason
   struct stopping {
-    window_type* of;
-    explicit stopping(window_type& window) noexcept : of(&window) { of->stop_at_failure(true); }
+    basic_drive* of;
+    explicit stopping(basic_drive& drive) noexcept : of(&drive) {
+      of->window_.stop_at_failure(true);
+    }
     stopping(const stopping&) = delete;
     stopping& operator=(const stopping&) = delete;
-    ~stopping() { of->stop_at_failure(false); }
-  } const at_failure(window_);
+    ~stopping() { of->window_.stop_at_failure(false); }
+  } const at_failure(*this);
   cause failed = co_await sync_first();
   if (failed)
     co_return failed;
@@ -351,14 +355,45 @@ auto basic_drive<D, System, Clock>::append_once(std::string_view path,
     old_size = file->size;
   if (file->size < *old_size)
     co_return error::changed;
-  if (file->size > *old_size) // a part of an earlier try
+  if (file->size > *old_size) { // a part of an earlier try
+    if constexpr (!detail::tells_of_medium<D> && !detail::counts_medium<D> &&
+                  !detail::keeps_medium<D>) {
+      // Such a device cannot say whether this is the card of that try, and on a copy of it these
+      // can be somebody's last lines.
+      const auto own = co_await goes_on_with(*file, *old_size, bytes);
+      if (!own)
+        co_return own.error();
+      if (!*own)
+        co_return error::was_away;
+    }
     if (const cause failed = co_await cut(*file, *old_size))
       co_return failed;
+  }
   const cause failed = co_await write(*file, *old_size, bytes);
   if (failed)
     co_return failed;
   const auto synced = co_await volume_.sync();
   co_return synced ? cause{} : why(synced.error());
+}
+
+// Whether all that the file has from `at` on is the beginning of `bytes`.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::goes_on_with(typename System::file& file, std::uint64_t at,
+                                                 std::span<const std::byte> bytes)
+    -> task<step_result<bool>> {
+  if (file.size - at > bytes.size())
+    co_return false;
+  bytes = bytes.first(static_cast<std::size_t>(file.size - at));
+  while (!bytes.empty()) {
+    const auto got = co_await read_bytes(file, at, work().subspan(name_bytes));
+    if (!got)
+      co_return std::unexpected(got.error());
+    if (!std::ranges::equal(work().subspan(name_bytes, *got), bytes.first(*got)))
+      co_return false;
+    at += *got;
+    bytes = bytes.subspan(*got);
+  }
+  co_return true;
 }
 
 template <io::block_device D, class System, class Clock>

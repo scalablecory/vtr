@@ -5,10 +5,10 @@
 // repair fixing it; interop with mkfs.fat, fsck.fat and mtools when installed; the order
 // of metadata writes. Crash consistency is fat_crash_test (fat_crash_test.cpp).
 #include "harness.hpp"
+#include "host_tools.hpp"
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -23,58 +23,6 @@ namespace {
 std::span<const std::byte> text(const char* s) {
   return std::as_bytes(std::span(s, std::strlen(s)));
 }
-
-// The host tools, which ctest's PATH may not reach (/usr/sbin).
-std::string tool(const char* name) {
-  for (const char* dir : {"/usr/sbin/", "/sbin/", "/usr/bin/", "/bin/"}) {
-    std::string p = std::string(dir) + name;
-    if (::access(p.c_str(), X_OK) == 0)
-      return p;
-  }
-  return {};
-}
-int sh(const std::string& cmd) {
-  const int s = std::system(("MTOOLS_SKIP_CHECK=1 " + cmd + " >/dev/null 2>&1").c_str());
-  return WIFEXITED(s) ? WEXITSTATUS(s) : -1;
-}
-std::string capture(const std::string& cmd) {
-  std::string out;
-  FILE* p = ::popen(("MTOOLS_SKIP_CHECK=1 " + cmd).c_str(), "r");
-  if (!p)
-    return out;
-  char buf[4096];
-  std::size_t n;
-  while ((n = std::fread(buf, 1, sizeof buf, p)) > 0)
-    out.append(buf, n);
-  ::pclose(p);
-  return out;
-}
-struct temp_file {
-  temp_file() {
-    char name[] = "fat_test.XXXXXX";
-    const int fd = ::mkstemp(name);
-    VTR_ASSERT(fd >= 0);
-    ::close(fd);
-    path = name;
-  }
-  ~temp_file() { ::unlink(path.c_str()); }
-  std::vector<std::byte> load() const {
-    std::vector<std::byte> v;
-    FILE* f = std::fopen(path.c_str(), "rb");
-    std::byte b[65536];
-    std::size_t n;
-    while ((n = std::fread(b, 1, sizeof b, f)) > 0)
-      v.insert(v.end(), b, b + n);
-    std::fclose(f);
-    return v;
-  }
-  void store(std::span<const std::byte> v) const {
-    FILE* f = std::fopen(path.c_str(), "wb");
-    std::fwrite(v.data(), 1, v.size(), f);
-    std::fclose(f);
-  }
-  std::string path;
-};
 
 } // namespace
 
@@ -1319,8 +1267,9 @@ TEST_CASE("fat: interop with mkfs.fat, fsck.fat and mtools") {
 // --- write order --------------------------------------------------------------------------
 
 TEST_CASE("fat: unmount writes metadata in order: data, FAT, directory") {
-  // With flushes counted: a file write then sync makes three groups, each flushed, and the
-  // directory's twice, the first time without the new file's size.
+  // With flushes counted: a file write then sync makes four groups (the data, the first FAT, the
+  // second one, the directory), each flushed, and the directory's twice, the first time without
+  // the new file's size.
   disk d(fat16_blocks);
   REQUIRE(format(d));
   fs f(d);
@@ -1328,9 +1277,9 @@ TEST_CASE("fat: unmount writes metadata in order: data, FAT, directory") {
   const auto flushes = d.dev.stats().flushes;
   REQUIRE(f.put("/ordered.bin", pattern(1, 3000)));
   REQUIRE(f.sync());
-  CHECK_EQ(d.dev.stats().flushes - flushes, 4u);
+  CHECK_EQ(d.dev.stats().flushes - flushes, 5u);
   REQUIRE(f.sync()); // nothing dirty: no flush
-  CHECK_EQ(d.dev.stats().flushes - flushes, 4u);
+  CHECK_EQ(d.dev.stats().flushes - flushes, 5u);
 }
 
 namespace {

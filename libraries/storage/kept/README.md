@@ -210,6 +210,9 @@ would, and its memory comes back when the device lets go of it.
   can write a value with the right one. Check what a wrong number would harm.
 - **A card may damage sectors beside the one that it was writing** when the power goes.
   The two copies are 8192 bytes apart, and no more is done about it.
+- **A disk that says yes to a flush and does nothing.** After a power cut `load()` can
+  give an older value, or none, or refuse the place, and `may_be_older()` need not say so.
+  It never gives a value that nobody saved.
 
 ## Not supported
 
@@ -222,11 +225,11 @@ erase unit, and a type with pointers.
   and sizes; damage; copies and marks that cannot be read; a device that fails, lies,
   misreads or goes away; the largest value; pieces; that nothing else is touched. Its
   format cases hold the bytes above, with checksums from zlib.
-- `kept_power_test` (6 cases): the sweeps of "What a broken save leaves", on blocks with
-  torn sectors that read as a mixture and as a failure, in flash with program units of 1,
-  16 and 256 bytes and cells that settle at a start; a quarter of the runs without
-  optimization or with ASan, and fewer under an emulator (linux-aarch64), with each step
-  cut still.
+- `kept_power_test` (7 cases): the sweeps of "What a broken save leaves", on blocks with
+  torn sectors that read as a mixture and as a failure, and with a flush that lies, in
+  flash with program units of 1, 16 and 256 bytes and cells that settle at a start; a
+  quarter of the runs without optimization or with ASan, and fewer under an emulator
+  (linux-aarch64), with each step cut still.
 - `kept_search_two`, `kept_search_three`, `kept_search_skip_same`: the search; the last
   one has to lose.
 - `kept_refused_test`: no memory for a call.

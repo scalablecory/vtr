@@ -254,7 +254,9 @@ change 2), each under a line naming its old parent.
       gate on the Windows PC), the longest `drive_erase_exfat_test_4` with 178 s and
       `drive_tree_exfat_test` with 177 s; `drive_tree_test`, `drive_step_exfat_test` (its
       four parts), `drive_files_test`, `drive_erase_test_4`, `drive_guests_exfat_test` and
-      `drive_step_test_1` 72 to 162 s. Not compared with an earlier run.
+      `drive_step_test_1` 72 to 162 s. Not compared with an earlier run. On 2026-12-28
+      also `drive_flush_exfat_test`, `drive_copies_test` and `drive_copies_exfat_test`, 65
+      s each, and `fat_exfat_format_test` 64 s on linux-clang.
 - [ ] `m1_kernel_zcu102_idle` takes 61 s (2026-12-25, in `aarch64-kernel`'s gate on the
       Windows PC; 62.25 s on 2026-12-23 and 61.47 s on 2026-12-24). It counts the timer
       wakeups between two of the image's counter dumps, which are 30 s apart. Dumps 15 s

@@ -519,10 +519,10 @@ Claude's reading, the protocol both leads follow:
   [`2026-12-27-quic-bad-link.md`](reviews/2026-12-27-quic-bad-link.md): the probe timeout
   that doubles, no fault. Beside it a patch for you: one small fault of `quic`'s endpoint
   (a damaged first Initial keeps a slot for 10 s), and other seeds for the three tests.
-- **PC lead, a thousand bad days for a drive** (2026-12-27, 12m's `simulation` item on
-  our loops over seeds, and the open sub-items of `fat`, `exfat`, `kept` and `drive` on
-  what a power cut leaves): `libraries/storage/`, tests and what they find in the code.
-  Not phase 12e's store, and nothing in `hal/`.
+- **PC lead, a thousand bad days for a drive** (2026-12-27): has landed (0241 item 11,
+  0245 item 20): `libraries/storage/` opens after a cut that tore a sector of the
+  FAT, and `mount_from_copies()` and `repair_from_copies()` are new. What stays:
+  corrections and the open sub-items in 12m.
 - **PC lead, tools batch 27** (2026-12-28): has landed (N167, N168, C60, C61, C67, C69,
   A48, A49, most of N170). New for your gates: when a public header changes, the step
   `users` compiles the sources that include it, two minutes at most

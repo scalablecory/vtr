@@ -24,5 +24,7 @@ unlicensed (decision 0001).
 - `may_be_older()` is also true for a copy in flash whose bytes went bad and can be read:
   the marks behind it are now looked for without its size.
 - `.page` smaller than what the flash device says of itself is refused (`small_page`).
+- New hazard, tried on a simulated disk: "A disk that says yes to a flush and does
+  nothing".
 - A usage guide, `USAGE.md`: a thermostat's settings through a power cut, a score in a
   disk image, and the program's next version.

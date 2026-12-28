@@ -124,7 +124,7 @@ TEST_CASE("fat space: a count that fails says so and the next one is right") {
     long asked = 0;
     static long* count;
     count = &asked;
-    before_request = [](device& on) { on.fail_next(++*count == 5 ? 1 : 0); };
+    before_request = [](device& on) { on.fail_next(++*count >= 5 ? 1 : 0); };
     const auto failed = free_bytes(f, into);
     before_request = nullptr;
     d.dev.fail_next(0);

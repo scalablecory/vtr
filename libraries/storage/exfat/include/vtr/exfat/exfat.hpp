@@ -103,7 +103,7 @@ struct layout {
                 root_cluster = 0, serial = 0;
   std::uint16_t revision = 0, flags = 0;
   std::uint8_t num_fats = 1, active_fat = 0, percent_in_use = 0xff;
-  bool from_backup = false; // the main boot region is damaged: mounted from the backup
+  bool from_backup = false; // the main boot region is not usable: mounted from the backup
 
   [[nodiscard]] std::uint64_t cluster_sector(std::uint32_t c) const noexcept {
     return heap_offset + (std::uint64_t{c - 2} << (cluster_shift - sector_shift));
@@ -283,6 +283,8 @@ public:
   // repair() (check.hpp) has run. The same after an operation that a device error or a refused
   // frame broke off between those two sets: look here after any that failed.
   [[nodiscard]] bool needs_repair() const noexcept { return needs_repair_; }
+  // Mounted from the backup boot region, so nothing is written (mount()).
+  [[nodiscard]] bool reads_copy() const noexcept { return l_.from_backup; }
   // What was written since the last sync() that succeeded may be lost, and the volume cannot
   // write it again: every change and sync() fail with writes_lost until a new mount.
   [[nodiscard]] bool writes_lost() const noexcept { return flush_.lost(); }
@@ -313,13 +315,32 @@ public:
   D& device() const noexcept { return *dev_; }
 
   // --- mount and unmount -------------------------------------------------------------------
-  // Uses the main boot region, or the backup when the main one is damaged and its first sector
-  // still has exFAT's name. A sector 0 without that name fails with not_exfat: it may be another
-  // file system's or a partition table, over a device whose old exFAT backup is still there.
-  // `upcase`: room for the up-case table's mappings (upcase_room entries is enough for the
-  // recommended table); more mappings than room fails with unsupported.
+  // **A volume that writes never reads from a copy, and a volume that reads from a copy never
+  // writes.** So mount() uses the main boot region alone. When that cannot be read, or is damaged
+  // and its first sector still has exFAT's name, and the backup is that of a volume that is here,
+  // it fails with reads_copy. A sector 0 without that name is not_exfat: it may be another file
+  // system's or a partition table, over a device whose old exFAT backup is still there. `upcase`:
+  // room for the up-case table's mappings (upcase_room entries is enough for the recommended
+  // table); more mappings than room fails with unsupported.
   task<result<void>> mount(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
-                           mount_options o = {});
+                           mount_options o = {}) {
+    return mount_with(dev, cache, upcase, o, copy_use::never);
+  }
+  // Mounts to save files from a disk whose main boot region is lost: by the backup, when it is
+  // needed (layout::from_backup). That can be of a volume that is no more, **so a file's bytes may
+  // be another's.** Never writes: a volume that is mounted so stays read-only. For who was asked;
+  // repair_from_copies() (check.hpp) mends the disk.
+  //
+  // A sector of a directory that cannot be read, the root's among them, is passed over, and its
+  // files are out of reach: next() counts it in dir_cursor::damaged, so the list says that names
+  // may be missing, and a name that is not found then fails with io, not not_found. When the
+  // up-case table cannot be read, only the letters a to z are found in either case.
+  task<result<void>> mount_from_copies(D& dev, std::span<std::byte> cache,
+                                       std::span<std::uint32_t> upcase) {
+    if (dev_ == nullptr)
+      pass_over_ = &volume::pass_over;
+    return mount_with(dev, cache, upcase, {.read_only = true}, copy_use::read);
+  }
 
   // Writes everything back (sync), clears VolumeDirty if its mount set it (a volume found
   // dirty stays dirty: it still needs a repair), and forgets the device. After an error
@@ -336,6 +357,27 @@ public:
     flush_ = block::flush_state();
     needs_repair_ = false;
     ++mount_number_; // no handle fits any more
+  }
+
+  // After abandon(), or a mount that failed, and before the next mount, which forgets them: adds to
+  // the first `count` places of `list` those sectors of the bitmap, the FAT and directories that
+  // were sent to the device while no flush has succeeded since, and gives the new count. The list
+  // stays in ascending order, with none twice, and what it has no room for is left out. The device
+  // may show these sectors and have lost them, and the next mount and its repair believe what it
+  // shows. So the next mount for writing of this volume, on the same medium, calls write_again()
+  // with each, in that order, and then sync(), before anything else. After writes_lost there are
+  // none: nothing that names the lost data was sent.
+  std::size_t take_unsafe(std::span<std::uint64_t> list, std::size_t count) noexcept {
+    return block::take_unflushed(std::span<cache_entry>(cache_), kind::boot, list, count);
+  }
+  // The next sync() writes what the device shows at this place, in its order: the bitmap and the
+  // FAT, then the directories. Also of a volume that needs a repair. io: it cannot be read.
+  [[gnu::noinline]] task<result<void>> write_again(std::uint64_t place) {
+    const auto there =
+        co_await sector(block::lba_at(place), block::kind_at<kind>(place), access::write);
+    if (!there)
+      co_return std::unexpected(there.error());
+    co_return result<void>{};
   }
 
   // Writes every dirty sector in three groups, each followed by a device flush: data (and
@@ -479,6 +521,16 @@ private:
   // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
+  // A sector could not be read, and a repair goes on without it: first the device shows that it is
+  // the sector, and that it still answers from the same medium (drive/detail/window.hpp), by a
+  // read of `lba`, which could be read before. Sector 0 has to be this volume's too, else io.
+  [[gnu::noinline]] task<result<void>> answers(std::uint64_t lba);
+  // Whether a boot region that was read now is of the volume that was mounted.
+  [[nodiscard]] bool same_volume(const layout& now) const noexcept {
+    return now.serial == l_.serial && now.volume_length == l_.volume_length &&
+           now.fat_offset == l_.fat_offset && now.heap_offset == l_.heap_offset &&
+           now.cluster_count == l_.cluster_count && now.root_cluster == l_.root_cluster;
+  }
 
   // Takes the answer to a flush: afterwards all that was written is safe, or waits in the
   // cache to be written again (io), or is lost (writes_lost).
@@ -514,10 +566,25 @@ private:
     needs_repair_ = true;
     set_dirty_flag_ = false;
   }
+  // After a sync: what is read next comes from the device.
+  void empty_cache() noexcept {
+    for (cache_entry& e : cache_)
+      e = {};
+  }
 
   // --- the boot region ---------------------------------------------------------------------
+  // What a mount does when only the backup boot region can be used: mount() refuses,
+  // mount_from_copies() reads by it, and repair_from_copies() (check.hpp) looks further, then
+  // writes the main one before anything else.
+  enum class copy_use : std::uint8_t { never, read, restored };
+  task<result<void>> mount_with(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
+                                mount_options o, copy_use copies);
   // The boot sector at `base` (0: main, 12: backup), parsed, its region's checksum checked.
   task<result<layout>> boot_region(std::uint64_t base, std::uint64_t blocks);
+  // Whether the backup may be asked when the main region failed with `why`: it cannot be read, or
+  // it is damaged and has exFAT's name still. What formats or partitions a device writes sector 0,
+  // and may leave an old sector 12.
+  [[gnu::noinline]] task<bool> backup_counts(error why);
 
   // Sets VolumeFlags in the main boot sector (outside the checksum) and makes it durable.
   [[gnu::noinline]] task<result<void>> write_flags(std::uint16_t flags);
@@ -653,6 +720,13 @@ private:
     bool wanted_broken = false;
     std::uint8_t benign_left = 0;            // secondaries left in a benign primary's set (6.3.2)
     std::uint32_t bad_sets = 0, orphans = 0; // for the checker
+    bool passed_over = false;                // a sector that load_or_pass() gave up
+    // After that: what was read of a set is worth nothing without the rest.
+    void pass_over() noexcept {
+      count = benign_left = 0;
+      ++bad_sets;
+      passed_over = true;
+    }
     // 8.2: a directory but the root holds no critical primary entry other than a file. The
     // checker clears in_root for a subdirectory; each such entry is counted in misplaced and
     // (with stop_on_broken) returned as step::broken for repair to delete. The root's are
@@ -681,6 +755,13 @@ private:
   // is needed; the cursor stays at the entry that needs it), corrupt. Broken sets and
   // secondary entries outside a set are skipped (counted in s). In detail/scan.hpp.
   step scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss, kind& mk) noexcept;
+
+  // load(), for a directory's scan. On a volume that was mounted to save files, a sector of the
+  // directory that cannot be read is passed over: the cursor moves behind it, and the answer is
+  // false. The scan then drops the set that it was in.
+  [[gnu::noinline]] task<result<bool>> load_or_pass(dir_cursor& c, std::uint64_t lba, kind k);
+  // Moves the cursor behind the sector, when the device still answers from the same medium.
+  task<result<void>> pass_over(dir_cursor& c);
 
   // What a search is for: a name in any spelling, or without one any set at all.
   struct wanted {
@@ -755,6 +836,9 @@ private:
   std::uint32_t next_free_ = 2, alloc_tried_ = 0;
   std::uint32_t time_ = timestamp(1980, 1, 1);
   volume_stats stats_{};
+  // Null but on a volume of mount_from_copies(), so that a program without that call does not link
+  // what it does.
+  task<result<void>> (volume::*pass_over_)(dir_cursor&) = nullptr;
 };
 
 } // namespace vtr::exfat

@@ -17,7 +17,7 @@ run each operation to completion, format, the clean-report check and seeded cont
 - Boot sectors with each field out of range refused; format at two sizes and with 4 KiB
   sectors, mounted clean with the label; mount refusals (not exFAT, a second mount, an
   up-case table with a bad checksum, too little up-case room); a damaged main boot region
-  mounted from the backup (nothing written into the main one) and both damaged refused; the
+  mounted from the backup (nothing written) and both damaged refused; the
   backup of a device whose sector 0 is FAT's, NTFS's, a partition table or zeros refused;
   VolumeDirty set while mounted, cleared by unmount, kept once found.
 - Files (long names, case-insensitive lookup in ASCII and Latin-1, reads at offsets,
@@ -91,10 +91,11 @@ every one of its writes with 512-byte clusters (a four-sector cache, three fault
 each, and a sixteen-sector one, two), and at every second with 4 KiB clusters (lost, torn
 and reordered unflushed writes). After each: the volume mounts, found dirty and refusing
 writes; at most one cross-link, and then two sets naming one chain (both names of the
-renamed file, or a growing directory's two sets); no cluster in use marked free, no bad
-chain, no bad boot region; the three untouched files read back exactly; a file synced
+renamed file, or a growing directory's two sets); no cluster in use marked free, at most
+one torn link, no bad boot region; the three untouched files read back exactly; a file synced
 before the cut reads back exactly. Then `repair()`: clean, never both names, every file
-the workload touched absent or holding bytes of one of its versions; then the other name
+the workload touched absent or holding bytes of one of its versions (one that a
+`repair_note` names may be longer: point 9); then the other name
 and two files removed and a file written into what they freed: clean, every file intact.
 `VTR_CRASH_DRAWS=16` multiplies the draws for a soak.
 
@@ -116,6 +117,33 @@ shows the issue order), on a volume whose only free clusters hold old bytes that
 like file entries: a directory grown into such a cluster never lists them (nor names a
 chain or a cluster the FAT and bitmap do not yet hold), and a file removed or truncated
 to 0 never names the bytes of the new file that reuses its clusters in the same sync.
+
+## exfat_unreadable_test
+
+`tests/exfat_unreadable_test.cpp`: what a cut tore cannot be read until it is written again
+(`memory_device::torn_blocks_fail`), with sectors of 512 and of 4096 bytes. `sim::search`
+looks for an evening after which a camera's card does not open, has lost a photo whose
+`sync()` had returned, takes a photo without saying on the disk that it is in use, or
+cannot take the next one: 300 seeds each; 200 each in which the camera is switched off
+four nights in a row while it repairs; 200 on a card whose main boot region is damaged or
+stays unreadable. In the end both boot regions say the same but for VolumeFlags and
+PercentInUse. Single cases: a bitmap that stays bad (read only, with `io`), both regions
+unreadable (`io`), and a backup with two FATs (`unsupported`).
+
+A card opened from its second boot region refuses a plain repair with nothing written, and
+the search then asks for the repair by name.
+
+Not covered, and why: a torn directory, FAT or data sector (exFAT has no copy: "Known
+hazards").
+
+## exfat_copies_test
+
+`tests/exfat_copies_test.cpp`: what the second boot region must never do. A disk that
+became another system's keeps every byte; a first region that failed once is not written
+over; a card that was changed for another during a repair is not written; and a repair
+asked for by name writes sector 0 back as it was on a whole card, and nothing on one whose
+bitmap calls the files' clusters free. With the bitmap's own cluster free the card does
+not mount. A sector 0 that stays bad when it is written leaves every other sector alone.
 
 ## exfat_mend_test
 
