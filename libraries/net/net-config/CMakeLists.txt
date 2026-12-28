@@ -9,7 +9,7 @@ vtr_test(NAME net_machine_test
   SOURCES tests/net_config_machine.cpp tests/net_config_machine_moves.cpp
           tests/net_config_machine_link.cpp tests/net_config_machine_card.cpp
           tests/net_config_machine_browser.cpp tests/net_config_machine_lossy.cpp
-          tests/net_config_machine_line.cpp
+          tests/net_config_machine_line.cpp tests/net_config_machine_crowd.cpp
           tests/net_config_names_contract.cpp
   DEPS net-config net-config-testing simulation TIMEOUT 60)
 vtr_test(NAME net_config_test

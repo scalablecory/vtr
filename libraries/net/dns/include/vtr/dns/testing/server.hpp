@@ -54,6 +54,9 @@ struct server_script {
   std::array<host_record, max_hosts> hosts{};
   reply mode = reply::answer;
   const char* broken = nullptr; // a name for which it says SERVFAIL, whatever its mode
+  // Unless unspecified: the IPv4 address of each name that is not in the table, as a server
+  // says it that sends every program to a page of its own.
+  io::ipv4_address any_other{};
   // A round-robin pool (pool.ntp.org's servers answer so): at most `answer_max` records an
   // answer, and with `rotate` each answer for a name starts one entry later than the last.
   unsigned answer_max = max_hosts;
@@ -103,6 +106,8 @@ inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
   const unsigned known = sc.count(asked, question.type);
   const auto how = sc.reply_for(asked);
   const bool hit = known > 0 && how == server_script::reply::answer;
+  const bool other = named == 0 && sc.any_other != io::ipv4_address{};
+  const bool other_hit = other && question.type == type_a && how == server_script::reply::answer;
   std::uint16_t flags = flag_qr | flag_rd | flag_ra;
   if (how == server_script::reply::truncated)
     flags |= flag_tc;
@@ -110,16 +115,22 @@ inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
     flags |= static_cast<std::uint16_t>(rcode::server_failure);
   else if (how == server_script::reply::refused)
     flags |= static_cast<std::uint16_t>(rcode::refused);
-  else if (named == 0)
+  else if (named == 0 && !other)
     flags |= static_cast<std::uint16_t>(rcode::name_error);
   const unsigned records = known < sc.answer_max ? known : sc.answer_max;
-  const bool soa = known == 0 && how == server_script::reply::answer && sc.negative_ttl != 0;
+  const bool soa =
+      known == 0 && !other_hit && how == server_script::reply::answer && sc.negative_ttl != 0;
   writer w(out);
-  w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? records : 0),
+  w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? records : other_hit ? 1 : 0),
                   static_cast<std::uint16_t>(soa ? 1 : 0), 0});
   w.write_question(asked, question.type, class_in);
   // The matches in table order, from the `first`-th, wrapping.
   const unsigned first = sc.rotate && known > 0 ? sc.turn % known : 0;
+  if (other_hit) {
+    std::byte a[4];
+    store_be32(a, sc.any_other.value);
+    w.write_record(asked, type_a, class_in, host_record{}.ttl, a);
+  }
   for (unsigned k = 0; hit && k < records; ++k) {
     unsigned want = (first + k) % known;
     for (std::size_t i = 0; i < server_script::max_hosts; ++i) {
