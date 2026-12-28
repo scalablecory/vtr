@@ -4,14 +4,19 @@
 //   - every line that the program gets is one that somebody typed, from its first character to its
 //     last, in the order in which they were typed, and none twice;
 //   - so none of the board's own words, which a port with its echo on sends back, is ever one;
-//   - of the lines that the program did not get, the terminal was told before it got a later one;
+//   - of each loss the terminal was told before the program got a later line, but for what came
+//     through a port that closed before the first read;
 //   - a line is lost for one of these causes alone: it is longer than 80 characters; the program
-//     had not read for five seconds, or not yet; its port sends back what it gets, or did a moment
-//     ago; the port was open before the first read, and has not answered the question yet; the bus
-//     was reset; and where none of them was, the terminal is told of no loss;
+//     had not read for five seconds, or not yet; its port sends back what it gets, or did since it
+//     was opened; the port was open before the first read, and closed before it had answered the
+//     question, or sent more than 64 characters before that; the bus was reset; more was said than
+//     the board keeps (said_too_much()); and where none of them was, the terminal is told of no
+//     loss;
 //   - after a new opening without an echo, a line is heard.
 // What the model forgives: an echo later than 60 ms after the port has read the text (typing.hpp
-// says what a later one can do), and a last line without an end.
+// says what a later one can do), a last line without an end, and a line that somebody types while
+// the echo goes on, whose letters and whose Enter come double: it is given so, but never with other
+// words of the board.
 #include <algorithm>
 #include <coroutine>
 #include <cstddef>
@@ -48,7 +53,13 @@ struct noted_text {
   serial& to;
   std::vector<entry>& log;
   static constexpr std::string_view question = serial::question;
-  static constexpr std::size_t kept = serial::kept;
+  static constexpr std::size_t kept = serial::kept, long_enough = serial::long_enough;
+  [[nodiscard]] auto far() const { return to.far(); }
+  [[nodiscard]] bool said_since(std::uint32_t from) const { return to.said_since(from); }
+  [[nodiscard]] auto said(std::uint32_t from, std::string_view heard, bool ended, bool anew) const {
+    return to.said(from, heard, ended, anew);
+  }
+  void end_shown() { to.end_shown(); }
   void add(std::string_view text) {
     if (text.starts_with("[") && text.size() > 1)
       log.push_back({false, std::string(text)});
@@ -73,6 +84,7 @@ struct world : bench {
   unsigned compute_after_line = 0;        // ms, once, without a look at what is typed
   bool says_meanwhile = false;            // then the device is polled, and the reader is not
   std::optional<std::uint64_t> read_at{}; // when it read last
+  bool served_a_read = false;             // the device was polled since the first read began
   [[nodiscard]] bool reads_now() const {
     return program.valid() && !program.done() && computes == nullptr;
   }
@@ -89,6 +101,7 @@ struct world : bench {
   bool echoed = false; // since the port was opened, it did
   // The program's first read found the port open, and the question is not answered yet.
   bool asks_late = false;
+  std::size_t late_bytes = 0; // that came since then
   std::uint64_t asked_until = ~std::uint64_t{0};
   bool was_away = false; // the program, for too long
   std::uint64_t away_at = 0, arrived_at = 0, quiet_from = 0;
@@ -98,8 +111,9 @@ struct world : bench {
   // The line that the device has got so far, and those that it has.
   struct line {
     std::string what;
-    bool typed;
+    bool typed; // each character of it
     bool may_go = false;
+    bool some_typed = false;
   };
   line so_far{"", true};
   std::vector<line> came{};
@@ -116,8 +130,10 @@ struct world : bench {
     // which begins when the program is back.
     was_away = was_away && cable.now() - std::max(arrived_at, away_at) < 60 * ticks_per_ms;
     if (reads_now()) {
-      if (!read_at && open)
+      if (!read_at && open) {
         asks_late = true;
+        late_bytes = 0;
+      }
       read_at = cable.now();
     } else if (!read_at || cable.now() - *read_at > 4900 * ticks_per_ms) {
       was_away = true;
@@ -125,6 +141,8 @@ struct world : bench {
     }
     if (was_away)
       cause();
+    if (reads_now() && out.empty()) // it holds nothing back
+      was_away = false;
     // Without a read the device leaves in the computer what may hide the answer.
     if (!reads_now())
       quiet_from = cable.now();
@@ -133,8 +151,22 @@ struct world : bench {
       asks_late = false;
       asked_until = ~std::uint64_t{0};
     }
-    if (echoed || asks_late)
+    if (echoed || (asks_late && late_bytes > 64) || said_too_much())
       cause();
+  }
+  // Whether more text may come back, or is still to go out, than the board keeps: then it cannot
+  // compare what comes with it. What the computer has read is forgotten after two spans of 250 ms
+  // in each of which the program read and nothing came.
+  std::uint32_t read_before = 0, read_since = 0; // the span before this one, and this one
+  std::uint64_t span_from = 0;
+  [[nodiscard]] bool said_too_much() {
+    const auto far = text.far();
+    const std::uint64_t still_from = std::max({arrived_at, quiet_from, span_from});
+    if (cable.now() - still_from > 260 * ticks_per_ms) {
+      read_before = std::exchange(read_since, far.at);
+      span_from = cable.now();
+    }
+    return far.end - read_before > noted_text::kept;
   }
 
   std::uint32_t state;
@@ -142,6 +174,7 @@ struct world : bench {
     also = [this] {
       if (computes != nullptr)
         return;
+      served_a_read = served_a_read || reads_now();
       if (keys.serve(noted, chip))
         device.poll();
       (void)keys.resume();
@@ -176,6 +209,7 @@ struct world : bench {
     stop.emplace();
     program = read_lines(stop->token());
     program.handle().resume();
+    look_for_causes(); // it may be stopped before the next turn
   }
   void stop_reading() {
     if (stop)
@@ -242,15 +276,23 @@ struct world : bench {
   void arrived(const byte& one) {
     const char c = one.what;
     arrived_at = cable.now();
+    ++late_bytes;
     if (std::exchange(after_cr, c == '\r') && c == '\n')
       return;
     so_far.typed = so_far.typed && one.typed;
+    so_far.some_typed = so_far.some_typed || one.typed;
     so_far.may_go = so_far.may_go || one.may_go;
     if (c != '\r' && c != '\n') {
       so_far.what.push_back(c);
       if (so_far.what.size() > vtr::usb_device::typed_line::most)
         so_far.may_go = caused = true;
       return;
+    }
+    // The Enter of a line whose letters come double does so too.
+    if (so_far.what.empty() && !came.empty()) {
+      const line& before = came.back();
+      so_far.some_typed =
+          so_far.some_typed || (before.some_typed && !before.typed && !before.what.empty());
     }
     came.push_back(std::exchange(so_far, {"", true}));
   }
@@ -285,13 +327,23 @@ struct world : bench {
       run(1, false);
     settle();
     look_for_causes();
+    if (asks_late)
+      cause();
     (void)dtr(false);
     open = echoed = asks_late = false;
+    forget_unread();
     broken_off();
+  }
+  // Before the first read nobody can say whether what came was typed: it goes with its opening, and
+  // without a word.
+  void forget_unread() {
+    if (!served_a_read)
+      came.clear();
   }
   void reset() {
     settle();
     cause();
+    forget_unread();
     open = echoed = asks_late = false;
     broken_off();
     (void)host.meet();
@@ -302,7 +354,12 @@ struct world : bench {
   void judge() {
     std::size_t at = 0; // the lines before it are given, or known as lost
     bool told = false, noticed = false;
-    unsigned lost = 0; // since the last line that was given
+    // Since the last line that was given: one notice tells of all that was lost before the next.
+    unsigned lost = 0, notices = 0;
+    const auto may_be = [](const line& came, const std::string& given) {
+      const bool doubled = came.some_typed && given.find_first_of("W[") == std::string::npos;
+      return (came.typed || doubled) && came.what == given;
+    };
     const auto said = [](const std::string& what) { return "<" + what + ">"; };
     for (const entry& one : log) {
       // A notice right before a line may be of what came behind it: the reader goes on when a line
@@ -314,10 +371,11 @@ struct world : bench {
           return;
         }
         told = true;
+        ++notices;
         continue;
       }
       std::size_t found = at;
-      while (found < came.size() && !(came[found].typed && came[found].what == one.what))
+      while (found < came.size() && !may_be(came[found], one.what))
         ++found;
       if (found == came.size()) {
         fault = "given, and not typed so, or out of order, or twice: " + said(one.what);
@@ -336,7 +394,9 @@ struct world : bench {
         return;
       }
       at = found + 1;
-      told = after_notice;
+      // With a loss before it one of them is of that, and only a second one of what came behind.
+      told = after_notice && notices > (lost != 0 ? 1u : 0u);
+      notices = 0;
     }
     for (std::size_t n = at; n < came.size(); ++n)
       if (came[n].typed) {
@@ -349,6 +409,7 @@ struct world : bench {
 // The worlds that a seed chooses from. Each flag adds what can happen.
 struct kinds {
   bool echo = true, resets = true, computes = true, again = true;
+  bool echo_comes_on = true; // in an open port, with a new opening beside it or without a sign
 };
 
 std::string live(std::uint32_t seed, const kinds& may, std::string& story) {
@@ -356,6 +417,8 @@ std::string live(std::uint32_t seed, const kinds& may, std::string& story) {
   unsigned typed = 0, said = 0;
   w.lag = w.random(4) == 0 ? w.random(60) : 0;
   w.packet = std::size_t{1} << w.random(7);
+  // Enter in most terminals, in one that sends both, and the line end of a script.
+  const std::string line_end = std::vector<std::string>{"\r", "\r\n", "\n"}[w.random(3)];
   const auto echo_now = [&] { return may.echo && w.random(3) == 0; };
   const auto note = [&](const char* what, unsigned much = 0) {
     story += what;
@@ -368,13 +431,16 @@ std::string live(std::uint32_t seed, const kinds& may, std::string& story) {
   if (!w.plug_in())
     return "the computer does not meet the device";
   for (unsigned step = 0; step < 25; ++step) {
+    if (may.echo_comes_on && w.open && !w.echoes && w.random(8) == 0) {
+      note("echo-on"); // a program beside it ends, and puts back what it found
+      w.echoes = w.echoed = true;
+    }
     switch (w.random(14)) {
     case 0:
     case 1: { // open, perhaps beside another program
       if (w.open && !may.again)
         break;
-      // Beside an open port it can only go off (`stty -echo`): the reader does not see it come on.
-      const bool echo = w.open ? w.echoes && w.random(2) == 0 : echo_now();
+      const bool echo = w.open ? (w.echoes || may.echo_comes_on) && w.random(2) == 0 : echo_now();
       note(w.open ? (echo ? "again-echo" : "again") : (echo ? "open-echo" : "open"));
       w.raise(echo, may.again && w.random(3) == 0);
       break;
@@ -433,11 +499,15 @@ std::string live(std::uint32_t seed, const kinds& may, std::string& story) {
       if (!w.open)
         break;
       std::string what;
-      for (unsigned n = 1 + w.random(3); n != 0; --n)
-        what += "T" + std::to_string(++typed) + std::string(w.random(30), 'x') +
-                (w.random(12) == 0 ? std::string(80, 'y') : "") + "\r";
+      for (unsigned n = 1 + w.random(3); n != 0; --n) {
+        what += "T" + std::to_string(++typed);
+        // Letters that hardly another line ends with: then it would be asked about.
+        for (unsigned more = w.random(30) + (w.random(12) == 0 ? 80 : 0); more != 0; --more)
+          what += static_cast<char>('a' + w.random(26));
+        what += line_end;
+      }
       if (w.random(3) == 0)
-        what.resize(what.size() - 1 - w.random(3)); // its end comes later, or never
+        what.resize(what.size() - line_end.size() - w.random(3)); // its end comes later, or never
       note("type", static_cast<unsigned>(what.size()));
       w.type(what);
       w.run(w.random(20), w.random(4) != 0);
@@ -503,23 +573,37 @@ void search(const char* name, std::uint32_t seeds, const kinds& may) {
 } // namespace
 
 TEST_CASE("usb-device typing at random: one terminal at a time, and a program that reads") {
-  search("plain", 300, {.echo = false, .resets = false, .computes = false, .again = false});
+  search(
+      "plain", 300,
+      {.echo = false, .resets = false, .computes = false, .again = false, .echo_comes_on = false});
 }
 
 TEST_CASE("usb-device typing at random: a second program opens the port beside the first") {
-  search("again", 300, {.echo = false, .resets = false, .computes = false, .again = true});
+  search(
+      "again", 300,
+      {.echo = false, .resets = false, .computes = false, .again = true, .echo_comes_on = false});
+}
+
+TEST_CASE("usb-device typing at random: an echo that comes on in an open port") {
+  search("echo comes on", 300,
+         {.echo = false, .resets = false, .computes = false, .again = true, .echo_comes_on = true});
 }
 
 TEST_CASE("usb-device typing at random: resets of the bus") {
-  search("resets", 300, {.echo = false, .resets = true, .computes = true, .again = false});
+  search("resets", 300,
+         {.echo = false, .resets = true, .computes = true, .again = false, .echo_comes_on = false});
 }
 
 TEST_CASE("usb-device typing at random: ports that echo, and a computer that stalls") {
-  search("echo", 300, {.echo = true, .resets = false, .computes = false, .again = false});
+  search(
+      "echo", 300,
+      {.echo = true, .resets = false, .computes = false, .again = false, .echo_comes_on = false});
 }
 
 TEST_CASE("usb-device typing at random: a program that computes") {
-  search("computes", 300, {.echo = false, .resets = false, .computes = true, .again = false});
+  search(
+      "computes", 300,
+      {.echo = false, .resets = false, .computes = true, .again = false, .echo_comes_on = false});
 }
 
 TEST_CASE("usb-device typing at random: all of it") { search("all", 600, {}); }

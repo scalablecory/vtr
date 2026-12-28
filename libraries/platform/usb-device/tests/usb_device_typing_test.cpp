@@ -102,7 +102,7 @@ TEST_CASE("usb-device typing: a paste of 10,000 characters is read whole and sho
       left.remove_prefix(part.size());
     seen += d.take_one();
   }
-  seen += d.read(20);
+  seen += d.read(50); // the last LF waits: another one behind it would be the board's own
   CHECK(d.lines == want);
   CHECK(seen == shown);
   CHECK_EQ(d.wrong(), "");
@@ -196,7 +196,7 @@ TEST_CASE("usb-device typing: after five seconds without a reader nothing makes 
   CHECK(!d.chip.watching());                           // and the processor can sleep
   CHECK_EQ(d.read(5), "");
   work.end();
-  CHECK_EQ(d.read(5), cut_text);  // once
+  CHECK_EQ(d.read(25), cut_text); // once
   CHECK(d.type("n\rlamp off\r")); // the rest of a line whose beginning is lost is none
   CHECK_EQ(d.read(5), std::string(lost_text) + "lamp off\r\n");
   CHECK(d.lines == (all{"go", "lamp off"}));

@@ -66,7 +66,8 @@ template <std::size_t Kept>
 void serial<Kept>::close() noexcept {
   came_back();
   reader_ = reader::away;
-  asleep_ = dtr_ = port_closed_ = empty_first_ = watching_ = unheard_.cut = false;
+  asleep_ = dtr_ = port_closed_ = empty_first_ = watching_ = false;
+  unheard_ = {};
   tell(detail::listener::sign::reset);
 }
 
@@ -113,7 +114,8 @@ reply serial<Kept>::request(auto& cable, const usb::setup_packet& what) noexcept
     } else if (dtr_) {
       reader_left(cable);
       port_closed_ = true;
-      dtr_ = unheard_.cut = false;
+      dtr_ = false;
+      unheard_ = {}; // whoever typed it is gone, and it may have been an echo
       early_ = 0;
       lay_at_ = clock_.now();
       tell(detail::listener::sign::closed);
@@ -174,8 +176,10 @@ void serial<Kept>::sent(auto& cable, std::uint8_t endpoint) noexcept {
       taken(cable);
     return;
   }
-  if (what == packet::ask && reader_ == reader::there) // and not one who came meanwhile
+  if (what == packet::ask && reader_ == reader::there) { // and not one who came meanwhile
+    listener_->asked_behind = head_;
     tell(detail::listener::sign::asked);
+  }
   if (what == packet::none || what == packet::ask)
     return;
   in_a_line_ = flying_in_a_line_;
@@ -197,7 +201,7 @@ void serial<Kept>::received(auto& cable, std::uint8_t endpoint, std::uint8_t siz
     std::array<char, packet_bytes> bytes{};
     cable.read(detail::serial_out, std::as_writable_bytes(std::span(bytes).first(size)));
     const char last = bytes[size - 1];
-    unheard_ = {.any = true, .cut = last != '\n' && last != '\r'};
+    unheard_ = {.any = true, .cut = last != '\n' && last != '\r', .cr = last == '\r'};
   }
   cable.receive(detail::serial_out);
 }
@@ -209,6 +213,59 @@ auto serial<Kept>::hear_with(detail::listener& who) noexcept -> unheard {
   if (reader_ != reader::away || dtr_)
     tell(detail::listener::sign::there);
   return unheard_;
+}
+
+template <std::size_t Kept>
+bool serial<Kept>::said_since(std::uint32_t from) const noexcept {
+  if (head_ - from >= long_enough)
+    return true;
+  for (count n = from; n != head_; ++n)
+    if (kept_[n % Kept] == '\n')
+      return true;
+  return false;
+}
+
+template <std::size_t Kept>
+bool serial<Kept>::said(std::uint32_t from, std::string_view heard, bool ended,
+                        bool anew) const noexcept {
+  if (ended && heard.ends_with("^M")) // the carriage return, as Linux shows it without icrnl
+    heard.remove_suffix(2);
+  const count oldest = tail_ > Kept ? tail_ - static_cast<count>(Kept) : 0;
+  const auto line_begins = [&](count at) { return at == oldest || kept_[(at - 1) % Kept] == '\n'; };
+  // From the end of `heard` and of what was said before `end` back to where one of them begins.
+  const auto same = [&](count end) {
+    std::size_t left = heard.size();
+    count at = end;
+    for (; left != 0 && !line_begins(at); --at) {
+      const char said = kept_[(at - 1) % Kept];
+      const bool control = static_cast<unsigned char>(said) < ' ' || said == '\x7f';
+      if (heard[left - 1] == said)
+        --left;
+      else if (control && left > 1 && heard[left - 2] == '^' &&
+               heard[left - 1] == static_cast<char>(said ^ 0x40))
+        left -= 2;
+      else // the program's words behind half a line, here and there another
+        return ended && end - at >= long_enough && kept_[end % Kept] == '\r';
+    }
+    const std::size_t much = end - at;
+    if (heard.empty())
+      return anew;
+    if (much == 0 || (!ended && much < long_enough))
+      return false;
+    const bool whole = line_begins(at);
+    while (end != head_ && kept_[end % Kept] != '\r' && kept_[end % Kept] != shown_end)
+      ++end;
+    if (end == head_ || kept_[end % Kept] == '\r') // the program's
+      return true;
+    // It was typed, and so may the next be that ends like it, as those of a paste do.
+    return left != 0 ? much >= long_enough : anew || whole;
+  };
+  for (count end = head_ - from < head_ - oldest ? from : oldest; end != head_; ++end) {
+    const char next = kept_[end % Kept];
+    if ((!ended || next == '\r' || next == shown_end) && same(end))
+      return true;
+  }
+  return false;
 }
 
 template <std::size_t Kept>
@@ -295,8 +352,10 @@ template <std::size_t Kept>
 void serial<Kept>::send_text(auto& cable) noexcept {
   std::array<char, packet_bytes - 1> piece;
   const std::size_t much = std::min(size(), piece.size());
-  for (std::size_t n = 0; n < much; ++n)
-    piece[n] = kept_[static_cast<count>(head_ + n) % Kept];
+  for (std::size_t n = 0; n < much; ++n) {
+    const char c = kept_[static_cast<count>(head_ + n) % Kept];
+    piece[n] = c == shown_end ? '\r' : c;
+  }
   flying_size_ = static_cast<std::uint8_t>(much);
   dropped_ = false;
   flying_in_a_line_ = piece[much - 1] != '\n';

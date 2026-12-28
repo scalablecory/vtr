@@ -132,6 +132,9 @@ public:
   // The same for a computer that does not take the question, in an opening in which the board has
   // said nothing: nothing can have come back.
   static constexpr time::duration asked_within = time::seconds(1);
+  // A line that went out may come back for so long, and up to twice that; longer, when something
+  // else came meanwhile that may hide it.
+  static constexpr time::duration comes_back_within = time::milliseconds(250);
 
   // The await of one read. `What` is typed_line or char; with a token it gives an optional, empty
   // when it was stopped.
@@ -152,8 +155,10 @@ public:
   [[nodiscard]] reading<char, true> read(io::cancel_token stop) noexcept;
 
   // For the part of the board, after each device::poll(): takes what came to `text`, a serial, and
-  // shows it there. True when the device wants to be polled again for it.
-  bool serve(auto& text, auto& cable) noexcept;
+  // shows it there. True when the device wants to be polled again for it. `rested` is false when
+  // the program has computed since the last call, and never slept: what comes to a waiting read
+  // then may be as old as that.
+  bool serve(auto& text, auto& cable, bool rested = true) noexcept;
   // Resumes a task whose read has ended, if there is one. From the program's loop only.
   bool resume() noexcept;
   // As it was made, for another `text`. No task waits.
@@ -179,16 +184,44 @@ private:
   // A port was closed at this place: what came until then is another program's.
   struct border {
     bool here = false;
-    bool doubtful = false; // that may have been the board's own text, sent back
-    bool deaf = false;     // it was: that port did so
-    bool echo = false;     // the echo of its question may be in it
-    bool lost = false;     // the end of it was lost in a reset
+    bool deaf = false; // that port sent back what it got
+    bool echo = false; // the echo of its question may be in it
+    bool lost = false; // the end of it was lost in a reset
   };
-  // The question of this opening. While it is open, an echo may still come; while it is also not
-  // quiet, all that comes may be one. `after_text`: other text may have gone out before it.
+  // The last question. While it is open, an echo may still come; while it is also not quiet, all
+  // that comes may be one. `after_text`: other text may have gone out before it.
   struct asking {
     bool open = false, quiet = false, after_text = false;
     bool counted = false; // it is quiet, and before_ was set then
+    // It was asked because of what is here, or before all else in this opening, and nobody has set
+    // the port up since. Else what is here may be of a time in which the port did send back what it
+    // got.
+    bool vouches = false;
+    // Words that the board has said have come while nobody has answered yet: when there is no more
+    // room to wait, all goes.
+    bool suspects = false;
+    // While it waited, lines went that may have been the board's: the echo may have come on after
+    // the port had read the question, so that silence is no answer.
+    bool stale = false;
+    // It was asked once more in the middle of a long paste: only its echo counts, and until a
+    // pause.
+    bool aside = false;
+  };
+  // What the board has said, as long as it may come back from a port whose echo was switched on
+  // while it was open.
+  struct own_words {
+    bool here = false;
+    // The text from `old` on may come back. Each comes_back_within, if nothing has come that may
+    // hide it, `old` moves up to where `newer` was, and that to the end.
+    std::uint32_t old = 0, newer = 0;
+    // Words went out since then of which the text here is not kept: any line may be one.
+    bool old_unknown = false, newer_unknown = false;
+    // Since `newer` not all was a paste whose lines end as the board's do: the program said
+    // something, or a line ended with CR or LF alone. Such a paste may be longer than what is kept.
+    bool other = false;
+    bool found = false; // the line that was looked at last is one of them, as far as they are kept
+    time::instant moved_at{};
+    detail::progress seen{}; // at the last look
   };
   // Linux sends a control character back as '^' and a letter.
   static constexpr std::string_view question_shown = "^A^B";
@@ -198,8 +231,20 @@ private:
   void forget(const waiter& who) noexcept;
   void mark_border() noexcept;
   [[nodiscard]] bool echo_may_come() const noexcept;
+  // What waits here for the question's echo to go on; not what is typed.
+  [[nodiscard]] std::size_t hidden() const noexcept {
+    return echo_may_come() || (border_.here && border_.echo) ? echoed_ : 0;
+  }
+  void ask(time::instant now, bool after_text) noexcept;
+  void see_what_was_said(auto& text) noexcept;
+  void forget_words(auto& text, std::uint32_t place) noexcept;
+  // What comes next: it was typed, or it may be the board's own words, and typed_ is its length; or
+  // it is too little to tell.
+  enum class whose : std::uint8_t { typed, own, wait };
+  whose tell_whose(auto& text) noexcept;
   void see_whether_quiet(auto& text) noexcept;
   void begin(auto& text) noexcept;
+  void begin_late(auto& text) noexcept;
   bool take(auto& text, auto& cable) noexcept;
   void look_for_echo(auto& text, std::size_t from) noexcept;
   void sends_back(auto& text) noexcept;
@@ -225,6 +270,7 @@ private:
   // The border behind what is here, and the one behind the packet that waits.
   border border_{}, next_border_{};
   asking asked_{};
+  own_words own_{};
   bool begins_ = false;  // a read has begun since the last serve()
   bool reads_ = false;   // one went on when that ended
   bool backlog_ = false; // what comes is older than `patience`
@@ -238,7 +284,11 @@ private:
   std::uint8_t at_ = 0, size_ = 0;
   std::uint8_t echoed_ = 0; // the last characters of it that may begin the question's echo
   std::uint8_t before_ = 0; // the first ones, that came before the question was quiet
-  bool lost_ = false;       // something was thrown away, and nobody was told
+  std::uint8_t typed_ = 0;  // the first ones, that are known not to be the board's
+  // The next one came after a pause, or behind the board's own words or a line that ended
+  // otherwise.
+  bool begins_anew_ = true;
+  bool lost_ = false; // something was thrown away, and nobody was told
   part part_ = part::whole;
   bool skipped_ = false;  // characters of a line that is cut went since that was told
   bool after_cr_ = false; // an LF now belongs to the CR before it
