@@ -2887,15 +2887,17 @@ Done:
   - [ ] `check.py gate NAME --price` says what the gate would take, and runs nothing.
   - [ ] `tools/gate.py`'s steps are a table, before another step is added: each is now
     named in some eight places of `cmd_gate`.
-- [ ] **N160.** What tools batch 24 found silent and left (2026-12-27). Unknown names and
+- [x] **N160.** What tools batch 24 found silent and left (2026-12-27). Unknown names and
   options given twice were tried on `check.py`, `footprint.py`, `mutate.py`, `merge.py`
-  and `usage.py`; these four remain.
-  - [ ] `footprint.py check BINARY` without a rule says "ok". A CMake caller may pass an
-    empty list on purpose, so look at the callers first.
-  - [ ] `footprint.py` with a binary that is not there ends with a traceback (exit 1), not
-    with a line that names the file.
-  - [ ] `mutate.py --only N -p nosuch` ignores the preset for an entry with a `cmd`.
-  - [ ] `check.py test --plan` ignores `--repeat`, `--show` and `--yes`.
+  and `usage.py`; these four remained. (Tools batch 25, 2026-12-27.)
+  - [x] `footprint.py check BINARY` without a rule is refused (exit 2); it said "ok". No
+    test of the twelve build trees at hand passes an empty list.
+  - [x] `footprint.py` names a binary that is not there or that nm cannot read, and an nm
+    that is not installed, in one line (exit 2); each was a traceback.
+  - [x] `mutate.py -p nosuch` is refused, also for an entry with a `cmd`, and a preset that
+    no selected entry uses is said to change nothing.
+  - [x] `check.py test --plan` refuses the options of a run by name: `--repeat`, `--load`,
+    `--before`, `--show`, `--timeout`, `--yes`, `-j` and `-k`.
 - [x] **N161.** `py_lint.py` reports an operator with a space on one side only
   (`lines =[`), a comment one space behind code, and a comma without a space in a file that
   has them elsewhere. An Edit whose strings end in a space loses it: six lines of tools

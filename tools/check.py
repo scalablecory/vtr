@@ -1048,11 +1048,20 @@ def presets_named(text):
     return list(dict.fromkeys(presets))
 
 
+# The options of `test` that say how it builds and runs.
+OF_A_RUN = ('repeat', 'load', 'before', 'show', 'timeout', 'yes', 'jobs', 'keep_going')
+
+
 def cmd_test(args):
     changed = getattr(args, 'changed', False)
     # The two compilers' warnings and frames differ, so a change is tested on both.
     presets = presets_named(args.preset if args.preset is not None else
                             'linux-gcc,linux-clang' if changed else 'linux-gcc')
+    idle = ['--' + name.replace('_', '-') for name in OF_A_RUN if getattr(args, name, None)] \
+        if getattr(args, 'plan', False) else []
+    if idle:
+        print('[FAIL] --plan builds and runs nothing, so it does not go with %s' % ', '.join(idle))
+        return DID_NOT_RUN
     if changed:
         names = gate.changed_components()
         if names is None:
