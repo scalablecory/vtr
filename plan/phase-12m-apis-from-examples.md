@@ -2181,6 +2181,12 @@ and is not changed, so nothing that is new here is used by an image yet.
         | 6 s | 3 s | 3.01 s | 0.01 s |
 
         Wanted: ask for each neighbor again when the cable is back.
+      - [ ] Linux turns a device off a moment before it deletes it. A program that looks
+        between the two says "tap0 is down. Turn it on: ...", which cures nothing, and
+        right after it "there is no tap0. Make it: ...". Seen once, on a busy machine
+        (2026-12-27); `plant_pot_first.py` passes over that line. Wanted: `down` is told
+        when a second look, some 100 ms later, finds it so still (`network_card` has no
+        timer of its own).
       - [ ] A device that is another user's (`not_allowed`) has met no real second user: a
         namespace here has one.
       - [ ] The guide's lines with `sudo`, outside a namespace, and a browser there, have
