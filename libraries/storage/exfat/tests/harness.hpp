@@ -113,6 +113,9 @@ struct fs {
   exfat::result<void> mount(exfat::mount_options o = {}) {
     return wait(drive.dev, vol.mount(drive.dev, mem, room, o));
   }
+  exfat::result<void> mount_from_copies() {
+    return wait(drive.dev, vol.mount_from_copies(drive.dev, mem, room));
+  }
   exfat::result<void> unmount() { return wait(drive.dev, vol.unmount()); }
   exfat::result<void> sync() { return wait(drive.dev, vol.sync()); }
   exfat::result<exfat::file> open(std::string_view p, exfat::open_mode m = {}) {
@@ -189,10 +192,13 @@ struct fs {
     std::vector<std::uint64_t> bits(exfat::repair_bitmap_words(vol.geometry()));
     return wait(drive.dev, exfat::repair(vol, std::span(bits), out, notes));
   }
-  // For a volume that was mounted from its second boot region: writes the first one again.
+  // Of a card that is not mounted. Afterwards it is, when this succeeds.
   exfat::result<exfat::check_report> repair_from_copies() {
+    if (auto r = mount_from_copies(); !r)
+      return std::unexpected(r.error());
     std::vector<std::uint64_t> bits(exfat::repair_bitmap_words(vol.geometry()));
-    return wait(drive.dev, exfat::repair(vol, std::span(bits), {.from_copies = true}));
+    vol.abandon();
+    return wait(drive.dev, exfat::repair_from_copies(vol, drive.dev, mem, room, bits));
   }
 };
 

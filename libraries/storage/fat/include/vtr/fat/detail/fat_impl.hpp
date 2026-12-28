@@ -89,8 +89,9 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
-task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std::byte> cache,
-                                                           mount_options o) {
+task<result<void>>
+volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache, mount_options o,
+                                             copy_reader by_copies, bool restores) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
   const io::block_geometry disk = dev.geometry();
@@ -121,8 +122,8 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
   l_.sector_size = ss_; // for the first read
   l_.total_sectors = disk.block_count;
   ro_ = true; // nothing is written before the boot sector is checked
-  needs_repair_ = met_copy_ = unproven_ = false;
-  copies_ = copy_use::never;
+  needs_repair_ = met_copy_ = unproven_ = tells_copy_ = false;
+  by_copies_ = by_copies;
   // FAT32's backup, when sector 0 cannot be read. One that can be read and is no FAT's is another
   // system's, whatever an old volume left behind it.
   auto boot = co_await sector(0, kind::boot, access::read);
@@ -138,13 +139,15 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
         parsed->reserved <= detail::backup_boot_sector ||
         load_le16(*boot + 50) != detail::backup_boot_sector)
       co_return std::unexpected(error::io); // what is wrong is that sector 0 cannot be read
+    if (by_copies == nullptr && !restores)
+      co_return std::unexpected(error::reads_copy);
     parsed->from_backup = met_copy_ = true;
   }
   if (!parsed)
     co_return std::unexpected(parsed.error());
   l_ = *parsed;
   ro_ = o.read_only || disk.read_only;
-  copies_ = o.from_copies ? copy_use::given : copy_use::told; // until it takes writes
+  tells_copy_ = true; // until it takes writes
   if (o.date != 0)
     set_time(o.date, o.time);
   free_count_ = 0xffffffffu;
@@ -204,12 +207,18 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
       c = n;
     }
   }
-  unproven_ = needs_repair_ && l_.from_backup; // only a repair that is asked for that writes it
-  if (!ro_ && !needs_repair_)
-    copies_ = copy_use::never;
+  // The mark goes into the first FAT, then into the second. A cut in the first of these writes can
+  // take that sector, so the other one has to be there: when an earlier cut took it, a repair
+  // writes it first. Not this mount: after a read that failed it could be another card by now.
+  if (!ro_ && !needs_repair_ && l_.type != fat_type::fat12 && l_.mirrored && l_.num_fats > 1) {
+    const std::uint64_t lba = std::uint64_t{l_.reserved} + l_.fat_sectors;
+    const auto second = co_await sector(lba, kind::boot, access::read);
+    needs_repair_ = !second;
+  }
   // The last step: a mount that fails before it leaves the volume clean. One that needs a repair
   // takes no writes until repair(), which marks it.
   if (!ro_ && !needs_repair_) {
+    tells_copy_ = false;
     if (auto r = co_await set_dirty_flag(true); !r)
       co_return r;
     set_dirty_flag_ = marked_dirty_ = true;

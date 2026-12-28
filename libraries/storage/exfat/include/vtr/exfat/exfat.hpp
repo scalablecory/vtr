@@ -315,16 +315,25 @@ public:
   D& device() const noexcept { return *dev_; }
 
   // --- mount and unmount -------------------------------------------------------------------
-  // Uses the main boot region, or the backup when the main one cannot be read, or is damaged and
-  // its first sector still has exFAT's name. A sector 0 without that name fails with not_exfat: it
-  // may be another file system's or a partition table, over a device whose old exFAT backup is
-  // still there. A sector 0 that cannot be read may be such a one too, so a volume mounted from
-  // the backup (layout::from_backup) is only read: every write fails with reads_copy, until a
-  // repair() (check.hpp) that is told to use the copy has written the main region again.
-  // `upcase`: room for the up-case table's mappings (upcase_room entries is enough for the
-  // recommended table); more mappings than room fails with unsupported.
+  // **A volume that writes never reads from a copy, and a volume that reads from a copy never
+  // writes.** So mount() uses the main boot region alone. When that cannot be read, or is damaged
+  // and its first sector still has exFAT's name, and the backup is that of a volume that is here,
+  // it fails with reads_copy. A sector 0 without that name is not_exfat: it may be another file
+  // system's or a partition table, over a device whose old exFAT backup is still there. `upcase`:
+  // room for the up-case table's mappings (upcase_room entries is enough for the recommended
+  // table); more mappings than room fails with unsupported.
   task<result<void>> mount(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
-                           mount_options o = {});
+                           mount_options o = {}) {
+    return mount_with(dev, cache, upcase, o, copy_use::never);
+  }
+  // Mounts to save files from a disk whose main boot region is lost: by the backup, when it is
+  // needed (layout::from_backup). That can be of a volume that is no more, **so a file's bytes may
+  // be another's.** Never writes: a volume that is mounted so stays read-only. For who was asked;
+  // repair_from_copies() (check.hpp) mends the disk.
+  task<result<void>> mount_from_copies(D& dev, std::span<std::byte> cache,
+                                       std::span<std::uint32_t> upcase) {
+    return mount_with(dev, cache, upcase, {.read_only = true}, copy_use::read);
+  }
 
   // Writes everything back (sync), clears VolumeDirty if its mount set it (a volume found
   // dirty stays dirty: it still needs a repair), and forgets the device. After an error
@@ -515,7 +524,7 @@ private:
     if (flush_.lost())
       return std::unexpected(error::writes_lost);
     if (needs_repair_)
-      return std::unexpected(l_.from_backup ? error::reads_copy : error::needs_repair);
+      return std::unexpected(error::needs_repair);
     return {};
   }
   // repair() finished: writes are safe, and unmount() may call the volume clean.
@@ -536,6 +545,12 @@ private:
   }
 
   // --- the boot region ---------------------------------------------------------------------
+  // What a mount does when only the backup boot region can be used: mount() refuses,
+  // mount_from_copies() reads by it, and repair_from_copies() (check.hpp) looks further, then
+  // writes the main one before anything else.
+  enum class copy_use : std::uint8_t { never, read, restored };
+  task<result<void>> mount_with(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
+                                mount_options o, copy_use copies);
   // The boot sector at `base` (0: main, 12: backup), parsed, its region's checksum checked.
   task<result<layout>> boot_region(std::uint64_t base, std::uint64_t blocks);
   // Whether the backup may be asked when the main region failed with `why`: it cannot be read, or

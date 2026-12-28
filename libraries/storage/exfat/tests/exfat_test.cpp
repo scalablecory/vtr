@@ -231,7 +231,8 @@ TEST_CASE("exfat: a damaged main boot region mounts from the backup; both damage
   {
     disk one(img);
     fs f(one);
-    REQUIRE(f.mount());
+    CHECK(f.mount().error() == exfat::error::reads_copy);
+    REQUIRE(f.mount_from_copies());
     CHECK(f.vol.geometry().from_backup);
     CHECK(same(f.get("/x"), text("data")));
     const auto r = f.check();
@@ -261,7 +262,8 @@ TEST_CASE("exfat: the backup boot region counts only while sector 0 has exFAT's 
       img[at] ^= std::byte{0xff};
     disk damaged(img);
     fs f(damaged);
-    REQUIRE(f.mount());
+    CHECK(f.mount().error() == exfat::error::reads_copy);
+    REQUIRE(f.mount_from_copies());
     CHECK(f.vol.geometry().from_backup);
   }
   // What stands there after another tool: a FAT or NTFS boot sector, a partition table, zeros

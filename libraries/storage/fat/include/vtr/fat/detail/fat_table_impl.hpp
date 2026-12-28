@@ -110,11 +110,18 @@ task<result<std::byte*>> volume<D, CacheSectors, Letters>::sector(std::uint64_t 
     const bool filled =
         co_await block::transfer(*dev_, block::direction::read, lba, 1, {memory(*slot), ss_});
     ++stats_.sector_reads;
-    if (k == kind::fat && copies_ != copy_use::never && (!filled || l_.from_backup)) {
-      if (auto r = co_await second_copy(lba, memory(*slot), filled); !r)
-        co_return std::unexpected(r.error());
-    } else if (!filled) {
-      co_return std::unexpected(error::io);
+    if (!filled) {
+      const bool has_copy = k == kind::fat && tells_copy_ && l_.mirrored && l_.num_fats > 1 &&
+                            lba - l_.reserved < l_.fat_sectors;
+      if (!has_copy)
+        co_return std::unexpected(error::io);
+      met_copy_ = true;
+      if (by_copies_ == nullptr)
+        co_return std::unexpected(error::reads_copy);
+      auto reading = (this->*by_copies_)(lba, memory(*slot)); // two steps: GCC fails on one
+      const auto copied = co_await std::move(reading);
+      if (!copied)
+        co_return std::unexpected(copied.error());
     }
   }
   entry = {lba, ++clock_, k, true, a != access::read, a == access::overwrite};
@@ -122,26 +129,12 @@ task<result<std::byte*>> volume<D, CacheSectors, Letters>::sector(std::uint64_t 
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
-task<result<void>> volume<D, CacheSectors, Letters>::second_copy(std::uint64_t lba, std::byte* slot,
-                                                                 bool filled) {
-  const std::uint64_t second = std::uint64_t{l_.reserved} + l_.fat_sectors;
-  if (l_.num_fats < 2 || (filled && copies_ == copy_use::given))
-    co_return filled ? result<void>{} : std::unexpected(error::io);
-  if (!l_.from_backup && (!l_.mirrored || lba >= second))
-    co_return std::unexpected(error::io); // the second copy itself, or the only one in use
-  const std::uint64_t before = filled ? detail::hash({slot, ss_}) : 0;
-  const bool other = co_await block::transfer(
-      *dev_, block::direction::read, lba < second ? lba + l_.fat_sectors : lba - l_.fat_sectors, 1,
-      {slot, ss_});
+task<result<void>> volume<D, CacheSectors, Letters>::second_copy(std::uint64_t lba,
+                                                                 std::byte* slot) {
+  const bool filled =
+      co_await block::transfer(*dev_, block::direction::read, lba + l_.fat_sectors, 1, {slot, ss_});
   ++stats_.sector_reads;
-  if (!filled && !other)
-    co_return std::unexpected(error::io);
-  if (filled && other && detail::hash({slot, ss_}) == before)
-    co_return result<void>{};
-  met_copy_ = true;
-  if (filled || copies_ != copy_use::given)
-    co_return std::unexpected(error::reads_copy);
-  co_return result<void>{};
+  co_return filled ? result<void>{} : std::unexpected(error::io);
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>

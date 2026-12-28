@@ -23,12 +23,6 @@ repaired repair(F& f) {
   std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
   return wait(f.drive.dev, fat::repair(f.vol, std::span(bits)));
 }
-// With the word that sector 0 may be written from its copy.
-template <class F>
-repaired repair_from_copies(F& f) {
-  std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
-  return wait(f.drive.dev, fat::repair(f.vol, std::span(bits), {.from_copies = true}));
-}
 
 struct photo {
   std::string name;
@@ -106,11 +100,13 @@ void switched_off_while_saving(sim::trial& t, const std::vector<std::byte>& card
     return; // README, "Known hazards": what stood in such a sector is gone
   for (const photo& one : saved) {
     auto got = camera.get(one.name);
-    if (!got) { // only the second table says where it is: a check shows that this is right
+    if (!got) { // only the second table says where it is, and who asks for that gets it
       t.must(got.error() == fat::error::reads_copy, "{} is not given: {}", one.name,
              fat::describe(got.error()));
-      t.must(camera.check().unreadable, "the check says that a sector is lost");
-      got = camera.get(one.name);
+      fs<> reader(d);
+      t.must(reader.mount_from_copies().has_value(), "the card opens by its copies");
+      t.must(reader.check().unreadable, "the check says that a sector is lost");
+      got = reader.get(one.name);
     }
     t.must(same(got, one.bytes), "{} was saved and is there", one.name);
   }
@@ -210,23 +206,23 @@ TEST_CASE(
   std::fill_n(d.cache.begin(), 512, std::byte{0});
   std::fill_n(d.media.begin(), 512, std::byte{0});
   fs f(d);
-  REQUIRE(f.mount());
+  const auto before = d.media;
+  for (const bool read_only : {false, true})
+    CHECK(f.mount({.read_only = read_only}).error() == fat::error::reads_copy);
+  REQUIRE(f.mount_from_copies());
   CHECK(f.vol.geometry().from_backup);
-  CHECK(f.vol.needs_repair());
+  CHECK(f.vol.read_only());
   expect_photos(f);
   const auto found = f.check();
   CHECK(found.unreadable);
   CHECK(!found.clean());
   CHECK(f.vol.reads_copy());
-  CHECK(f.put("/too early", photo_number(9).bytes).error() == fat::error::reads_copy);
-  const auto before = d.media;
-  const auto unasked = repair(f);
-  REQUIRE(!unasked);
-  CHECK(unasked.error() == fat::error::reads_copy);
-  expect_photos(f);
+  CHECK(f.put("/too early", photo_number(9).bytes).error() == fat::error::read_only);
+  CHECK(repair(f).error() == fat::error::read_only);
+  REQUIRE(f.unmount());
   CHECK(d.media == before); // nothing was written, there or anywhere
   CHECK(health[0] == block_health::unreadable);
-  const auto mended = repair_from_copies(f);
+  const auto mended = f.repair_from_copies();
   REQUIRE(mended);
   CHECK(mended->unreadable);
   CHECK(!f.vol.geometry().from_backup);
@@ -243,21 +239,19 @@ TEST_CASE(
 }
 
 TEST_CASE("fat unreadable: a first sector that stays bad leaves the card to be read only") {
-  disk d(card_with_photos(fat32_blocks));
+  const auto card = card_with_photos(fat32_blocks);
+  disk d(card);
   d.dev.fail_reads(0, 1);
-  {
-    fs f(d);
-    REQUIRE(f.mount());
-    const auto mended = repair_from_copies(f);
-    REQUIRE(!mended);
-    CHECK(mended.error() == fat::error::io);
-    CHECK(f.put("/next", photo_number(9).bytes).error() == fat::error::reads_copy);
-    expect_photos(f);
-    REQUIRE(f.unmount());
-  }
   fs f(d);
-  REQUIRE(f.mount());
-  CHECK(f.vol.was_dirty()); // the mark stays for the next one
+  const auto mended = f.repair_from_copies();
+  REQUIRE(!mended);
+  CHECK(mended.error() == fat::error::io);
+  CHECK(!f.vol.mounted());
+  CHECK(f.mount().error() == fat::error::reads_copy);
+  REQUIRE(f.mount_from_copies());
+  expect_photos(f);
+  REQUIRE(f.unmount());
+  CHECK(d.media == card); // what was written has the bytes that were there
 }
 
 TEST_CASE("fat unreadable: the second boot sector counts only when the first cannot be read") {
@@ -343,13 +337,11 @@ TEST_CASE("fat unreadable: a sector of the table that goes bad while the camera 
   CHECK(f.put("/next", photo_number(9).bytes).error() == fat::error::needs_repair);
   CHECK(f.get(late.name).error() == fat::error::reads_copy);
   CHECK(same(f.get("/near.bin"), pattern(2, 5000))); // its part of the table can be read
-  CHECK(f.check().unreadable);
-  CHECK(same(f.get(late.name), late.bytes)); // the check found the second table right
   {
-    // The same for who says that a file may be damaged, without a check.
-    fs reader(d);
-    REQUIRE(reader.mount({.read_only = true, .from_copies = true}));
+    fs reader(d); // for who says that a file may be damaged
+    REQUIRE(reader.mount_from_copies());
     CHECK(same(reader.get(late.name), late.bytes));
+    CHECK(reader.check().unreadable);
     CHECK(reader.vol.reads_copy());
   }
   d.dev.fail_reads(0, 0);

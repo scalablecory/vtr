@@ -31,9 +31,10 @@ enum class error : std::uint8_t {
   writes_lost,      // a flush failed after file data had left the cache: what was written since
                     // the last sync() that succeeded may be lost, and nothing more is written
                     // until a new mount (volume::abandon(); decision 0241)
-  reads_copy,       // a write, or a repair, of a volume that was mounted from the backup boot
-                    // region: the disk may hold something else by now, so only a repair that is
-                    // told to use the copy (repair_options) writes anything
+  reads_copy, // the main boot region is lost, and only the backup speaks of a volume here. The
+              // disk may hold something else by now, so only volume::mount_from_copies()
+              // reads by it, and only repair_from_copies() (check.hpp) writes; from that one:
+              // the disk is not the backup's, or the main region can be read again
 };
 
 // What happened, for the person who runs the program.
@@ -75,8 +76,8 @@ enum class error : std::uint8_t {
     return "the disk failed to save, and what was written last may be lost: mount the volume "
            "again, repair it, and write that again";
   case error::reads_copy:
-    return "the disk has lost the sector that says what is on it, and was opened by an older copy "
-           "of it: nothing is written to the disk, so save its files elsewhere";
+    return "the disk has lost the sector that says what is on it, and only an older copy of that "
+           "is left: mount_from_copies() reads its files by the copy, to save them elsewhere";
   }
   return "unknown error";
 }

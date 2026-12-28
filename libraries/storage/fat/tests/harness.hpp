@@ -112,6 +112,17 @@ struct fs {
   fat::result<void> mount(fat::mount_options o = {}) {
     return wait(drive.dev, vol.mount(drive.dev, mem, o));
   }
+  fat::result<void> mount_from_copies() {
+    return wait(drive.dev, vol.mount_from_copies(drive.dev, mem));
+  }
+  // Of a card that is not mounted. Afterwards it is, when this succeeds.
+  fat::result<fat::check_report> repair_from_copies() {
+    if (auto r = mount_from_copies(); !r)
+      return std::unexpected(r.error());
+    std::vector<std::uint64_t> bits(fat::repair_bitmap_words(vol.geometry()));
+    vol.abandon();
+    return wait(drive.dev, fat::repair_from_copies(vol, drive.dev, mem, bits));
+  }
   fat::result<void> unmount() { return wait(drive.dev, vol.unmount()); }
   fat::result<void> sync() { return wait(drive.dev, vol.sync()); }
   fat::result<fat::file> open(std::string_view p, fat::open_mode m = {}) {

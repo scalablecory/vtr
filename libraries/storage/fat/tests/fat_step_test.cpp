@@ -104,10 +104,6 @@ TEST_CASE("fat step: a mount broken off is not mounted, and the next one works")
           REQUIRE(f.unmount());
           break;
         }
-        if (f.vol.geometry().from_backup && f.vol.mounted()) {
-          CHECK(!repaired(f)); // sector 0 can be read now: a new mount is to look at it
-          REQUIRE(f.unmount());
-        }
         if (!f.vol.mounted())
           REQUIRE(f.mount());
         found_dirty += f.vol.needs_repair();

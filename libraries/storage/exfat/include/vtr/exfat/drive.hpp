@@ -54,12 +54,15 @@ struct drive_system {
   // Where a volume keeps a copy of its first block (3.1).
   static constexpr std::uint32_t first_block_copy = 12;
   template <class V, class D>
-  static task<result<void>> mount(V& volume, D& device, std::span<std::byte> memory, bool read_only,
-                                  bool /*from_copies*/) { // it has one table
-    const std::size_t sectors = cache_sectors * device.geometry().block_size;
-    auto* const letters = new (memory.data() + sectors) std::uint32_t[upcase_room];
-    return volume.mount(device, memory.first(sectors), {letters, upcase_room},
-                        {.read_only = read_only});
+  static task<result<void>> mount(V& volume, D& device, std::span<std::byte> memory,
+                                  bool read_only) {
+    const parts of = split(device, memory);
+    return volume.mount(device, of.sectors, of.letters, {.read_only = read_only});
+  }
+  template <class V, class D>
+  static task<result<void>> mount_from_copies(V& volume, D& device, std::span<std::byte> memory) {
+    const parts of = split(device, memory);
+    return volume.mount_from_copies(device, of.sectors, of.letters);
   }
   // The number that the volume got when it was made.
   static constexpr std::uint32_t number_of(const layout& volume) noexcept { return volume.serial; }
@@ -68,17 +71,16 @@ struct drive_system {
   }
   template <class V>
   static task<result<check_report>> repair(V& volume, std::span<std::uint64_t> bitmap,
-                                           repair_report& changed, bool restores,
-                                           std::uint32_t /*most_proven*/) {
-    return exfat::repair(volume, bitmap, {.from_copies = restores}, &changed);
+                                           repair_report& changed, std::uint32_t /*most_proven*/) {
+    return exfat::repair(volume, bitmap, &changed);
   }
-  // Whether repair() writes a first block from its copy when it is told to (`restores`).
-  static constexpr bool restores_first_block = true;
-  // For a person who has asked for it: also the first block.
-  template <class V>
-  static task<result<check_report>> repair_from_copies(V& volume, std::span<std::uint64_t> bitmap,
-                                                       repair_report& changed) {
-    return exfat::repair(volume, bitmap, {.from_copies = true}, &changed);
+  // For a person who has asked for it: also the first block, of a volume that is not mounted.
+  template <class V, class D>
+  static task<result<check_report>>
+  repair_from_copies(V& volume, D& device, std::span<std::byte> memory,
+                     std::span<std::uint64_t> bitmap, repair_report& changed) {
+    const parts of = split(device, memory);
+    return exfat::repair_from_copies(volume, device, of.sectors, of.letters, bitmap, &changed);
   }
   template <class D>
   static task<result<layout>> format(D& device, std::span<std::byte> memory, format_options how) {
@@ -91,6 +93,19 @@ struct drive_system {
   // When a file was last written, year - 1980 << 25 and so on (drive/clock.hpp).
   static constexpr std::uint32_t time_of(const entry_info& entry) noexcept {
     return entry.modify_time;
+  }
+
+private:
+  // The memory of a mount in its two parts (memory()).
+  struct parts {
+    std::span<std::byte> sectors;
+    std::span<std::uint32_t> letters;
+  };
+  template <class D>
+  static parts split(D& device, std::span<std::byte> memory) noexcept {
+    const std::size_t sectors = cache_sectors * device.geometry().block_size;
+    auto* const letters = new (memory.data() + sectors) std::uint32_t[upcase_room];
+    return {memory.first(sectors), {letters, upcase_room}};
   }
 };
 

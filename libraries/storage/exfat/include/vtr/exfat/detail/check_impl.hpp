@@ -43,18 +43,41 @@ task<result<void>> checker<V, Fix>::all_used(std::uint32_t cluster, std::uint64_
 }
 
 template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::may_change() {
-  if (!v.l_.from_backup)
-    co_return co_await v.answers(0);
-  if (auto x = co_await may_restore(); !x)
-    co_return x;
-  co_return co_await restore_boot_region();
+template <class D>
+task<result<check_report>> checker<V, Fix>::mount_and_run(D& dev, std::span<std::byte> cache,
+                                                          std::span<std::uint32_t> upcase) {
+  if (v.mounted())
+    co_return std::unexpected(error::invalid_argument);
+  struct unless_done {
+    V* of;
+    ~unless_done() {
+      if (of != nullptr)
+        of->abandon();
+    }
+  } forgets{&v};
+  if (auto x = co_await v.mount_with(dev, cache, upcase, {}, V::copy_use::restored); !x)
+    co_return std::unexpected(x.error());
+  const bool restores = v.l_.from_backup;
+  if (restores) {
+    if (v.ro_)
+      co_return std::unexpected(error::read_only);
+    if (bits.size() < repair_bitmap_words(v.l_))
+      co_return std::unexpected(error::invalid_argument);
+    if (auto x = co_await may_restore(); !x)
+      co_return std::unexpected(x.error());
+    if (auto x = co_await restore_boot_region(); !x)
+      co_return std::unexpected(x.error());
+  }
+  auto done = co_await run();
+  if (done) {
+    done->bad_boot_regions += restores;
+    forgets.of = nullptr;
+  }
+  co_return done;
 }
 
 template <class V, bool Fix>
 task<result<void>> checker<V, Fix>::may_restore() {
-  if (!from_copies)
-    co_return std::unexpected(error::reads_copy);
   v.empty_cache();
   const std::uint64_t blocks = v.dev_->geometry().block_count;
   auto now = co_await v.boot_region(0, blocks);
@@ -343,9 +366,8 @@ task<result<check_report>> checker<V, Fix>::run() {
     v.require_repair();
   if (auto s = co_await v.sync(); !s)
     co_return std::unexpected(s.error());
-  const bool restored = fix && geo.from_backup;
-  if constexpr (fix)
-    if (auto s = co_await may_change(); !s)
+  if constexpr (fix) // the disk still has the volume that was mounted
+    if (auto s = co_await v.answers(0); !s)
       co_return std::unexpected(s.error());
   // What the mount read as dirty may be in the device's cache only, after a flush that failed.
   if (fix && !v.marked_dirty_) {
@@ -355,7 +377,7 @@ task<result<check_report>> checker<V, Fix>::run() {
     v.marked_dirty_ = true;
   }
   begin(pass::look);
-  r.bad_boot_regions = restored;
+  r.bad_boot_regions = 0;
   for (std::uint64_t base : {std::uint64_t{0}, std::uint64_t{12}}) {
     auto b = co_await v.boot_region(base, geo.volume_length);
     r.bad_boot_regions += !b; // one that cannot be read too

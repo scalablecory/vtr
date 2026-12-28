@@ -70,21 +70,28 @@ bool same_boot_regions(std::span<const std::byte> media) {
 void goes_on(sim::trial& t, disk& d, std::vector<photo> saved) {
   {
     fs<> camera(d);
-    const auto opened = camera.mount();
+    const auto before = d.media;
+    auto opened = camera.mount();
+    if (!opened && opened.error() == exfat::error::reads_copy) {
+      t.must(camera.mount_from_copies().has_value(), "the card can be read by its copy");
+      for (const photo& one : saved)
+        t.must(same(camera.get(one.name), one.bytes), "{} was saved and can be read", one.name);
+      t.must(!camera.put("/too early.jpg", photo_number(8).bytes) && camera.unmount() &&
+                 d.media == before,
+             "nothing is written before the repair");
+      const auto mended = camera.repair_from_copies();
+      t.must(mended.has_value(), "the card is repaired: {}",
+             mended ? "yes" : exfat::describe(mended.error()));
+      opened = {};
+    }
     t.must(opened.has_value(), "the card opens again: {}",
            opened ? "yes" : exfat::describe(opened.error()));
     for (const photo& one : saved)
       t.must(same(camera.get(one.name), one.bytes), "{} was saved and is there", one.name);
     if (camera.vol.needs_repair()) {
-      const auto before = d.media;
       t.must(!camera.put("/too early.jpg", photo_number(8).bytes) && d.media == before,
              "nothing is written before the repair");
-      if (camera.vol.reads_copy()) {
-        const auto refused = camera.repair();
-        t.must(!refused && refused.error() == exfat::error::reads_copy && d.media == before,
-               "a repair that is not told to use the second region writes nothing");
-      }
-      const auto mended = camera.vol.reads_copy() ? camera.repair_from_copies() : camera.repair();
+      const auto mended = camera.repair();
       t.must(mended.has_value(), "the card is repaired: {}",
              mended ? "yes" : exfat::describe(mended.error()));
     }
@@ -159,15 +166,16 @@ void switched_off_on_the_second_region(sim::trial& t, std::vector<std::byte> car
   std::vector<photo> saved{photo_number(1), photo_number(2)};
   {
     fs<> camera(d);
-    t.must(camera.mount().has_value(), "the card opens");
-    t.must(camera.vol.geometry().from_backup, "the second region is used");
-    t.must(camera.vol.needs_repair(), "the card asks for a repair");
+    const auto opened = camera.mount();
+    t.must(!opened && opened.error() == exfat::error::reads_copy, "the card does not open unasked");
     const auto mended = camera.repair_from_copies();
     if (which == 0) {
       // Its sector stays bad: the camera shows the photos and says why it takes no new one.
       t.must(!mended && mended.error() == exfat::error::io, "the repair says that it failed");
+      t.must(camera.mount_from_copies().has_value(), "the card can still be read");
+      t.must(camera.vol.geometry().from_backup, "the second region is used");
       const auto refused = camera.put("/evening 3.jpg", photo_number(3).bytes);
-      t.must(!refused && refused.error() == exfat::error::reads_copy, "no photo is taken");
+      t.must(!refused && refused.error() == exfat::error::read_only, "no photo is taken");
       for (const photo& one : saved)
         t.must(same(camera.get(one.name), one.bytes), "{} can be read", one.name);
       return;
@@ -203,8 +211,10 @@ void switched_off_during_the_repair(sim::trial& t, const std::vector<std::byte>&
     d.dev.cut_power_after_writes(at, {.seed = t.dice().next()});
     {
       fs<> camera(d);
-      if (camera.mount() && camera.vol.needs_repair())
-        (void)(camera.vol.reads_copy() ? camera.repair_from_copies() : camera.repair());
+      if (!camera.mount())
+        (void)camera.repair_from_copies();
+      else if (camera.vol.needs_repair())
+        (void)camera.repair();
     }
     if (d.dev.powered())
       d.dev.power_cut({.seed = t.dice().next()});

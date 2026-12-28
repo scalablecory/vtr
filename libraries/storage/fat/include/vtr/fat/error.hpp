@@ -29,7 +29,8 @@ enum class error : std::uint8_t {
                     // until a new mount (volume::abandon(); decision 0241)
   reads_copy,       // sector 0 or one of the FAT cannot be read, and nothing shows that its
                     // second copy is as new: a file whose place only that copy says is not given,
-                    // and nothing is written (volume::reads_copy())
+                    // and nothing is written. volume::mount_from_copies() reads by the copy;
+                    // repair() and repair_from_copies() (check.hpp) mend what they can prove
 };
 
 // What happened, for the person who runs the program.
@@ -71,8 +72,8 @@ enum class error : std::uint8_t {
     return "the disk failed to save, and what was written last may be lost: mount the volume "
            "again, repair it, and write that again";
   case error::reads_copy:
-    return "the disk has lost a part of its list of files, and the second list may be older: "
-           "this file may be damaged, and nothing is written to the disk";
+    return "the disk has lost a part of what says where its files are, and the copy of it may be "
+           "older: mount_from_copies() reads the files by the copy, to save them elsewhere";
   }
   return "unknown error";
 }

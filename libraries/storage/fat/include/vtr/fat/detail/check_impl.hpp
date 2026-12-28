@@ -35,6 +35,8 @@ auto checker<V, Job>::chain(std::uint32_t first, std::uint32_t limit, bool sound
     -> task<result<walked>> {
   const layout& geo = v.l_;
   walked w;
+  if constexpr (looks)
+    proof_.passes_lost = proof_.ends_lost = false;
   std::uint32_t prev = 0;
   for (std::uint32_t c = first;;) {
     bool bad = false;
@@ -57,7 +59,7 @@ auto checker<V, Job>::chain(std::uint32_t first, std::uint32_t limit, bool sound
     }
     if (bad) {
       w.broken = true;
-      if (fixes() && prev != 0) {
+      if (fix && prev != 0) {
         if (auto x = co_await v.fat_put(prev, geo.eoc()); !x)
           co_return std::unexpected(x.error());
         ++fixed.chains_cut;
@@ -66,6 +68,8 @@ auto checker<V, Job>::chain(std::uint32_t first, std::uint32_t limit, bool sound
     }
     mark(c);
     ++w.n;
+    if constexpr (looks)
+      (geo.is_eoc(next) ? proof_.ends_lost : proof_.passes_lost) |= is_entry_lost(c);
     if (geo.is_eoc(next))
       co_return w;
     if constexpr (fix)
@@ -98,7 +102,7 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
     ++r.orphan_lfns;
     const std::size_t n = std::exchange(run_n, 0);
     in_lfn = false;
-    if (!fixes())
+    if (!fix)
       return {};
     fixed.lfns_removed += static_cast<std::uint32_t>(n);
     return {run.data(), n};
@@ -146,7 +150,7 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
             co_return x;
         if (seq < 1 || seq > 20) {
           ++r.orphan_lfns;
-          if (fixes()) {
+          if (fix) {
             if (auto x = co_await erase(std::span(&p, 1)); !x)
               co_return x;
             ++fixed.lfns_removed;
@@ -165,7 +169,7 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
         } else {
           ++r.orphan_lfns;
         }
-        if (fixes()) {
+        if (fix) {
           if (auto x = co_await erase(std::span(&p, 1)); !x)
             co_return x;
           ++fixed.lfns_removed;
@@ -201,7 +205,7 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
     }
     const claim what = claim_of(d, e.data());
     bool sound = false; // its clusters were reserved for it
-    if (fixes()) {
+    if (fix) {
       const auto kept = co_await keeps(d, what);
       if (!kept)
         co_return std::unexpected(kept.error());
@@ -224,16 +228,19 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
           co_return std::unexpected(n.error());
         w = *n;
         usable = w.n != 0;
+        if constexpr (looks) // its end too: a directory that is older ends sooner
+          if (proof_.passes_lost || proof_.ends_lost)
+            found_by_copy(sn);
       }
       if (!usable) {
-        if (fixes()) {
+        if (fix) {
           if (auto x = co_await erase({slots.data(), slot_n}); !x)
             co_return x;
           ++fixed.entries_removed;
         }
         continue;
       }
-      if (w.broken && !fixes())
+      if (w.broken && !fix)
         continue;
       if (!stack.push({.first = cl, .parent = what.parent, .sound = sound, .depth = d.depth + 1}))
         ++r.too_deep;
@@ -304,7 +311,7 @@ task<result<check_report>> checker<V, Job>::run() {
     V& of;
     ~unfinished() {
       if (fix && of.needs_repair_)
-        of.copies_ = V::copy_use::told;
+        of.tells_copy_ = true;
     }
   } until_repaired{v};
   if (fix)
@@ -314,7 +321,7 @@ task<result<check_report>> checker<V, Job>::run() {
   if constexpr (fix)
     if (!std::exchange(looked_, true))
       if (auto s = co_await take_copies(); !s) {
-        v.unproven_ = geo.from_backup || s.error() == error::reads_copy;
+        v.unproven_ = s.error() == error::reads_copy;
         co_return std::unexpected(s.error());
       }
   // What the mount read as dirty may be in the device's cache only, after a flush that failed.

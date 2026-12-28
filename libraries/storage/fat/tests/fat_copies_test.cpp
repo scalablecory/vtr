@@ -14,14 +14,9 @@ using namespace vtr::fat::testing;
 using block::block_health;
 
 template <class F>
-auto repair(F& f, fat::repair_options how) {
+fat::result<fat::check_report> repair(F& f, fat::repair_report* out = nullptr) {
   std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
-  return wait(f.drive.dev, fat::repair(f.vol, std::span(bits), how));
-}
-template <class F>
-fat::result<fat::check_report> repair(F& f) {
-  std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
-  return wait(f.drive.dev, fat::repair(f.vol, std::span(bits)));
+  return wait(f.drive.dev, fat::repair(f.vol, std::span(bits), out));
 }
 
 std::vector<std::byte> film() { return pattern(7, 100 * 512); }
@@ -267,12 +262,10 @@ TEST_CASE("fat copies: the second table is taken when all is as a cut leaves it,
     CHECK(mended.error() == fat::error::reads_copy);
     CHECK(f.put("/new.txt", note()).error() == fat::error::reads_copy);
     CHECK(d.media == before);
-    // The film is not given either, a check before it or not, unless a program asks for it so.
+    // The film is not given either, and a check says why; a program can ask for it by its copy.
     CHECK(f.get("/film.bin").error() == fat::error::reads_copy);
-    if (health[lost + layout_of(bytes).fat_sectors + 5] == block_health::sound) {
-      CHECK(f.check().unreadable);
-      CHECK(f.get("/film.bin").error() == fat::error::reads_copy);
-    }
+    std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.vol.geometry()));
+    CHECK(wait(d.dev, fat::check(f.vol, std::span(bits))).error() == fat::error::reads_copy);
     REQUIRE(f.unmount());
     CHECK(d.media == before);
   }
@@ -321,18 +314,6 @@ TEST_CASE("fat copies: the copy of the boot sector does not know which table is 
   use(d);
   CHECK(std::ranges::equal(table(d.media, 1), table(card, 1)));
 
-  // The dead table has the film's clusters in another order: every one is there, none in place.
-  std::ranges::copy(table(card, 1), table(card, 0).begin());
-  store_le32(table(card, 0).data() + std::size_t{10} * 4, 12);
-  store_le32(table(card, 0).data() + std::size_t{12} * 4, 11);
-  store_le32(table(card, 0).data() + std::size_t{11} * 4, 13);
-  expect_files(card);
-  std::ranges::copy(card, d.media.begin());
-  fs<> f(d);
-  REQUIRE(f.mount({.read_only = true}));
-  CHECK(f.get("/film.bin").error() == fat::error::reads_copy);
-  REQUIRE(f.unmount());
-
   // Asked for by name, the boot sector is written over two equal tables only. Here one has a
   // cluster more, as after a cut; which of them is the volume's, nobody knows.
   std::ranges::copy(table(card, 1), table(card, 0).begin());
@@ -342,11 +323,11 @@ TEST_CASE("fat copies: the copy of the boot sector does not know which table is 
   }
   store_le32(table(card, 0).data() + std::size_t{700} * 4, 0x0fffffff);
   std::ranges::copy(card, d.media.begin());
-  REQUIRE(f.mount());
-  const auto mended = repair(f, {.from_copies = true});
+  fs<> f(d);
+  const auto mended = f.repair_from_copies();
   REQUIRE(!mended);
   CHECK(mended.error() == fat::error::reads_copy);
-  REQUIRE(f.unmount());
+  CHECK(!f.vol.mounted());
   CHECK(d.media == card);
 }
 
@@ -511,15 +492,18 @@ TEST_CASE("fat copies: a volume that is opened by its copies takes no write") {
   d.dev.torn_blocks_fail(health);
   const std::vector<std::byte> before = d.media;
   fs<> f(d);
-  REQUIRE(f.mount({.from_copies = true}));
-  CHECK(!f.put("/new.bin", note()));
-  (void)f.unmount();
+  REQUIRE(f.mount_from_copies());
+  CHECK(f.put("/new.bin", note()).error() == fat::error::read_only);
+  CHECK(!f.vol.reads_copy()); // nothing has asked for the lost sector yet
+  CHECK(!f.get("/film.bin")); // behind the root's part that the old copy knows
+  CHECK(f.vol.reads_copy());
+  REQUIRE(f.unmount());
   CHECK(d.media == before);
   CHECK(health[lost] == block_health::unreadable);
 }
 
 // The old volume's boot sector is lost, and its place is somebody else's by now.
-TEST_CASE("fat copies: without sector 0 a small file, too, is given only where both tables agree") {
+TEST_CASE("fat copies: without sector 0 no file is given, a small one neither, unless asked for") {
   std::vector<std::byte> card;
   std::uint32_t at = 0;
   {
@@ -543,11 +527,105 @@ TEST_CASE("fat copies: without sector 0 a small file, too, is given only where b
     std::vector<block_health> health(fat32_blocks, block_health::sound);
     health[0] = block_health::unreadable;
     d.dev.torn_blocks_fail(health);
+    const std::vector<std::byte> before = d.media;
     fs<> f(d);
-    REQUIRE(f.mount({.read_only = true}));
-    const auto got = f.get("/small.txt");
-    CHECK_EQ(got.has_value(), !others);
-    CHECK(others || same(got, pattern(1, 400)));
+    for (const bool read_only : {true, false})
+      CHECK(f.mount({.read_only = read_only}).error() == fat::error::reads_copy);
+    REQUIRE(f.mount_from_copies());
+    CHECK(f.vol.reads_copy());
+    CHECK_EQ(same(f.get("/small.txt"), pattern(1, 400)), !others);
+    REQUIRE(f.unmount());
+    CHECK_EQ(f.repair_from_copies().has_value(), !others);
+    CHECK(!others || d.media == before);
+  }
+}
+
+// The second table has the film in another order in the sector that the first one has lost, and
+// nothing else shows it. A person asked for the repair; they are told which file to look at.
+TEST_CASE("fat copies: a repair names each file that only the second table could place") {
+  std::vector<std::byte> card = card_with_files();
+  const fat::layout on = layout_of(card);
+  std::byte* const links = table(card, 1).data();
+  store_le32(links + std::size_t{10} * 4, 12);
+  store_le32(links + std::size_t{12} * 4, 11);
+  store_le32(links + std::size_t{11} * 4, 13);
+  for (const std::uint32_t lost : {0u, 1u}) { // with the film's links, and with none
+    disk d(card, false);
+    std::vector<block_health> health(fat32_blocks, block_health::sound);
+    health[on.reserved + lost] = block_health::unreadable;
+    d.dev.torn_blocks_fail(health);
+    if (lost == 1) // the mount does not meet it; the last program was cut
+      for (const std::uint32_t copy : {0u, on.fat_sectors}) {
+        std::byte* const mark = d.media.data() + std::size_t{on.reserved + copy} * 512 + 4;
+        store_le32(mark, load_le32(mark) & ~0x08000000u);
+      }
+    fs<> f(d);
+    REQUIRE(f.mount());
+    REQUIRE(f.vol.needs_repair());
+    fat::repair_report told;
+    const bool mended = repair(f, &told).has_value();
+    if (lost == 1) { // the two orders are there to be seen
+      CHECK(!mended);
+      continue;
+    }
+    CHECK(mended);
+    CHECK(!same(f.get("/film.bin"), film()));
+    CHECK_EQ(told.files_by_copy, 3u); // the film, the note, and the directory
+    CHECK(told.names_by_copy[0] ==
+          fat::short_name{'F', 'I', 'L', 'M', '~', '1', ' ', ' ', 'B', 'I', 'N'});
+    REQUIRE(f.unmount());
+  }
+}
+
+// The mark says that the card was put away, so no cut of ours explains a second table that is
+// older in one sector: a file is longer than it says, or clusters are in use that no file has.
+TEST_CASE("fat copies: on a card that was put away the second table must be exact") {
+  using bytes_of = std::vector<std::byte>&;
+  struct difference {
+    bool taken;
+    void (*make)(bytes_of, const fat::layout&);
+  };
+  static const auto entry = [](bytes_of card, std::uint32_t cluster) {
+    return table(card, 1).data() + std::size_t{cluster} * 4;
+  };
+  const difference all[] = {
+      {true, [](bytes_of, const fat::layout&) {}},
+      {false, [](bytes_of card, const fat::layout&) { store_le32(entry(card, 125), 0x0fffffff); }},
+      {false, // the directory goes on
+       [](bytes_of card, const fat::layout&) {
+         std::uint32_t last = 126;
+         while (load_le32(entry(card, last)) == 0)
+           --last;
+         store_le32(entry(card, last - 1), last + 1);
+         store_le32(entry(card, last + 1), 0x0fffffff);
+       }},
+      {false, // FSInfo counted one more
+       [](bytes_of card, const fat::layout& on) {
+         std::byte* const free = card.data() + std::size_t{on.fsinfo_sector} * 512 + 488;
+         store_le32(free, load_le32(free) + 1);
+       }},
+      {true, // nobody has counted
+       [](bytes_of card, const fat::layout& on) {
+         store_le32(card.data() + std::size_t{on.fsinfo_sector} * 512 + 488, 0xffffffff);
+       }},
+  };
+  for (const difference& one : all) {
+    std::vector<std::byte> card = card_with_files();
+    const fat::layout on = layout_of(card);
+    one.make(card, on);
+    disk d(card, false);
+    std::vector<block_health> health(fat32_blocks, block_health::sound);
+    health[on.reserved] = block_health::unreadable;
+    d.dev.torn_blocks_fail(health);
+    fs<> f(d);
+    REQUIRE(f.mount());
+    const auto mended = repair(f);
+    CHECK_EQ(mended.has_value(), one.taken);
+    if (!one.taken) {
+      REQUIRE(!mended);
+      CHECK(mended.error() == fat::error::reads_copy);
+      CHECK(d.media == card);
+    }
   }
 }
 

@@ -50,9 +50,13 @@ struct drive_system {
   // things there, which begin no volume.
   static constexpr std::uint32_t first_block_copy = detail::backup_boot_sector;
   template <class V, class D>
-  static task<result<void>> mount(V& volume, D& device, std::span<std::byte> memory, bool read_only,
-                                  bool from_copies) {
-    return volume.mount(device, memory, {.read_only = read_only, .from_copies = from_copies});
+  static task<result<void>> mount(V& volume, D& device, std::span<std::byte> memory,
+                                  bool read_only) {
+    return volume.mount(device, memory, {.read_only = read_only});
+  }
+  template <class V, class D>
+  static task<result<void>> mount_from_copies(V& volume, D& device, std::span<std::byte> memory) {
+    return volume.mount_from_copies(device, memory);
   }
   // The number that the volume got when it was made.
   static constexpr std::uint32_t number_of(const layout& volume) noexcept {
@@ -63,18 +67,15 @@ struct drive_system {
   }
   template <class V>
   static task<result<check_report>> repair(V& volume, std::span<std::uint64_t> bitmap,
-                                           repair_report& changed, bool /*restores*/,
-                                           std::uint32_t most_proven) {
+                                           repair_report& changed, std::uint32_t most_proven) {
     return fat::repair(volume, bitmap, &changed, most_proven);
   }
-  // Whether repair() writes a first block from its copy when it is told to (`restores`). Not for
-  // FAT32: its volumes are what a disk had before something else more often than any other's.
-  static constexpr bool restores_first_block = false;
-  // For a person who has asked for it: also the first block.
-  template <class V>
-  static task<result<check_report>> repair_from_copies(V& volume, std::span<std::uint64_t> bitmap,
-                                                       repair_report& changed) {
-    return fat::repair(volume, bitmap, {.from_copies = true}, &changed);
+  // For a person who has asked for it: also the first block, of a volume that is not mounted.
+  template <class V, class D>
+  static task<result<check_report>>
+  repair_from_copies(V& volume, D& device, std::span<std::byte> memory,
+                     std::span<std::uint64_t> bitmap, repair_report& changed) {
+    return fat::repair_from_copies(volume, device, memory, bitmap, &changed);
   }
   template <class D>
   static task<result<layout>> format(D& device, std::span<std::byte> memory, format_options how) {

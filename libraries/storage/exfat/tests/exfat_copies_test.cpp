@@ -92,20 +92,30 @@ TEST_CASE("exfat copies: a repair that is told to use the second region looks at
     d.dev.torn_blocks_fail(health);
     health[0] = block_health::unreadable;
     fs<> f(d);
-    const auto mounted = f.mount();
-    CHECK_EQ(mounted.has_value(), one.mounts);
-    if (!mounted) {
-      CHECK(mounted.error() == exfat::error::io);
+    for (const bool read_only : {true, false}) // `io`: the backup speaks of no volume here
+      CHECK(f.mount({.read_only = read_only}).error() ==
+            (one.mounts ? exfat::error::reads_copy : exfat::error::io));
+    const auto by_copies = f.mount_from_copies();
+    CHECK_EQ(by_copies.has_value(), one.mounts);
+    if (!by_copies) {
+      CHECK(by_copies.error() == exfat::error::io);
       CHECK(d.media == now);
       continue;
     }
+    CHECK(f.vol.reads_copy());
+    CHECK(same(f.get("/film.bin"), film()));
+    CHECK(f.put("/new.txt", film()).error() == exfat::error::read_only);
+    CHECK(f.repair().error() == exfat::error::read_only);
+    REQUIRE(f.unmount());
     const auto mended = f.repair_from_copies();
     CHECK_EQ(mended.has_value(), one.mends);
-    if (!mended) {
+    CHECK_EQ(f.vol.mounted(), one.mends);
+    if (mended) {
+      CHECK_EQ(mended->bad_boot_regions, 1u);
+      REQUIRE(f.unmount());
+    } else {
       CHECK(mended.error() == exfat::error::reads_copy);
-      CHECK(f.put("/new.txt", film()).error() == exfat::error::reads_copy);
     }
-    REQUIRE(f.unmount());
     CHECK(d.media == now); // written again, sector 0 is what it was too
     CHECK_EQ(health[0] == block_health::sound, one.mends);
   }
@@ -119,8 +129,9 @@ TEST_CASE("exfat copies: a first region that stays bad when it is written leaves
   disk d(card, false);
   d.dev.fail_reads(0, 1);
   fs<> f(d);
-  REQUIRE(f.mount());
+  REQUIRE(f.mount_from_copies());
   CHECK_EQ(f.check().lost_clusters, 1u);
+  REQUIRE(f.unmount());
   const auto mended = f.repair_from_copies();
   REQUIRE(!mended);
   CHECK(mended.error() == exfat::error::io);
@@ -133,18 +144,16 @@ TEST_CASE("exfat copies: a first region that failed once is not written over") {
   disk d(card, false);
   fs<> f(d);
   d.dev.fail_next(1);
-  if (f.mount()) {
-    CHECK(f.vol.needs_repair()); // the program is told
-    CHECK(f.vol.reads_copy());
-    CHECK(!f.repair());
-    // Asked for by name neither: the first region can be read now, and a new mount takes it.
-    const auto mended = f.repair_from_copies();
-    REQUIRE(!mended);
-    CHECK(mended.error() == exfat::error::reads_copy);
-    CHECK(!f.put("/new.txt", pattern(9, 700)));
-    CHECK(same(f.get("/film.bin"), film()));
-    (void)f.unmount();
-  }
+  CHECK(f.mount().error() == exfat::error::reads_copy);
+  // Asked for by name neither: the first region can be read while it looks at the disk, and a new
+  // mount takes it.
+  std::vector<std::uint64_t> bits(
+      exfat::repair_bitmap_words(exfat::parse_boot_sector(card, 512, small_blocks).value()));
+  d.dev.fail_next(1);
+  const auto mended =
+      wait(d.dev, exfat::repair_from_copies(f.vol, d.dev, f.mem, f.room, std::span(bits)));
+  REQUIRE(!mended);
+  CHECK(mended.error() == exfat::error::reads_copy);
   CHECK(d.media == card);
   REQUIRE(f.mount()); // the next one finds nothing wrong
   CHECK(!f.vol.needs_repair());

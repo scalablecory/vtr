@@ -87,14 +87,14 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> cache,
-                                                  std::span<std::uint32_t> upcase,
-                                                  mount_options o) {
+task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::byte> cache,
+                                                       std::span<std::uint32_t> upcase,
+                                                       mount_options o, copy_use copies) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
-  const io::block_geometry g = dev.geometry();
-  if (cache.size() < CacheSectors * g.block_size ||
-      reinterpret_cast<std::uintptr_t>(cache.data()) % g.buffer_alignment)
+  const io::block_geometry disk = dev.geometry();
+  if (cache.size() < CacheSectors * disk.block_size ||
+      reinterpret_cast<std::uintptr_t>(cache.data()) % disk.buffer_alignment)
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
   // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
@@ -106,13 +106,14 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
     }
   } unless_mounted{&dev_};
   mem_ = cache;
-  ss_ = g.block_size;
-  limits_ = {
-      .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
+  ss_ = disk.block_size;
+  limits_ = {.sector_bytes = ss_,
+             .max_sectors = disk.max_transfer_blocks,
+             .alignment = disk.buffer_alignment};
   for (auto& e : cache_)
     e = {};
   closing_ = marked_dirty_ = set_dirty_flag_ = was_dirty_ = false;
-  flush_ = block::flush_state(g.volatile_cache);
+  flush_ = block::flush_state(disk.volatile_cache);
   l_ = {};
   ro_ = true; // nothing is written before the volume is checked
   label_size_ = 0;
@@ -120,7 +121,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   result<layout> parsed = std::unexpected(error::not_exfat);
   error why = error::not_exfat; // what is wrong with the main one
   for (std::uint64_t base = 0;; base = 12) {
-    parsed = co_await boot_region(base, g.block_count);
+    parsed = co_await boot_region(base, disk.block_count);
     if (parsed || base != 0)
       break;
     why = parsed.error();
@@ -150,7 +151,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   up_ = upcase_map(upcase);
   if (auto r = co_await load_upcase(); !r)
     co_return r;
-  ro_ = o.read_only || g.read_only;
+  ro_ = o.read_only || disk.read_only;
   if (o.time != 0)
     time_ = o.time;
   next_free_ = 2;
@@ -170,6 +171,8 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       co_return std::unexpected(why);
     needs_repair_ = !ro_ && (was_dirty_ || !ok || !*ok);
   }
+  if (l_.from_backup && copies == copy_use::never) // here, so that mount_from_copies() succeeds
+    co_return std::unexpected(error::reads_copy);
   if (!ro_ && !needs_repair_) {
     // The last step: a mount that fails before it leaves the volume clean. One that asks for a
     // repair has written nothing; the repair marks the volume.
