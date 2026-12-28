@@ -84,8 +84,10 @@ timeout)`, `wait_exit(timeout)`, `kill()`); `qemu_command(...)` and
 `SUCCESS` is 33; `output_file()` is a temporary file for a child's output that the test
 reads (`seek(0)`, `read()`) while the child still writes it: opened `O_APPEND`, since
 the child shares its offset and a write after the test's seek would otherwise land at
-offset 0 (tests: `tools/tests/test_output_file.py`; mutations:
-`tools/tests/output_file_mutations.json`). A new driver builds its QEMU command through these, not by hand;
+offset 0, and read by position (`pread`), since a write between the seek and the read
+moves that shared offset to the end (tests: `tools/tests/test_output_file.py`;
+mutations: `tools/tests/output_file_mutations.json`). A new driver builds its QEMU
+command through these, not by hand;
 `m1_test.py` and `interop_test.py` still write the x86-64 line themselves.
 
 ## `insn_order.py`

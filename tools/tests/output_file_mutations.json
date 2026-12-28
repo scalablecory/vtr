@@ -1,3 +1,6 @@
 [
- {"file": "tools/test-runner/qemu_run.py", "from": "flags | os.O_APPEND)", "to": "flags)", "cmd": "python3 -m unittest -q -f tools/tests/test_output_file.py", "why": "without O_APPEND a child's write after the reader's seek(0) lands over the start of the file (m1_uefi_e1000e_shipped read \"link p\" under load)"}
+ {"file": "tools/test-runner/qemu_run.py", "from": "flags | os.O_APPEND)", "to": "flags)", "cmd": "python3 -m unittest -q -f tools/tests/test_output_file.py", "why": "without O_APPEND a child's write after the reader's seek(0) lands over the start of the file (m1_uefi_e1000e_shipped read \"link p\" under load)"},
+ {"file": "tools/test-runner/qemu_run.py", "from": "            chunk = os.pread(self._file.fileno(), 1 << 16, self._pos)", "to": "            chunk = os.read(self._file.fileno(), 1 << 16)", "cmd": "python3 -m unittest -q -f tools/tests/test_output_file.py", "why": "the reader takes the text by position, not through the offset the child's writes move (fridge_cost_by_hand_qemu: a report was lost under load)"},
+ {"file": "tools/test-runner/qemu_run.py", "from": "        return text.replace('\\r\\n', '\\n').replace('\\r', '\\n')", "to": "        return text", "cmd": "python3 -m unittest -q -f tools/tests/test_output_file.py", "why": "line ends come as text mode gave them"},
+ {"file": "tools/test-runner/qemu_run.py", "from": "        self._pos = pos", "to": "        pass", "cmd": "python3 -m unittest -q -f tools/tests/test_output_file.py", "why": "seek(0) reads the console from the start again"}
 ]
