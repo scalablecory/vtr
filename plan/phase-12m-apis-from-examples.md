@@ -1303,6 +1303,9 @@ Each batch of 12l appends its components' items under its own heading below.
           and 12 at 5 and 10 % when the search took 4 s instead of 2; the guide says so
           and names `within`. 9000 pages over a kept connection (`web::client`): no wrong
           page; 0, 3 and 13 failures at 1, 5 and 10 %.
+        - [ ] The name servers of the simulated office (`net-config-testing`) share one
+          script, so no run there can try servers that disagree. Wanted: a script and a
+          delay for each.
       - [ ] A search has no limit in real time: a run that computes for ever ends with the
         test runner's limit, and its seed is not named. 60 s for a run was considered; it
         would be the one answer that depends on the machine.

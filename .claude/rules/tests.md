@@ -391,7 +391,9 @@ Search this list before writing a fake, a run loop or an RNG:
   simulated world. It is run once with 300 seeds before its number is chosen (a plain
   `for` loop: `tools/more_seeds.py FILE:LINE`), and what breaks there is repaired or named
   in a comment. A seed never comes from an address, a clock or a process number: its
-  failure could not be run again.
+  failure could not be run again. Seeds vary the dice, not the world: beside the search
+  stands a list of worlds (how many servers, calls at once, what is dead and for how long,
+  servers that disagree).
 - Code that writes a name or a record over several slots of a medium has a case in which
   it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`

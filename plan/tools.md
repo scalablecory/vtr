@@ -545,6 +545,10 @@ Done:
 
 ## B. check.py test, build and list
 
+- [ ] **B62.** `check.py test --users NAME` runs the tests of what uses a component, those
+  that count its messages on the wire always among them. `list --users dns` does not name
+  `hello_web_now_linux`, which was red for two hours after a change to `dns`. (From the
+  self-review of what 300 bad networks found, 2026-12-27.)
 - [x] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and
   lists the others at the end with the presets that have them (a name that none has
   fails), and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
