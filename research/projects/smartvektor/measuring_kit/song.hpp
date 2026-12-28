@@ -26,6 +26,7 @@ struct song_reading {
   std::array<song_band, 3> bands{{{"bass", 20, 150, 0, 0, 0, 0, {}},
                                   {"middle", 150, 2000, 0, 0, 0, 0, {}},
                                   {"treble", 2000, 20000, 0, 0, 0, 0, {}}}};
+  song_band at_1k{"1 kHz", 891, 1122, 0, 0, 0, 0, {}}; // a third of an octave
   double level = 0; // of the song as heard, dB against a full-scale tone
   // What is left over, dB against the song: by the filter alone; when each band has a gain that
   // stands still; when that gain may move.
@@ -87,7 +88,7 @@ inline song_reading song_of(std::span<const double> as_it_is, std::span<const do
   signal whole; // how loud all of the song is in each window
   for (std::size_t at = 0; at + window <= y.size(); at += hop)
     whole.push_back(10 * std::log10(power_in(d.subspan(at, window)) + 1e-20));
-  for (auto& band : out.bands) {
+  const auto look = [&](song_band& band, bool is_a_part) {
     const auto yb = band_of(ys, band.from, band.to, rate),
                db_ = band_of(ds, band.from, band.to, rate);
     signal levels, gains;
@@ -127,6 +128,8 @@ inline song_reading song_of(std::span<const double> as_it_is, std::span<const do
     for (std::size_t i = 0; i < said.size(); ++i)
       ll += (loudness[i] - ml) * (loudness[i] - ml), lg += (loudness[i] - ml) * (said[i] - mg);
     band.slope = ll > 0 ? lg / ll : 0;
+    if (!is_a_part)
+      return;
     // What is left when each band's gain may move once in 50 ms.
     for (std::size_t i = 0; i < y.size(); ++i) {
       const double place = std::clamp(static_cast<double>(i) / static_cast<double>(hop) - 1, 0.,
@@ -138,7 +141,10 @@ inline song_reading song_of(std::span<const double> as_it_is, std::span<const do
       rest_steady[i] += yb[i] - steady * db_[i];
       rest_moving[i] += yb[i] - g * db_[i];
     }
-  }
+  };
+  for (auto& band : out.bands)
+    look(band, true);
+  look(out.at_1k, false);
   double all = 0, rest = 0, after_steady = 0, after_moving = 0;
   for (std::size_t i = 0; i < y.size(); ++i) {
     all += d[i] * d[i];

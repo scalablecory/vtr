@@ -217,9 +217,27 @@ inline std::vector<version> versions_of(const std::vector<unit>& units, const ta
   if (out.empty())
     return out;
   std::ranges::move(contours, std::back_inserter(out));
+  for (auto& each : out)
+    match_at_1k(each, plain.sound);
   out.push_back(std::move(plain));
   make_room(out);
   return out;
+}
+
+// What was done to each form so that all are equally loud at 1 kHz.
+inline std::string about_loudness(const std::vector<version>& versions) {
+  std::string out = "Equally loud at 1 kHz means:";
+  for (const auto& each : versions) {
+    const auto [left, right] = each.matched;
+    out += (&each == versions.data() ? " " : "; ") + each.name + ": ";
+    out += std::fabs(left) < 0.05 && std::fabs(right) < 0.05 ? "as it is"
+           : std::fabs(left - right) < 0.1                   ? say("%+.1f dB", (left + right) / 2)
+                                           : say("%+.1f dB left and %+.1f right", left, right);
+    if (each.wanders > 0.2)
+      out += say(" (its 1 kHz moves by %.1f dB during the song, so only the mean is equal)",
+                 each.wanders);
+  }
+  return out + ".";
 }
 
 // `versions` may be empty; then there is nothing to listen to.
@@ -239,7 +257,8 @@ inline std::string page_of(const std::vector<unit>& units, const take& card,
   page += "</style><h1>What it does to your song</h1>";
   if (!versions.empty())
     page += "<section id=listen><p>The same song in " + std::to_string(versions.size()) +
-            " forms, all equally loud at 1 kHz. Change while it plays.</p></section>";
+            " forms, all equally loud at 1 kHz. Change while it plays.</p></section><p>" +
+            escaped(about_loudness(versions)) + "</p>";
   for (const auto& each : units) {
     const auto text = about_device(each.of, card);
     page += "<h2>" + escaped(each.name) + "</h2>";

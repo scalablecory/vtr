@@ -160,7 +160,7 @@ inline stereo stand_in(double seconds) {
                         (std::sin(2 * pi * note * in) + 0.4 * std::sin(4 * pi * note * in));
     std::array<double, 2> chord{};
     std::size_t side = 0;
-    for (const double hz : {220., 277.2, 329.6, 440., 880.}) {
+    for (const double hz : {220., 277.2, 329.6, 440., 880., 987.8}) {
       const double one = std::sin(2 * pi * hz * t) * (0.8 + 0.2 * std::sin(2 * pi * 0.7 * t + hz));
       chord[side] += one, chord[1 - side] += 0.3 * one;
       side = 1 - side;

@@ -2,10 +2,12 @@
 // write the kit, and wrote down what each one is before the kit saw it; so nothing is shared with
 // the kit or with simulate.cpp, not even the reading of a file. They are known devices now.
 //
-//   trial TEST.wav OUT.wav NAME BEGIN END PPM SEED OUTGAIN_DB [clean]
+//   trial TEST.wav OUT.wav NAME BEGIN END PPM SEED OUTGAIN_DB [clean] [noise=N bend=N wander=N
+//         gain=N treble=N]
 //
-// All but `allpass` and `widener` have a bass of +8 dB, one pole at 80 Hz. Said of them before
-// (dB at the device's input):
+// OUTGAIN_DB `auto` brings the loudest to -4 dB. A poor card has noise=3.8 bend=2e-4 wander=0.3.
+// The second trial's devices are in trial_second.hpp. Of the first, all but `allpass` and `widener`
+// have a bass of +8 dB, one pole at 80 Hz. Said of them before (dB at the device's input):
 //   cable       nothing
 //   ring        PLAIN: a peak of +14 dB at 38 Hz, Q 8. ring2: +18 dB at 32 Hz, Q 20. ring28,
 //   ring39:
@@ -216,6 +218,9 @@ struct Dev {
     std::exit(1);
   }
 };
+} // namespace
+#include "trial_second.hpp"
+namespace {
 // Windowed sinc, cut at 22.8 kHz, half width 32 samples of 48 kHz.
 constexpr int HW = 32, OS = 4096;
 V kern() {
@@ -278,8 +283,16 @@ int main(int c, char** v) {
   const std::string name = v[3];
   const double begin = atof(v[4]), end = atof(v[5]), ppm = atof(v[6]);
   const unsigned seed = unsigned(atoi(v[7]));
-  const double og = db(atof(v[8]));
-  const bool clean = c > 9;
+  double og = db(atof(v[8]));
+  bool clean = false;
+  const auto option = [&](const char* word, double other) {
+    for (int i = 9; i < c; ++i)
+      if (std::strncmp(v[i], word, std::strlen(word)) == 0)
+        return atof(v[i] + std::strlen(word));
+    return other;
+  };
+  for (int i = 9; i < c; ++i)
+    clean |= std::strcmp(v[i], "clean") == 0;
   const auto k = kern();
   static double kk[4][2 * HW + 1];
   for (int h = 0; h < 4; ++h)
@@ -290,8 +303,11 @@ int main(int c, char** v) {
   std::mt19937_64 r(seed + 99);
   std::normal_distribution<double> N;
   Dev D[2]{{name, seed * 7 + 1}, {name, seed * 7 + 2}};
+  Second S[2]{{name, seed * 7 + 1}, {name, seed * 7 + 2}};
+  const bool second = Second::has(name);
   P1 dc[2]{P1(2.5), P1(2.5)};
-  Bq tr[2]{mk('p', 19000, .8, -.6), mk('p', 18500, .8, -.7)},
+  Bq tr[2]{mk('p', 19000, .8, -.6 + option("treble=", 0)),
+           mk('p', 18500, .8, -.7 + option("treble=", 0))},
       ro[2]{mk('p', 3000, .4, .25), mk('p', 3000, .4, .25)};
   for (size_t i = 0; i < total; ++i) {
     double x[2]{};
@@ -315,18 +331,29 @@ int main(int c, char** v) {
         x[ch] = (y + 6e-5 * y * y * y) * (ch ? 1.006 : 1) + 1.2e-5 * N(r);
       }
     for (int ch = 0; ch < 2; ++ch) {
-      double y = D[ch](x[ch], x[1 - ch], t);
+      double y = second ? S[ch](x[ch], x[1 - ch], t) : D[ch](x[ch], x[1 - ch], t);
       if (!clean)
         y = tr[ch](y + (name == "cable" ? 0 : 2e-5 * N(r)));
       out[ch][i] = y;
     }
   }
+  if (std::strcmp(v[8], "auto") == 0) {
+    double most = 0;
+    for (const auto& side : out)
+      for (const double y : side)
+        most = std::max(most, std::fabs(y));
+    og = db(-4) / most;
+  }
+  og *= db(option("gain=", 0));
+  const double noisy = option("noise=", 1), bent = option("bend=", 0),
+               wander = option("wander=", 0);
   P1 ac[2]{P1(1.6, 48000), P1(1.6, 48000)};
   const size_t m = size_t(double(total) / 4. * (1 - 1e-6 * ppm)) - 2;
   std::vector<unsigned char> o(44 + 6 * m);
   double pk = 0;
   for (size_t i = 0; i < m; ++i) {
-    const double pos = 4 * (double(i) * (1 + 1e-6 * ppm) + (clean ? 0 : .37));
+    const double pos = 4 * (double(i) * (1 + 1e-6 * ppm) + (clean ? 0 : .37) +
+                            wander * std::sin(2 * PI * double(i) / 48000 / 40));
     const long a = std::max(0L, long(std::ceil(pos - 4 * HW))),
                b = std::min(long(total) - 1, long(std::floor(pos + 4 * HW)));
     double y2[2]{};
@@ -338,7 +365,7 @@ int main(int c, char** v) {
     for (size_t ch = 0; ch < 2; ++ch) {
       double y = y2[ch] * og;
       if (!clean)
-        y = ac[ch].hp(y) * (ch ? .995 : 1) + 1.8e-5 * N(r) +
+        y = ac[ch].hp(y + bent * y * y) * (ch ? .995 : 1) + noisy * 1.8e-5 * N(r) +
             1e-5 * std::sin(2 * PI * 60 * double(i) / 48000.);
       pk = std::max(pk, std::fabs(y));
       const long q = std::clamp(std::lround(y * 8388608), -8388608L, 8388607L);

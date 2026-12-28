@@ -3,6 +3,7 @@
 // equally loud at 1 kHz.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <random>
@@ -17,25 +18,51 @@
 namespace kit {
 struct version {
   std::string name;
-  stereo sound; // at `rate`
+  stereo sound;                       // at `rate`
+  std::array<double, 2> matched = {}; // dB that each channel was made louder, for 1 kHz's sake
+  double wanders = 0; // dB by which 1 kHz moves during the song, so that only its mean is matched
 };
 
+// Makes 1 kHz in the song as loud as in `plain`, in each channel over the whole passage: the
+// power of a third of an octave, or of a wider band where the song has too little there.
+inline void match_at_1k(version& of, const stereo& plain) {
+  for (std::size_t side = 0; side < 2; ++side) {
+    const std::size_t n = power_of_two(plain[side].size());
+    const auto its = transformed(of.sound[side], n), due = transformed(plain[side], n);
+    const auto power = [&](const spectrum& all, double octaves) {
+      const double from = 1000 * std::exp2(-octaves / 2), to = 1000 * std::exp2(octaves / 2);
+      double sum = 0;
+      for (std::size_t i = 1; i < n / 2; ++i)
+        if (const double hz = pitch_of(i, n, rate); hz >= from && hz < to)
+          sum += std::norm(all[i]);
+      return sum;
+    };
+    double octaves = 0.31; // 898 to 1113 Hz: the note a'' at 880 Hz stays outside
+    while (octaves < 4 && power(due, octaves) < 1e-4 * power(due, 20))
+      octaves *= 2;
+    const double here = power(its, octaves), there = power(due, octaves);
+    const double by = here > 0 && there > 0 ? std::sqrt(there / here) : 1;
+    of.matched[side] = db(by);
+    for (double& x : of.sound[side])
+      x *= by;
+  }
+}
+
 // The song as the device gave it: the recording through the card's curve upside down, from 15 Hz
-// to 20 kHz, and with 1 kHz as loud as it came in.
+// to 20 kHz.
 inline version as_heard(const std::string& name, const result& of, const take& card,
                         const score& what) {
   version out{.name = name, .sound = {}};
   const piece& song = *what.first(part::song);
   for (std::size_t side = 0; side < 2; ++side) {
-    const auto& ear = of.run.ears[side];
-    // How loud 1 kHz came out in the song itself: a device that follows the level turned it down.
-    const double as_loud = of.shape[side].at_1k + ear.song->bands[1].steady;
+    const auto& at_1k = of.run.ears[side].song->at_1k;
+    out.wanders = std::max(out.wanders, at_1k.high - at_1k.low);
     const spectrum& through = card.ears[side].filter.places();
     spectrum back(through.size());
     for (std::size_t i = 0; i < back.size(); ++i) {
       const double hz = std::fabs(pitch_of(i, back.size(), rate));
       back[i] = std::conj(through[i]) / (std::norm(through[i]) + 1e-12) *
-                (rise(hz, 10, 15) * (1 - rise(hz, 20000, 21500)) * from_db(-as_loud));
+                (rise(hz, 10, 15) * (1 - rise(hz, 20000, 21500)));
     }
     const signal whole = filtered(of.run.even[side], std::move(back));
     const auto part = detail::cut(whole, song.start, song.seconds);
@@ -50,7 +77,6 @@ inline version through_contour(const stereo& song, double bass, double treble) {
   const auto filters = vtr::contour::prepare(rate, {bass, treble});
   if (!filters)
     return out;
-  const double middle = from_db(vtr::filter_design::response_db(*filters, rate, 1000));
   for (auto& side : out.sound)
     for (const auto& s : *filters) {
       double one = 0, two = 0;
@@ -61,9 +87,6 @@ inline version through_contour(const stereo& song, double bass, double treble) {
         x = y;
       }
     }
-  for (auto& side : out.sound)
-    for (auto& x : side)
-      x /= middle;
   return out;
 }
 
