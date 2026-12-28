@@ -170,6 +170,14 @@ to 4). This file is how tests are written here.
   `libraries/formats/json/tests/json_conformance_test.cpp`, `new char[size]`). A view into
   a longer buffer, whose next bytes would complete what the view cuts off, gets a case of
   its own.
+- A test whose exact counts depend on Clang's eliding coroutine frames puts that in one
+  flag that is false under the sanitizers too (clang's `__has_feature(address_sanitizer)`,
+  gcc's `__SANITIZE_ADDRESS__`): they keep frames the optimized image elides (`elides` in
+  `examples/hello-web/sim/memory_test.cpp`).
+- A hand-made symbol table that names a function by an address range ends the range at
+  the next function (for a coroutine, its destroy function after its resume function), not
+  at a fixed byte count: instrumentation stretches functions past it (`running_symbols` in
+  `libraries/net/web/tests/web_error_test.cpp`).
 - The Edit and Write tools decode a valid `\uXXXX` you type into the character, even in
   a C++ raw string: write such a backslash as `\x5c` (`"\x5cu00e9"`), and check the
   input bytes of a test about escapes.

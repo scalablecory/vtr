@@ -1306,6 +1306,13 @@ Done:
     E30 self-review); the price ratio above and the idle 20-minute samples are what
     shorten it.
 
+- [ ] **E31.** After a tree-wide change (`cmake/vtr.cmake` and the like), the dependents
+  stage takes every component in manifest order, so the components whose own files changed
+  since the last completed run (the branch's) can sit behind unrelated ones: 66 of 180
+  were tested and the changed `dns`, `web-host`, `hello_web`, `tls-stream` and `http2`
+  groups were left among the 114 unreached. Take distance-0 components (their own files
+  changed) first, then the rest by distance and manifest order. (From the live-waits
+  self-review, 2026-12-28.)
 - [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
   target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
   for a ninja target named `crypto:`, but the library's target is `vtr_crypto:`, so it took
@@ -2849,6 +2856,12 @@ Done:
 - [ ] **M10.** Each toolchain file sets a `VTR_ALLOC_MAX_CPUS` CMake variable, so the
   cxxabi-state gate stops parsing `CMAKE_CXX_FLAGS`. (From the 13j E6 self-review,
   2026-12-14.)
+- [ ] **M12.** `cmake_tests.py`'s stale-tree check (`ctest_stale`) reads only timestamps,
+  so a preset configured with an option value other than its preset's (linux-clang with
+  `VTR_ASYNC_FRAMES=OFF` where the preset says ON) compares as current and `ci.sh deps`
+  fails on the tests the preset adds (`coro_off_*`). Compare the cached option values with
+  the preset's and name the one that differs. (From the live-waits self-review,
+  2026-12-28.)
 
 Done:
 

@@ -472,6 +472,12 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   whole branch, which the worker already ran). Run `--estimate` first; it takes the
   tree's mutate lock, so not while a worker runs mutations in the main checkout. Skip it
   for a merge with no code on one side.
+- When main moved far under the branch (across a tree-wide CMake change, or past the
+  component's own rules), read what `ci.sh outer` left unreached after it passes: after a
+  tree-wide change its dependents stage can leave the branch's own components among the
+  unreached. Run them directly (`check.py test -p linux-gcc --component-set A,B` and
+  `--like <app>`): the branch's tests can assert rules main changed meanwhile with no
+  merge conflict (dns's `attempts = 3` against a twin's two rounds).
 - The worker's removed or renamed APIs (its report): grep main for the old names, since
   a branch merged meanwhile may call them.
 - A branch that changes what a host puts on the link (a protocol's packets, a timer, a
