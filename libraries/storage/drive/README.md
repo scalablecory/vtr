@@ -71,7 +71,7 @@ Header-only.
   what both fuzz targets do with a disk, and what has to hold.
 - `tests/kit.hpp`: the file system of a test. Each is built once for FAT and once for
   exFAT. `tests/erase_kit.hpp`: disks of other systems, and what the tests of erasing do
-  with them.
+  with them. `tests/worn_kit.hpp`: cards that have lost sectors.
 
 What a file system has to bring is `fat::drive_system` in
 `libraries/storage/fat/include/vtr/fat/drive.hpp`, and `exfat::drive_system` beside it.
@@ -304,7 +304,8 @@ tests are the same cases over exFAT.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
 - `drive_unreadable_test` (10 cases): a first block or a sector of the table that cannot be
-  read, on a drive open and closed; copies that must not be believed.
+  read, on a drive open and closed. `drive_copies_test` (3 cases): what a copy must not
+  do, on a disk that is another system's now, or with another card in the place.
 - `drive_step_test` (8 cases): each call broken off at each frame. `drive_refused_test` (5
   cases): no pages, and none kept.
 - `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write
