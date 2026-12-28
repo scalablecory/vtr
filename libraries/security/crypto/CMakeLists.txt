@@ -182,6 +182,9 @@ vtr_example(NAME crypto_backup SOURCES examples/crypto_backup.cpp
   DEPS crypto random-system secrets-system OUTPUT examples/crypto_backup.out DRIVER examples/crypto_backup.py)
 vtr_example(NAME crypto_vault SOURCES examples/crypto_vault.cpp
   DEPS crypto random-system secrets-system OUTPUT examples/crypto_vault.out DRIVER examples/crypto_vault.py)
+if(TEST crypto_vault_runs) # 13 s on linux-gcc; the standalone build is not optimized, and takes 47 s
+  set_tests_properties(crypto_vault_runs PROPERTIES TIMEOUT 180)
+endif()
 vtr_example(NAME crypto_update SOURCES examples/crypto_update.cpp DEPS crypto random-system
   OUTPUT examples/crypto_update.out)
 # Pay-for-use (decision 0045): a composition with X25519 and ECDSA P-256 only links no

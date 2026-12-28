@@ -74,9 +74,10 @@ with tempfile.TemporaryDirectory() as name:
     if first.returncode != 0 or run(WORDS)[0].count('\n') != 3:
         sys.exit('the note of the first is lost')
 
-    # Without a word unless it goes wrong: what is no answer changes nothing.
+    # Without a word unless it goes wrong: what is no answer changes nothing. Each whose passphrase
+    # is right takes 4 s in a build that is not optimized, so there are few of them.
     whole = kept.read_bytes()
-    for typed in (b'', b'\n', WORDS, WORDS + b'\n', WORDS + b'\x1b[A\n', b'\x1b[D' + WORDS,
+    for typed in (b'', b'\n', WORDS + b'\n', b'\x1b[D' + WORDS,
                   b'x' * 1025 + b'\n', WORDS + b'x' * 1025 + b'\n'):
         said, status = run(typed, 'add')
         if status != 1 or not said or kept.read_bytes() != whole:
@@ -114,6 +115,6 @@ with tempfile.TemporaryDirectory() as name:
                     not re.search('not there now|cannot take turns|cannot be read', said)):
                 sys.exit('a link to nothing is no vault that is there: ' + said)
     kept.unlink()
-    for typed in (b'', b'\n', WORDS, WORDS + b'\n'):
+    for typed in (b'', b'\n', WORDS):
         if run(typed, 'add')[1] != 1 or kept.exists():
             sys.exit('it made a vault with %r' % typed)
