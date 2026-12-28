@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   question, and of a burst 64 questions leave at once and then one each 0.5 ms. Of a
   hundred names at once on a machine with 16 sockets 14 were found, and now all are. The
   object is 80 bytes larger. `resolver` itself is as it was.
+Usage guide unchanged: a lookup is written as before, and `net-config`'s guide has the
+answer to "Many names?".
 - `testing/dropped_readers.hpp`: a scenario for a system's own sockets.
 - `testing::server_script::any_other`: an address for each name that is not in the table.
 - Changed: a server is asked three times by default (`config::attempts` is 3, it was 2) and

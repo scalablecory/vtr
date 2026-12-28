@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -140,36 +141,48 @@ protected:
       return std::nullopt;
     return known_here(host.view(), type == type_a ? family::ipv4 : family::ipv6, hosts, now());
   }
-  // Asks the servers, or waits for what another lookup is told that asks them the same. `host`
-  // outlives the task. When the other lookup ends without an answer for this one, the question may
-  // pass to it.
+  // Asks the servers, or waits for the answer to a question that asks them the same already.
+  // `host` outlives the task.
   vtr::task<result> ask(const host_text& host, std::uint16_t type, io::cancel_token stop) {
-    detail::same_questions::lookup mine(questions_, host.view(), type, now());
-    if (auto* const asker = questions_.find(host.view(), type); asker != nullptr) {
-      {
-        io::linked_cancel_source wake(stop);
-        asker->join(mine, wake.source());
-        co_await io::pause_until(*timers_, time::instant::max(), wake.token());
-      }
-      if (mine.told())
-        co_return *mine.told();
-      if (now() < mine.not_before() && !stop.requested())
-        co_await io::pause_until(*timers_, mine.not_before(), stop);
-      if (stop.requested()) {
-        result given_up;
-        given_up.type = type;
-        given_up.code = status::canceled;
-        co_return given_up;
-      }
-    }
-    mine.asks(now());
-    const result found = co_await resolver_.resolve(host.c_str(), type, stop);
-    if (found.code != status::canceled)
-      mine.tell(found, now());
-    co_return found;
+    detail::same_questions::question* of = questions_.find(host.view(), type);
+    std::optional<detail::asking> begun;
+    if (of == nullptr)
+      of = begun.emplace(put(questions_, host, type)).asks;
+    io::cancel_source ended;
+    io::linked_cancel_source wake(stop);
+    detail::same_questions::lookup mine(*of, now(), wake.source());
+    if (begun)
+      begun->start();
+    co_await io::pause_until(*timers_, time::instant::max(), wake.token());
+    if (mine.told())
+      co_return *mine.told();
+    if (mine.leave(ended))
+      co_await io::pause_until(*timers_, time::instant::max(), ended.token());
+    result given_up;
+    given_up.type = type;
+    given_up.code = status::canceled;
+    co_return given_up;
   }
 
 private:
+  // Puts one question to the servers, for all who join it.
+  detail::asking put(detail::same_questions& /*among*/, const host_text& /*host*/,
+                     std::uint16_t /*type*/) {
+    detail::same_questions::question& mine = co_await detail::asking::itself{};
+    while (mine.wanted()) {
+      const time::instant began = now();
+      time::instant again = began;
+      try {
+        const result found = co_await resolver_.resolve(mine.host(), mine.type(), mine.stop());
+        again = mine.tell(found, began, now());
+      } catch (...) { // it belongs to a lookup, which throws it
+        mine.threw(std::current_exception());
+      }
+      if (mine.wanted() && now() < again)
+        co_await io::pause_until(*timers_, again, mine.stop());
+    }
+  }
+
   Timers* timers_;
   server_list servers_{};
   std::size_t server_count_ = 0;

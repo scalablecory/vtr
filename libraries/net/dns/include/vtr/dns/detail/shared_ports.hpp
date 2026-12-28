@@ -7,8 +7,8 @@
 // few seconds and takes questions then; it closes with its last one, which goes on for `drain` at
 // most. Never more than `most` are open, however long the servers take:
 //
-// - The first few (`free_`) are for whoever comes: a port of its own, drawn at random by the
-//   source.
+// - The first few (`free_`, none with three servers) are for whoever comes: a port of its own,
+//   drawn at random by the source.
 // - After those a question joins the young port to its server with the fewest questions.
 // - Only when that server has no young one is another opened. So those ports begin at least a
 //   youth apart, and a youth is chosen so long that the oldest has closed when one is needed.
@@ -76,7 +76,9 @@ public:
   using socket_type = place;
   using endpoint = typename plain_socket::endpoint_type;
 
-  // The longest that a question stays: a server's three waits of a resolver's default config.
+  // The longest that a question stays on a port: a server's three waits of a resolver's default
+  // config, so that a late answer to the first asking still counts. One that the pace held up on
+  // its way asks the rest from another port, as a new question.
   static constexpr time::duration drain = time::seconds(10);
   // The shortest youth of a port.
   static constexpr time::duration shortest_youth = time::seconds(2);
@@ -98,9 +100,8 @@ public:
   void share_among(std::size_t servers) noexcept {
     if (servers == 0)
       return;
-    constexpr std::size_t enough = 6; // for the shortest youth
-    // A sixth stays free for whoever comes, where there are six.
-    const std::size_t each = std::min(enough, (most_ - most_ / 6u) / servers);
+    constexpr std::size_t enough = 1 + drain.count_ms() / shortest_youth.count_ms();
+    const std::size_t each = std::min(enough, most_ / servers);
     free_ = static_cast<std::uint16_t>(each == 0 ? 0 : most_ - each * servers);
     const auto apart = static_cast<std::uint32_t>(each < 2 ? 1 : each - 1);
     constexpr auto drain_ms = static_cast<std::uint32_t>(drain.count_ms());
@@ -128,14 +129,15 @@ public:
         young = &each;
     }
     port* const known = young != nullptr ? young : youngest != nullptr ? youngest : elsewhere;
-    // The last: none can be joined, which is so only when all have failed or are full.
-    if (open_ones < free_ || (young == nullptr && open_ones < most_) || known == nullptr) {
+    if (open_ones < free_ || (young == nullptr && open_ones < most_)) {
       auto fresh = open_port(now, server);
       if (fresh)
         return place(**fresh);
       if (known == nullptr)
         return std::unexpected(fresh.error());
     }
+    if (known == nullptr) // all have failed, or are full
+      return std::unexpected(io::error::no_descriptors);
     return place(*known);
   }
 
@@ -146,11 +148,12 @@ public:
 private:
   // A socket and who asks through it.
   struct port : auto_unlink_hook {
-    port(plain_socket from, time::instant now, const endpoint& to) noexcept
-        : socket(std::move(from)), opened(now), server(to) {}
+    port(plain_socket from, time::instant now, time::duration youth, const endpoint& to) noexcept
+        : socket(std::move(from)), opened(now), closes(now + youth + drain), server(to) {}
     plain_socket socket;
     time::instant opened;
-    endpoint server; // that its first question went to, and all others while there is a choice
+    time::instant closes; // no question is asked on it whose wait would end later
+    endpoint server;      // that its first question went to, and all others while there is a choice
     intrusive_list<place> questions;
     std::size_t count = 0;   // of them
     place* reader = nullptr; // who has the turn
@@ -169,8 +172,8 @@ private:
     auto opened = source_.open();
     if (!opened)
       return std::unexpected(opened.error());
-    port* const made =
-        ::new (std::exchange(mine.room, nullptr)) port(std::move(*opened), now, server);
+    port* const made = ::new (std::exchange(mine.room, nullptr))
+        port(std::move(*opened), now, time::milliseconds(youth_ms_), server);
     ports_.push_back(*made);
     return made;
   }
@@ -286,6 +289,8 @@ public:
     }
     return false;
   }
+  // When the question is to have left the port, so that it closes: the next one is opened then.
+  [[nodiscard]] time::instant closes_by() const noexcept { return on_->closes; }
   // Whether its answer is here: read by another lookup, or kept.
   [[nodiscard]] bool has_answer() const noexcept { return !answer_.empty(); }
   // What this lookup received itself while its question stood in line to leave again. False for a

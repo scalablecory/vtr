@@ -31,13 +31,10 @@ TEST_CASE("dns crowd: under slow servers for minutes no port takes questions for
           "is always a socket for the rest") {
   // The questions' way to the server and the pace are in the last 100 ms of each bound.
   for (const scarcity& now : {
-           scarcity{16, 12, 1, milliseconds(2100)},
-           scarcity{1000, 12, 1, milliseconds(2100)},
-           scarcity{16, 12, 2, milliseconds(2600)},
-           scarcity{16, 12, 3, milliseconds(5100)},
-           scarcity{8, 4, 1, milliseconds(3440)},
+           scarcity{16, 12, 1, milliseconds(2100)}, scarcity{1000, 12, 1, milliseconds(2100)},
+           scarcity{16, 12, 2, milliseconds(2100)}, scarcity{16, 12, 3, milliseconds(3440)},
+           scarcity{8, 4, 1, milliseconds(3440)}, scarcity{8, 4, 2, milliseconds(10100)},
            scarcity{4, 12, 1, milliseconds(12100)}, // fewer than it was told
-           scarcity{4, 2, 1, milliseconds(10100)},
        }) {
     crowd in(now.ports);
     in.sockets.limit = now.sockets;
@@ -52,6 +49,33 @@ TEST_CASE("dns crowd: under slow servers for minutes no port takes questions for
     // Nobody was refused for it.
     for (const ending& each : in.ends)
       CHECK(each.code == status::timed_out);
+  }
+}
+
+TEST_CASE("dns crowd: a port takes questions no longer when so many slow names come that their "
+          "questions stand in line for seconds") {
+  for (const std::size_t servers : {1uz, 3uz}) {
+    crowd in(12);
+    in.sockets.limit = 16;
+    in.script.mode = silent;
+    in.start_server(nobody);
+    in.start_server(third);
+    in.run([](crowd& on, std::size_t count) -> task<void> {
+      const std::array all{server, nobody, third};
+      on.names.take_servers(std::span(all).first(count));
+      for (int i = 0; i < 12'000; ++i) { // 1,500 a second; each is asked up to three times
+        on.start(std::format("name{}.test", i));
+        if (i % 300 == 299)
+          (void)co_await on.bench.loop.sleep_for(milliseconds(200));
+      }
+      (void)co_await on.bench.loop.sleep_for(seconds(120));
+    }(in, servers));
+    CHECK(in.sockets.most_open <= 12u);
+    CHECK(in.oldest_port_joined() < milliseconds(servers == 1 ? 2100 : 3440));
+    CHECK_EQ(in.ports_seen_by_two(), 0u);
+    CHECK_EQ(in.sockets.open_now, 0u);
+    // They did stand in line: the last lookups took longer than the servers' own time.
+    CHECK(in.ends.back().took > seconds(15));
   }
 }
 

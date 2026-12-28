@@ -183,18 +183,24 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
   attempt a;
   if constexpr (shares_ports) { // many lookups send through it: not all in one instant
     typename Sockets::turn_to_ask turn(sockets_->line());
-    const bool again = last.socket && last.to == server;
+    if (last.socket && !(last.to == server))
+      last.socket.reset(); // it does not hold a port while it stands in line
     // An answer to the first asking may still come, and then there is nothing to ask again.
-    while (!(again && last.socket->has_answer()) && !turn.may_leave(timers_->now())) {
+    while (!answer_is_here(last) && !turn.may_leave(timers_->now())) {
       if (stop.requested())
         co_return a;
       io::linked_cancel_source src(stop);
       const typename Sockets::turn_to_ask::waiting here(turn, src.source());
-      if (again)
-        co_await listen_in_line(*last.socket, turn.wait_until(), src);
+      if (last.socket && timers_->now() >= last.socket->closes_by())
+        last.socket.reset();
+      if (last.socket)
+        co_await listen_in_line(*last.socket, std::min(turn.wait_until(), last.socket->closes_by()),
+                                src);
       else
         co_await io::pause_until(*timers_, turn.wait_until(), src.token());
     }
+    if (last.socket && !answer_is_here(last) && timers_->now() + wait > last.socket->closes_by())
+      last.socket.reset(); // the port is to close: a new question, from another one
   }
   if (!last.socket || !(last.to == server)) {
     last.socket.reset(); // before the next is taken: a lookup needs one at a time

@@ -121,7 +121,10 @@ inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
   const bool soa =
       known == 0 && !other_hit && how == server_script::reply::answer && sc.negative_ttl != 0;
   writer w(out);
-  w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? records : other_hit ? 1 : 0),
+  w.write_header({id, flags, 1,
+                  static_cast<std::uint16_t>(hit         ? records
+                                             : other_hit ? 1
+                                                         : 0),
                   static_cast<std::uint16_t>(soa ? 1 : 0), 0});
   w.write_question(asked, question.type, class_in);
   // The matches in table order, from the `first`-th, wrapping.

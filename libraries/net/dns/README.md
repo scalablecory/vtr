@@ -128,9 +128,9 @@ want a hundred names:
 - **Few ports.** Never more than 12 are open (`detail::usual_ports`; `net::resolver` takes
   the stack's `udp_sockets` less the 4 that a machine needs), so there is always a socket
   for the rest. With one server the first six questions have a port each, and further ones
-  join the port with the fewest. A port takes questions for 2 s (with two servers 2.5 s,
-  with three 5 s) and closes with its last one, however slow the servers are: the other
-  six ports are opened that far apart, so that one can always be. When the system gives
+  join the port with the fewest. A port takes questions for 2 s (with three servers 3.4 s)
+  and closes with its last one, however slow the servers are: the other six ports are
+  opened that far apart, so that one can always be. When the system gives
   fewer sockets than that, a port may take questions for 12 s; with fewer than two for
   each server there is no such bound. One lookup reads the port for all, and passes that
   on when it ends, however it ends. All of them belong to one thread, as without it.
@@ -140,12 +140,19 @@ want a hundred names:
   it repeats, whose port and ID were both drawn at random, and no two questions on a port
   to one server have the same ID. Who has found out a port, though, needs only the ID
   for each question on it.
-- **One question** for each name and type, whose answer all get who want it meanwhile.
-  When the lookup that asked is canceled or throws, the one that has waited longest asks
-  anew at once, before any lookup that begins then: the time that it has waited is lost to
-  it, and nobody waits twice. That a server did not answer in time, or that there was no
-  socket, is told to those that have waited as long (but for a second); for the others the
-  first of them asks anew, once the failure may be forgotten (a second, RFC 9520 3.2).
+- **One question** for each name and type, whose answer all get who want it meanwhile. It
+  belongs to none of them: it goes on when the lookup that began it ends, and ends with
+  the last that wants it. So requests that come one after another, each with less patience
+  than the server needs, still bring the answer about. An exception in it is thrown by
+  the lookup that has waited longest, and the question is asked anew for the others.
+- **One lost packet is lost for all who wait for it**, until the question leaves again
+  after 2 s. With a request for one name each 100 ms, a limit of 1 s and a server that
+  takes 300 ms, 14 of 600 were not answered; with a name each it was 1.
+- **That a server did not answer in time**, or that there was no socket, is told to those
+  that have waited for half of the question's time or longer. For the others it is asked
+  once more, when the failure may be forgotten (after a second, RFC 9520 3.2). So beside
+  one dead server a lookup without a limit ends after 10 s, or 16 s at the worst when it
+  joined another's question.
 - **A pace.** 64 questions may leave at once, and then one each 0.5 ms (`usual_pace`),
   counting those that are asked again. A thousand in one instant overran the 256 frames of
   a network card's queue on the simulated network: 768 names were found, half of them
@@ -423,8 +430,9 @@ cases) compares what a lookup says with a plain model over 52,871 cases of what 
 three servers do, how their list changes and who else asks. `dns_shared_ports_test` (1
 case) runs crowds of lookups over shared ports and, in the same world, over a port for
 each: every one ends alike and at the same nanosecond. `dns_pace_test` (4 cases) compares
-when questions leave with the rule, `dns_crowd_test` (21 cases) lets one of many fail: its
-port, its ID, its connection, the lookup that asks for others. It also counts, over
+when questions leave with the rule, `dns_crowd_test` (26 cases) lets one of many fail: its
+port, its ID, its connection, the lookup that began a question for others. It also sends
+requests with little patience after one another for one name, and counts, over
 minutes of silent servers, the open ports and how old one is that takes a question, and
 runs minutes of names that many want, at random, against what their servers say.
 `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,

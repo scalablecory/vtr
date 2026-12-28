@@ -53,8 +53,7 @@ constexpr duration on_the_way = milliseconds(2); // to the server and back
 constexpr duration dead = seconds(10);           // until a lone silent server is given up
 
 void judge(sim::test_bench& bench, const std::map<std::string, fate>& fates,
-           const std::vector<outcome>& ends, std::size_t lookups, duration longest_limit,
-           tally& seen) {
+           const std::vector<outcome>& ends, std::size_t lookups, tally& seen) {
   // All questions, each asked three times, could stand in the pace's line at once.
   const duration in_line = microseconds(500) * static_cast<std::int64_t>(lookups) * 3;
   for (const outcome& each : ends) {
@@ -71,20 +70,19 @@ void judge(sim::test_bench& bench, const std::map<std::string, fate>& fates,
       bench.must(of.what == fate::kind::denied, "{} does not exist", each.name);
       break;
     case status::timed_out: {
-      // Whoever asked before it goes within the longest limit of all; then it asks itself, perhaps
-      // after the second in which a failure is remembered.
-      const duration patience = longest_limit + seconds(1) + of.delay + on_the_way + in_line;
+      // Whoever else gives up, its question goes on.
+      const duration patience = of.delay + on_the_way + in_line;
       const bool own_time = took == each.limit;
-      // A server that has been given up before is remembered for more than a second, and then
-      // every lookup is told at once.
-      const auto was_before = [&each](const outcome& other) {
-        return other.name == each.name && other.ended - other.began < other.limit &&
-               other.ended + dead <= each.ended;
+      const auto asked_for = [&](duration time) {
+        return std::ranges::any_of(ends, [&](const outcome& other) {
+          return other.name == each.name && other.began + time <= each.ended;
+        });
       };
       if (of.what == fate::kind::silent)
-        bench.must(own_time || took + seconds(1) >= dead ||
-                       took == duration{} || // the failure was remembered
-                       std::ranges::any_of(ends, was_before),
+        // It has waited for half of the time; or the failure was remembered when it came; or that
+        // was the second one, which is told to all.
+        bench.must(own_time || took * 2 >= dead || (took == duration{} && asked_for(dead)) ||
+                       asked_for(dead * 2 + seconds(1)),
                    "{} is told of a silent server after {}", each.name, took);
       else
         bench.must(own_time && each.limit < patience, "{} is answered in {}, but ended after {}",
@@ -105,7 +103,6 @@ void live(sim::test_bench& bench, std::size_t ports, tally& seen) {
   std::vector<plan> plans;
   const duration limits[] = {milliseconds(300), seconds(1), milliseconds(1500), seconds(5),
                              seconds(60)};
-  duration longest{};
   const int groups = 40 + static_cast<int>(dice.below(60));
   for (int i = 0; i < groups; ++i) {
     const std::string label = std::format("n{}", i);
@@ -122,7 +119,6 @@ void live(sim::test_bench& bench, std::size_t ports, tally& seen) {
     for (int k = 0; k < wanted; ++k) {
       const duration limit = limits[dice.below(std::size(limits))];
       const bool again = dice.chance(0.4);
-      longest = std::max(longest, limit);
       plans.push_back({label + ".test",
                        begins + milliseconds(100) * static_cast<std::int64_t>(dice.below(20)),
                        limit, again});
@@ -152,10 +148,9 @@ void live(sim::test_bench& bench, std::size_t ports, tally& seen) {
              ports);
   bench.must(!in.sockets.two_readers, "one lookup at a time reads a port");
   bench.must(in.sockets.open_now == 0, "every port is closed");
-  const duration oldest = ports == 12 ? milliseconds(2100) : milliseconds(3440);
-  bench.must(in.oldest_port_joined() < oldest, "a port took a question after {}",
-             in.oldest_port_joined());
-  judge(bench, fates, ends, plans.size(), longest, seen);
+  bench.must(in.oldest_port_joined() < milliseconds(ports == 12 ? 2100 : 3440),
+             "a port took a question after {}", in.oldest_port_joined());
+  judge(bench, fates, ends, plans.size(), seen);
 }
 } // namespace
 

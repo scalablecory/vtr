@@ -26,8 +26,10 @@ descriptors end somewhere too.
    than 12 are open, which are a stack's 16 sockets less the 4 that a `net::machine`
    needs; `net::resolver` does the same sum with the number that the program has set. A
    port is to one server. It takes questions for a youth `t` and closes with its last one,
-   which lasts 10 s at most (three waits). Each of `s` servers has `r` ports in reserve,
-   and a port of the reserve is opened only when its server has no young one. So they
+   which lasts 10 s at most (three waits, so that a late answer to the first asking still
+   counts). What stood in the pace's line on its way, and would last longer, asks the rest
+   as a new question from another port. Each of `s` servers has `r` ports in reserve, and
+   a port of the reserve is opened only when its server has no young one. So they
    begin `t` apart, and with `t` = 10 s / (`r` - 1) the first has closed when the last
    grows old. The ports beyond `s` times `r` are for whoever comes, one for each question;
    after those a question joins the young port with the fewest.
@@ -35,10 +37,14 @@ descriptors end somewhere too.
    | ports, servers | for whoever comes | reserve of each | a port takes questions for |
    |---|---|---|---|
    | 12, 1 | 6 | 6 | 2 s |
-   | 12, 2 | 2 | 5 | 2.5 s |
-   | 12, 3 | 3 | 3 | 5 s |
+   | 12, 2 | 0 | 6 | 2 s |
+   | 12, 3 | 0 | 4 | 3.4 s |
    | 4, 1 | 0 | 4 | 3.4 s |
    | 2, 1 | 0 | 2 | 10 s |
+
+   With three servers 2 s would need 18 ports, or a question that leaves its port after 6 s.
+   The second was built and taken back: a server that needs more than 6 s for a name was
+   then not heard, though its answer came.
 
    A system may give fewer sockets than that. Then the youngest port takes questions
    alone until the others have closed: 12 s at most, with 4 sockets and one server. **With
@@ -59,15 +65,20 @@ descriptors end somewhere too.
    is about, and anybody can forge one.
 5. **One question for one name and type**, whose answer all get who want it meanwhile. A
    hundred identical questions make a forged answer a hundred times as likely (RFC 5452
-   5). When the lookup that asks goes without an answer, the question passes to the one
-   that has waited longest, before anything else runs. So a program that asks again and
-   again with less patience than the server needs stands behind it, and nobody waits
-   twice. It asks anew, and what it has waited is lost to it: the alternative, to hand the
-   open question over with its port and ID, needs a question that belongs to no lookup.
-   That a server was silent, or a socket missing, is told only to those that have waited
-   as long, but for a second. The first of the others asks anew after the second for which
-   RFC 9520 3.2 wants the failure remembered. One that has happened again and is
-   remembered for longer is told to all, as it is to a lookup that begins then.
+   5). **The question outlives its asker.** It is a coroutine of its own, which the first
+   lookup starts and all wait for, so its port, its ID, its waits and its connection stay
+   when a lookup goes. The last lookup that goes ends it. At first the question passed to
+   the next lookup, which asked anew: then a row of requests, each with less patience than
+   the server needs, never had an answer after one lost packet.
+   That a server was silent, or a socket missing, is told to those that have waited for
+   half of the question's time at least. For the others it is asked once more, after the
+   second for which RFC 9520 3.2 wants the failure remembered; by its end they have waited
+   for all of it, so there is no third. Beside a dead server a lookup so ends after 16 s
+   at the worst (5, 1 and 10), where alone it ends after 10. A failure that has happened
+   again and is remembered for longer is told to all, as it is to a lookup that begins
+   then. An exception goes to the lookup that has waited longest.
+   What sharing still costs is that one lost packet is lost for all who wait for it, until
+   the question leaves again after 2 s.
 6. **A pace: 64 questions at once, then one each 0.5 ms**, first askings and repeated ones
    in one line. That is a rate and not a resource, so 0124 does not forbid the wait: it
    ends at a known time. A lookup that goes meanwhile has used nothing. One that stands in
@@ -113,9 +124,24 @@ ones were open), 5 slow names a second, 16 sockets, on the simulated network:
 | the longest that a port took questions | 118 s | 1.8 s |
 | sockets that lookups held | 16 of 16 | 11 |
 | ports that two servers saw, of all | 12 of 24 | 0 of 4 |
-| a lookup beside one that asks again each second, server takes 1.2 s | never, in 120 s | 2.1 s |
+| a lookup beside one that asks again each second, server takes 1.2 s | never, in 120 s | 1.2 s |
 
-The price: twelve questions at once had a port each, and now the first six have.
+The price: twelve questions at once had a port each, and now the first six have (with two
+and three servers, one for each server).
+
+What the question of its own changed (12 ports, on the simulated network). The first two
+rows: a request each 100 ms, limit 1 s, server 300 ms, the first packet lost.
+
+| | passed on | outlives its asker |
+|---|---|---|
+| not found of 600, a name each | 1 | 1 |
+| not found of 600, one name | 600 | 14 |
+| the longest wait beside a dead server | 19.9 s | 16 s |
+| 16,000 lookups of one name canceled at once | 1.6 s | 0.007 s |
+| the longest that a port took questions, 1,500 slow names a second | 10.7 s | 2.0 s |
+
+It costs an image 2.2 KB. All of this record together adds 14.8 KB of code and 0.5 KB of
+constants to `fridge_uefi` (`kvm-x86_64`), and nothing to `.data` and `.bss`.
 
 ## Not done
 
@@ -138,5 +164,8 @@ The price: twelve questions at once had a port each, and now the first six have.
   at random, with the pace and 16 sockets, against what their servers say.
 - `hal/linux/dns-linux/tests/dns_linux_dropped_test.cpp` and `dns_windows_test`: the task
   that reads destroyed, on the systems' own sockets.
-- `libraries/net/dns/tests/dns_pace_test.cpp`, `dns_crowd_test.cpp` beside it, and
+- `libraries/net/dns/tests/dns_crowd_test.cpp`: rows of requests for one name against a
+  name each, with a first packet lost; the end of a question at every quarter of a
+  millisecond, canceled and destroyed; every moment of joining beside a dead server.
+- `libraries/net/dns/tests/dns_pace_test.cpp`, and
   `libraries/net/net-config/tests/net_config_machine_crowd.cpp`.
