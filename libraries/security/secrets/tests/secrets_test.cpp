@@ -3,6 +3,8 @@
 #include "made_up_files.hpp"
 #include <array>
 #include <cstddef>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -192,10 +194,14 @@ TEST_CASE("secrets: a folder where others may write gets no secret, and none is 
   const auto there = steps::read(disk, path, secrets::most_secret);
   REQUIRE(there.has_value());
   CHECK(there->others_can_read == known::no && there->others_can_write == known::yes);
+  CHECK(there->because == error::folder_is_open);
   std::vector<std::byte> room(9);
   CHECK(steps::read(disk, path, std::span(room))->others_can_write == known::yes);
+  CHECK(steps::read(disk, path, std::span(room))->because == error::folder_is_open);
   // The file's own rights come first: that is the nearer thing to mend.
   disk.put(path, "mine", {known::yes, known::no, error::somebody_elses});
+  CHECK(steps::read(disk, path, secrets::most_secret)->because == error::somebody_elses);
+  CHECK(steps::read(disk, path, std::span(room))->because == error::somebody_elses);
   CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::somebody_elses);
   disk.put(path, "mine", {known::yes, known::no, error::no_rights_here});
   CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::no_rights_here);
@@ -237,6 +243,59 @@ TEST_CASE("secrets: the name of a program or a file is one name") {
     CHECK(thrown_kind([&] { steps::check_one_name(no); }) == "invalid_argument");
   steps::check_one_name("garage.code");
   steps::check_one_name("T\xc3\xbcr..");
+}
+
+template <class Rights>
+concept opens_a_key = requires(Rights rights) { secrets::read_key<int>(path, rights); };
+
+TEST_CASE("secrets: who may use it with this user is said in the call, and nobody else may") {
+  CHECK(opens_a_key<secrets::with_group_t>);
+  CHECK(!opens_a_key<secrets::privacy>); // nor if_possible, so: a key is not locked already
+  const secrets::rights both{known::yes, known::yes, error::given_to_others};
+  constexpr auto with_group = secrets::privacy::with_group;
+  drawing draw;
+  for (const bool only_the_group : {true, false}) {
+    made_up_disk disk;
+    disk.only_the_group = only_the_group;
+    disk.folder = known::yes;
+    disk.new_files = both;
+    const auto got = [&] {
+      return std::string(steps::read_or_make(disk, path, draw, with_group).content.text());
+    };
+    CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::no_rights_here);
+    if (only_the_group) {
+      const std::string first = got();
+      CHECK_EQ(got(), first);
+      CHECK_EQ(steps::read_closed(disk, path, true)->text(), first);
+      CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::given_to_others);
+      steps::replace(disk, path, content_of("new"), with_group);
+      CHECK_EQ(got(), "new");
+    } else {
+      CHECK(refusal_of([&] { (void)got(); }) == error::no_rights_here);
+      disk.put(path, "theirs", both);
+      CHECK(refusal_of([&] { (void)got(); }) == error::given_to_others);
+      CHECK(refusal_of([&] { (void)steps::read_closed(disk, path, true); }) ==
+            error::given_to_others);
+    }
+  }
+}
+
+TEST_CASE("secrets: a new file that somebody swept is made once more, and no third time") {
+  for (const int times : {1, 2}) {
+    made_up_disk disk;
+    int left = times;
+    std::function<void()> sweep = [&] {
+      std::erase_if(disk.names, [](const auto& one) { return one.first.ends_with(".new"); });
+      if (--left > 0)
+        disk.before_name = sweep;
+    };
+    disk.before_name = sweep;
+    const auto why =
+        refusal_of([&] { steps::make(disk, path, content_of("x"), secrets::privacy::required); });
+    CHECK(times == 1 ? !why.any : why == error::cannot_write);
+    CHECK_EQ(disk.text(path), times == 1 ? "x" : "none");
+    CHECK_EQ(disk.names.size(), times == 1 ? 1u : 0u);
+  }
 }
 
 TEST_CASE("secrets: what is there and is no good is refused, and never written over") {

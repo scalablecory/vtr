@@ -11,8 +11,10 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <linux/fs.h>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -22,6 +24,7 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/secrets/error.hpp>
 #include <vtr/secrets/system.hpp>
@@ -41,8 +44,25 @@ struct plan {
   bool no_renameat2 = false; // as on an old kernel
   int seen = 0;
   int folders_flushed = 0;
+  // The program is the administrator: what it makes is the administrator's, and all else, which was
+  // there before, is another user's.
+  bool as_root = false;
+  std::set<::ino_t> of_root = {};
+  // The group of all files and folders, in which the program is not alone.
+  std::optional<::gid_t> group = {};
+  std::function<void()> before_name = {}; // runs when a new file is about to get its name
 };
 plan now;
+
+// As the kernel says it, and then as the plan does.
+int look(int from, const char* path, struct ::stat* out, int how) {
+  const auto done = static_cast<int>(::syscall(SYS_newfstatat, from, path, out, how));
+  if (done == 0 && now.as_root && now.of_root.contains(out->st_ino))
+    out->st_uid = 0;
+  if (done == 0 && now.group)
+    out->st_gid = *now.group;
+  return done;
+}
 
 // Whether this call fails.
 bool stops(std::string_view what) {
@@ -72,9 +92,24 @@ int open(const char* path, int how, ...) {
   va_start(more, how);
   const int mode = (how & O_CREAT) != 0 ? va_arg(more, int) : 0;
   va_end(more);
-  return static_cast<int>(::syscall(SYS_openat, AT_FDCWD, path, how, mode));
+  const auto made = static_cast<int>(::syscall(SYS_openat, AT_FDCWD, path, how, mode));
+  struct ::stat about{};
+  if (made >= 0 && now.as_root && (how & O_CREAT) != 0 &&
+      look(made, "", &about, AT_EMPTY_PATH) == 0)
+    now.of_root.insert(about.st_ino);
+  return made;
 }
+::uid_t geteuid() noexcept {
+  return now.as_root ? 0 : static_cast<::uid_t>(::syscall(SYS_geteuid));
+}
+int stat(const char* path, struct ::stat* out) noexcept { return look(AT_FDCWD, path, out, 0); }
+int lstat(const char* path, struct ::stat* out) noexcept {
+  return look(AT_FDCWD, path, out, AT_SYMLINK_NOFOLLOW);
+}
+int fstat(int file, struct ::stat* out) noexcept { return look(file, "", out, AT_EMPTY_PATH); }
 int renameat2(int from, const char* old_name, int to, const char* new_name, unsigned how) noexcept {
+  if (now.before_name)
+    std::exchange(now.before_name, nullptr)();
   if (stops("renameat2"))
     return -1;
   if (now.no_renameat2) {
@@ -282,6 +317,124 @@ TEST_CASE("secrets linux calls: a secret that was left under a drawn name goes w
   CHECK_EQ(age_the_others(at, "a.key"), 4u);
   secrets::replace(path, bytes_of("fresh"));
   CHECK_EQ(at.files(), 5u);
+}
+
+TEST_CASE("secrets linux calls: a program that slept while its file was swept makes it once more") {
+  const directory at;
+  const std::string path = at / "a.key";
+  const auto sweep_all = [&] {
+    for (const auto& each : std::filesystem::directory_iterator(at.path))
+      if (each.path() != path)
+        std::filesystem::remove(each.path());
+  };
+  now.before_name = sweep_all;
+  CHECK_EQ(read_or_make(path, "first"), "first");
+  CHECK_EQ(read_or_make(path, "x"), "first");
+  // A folder that is gone too is no reason to go on for ever.
+  now.before_name = [&] { std::filesystem::remove_all(at.path / "in"); };
+  REQUIRE(std::filesystem::create_directory(at.path / "in"));
+  CHECK(refusal_of([&] { secrets::make(at / "in/a.key", bytes_of("x")); }) == error::cannot_write);
+}
+
+TEST_CASE("secrets linux calls: the administrator is led nowhere by another user's link") {
+  const directory at;
+  now.as_root = true;
+  // A folder of the administrator's with a file whose content the other user knows, and one of
+  // that user's.
+  const std::string ours = at / "ours", theirs = at / "theirs";
+  for (const std::string& each : {ours, theirs})
+    REQUIRE(std::filesystem::create_directory(each));
+  struct ::stat about{};
+  REQUIRE(::stat(ours.c_str(), &about) == 0);
+  now.of_root.insert(about.st_ino);
+  secrets::make(ours + "/known", bytes_of("known"));
+  const auto refused = [&](const std::string& path, error reading = error::folder_is_open) {
+    CHECK(refusal_of([&] { (void)read_or_make(path, "x"); }) == error::folder_is_open);
+    CHECK(refusal_of([&] { (void)secrets::detail::read_closed(path); }) == reading);
+    CHECK(refusal_of([&] { secrets::replace(path, bytes_of("x")); }) == error::folder_is_open);
+    CHECK(refusal_of([&] { secrets::replace(path, bytes_of("x"), secrets::if_possible); }) ==
+          error::folder_is_open);
+    CHECK(refusal_of([&] { (void)secrets::lock(path); }) == error::cannot_lock);
+    CHECK_EQ(secrets::read(ours + "/known")->content.text(), "known");
+  };
+  REQUIRE(::symlink((ours + "/known").c_str(), (theirs + "/link").c_str()) == 0);
+  refused(theirs + "/link");
+  CHECK(secrets::read(theirs + "/link")->others_can_write == secrets::known::yes);
+  CHECK(secrets::read(theirs + "/link")->others_can_read == secrets::known::no);
+  CHECK(secrets::read(theirs + "/link")->because == error::folder_is_open);
+  // Also on the way, and to nothing.
+  REQUIRE(::symlink((theirs + "/link").c_str(), (ours + "/first").c_str()) == 0);
+  refused(ours + "/first");
+  REQUIRE(::symlink((ours + "/new").c_str(), (theirs + "/dangling").c_str()) == 0);
+  refused(theirs + "/dangling", error::not_there);
+  CHECK(!std::filesystem::exists(ours + "/new"));
+  // In a folder like /tmp too, but for a link that the administrator made there.
+  now.of_root.insert([&] {
+    REQUIRE(::stat(theirs.c_str(), &about) == 0);
+    return about.st_ino;
+  }());
+  REQUIRE(::chmod(theirs.c_str(), 01777) == 0);
+  refused(theirs + "/link");
+  REQUIRE(::lstat((theirs + "/link").c_str(), &about) == 0);
+  now.of_root.insert(about.st_ino);
+  CHECK_EQ(read_or_make(theirs + "/link", "x"), "known");
+}
+
+TEST_CASE("secrets linux calls: the volume of a container, whose group is meant") {
+  const directory at;
+  const std::string path = at / "a.key";
+  constexpr auto with_group = secrets::with_group;
+  const auto draw = [] { return bytes_of("first"); };
+  const auto got = [&] {
+    return std::string(secrets::read_or_make(path, draw, with_group).text());
+  };
+  const auto closed = [&] {
+    return std::string(secrets::detail::read_closed(path, with_group).text());
+  };
+  const auto refused = [&](error why) {
+    CHECK(refusal_of([&] { (void)got(); }) == why);
+    CHECK(refusal_of([&] { (void)closed(); }) == why);
+  };
+  REQUIRE(::chmod(at.path.c_str(), 02775) == 0);
+  now.group = 54'321; // whose name and people nobody here knows
+  CHECK(refusal_of([&] { (void)read_or_make(path, "x"); }) == error::folder_is_open);
+  CHECK_EQ(at.files(), 0u);
+  CHECK_EQ(got(), "first");
+  CHECK_EQ(std::filesystem::status(path).permissions(), std::filesystem::perms(0600));
+  // The next start finds the file with the rights of the folder.
+  REQUIRE(::chmod(path.c_str(), 0660) == 0);
+  CHECK_EQ(got(), "first");
+  CHECK_EQ(closed(), "first");
+  CHECK(refusal_of([&] { (void)read_or_make(path, "x"); }) == error::given_to_others);
+  CHECK(refusal_of([&] { secrets::replace(path, bytes_of("x")); }) == error::folder_is_open);
+  secrets::replace(path, bytes_of("second"), with_group);
+  secrets::make(at / "b.key", bytes_of("x"), with_group);
+  CHECK_EQ(got(), "second");
+  // Everybody else is another all the same.
+  REQUIRE(::chmod(path.c_str(), 0664) == 0);
+  refused(error::others_can_use);
+  REQUIRE(::chmod(path.c_str(), 0660) == 0);
+  REQUIRE(::chmod(at.path.c_str(), 02777) == 0);
+  refused(error::folder_is_open);
+  CHECK(refusal_of([&] { secrets::replace(path, bytes_of("x"), with_group); }) ==
+        error::folder_is_open);
+}
+
+TEST_CASE("secrets linux calls: the administrator's program works in a user's home") {
+  const directory at;
+  now.as_root = true;
+  const std::string path = at / "a.key";
+  CHECK_EQ(read_or_make(path, "first"), "first");
+  CHECK_EQ(read_or_make(path, "x"), "first");
+  secrets::replace(path, bytes_of("new"));
+  CHECK_EQ(read_or_make(path, "x"), "new");
+  CHECK(secrets::lock(path).has_value());
+  // The user's own file in its place is another user's.
+  REQUIRE(std::filesystem::remove(path));
+  now = {}; // the new file may get the old one's number
+  (void)read_or_make(path, "theirs");
+  now.as_root = true;
+  CHECK(refusal_of([&] { (void)read_or_make(path, "x"); }) == error::somebody_elses);
 }
 
 TEST_CASE("secrets linux calls: where there can be no lock, nobody is told that it is taken") {

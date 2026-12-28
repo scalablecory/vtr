@@ -1,5 +1,6 @@
 // The calls of calls.hpp that work with files, over Windows'. The steps and their order are in
 // file_calls.hpp.
+#include "link_target.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/random/system.hpp>
 #include <vtr/secrets/file_calls.hpp>
@@ -23,6 +25,7 @@
 #include <Windows.h>
 #include <aclapi.h>
 #include <sddl.h>
+#include <winioctl.h>
 
 namespace vtr::secrets {
 
@@ -292,6 +295,53 @@ known others_in(const std::wstring& folder) noexcept {
   return out;
 }
 
+// The disk of a whole path, or the server's share: "C:", "\\?\C:", "\\server\share".
+std::wstring disk_of(const std::wstring& folder) {
+  std::wstring whole(full_size(folder) + 1, L'\0');
+  whole.resize(
+      ::GetFullPathNameW(folder.c_str(), static_cast<DWORD>(whole.size()), whole.data(), nullptr));
+  std::size_t end = whole.find(L'\\');
+  if (whole.starts_with(L"\\\\")) {
+    end = whole.find(L'\\', 2);
+    if (end != whole.npos)
+      end = whole.find(L'\\', end + 1);
+  }
+  return whole.substr(0, end);
+}
+
+// `path`, and what is behind it when it is a symbolic link, up to what is none. Empty when Windows
+// has no way to follow one, as it cannot one that Linux made, or when they go in a circle. What is
+// kept in a cloud, or packed, is no link: Windows has a bit that tells them from each other.
+std::vector<std::wstring> links_of(const std::wstring& path) {
+  constexpr std::size_t most = 63; // as Windows' own
+  std::vector<std::wstring> out{path};
+  std::vector<std::byte> room(MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
+  while (out.size() <= most) {
+    const std::wstring last = out.back();
+    const owned one(
+        ::CreateFileW(last.c_str(), FILE_READ_ATTRIBUTES, share_all, nullptr, OPEN_EXISTING,
+                      FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    FILE_ATTRIBUTE_TAG_INFO about{};
+    if (!one.open() ||
+        ::GetFileInformationByHandleEx(one.get(), FileAttributeTagInfo, &about, sizeof about) ==
+            0 ||
+        (about.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 ||
+        !IsReparseTagNameSurrogate(about.ReparseTag) ||
+        about.ReparseTag == IO_REPARSE_TAG_MOUNT_POINT) // a folder's second name
+      return out;
+    DWORD size = 0;
+    if (::DeviceIoControl(one.get(), FSCTL_GET_REPARSE_POINT, nullptr, 0, room.data(),
+                          static_cast<DWORD>(room.size()), &size, nullptr) == 0)
+      return {};
+    const std::wstring folder = parts_of(last).folder;
+    auto to = link_target(std::span(room).first(size), folder, disk_of(folder));
+    if (!to)
+      return {};
+    out.push_back(std::move(*to));
+  }
+  return {};
+}
+
 struct windows_files {
   using file = owned;
   using name = std::wstring;
@@ -312,43 +362,37 @@ struct windows_files {
       const DWORD why = ::GetLastError();
       if (why != ERROR_FILE_NOT_FOUND && why != ERROR_PATH_NOT_FOUND)
         return why == ERROR_FILENAME_EXCED_RANGE ? outcome::too_long : outcome::failed;
+      // Windows also says so of a link that it cannot follow, on a disk of Linux'.
+      if (links_of(its).empty())
+        return outcome::failed;
       return why == ERROR_PATH_NOT_FOUND ? no_such_folder(its, outcome::nothing) : outcome::nothing;
     }
     return ::GetFileType(out.get()) == FILE_TYPE_DISK ? outcome::done : outcome::failed;
   }
 
-  static known others_in_folder(std::string_view path) {
-    known out = others_in(parts_of(wide(path)).folder);
-    const auto real = follow(path);
-    if (out == known::yes || !real || *real == path)
-      return out;
-    const known there = others_in(parts_of(wide(*real)).folder);
-    return there == known::no ? out : there;
+  // A group is others here, whatever the program says: an access list names each group, and none of
+  // them is the folder's.
+  static known others_in_folder(std::string_view path, bool /*with_group*/) {
+    const auto way = links_of(wide(path));
+    known out = way.empty() ? known::not_known : known::no;
+    for (const std::wstring& one : way) {
+      const known here = others_in(parts_of(one).folder);
+      if (here == known::yes)
+        return here;
+      if (here == known::not_known)
+        out = here;
+    }
+    return out;
   }
 
   static std::optional<std::string> follow(std::string_view path) {
-    const std::wstring its = wide(path);
-    WIN32_FIND_DATAW about{};
-    const HANDLE found = ::FindFirstFileW(its.c_str(), &about);
-    if (found == INVALID_HANDLE_VALUE)
-      return std::string(path);
-    (void)::FindClose(found);
-    if ((about.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 ||
-        about.dwReserved0 != IO_REPARSE_TAG_SYMLINK)
-      return std::string(path);
-    const file there(::CreateFileW(its.c_str(), 0, share_all, nullptr, OPEN_EXISTING,
-                                   FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-    if (!there.open())
-      return std::nullopt; // it leads nowhere
-    std::wstring room(32768, L'\0');
-    const DWORD size =
-        ::GetFinalPathNameByHandleW(there.get(), room.data(), static_cast<DWORD>(room.size()), 0);
-    if (size == 0 || size >= room.size())
+    const auto way = links_of(wide(path));
+    if (way.empty())
       return std::nullopt;
-    return as_utf8(std::wstring_view(room).substr(0, size));
+    return way.size() == 1 ? std::string(path) : as_utf8(way.back());
   }
 
-  static rights who_can(const file& of) noexcept {
+  static rights who_can(const file& of, bool /*with_group*/) noexcept {
     constexpr rights nobody_says{known::not_known, known::not_known};
     constexpr rights everybody{known::yes, known::yes};
     DWORD flags = 0;
@@ -426,12 +470,24 @@ struct windows_files {
     const DWORD how = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
     if (in_the_end([&] { return ::MoveFileExW(made.c_str(), to.c_str(), how) != 0; }))
       return outcome::done;
-    return ::GetLastError() == ERROR_PATH_NOT_FOUND ? no_such_folder(to, outcome::failed)
-                                                    : why_not();
+    switch (::GetLastError()) {
+    case ERROR_FILE_NOT_FOUND:
+      return outcome::nothing;
+    case ERROR_PATH_NOT_FOUND:
+      return no_such_folder(to, outcome::nothing);
+    default:
+      return why_not();
+    }
   }
 
-  // MOVEFILE_WRITE_THROUGH has done it.
-  static outcome flush_name(std::string_view) noexcept { return outcome::done; }
+  // Who gave the name has waited for the disk (MOVEFILE_WRITE_THROUGH). For a file that another
+  // program made just now there is no call that promises it. NTFS writes the file's names with its
+  // content, so that is asked for, where this program may.
+  static outcome flush_name(std::string_view path) {
+    const file one(::CreateFileW(wide(path).c_str(), GENERIC_WRITE, share_all, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    return !one.open() || ::FlushFileBuffers(one.get()) != 0 ? outcome::done : outcome::failed;
+  }
 
   static void remove(const name& made) noexcept {
     (void)in_the_end([&] { return ::DeleteFileW(made.c_str()) != 0; });
@@ -479,11 +535,11 @@ void replace(std::string_view path, std::span<const std::byte> content, privacy 
   windows_files calls;
   file_steps::replace(calls, path, content, rights);
 }
-detail::answer detail::read_or_make(std::string_view path, drawer draw) {
+detail::answer detail::read_or_make(std::string_view path, drawer draw, privacy rights) {
   windows_files calls;
-  return file_steps::read_or_make(calls, path, [&] { return draw.call(draw.function); });
+  return file_steps::read_or_make(calls, path, [&] { return draw.call(draw.function); }, rights);
 }
-bytes detail::read_closed(std::string_view path) {
+bytes detail::read_closed(std::string_view path, privacy /*rights*/) {
   windows_files calls;
   auto there = file_steps::read_closed(calls, path);
   if (!there)

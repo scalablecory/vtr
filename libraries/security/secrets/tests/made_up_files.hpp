@@ -86,13 +86,16 @@ struct made_up_disk {
     out = {at->second, 0, false};
     return outcome::done;
   }
-  rights who_can(const file& of) {
+  rights who_can(const file& of, bool group_meant) {
     if (!step("who_can"))
       return {known::not_known, known::not_known};
-    return of.of->who;
+    return group_meant && only_the_group ? rights{known::no, known::no} : of.of->who;
   }
   // These two only look, and are no steps.
-  [[nodiscard]] known others_in_folder(std::string_view) const { return folder; }
+  [[nodiscard]] known others_in_folder(std::string_view, bool group_meant) const {
+    return group_meant && only_the_group ? known::no : folder;
+  }
+  bool only_the_group = false; // is who else can use the files and the folder
   [[nodiscard]] std::optional<std::string> follow(std::string_view path) const {
     if (path == circle)
       return std::nullopt;
@@ -135,6 +138,8 @@ struct made_up_disk {
       std::exchange(before_name, nullptr)();
     if (!step("give_name"))
       return fails_with;
+    if (!names.contains(made))
+      return outcome::nothing;
     if (names[made].use_count() > 1)
       return outcome::failed; // still open: Windows says no
     if (!replace && (names.contains(path) || links.contains(path)))

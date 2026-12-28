@@ -62,6 +62,13 @@ cryptographer. The wishes are Claude's, from the examples; the PC lead chose amo
   container. The price: a backup that was restored with ordinary rights does not work
   until somebody acts. Where the system does not say who can read a file, the program goes
   on.
+- **4a. `with_group` says that the group of the folder is meant to have the secret,** as
+  in a container's volume, which belongs to a group and lets it write. It is said at the
+  call, never guessed, and everybody else is refused as before.
+- **4b. A link is followed, and each folder on its way is looked at like the last.** The
+  administrator does not follow a link that another user may have made: with `sudo` a
+  stranger's link would choose which file is read, or written over. A link that the system
+  cannot follow is a refusal and never "no file", from which a second secret would come.
 - **5. What is there is never written over but by `replace`,** an empty file included.
 - **6. A passphrase is asked for without showing it, or not at all.** What is too long,
   has several lines or is no text is refused, never cut. A new one is asked twice.

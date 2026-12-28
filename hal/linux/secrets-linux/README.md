@@ -18,7 +18,12 @@ Windows.
 - Others are the group and everybody, by the file's mode, and any user but root who owns
   it. A folder is open to others when everybody or its group may write in it without the
   sticky bit, or when it is another user's. A group that has the user's name and nobody
-  else in it is no other.
+  else in it is no other, nor is any group with `secrets::with_group`, unless the file has
+  an access list.
+- A link is followed, and the folder of each one on the way is looked at. The
+  administrator (`sudo`) does not follow one that another user may have made: they would
+  choose which file is read or written. In a folder like /tmp that goes by whose the link
+  is, elsewhere by whose the folder is.
 - `path_for` is `$XDG_DATA_HOME`, or `~/.local/share`.
 - A person types at the standard input when that is a terminal, whose settings are put
   back after each answer. The question goes to the standard error.
@@ -68,9 +73,10 @@ that knows no second name for a file.
   its own), folders, links, a full disk, a disk that does not write, a kernel without
   `renameat2`, programs and threads at once, the lock, and a pseudo-terminal with a
   person's keys: nothing shown, Ctrl-C, several lines pasted, a pipe.
-- `secrets_linux_calls_test` (6 cases): the calls that reach the system, counted, failing
-  and the last one of a program that is killed: the folder's flush before a secret is
-  given out, signals, a container that forbids `renameat2`, a disk without locks.
+- `secrets_linux_calls_test` (10 cases): the administrator and another user's link, a
+  volume's group, a sweep at the wrong moment; the calls that reach the system, counted,
+  failing and the last one of a program that is killed: the folder's flush before a secret
+  is given out, signals, a container that forbids `renameat2`, a disk without locks.
 - **Not tested**: a power cut on a real disk; `secrets_test` has it over a disk in memory.
 
 ## Benchmarks

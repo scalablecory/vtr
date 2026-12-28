@@ -149,11 +149,18 @@ asking for the weather with a token of 8 letters
 
 ### Read one that somebody else put there
 
-In a container the secret often lies in a file that everybody may read, and that is meant
-so. Then ask for the file as it is, and decide yourself: `secrets::read(path)` gives
-nothing when there is no file. Otherwise it gives `content`, and in `others_can_read` and
-`others_can_write` whether others can: `known::yes`, `known::no`, or `known::not_known`
-where the system does not say. A key type takes the bytes:
+A container's volume often belongs to a group that the program is in, and the program is
+to make its secret there. Say that the group may have it:
+`secrets::read_or_make(path, draw, secrets::with_group)`, and the same word at the end of
+`read_or_make_key` and `read_key`. Everybody else is refused as before, and a new file is
+still for its user alone. On Windows the word changes nothing.
+
+Where everybody may read the file, and that is meant so, ask for it as it is, and decide
+yourself: `secrets::read(path)` gives nothing when there is no file. Otherwise it gives
+`content`, and in `others_can_read` and `others_can_write` whether others can:
+`known::yes`, `known::no`, or `known::not_known` where the system does not say. When one
+is `yes`, `because` is the reason, one of the errors below: `folder_is_open` when only the
+folder is the matter. A key type takes the bytes:
 `crypto::box::key::from_bytes(found->content)`.
 
 ## When it goes wrong
@@ -164,12 +171,12 @@ computer. Print the name of the file in front of it, as the programs above do.
 | What you see | Why | What to do |
 |---|---|---|
 | "others on this computer can read or change the file" | it was copied or restored with ordinary rights | `chmod 600 FILE`; on Windows `icacls FILE /reset`, then `icacls FILE /inheritance:r /grant:r YOU:F` |
-| the same, and "it looks as if somebody gave them that right" | it is the administrator's, or a group's, as for a service | if it is meant so, take the file with `secrets::read` |
+| the same, and "it looks as if somebody gave them that right" | it is the administrator's, or a group's, as for a service | if it is meant so, say `secrets::with_group`, or take the file with `secrets::read` |
 | "belongs to another user of this computer" | the program ran as somebody else before, or with `sudo` | start it as the same user each time |
-| "others can write in the folder of the secret" | they could put a file of theirs in its place | move it to a folder that is yours alone |
+| "others can write in the folder of the secret" | they could put a file of theirs in its place; with `sudo` also when another user's link leads to it | move it to a folder that is yours alone, or give the path without the link; for a container's volume say `secrets::with_group` |
 | "the file with the secret is empty" | a copy that failed | take the copy that you put away |
 | "this disk does not keep a file for one user alone" | a USB stick or a camera's card with FAT | keep it on another disk |
-| "the file cannot be read" | another user's, a folder, a link to nothing | look at it |
+| "the file cannot be read" | another user's, a folder, a link to nothing, or on Windows a link that Linux made | look at it; give the path that the link leads to |
 | "the system does not say where this user's programs keep their files" | a service has no home | give a whole path yourself |
 | "two programs cannot take turns with the file here" | the folder is not there, or a network drive knows no locks | make the folder, or keep the file on another disk |
 | "this terminal would show the passphrase" | the program cannot switch that off here | give it through a pipe |

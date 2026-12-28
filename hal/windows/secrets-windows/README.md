@@ -18,6 +18,9 @@ Linux.
 - Others are whoever else the access list names, and any other owner. A list with lines of
   an unusual kind gives `known::not_known`. A folder is open to others when they may
   delete what is in it or change its list, or own it.
+- A symbolic link is followed, and the folder of each one on the way is looked at. One
+  that Windows cannot follow, such as `ln -s` makes under WSL, is refused, and never taken
+  for no file.
 - `path_for` is `%LOCALAPPDATA%`.
 - A passphrase is UTF-8 whatever the console's code page is.
 
@@ -30,6 +33,7 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 
 - `include/vtr/secrets/system.hpp`: the name that is the same on every system.
 - `src/files.cpp`: the calls for files.
+- `src/link_target.hpp`: where a symbolic link leads, from what Windows keeps of it.
 - `src/place.cpp`: `path_for`.
 - `src/console.cpp`: the calls for the console.
 
@@ -55,8 +59,8 @@ frames.
   no console: what is typed there shows, and is taken as a script's line.
 - **A secret that another program made just now may not be on the disk.** The program that
   makes it waits for the disk (`MOVEFILE_WRITE_THROUGH`). One that finds it in the same
-  moment cannot ask Windows whether its name is there yet, and a power cut right then may
-  take it away.
+  moment has the file flushed (`FlushFileBuffers`), for which Microsoft promises the
+  content and says nothing of the name. A power cut right then may take the name away.
 
 ## Not supported
 
@@ -64,20 +68,23 @@ Groups in an access list are not looked into: one that has only this user in it 
 
 ## Verification
 
-`secrets_windows_test` (21 cases), on Windows (decision 0210 item 5), in the
+`secrets_windows_test` (23 cases), on Windows (decision 0210 item 5), in the
 `windows-clang` preset: the access list that a new file has and what is refused, folders,
-links (where this user may make one), long names, what an ended program left, threads at
-once, a file replaced while it is read, the lock, and a console without a window
-(`CreatePseudoConsole`) with a person's keys: nothing shown, Ctrl-C, several lines pasted.
+links (where this user may make one), a link as WSL makes it, long names, what an ended
+program left, threads at once, a file replaced while it is read, the lock, and a console
+without a window (`CreatePseudoConsole`) with a person's keys: nothing shown, Ctrl-C,
+several lines pasted.
 
 - **Not tested**: a disk that knows no rights, and another user's file; both are in
-  `secrets_test`, over a disk in memory. The case with links has not run yet: it needs
-  the administrator or Windows' developer mode, and is skipped without.
+  `secrets_test`, over a disk in memory. The case that makes symbolic links has not run
+  yet: it needs the administrator or Windows' developer mode, and is skipped without. What
+  runs is the reading of one that every Windows has, and of made-up ones.
 
 ## Benchmarks
 
 `secrets_windows_bench` is the program of
 [`secrets`](../../../libraries/security/secrets/README.md#benchmarks): a key is read in
-0.34 ms at the start, and replaced in 5.5 ms. 2026-12-28, AMD Ryzen 9 5950X, Windows 11,
-NTFS, clang 20.1.2 optimized (windows-clang), median of 5 runs beside other work (1-minute
-load average 7.8), not under the measurement lock.
+0.54 ms at the start, of which the flush is about 0.2 ms, and replaced in 8.2 ms.
+2026-12-28, AMD Ryzen 9 5950X, Windows 11, NTFS, clang 20.1.2 optimized (windows-clang),
+median of 5 runs beside other work (1-minute load average 5.7), not under the measurement
+lock.

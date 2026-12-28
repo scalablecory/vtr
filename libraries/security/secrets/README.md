@@ -83,6 +83,9 @@ the rest of what was pasted, and throws the same again.
   or `stty echo` brings it back. Ctrl-C is no such case.
 - **A pasted line that comes late is not seen.** Of several lines the rest is waited for
   0.05 s after the first. What comes later goes to whoever reads next, such as the shell.
+- **Nobody may learn that a secret is new.** `when_made` is not called after
+  `perhaps_lost`, nor when the program is ended just before it. The next start finds the
+  file and says nothing.
 - **Swap and crash files are not covered.** The system may write a program's memory to the
   disk when memory is short, or all of it when the program crashes.
 - **An ended program can leave a second file with the secret.** It is
@@ -99,7 +102,7 @@ change together: keep both in one file, as [`x509`](../x509/USAGE.md)'s device d
 
 ## Verification
 
-- `secrets_test` (17 cases): the steps over a disk in memory whose every call can fail and
+- `secrets_test` (19 cases): the steps over a disk in memory whose every call can fail and
   whose power can go at each step; two programs at once; each state of the table in
   `file_calls.hpp`; each error's kind and text.
 - `secrets_erase_test` (4 cases): no memory goes back to the heap with the secret in it.

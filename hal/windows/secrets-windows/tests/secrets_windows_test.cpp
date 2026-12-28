@@ -2,6 +2,7 @@
 // at a console that shows nowhere. The steps between them are tested over made-up ones, in secrets'
 // tests. What a full disk and one with FAT do is not tried here: neither can be made without
 // changing the computer.
+#include "../src/link_target.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -266,11 +267,65 @@ TEST_CASE("secrets windows: a link leads to the file, and stays") {
   CHECK(refusal_of([&] { secrets::make(link, bytes_of("x")); }) == error::already_there);
   REQUIRE(std::filesystem::remove(at.path / L"r\u00e9el.key"));
   CHECK(refusal_of([&] { (void)read_or_make(link); }) == error::cannot_read);
-  CHECK(refusal_of([&] { secrets::replace(link, bytes_of("x")); }) == error::cannot_write);
   CHECK_EQ(at.files(), 1u);
+  secrets::replace(link, bytes_of("again")); // as on Linux: the file that it leads to
+  CHECK_EQ(secrets::read(real)->content.text(), "again");
+  CHECK(std::filesystem::is_symlink(at.path / "link"));
+  // Each folder on the way counts: whoever may write in one chooses where the rest leads.
+  REQUIRE(std::filesystem::create_directory(at.path / "open"));
+  REQUIRE(::CreateSymbolicLinkW((at.path / "open" / "second").c_str(), L"..\\link", 2) != 0);
+  REQUIRE(::CreateSymbolicLinkW((at.path / "first").c_str(), L"open\\second", 2) != 0);
+  CHECK_EQ(read_or_make(at / u8"first"), "again");
+  REQUIRE(set_rights(at, L"open", L"D:P(A;OICI;FA;;;OW)(A;;0x40;;;BU)"));
+  CHECK(refusal_of([&] { (void)read_or_make(at / u8"first"); }) == error::folder_is_open);
 }
 
 namespace {
+
+// Makes the file or folder at `path` what the bytes say (REPARSE_DATA_BUFFER).
+bool set_reparse(const std::filesystem::path& path, std::span<std::byte> all) {
+  const HANDLE file =
+      ::CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (file == INVALID_HANDLE_VALUE)
+    return false;
+  DWORD none = 0;
+  const bool done = ::DeviceIoControl(file, FSCTL_SET_REPARSE_POINT, all.data(),
+                                      static_cast<DWORD>(all.size()), nullptr, 0, &none, nullptr);
+  (void)::CloseHandle(file);
+  return done;
+}
+
+// What Windows keeps of a link.
+std::vector<std::byte> reparse_of(const wchar_t* path) {
+  std::vector<std::byte> all(MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
+  const HANDLE file =
+      ::CreateFileW(path, FILE_READ_ATTRIBUTES, 7, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  DWORD size = 0;
+  if (file == INVALID_HANDLE_VALUE ||
+      ::DeviceIoControl(file, FSCTL_GET_REPARSE_POINT, nullptr, 0, all.data(),
+                        static_cast<DWORD>(all.size()), &size, nullptr) == 0)
+    size = 0;
+  (void)::CloseHandle(file);
+  all.resize(size);
+  return all;
+}
+
+// The bytes of a symbolic link, with the target's name behind the one for people.
+std::vector<std::byte> symbolic(std::wstring_view to, DWORD flags) {
+  const std::wstring names = L"shown" + std::wstring(to);
+  const auto size = static_cast<WORD>(names.size() * 2);
+  std::vector<std::byte> all(20u + size);
+  const DWORD tag = IO_REPARSE_TAG_SYMLINK;
+  const std::array<WORD, 6> numbers{static_cast<WORD>(size + 12),     0, 10,
+                                    static_cast<WORD>(to.size() * 2), 0, 10};
+  std::memcpy(all.data(), &tag, sizeof tag);
+  std::memcpy(all.data() + 4, numbers.data(), sizeof numbers);
+  std::memcpy(all.data() + 16, &flags, sizeof flags);
+  std::memcpy(all.data() + 20, names.data(), size);
+  return all;
+}
 
 // Makes `link` a second name of the folder `to`: a junction, for which no right is needed.
 bool join(const std::filesystem::path& link, const std::filesystem::path& to) {
@@ -278,8 +333,8 @@ bool join(const std::filesystem::path& link, const std::filesystem::path& to) {
     return false;
   const std::wstring name = L"\\??\\" + to.wstring();
   const auto size = static_cast<WORD>(name.size() * sizeof(wchar_t));
-  // REPARSE_DATA_BUFFER, which only the headers for drivers have: the tag, the size of what is
-  // behind it, then where two names lie, and the names, each with its end.
+  // The tag, the size of what is behind it, then where two names lie, and the names, each with its
+  // end.
   std::vector<std::byte> all(16 + size + 2 * sizeof(wchar_t));
   const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
   const std::array<WORD, 6> numbers{static_cast<WORD>(all.size() - 8),         0, 0, size,
@@ -287,19 +342,70 @@ bool join(const std::filesystem::path& link, const std::filesystem::path& to) {
   std::memcpy(all.data(), &tag, sizeof tag);
   std::memcpy(all.data() + 4, numbers.data(), sizeof numbers);
   std::memcpy(all.data() + 16, name.data(), size);
-  const HANDLE folder =
-      ::CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-  if (folder == INVALID_HANDLE_VALUE)
-    return false;
-  DWORD none = 0;
-  const bool done = ::DeviceIoControl(folder, FSCTL_SET_REPARSE_POINT, all.data(),
-                                      static_cast<DWORD>(all.size()), nullptr, 0, &none, nullptr);
-  (void)::CloseHandle(folder);
-  return done;
+  return set_reparse(link, all);
 }
 
 } // namespace
+
+TEST_CASE("secrets windows: a link that Linux made is refused, and is not said to be nothing") {
+  const directory at;
+  const std::string link = at / u8"link", strange = at / u8"strange";
+  secrets::make(at / u8"real", bytes_of("real"));
+  // As `ln -s real link` makes it under WSL: the tag, a size, a version, and the name in UTF-8.
+  constexpr DWORD made_by_linux = 0xA000'001D;
+  std::array<std::byte, 16> all{};
+  const std::array<DWORD, 3> front{made_by_linux, 8, 2};
+  std::memcpy(all.data(), front.data(), sizeof front);
+  std::memcpy(all.data() + 12, "real", 4);
+  std::ofstream(at.path / "link").flush();
+  REQUIRE(set_reparse(at.path / "link", all));
+  CHECK(refusal_of([&] { (void)secrets::read(link); }) == error::cannot_read);
+  CHECK(refusal_of([&] { (void)read_or_make(link); }) == error::cannot_read);
+  CHECK(refusal_of([&] { secrets::replace(link, bytes_of("x")); }) == error::cannot_write);
+  CHECK(refusal_of([&] { secrets::replace(link, bytes_of("x"), secrets::if_possible); }) ==
+        error::cannot_write);
+  CHECK(refusal_of([&] { (void)secrets::lock(link); }) == error::cannot_lock);
+  CHECK(!reparse_of((at.path / "link").c_str()).empty()); // it is still there
+  CHECK_EQ(secrets::read(at / u8"real")->content.text(), "real");
+  // Another program's mark on a file, which is no link: it is that file.
+  std::array<std::byte, 32> mark{};
+  const std::array<DWORD, 3> its{0x0000'0ABC, 8, 0x1234'5678};
+  std::memcpy(mark.data(), its.data(), sizeof its);
+  std::ofstream(at.path / "strange").flush();
+  REQUIRE(set_reparse(at.path / "strange", mark));
+  CHECK(secrets::lock(strange).has_value());
+  secrets::replace(strange, bytes_of("new"));
+  CHECK_EQ(secrets::read(strange)->content.text(), "new");
+}
+
+TEST_CASE("secrets windows: where a symbolic link leads") {
+  const auto target = [](std::span<const std::byte> bytes) {
+    return secrets::link_target(bytes, L"C:\\in\\", L"C:").value_or(L"none");
+  };
+  // One that every Windows has.
+  const auto windows_own = reparse_of(L"C:\\Users\\All Users");
+  REQUIRE(!windows_own.empty());
+  CHECK(target(windows_own) == L"C:\\ProgramData");
+  CHECK(target(symbolic(L"a.key", 1)) == L"C:\\in\\a.key");
+  CHECK(target(symbolic(L"..\\b\\a.key", 1)) == L"C:\\in\\..\\b\\a.key");
+  CHECK(target(symbolic(L"\\b\\a.key", 1)) == L"C:\\b\\a.key");
+  CHECK(target(symbolic(L"\\??\\D:\\a.key", 0)) == L"D:\\a.key");
+  CHECK(target(symbolic(L"\\??\\UNC\\nas\\share\\a.key", 0)) == L"\\\\nas\\share\\a.key");
+  CHECK(target(symbolic(L"\\??\\Volume{1}\\a.key", 0)) == L"\\\\?\\Volume{1}\\a.key");
+  CHECK(target(symbolic(L"D:\\a.key", 0)) == L"none");
+  // Bytes that are cut, or say that they are longer than they are.
+  const auto whole = symbolic(L"a.key", 1);
+  for (std::size_t size = 0; size < whole.size(); ++size) {
+    const std::vector<std::byte> cut(whole.begin(),
+                                     whole.begin() + static_cast<std::ptrdiff_t>(size));
+    CHECK(target(cut) == L"none");
+  }
+  for (const auto& [at, value] : {std::pair{0, 0x03}, {8, 0x0b}, {9, 0xff}, {10, 0}, {10, 9}}) {
+    auto wrong = whole;
+    wrong[static_cast<std::size_t>(at)] = static_cast<std::byte>(value);
+    CHECK(target(wrong) == L"none");
+  }
+}
 
 TEST_CASE("secrets windows: a folder with a second name is one folder") {
   const directory at;

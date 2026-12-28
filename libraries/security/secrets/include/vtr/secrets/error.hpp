@@ -41,8 +41,9 @@ constexpr auto errors_of(error) noexcept {
       "secrets",
       {{not_there, "the file with the secret is not there"},
        {already_there, "a file of this name is there already, and was left as it is"},
-       {cannot_read, "the file cannot be read: it may be somebody else's, a folder or a link that "
-                     "leads nowhere, or another program keeps it to itself"},
+       {cannot_read, "the file cannot be read: it may be somebody else's, a folder, a link that "
+                     "leads nowhere or that this system cannot follow (as Windows cannot one that "
+                     "Linux made), or another program keeps it to itself"},
        {empty, "the file with the secret is empty: take the copy, or remove the file if nothing "
                "was ever made with it"},
        {too_long, "the file is too long to be the secret"},
@@ -55,16 +56,19 @@ constexpr auto errors_of(error) noexcept {
        {given_to_others,
         "others on this computer can read or change the file with the secret, and it looks as if "
         "somebody gave them that right. Where it is meant so, as for a service or in a container, "
-        "the program can take the file with secrets::read"},
+        "the program can say it: with secrets::with_group for the file's group, or it takes the "
+        "file as it is with secrets::read"},
        {somebody_elses,
         "the file with the secret belongs to another user of this computer, who can read and "
         "change it. Perhaps that user started the program before, or it runs with sudo now and "
         "did not then: start it as the same user each time, or have the administrator give the "
         "file to this one: chown USER FILE, or on Windows icacls FILE /setowner USER"},
        {folder_is_open,
-        "others on this computer can write in the folder of the secret, and so put a file of "
-        "theirs in its place: keep it in a folder that is yours alone. Where it is meant so, the "
-        "program can take the file with secrets::read"},
+        "others on this computer can write in the folder of the secret, or in that of a link to "
+        "it, "
+        "and so put a file of theirs in its place: keep it in a folder that is yours alone, and "
+        "with sudo give the path without a link. Where the folder's group is meant to have it, as "
+        "in a container's volume, the program can say so with secrets::with_group"},
        {no_rights_here,
         "this disk does not keep a file for one user alone, as a USB stick and some network drives "
         "do not, so others could read the secret: keep it on another disk"},

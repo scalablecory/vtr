@@ -132,8 +132,21 @@ bool group_of_our_own(::gid_t group) {
   return true;
 }
 
+constexpr const char* further_people = "system.posix_acl_access"; // a list that shows as the group
+
+// Whether others may write in the folder, whoever owns it.
+bool others_may_write(const std::string& folder, const struct ::stat& about, bool group_meant) {
+  if ((about.st_mode & S_IWOTH) != 0)
+    return true;
+  if ((about.st_mode & S_IWGRP) == 0)
+    return false;
+  if (::getxattr(folder.c_str(), further_people, nullptr, 0) > 0)
+    return true;
+  return !group_meant && !group_of_our_own(about.st_gid);
+}
+
 // Whether others can put a file of theirs in the place of ours in this folder.
-known others_in(const std::string& folder) {
+known others_in(const std::string& folder, bool group_meant) {
   struct ::stat about{};
   if (::stat(folder.c_str(), &about) != 0)
     return known::not_known;
@@ -143,14 +156,25 @@ known others_in(const std::string& folder) {
   // With this bit only the owner of a file takes it away, as in /tmp.
   if ((about.st_mode & S_ISVTX) != 0)
     return known::no;
-  if ((about.st_mode & S_IWOTH) != 0)
-    return known::yes;
-  if ((about.st_mode & S_IWGRP) == 0)
-    return known::no;
-  // A list of further people (an ACL) shows as the group's rights.
-  if (::getxattr(folder.c_str(), "system.posix_acl_access", nullptr, 0) > 0)
-    return known::yes;
-  return group_of_our_own(about.st_gid) ? known::no : known::yes;
+  return others_may_write(folder, about, group_meant) ? known::yes : known::no;
+}
+
+// Whether the program is the administrator's, and somebody else may have made a link on this way:
+// that person would choose what the administrator reads and writes.
+bool led_by_others(const std::vector<std::string>& way) {
+  if (::geteuid() != 0)
+    return false;
+  for (std::size_t i = 0; i + 1 < way.size(); ++i) {
+    const std::string folder = parts_of(way[i]).folder;
+    struct ::stat about{}, link{};
+    if (::stat(folder.c_str(), &about) != 0 || ::lstat(way[i].c_str(), &link) != 0)
+      return true;
+    const bool only_owners = (about.st_mode & S_ISVTX) != 0; // take away what is there
+    if (about.st_uid != 0 ||
+        (others_may_write(folder, about, false) && !(only_owners && link.st_uid == 0)))
+      return true;
+  }
+  return false;
 }
 
 // The name in front of the drawn part: cut, if the whole would be longer than a name may be.
@@ -159,13 +183,28 @@ std::string_view short_enough(std::string_view name) noexcept {
 }
 
 struct linux_files {
-  using file = descriptor;
+  struct file : descriptor {
+    using descriptor::descriptor;
+    bool by_others_link = false; // as led_by_others says
+  };
   using name = std::string;
 
   static outcome open(std::string_view path, file& out) {
     // O_NONBLOCK: a pipe by that name does not hold the program up.
-    const std::string its(path);
-    out = file(again([&] { return ::open(its.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK); }));
+    int how = O_RDONLY | O_CLOEXEC | O_NONBLOCK;
+    std::string its(path);
+    bool led = false;
+    if (::geteuid() == 0) {
+      // It goes the way itself that is judged, or a link could be put there in between.
+      const auto way = links_of(path);
+      if (way.empty())
+        return outcome::failed;
+      led = led_by_others(way);
+      its = way.back();
+      how |= O_NOFOLLOW;
+    }
+    out = file(again([&] { return ::open(its.c_str(), how); }));
+    out.by_others_link = led;
     if (!out.open())
       return errno == ENOENT         ? outcome::nothing
              : errno == ENAMETOOLONG ? outcome::too_long
@@ -176,7 +215,7 @@ struct linux_files {
     return outcome::done;
   }
 
-  static rights who_can(const file& of) noexcept {
+  static rights who_can(const file& of, bool group_meant) noexcept {
     struct ::stat about{};
     if (::fstat(of.number(), &about) != 0)
       return {known::not_known, known::not_known};
@@ -184,6 +223,8 @@ struct linux_files {
     // Whoever owns it can also change who may read it.
     if (about.st_uid != us && about.st_uid != 0)
       return {known::yes, known::yes, error::somebody_elses};
+    if (group_meant && ::fgetxattr(of.number(), further_people, nullptr, 0) <= 0)
+      about.st_mode &= ~static_cast<::mode_t>(S_IRWXG);
     const auto open_to = [&](::mode_t who) {
       return (about.st_mode & who) != 0 ? known::yes : known::no;
     };
@@ -191,17 +232,24 @@ struct linux_files {
     // this user's files get by themselves: closing it could stop another program.
     const bool meant =
         about.st_uid != us || ((about.st_mode & S_IRWXO) == 0 && about.st_gid != ::getegid());
-    return {open_to(S_IRGRP | S_IROTH), open_to(S_IWGRP | S_IWOTH),
-            meant ? error::given_to_others : error::others_can_use};
+    rights out{open_to(S_IRGRP | S_IROTH), open_to(S_IWGRP | S_IWOTH),
+               meant ? error::given_to_others : error::others_can_use};
+    if (of.by_others_link) {
+      if (out.others_can_read == known::no && out.others_can_write == known::no)
+        out.because = error::folder_is_open;
+      out.others_can_write = known::yes;
+    }
+    return out;
   }
 
-  static known others_in_folder(std::string_view path) {
-    known out = known::no;
-    for (const std::string& one : links_of(path)) {
-      const known here = others_in(parts_of(one).folder);
+  static known others_in_folder(std::string_view path, bool group_meant) {
+    const auto way = links_of(path);
+    known out = led_by_others(way) ? known::yes : known::no;
+    for (const std::string& one : way) {
+      const known here = others_in(parts_of(one).folder, group_meant);
       if (here == known::yes)
         return here;
-      if (here == known::not_known)
+      if (here == known::not_known && out == known::no)
         out = here;
     }
     return out;
@@ -209,7 +257,7 @@ struct linux_files {
 
   static std::optional<std::string> follow(std::string_view path) {
     auto all = links_of(path);
-    if (all.empty())
+    if (all.empty() || led_by_others(all))
       return std::nullopt;
     return std::move(all.back());
   }
@@ -264,16 +312,17 @@ struct linux_files {
 
   static outcome give_name(const name& made, std::string_view path, bool replace) {
     const std::string to(path);
+    const auto why = [] { return errno == ENOENT ? outcome::nothing : why_not(); };
     if (replace)
-      return std::rename(made.c_str(), to.c_str()) == 0 ? outcome::done : why_not();
+      return std::rename(made.c_str(), to.c_str()) == 0 ? outcome::done : why();
     if (::renameat2(AT_FDCWD, made.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0)
       return outcome::done;
     if (errno != EINVAL && errno != ENOSYS && errno != EPERM)
-      return why_not();
+      return why();
     // A file system or a kernel without that call, or a container that forbids what it does not
     // know: a second name, and the first one away.
     if (::link(made.c_str(), to.c_str()) != 0)
-      return why_not();
+      return why();
     (void)::unlink(made.c_str());
     return outcome::done;
   }
@@ -330,13 +379,13 @@ void replace(std::string_view path, std::span<const std::byte> content, privacy 
   linux_files calls;
   file_steps::replace(calls, path, content, rights);
 }
-detail::answer detail::read_or_make(std::string_view path, drawer draw) {
+detail::answer detail::read_or_make(std::string_view path, drawer draw, privacy rights) {
   linux_files calls;
-  return file_steps::read_or_make(calls, path, [&] { return draw.call(draw.function); });
+  return file_steps::read_or_make(calls, path, [&] { return draw.call(draw.function); }, rights);
 }
-bytes detail::read_closed(std::string_view path) {
+bytes detail::read_closed(std::string_view path, privacy rights) {
   linux_files calls;
-  auto there = file_steps::read_closed(calls, path);
+  auto there = file_steps::read_closed(calls, path, rights == privacy::with_group);
   if (!there)
     raise<state_conflict>(error::not_there);
   return std::move(*there);

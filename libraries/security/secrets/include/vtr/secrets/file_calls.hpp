@@ -15,7 +15,10 @@
 //   the system does not say who can     it is read
 //   a folder, a pipe, no right          error::cannot_read
 //   a link to a file                    that file; `replace` changes that file too
-//   a link to nothing                   error::cannot_read, and nothing is drawn
+//   a link to nothing, or one that      error::cannot_read, and nothing is drawn
+//     the system cannot follow
+//   for the administrator, a link that  error::folder_is_open
+//     another user may have made
 //   another program makes it just now   that program's
 //
 // And while it is made:
@@ -27,7 +30,9 @@
 //                                         left beside it goes with a later call
 //   the end while a person is asked     nothing is left
 //   a cut after the name is given       it stays: the folder is written before this returns, or
-//                                       error::perhaps_lost
+//                                         error::perhaps_lost. Windows has no such call for a
+//                                         folder (secrets-windows' README)
+//   the new file is swept meanwhile     it is made once more: the program was held up for a minute
 #pragma once
 
 #include <algorithm>
@@ -71,16 +76,17 @@ concept file_calls =
     std::movable<typename C::file> && std::default_initializable<typename C::name> &&
     requires(C& calls, typename C::file& file, typename C::name& made,
              const typename C::name& its_name, std::string_view path, std::span<std::byte> room,
-             std::span<const std::byte> content, bool replace) {
+             std::span<const std::byte> content, bool replace, bool group_meant) {
       // For reading: done, nothing (also when the folder is not there), too_long, or failed, which
       // it is for all that is no file. A pipe does not hold it up.
       { calls.open(path, file) } -> std::same_as<outcome>;
-      { calls.who_can(file) } -> std::same_as<rights>;
+      // `group_meant`: the group of the file, or of the folder, is no other.
+      { calls.who_can(file, group_meant) } -> std::same_as<rights>;
       // Whether others can put another file at `path`: in its folder, and when it is a link, in the
       // folder of each file on the way.
-      { calls.others_in_folder(path) } -> std::same_as<known>;
+      { calls.others_in_folder(path, group_meant) } -> std::same_as<known>;
       // Where `path` leads when it is a link, whether or not something is there; else `path`.
-      // Nothing when that cannot be told.
+      // Nothing when that cannot be told, or nobody should go there.
       { calls.follow(path) } -> std::same_as<std::optional<std::string>>;
       // The next bytes, none at the end; nothing when it failed.
       { calls.read(file, room) } -> std::same_as<std::optional<std::size_t>>;
@@ -90,7 +96,8 @@ concept file_calls =
       { calls.write(file, content) } -> std::same_as<outcome>; // all of it
       { calls.flush(file) } -> std::same_as<outcome>;          // to the disk itself
       // Gives the closed file the name `path`. In one step: at no moment is there half of it, and
-      // without `replace` it ends with `exists` when anything has the name.
+      // without `replace` it ends with `exists` when anything has the name. `nothing`: the closed
+      // file is gone, or the folder.
       { calls.give_name(its_name, path, replace) } -> std::same_as<outcome>;
       { calls.flush_name(path) } -> std::same_as<outcome>; // the folder, to the disk itself
       { calls.remove(its_name) };
@@ -169,10 +176,11 @@ bool open(C& calls, std::string_view path, typename C::file& file) {
 
 // Who can use the open file, or put another one at `path`.
 template <file_calls C>
-rights who_can_use(C& calls, std::string_view path, const typename C::file& file) {
-  rights who = calls.who_can(file);
+rights who_can_use(C& calls, std::string_view path, const typename C::file& file,
+                   bool group_meant = false) {
+  rights who = calls.who_can(file, group_meant);
   const bool closed = who.others_can_read != known::yes && who.others_can_write != known::yes;
-  if (calls.others_in_folder(path) == known::yes) {
+  if (calls.others_in_folder(path, group_meant) == known::yes) {
     who.others_can_write = known::yes;
     if (closed)
       who.because = error::folder_is_open;
@@ -201,7 +209,7 @@ std::optional<found> read(C& calls, std::string_view path, std::span<std::byte> 
   if (!open(calls, path, file))
     return std::nullopt;
   const rights who = who_can_use(calls, path, file);
-  return found{fill(calls, file, room), who.others_can_read, who.others_can_write};
+  return found{fill(calls, file, room), who.others_can_read, who.others_can_write, who.because};
 }
 
 // All that the file has, and who can use it.
@@ -210,11 +218,12 @@ struct whole {
   rights who;
 };
 template <file_calls C>
-std::optional<whole> read_whole(C& calls, std::string_view path, std::size_t most) {
+std::optional<whole> read_whole(C& calls, std::string_view path, std::size_t most,
+                                bool group_meant = false) {
   typename C::file file;
   if (!open(calls, path, file))
     return std::nullopt;
-  const rights who = who_can_use(calls, path, file);
+  const rights who = who_can_use(calls, path, file, group_meant);
   // Room that doubles: what a system says of a file's size is not always so.
   bytes room(std::min<std::size_t>(most, 4096));
   std::size_t size = 0;
@@ -238,14 +247,15 @@ std::optional<kept> read(C& calls, std::string_view path, std::size_t most) {
   auto there = read_whole(calls, path, most);
   if (!there)
     return std::nullopt;
-  return kept{std::move(there->content), there->who.others_can_read, there->who.others_can_write};
+  return kept{std::move(there->content), there->who.others_can_read, there->who.others_can_write,
+              there->who.because};
 }
 
 // The content of a file that only this user can use, or nothing. It is there to stay: a program
 // that found it may be faster than the one that made it, which has not come to the folder yet.
 template <file_calls C>
-std::optional<bytes> read_closed(C& calls, std::string_view path) {
-  auto there = read_whole(calls, path, most_secret);
+std::optional<bytes> read_closed(C& calls, std::string_view path, bool group_meant = false) {
+  auto there = read_whole(calls, path, most_secret, group_meant);
   if (!there)
     return std::nullopt;
   if (there->who.others_can_read == known::yes || there->who.others_can_write == known::yes)
@@ -264,46 +274,60 @@ template <file_calls C>
 class new_file {
 public:
   new_file(C& calls, std::string_view path, std::string_view given, privacy rights)
-      : calls_(calls) {
-    const outcome how = calls_.make_beside(path, file_, made_);
-    if (how != outcome::done)
-      refuse_to_write(how);
-    there_ = true;
-    // Of the empty file: it is not too late for anything.
-    if (rights == privacy::required) {
-      const auto who = calls_.who_can(file_);
-      const bool open = who.others_can_read == known::yes || who.others_can_write == known::yes;
-      if (open || calls_.others_in_folder(given) == known::yes) {
-        take_away();
-        refuse_to_use(open ? error::no_rights_here : error::folder_is_open);
-      }
-    }
+      : calls_(calls), path_(path), given_(given), rights_(rights) {
+    begin();
   }
   new_file(const new_file&) = delete;
   new_file& operator=(const new_file&) = delete;
   ~new_file() { take_away(); }
 
   // False when the name was taken, which it cannot be with `replace`.
-  bool finish(std::string_view path, std::span<const std::byte> content, bool replace) {
+  bool finish(std::span<const std::byte> content, bool replace) {
+    outcome how = put(content, replace);
+    // Another program swept the file while this one was held up for a minute.
+    if (how == outcome::nothing) {
+      take_away();
+      begin();
+      how = put(content, replace);
+    }
+    if (how == outcome::exists && !replace)
+      return false;
+    if (how != outcome::done)
+      refuse_to_write(how);
+    there_ = false;
+    if (calls_.flush_name(path_) != outcome::done)
+      raise<io_failure>(error::perhaps_lost);
+    calls_.sweep(path_);
+    return true;
+  }
+
+private:
+  void begin() {
+    const outcome how = calls_.make_beside(path_, file_, made_);
+    if (how != outcome::done)
+      refuse_to_write(how);
+    there_ = true;
+    if (rights_ == privacy::if_possible)
+      return;
+    // Of the empty file: it is not too late for anything.
+    const bool group_meant = rights_ == privacy::with_group;
+    const auto who = calls_.who_can(file_, group_meant);
+    const bool open = who.others_can_read == known::yes || who.others_can_write == known::yes;
+    if (open || calls_.others_in_folder(given_, group_meant) == known::yes) {
+      take_away();
+      refuse_to_use(open ? error::no_rights_here : error::folder_is_open);
+    }
+  }
+  // Fills the file and gives it its name.
+  outcome put(std::span<const std::byte> content, bool replace) {
     outcome how = calls_.write(file_, content);
     if (how == outcome::done)
       how = calls_.flush(file_);
     if (how != outcome::done)
       refuse_to_write(how);
     file_ = {}; // Windows renames no open file
-    how = calls_.give_name(made_, path, replace);
-    if (how == outcome::exists && !replace)
-      return false;
-    if (how != outcome::done)
-      refuse_to_write(how);
-    there_ = false;
-    if (calls_.flush_name(path) != outcome::done)
-      raise<io_failure>(error::perhaps_lost);
-    calls_.sweep(path);
-    return true;
+    return calls_.give_name(made_, path_, replace);
   }
-
-private:
   void take_away() noexcept {
     file_ = {};
     if (std::exchange(there_, false))
@@ -311,6 +335,8 @@ private:
   }
 
   C& calls_;
+  std::string_view path_, given_;
+  privacy rights_;
   typename C::file file_;
   typename C::name made_;
   bool there_ = false;
@@ -318,40 +344,50 @@ private:
 
 template <file_calls C>
 void make(C& calls, std::string_view path, std::span<const std::byte> content, privacy rights) {
-  if (!new_file<C>(calls, path, path, rights).finish(path, content, false))
+  if (!new_file<C>(calls, path, path, rights).finish(content, false))
     raise<state_conflict>(error::already_there);
+}
+
+// Of a link that cannot be followed, or should not be.
+template <file_calls C>
+[[noreturn]] void refuse_link(C& calls, std::string_view path, bool group_meant, error otherwise) {
+  if (calls.others_in_folder(path, group_meant) == known::yes)
+    refuse_to_use(error::folder_is_open);
+  raise<io_failure>(otherwise);
 }
 
 template <file_calls C>
 void replace(C& calls, std::string_view path, std::span<const std::byte> content, privacy rights) {
   const auto real = calls.follow(path);
   if (!real)
-    raise<io_failure>(error::cannot_write);
-  (void)new_file<C>(calls, *real, path, rights).finish(*real, content, true);
+    refuse_link(calls, path, rights == privacy::with_group, error::cannot_write);
+  (void)new_file<C>(calls, *real, path, rights).finish(content, true);
 }
 
-// `draw()` is called at most once.
+// `draw()` is called at most once. `rights` is not if_possible.
 template <file_calls C, std::invocable Draw>
-detail::answer read_or_make(C& calls, std::string_view path, Draw&& draw) {
-  if (auto there = read_closed(calls, path)) {
+detail::answer read_or_make(C& calls, std::string_view path, Draw&& draw,
+                            privacy rights = privacy::required) {
+  const bool group_meant = rights == privacy::with_group;
+  if (auto there = read_closed(calls, path, group_meant)) {
     if (const auto real = calls.follow(path))
       calls.sweep(*real);
     return {std::move(*there), false};
   }
   if (calls.follow(path) != path) // a link to nothing, where nothing can be made
-    raise<io_failure>(error::cannot_read);
+    refuse_link(calls, path, group_meant, error::cannot_read);
   // Tries first whether a file for this user alone can be made, and takes it away again: `draw` may
   // ask a person, and must not do it in vain; and that person may end the program.
   {
-    const new_file<C> trial(calls, path, path, privacy::required);
+    const new_file<C> trial(calls, path, path, rights);
   }
   bytes drawn = draw();
   if (drawn.empty()) // the next start would refuse the file
     raise<invalid_argument>(error::nothing_to_keep);
-  if (new_file<C>(calls, path, path, privacy::required).finish(path, drawn, false))
+  if (new_file<C>(calls, path, path, rights).finish(drawn, false))
     return {std::move(drawn), true};
   // Somebody made it in the meantime, and it is whole; or a link that leads nowhere.
-  auto there = read_closed(calls, path);
+  auto there = read_closed(calls, path, group_meant);
   if (!there)
     raise<io_failure>(error::cannot_read);
   return {std::move(*there), false};
