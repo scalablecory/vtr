@@ -143,11 +143,19 @@ A failure that nobody catches ends the program: every pin goes to the level that
 gives it, the lamp blinks fast, and the board says why. With `usb_text` those words wait
 in the board until you open a terminal, also minutes later.
 
-With `pico::watchdog` in the list the board starts anew instead. The next program then
-says the last words of the one before, under the line
-`[said before the board started anew:]`. A program that fails again and again soon after
-its start comes and goes too quickly to read. Then take `watchdog` out of the list while
-you look for the fault: the board stays with its words.
+With `pico::watchdog` in the list, and once your program has called `dog.start()`, the
+board starts anew instead. The next program then says the last words of the one before,
+under the line `[said before the board started anew:]`. It says them also when your
+terminal had shown them, since the restart closes the port. When a program fails again and
+again, and nobody reads in between, the board keeps the first failure: the later ones
+often only follow from it. The words of a program that you have replaced meanwhile come
+under `[said by a program here before this:]`.
+
+Some 450 characters of them are kept, and `[...]` stands where the rest is gone. Of a long
+trace these are the failure and the calls next to it.
+
+Two ends have no words. A program that hangs until the watchdog ends it has said nothing
+about it. And before `start()` has returned there is mostly the lamp alone.
 
 | What you see | Why, and what to do |
 |---|---|

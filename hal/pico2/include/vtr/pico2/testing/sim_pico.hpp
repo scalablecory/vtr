@@ -87,6 +87,7 @@ public:
     }
     [[nodiscard]] last_words& words() const noexcept { return of_->words; }
     void go_on_after_end(const after_end* what) const noexcept { of_->ending = what; }
+    [[nodiscard]] std::uint32_t build() const noexcept { return of_->build; }
 
   private:
     sim_pico* of_;
@@ -118,6 +119,7 @@ public:
   // The memory that no start-up clears, and what the program's part goes on with after its end.
   last_words words{};
   const after_end* ending = nullptr;
+  std::uint32_t build = 1; // which program is on the board
   // The program computes for so long, and touches no register.
   void compute(time::duration much) noexcept { pass(much.ns); }
   // The end of the program, as a start-up does it: `last` is said, and what goes on after the end

@@ -10,7 +10,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   include(${VTR_ROOT}/cmake/vtr-pico2.cmake)
   vtr_library(NAME rp2350-pico2 KIND platform
     DEPS core allocators coro executor unwind cortex_m pico2
-    SOURCES src/startup.cpp src/runtime.cpp src/board.cpp src/serving.cpp
+    SOURCES src/startup.cpp src/runtime.cpp src/board.cpp src/serving.cpp src/lamp.cpp
       ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
   # The memory functions must not be recognized as themselves (a loop turned into a call).
   set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
@@ -39,9 +39,18 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     # The start-up on a Cortex-M33 that QEMU has, and each way in which a program ends
     # (tests/rp2350_pico2_start.cpp): the vector table, the variables, the sleep with interrupts
     # masked, and what a panic says.
-    foreach(case ok again early uncaught overflow fault unmasked failed ended served kept)
+    foreach(case ok again early uncaught overflow fault unmasked failed ended served kept
+        panicked faulty failing traced traced_task early_served)
+      set(with_trace)
+      if(case MATCHES "^traced")
+        set(with_trace throw-trace)
+      endif()
       vtr_mcu_image(NAME pico2_start_${case} SOURCES tests/rp2350_pico2_start.cpp
-        DEPS rp2350-pico2 cortex_m LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)
+        DEPS rp2350-pico2 cortex_m ${with_trace}
+        LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)
+      if(with_trace)
+        vtr_throw_trace(pico2_start_${case})
+      endif()
       target_compile_definitions(pico2_start_${case} PRIVATE VTR_CASE_${case})
       target_link_options(pico2_start_${case} PRIVATE -Wl,--defsym=vtr_test_ram=0x38000000)
     endforeach()
@@ -79,7 +88,26 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       ARGS --forbid "vtr panic" EXPECT "pins at rest\\s+it is over\\s+served\\s+served")
     vtr_qemu_test(NAME pico2_start_kept_qemu IMAGE pico2_start_kept TIMEOUT 20
       ARGS --forbid WRONG EXPECT "in a fresh memory: ok"
-      "it is over\\s+vtr panic: the program ended" "the program before are here: ok")
+      "it is over\\s+vtr panic: the program ended" "the program before are here: ok"
+      "build [1-9a-f][0-9a-f]+")
+    # The handler of a panic serves the part beside the lamp. A part that faults or panics itself is
+    # asked once, and the lamp goes on; one is never asked when no variable has its value yet.
+    vtr_qemu_test(NAME pico2_start_panicked_qemu IMAGE pico2_start_panicked TIMEOUT 20
+      EXPECT "pins at rest\\s+it is over\\s+vtr panic: the program's own"
+      "own\\s+served\\s+served\\s+served\\s+the lamp goes on")
+    foreach(case faulty failing)
+      vtr_qemu_test(NAME pico2_start_${case}_qemu IMAGE pico2_start_${case} TIMEOUT 20
+        ARGS --forbid "served" --forbid "asked\\s+(pins at rest\\s+)?the part is asked"
+        EXPECT "it is over\\s+the part is asked" "the lamp goes on")
+    endforeach()
+    vtr_qemu_test(NAME pico2_start_early_served_qemu IMAGE pico2_start_early_served TIMEOUT 20
+      ARGS --forbid "served" --forbid "it is over" EXPECT "the lamp goes on")
+    # The trace of an exception is one of the last words, and comes after the pins.
+    foreach(case traced traced_task)
+      vtr_qemu_test(NAME pico2_start_${case}_qemu IMAGE pico2_start_${case} TIMEOUT 20
+        ARGS --expect-status 35
+        EXPECT "pins at rest\\s+it is over\\s+terminate, with this exception:")
+    endforeach()
     # What the runtime costs in instructions, which QEMU counts: the same in every run.
     vtr_mcu_image(NAME pico2_runtime_bench SOURCES benchmarks/runtime_bench.cpp
       DEPS rp2350-pico2 cortex_m LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)

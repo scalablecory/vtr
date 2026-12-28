@@ -211,10 +211,11 @@ Nobody has seen these; each is an assumption of the code or a promise that is no
   text beside a sound; `stop()`, the computer's end, a panic, the watchdog's and a
   debugger's restart and a later part that fails, each in the middle of a sound; other
   pins, rates and widths; what a list refuses.
-- `pico2_usb_text_test` (14 cases): a simulated computer meets the board and reads what
+- `pico2_usb_text_test` (20 cases): a simulated computer meets the board and reads what
   was said before and after it opened the port; a slow reader, one who stops, and one
-  beside a sound and a watchdog; a start that fails; a panic's words, read at once and
-  after the watchdog's restart, and memory that holds noise.
+  beside a sound and a watchdog; a start that fails, and a timer that stops; a panic's
+  words, read at once and after the watchdog's restart, of the first of several ends, of
+  another build, cut at their limit, and memory that holds noise.
 - `pico2_hello_runs`, `pico2_named_runs` and `pico2_crossing_runs`: what the examples
   print.
 - `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform, and

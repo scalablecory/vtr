@@ -59,7 +59,7 @@ Footprint gate: `pico2_blink_footprint`, `pico2_hello_footprint` (qemu-cortex-m)
   `platforms/mps2-an505/src/runtime.cpp`.
 - `src/board.cpp`: what both do with the board's own blocks.
 - `src/serving.cpp`: the end of a program with `usb_text`, whose port goes on after it.
-  Only such a program links it.
+  Only such a program links it, and `src/lamp.cpp`, its lamp of a panic.
 - `include/vtr/platform/detail/panic_text.hpp`: the words of a panic.
 - `link.ld`: 4 MB of flash, 512 KB of memory with a stack of 16 KB at its end.
 - `cmake/vtr-pico2.cmake`: `vtr_pico2_image`.
@@ -80,7 +80,10 @@ processor's limit register and is a panic, not overwritten memory.
 
 `app_main` is `noexcept`. An exception that leaves it is a panic that prints its text.
 After a panic, a fault, a full stack and a return from `app_main`, every pin has the level
-that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
+that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said, also with
+`throw_trace::print_uncaught()`. If `usb_text` itself faults or panics while it says the
+last words, the lamp alone shows the end. When it does so in the report of a fault, the
+processor stands still with the lamp dark, until a watchdog ends that.
 
 ## Limits and frames
 
@@ -94,6 +97,22 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
 - **What an earlier program can leave after a debugger's restart**: the regulator's
   voltage, the access rules and two more, which the start-up does not write. Pulling the
   plug ends them; `tests/README.md` has the whole list.
+
+## To try on the first board
+
+No Pico 2 has run this yet. What neither the datasheet nor a model tells, about
+`usb_text`:
+
+- Does the memory keep a panic's words over the watchdog's reset, and does the boot ROM
+  leave their place alone? If not, nothing is said of the last program.
+- Does the USB controller's PHY come back from the watchdog's reset by itself, and does
+  the computer notice that the board has left for 10 ms?
+- What does Windows do with text while no program has the port open: is it kept for the
+  terminal, or lost?
+- Does macOS show the port, and do its terminals switch on DTR?
+- Does Linux's ModemManager open the port and take the first lines, or type into it?
+- Does the board behave with a second supply at its pins while the cable is out? The
+  program does not look at the cable's voltage.
 
 ## Not supported
 
@@ -118,7 +137,12 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
   return. `pico2_start_early_qemu`: a fault before the variables have their first values.
   `pico2_start_served_qemu` and `pico2_start_kept_qemu`: a part that goes on is served
   after a return, and a panic's words are there after a second start; the USB controller
-  itself is not on that board.
+  itself is not on that board. `pico2_start_panicked_qemu`: the handler of a panic serves
+  that part beside the lamp. `pico2_start_faulty_qemu` and `pico2_start_failing_qemu`: a
+  part that faults or panics itself is asked once, and the lamp goes on;
+  `pico2_start_early_served_qemu`: one is not asked before the variables have their first
+  values. `pico2_start_traced_qemu` and `pico2_start_traced_task_qemu`: the pins are at
+  rest before an exception's trace, which is one of the last words.
   `pico2_start_again_qemu`: a second start without a reset, as a debugger may do. QEMU
   does not have the chip's NMI_MASK registers, so no test sees that the start-up clears
   them.
@@ -134,8 +158,8 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
 
 Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,742 bytes of flash and 1,192 of
 memory besides the stack. Most of it is what every program has: exceptions, the allocator
-and the clocks. `pico2_hello`, the same with text over USB, takes 32,446 and 3,000, of
-which 1,024 are the text that waits and 512 a panic's words. `pico2_heat_lamp`, with
+and the clocks. `pico2_hello`, the same with text over USB, takes 32,734 and 3,004, of
+which 1,024 are the text that waits and 516 a panic's words. `pico2_heat_lamp`, with
 inputs, I2C, text and the watchdog, takes 45,418 and 1,400; `pico2_cooler`, with PWM in
 place of the inputs, 45,002 and 1,608; `pico2_tea_timer`, with a button and sound, 43,910
 and 5,608, of which 3,840 are the sound's.

@@ -9,6 +9,13 @@
 #include <vtr/cortex_m/cortex_m.hpp>
 #include <vtr/pico2/computer.hpp>
 #include <vtr/platform/platform.hpp>
+#if defined(VTR_CASE_traced_task)
+#define VTR_CASE_traced
+#include <vtr/coro/detached.hpp>
+#endif
+#if defined(VTR_CASE_traced)
+#include <vtr/throw_trace/print.hpp>
+#endif
 
 #include "an505.hpp"
 
@@ -135,20 +142,42 @@ constexpr std::uintptr_t systick = 0xe000e010, icsr = 0xe000ed04, scr = 0xe000ed
   expect((at(icsr) & 1u << 26) == 0 && !is_pending(other_line), "nothing pends to end a sleep");
 }
 
-#if defined(VTR_CASE_kept) || defined(VTR_CASE_served)
+#if defined(VTR_CASE_kept) || defined(VTR_CASE_served) || defined(VTR_CASE_panicked) ||            \
+    defined(VTR_CASE_faulty) || defined(VTR_CASE_failing) || defined(VTR_CASE_traced) ||           \
+    defined(VTR_CASE_early_served)
 // A part that goes on after the program's end, as `usb_text` does.
 constinit bool is_over = false;
 void over() noexcept {
+  if (!is_over)
+    to_uart("it is over\n", 11);
   is_over = true;
-  to_uart("it is over\n", 11);
 }
-void serve() noexcept {
+[[maybe_unused]] void serve() noexcept {
+#if defined(VTR_CASE_served)
   static unsigned times = 0;
   if (++times == 3)
     vtr::cortex_m::semihosting_exit(is_over ? 33 : 35);
+#endif
   to_uart("served\n", 7);
 }
 constexpr pico::after_end ends{&over, &serve};
+#endif
+#if defined(VTR_CASE_traced_task)
+vtr::task<void> fails(int (*thrower)()) {
+  (void)thrower();
+  co_return;
+}
+#endif
+#if defined(VTR_CASE_faulty) || defined(VTR_CASE_failing)
+// The part is what is broken.
+void broken(const char*, std::size_t) noexcept {
+  to_uart("the part is asked\n", 18);
+#if defined(VTR_CASE_faulty)
+  asm volatile("udf #0");
+#else
+  vtr_panic_handler("the part panics", "", 0);
+#endif
+}
 #endif
 #if defined(VTR_CASE_kept)
 // The end of a panic's words, where the watchdog would start the board anew.
@@ -166,7 +195,7 @@ void leave_words() noexcept {
   *been_here = begun_mark;
   expect(!pico::mapped_chip::words().kept(), "no words in a fresh memory");
   pico::mapped_chip::go_on_after_end(&ends);
-  pico::mapped_chip::words().begin();
+  pico::mapped_chip::words().begin(pico::mapped_chip::build());
   pico::console = keep_and_start_anew;
   vtr::platform::finish(1);
 }
@@ -217,6 +246,27 @@ int vtr::platform::app_main() noexcept {
 #elif defined(VTR_CASE_served)
   pico::mapped_chip::go_on_after_end(&ends);
   return 0;
+#elif defined(VTR_CASE_panicked)
+  an505::panic_is_the_end = false;
+  pico::mapped_chip::go_on_after_end(&ends);
+  vtr_panic_handler("the program's own", "", 0);
+#elif defined(VTR_CASE_faulty) || defined(VTR_CASE_failing)
+  pico::mapped_chip::go_on_after_end(&ends);
+  pico::console = broken;
+  vtr_panic_handler("the program's own", "", 0);
+#elif defined(VTR_CASE_traced)
+  pico::mapped_chip::go_on_after_end(&ends);
+  vtr::throw_trace::print_uncaught();
+  int (*volatile thrower)() = [] -> int {
+    vtr::raise<vtr::io_failure>(pico::start_error::crystal);
+  };
+#if defined(VTR_CASE_traced_task)
+  (void)vtr::start_detached(fails(thrower), nullptr, "fails");
+#endif
+  return thrower();
+#elif defined(VTR_CASE_early_served)
+  pico::mapped_chip::go_on_after_end(&ends); // it has ended before
+  return 0;
 #elif defined(VTR_CASE_kept)
   leave_words();
   expect(pico::mapped_chip::words().kept() &&
@@ -224,6 +274,7 @@ int vtr::platform::app_main() noexcept {
                  "[said before the board started anew:]\r\n"
                  "\r\nvtr panic: the program ended with a failure\r\n",
          "the words of the program before are here");
+  print("build %x\n", static_cast<unsigned>(pico::mapped_chip::build()));
   vtr::cortex_m::semihosting_exit(good ? 33 : 35);
 #endif
 }

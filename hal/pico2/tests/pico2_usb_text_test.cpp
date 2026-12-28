@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
+#include <memory>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -222,17 +224,21 @@ TEST_CASE("pico usb: a program that has ended is still heard, by who opens a ter
   board.end_program("panic: too warm", milliseconds(1200));
   CHECK(pc.ended());
   CHECK_EQ(one.seen, "up\r\npanic: too warm\r\n");
-  CHECK(!board.words.kept()); // somebody has them: no later program says them again
   CHECK_EQ(pc.wrong(), "");
   CHECK_EQ(board.faults(), 0u);
 }
 
 namespace {
 
+// With `before`, a terminal is open from the start, and that is what it shows.
 vtr::task<void> stay_over_a_restart(sim_computer& it, sim_pico& board, bool& left,
-                                    std::string& seen) {
+                                    std::string& seen, std::string* before = nullptr) {
   co_await it.wait(milliseconds(50));
   (void)co_await it.meet();
+  if (before != nullptr) {
+    (void)co_await it.open();
+    *before = co_await it.read(milliseconds(300));
+  }
   while (board.usb.model.attached())
     co_await it.wait(milliseconds(1));
   left = true;
@@ -273,6 +279,116 @@ TEST_CASE("pico usb: the program after the watchdog's restart first says why the
   CHECK_EQ(pc.wrong(), "");
 }
 
+TEST_CASE("pico usb: who watched the panic finds it again in the terminal after the restart") {
+  slow_pico board;
+  std::string before, seen;
+  bool left = false;
+  sim_computer pc(board.usb);
+  pc.begin(stay_over_a_restart(pc, board, left, seen, &before));
+  {
+    text_list computer(board.chip(), pico::usb_text);
+    (void)computer.start();
+    pico::say("up");
+    computer.run(pause(computer.time(), milliseconds(250)));
+    board.end_program("panic: too warm", milliseconds(500));
+  }
+  board.restart_by_watchdog();
+  text_list computer(board.chip(), pico::usb_text);
+  (void)computer.start();
+  computer.run(pause(computer.time(), milliseconds(1000)));
+  CHECK(pc.ended());
+  CHECK_EQ(before, "up\r\npanic: too warm\r\n");
+  CHECK_EQ(seen, "[said before the board started anew:]\r\npanic: too warm\r\n");
+  CHECK(!board.words.kept());
+  CHECK_EQ(pc.wrong(), "");
+}
+
+TEST_CASE("pico usb: a cause read only after a second end is told once more by the next program") {
+  const std::string cause = "[said before the board started anew:]\r\npanic: the cause\r\n";
+  slow_pico board;
+  board.words.begin(board.build);
+  board.words.add("panic: the cause\n");
+  std::string before, seen;
+  bool left = false;
+  sim_computer pc(board.usb);
+  pc.begin(stay_over_a_restart(pc, board, left, seen, &before));
+  {
+    text_list computer(board.chip(), pico::usb_text);
+    (void)computer.start();
+    board.end_program("panic: what came of it", milliseconds(700));
+  }
+  board.restart_by_watchdog();
+  text_list computer(board.chip(), pico::usb_text);
+  (void)computer.start();
+  computer.run(pause(computer.time(), milliseconds(1000)));
+  CHECK(pc.ended());
+  CHECK_EQ(before, cause + "panic: what came of it\r\n");
+  CHECK_EQ(seen, cause);
+}
+
+namespace {
+
+// What a computer is shown that comes after the last of these programs: each says its words, ends
+// and is started anew, and the last one runs.
+struct one_program {
+  std::uint32_t build;
+  const char* last_words;
+};
+std::string seen_after(std::initializer_list<one_program> ends, std::uint32_t last_build) {
+  slow_pico board;
+  for (const one_program& it : ends) {
+    board.build = it.build;
+    {
+      text_list computer(board.chip(), pico::usb_text);
+      (void)computer.start();
+      board.end_program(it.last_words, milliseconds(20));
+    }
+    board.restart_by_watchdog();
+  }
+  board.build = last_build;
+  visit one;
+  sim_computer pc(board.usb);
+  pc.begin(come(pc, one));
+  text_list computer(board.chip(), pico::usb_text);
+  (void)computer.start();
+  computer.run(pause(computer.time(), milliseconds(800)));
+  CHECK(pc.ended());
+  CHECK_EQ(board.faults(), 0u);
+  return one.seen;
+}
+
+} // namespace
+
+TEST_CASE("pico usb: of several ends that nobody has read, the first is told") {
+  CHECK_EQ(seen_after({{1, "panic: the cause"}, {1, "panic: what came of it"}}, 1),
+           "[said before the board started anew:]\r\npanic: the cause\r\n");
+}
+
+TEST_CASE("pico usb: the words of another build are told as another program's") {
+  CHECK_EQ(seen_after({{1, "panic: of the old one"}}, 2),
+           "[said by a program here before this:]\r\npanic: of the old one\r\n");
+  // Its own end is of more use to it.
+  CHECK_EQ(seen_after({{1, "panic: of the old one"}, {2, "panic: of the new one"}}, 2),
+           "[said before the board started anew:]\r\npanic: of the new one\r\n");
+}
+
+TEST_CASE("pico usb: a timer that stops while somebody reads does not hold the program") {
+  slow_pico board;
+  visit one{.reads = milliseconds(100)};
+  sim_computer pc(board.usb);
+  pc.begin(come(pc, one));
+  text_list computer(board.chip(), pico::usb_text);
+  auto [text] = computer.start();
+  computer.run(pause(computer.time(), milliseconds(400)));
+  REQUIRE(text.heard());
+  board.ticks.timer0.dead = true; // the crystal has died
+  board.at(seconds(5), [] { vtr::panic("say holds the core for ever"); });
+  const std::int64_t begun = board.now().ns;
+  for (unsigned n = 0; n < 60; ++n)
+    pico::say("a line of about fifty characters, that nobody reads");
+  CHECK(board.now().ns - begun < seconds(1).ns);
+}
+
 namespace {
 
 vtr::task<void> see_the_panic(sim_computer& it, sim_pico& board) {
@@ -311,7 +427,7 @@ TEST_CASE("pico usb: memory that holds anything after power-on is not taken for 
   CHECK(!words.kept());
   std::memset(&words, 0, sizeof(words));
   CHECK(!words.kept());
-  words.begin();
+  words.begin(7);
   words.add("why\n");
   REQUIRE(words.kept());
   CHECK(words.view().ends_with(":]\r\nwhy\r\n"));
@@ -323,12 +439,41 @@ TEST_CASE("pico usb: memory that holds anything after power-on is not taken for 
   CHECK(!words.kept());
   words.size = 1'000'000;
   CHECK(!words.kept());
-  words.begin();
-  words.add(std::string(2000, 'x') + "\n");
+  words.begin(7);
   CHECK(words.kept());
-  CHECK(words.size <= pico::last_words::room && words.size + 2 > pico::last_words::room);
+  words.who = 8;
+  CHECK(!words.kept());
+  words.who = 7;
   words.forget();
   CHECK(!words.kept());
+}
+
+TEST_CASE("pico usb: last words that are too long keep their beginning, and a mark at the cut") {
+  constexpr std::size_t head = 39, whole = 493 - head; // of 500, 7 are for the mark
+  // Said at once, and one character after the other.
+  for (const bool by_one : {false, true}) {
+    const auto kept = [&](const std::string& text) {
+      // As the processor's memory has it: nothing may be written behind it.
+      const auto words = std::make_unique<pico::last_words>();
+      words->begin(7);
+      if (!by_one)
+        words->add(text);
+      for (std::size_t n = 0; by_one && n < text.size(); ++n) {
+        words->add(text.substr(n, 1));
+        CHECK(words->kept());
+      }
+      CHECK(words->kept());
+      CHECK(words->size <= 500);
+      return std::string(words->view().substr(head));
+    };
+    const std::string x(whole, 'x');
+    CHECK_EQ(kept(x), x);
+    CHECK_EQ(kept(x + "x"), x + "[...]\r\n");
+    CHECK_EQ(kept(x + "\n"), x + "[...]\r\n");
+    CHECK_EQ(kept(x + std::string(2000, 'y') + "\n"), x + "[...]\r\n");
+    CHECK_EQ(kept(x.substr(2) + "\n"), x.substr(2) + "\r\n");
+    CHECK_EQ(kept(x.substr(1) + "\nmore"), x.substr(1) + "[...]\r\n");
+  }
 }
 
 TEST_CASE("pico usb: a start that failed is told once a later one works") {

@@ -51,6 +51,7 @@
 extern "C" {
 extern vtr::pico2::last_words vtr_pico2_last_words;
 extern const vtr::pico2::after_end* vtr_pico2_after_end;
+std::uint32_t vtr_pico2_build() noexcept; // a number that another build of the program has not
 }
 #endif
 
@@ -69,6 +70,7 @@ struct mapped_chip : rp2350::mapped_chip {
   static void sleep() noexcept { asm volatile("dsb\n\twfi" ::: "memory"); }
   static last_words& words() noexcept { return vtr_pico2_last_words; }
   static void go_on_after_end(const after_end* what) noexcept { vtr_pico2_after_end = what; }
+  static std::uint32_t build() noexcept { return vtr_pico2_build(); }
 #else // compiled on a development machine, where it does not run
   static void mask_interrupts() noexcept {}
   static void sleep() noexcept {}
@@ -77,6 +79,7 @@ struct mapped_chip : rp2350::mapped_chip {
     return none;
   }
   static void go_on_after_end(const after_end*) noexcept {}
+  static std::uint32_t build() noexcept { return 0; }
 #endif
 };
 

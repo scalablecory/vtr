@@ -83,13 +83,24 @@ the program can do nothing any more.
    the same list, or a watchdog's restart: text is worth less than either.
 10. **After the program's end the port goes on**, a panic's end too, so that a terminal
     opened later shows why. The start-up asks the part that takes text whether it wants
-    that; a program whose list has none is the same to the byte. The processor does not
-    sleep then.
+    that; a program whose list has none has the same code as before (`pico2_blink`
+    differed in two bytes, the line numbers of two checks that had moved). The processor
+    does not sleep then. The pins are at rest before the first word, that of an
+    exception's trace too. A part that panics or faults while it says the last words is
+    asked no more, and the lamp goes on. A fault within the report of a fault is beyond
+    help: the processor stands still.
 11. **A panic's words outlive the watchdog's restart.** Else a program that panics soon
-    after each start comes and goes, and nobody learns why. The first 500 characters lie
-    in memory that no start-up clears, with a mark and a sum, since that memory holds
-    noise after power-on. The program that begins next says them before its own, and
-    forgets them once a computer has taken them. A newer panic writes over an older one.
+    after each start comes and goes, and nobody learns why. They lie in memory that no
+    start-up clears, with a mark and a sum, since that memory holds noise after power-on.
+    The program that begins next says them before its own.
+    - Only that next program forgets them, once a computer has taken them. The one that
+      ends does not, although a terminal shows its words: the watchdog takes the port a
+      moment later, and the terminal that is opened again would show nothing.
+    - 500 characters with the line that announces them. A longer text keeps its beginning,
+      with a mark at the cut: a trace begins with the exception and the innermost calls.
+    - Of several ends that nobody has read, the first is kept: it is the cause.
+    - They carry the first four bytes of the image's build id. Another build says them as
+      another program's, and its own end replaces them.
 
 ## Consequences
 
@@ -113,8 +124,10 @@ the program can do nothing any more.
 - `rp2350_usb_device_test`: item 5 at each cycle of a setup packet's arrival, on a model
   of the controller; and a host that goes on while the program is inside a call.
 - `pico2_usb_text_test`: items 2 and 9 to 11 with the whole list on a simulated Pico 2, a
-  sound and the watchdog beside the text. `pico2_start_served_qemu` and
-  `pico2_start_kept_qemu`: the start-up's half of items 10 and 11, on QEMU's Cortex-M33,
-  which has no USB controller. `pico2_blink_footprint`: a program without it has none.
+  sound and the watchdog beside the text. The start-up's half of items 10 and 11, on
+  QEMU's Cortex-M33, which has no USB controller: `pico2_start_served_qemu`,
+  `pico2_start_panicked_qemu`, `pico2_start_kept_qemu`, `pico2_start_traced_qemu`, and
+  with a part that is broken `pico2_start_faulty_qemu` and `pico2_start_failing_qemu`.
+  `pico2_blink_footprint`: a program without it has none.
 - `usb_device_fuzz`: a host that does anything, and each character read or counted.
 - USB 2.0 chapters 5, 8 and 9; USB CDC 1.2; PSTN 1.2.

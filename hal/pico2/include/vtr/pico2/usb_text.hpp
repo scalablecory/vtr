@@ -21,7 +21,9 @@
 //
 // **After the end of the program the port goes on**, after a panic too: its words wait until a
 // terminal is opened. With `watchdog` in the list the board starts anew instead, and the next
-// program says those words first (last_words.hpp).
+// program says those words first (last_words.hpp), also when a terminal had shown them: whoever
+// opens it again finds them there. Of several ends in a row that nobody has read, the first is
+// kept. A panic before start() has no words, and nor has a task that hangs until the watchdog.
 //
 // **The computer sees a board with a test number**, 1209:0001 of pid.codes, which is for a desk
 // alone. Whoever gives a board away, or sells it, needs a number of their own:
@@ -93,8 +95,10 @@ struct usb_text_t : wiring {
     void first() noexcept { hush(); }
     void start(auto&) noexcept {
       usb_.start();
-      if (words().kept())
+      if (words().kept()) {
+        words().told_by(chip_.build());
         text_.say_first(words().view());
+      }
       // The timer counts: the start has seen that its tick runs. It stands still only when the
       // crystal dies now.
       for (unsigned polls = unplugged_polls; polls != 0 && clock_.now().ns < unplugged.ns;
@@ -108,7 +112,7 @@ struct usb_text_t : wiring {
     bool poll() noexcept {
       const bool said_before = text_.says_first();
       device_.poll();
-      if (said_before && !text_.says_first())
+      if (said_before && !text_.says_first() && !over_)
         words().forget();
       return false; // no task waits for text
     }
@@ -118,6 +122,9 @@ struct usb_text_t : wiring {
     using registers = typename Chip::registers;
     using controller = rp2350::usb_controller<registers>;
     static constexpr unsigned unplugged_polls = 10'000'000;
+    // More than fit into longest_hold: a poll reads the timer and the controller, at least five
+    // times, and each takes three cycles or more. A crystal that dies stops the timer.
+    static constexpr unsigned most_polls = 20'000;
 
     last_words& words() noexcept { return chip_.words(); }
     void hush() noexcept {
@@ -131,8 +138,8 @@ struct usb_text_t : wiring {
     // The text_sink.
     static void write(const char* text, std::size_t size) noexcept { speaking->say({text, size}); }
     void say(std::string_view text) noexcept {
-      if (over_)
-        keep(text);
+      if (keeps_)
+        words().add(text);
       bool line = false;
       while (!text.empty()) {
         const std::string_view piece = text.substr(0, 32);
@@ -151,32 +158,32 @@ struct usb_text_t : wiring {
       const time::instant begun = clock_.now();
       budget_ns_ = std::min(budget_ns_ + (begun - budget_at_).ns / hold_share, longest_hold.ns);
       time::instant now = begun;
-      while (text_.room() < much && text_.heard() && (now - begun).ns < budget_ns_) {
+      unsigned polls = most_polls;
+      for (; polls != 0 && text_.room() < much && text_.heard() && (now - begun).ns < budget_ns_;
+           --polls) {
         poll();
         now = clock_.now();
       }
-      budget_ns_ -= std::min((now - begun).ns, budget_ns_);
+      // Without a poll left the time stands still, and nothing is held any more.
+      budget_ns_ = polls == 0 ? 0 : budget_ns_ - std::min((now - begun).ns, budget_ns_);
       budget_at_ = now;
     }
 
-    // The program has ended.
-    void keep(std::string_view text) noexcept {
-      if (!keeps_) {
-        keeps_ = true;
-        text_.say_first({}); // of an earlier end: they lie where these go
-        words().begin();
-      }
-      words().add(text);
-    }
-    static void end() noexcept { speaking->over_ = true; }
-    static void serve() noexcept {
+    static void end() noexcept {
       part& me = *speaking;
-      me.poll();
-      if (me.keeps_ && me.text_.empty()) { // a computer has them all
-        me.keeps_ = false;
-        me.words().forget();
+      if (me.over_)
+        return;
+      me.over_ = true;
+      // When a program ends again and again, its first end that nobody has read is the cause.
+      me.keeps_ = !me.words().kept() || me.words().who != me.chip_.build();
+      if (me.keeps_) {
+        me.text_.say_first({}); // another program's: they lie where these go
+        me.words().begin(me.chip_.build());
       }
     }
+    // They stay kept when a computer has them: the watchdog may take the port a moment later, and
+    // a terminal that is opened again shows nothing of before. The next program says them again.
+    static void serve() noexcept { speaking->poll(); }
     static constexpr after_end ends{&end, &serve};
     static inline constinit part* speaking = nullptr;
 
@@ -187,7 +194,7 @@ struct usb_text_t : wiring {
     usb_device::device<controller, usb_device::serial<>> device_;
     time::instant budget_at_{};                // when `say` held the core last
     std::int64_t budget_ns_ = longest_hold.ns; // for how long it still may, at that time
-    bool over_ = false, keeps_ = false;        // the program has ended; its words are kept
+    bool over_ = false, keeps_ = false;        // the program has ended; what it says is kept
   };
 };
 template <const usb_device::identity& Who>

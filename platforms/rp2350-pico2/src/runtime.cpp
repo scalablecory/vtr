@@ -175,6 +175,9 @@ int atexit(void (*)()) { return 0; }
 }
 }
 
+// throw_trace::print_uncaught calls it before the text of an exception that ends the program.
+extern "C" void vtr_program_ends() noexcept { vtr_pico2_rest(); }
+
 // The text of throw_trace::print (libraries/core/throw-trace/src/image.cpp).
 extern "C" void vtr_console_write(const char* text, std::size_t size) noexcept {
   vtr::platform::write(text, size);
