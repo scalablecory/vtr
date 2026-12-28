@@ -9,21 +9,31 @@
 //
 // In a run a CHECK or a REQUIRE is a rule too, and the first that fails ends the run.
 //
-// VTR_SEED=6 in the environment runs seed 6 alone and prints its whole story.
+// VTR_SEED=6 in the environment runs seed 6 alone and prints its whole story; the program
+// ends when it holds anything but a seed.
+//
+// A seed that breaks a rule is run once more, to see that it does the same again. When it
+// does not, something outlives a run, and the report says so: a static in the test, a global,
+// what std::ref shares. VTR_SEED then may show another run than the one that was found.
 //
 // What stays behind. A task that waits holds references into the frames around it, so a run
 // whose rule broke, or whose task never ends, can be neither unwound nor destroyed. Such a run
 // stays as it is until the program ends, on a thread of its own that sleeps, with its memory.
-// A search stops there, so that is one run at most. A search that finds nothing leaves
-// nothing. The runs of a search follow each other on that one thread, never two at a time.
+// A search stops there, so those are that run and the one that repeats it. What they use has
+// to stay as well: a pool is made in the test's function, not outside and lent to it, and not
+// as a static. A search that finds nothing leaves nothing. The runs of a search follow each
+// other, never two at a time.
 //
 // A panic, an uncaught exception and any other abort() in a run end the program, as
-// elsewhere; the last line of the output then has the seed.
+// elsewhere; the last line of the output then has the seed. A handler of SIGABRT that was
+// there before the search is not called for them (AddressSanitizer's with handle_abort=1 is
+// one); it is back when the search ends.
 #pragma once
 
 #include <concepts>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -34,13 +44,13 @@ namespace vtr::sim {
 
 // What a search found: true when no rule broke.
 struct [[nodiscard]] found {
-  std::uint64_t broken_seed = 0; // the first seed that breaks a rule, or 0
-  std::string broken_rule{};     // that rule, with its values
-  std::string story{};           // what was printed of that run
-  std::uint64_t runs = 0;        // that were made
-  std::uint64_t different = 0;   // among them, by their messages and events
-  weather_seen seen{};           // in all runs together
-  explicit operator bool() const noexcept { return broken_seed == 0; }
+  std::optional<std::uint64_t> broken_seed{}; // the first seed that breaks a rule
+  std::string broken_rule{};                  // that rule, with its values
+  std::string story{};         // what was printed: that run's, or what a good search says
+  std::uint64_t runs = 0;      // that were made, without the one that repeats a broken one
+  std::uint64_t different = 0; // among them, by their messages, notes and times
+  weather_seen seen{};         // in all runs together
+  explicit operator bool() const noexcept { return !broken_seed.has_value(); }
 };
 
 namespace detail {
@@ -63,7 +73,9 @@ protected:
   static std::uint64_t kind(const trial& t) noexcept { return t.kind_; }
   static const weather_seen& seen(const trial& t) noexcept { return t.seen_; }
   static const auto& planned(const trial& t) noexcept { return t.planned_; }
-  static bool over(const test_bench& b) noexcept { return b.over_ || b.no_task_left(); }
+  static bool watch_asked(const trial& t) noexcept { return t.watch_asked_; }
+  static void must_have_run(test_bench& b) { b.must_have_run(); }
+  static bool turned(const test_bench& b) noexcept { return b.turns_ != 0; }
   [[noreturn]] static void break_rule(trial& t, std::string rule) { t.broken(std::move(rule)); }
 
 private:
@@ -71,22 +83,27 @@ private:
   // A rule of `t` broke: does not return.
   [[noreturn]] virtual void broken(trial& t, std::string rule) = 0;
 };
-// Says that tasks of the run are alive while no loop turns them: a panic then comes from a
-// test that did not call run(), and its text says so.
-void tasks_left(bool some) noexcept;
+// What a panic of this run says from now on after the seed, of how the test came to it, with
+// a newline at its end; null for nothing.
+void add_to_panics(const char* text) noexcept;
 
 using run_function = std::function<void(std::uint64_t seed, searching&)>;
 found search(std::uint64_t seeds, run_function run);
 } // namespace detail
 
 // Runs `test` with the seeds 1 to `seeds`, up to the first that breaks a rule, and prints
-// what it found. One search at a time, and none within another's run.
+// what it found. One search at a time, and none within another's run; without a seed it would
+// say nothing, so that panics.
 template <class Test, class... Args>
   requires(std::invocable<const Test&, test_bench&, const Args&...> ||
            std::invocable<const Test&, trial&, const Args&...>)
 found search(std::uint64_t seeds, Test test, Args... args) {
   using bench = std::conditional_t<std::invocable<const Test&, test_bench&, const Args&...>,
                                    test_bench, trial>;
+  static_assert(std::is_void_v<std::invoke_result_t<const Test&, bench&, const Args&...>>,
+                "the test of a search returns void, and what must be true in it is for must(): "
+                "nobody reads what it returns, and as a coroutine it would never run (bench.run() "
+                "takes one)");
   return detail::search(seeds, [test = std::move(test), args = std::tuple(std::move(args)...)](
                                    std::uint64_t seed, detail::searching& s) {
     bench b(seed);

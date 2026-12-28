@@ -23,8 +23,9 @@ Since a596484f9:
 - **A test that finds its seed** (2026-12-27, decision 0275). `sim::search(1000, test)`
   runs a test once for each seed, stops at the first that breaks a rule, and tells that
   run message by message. In your simulator's datagram there are lines that report each
-  message to a watcher, and `datagram_network::config()`, so that the weather can change
-  during a run: no draw changes (twelve trace hashes from before hold). `VTR_SEED=6` runs
+  message to a watcher, and whether somebody took it where it came, and
+  `datagram_network::config()`, so that the weather can change during a run: no draw
+  changes (twelve trace hashes from before hold). `VTR_SEED=6` runs
   seed 6 alone. `check.py` and `mutate.py` drop it, so that nothing is judged by one seed;
   [a patch](../reviews/2026-12-27-ci-drops-vtr-seed.patch) does the same in
   `tools/ci/run.py`, which is yours. Until then a search says that only one seed was run,

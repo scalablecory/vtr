@@ -1,5 +1,7 @@
 """check.py's `run`: the log, the status, and no process left behind by a run with a time
 limit. Mutations: tools/tests/check_mutations.json."""
+import contextlib
+import io
 import os
 from pathlib import Path
 import signal
@@ -27,12 +29,21 @@ class OneSeed(unittest.TestCase):
         check.seed_for_one_case('a case', env)
         self.assertEqual(env['WSLENV'], 'A/p:VTR_SEED')
 
-    def test_any_other_run_goes_without_it(self):
+    def said(self, case, env):
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            check.seed_for_one_case(case, env)
+        return said.getvalue()
+
+    def test_any_other_run_goes_without_it_and_says_so(self):
         env = {'VTR_SEED': '7', 'A': 'b'}
-        check.seed_for_one_case(None, env)
+        self.assertEqual(self.said(None, env),
+                         'check.py: VTR_SEED=7 is not used here, it is for one named case: '
+                         'VTR_SEED=7 tools/check.py test NAME "CASE"\n')
         self.assertEqual(env, {'A': 'b'})
-        check.seed_for_one_case('a case', env)
+        self.assertEqual(self.said(None, env), '')
+        self.assertEqual(self.said('a case', env), '')
         self.assertEqual(env, {'A': 'b'})
+        self.assertEqual(self.said('a case', {'VTR_SEED': '7'}), '')
 
 
 class Run(unittest.TestCase):

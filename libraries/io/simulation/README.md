@@ -129,13 +129,18 @@ no coroutine frames (`world::run` drives the task it is given; it is not a corou
   different as the test makes them: read "N of them differ" and in how many each event
   came. With `VTR_SEED` set it runs that seed alone, and says so.
 - **What a test's function refers to outlives a broken run.** The run stays where it
-  stopped, so a search is given copies, or objects that live as long as the program.
+  stopped, so a search is given copies, or objects that live as long as the program. A
+  pool is made in the test's function: one that is outside and lent to it panics as a leak
+  when it goes, after the story is printed.
+- **A static or a global makes the same seed another run.** A search runs a broken seed
+  once more and says so when it does something else; a seed that holds is run once.
 - **A panic ends the program, not the run.** It says the seed (a handler of `SIGABRT`, for
-  as long as the search lasts). AddressSanitizer ends a program without that signal: with
-  `ASAN_OPTIONS=abort_on_error=1` its report has the seed too. A crash says no seed.
+  as long as the search lasts; one from before is not called meanwhile). AddressSanitizer
+  ends a program without that signal: with `ASAN_OPTIONS=abort_on_error=1` its report has
+  the seed too. A crash says no seed.
 - **A pool that a test destroys while its tasks still hold leases panics as a leak.**
   Until `run()` has ended the tasks, that is the test's order and no leak; the text says
-  so.
+  so. The same after `try_run()` has left a task: it has to end before the test does.
 - **A loop of your own over `world::wait` can spin:** `wait` with no event and no deadline
   returns at once. `exec::run` panics there and says what waits (`world::stalled`), and
   `world::run` returns false; a hand-written loop checks `pending_events()`.

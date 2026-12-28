@@ -1,3 +1,5 @@
+#include "child.hpp"
+
 #include <vtr/testing/testing.hpp>
 
 #include <atomic>
@@ -18,10 +20,13 @@ namespace vtr::testing {
 // abort_test could not jump from there to the test case. The same lines are in
 // libraries/io/simulation/src/search.cpp, and nothing else ties the two together, so that
 // neither needs the other to be built. Null outside a search. In one, `here()` says whether
-// the calling thread is in a run, and `failed` ends that run and does not return.
+// the calling thread is in a run, and `failed` ends that run and does not return. `in_child()`
+// is called in a child process of a run (panics.hpp): nobody waits there for a run that stays
+// as it is.
 struct check_taker {
   bool (*here)() noexcept;
   void (*failed)(std::string_view what, std::string_view values, std::source_location at) noexcept;
+  void (*in_child)() noexcept;
 };
 inline std::atomic<const check_taker*> takes_checks{nullptr};
 
@@ -39,6 +44,7 @@ test_case** tail = &head;
 std::size_t failure_count = 0;
 bool current_failed = false;
 std::jmp_buf abort_point;
+bool child_of_a_run = false; // child_begins() said so: abort_point is another thread's
 int ran_count = 0;
 int skipped_count = 0;
 } // namespace
@@ -88,12 +94,26 @@ void report_failure(std::string_view expr, std::source_location loc) noexcept {
                static_cast<unsigned>(loc.line()), static_cast<int>(expr.size()), expr.data());
 }
 
-[[noreturn]] void abort_test() noexcept { std::longjmp(abort_point, 1); }
+void child_begins() noexcept {
+  if (const check_taker* const taker = taker_here()) {
+    taker->in_child();
+    takes_checks = nullptr;
+    child_of_a_run = true;
+  }
+}
+
+[[noreturn]] void abort_test() noexcept {
+  if (child_of_a_run)
+    exit_child(1);
+  std::longjmp(abort_point, 1);
+}
 
 [[noreturn]] void skip_test(std::string_view why) noexcept {
   if (const check_taker* const taker = taker_here())
     taker->failed("a test that cannot run here says SKIP before its search", why, {});
   std::fprintf(stderr, "skipped: %.*s\n", static_cast<int>(why.size()), why.data());
+  if (child_of_a_run)
+    exit_child(1);
   std::longjmp(abort_point, 2);
 }
 

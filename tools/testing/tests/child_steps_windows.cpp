@@ -52,3 +52,8 @@ TEST_CASE("an early crash: the case fails on its way to the call") {
     ::RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
   CHECK(!panics([] {}));
 }
+TEST_CASE("an inner call: a child makes a child call of its own") {
+  CHECK(!vtr::testing::panics_with([] {
+           (void)vtr::testing::holds_in_child([] { return true; });
+         }).first);
+}

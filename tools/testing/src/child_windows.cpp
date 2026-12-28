@@ -12,6 +12,7 @@
 // Until that call the child repeats the case's earlier steps, so its harness output is off
 // (testing.cpp); after it the output is on, as a forked child's would be.
 #include "child_windows.hpp"
+#include "child.hpp"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -163,6 +164,8 @@ void limit_child(unsigned seconds) noexcept {
 child_end run_in_child(void (*call)(void* context), void* context, bool capture) {
   child_end end;
   if (is_child) {
+    if (calls_made == calls.size())
+      end_out_of_step("made a child call of its own, which cannot be repeated here");
     const child_call& expected = calls[calls_made]; // the last one does not return
     if (expected.function != place_of(call))
       end_out_of_step("made another child call than the first time");
@@ -171,6 +174,7 @@ child_end run_in_child(void (*call)(void* context), void* context, bool capture)
       end.code = expected.code;
       return end;
     }
+    child_begins();
     call(context);
     exit_child(0);
   }

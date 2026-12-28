@@ -561,6 +561,15 @@ static passage passage_of(io::ipv4_endpoint from, io::ipv4_endpoint to,
           .bytes = bytes,
           .copies = static_cast<unsigned>(copies)};
 }
+// How long each copy is on its way: a draw for each when there is a jitter, and else none.
+static void draw_delays(rng& random, const datagram_config& weather, passage& out) noexcept {
+  for (unsigned i = 0; i < out.copies; ++i) {
+    out.late[i] = weather.latency;
+    if (weather.jitter.ns > 0)
+      out.late[i] += duration{
+          static_cast<std::int64_t>(random.below(static_cast<std::uint64_t>(weather.jitter.ns)))};
+  }
+}
 
 io::result<bool> datagram_send_ops::submit(io_backend& b, table_type::slot& s,
                                            const params_type& p) {
@@ -572,18 +581,18 @@ io::result<bool> datagram_send_ops::submit(io_backend& b, table_type::slot& s,
   auto* n = e->n;
   int copies = w.random().chance(n->cfg.loss) ? 0 : (w.random().chance(n->cfg.duplicate) ? 2 : 1);
   passage seen = passage_of(e->local, p.second, data, copies);
+  draw_delays(w.random(), n->cfg, seen);
+  const std::uint64_t number = w.passed(seen);
   for (int i = 0; i < copies; ++i) {
-    duration& delay = seen.late[i] = n->cfg.latency;
-    if (n->cfg.jitter.ns > 0)
-      delay += duration{static_cast<std::int64_t>(
-          w.random().below(static_cast<std::uint64_t>(n->cfg.jitter.ns)))};
     queued_datagram d{{data.begin(), data.end()}, e->local};
     io::ipv4_endpoint to = p.second;
-    w.after(delay, [n, e, to, d = std::move(d)]() mutable {
+    w.after(seen.late[i], [n, e, to, number, d = std::move(d)]() mutable {
       auto it = n->bound.find(to);
       if (it == n->bound.end())
         it = n->bound.find(io::ipv4_endpoint{{}, to.port()});
-      if (it == n->bound.end() || it->second->closed) {
+      const bool heard = it != n->bound.end() && !it->second->closed;
+      n->b->w().landed(number, heard ? landing::taken : landing::nobody);
+      if (!heard) {
         if (n->cfg.refuse_unbound && !e->closed) { // the sender's state outlives it
           e->refused = true;
           serve(*e);
@@ -595,7 +604,6 @@ io::result<bool> datagram_send_ops::submit(io_backend& b, table_type::slot& s,
     });
   }
   w.trace("udp.send", e->local.port(), data.size());
-  w.passed(seen);
   s.result = static_cast<std::int64_t>(data.size());
   return true;
 }
@@ -661,6 +669,25 @@ std::uint64_t number_of(const io::mac_address& mac) noexcept {
     number = number << 8 | byte;
   return number;
 }
+// One that goes to no other port, for `why`.
+void refuse(world& w, const port_impl& from, std::span<const std::byte> frame, landing why) {
+  io::mac_address to{};
+  std::memcpy(to.bytes.data(), frame.data(), std::min(frame.size(), to.bytes.size()));
+  (void)w.passed({.frame = true,
+                  .from = number_of(from.mac),
+                  .to = number_of(to),
+                  .bytes = frame,
+                  .copies = 0,
+                  .refused = why});
+}
+// Whether a port other than `from` is meant by the frame: a group's address means them all.
+bool for_a_port(const port_impl& from, std::span<const std::byte> frame) noexcept {
+  const auto meant = [&](const port_impl* one) {
+    return one != &from && std::memcmp(one->mac.bytes.data(), frame.data(), 6) == 0;
+  };
+  return frame.size() < 6 || (frame[0] & std::byte{1}) != std::byte{0} ||
+         std::ranges::any_of(from.seg->ports, meant);
+}
 } // namespace detail
 
 ethernet_segment::ethernet_segment(io_backend& b, link_config cfg)
@@ -700,6 +727,7 @@ io::outcome<void> packet_port::try_transmit(vtr::lease l) {
     vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
   if (p_->in_flight >= seg->cfg.tx_queue) {
     ++p_->stats.tx_dropped;
+    detail::refuse(w, *p_, l.bytes(), landing::queue_full);
     return std::unexpected(io::error::no_buffer_space);
   }
   std::vector<std::byte> frame(l.bytes().begin(), l.bytes().end());
@@ -709,6 +737,8 @@ io::outcome<void> packet_port::try_transmit(vtr::lease l) {
   w.trace("eth.tx", static_cast<std::uint64_t>(p_->mac.bytes[5]), frame.size());
   auto* self = p_;
   w.after(seg->cfg.latency, [self] { --self->in_flight; });
+  if (w.watched() && !detail::for_a_port(*p_, frame))
+    detail::refuse(w, *p_, frame, landing::nobody);
   for (auto* dst : seg->ports) {
     if (dst == p_)
       continue;
@@ -724,21 +754,26 @@ io::outcome<void> packet_port::try_transmit(vtr::lease l) {
     }
     int copies = w.random().chance(seg->cfg.duplicate) ? 2 : 1;
     seen.copies = static_cast<unsigned>(copies);
+    std::vector<std::byte> arriving[2];
     for (int i = 0; i < copies; ++i) {
-      auto f = frame;
+      auto& f = arriving[i] = frame;
       if (!f.empty() && w.random().chance(seg->cfg.corrupt)) {
         f[w.random().below(f.size())] ^=
             std::byte{static_cast<unsigned char>(1 + w.random().below(255))};
         w.trace("eth.corrupt", dst->mac.bytes[5], f.size());
         seen.damaged = true;
       }
-      duration delay = seg->cfg.latency + p_->egress;
+      seen.late[i] = seg->cfg.latency + p_->egress;
       if (seg->cfg.jitter.ns > 0)
-        delay += duration{static_cast<std::int64_t>(
+        seen.late[i] += duration{static_cast<std::int64_t>(
             w.random().below(static_cast<std::uint64_t>(seg->cfg.jitter.ns)))};
-      seen.late[i] = delay;
-      w.after(delay, [dst, f = std::move(f)]() mutable {
-        if (dst->rx.size() >= dst->rx_limit) {
+    }
+    const std::uint64_t number = w.passed(seen);
+    for (int i = 0; i < copies; ++i)
+      w.after(seen.late[i], [dst, number, f = std::move(arriving[i])]() mutable {
+        const bool full = dst->rx.size() >= dst->rx_limit;
+        dst->seg->b->w().landed(number, full ? landing::queue_full : landing::taken);
+        if (full) {
           ++dst->stats.rx_queue_drops;
           return;
         }
@@ -746,8 +781,6 @@ io::outcome<void> packet_port::try_transmit(vtr::lease l) {
         dst->rx.push_back(std::move(f));
         detail::serve(*dst);
       });
-    }
-    w.passed(seen);
   }
   return {};
 }

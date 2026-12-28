@@ -1945,9 +1945,12 @@ def positive(text):
 
 def seed_for_one_case(case, env):
     """VTR_SEED makes every sim::search run one seed, which proves nothing of the others: it is
-    for the `case` that a person names, and any other run goes without."""
+    for the `case` that a person names, and any other run goes without, and says so."""
     if case is None:
-        env.pop('VTR_SEED', None)
+        seed = env.pop('VTR_SEED', None)
+        if seed is not None:
+            print('check.py: VTR_SEED=%s is not used here, it is for one named case: '
+                  'VTR_SEED=%s tools/check.py test NAME "CASE"' % (seed, seed), file=sys.stderr)
     elif 'VTR_SEED' in env:  # only what WSLENV names reaches a Windows program
         env['WSLENV'] = ':'.join(filter(None, [env.get('WSLENV'), 'VTR_SEED']))
 

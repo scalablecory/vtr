@@ -1,19 +1,14 @@
 // sim::search and sim::test_bench: where a search stops and what it says there, the rules that
 // hold unasked, the checks of the harness as rules, what ends the program, and the weather.
-#include <algorithm>
+#include "search_fixture.hpp"
+
 #include <csignal>
-#include <cstdlib>
-#include <cstring>
 #include <functional>
 #include <memory>
-#include <string>
-#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/buffers.hpp>
-#include <vtr/sim/search.hpp>
-#include <vtr/testing/panics.hpp>
-#include <vtr/testing/testing.hpp>
 
 using namespace vtr;
+using namespace vtr::sim::tests;
 using time::milliseconds;
 using time::seconds;
 
@@ -24,84 +19,6 @@ extern "C" const char* __tsan_default_options() { return "die_after_fork=0"; }
 
 namespace {
 
-// As testing::panics_with, with the same line ends on Windows.
-template <class F>
-std::pair<bool, std::string> dies(F call) {
-  auto [aborted, text] = testing::panics_with(call);
-  std::erase(text, '\r');
-  return {aborted, std::move(text)};
-}
-
-bool holds(const std::string& text, const std::string& part) {
-  if (text.find(part) != std::string::npos)
-    return true;
-  std::fprintf(stderr, "no \"%s\" in:\n%s\n", part.c_str(), text.c_str());
-  return false;
-}
-std::size_t count(const std::string& text, const std::string& part) {
-  std::size_t n = 0;
-  for (std::size_t at = 0; (at = text.find(part, at)) != std::string::npos; ++at)
-    ++n;
-  return n;
-}
-template <class Pool>
-lease written(Pool& pool, std::string_view text) {
-  lease paper = pool.try_acquire();
-  std::memcpy(paper.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
-              text.size());
-  return paper;
-}
-void set_seed(const char* seed) {
-#ifdef _WIN32
-  _putenv_s("VTR_SEED", seed);
-#else
-  setenv("VTR_SEED", seed, 1);
-#endif
-}
-
-// One sends `messages`, a second apart, and one hears them until it is told to stop.
-struct club {
-  explicit club(sim::test_bench& b) : bench(b), sender(b.socket("Ann")), hearer(b.socket("Bob")) {}
-  sim::test_bench& bench;
-  sim::datagram_socket sender, hearer;
-  paged_buffer_pool<> pool{100};
-  int heard = 0;
-
-  task<void> send(int messages, std::string_view text = "hello") {
-    for (int i = 0; i < messages; ++i) {
-      if (i != 0)
-        co_await bench.loop.sleep_for(seconds(1));
-      (void)co_await sender.send_to(written(pool, text), hearer.local_endpoint());
-    }
-  }
-  task<void> hear() {
-    while (!bench.closing().requested())
-      if ((co_await hearer.receive_from(pool.try_acquire(), bench.closing())).status)
-        ++heard;
-  }
-  void run(int messages, std::string_view text = "hello") {
-    bench.start("hear", hear());
-    bench.run(send(messages, text));
-  }
-};
-
-void quiet_talk(sim::test_bench& bench) {
-  club c(bench);
-  c.run(2);
-  bench.must(c.heard == 2, "both arrive: {}", c.heard);
-}
-void lossy_talk(sim::test_bench& bench) {
-  bench.network().config() = {.latency = milliseconds(5), .loss = 0.3};
-  club c(bench);
-  c.run(3);
-  bench.must(c.heard == 3, "all of them arrive: {} of {}", c.heard, 3);
-}
-
-task<void> nothing() { co_return; }
-task<void> for_ever(exec::executor& ex) {
-  for (;;)
-    co_await ex.sleep_for(seconds(1));
-}
 task<void> round_and_round(exec::executor& ex) {
   for (;;)
     co_await ex.yield();
@@ -133,26 +50,17 @@ TEST_CASE("search: a good search says how many runs differ, and what the weather
 }
 
 TEST_CASE("search: it stops at the first bad seed, and that seed alone is bad again") {
-  // The first bad one by a world of the same weather and no search.
-  std::uint64_t first = 0;
-  int runs = 0;
-  const auto found = sim::search(
-      1000,
-      [](sim::test_bench& bench, const auto& ran) {
-        ++ran.get();
-        lossy_talk(bench);
-      },
-      std::ref(runs));
+  const auto found = sim::search(1000, lossy_talk);
   REQUIRE(!found);
-  first = found.broken_seed;
+  const std::uint64_t first = *found.broken_seed;
+  CHECK(first > 1);
   CHECK_EQ(found.runs, first);
-  CHECK_EQ(static_cast<std::uint64_t>(runs), first);
   CHECK(bool(sim::search(first - 1, lossy_talk)));
   CHECK(holds(found.broken_rule, "all of them arrive: "));
   CHECK(holds(found.broken_rule, " of 3"));
 
   const auto again = sim::search(1000, lossy_talk);
-  CHECK_EQ(again.broken_seed, first);
+  CHECK_EQ(broken_seed(again), first);
   CHECK(again.story == found.story);
 }
 
@@ -251,7 +159,7 @@ TEST_CASE("search: a task that waits for what can never come breaks a rule that 
       (void)co_await in.sender.receive_from(in.pool.try_acquire());
     }(c));
   });
-  CHECK_EQ(found.broken_seed, 1u);
+  CHECK_EQ(broken_seed(found), 1u);
   CHECK(holds(found.story,
               "breaks the rule \"it ends; it waits, and nothing can happen any more\"\n"
               "    0.000 s  still waits: receive_from on the socket at 10.0.0.1:7000, "
@@ -433,7 +341,7 @@ TEST_CASE("search: a run in which something comes at another moment is another r
 TEST_CASE("search: a CHECK, CHECK_EQ or REQUIRE that fails in a run is a broken rule") {
   const std::size_t failures = testing::failures();
   const auto check = sim::search(5, [](sim::test_bench& bench) { CHECK(bench.seed() < 3); });
-  CHECK_EQ(check.broken_seed, 3u);
+  CHECK_EQ(broken_seed(check), 3u);
   CHECK(holds(check.broken_rule, "bench.seed() < 3 (simulation_search_test.cpp:"));
   const auto equal = sim::search(5, [](sim::test_bench& bench) { CHECK_EQ(bench.seed(), 1u); });
   CHECK(holds(equal.broken_rule, "bench.seed() == 1u: 2 vs 1 (simulation_search_test.cpp:"));
@@ -448,7 +356,7 @@ TEST_CASE("search: a CHECK, CHECK_EQ or REQUIRE that fails in a run is a broken 
         went_on.get() = bench.seed() > 1;
       },
       std::ref(after));
-  CHECK_EQ(require.broken_seed, 2u);
+  CHECK_EQ(broken_seed(require), 2u);
   CHECK(!after);
   CHECK_EQ(testing::failures(), failures); // the search's result is what the case checks
 }
@@ -486,7 +394,7 @@ extern "C" void own_handler(int) {
   std::fputs("mine\n", stderr);
   testing::exit_child(3);
 }
-TEST_CASE("search: the handler of SIGABRT from before is called after it, and is back afterwards") {
+TEST_CASE("search: the handler of SIGABRT from before is not called for a run, and is back later") {
   const auto text_of = [](auto call) {
     return dies([&call] {
              std::signal(SIGABRT, own_handler);
@@ -495,7 +403,11 @@ TEST_CASE("search: the handler of SIGABRT from before is called after it, and is
         .second;
   };
   const auto within = text_of([] { (void)sim::search(1, [](sim::test_bench&) { std::abort(); }); });
+#ifdef _WIN32 // where the harness's own gives the program's end its status
   CHECK_EQ(within, "in the run of seed 1: VTR_SEED=1\nmine\n");
+#else
+  CHECK_EQ(within, "in the run of seed 1: VTR_SEED=1\n");
+#endif
   const auto after = text_of([] {
     (void)sim::search(1, [](sim::test_bench&) {});
     (void)sim::search(1, [](sim::test_bench& bench) { bench.must(false, "never"); });
@@ -548,7 +460,8 @@ TEST_CASE("search: a good search leaves nothing, a bad one its last run alone") 
   CHECK(bool(sim::search(5, bench_with(0), held)));
   CHECK_EQ(held.use_count(), 1);
   CHECK(!sim::search(5, bench_with(3), held));
-  CHECK_EQ(held.use_count(), 3); // the search's own, and that of the run that stays
+  // The search's own, and those of the run that stays and of the one that repeated it.
+  CHECK_EQ(held.use_count(), 4);
 }
 
 // --- VTR_SEED
@@ -561,7 +474,7 @@ TEST_CASE("search: with VTR_SEED one seed is run, its whole story is told, and i
       c.run(100);
       bench.must(bench.seed() != 77, "not this one");
     });
-    std::fprintf(stderr, "%d runs, seed %d\n%s", int(found.runs), int(found.broken_seed),
+    std::fprintf(stderr, "%d runs, seed %d\n%s", int(found.runs), int(broken_seed(found)),
                  found.story.c_str());
     std::abort();
   });

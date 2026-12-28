@@ -3,8 +3,9 @@
 // test_bench (test_bench.hpp) is a trial with a world of its own.
 //
 // The story has a line for each message of the world that watch() names, and for each note.
-// Known protocols are told in words (Ethernet, ARP, IP, ICMP, UDP, TCP with numbers that
-// begin at 0), other bytes as text or in hexadecimal, or as explain() says.
+// Known protocols are told in words (Ethernet, ARP, IP, ICMP, UDP, TCP), other bytes as text
+// or in hexadecimal, or as explain() says. TCP's numbers begin with 0 for the SYN; when the
+// story begins after it, the first that is heard is 1.
 #pragma once
 
 #include <concepts>
@@ -27,6 +28,7 @@ namespace vtr::sim {
 // How many messages the watched world carried, and what happened to them.
 struct weather_seen {
   std::uint64_t messages = 0, lost = 0, twice = 0, overtaken = 0, damaged = 0;
+  std::uint64_t dropped = 0; // copies that met a full queue, or that nobody there wanted
 };
 
 namespace detail {
@@ -68,7 +70,8 @@ public:
   // on them.
   rng& dice() noexcept { return dice_; }
   // A time that the seed chooses, from `least` up to `most`, which is not less.
-  vtr::time::duration between(vtr::time::duration least, vtr::time::duration most) noexcept;
+  [[nodiscard]] vtr::time::duration between(vtr::time::duration least,
+                                            vtr::time::duration most) noexcept;
 
   // The run ends here when `holds` is false: the rule and the story are printed, and nothing
   // after this call runs, no destructor either. `rule` says what must be true, with a "{}"
@@ -84,7 +87,8 @@ public:
     note_line(detail::filled(text, {detail::shown(values)...}));
   }
 
-  // The story is of this world's messages from now on. test_bench does it for its own.
+  // The story is of this world's messages from now on, and of no other's. test_bench does it
+  // for its own. A world in which nobody says anything is told so.
   void watch(world& where) noexcept;
   // The story's name for an address.
   void name(io::ipv4_endpoint end, std::string_view who);
@@ -100,10 +104,12 @@ protected:
   void happens(std::string_view what);
   // The same run gives the same numbers here, and two that differ nearly always others.
   void fold(std::uint64_t number) noexcept;
+  void watch_own(world& where) noexcept; // watch(), but not at the test's wish
 
 private:
   friend class detail::searching;
-  void passed(const passage& p) noexcept override;
+  bool passed(const passage& p) noexcept override;
+  void landed(std::uint64_t number, landing how) noexcept override;
   void ended() noexcept override;
   [[nodiscard]] std::string told(const std::string& rule, bool whole) const;
   void keep_whole_story() noexcept; // from now on, not the latest lines alone
@@ -111,9 +117,12 @@ private:
   std::uint64_t seed_;
   std::uint64_t kind_ = 0xcbf29ce484222325ull; // what fold() has made of the run so far
   rng dice_;
-  world* world_ = nullptr; // the one that watch() named, until it ends
+  world* world_ = nullptr;          // the one that watch() named, until it ends
+  bool watch_asked_ = false;        // the test called watch()
+  std::uint64_t first_passage_ = 0; // of that world's, that this trial has heard; 0: none
   weather_seen seen_;
-  std::map<std::pair<std::uint64_t, std::uint64_t>, vtr::time::instant> last_arrival_; // by way
+  std::map<std::pair<std::uint64_t, std::uint64_t>, vtr::time::instant>
+      last_arrival_;                                 // of a message's first copy, by way
   std::map<std::string, bool, std::less<>> planned_; // and whether it came
   detail::story* story_;                             // owned
   detail::searching* search_ = nullptr;              // whose run this is, or null

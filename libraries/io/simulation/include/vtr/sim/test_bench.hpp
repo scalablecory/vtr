@@ -7,11 +7,13 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <vtr/coro/detached.hpp>
@@ -24,10 +26,25 @@
 
 namespace vtr::sim {
 
+namespace detail {
+// What after() and when() do: anything that is called with nothing and returns nothing.
+struct action {
+  std::function<void()> run;
+  template <class Act>
+    requires std::invocable<Act&>
+  action(Act act) : run(std::move(act)) {
+    static_assert(std::is_void_v<std::invoke_result_t<Act&>>,
+                  "what after() and when() do returns void; a coroutine here would never run: "
+                  "have it start() one");
+  }
+};
+} // namespace detail
+
 // A trial with a world of its own, and the loop that turns it.
 class test_bench : public trial {
 public:
-  explicit test_bench(std::uint64_t seed = 1) : trial(seed), world(seed) { watch(world); }
+  explicit test_bench(std::uint64_t seed = 1) : trial(seed), world(seed) { watch_own(world); }
+  ~test_bench() override;
 
   sim::world world;
   sim::virtual_clock clock{world};
@@ -40,14 +57,17 @@ public:
   datagram_socket socket(std::string_view who, std::uint16_t port = 7000);
   // Weather that the seed chooses: 1 to 200 ms on the way and up to 2 s of delay, 40% lost
   // and 30% doubled at most. Each of the last three is absent in half of the runs.
-  datagram_config any_weather() noexcept;
+  [[nodiscard]] datagram_config any_weather() noexcept;
 
   // Does `act` once that time of the world has passed, or as soon as `is_time()` holds, which
   // is asked after each turn of the loop. `what` is its line in the story, and a good search
   // says in how many runs it came. What `act` uses must live until run() returns.
-  void after(vtr::time::duration time, std::string_view what, std::function<void()> act);
-  void when(std::function<bool()> is_time, std::string_view what, std::function<void()> act);
-  // must(holds(), rule) after each turn of the loop, until run() returns.
+  void after(vtr::time::duration time, std::string_view what, detail::action act);
+  void when(std::function<bool()> is_time, std::string_view what, detail::action act);
+  // must(holds(), rule) after each turn of the loop, and at the end of run().
+  //
+  // It is run(), run_first() and try_run() that turn the loop and ask: a test that has a
+  // when() or an always() and turns the loop itself, with exec::run say, breaks a rule.
   void always(std::function<bool()> holds, std::string_view rule);
 
   // Told by run(), when its task has ended: what start() has started stops then.
@@ -72,8 +92,10 @@ public:
   // How a task came out: it ended; or it waits, and nothing can happen any more; or it goes
   // round while the clock stands; or it has not ended within its limit.
   enum class end : std::uint8_t { done, stuck, spinning, late };
-  // For a task that may never end: says how it came out. One that has not ended is left as it
-  // is and may not go on: it waits, with what it refers to, until the program ends.
+  // For a task that may never end: says how it came out. One that has not ended waits, and
+  // goes on when the loop is turned again. In a search it has ended when the test does, or a
+  // rule is broken: what it uses would be destroyed below it. What is only to be looked at
+  // after a while, and stopped then, is for start() and a run_first() that sleeps.
   template <class... Sources>
   [[nodiscard]] end try_run(task<void> work, vtr::time::duration within, Sources&... sources);
 
@@ -90,8 +112,15 @@ private:
     bool done = false;
   };
   task_end* begin_task(task<void> t);
-  void after_turn();
+  void finish_task(task_end* hook);
+  bool task_waits() noexcept;    // one that try_run() has left
+  void tell_panics() noexcept;   // what the text of a panic from now on adds
+  bool after_turn();             // true: something of when() was done
+  void asks_from_now() noexcept; // when() or always() has one more
+  [[nodiscard]] bool somebody_asks() const noexcept;
+  void must_have_looked(bool at_the_end = true);
   void must_be_done(end how);
+  void must_have_run(); // for the search, when the test has returned
   void tell_closing();
   [[nodiscard]] bool all_arrived() const noexcept {
     return world.pending_events() <= ahead_ && !loop.has_ready();
@@ -102,10 +131,14 @@ private:
   end turn_until(Done done, vtr::time::duration within, Sources&... sources);
   template <class... Sources>
   void finish_run(Sources&... sources) {
+    turning_ = true;
+    tell_panics();
     (void)turn_until([this] { return all_arrived(); }, vtr::time::seconds(60), sources...);
     tell_closing();
     must_be_done(turn_until([this] { return no_task_left(); }, limit, sources...));
     over_ = true;
+    turning_ = false;
+    tell_panics();
   }
 
   struct occasion {
@@ -125,6 +158,10 @@ private:
   std::uint64_t turns_ = 0; // of the loop so far
   std::vector<occasion> awaited_;
   std::vector<standing> always_;
+  bool looked_ = false;            // after_turn() has run since the latest when() or always()
+  vtr::time::instant looked_at_{}; // when it did; or when the first of them came
+  bool turning_ = false;           // the loop is being turned
+  std::vector<task_end*> left_;    // of the tasks that try_run() has left
 };
 
 template <class... Sources>
@@ -132,8 +169,7 @@ test_bench::end test_bench::try_run(task<void> work, vtr::time::duration within,
                                     Sources&... sources) {
   task_end* const hook = begin_task(std::move(work));
   const end how = turn_until([hook] { return hook->done; }, within, sources...);
-  if (how == end::done)
-    delete hook; // a task that has not ended keeps it
+  finish_task(hook);
   return how;
 }
 
@@ -142,7 +178,10 @@ test_bench::end test_bench::turn_until(Done done, vtr::time::duration within, So
   constexpr std::uint32_t turns_without_time = 1'000'000;
   const vtr::time::instant last = world.now() + within;
   vtr::time::instant moved = world.now();
-  for (std::uint32_t turns = 0; !done(); ++turns) {
+  for (std::uint32_t turns = 0;; ++turns) {
+    // The last thing that happened is looked at too, and may make when() do something.
+    if (done() && (!after_turn() || done()))
+      return end::done;
     if (world.now() != moved) {
       moved = world.now();
       turns = 0;
@@ -158,11 +197,9 @@ test_bench::end test_bench::turn_until(Done done, vtr::time::duration within, So
     progress |= loop.run_ready(exec::loop_config{}.ready_budget) > 0;
     progress |= world.poll();
     ((progress |= sources.poll()), ...);
-    after_turn();
-    if (progress || loop.has_ready())
+    progress |= after_turn(); // which may have given a source something
+    if (progress || loop.has_ready() || done())
       continue;
-    if (done())
-      break;
     vtr::time::instant next = std::min(loop.next_timer(), world.next_event());
     [[maybe_unused]] const auto sooner = [&next](auto& source) {
       exec::min_deadline(next, source);
@@ -175,8 +212,8 @@ test_bench::end test_bench::turn_until(Done done, vtr::time::duration within, So
     if (next > last)
       return end::late;
     world.wait(next);
+    fold(static_cast<std::uint64_t>(world.now().ns)); // a run with other moments is another
   }
-  return end::done;
 }
 
 } // namespace vtr::sim

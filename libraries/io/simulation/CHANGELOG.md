@@ -11,10 +11,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `sim::trial` the same without the world, for a test that has one (decision 0275).
 - `sim::buffers`: a pool that a test can make refuse.
 - `datagram_network::config()`: the weather can change while a test runs.
-- `world::watch`: a `watcher` hears of each message that the world's networks carry. No
-  draw and no trace depends on it.
+- `world::watch`: a `watcher` hears of each message that the world's networks carry, and
+  what became of it where it came. No draw and no trace depends on it.
 - Known hazards (README): A search says nothing of the seeds that it did not run.
 - Known hazards (README): What a test's function refers to outlives a broken run.
+- Known hazards (README): A static or a global makes the same seed another run.
 - Known hazards (README): A panic ends the program, not the run.
 - Known hazards (README): A pool that a test destroys while its tasks still hold leases
   panics as a leak.

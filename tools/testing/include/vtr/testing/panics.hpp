@@ -10,8 +10,10 @@
 // the same steps each time it runs, up to its last child call: no real clock, port or
 // unseeded random number decides whether or in what order it makes them. When the second
 // run makes another call where this one belongs, makes none, or panics or crashes on the
-// way there, the whole test program ends at once with a message and fails. Two calls of
-// one lambda, in a loop say, cannot be told apart by that check.
+// way there, the whole test program ends at once with a message and fails; so it does there
+// when a child makes a child call of its own. Two calls of one lambda, in a loop say,
+// cannot be told apart by that check. An earlier call is answered without its text, so
+// in a run of sim::search, which a failed check ends, no check reads one.
 #pragma once
 
 #include <string>

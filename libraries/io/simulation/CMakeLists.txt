@@ -21,6 +21,28 @@ if(TARGET simulation_stall_test)
 endif()
 vtr_test(NAME simulation_search_test SOURCES tests/simulation_search_test.cpp
   DEPS simulation executor pools)
+vtr_test(NAME simulation_asked_test SOURCES tests/simulation_asked_test.cpp
+  DEPS simulation executor pools)
+if(TARGET simulation_search_test AND VTR_COMPILE_TESTS)
+  # What would never run, or whose answer nobody would read: tests/simulation_refused.cpp.
+  set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/simulation_refused.rsp)
+  file(GENERATE OUTPUT ${refused_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:simulation_search_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  set(refused_expect "" "the test of a search returns void" "the test of a search returns void"
+    "a coroutine here would never run" "a coroutine here would never run"
+    "the test of a search returns void" "nodiscard")
+  foreach(n RANGE 6)
+    add_test(NAME simulation_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -Werror -DVTR_CASE=${n} @${refused_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/simulation_refused.cpp)
+    set_tests_properties(simulation_refused_${n} PROPERTIES TIMEOUT 60
+      LABELS "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/simulation_refused.cpp")
+    if(NOT n EQUAL 0)
+      list(GET refused_expect ${n} expect)
+      set_tests_properties(simulation_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+    endif()
+  endforeach()
+endif()
 vtr_test(NAME simulation_story_test SOURCES tests/simulation_story_test.cpp
   DEPS simulation executor netstack pools)
 vtr_benchmark(NAME simulation_bench SOURCES benchmarks/simulation_bench.cpp DEPS simulation pools)

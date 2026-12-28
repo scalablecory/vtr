@@ -29,6 +29,9 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   prints nothing of a check that fails, which the parent has reported. A program that an
   uncaught exception ends names it, which Microsoft's runtime does not
   (`tests/child_steps_windows.cpp`).
+- `src/child.hpp`: what the child tells the harness first. In a run of `sim::search` a
+  check that fails in the child is the child's, not a rule of the run
+  (`simulation_asked_test`).
 - `tests/catch_on_stack_windows.py`: the Windows preset's compiler plugin and the guard in
   `vtr/core/panic.hpp` (decision 0210 item 9). Its mutations: `tests/mutations.json`.
 - `include/vtr/testing/model.hpp`: a model checker for cross-core algorithms, which runs a

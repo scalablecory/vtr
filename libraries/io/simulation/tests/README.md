@@ -10,9 +10,20 @@ each killed.
   late or never); `after`, `when` and `always`; the harness's checks in a run and after
   it; what a panic, an exception and a pool destroyed too early say; `VTR_SEED`; what a
   search leaves; the weather's bounds; `buffers`.
-- `simulation_story_test.cpp` (`simulation_story_test`, 6 cases): TCP, UDP, ICMP, ARP and
-  other frames in words, over IPv4 and IPv6; a frame for one card and for all; a world
-  that the test brought; and `fixed_traces.hpp`'s twelve hashes, watched and not.
+- `simulation_asked_test.cpp` (`simulation_asked_test`, 23 cases): nothing that a test
+  asks for is left out in silence. `always()` and `when()` at the first thing that happens
+  and at the last, under a loop of the test's own, and after `run()`; a search without a
+  seed; a `VTR_SEED` that is none; a static that makes a seed another run; a task that
+  `try_run()` leaves; what a report says of runs that it cannot compare; the story before
+  a leak's panic (not on Windows); checks in a child process of a run.
+- `simulation_refused.cpp` (`simulation_refused_0` to `_6`): what the compiler refuses: a
+  test that returns something or is a coroutine, a coroutine in `after()` or `when()`, and
+  weather that is chosen and not used.
+- `simulation_story_test.cpp` (`simulation_story_test`, 12 cases): TCP, UDP, ICMP, ARP and
+  other frames in words, over IPv4 and IPv6; a frame for one card and for all; a message
+  that is dropped where it comes, was never sent, is for nobody or is still on its way; a
+  connection older than the story; two copies and one between them; a world that the test
+  brought; and `fixed_traces.hpp`'s twelve hashes, watched and not.
 - `contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with chunked
   deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints), packet, clock
   (standing still, and moving at each reading), memory-provider and entropy contracts,

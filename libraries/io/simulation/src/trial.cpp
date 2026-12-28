@@ -79,8 +79,9 @@ std::string bytes_words(const excerpt& e) {
 // A TCP segment with its numbers counted from the connection's start.
 struct tcp_line {
   std::string from, to;
-  std::uint32_t first = 0, acknowledged = 0;
-  std::uint32_t window = 0; // in bytes
+  std::int64_t first = 0, acknowledged = 0;
+  std::uint32_t window = 0;  // in bytes
+  bool window_scaled = true; // else it may count more than bytes: its SYN was not heard
   std::uint8_t flags = 0;
   bool again = false;    // some of it was sent before
   std::string further{}; // " and A to B" for each range that it has beside those (SACK)
@@ -92,7 +93,7 @@ struct tcp_line {
       text += "  SYN";
     if (data.size != 0) {
       text += "  bytes " + std::to_string(first) + " to " +
-              std::to_string(first + static_cast<std::uint32_t>(data.size) - 1);
+              std::to_string(first + static_cast<std::int64_t>(data.size) - 1);
       if (const std::string start = quoted(data); !start.empty())
         text += ' ' + start;
     }
@@ -104,7 +105,7 @@ struct tcp_line {
       text += " AGAIN";
     if (flags & tcp::flag::ack)
       text += "  has all before " + std::to_string(acknowledged) + further;
-    return text + "  window " + std::to_string(window);
+    return text + "  window " + std::to_string(window) + (window_scaled ? "" : " or more");
   }
 };
 // What a message is: a TCP segment, a sentence that is ready, or a datagram's payload, for
@@ -114,6 +115,14 @@ struct datagram_line {
   std::vector<std::byte> bytes;
 };
 using content = std::variant<std::string, tcp_line, datagram_line>;
+
+// "02:00:00:00:00:09" for a card's number in a passage.
+std::string card_text(std::uint64_t number) {
+  io::mac_address card{};
+  for (std::size_t i = card.bytes.size(); i-- != 0; number >>= 8)
+    card.bytes[i] = static_cast<std::uint8_t>(number);
+  return io::text(card).c_str();
+}
 
 } // namespace
 
@@ -127,6 +136,40 @@ struct story_line {
   unsigned copies = 1;
   vtr::time::instant arrives[2]{};
   bool overtakes = false, damaged = false;
+  std::uint64_t passage = 0;           // its number in the world
+  landing refused = landing::taken;    // as in passage
+  unsigned landed = 0, dropped = 0;    // copies that have arrived; and of these, that nobody got
+  landing dropped_by = landing::taken; // the last of those
+
+  // " arrives at ...", as far as the clock has come.
+  [[nodiscard]] std::string arrival(vtr::time::instant now) const {
+    unsigned ahead = 0; // that are still on their way
+    for (unsigned i = landed; i < copies; ++i)
+      ahead += arrives[i] > now;
+    std::string text = ahead == copies ? "  would arrive " : "  arrives ";
+    if (copies == 2 && ahead != 1)
+      text += "TWICE, ";
+    text += "at " + seconds_text({arrives[0].ns});
+    if (copies == 2)
+      text += (ahead == 1 ? ", and again would at " : " and ") + seconds_text({arrives[1].ns});
+    return text;
+  }
+  // What became of it.
+  [[nodiscard]] std::string fate(vtr::time::instant now) const {
+    if (refused == landing::nobody)
+      return "  LOST: no other card has the address " + card_text(to);
+    if (refused == landing::queue_full)
+      return "  NOT SENT: the queue of its card is full";
+    std::string text = copies == 0 ? "  LOST" : arrival(now);
+    if (overtakes)
+      text += ", BEFORE an earlier one";
+    if (damaged)
+      text += ", DAMAGED";
+    if (dropped != 0)
+      text += std::string(", DROPPED") + (dropped < copies ? " once: " : ": ") +
+              (dropped_by == landing::nobody ? "nobody listens there" : "the queue there is full");
+    return text;
+  }
 };
 
 class story {
@@ -141,9 +184,22 @@ public:
     if (!all_ && list.size() > kept_lines)
       list.pop_front();
   }
+  // One of its messages has arrived.
+  void landed(std::uint64_t passage, landing how) {
+    for (std::size_t i = messages_.size(); i-- != 0 && messages_[i].passage >= passage;)
+      if (story_line& line = messages_[i]; line.passage == passage) {
+        ++line.landed;
+        if (how != landing::taken) {
+          ++line.dropped;
+          line.dropped_by = how;
+        }
+        return;
+      }
+  }
   // What a frame carries. The numbers of a TCP connection begin with its SYN, so every frame
-  // of the run comes through here.
-  content heard(std::span<const std::byte> frame) {
+  // of the run comes through here, one that is not `sent` too.
+  content heard(std::span<const std::byte> frame, bool sent) {
+    sent_ = sent;
     const auto link = ethernet::parse(frame);
     if (!link)
       return std::to_string(frame.size()) + " bytes that are no frame";
@@ -161,7 +217,7 @@ public:
     return type;
   }
 
-  [[nodiscard]] std::string words(const story_line& line) const {
+  [[nodiscard]] std::string words(const story_line& line, vtr::time::instant now) const {
     char time[32];
     std::snprintf(time, sizeof time, "%9.3f s  ", seconds_of(line.when));
     if (line.note)
@@ -173,24 +229,10 @@ public:
       text += *sentence;
     else
       text += datagram_words(std::get<datagram_line>(line.what));
-    if (line.copies == 0)
-      text += "  LOST";
-    char at[96];
-    if (line.copies == 1)
-      std::snprintf(at, sizeof at, "  arrives at %.3f s", seconds_of(line.arrives[0]));
-    if (line.copies == 2)
-      std::snprintf(at, sizeof at, "  arrives TWICE, at %.3f s and %.3f s",
-                    seconds_of(line.arrives[0]), seconds_of(line.arrives[1]));
-    if (line.copies != 0)
-      text += at;
-    if (line.overtakes)
-      text += ", BEFORE an earlier one";
-    if (line.damaged)
-      text += ", DAMAGED";
-    return text + '\n';
+    return text + line.fate(now) + '\n';
   }
-  // The latest lines in their order, with a mark where others were.
-  [[nodiscard]] std::string words() const {
+  // The latest lines in their order, with a mark where others were; told at `now`.
+  [[nodiscard]] std::string words(vtr::time::instant now) const {
     std::string text;
     std::uint64_t next = 0;
     const auto gap = [&](std::uint64_t upto) {
@@ -205,7 +247,7 @@ public:
           message == messages_.end() || (note != notes_.end() && note->number < message->number);
       const story_line& line = first ? *note++ : *message++;
       gap(line.number);
-      text += words(line);
+      text += words(line, now);
       next = line.number + 1;
     }
     gap(lines_);
@@ -275,27 +317,38 @@ private:
   tcp_line tcp_words(const Endpoint& from, const Endpoint& to, const tcp::segment& s) {
     tcp_line line{.from = io::text(from).c_str(), .to = io::text(to).c_str()};
     way& mine = ways_[{line.from, line.to}];
-    if (s.has(tcp::flag::syn) && s.sequence.v != mine.start)
-      mine = {.start = s.sequence.v, .next = s.sequence.v, .shift = -1};
+    way& theirs = ways_[{line.to, line.from}];
+    const way before[2] = {mine, theirs};
+    if (s.has(tcp::flag::syn) && !(mine.from_syn && s.sequence.v == mine.start))
+      mine = {.from_syn = true, .start = s.sequence.v, .next = s.sequence.v};
+    // Of a connection that was there before the story began, the first that is heard is 1.
+    if (mine.start == mine.next && !mine.from_syn)
+      mine = {.start = s.sequence.v - 1, .next = s.sequence.v};
+    if (s.has(tcp::flag::ack) && theirs.start == theirs.next && !theirs.from_syn)
+      theirs = {.start = s.acknowledgment.v - 1, .next = s.acknowledgment.v};
     const tcp::seq end = s.sequence + s.length();
     line.again = s.length() != 0 && s.sequence < tcp::seq{mine.next};
     if (tcp::seq{mine.next} < end)
       mine.next = end.v;
-    line.first = s.sequence.v - mine.start;
-    const way& theirs = ways_[{line.to, line.from}];
-    line.acknowledged = s.acknowledgment.v - theirs.start;
+    line.first = mine.count(s.sequence.v);
+    line.acknowledged = theirs.count(s.acknowledgment.v);
 #if VTR_TCP_SACK
     for (const auto& block : std::span(s.sack).first(s.sack_count))
-      line.further += " and " + std::to_string(block.begin.v - theirs.start) + " to " +
-                      std::to_string(block.end.v - theirs.start - 1);
+      line.further += " and " + std::to_string(theirs.count(block.begin.v)) + " to " +
+                      std::to_string(theirs.count(block.end.v) - 1);
 #endif
     // Scaled when both sides offered it, and never in a SYN (RFC 7323 2.2).
     if (s.has(tcp::flag::syn))
       mine.shift = s.wscale;
     const bool scaled = !s.has(tcp::flag::syn) && mine.shift >= 0 && theirs.shift >= 0;
     line.window = std::uint32_t{s.window} << (scaled ? mine.shift : 0);
+    line.window_scaled = s.has(tcp::flag::syn) || (mine.from_syn && theirs.from_syn);
     line.flags = s.flags;
     line.data = excerpt(s.payload);
+    if (!sent_) { // the same bytes come once more, and not again
+      mine = before[0];
+      theirs = before[1];
+    }
     return line;
   }
 
@@ -322,11 +375,20 @@ private:
   }
 
   struct way {               // one direction of a TCP connection
-    std::uint32_t start = 0; // the number of its SYN
-    std::uint32_t next = 0;  // the first that it has not used
+    bool from_syn = false;   // its SYN was heard
+    std::uint32_t start = 0; // the number of its SYN, or the one before the first heard
+    std::uint32_t next = 0;  // the first that it has not used; `start` when none was heard
     int shift = -1;          // of its windows, as its SYN offers it; -1: none
+
+    // Below 0 for what is older than the first heard.
+    [[nodiscard]] std::int64_t count(std::uint32_t number) const noexcept {
+      const std::uint32_t from_start = number - start;
+      return from_syn ? std::int64_t{from_start}
+                      : std::int64_t{static_cast<std::int32_t>(from_start)};
+    }
   };
   bool all_ = false;
+  bool sent_ = true;        // what heard() is given
   std::uint64_t lines_ = 0; // so far, those that are gone too
   std::deque<story_line> notes_, messages_;
   std::map<std::pair<std::string, std::string>, way> ways_;
@@ -375,9 +437,14 @@ vtr::time::duration trial::between(vtr::time::duration a, vtr::time::duration b)
 }
 
 void trial::watch(world& w) noexcept {
+  watch_own(w);
+  watch_asked_ = true;
+}
+void trial::watch_own(world& w) noexcept {
   if (world_ != nullptr)
     world_->watch(nullptr);
   world_ = &w;
+  first_passage_ = 0;
   w.watch(this);
 }
 void trial::ended() noexcept { world_ = nullptr; }
@@ -412,7 +479,9 @@ void trial::happens(std::string_view what) {
   note_line(std::string(what));
 }
 
-void trial::passed(const passage& p) noexcept {
+bool trial::passed(const passage& p) noexcept {
+  if (first_passage_ == 0)
+    first_passage_ = p.number;
   // Every port of a segment hears every frame; one for another port alone is no message.
   if (p.frame && p.bytes.size() >= ethernet::header_size) {
     std::uint64_t meant = 0;
@@ -420,7 +489,7 @@ void trial::passed(const passage& p) noexcept {
       meant = meant << 8 | std::to_integer<std::uint64_t>(b);
     const bool to_a_group = (p.bytes[0] & std::byte{1}) != std::byte{0};
     if (!to_a_group && meant != p.to)
-      return;
+      return false;
   }
   const vtr::time::instant now = world_->now();
   detail::story_line line{.when = now,
@@ -428,18 +497,23 @@ void trial::passed(const passage& p) noexcept {
                           .from = p.from,
                           .to = p.to,
                           .copies = p.copies,
-                          .damaged = p.damaged};
+                          .damaged = p.damaged,
+                          .passage = p.number,
+                          .refused = p.refused};
+  const bool sent = p.refused != landing::queue_full;
   for (unsigned i = 0; i < p.copies; ++i)
     line.arrives[i] = now + p.late[i];
   if (p.copies == 2 && line.arrives[1] < line.arrives[0])
     std::swap(line.arrives[0], line.arrives[1]);
   if (p.copies != 0) {
+    // By their first copies: one between the two of an earlier message comes after it.
     vtr::time::instant& last = last_arrival_[{p.from, p.to}];
     line.overtakes = line.arrives[0] < last;
-    last = std::max(last, line.arrives[p.copies - 1]);
+    last = std::max(last, line.arrives[0]);
   }
   ++seen_.messages;
-  seen_.lost += p.copies == 0;
+  seen_.lost += p.copies == 0 && p.refused == landing::taken;
+  seen_.dropped += p.refused != landing::taken;
   seen_.twice += p.copies == 2;
   seen_.overtaken += line.overtakes;
   seen_.damaged += p.damaged;
@@ -448,10 +522,20 @@ void trial::passed(const passage& p) noexcept {
         std::uint64_t{p.copies}, static_cast<std::uint64_t>(p.late[0].ns)})
     fold(fact);
   if (p.frame)
-    line.what = story_->heard(p.bytes);
+    line.what = story_->heard(p.bytes, sent);
   else
     line.what = detail::datagram_line{{}, {p.bytes.begin(), p.bytes.end()}};
   story_->add(std::move(line));
+  return p.copies != 0;
+}
+void trial::landed(std::uint64_t number, landing how) noexcept {
+  if (first_passage_ == 0 || number < first_passage_)
+    return; // sent when another trial, or none, was watching
+  story_->landed(number, how);
+  if (how == landing::taken)
+    return;
+  ++seen_.dropped;
+  fold(static_cast<std::uint64_t>(how));
 }
 
 std::string trial::told(const std::string& rule, bool whole) const {
@@ -459,8 +543,12 @@ std::string trial::told(const std::string& rule, bool whole) const {
   if (world_ != nullptr)
     std::snprintf(end, sizeof end, "%9.3f s  the rule is broken\n",
                   detail::seconds_of(world_->now()));
+  // Of a world that has ended, what had not arrived never will.
+  const vtr::time::instant now = world_ != nullptr ? world_->now() : vtr::time::instant{};
   std::string text = "seed " + std::to_string(seed_) + " breaks the rule \"" + rule + "\"\n" +
-                     story_->words() + end;
+                     story_->words(now) + end;
+  if (watch_asked_ && seen_.messages == 0)
+    text += "No message was heard in the world that watch() names.\n";
   if (story_->cut() && !whole)
     text += "The whole story: VTR_SEED=" + std::to_string(seed_) + '\n';
   else if (search_ != nullptr && !whole)

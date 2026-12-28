@@ -23,7 +23,7 @@ if(WIN32 AND VTR_BUILD_TESTS)
   # A case whose child takes other steps must end the program and say so; a program that went
   # on would report its cases instead.
   foreach(steps IN ITEMS "another call" "another order" "no call" "an early panic"
-      "an early crash")
+      "an early crash" "an inner call")
     string(REPLACE " " "_" name "testing_child_steps_${steps}")
     add_test(NAME ${name} COMMAND testing_child_steps_test ${steps})
     set_tests_properties(${name} PROPERTIES TIMEOUT 60
