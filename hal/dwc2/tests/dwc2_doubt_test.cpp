@@ -273,7 +273,9 @@ TEST_CASE("dwc2 doubt: on the root port an error loses nothing, and a repeat is 
   CHECK(read() == 5u);
   CHECK(!read()); // the same once more
   CHECK_EQ(dev.repeats, 1u);
+  CHECK(in.in_doubt); // or so it seems
   CHECK(read() == 6u);
+  CHECK(!in.in_doubt);
   drv.shutdown();
   CHECK(dev.violations.empty());
 }

@@ -1,4 +1,4 @@
-# serial-port: whole lines from a scale, a GPS receiver or a terminal
+# serial-port: whole lines from a scale, and labels to a printer
 
 A scale sends "12.5 kg" and an end of line, again and again. Your program is switched on
 in the middle of one and reads "2.5 kg", which looks like a weight. A spark on the cable
@@ -112,10 +112,56 @@ Elsewhere you say which UART it is and where its registers are:
 Set its baud rate through `port.uart()`, call `port.start()`, and give the port to your
 loop with the UART's interrupt, as `exec::on_line` does for every device.
 
-`port.uart()` also sends. A scale that wants to be asked gets its question by
-`port.uart().put('S')`, character by character. That waits for room in the UART, and your
-loop waits with it: at 9600 baud a character takes a millisecond, so 20 of them hold it
-for up to 20 ms, less what the UART's own memory takes at once.
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Asking and printing
+
+Many scales say nothing until they are asked, and a label printer only listens. Here a
+parcel is weighed and gets its label:
+
+<!-- example: examples/serial_port_label.cpp#label -->
+```cpp
+vtr::task<void> label_parcel(auto& time, auto& scale, auto& printer, int number) {
+  std::array<char, 32> room;
+  const auto weight = co_await scale.ask(time, "S\r\n", room, seconds(2));
+  if (!weight) {
+    std::printf("parcel %d: the scale does not answer\n", number);
+    co_return;
+  }
+  const std::string label =
+      "Parcel " + std::to_string(number) + "\r\n" + std::string(*weight) + "\r\n";
+  try {
+    co_await printer.write(time, label);
+    std::printf("parcel %d: %.*s\n", number, static_cast<int>(weight->size()), weight->data());
+  } catch (const vtr::io_failure& failed) {
+    std::printf("parcel %d: no label, %s\n", number, failed.what());
+  }
+}
+```
+
+<!-- output: examples/serial_port_label.out -->
+```text
+  [ Parcel 17  ]
+  [ 12.50 kg   ]
+parcel 17: 12.50 kg
+parcel 18: the scale does not answer
+parcel 19: no label, the serial port sends nothing
+```
+
+- **`ask` gives you the line that answers, or nothing.** Lines from before the question
+  are thrown away, so yesterday's weight is no answer. Be patient for longer than the
+  device ever takes: an answer that comes later is taken for the next question's.
+- **`write` sends all of the text, and your loop goes on meanwhile.** At 9600 baud a
+  character takes a millisecond. It ends when the last one has left the pin. Two tasks may
+  write: each text goes out whole, one after the other.
+- **`time` is your program's executor.** `pi::serial_port` on a Raspberry Pi knows it, and
+  there it is `port.write(text)`.
+- **What you send stays alive until the call has ended.** A text made in the same
+  `co_await` does.
+- **With a token, `write` ends when you cancel it,** and says false. The device may have a
+  part of the text then.
+- **Nobody tells you that the printer is unplugged.** The characters go out all the same.
+  If it matters, ask: most printers have a question for their state.
 
 ### Can I trust a line?
 
@@ -146,8 +192,6 @@ button can show nothing, and `stats()` has counted why.
 
 People stop in the middle of a line, and a port gives up a line that does so for a tenth
 of a second. Say how long a person may think: `port.start({.pause = seconds(10)})`.
-
-[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## When each bad line matters
 
@@ -245,7 +289,8 @@ not kept: a fault while nobody listens is told
 ```
 
 `vtr/serial/receiver.hpp` says what the three functions promise, and which mistakes make a
-wrong line that looks right.
+wrong line that looks right. Three more, `room()`, `send(c)` and `drained()`, and the port
+sends too: `vtr/serial/sender.hpp`, with `broken_sender_promise` to try them.
 
 ## When it goes wrong
 
@@ -264,7 +309,13 @@ wrong line that looks right.
 - **A device that is switched off** says nothing, and `read_line` waits. The last number
   that you showed is old then: note when it came, as [the scale's
   display](../../../hal/raspberry-pi/USAGE.md#a-scale-at-the-serial-port) does.
-- **`read_line` throws "closed":** the port was not started, or was stopped.
+- **"closed" is thrown:** the port was not started, or was stopped.
+- **"the serial port sends nothing" is thrown by `write`:** the UART's clock is off, or it
+  is not set up. A cable that is out does not do this.
+- **`ask` gives nothing, and the scale works:** it wants another question, or another line
+  end behind it. Look into its book. Or the two wires are the wrong way round.
+- **A label has gaps:** the printer has no room for so much at once, and there is no flow
+  control. Send less, or wait between labels.
 
 ## Testing your program
 
@@ -277,12 +328,11 @@ loses what comes when it is full. Time is simulated, so an hour of weighing take
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Reading is one line, and a fault that shows on the wire costs that line, or two when it
-lies between them. Sending is left to the UART.
+lies between them. Asking is one line too, and so is printing.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "Sending: the UART's own `put()`, through `uart()`, waits for room" breaks 4: the loop
-  stands still for 87 microseconds with each character at 115,200 baud. Wanted:
-  `co_await port.write("S\r\n");`.
+- "Flow control: a printer that says" breaks 4: a printer with little memory loses text.
+  Wanted: a write that waits while the device says so, by XON and XOFF.
 - Nothing here has met a real UART. Wanted: the scale of the first program on a real
   cable.

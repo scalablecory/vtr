@@ -2,8 +2,8 @@
 // its weight at each parcel. parcel_scale.cpp runs it on a simulated Pi.
 #pragma once
 
+#include <algorithm>
 #include <array>
-#include <optional>
 #include <string_view>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>

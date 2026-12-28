@@ -268,6 +268,76 @@ TEST_CASE("pi serial port: a program with a board and a loop of its own has it t
   CHECK(chip.interrupts(pi::serial_interrupt) >= 1);
 }
 
+TEST_CASE("pi serial port: it writes at the baud rate, and the loop goes on meanwhile") {
+  desk one(9'600);
+  one.port.start();
+  one.computer.run([](desk& on) -> task<void> {
+    const std::string label(100, 'x');
+    unsigned ticks = 0;
+    bool done = false;
+    on.computer.time().spawn([](desk& at, unsigned& count, const bool& end) -> task<void> {
+      while (!end) {
+        co_await at.computer.time().sleep_for(milliseconds(1));
+        ++count;
+      }
+    }(on, ticks, done));
+    const time::instant began = on.world.now();
+    co_await on.port.write(label);
+    const time::duration took = on.world.now() - began;
+    done = true;
+    CHECK(took.ns >= milliseconds(104).ns); // a hundred characters of ten bits
+    CHECK(took.ns <= milliseconds(108).ns);
+    CHECK(ticks > 80u);
+    CHECK(on.chip.serial_heard == label);
+    co_await on.computer.time().sleep_for(milliseconds(5)); // the other task ends
+  }(one));
+}
+
+TEST_CASE("pi serial port: it asks a scale, and says when none answers") {
+  desk one(9'600);
+  one.port.start();
+  one.computer.run([](desk& on) -> task<void> {
+    on.chip.on_serial_line = [&on](std::string_view question) {
+      if (question == "S")
+        on.world.after(milliseconds(200), [&on] { on.chip.serial_sends("S S 12.50 kg\r\n"); });
+    };
+    const auto weight = co_await on.port.ask("S\r\n", on.room, seconds(2));
+    CHECK(weight == "S S 12.50 kg");
+    on.chip.on_serial_line = nullptr;
+    const time::instant asked = on.world.now();
+    const auto none = co_await on.port.ask("S\r\n", on.room, seconds(2));
+    CHECK(!none);
+    CHECK((on.world.now() - asked).ns >= seconds(2).ns);
+    CHECK((on.world.now() - asked).ns <= milliseconds(2'100).ns);
+  }(one));
+}
+
+TEST_CASE("pi serial port: a write ends when the UART stands still, on a token, and when it is "
+          "shut down") {
+  desk one(9'600);
+  one.port.start();
+  one.computer.run([](desk& on) -> task<void> {
+    const auto why = [](desk& at) -> task<errc> {
+      try {
+        co_await at.port.write("Parcel 17\r\n");
+      } catch (const failure& failed) {
+        co_return failed.code();
+      }
+      co_return errc{};
+    };
+    on.chip.serial_stands_still = true;
+    CHECK(co_await why(on) == errc::timed_out);
+    io::cancel_source stop;
+    on.world.after(milliseconds(20), [&stop] { stop.request_cancel(); });
+    CHECK(!co_await on.port.write("Parcel 17\r\n", stop.token()));
+    on.world.after(milliseconds(20), [&on] { on.port.shutdown(); });
+    CHECK(co_await why(on) == errc::closed);
+    on.chip.serial_stands_still = false;
+    on.port.start();
+    CHECK(co_await why(on) == errc{});
+  }(one));
+}
+
 TEST_CASE("pi serial port: its error has words") {
   CHECK_EQ(std::string_view(describe(pi::serial_error::baud_rate)),
            "the clock of the serial port cannot make that baud rate");

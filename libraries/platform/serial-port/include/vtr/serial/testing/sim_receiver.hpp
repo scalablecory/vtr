@@ -122,8 +122,8 @@ struct sim_receiver {
 
   // --- serial::sender --------------------------------------------------------------------------
   [[nodiscard]] bool room() const noexcept { return waiting_.size() < depth; }
-  void send(char c) noexcept {
-    waiting_ += c;
+  void send(char letter) noexcept {
+    waiting_ += letter;
     if (stands_still)
       return;
     if (!later_)

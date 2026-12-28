@@ -6,7 +6,8 @@
 - Phase: 11b
 - Governs: `hal/linux/uring/`, `libraries/core/buffer/`, `libraries/core/pools/`,
   `libraries/io/async-io/`, `libraries/io/simulation/`, `libraries/net/http/`,
-  `libraries/net/netstack/`, `CLAUDE.md`, `ARCHITECTURE.md`, `design/architecture.md`
+  `libraries/net/netstack/`, `libraries/platform/serial-port/`, `CLAUDE.md`,
+  `ARCHITECTURE.md`, `design/architecture.md`
 
 ## Context
 

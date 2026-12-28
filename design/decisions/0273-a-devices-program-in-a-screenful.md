@@ -74,7 +74,8 @@ than whether it works: what does the person see when it does not?
   scanner has its own line until its Enter, so two never mix. A report that was lost, a
   key with no character here, a scanner pulled out in the middle, the first line after a
   scanner is plugged in: each gives `damaged`. After a line that lost its Enter, what
-  comes up to the next Enter counts as its rest. `missed` is a loss while nobody was known
+  comes up to the next Enter counts as its rest, unless it is the same code once more:
+  that was scanned again (decision 0277). `missed` is a loss while nobody was known
   to scan, often of nothing. `stats().faults` counts the faults that nobody is told of. A
   program that asks for a scan again shows a number that it has already, and does not
   count it again.
@@ -105,6 +106,17 @@ than whether it works: what does the person see when it does not?
   the weight away when nobody knows them any more, and show nothing that is no weight.
 - **12. A watchdog takes a duration**, never fires before its time, and refuses one that
   it cannot count. `pi::watchdog` has it without an address.
+- **13. `write()` sends all of a text or throws**, and the loop goes on meanwhile. It ends
+  when the last character has left the pin, since a short question lies in the UART's
+  memory at once and would end well with a UART whose clock is off. The program's timers
+  tell it when to look again, by the baud rate, so a driver gives three functions
+  (`serial::sender`) and no interrupt. The text is borrowed until the end (decision 0119).
+  A UART that sends nothing for 128 characters and `line_pause()` more is an
+  `io_failure`: the longest time that a full one needs before it takes the next character.
+- **14. `ask()` is one call**, since each part of it can go wrong in a program: old lines
+  are thrown away before the question, the wait begins when the question is out, and it
+  has an end. That a device is silent is an outcome, and no failure. An answer that comes
+  too late is taken for the next question's, which only the device could tell.
 
 ### What each costs
 
@@ -116,7 +128,7 @@ Sizes are of 64 bits (GCC, on the simulated Pi).
 | a question to the firmware | 64 in the frame that asks, no frame of its own | nothing |
 | `pi::screen` | 256 | nothing; the picture is the firmware's memory |
 | `pi::text_screen<640, 360>` | 4,032, with its cells | nothing |
-| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame |
+| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (256 bytes with Clang, 528 with GCC) and each `ask()` (600, and 608 beside the write's) |
 | `usb::any_scanner` | 1,328 | frames for the sockets, each scanner and each hub, two for each line read; buffers of 2 KB |
 | `usb::any_keyboard` | 4,840 | as the scanner |
 | `pi::watchdog` | 24 | nothing |
@@ -136,11 +148,11 @@ on QEMU's Pi (`kernel_parcel_counter_qemu`); the display of a scale is a second 
 (`kernel_scale_display_qemu`).
 
 A paint can cost a scan. A slow scanner behind the 3B's hub is read in two halves, and the
-second may not come late. When the program paints between them, the person is asked to
-scan again though the scan was good. Phase 12m has the cures and their sizes.
+second may not come late. When the program paints between them, a digit can be lost, and
+the person is asked to scan again. When nothing was lost, nobody is asked (decision 0277).
 
-A program that sends through a UART holds its loop: at 9600 baud a character takes a
-millisecond. There is no `write()` of the port yet.
+A printer that says "wait", by XON and XOFF or by a wire, is not heard: `write()` knows no
+flow control.
 
 A pause is seen when the loop looks. A loop that stands still while a cable goes out and
 comes back in a line sees no pause, and gives a line without its middle.

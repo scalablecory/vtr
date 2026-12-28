@@ -16,5 +16,7 @@ vtr_example(NAME serial_port_first SOURCES examples/serial_port_first.cpp
   OUTPUT examples/serial_port_first.out FOOTPRINT serial-port)
 vtr_example(NAME serial_port_each SOURCES examples/serial_port_each.cpp DEPS serial-port
   OUTPUT examples/serial_port_each.out)
+vtr_example(NAME serial_port_label SOURCES examples/serial_port_label.cpp
+  DEPS serial-port executor simulation OUTPUT examples/serial_port_label.out)
 vtr_example(NAME serial_port_own SOURCES examples/serial_port_own.cpp DEPS serial-port
   OUTPUT examples/serial_port_own.out)

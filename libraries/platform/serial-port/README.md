@@ -4,22 +4,27 @@ Status: experimental (0.1.0). Decision 0273.
 
 Names: target `vtr::serial-port`, include `<vtr/serial/...>`, namespace `vtr::serial`.
 
-Whole lines from a serial port, for a program that reads a scale, a GPS receiver or a
-person at a terminal. A line that began before the program listened, or of which the UART
-tells that a character was damaged or lost, is dropped and counted. Some faults leave no
-trace on the wire ("Known hazards"). The port runs over the receiver of any UART, which is
-three functions; those of three UARTs are in `hal/arm`, `hal/bcm2835` and `hal/cadence`.
+Whole lines from a serial port, and texts to it, for a program that reads a scale, a GPS
+receiver or a person at a terminal, or prints a label. A line that began before the
+program listened, or of which the UART tells that a character was damaged or lost, is
+dropped and counted. Some faults leave no trace on the wire ("Known hazards"). The port
+runs over the driver of any UART, which is three functions to receive and three to send;
+those of three UARTs are in `hal/arm`, `hal/bcm2835` and `hal/cadence`.
 [USAGE.md](USAGE.md) shows it in use.
 
 - `co_await port.read_line(room)`, with a cancel token too. The wait has no coroutine
   frame.
+- `co_await port.write(time, text)`, with a cancel token too: the loop goes on meanwhile,
+  and it ends when the last character has left the pin.
+- `co_await port.ask(time, question, room, patience)`: the line that answers, or nothing.
 - `stats()`: the lines given, and those dropped, by six reasons.
-- `receiver`: the concept for the driver of a UART. A flaw is told at its place, or
-  without one where the UART does not know it.
-- Models for tests: a simulated UART, and the contract that each receiver passes.
+- `receiver` and `sender`: the concepts for the driver of a UART. A flaw is told at its
+  place, or without one where the UART does not know it.
+- Models for tests: a simulated UART, and the contracts that each driver passes.
 
 API: `vtr/serial/port.hpp` (`port`, `line_rules`, `line_stats`, `line_pause`),
-`vtr/serial/receiver.hpp` (`receiver`, `character`, `flaw`).
+`vtr/serial/receiver.hpp` (`receiver`, `character`, `flaw`), `vtr/serial/sender.hpp`
+(`sender`, `write_error`, `sending_time`).
 
 ```cpp
 vtr::serial::port<vtr::arm::pl011::receiver<registers>> port(time, registers(at));
@@ -31,7 +36,8 @@ for (;;)
   show(co_await port.read_line(room));
 ```
 
-Example: `examples/serial_port_first.cpp` (a scale with a bad cable).
+Examples: `examples/serial_port_first.cpp` (a scale with a bad cable),
+`examples/serial_port_label.cpp` (a scale that is asked, and a label printer).
 
 Standards: none. What a UART knows of errors is in the manual of each.
 
@@ -44,10 +50,12 @@ Footprint gate: `serial-port_footprint`.
   `include/vtr/serial/detail/port_impl.hpp`.
 - `include/vtr/serial/receiver.hpp`: `receiver`, `character`, `flaw`: for who writes the
   driver of a UART.
+- `include/vtr/serial/sender.hpp`: `sender` for the same, and `write_error`. The bodies of
+  `write()` and `ask()` are in `include/vtr/serial/detail/port_write_impl.hpp`.
 - `include/vtr/serial/testing/sim_receiver.hpp`: a UART and the wire before it, for a
   program's own tests.
-- `include/vtr/serial/testing/contract.hpp`: `broken_promise`, the contract of a receiver
-  over a rig of its driver and its register model.
+- `include/vtr/serial/testing/contract.hpp`: `broken_promise` and `broken_sender_promise`,
+  the contracts of a receiver and a sender over a rig of a driver and its register model.
 - `fuzz/serial_port_check.hpp`: the port against a device, a cable and a UART in simulated
   time, and a model that knows the whole stream.
 
@@ -58,13 +66,25 @@ the caller's `room` outlive the call. `read_line` gives a view into `room`.
 A token that is canceled ends the wait at the next poll and takes no line with it. A task
 that is destroyed while it waits leaves the port. `stop()` resumes the task that waits.
 
+`write()` and `ask()` borrow the text: it stays alive and unchanged until the call has
+ended (decision 0119). Each is a coroutine with a frame of its own, from where the
+program's frames come from. A write that is canceled, or destroyed, gives no further
+character to the UART; those that the UART holds still go out, so the device may have a
+part of the text.
+
 ### Errors
 - `read_line` throws `state_conflict` (`closed`) when the port is not started, or was
   stopped, and holds no whole line. With a token it returns nothing when that is
   canceled. The port is usable after both.
 - Bad lines are no failures: whoever is at the other end of the wire chooses how often
   they come. They are counted in `stats()`.
-- Two tasks that wait at once are a mistake in the program, and panic.
+- `write` and `ask` throw `io_failure` (`timed_out`, `write_error::stands_still`) when the
+  UART sends nothing for as long as 128 characters take and `line_pause()` more, and
+  `state_conflict` (`closed`) when the port is not started, or is stopped or started anew
+  meanwhile. The port is usable after both. `write` with a token gives false when that is
+  canceled, and `ask` gives nothing when no line came in time.
+- Two tasks that wait for a line at once, one in `ask` included, are a mistake in the
+  program, and panic. Several may write: each text goes out whole.
 
 ## Limits and frames
 | | |
@@ -72,6 +92,9 @@ that is destroyed while it waits leaves the port. `stop()` resumes the task that
 | memory for lines that nobody has read | 256 characters, `Characters` in the type; a line has to fit too |
 | the size of a port, without its UART | 384 bytes |
 | `read_line`, in the frame of its caller | 64 bytes, 96 with a token; no frame of its own |
+| `write`, a frame of its own (64 bits) | 256 bytes with Clang, 528 with GCC, as `serial_port_write_test` has it |
+| `ask`, a frame of its own (64 bits) | 600 bytes with Clang, with that of the write in it; with GCC 608, and the write's 520 while the question goes out |
+| longest silence of the UART in a `write` | the time of 128 characters, and `line_pause()` more: 0.25 s at 9600 baud |
 | characters that one poll takes | 256 |
 | silence after `start()` until a line counts as whole (`line_pause`) | 100 ms, or four characters when they take longer (147 ms at 300 baud) |
 | silence in a line until it is given up | the same, or `line_rules::pause` when that is longer |
@@ -94,11 +117,16 @@ One task reads at a time. The port belongs to one core, and to its loop.
 - **A fault at the end of a line costs the next one too**, however late that comes: a
   damaged LF behind a good CR may be the first character of a line. So may a character
   that waited in the UART at `start()`.
+- **An answer that comes after the patience of `ask()`** is taken for the next question's,
+  when that one is asked before it is here. Be patient for longer than the device ever
+  takes. A device that numbers its answers settles it.
+- **A write ends well with no device at the other end.** The wire does not say who hears
+  it. Where that matters the device answers, and the program asks.
 
 ## Not supported
-- Sending: the UART's own `put()`, through `uart()`, waits for room without giving the
-  loop its turn.
-- Parity, seven data bits, flow control: the drivers set eight data bits without parity.
+- Flow control: a printer that says "wait" by XON and XOFF or by RTS and CTS is not
+  heard, and loses what it has no room for. Send it no more than it holds.
+- Parity and seven data bits: the drivers set eight data bits without parity.
 - A stream of bytes: `arm/pl011_stream.hpp` is an `io::byte_stream` over a PL011.
 - Serial ports of Linux and Windows.
 
@@ -110,8 +138,11 @@ One task reads at a time. The port belongs to one core, and to its loop.
 - `serial_port_fuzz`: the same check, on any stream, with pauses, a cable that goes out
   and in, stops and starts, a UART that keeps characters for a while as a PL011 does, and
   a loop that stands still. It says in its header what it forgives.
-- The receivers of three UARTs pass `testing/contract.hpp` on their register models:
-  `arm_pl011_receiver_test`, `bcm2835_uart_receiver_test`, `cadence_test`.
+- `serial_port_write_test` (17 cases): when a write ends, the loop beside it, a UART that
+  stands still at each moment, a token, a stop, a start and a destroyed task, several
+  writers in random order, and the answers and silences of `ask`.
+- The drivers of three UARTs pass both contracts of `testing/contract.hpp` on their
+  models: `arm_pl011_receiver_test`, `bcm2835_uart_receiver_test`, `cadence_test`.
 - `kernel_scale_display_qemu` reads lines on QEMU's Raspberry Pi 3B, with the first one
   cut by the start. It has run on no real UART.
 - The mutation specs are in `tests/mutations.json`. The examples run as tests.

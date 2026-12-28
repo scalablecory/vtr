@@ -4686,8 +4686,16 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             over the receivers of the PL011, the mini UART and the Cadence UART (decision
             0273, items 7 to 10; `serial_port_test`, `serial_port_fuzz`, `cadence_test`,
             `kernel_scale_display_qemu` on the PL011).
-        - [ ] Sending holds the loop while the UART is full, a millisecond for each
-              character at 9600 baud. Wanted `co_await port.write("S\r\n");`.
+        - [x] `co_await port.write("S\r\n")` does not hold the loop, and `ask()` gives the
+              line that answers, over the PL011, the mini UART and the Cadence UART
+              (decision 0273, items 13 and 14; `serial_port_write_test`,
+              `raspberry_pi_serial_port_test`, the example `parcel_scale`).
+          - [ ] A device that says "wait" (XON and XOFF, RTS and CTS) is not heard.
+          - [ ] No image boots `parcel_scale`, and no real UART has sent with it. Wanted
+                a test on QEMU's Pi whose peer answers an `S`.
+          - [ ] The Pi's header has one port. Wanted a second one, for a scale and a
+                label printer at one Pi: a USB serial adapter as a `serial::receiver` and
+                `serial::sender`.
         - [ ] A loop that stands still while a cable goes out and comes back in a line
               does not see the pause, and gives a line without its middle.
         - [ ] No real UART has been read with it, and the Cadence one in no image.
@@ -4705,8 +4713,8 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
               (`kernel_guides_library_qemu`), which says nothing about `lan95xx`.
         - [ ] It asks a `pi::board` for the address, so an adapter with a LAN9500 on another
               board still needs the driver, a path and a keeper of its own.
-      - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: `pi::computer` does both (decision 0273). Wanted: this example on it.
+      - [x] The example for a board is on `pi::computer` (decision 0273), and runs on the
+            simulated Pi (`lan95xx_pi_runs`), where it was only compiled.
       - [x] `usb::sockets` runs the network socket, so a program awaits `sockets.run()`
             alone (`runs_in_sockets`, decision 0273, item 5;
             `raspberry_pi_network_socket_test`).
@@ -4752,9 +4760,24 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
         - [ ] After a crash the Pi switches off and the screen stays dark. Wanted: the
               restart designed under `aarch64`.
         - [ ] The images of the desk and of the library's desk, and the Pi examples of
-              `dwc2`, `sdhci`, `lan95xx` and `usb`, still have a loop of their own and
-              `board_lines`. Wanted: `pi::computer`, where the example is not about the
-              driver itself.
+              `dwc2`, `sdhci` and `usb`, still have a loop of their own and `board_lines`.
+              Wanted: `pi::computer`, where the example is not about the driver itself.
+              It is one change with `platforms/aarch64-kernel`: each example is a function
+              that takes the executor, the idle source and the interrupt source, and an
+              `app_main` in `demo/` makes those, binds the lines and calls it.
+          - To change there: `demo/guides_desk_demo.cpp` (`pi_at_desk`),
+            `guides_library_demo.cpp` (`pi_in_library`), `guides_usb_demo.cpp`
+            (`list_usb_of_pi`), `guides_pi_demo.cpp` (`usb_pi.cpp`),
+            `guides_note_demo.cpp` (`usb_note_pi.cpp`), `guides_card_log_demo.cpp`
+            (`sdhci_log_pi.cpp`) and `guides_sd_demo.cpp` (`sdhci_pi.cpp`), which then
+            call the example with a `pi::computer`. Those of the note and of the card's
+            log write to the medium before that, through `guide_board`, and need the
+            computer there too. Then the SOURCES and DEPS of these images in
+            `CMakeLists.txt`; and in `tools/tidy_profiles.py` the files that become an
+            `app_main` themselves, as `parcel_counter_pi.cpp` is.
+          - What stays: `demo/guides_board.hpp`, which `guides_cadence_demo.cpp` uses, the
+            tests and what each expects, and the platform's headers and start-up.
+            `sdhci_pi.cpp` shows the driver itself and may stay on a `pi::board`.
       - [ ] A paint can cost a scan. A slow scanner behind the 3B's hub is read by split
             transactions, whose second half may come 250 µs late at most; after that the
             report is lost, and the scan is asked for again. The loop that serves them

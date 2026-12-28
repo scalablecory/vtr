@@ -9,4 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   is busy loses characters", "A character that was damaged into a good one is not seen",
   "A cable that is plugged in while the device sends", "A plug that is loose for a
   moment", "A fault at the end of a line costs the next one too".
+- `port::write` and `port::ask`, over the `sender` concept: a text goes out while the loop
+  goes on, and a device is asked and answers. Known hazards: "An answer that comes after
+  the patience of `ask()`", "A write ends well with no device at the other end".
 - [USAGE.md](USAGE.md), a guide, on examples that are tested.

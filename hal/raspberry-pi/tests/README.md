@@ -83,6 +83,9 @@ Twelve random codes of eight digits a run, with random pauses, through a hub.
   second and 100 seconds later: that rest is not given. QEMU showed this first.
 - Starts that fail: a baud rate, a clock of 0, a silent firmware, an interrupt that cannot
   be bound; the next start runs. A shutdown while a task waits.
+- A hundred characters at 9600 baud take 104 to 108 ms, and another task runs meanwhile. A
+  scale that is asked answers, and one that is silent is given up after two seconds. A
+  write ends with a UART that stands still, a token and a shutdown, and the next is whole.
 
 ## raspberry_pi_scale_test
 
