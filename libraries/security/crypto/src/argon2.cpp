@@ -3,6 +3,7 @@
 #include <bit>
 #include <limits>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/crypto/argon2.hpp>
 #include <vtr/crypto/blake2b.hpp>
 #include <vtr/crypto/bytes.hpp>
@@ -165,15 +166,21 @@ std::size_t reference_block(const shape& all, const position& at, std::uint32_t 
   return std::size_t(lane) * all.lane_length + place;
 }
 
-void fill_segment(const shape& all, const position& at, argon2_block* blocks,
-                  const workspace& work) noexcept {
+// The first block of a segment that fill_segment makes: two of each lane are there already.
+constexpr std::uint32_t first_index(const position& at) noexcept {
+  return at.pass == 0 && at.slice == 0 ? 2 : 0;
+}
+
+// The blocks `from` up to `to` of the segment, behind those that were made before.
+void fill_segment(const shape& all, const position& at, std::uint32_t from, std::uint32_t to,
+                  argon2_block* blocks, const workspace& work) noexcept {
   const bool independent = at.pass == 0 && at.slice < slices / 2;
-  if (independent) {
+  const std::uint32_t start = first_index(at);
+  if (independent && from == start) {
     work.counter = {{at.pass, at.lane, at.slice, all.blocks, all.passes, type_id}};
   }
   argon2_block* const lane = blocks + std::size_t(at.lane) * all.lane_length;
-  const std::uint32_t start = at.pass == 0 && at.slice == 0 ? 2 : 0; // two are there already
-  for (std::uint32_t i = start; i < all.segment_length; ++i) {
+  for (std::uint32_t i = from; i < to; ++i) {
     const std::uint32_t column = at.slice * all.segment_length + i;
     const argon2_block& before = lane[(column == 0 ? all.lane_length : column) - 1];
     if (independent && (i == start || i % words_in_block == 0))
@@ -212,54 +219,102 @@ void fill_first_blocks(const shape& all, argon2_block* blocks,
 
 bool fits(std::size_t size) noexcept { return size <= std::numeric_limits<std::uint32_t>::max(); }
 
+// `memory` is a run's, of cost.blocks().
+shape shape_of(const argon2_cost& cost, std::span<const argon2_block> memory) noexcept {
+  const auto blocks = static_cast<std::uint32_t>(memory.size() - argon2_cost::work_blocks);
+  return {.blocks = blocks,
+          .lanes = cost.lanes,
+          .lane_length = blocks / cost.lanes,
+          .segment_length = blocks / cost.lanes / slices,
+          .passes = cost.passes};
+}
+workspace workspace_of(std::span<argon2_block> memory) noexcept {
+  const auto last = memory.last<argon2_cost::work_blocks>();
+  return {last[0], last[1], last[2], last[3]};
+}
+
 } // namespace
+
+argon2id_start::argon2id_start(std::size_t size, input passphrase, input salt,
+                               const argon2_cost& cost, input pepper, input associated)
+    : cost_(cost), size_(static_cast<std::uint32_t>(size)) {
+  if (!cost.valid() || size < 4 || salt.size() < 8 || !fits(size) || !fits(passphrase.size()) ||
+      !fits(salt.size()) || !fits(pepper.size()) || !fits(associated.size()))
+    raise<invalid_argument>(errc::invalid_argument);
+  detail::blake2b_state first(sizeof h0_);
+  for (const std::uint32_t word :
+       {cost.lanes, size_, cost.memory_kib, cost.passes, version, type_id})
+    put_le32(first, word);
+  for (const input& part : {passphrase, salt, pepper, associated})
+    put_sized(first, part);
+  first.finish(h0_);
+}
+argon2id_start::~argon2id_start() { wipe(h0_); }
+
+argon2id_run::argon2id_run(const argon2id_start& start, std::span<argon2_block> memory)
+    : cost_(start.cost_), size_(start.size_) {
+  if (memory.size() < cost_.blocks())
+    raise<out_of_space>(errc::no_space);
+  memory_ = memory.first(static_cast<std::size_t>(cost_.blocks()));
+  index_ = first_index({.pass = 0, .lane = 0, .slice = 0});
+  fill_first_blocks(shape_of(cost_, memory_), memory_.data(), start.h0_);
+}
+
+bool argon2id_run::fill(std::uint32_t blocks) noexcept {
+  const shape all = shape_of(cost_, memory_);
+  const workspace work = workspace_of(memory_);
+  blocks = std::max(blocks, std::uint32_t{1});
+  while (pass_ < all.passes) {
+    const std::uint32_t to = index_ + std::min(blocks, all.segment_length - index_);
+    fill_segment(all, {.pass = pass_, .lane = lane_, .slice = slice_}, index_, to, memory_.data(),
+                 work);
+    blocks -= to - index_;
+    index_ = to;
+    if (index_ < all.segment_length)
+      return false;
+    if (++lane_ == all.lanes) {
+      lane_ = 0;
+      if (++slice_ == slices) {
+        slice_ = 0;
+        ++pass_;
+      }
+    }
+    index_ = first_index({.pass = pass_, .lane = lane_, .slice = slice_});
+  }
+  return true;
+}
+
+void argon2id_run::result(std::span<std::byte> out) noexcept {
+  VTR_ASSERT(pass_ == cost_.passes && wiped_ == 0 && out.size() == size_);
+  const shape all = shape_of(cost_, memory_);
+  // The last column's sum (step 7), as bytes, and its hash (step 8).
+  argon2_block& sum = workspace_of(memory_).sum;
+  sum = {};
+  for (std::uint32_t lane = 0; lane < all.lanes; ++lane)
+    for (std::uint32_t w = 0; w < words_in_block; ++w)
+      sum.words[w] ^= memory_[std::size_t(lane + 1) * all.lane_length - 1].words[w];
+  words_from_bytes(sum);
+  detail::blake2b_state last = long_hash_of(out.size());
+  last.update(std::as_bytes(std::span(sum.words)));
+  long_hash(last, out);
+}
+
+// Whoever finds the first blocks can try words without the memory and the passes.
+bool argon2id_run::wipe(std::uint32_t blocks) noexcept {
+  const auto next = memory_.subspan(wiped_, std::min<std::size_t>(blocks, memory_.size() - wiped_));
+  crypto::wipe(std::as_writable_bytes(next));
+  wiped_ += next.size();
+  return wiped_ == memory_.size();
+}
+argon2id_run::~argon2id_run() { crypto::wipe(std::as_writable_bytes(memory_.subspan(wiped_))); }
 
 void argon2id(std::span<std::byte> out, input passphrase, input salt, const argon2_cost& cost,
               std::span<argon2_block> memory, input pepper, input associated) {
-  if (!cost.valid() || out.size() < 4 || salt.size() < 8 || !fits(out.size()) ||
-      !fits(passphrase.size()) || !fits(salt.size()) || !fits(pepper.size()) ||
-      !fits(associated.size()))
-    raise<invalid_argument>(errc::invalid_argument);
-  if (memory.size() < cost.blocks())
-    raise<out_of_space>(errc::no_space);
-
-  const auto used = memory.first(static_cast<std::size_t>(cost.blocks()));
-  const auto blocks = static_cast<std::uint32_t>(used.size() - argon2_cost::work_blocks);
-  const shape all{.blocks = blocks,
-                  .lanes = cost.lanes,
-                  .lane_length = blocks / cost.lanes,
-                  .segment_length = blocks / cost.lanes / slices,
-                  .passes = cost.passes};
-  const workspace work{used[blocks], used[blocks + 1], used[blocks + 2], used[blocks + 3]};
-
-  {
-    detail::blake2b_state first(64); // H_0
-    for (const std::uint32_t word : {cost.lanes, static_cast<std::uint32_t>(out.size()),
-                                     cost.memory_kib, cost.passes, version, type_id})
-      put_le32(first, word);
-    for (const input& part : {passphrase, salt, pepper, associated})
-      put_sized(first, part);
-    std::byte h0[64];
-    first.finish(h0);
-    fill_first_blocks(all, used.data(), h0);
-    wipe(h0);
+  const argon2id_start start(out.size(), passphrase, salt, cost, pepper, associated);
+  argon2id_run run(start, memory);
+  while (!run.fill(std::numeric_limits<std::uint32_t>::max())) {
   }
-  for (std::uint32_t pass = 0; pass < all.passes; ++pass)
-    for (std::uint32_t slice = 0; slice < slices; ++slice)
-      for (std::uint32_t lane = 0; lane < all.lanes; ++lane)
-        fill_segment(all, {.pass = pass, .lane = lane, .slice = slice}, used.data(), work);
-
-  // The last column's sum (step 7), as bytes, and its hash (step 8).
-  work.sum = {};
-  for (std::uint32_t lane = 0; lane < all.lanes; ++lane)
-    for (std::uint32_t w = 0; w < words_in_block; ++w)
-      work.sum.words[w] ^= used[std::size_t(lane + 1) * all.lane_length - 1].words[w];
-  words_from_bytes(work.sum);
-  detail::blake2b_state last = long_hash_of(out.size());
-  last.update(std::as_bytes(std::span(work.sum.words)));
-  long_hash(last, out);
-  // Whoever finds the first blocks can try words without the memory and the passes.
-  wipe(std::as_writable_bytes(used));
+  run.result(out);
 }
 
 } // namespace vtr::crypto

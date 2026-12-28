@@ -169,6 +169,75 @@ TEST_CASE("crypto-argon2: argon2id leaves nothing in the memory, and takes no mo
   CHECK(std::ranges::all_of(memory.back().words, [](std::uint64_t w) { return w == 7; }));
 }
 
+TEST_CASE("crypto-argon2: a run in steps of any size gives the same answer") {
+  // Segments of 160 blocks, longer than what one block of addresses serves, in two lanes.
+  constexpr argon2_cost cost{.memory_kib = 1280, .passes = 2, .lanes = 2};
+  std::vector<argon2_block> memory(cost.blocks());
+  std::array<std::byte, 32> whole;
+  crypto::argon2id(whole, "words", "saltsalt", cost, memory, "pepper", "more");
+  const crypto::argon2id_start start(32, "words", "saltsalt", cost, "pepper", "more");
+  for (const std::uint32_t step : {1u, 7u, 128u, 159u, 160u, 161u, 2000u}) {
+    std::array<std::byte, 32> key;
+    crypto::argon2id_run run(start, memory);
+    std::uint32_t steps = 1;
+    while (!run.fill(step))
+      ++steps;
+    // All blocks but the first two of each lane, in the first pass.
+    constexpr std::uint32_t made = 2 * 1280 - 4;
+    CHECK(steps >= made / step && steps <= made / step + 1);
+    run.result(key);
+    CHECK(key == whole);
+  }
+  crypto::argon2id_run none(start, memory);
+  std::uint32_t steps = 0;
+  while (!none.fill(0) && steps < 5000) // one at least, or it would never end
+    ++steps;
+  CHECK(steps < 5000);
+}
+
+TEST_CASE("crypto-argon2: a run wipes its memory in steps, and at its end what they left") {
+  constexpr argon2_cost cost{.memory_kib = 32, .passes = 1};
+  std::vector<argon2_block> memory(cost.blocks());
+  const auto zeros = [&] {
+    return std::ranges::count_if(memory, [](const argon2_block& block) {
+      return std::ranges::all_of(block.words, [](std::uint64_t w) { return w == 0; });
+    });
+  };
+  const auto all = static_cast<std::ptrdiff_t>(memory.size());
+  {
+    const crypto::argon2id_start start(32, "words", "saltsalt", cost);
+    crypto::argon2id_run run(start, memory);
+    while (!run.fill(100)) {
+    }
+    CHECK_EQ(zeros(), 0);
+    CHECK(!run.wipe(10));
+    CHECK_EQ(zeros(), 10);
+    CHECK(!run.wipe(25));
+    CHECK(run.wipe(1));
+    CHECK_EQ(zeros(), all);
+    CHECK(run.wipe(1));
+  }
+  {
+    const crypto::argon2id_start start(32, "words", "saltsalt", cost);
+    crypto::argon2id_run run(start, memory); // and ends in the middle
+    (void)run.fill(5);
+    CHECK(zeros() < all);
+  }
+  CHECK_EQ(zeros(), all);
+}
+
+TEST_CASE("crypto-argon2: what a run starts from does not stay when it goes") {
+  constexpr argon2_cost cost{.memory_kib = 32, .passes = 1};
+  alignas(crypto::argon2id_start) std::array<std::byte, sizeof(crypto::argon2id_start)> room;
+  auto* const start = new (room.data()) crypto::argon2id_start(32, "words", "saltsalt", cost);
+  const auto kept = room;
+  start->~argon2id_start();
+  std::size_t same = 0;
+  for (std::size_t i = 0; i < room.size(); ++i)
+    same += room[i] == kept[i] && kept[i] != std::byte{};
+  CHECK(same <= sizeof(argon2_cost) + 4); // the cost and the size, which are no secrets
+}
+
 TEST_CASE("crypto-argon2: argon2id refuses what RFC 9106 has no answer for") {
   const std::array<std::byte, 32> untouched{};
   std::array<std::byte, 32> key{};
