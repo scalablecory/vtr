@@ -1,0 +1,119 @@
+# usb-device
+
+Status: experimental (0.1.0). Decision 0280.
+
+Names: target `vtr::usb-device`, include `<vtr/usb_device/...>`, namespace
+`vtr::usb_device`.
+
+The device's end of a USB cable, for a microcontroller that a computer sees as a serial
+port: the computer has the driver for it, and any terminal shows what the program says. It
+runs over the driver of any USB controller that is a device, which is twelve functions
+about whole packets. Whoever only wants text on a board's cable uses the board's own part;
+this library is for who writes that part, or another function than text.
+
+- `usb_device::serial<Kept>`: text to the computer. It never holds the program up, keeps
+  the last `Kept` characters while nobody reads, and tells a reader what is missing.
+- `usb_device::device`: the requests of USB 2.0's chapter 9 over a controller, for a
+  function such as `serial`.
+- `device_controller` and `device_function`: the concepts for the two that `device` joins.
+- `device_bytes`, `configuration`, `interface_bytes`, `endpoint_bytes`: descriptors that
+  the compiler makes.
+- For tests: a cable with time and lost packets, a controller without a chip, and a host
+  that a test moves by hand and that judges the device.
+
+API: `vtr/usb_device/serial.hpp` (`serial`), `vtr/usb_device/device.hpp` (`device`,
+`device_function`, `reply`, `stage`), `vtr/usb_device/descriptors.hpp` (`identity` and the
+descriptors), `vtr/usb_device/controller.hpp` (`device_controller`, `event`).
+
+```cpp
+constexpr vtr::usb_device::identity who{
+    .vendor = my_vendor, .product = my_product, .maker = "me", .name = "my lamp"};
+
+vtr::usb_device::serial<> text(who, clock);
+vtr::usb_device::device device(controller, text);
+device.connect();
+text.add("ready\n");
+for (;;) { // whenever the controller interrupts, and after add()
+  device.poll();
+  sleep();
+}
+```
+
+Example: `examples/usb_device_first.cpp` (a lamp and a computer, both simulated).
+
+Standards: USB 2.0 chapters 8 and 9 for a full-speed device, USB CDC 1.2 and PSTN 1.2 for
+the serial port; no matrix.
+
+Untrusted input: what the host sends, requests and data; fuzzed by `usb_device_fuzz`.
+Footprint gate: `usb-device_footprint`.
+
+## Files
+- `include/vtr/usb_device/serial.hpp`: `serial`, who reads and what is kept. Bodies in
+  `include/vtr/usb_device/detail/serial_impl.hpp`.
+- `include/vtr/usb_device/device.hpp`: `device`, `device_function`, `reply`, `stage`.
+  Bodies in `include/vtr/usb_device/detail/device_impl.hpp`.
+- `include/vtr/usb_device/controller.hpp`: `device_controller`, `event`, `happened`: what
+  the driver of a controller promises.
+- `include/vtr/usb_device/descriptors.hpp`: `identity`, `test_vendor`, `test_product`, and
+  the descriptors.
+- `include/vtr/usb_device/testing/wire.hpp`: `wire`, a cable with time; `port`, a
+  controller as the wire sees it; `wire_clock`.
+- `include/vtr/usb_device/testing/hand_host.hpp`: `hand_host`, which moves a device and
+  judges it.
+- `include/vtr/usb_device/testing/plain_controller.hpp`: `plain_controller`, for the tests
+  of a function.
+- `fuzz/usb_device_check.hpp`: what must hold whatever the host does.
+
+## Ownership, cancellation, allocation
+Nothing here allocates, and nothing is a coroutine. The controller, the function, the
+clock and the texts of `identity` outlive what is given them. `add()` copies its text.
+`send()` of a controller copies its packet. All of it belongs to one core and to its loop,
+and none of it may be called from an interrupt handler.
+
+### Errors
+Nothing throws. What the host asks and the device cannot do is refused with a STALL, and
+the device goes on. Text for which there is no room is dropped from its old end, by lines,
+and counted; the reader finds the number.
+
+## Limits and frames
+| | |
+| --- | --- |
+| text that waits for a reader | 1,024 characters, `Kept` in the type |
+| between a reader who comes and the first text | 100 ms (`serial::opening`) |
+| a reader who takes nothing counts as gone, for `heard()`, after | 50 ms (`serial::taken_within`) |
+| configurations, alternate settings | one, none |
+| a text in a descriptor | 126 ASCII characters |
+
+## Known hazards
+- **The number of a vendor belongs to somebody.** `test_vendor` and `test_product` are for
+  a desk. A device that is given away needs numbers of its own.
+- **A computer may take text with no program at its port.** What it took is gone. Linux
+  does not read then. Whether Windows does was not tried.
+- **After a reset of the bus the last packet may come twice**: the computer has it, and the
+  device did not hear that.
+- **A computer gives up a device that does not answer in time.** While it meets the
+  device, the program comes to `poll()` often.
+
+## Not supported
+- Text from the computer: what it sends is taken and thrown away.
+- Remote wake-up, alternate settings, isochronous endpoints, high speed, several
+  configurations.
+- Network adapters (CDC-ECM), disks and keyboards: no function here does them yet.
+
+## Verification
+- `usb_device_wire_test` (6 cases): the judge. Devices with one flaw each, and the host
+  blames each; lost packets; the wire's times against the specification's numbers.
+- `usb_device_test` (12 cases): each request that is answered or refused, by stage; each
+  packet of a meeting lost in three ways; requests broken off, and a reset at each
+  microsecond of one. The descriptors pass the parsers of `usb`.
+- `usb_device_serial_test` (13 cases): each way in which a reader comes, leaves or is not
+  there; what is dropped and counted; a reset at each microsecond of a text.
+- `usb_device_fuzz`: a host that does anything, then a good one, which must meet the device
+  and read; the characters are added up. `usb_device_fuzz_check_test` (4 cases) checks that
+  check.
+- It has run on no real computer. The example runs as a test.
+
+## Benchmarks
+`usb_device_bench`, first numbers, not from a quiet machine (AMD Ryzen 9 5950X, WSL2, gcc
+14, load 7, no measurement lock): a line of 24 characters to a reader 353 ns, one that
+nobody reads and that drops an older one 388 ns.
