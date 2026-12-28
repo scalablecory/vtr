@@ -92,7 +92,20 @@ argon2_cost cost_of(std::uint64_t kib, const argon2_cost& today) noexcept {
           .passes = static_cast<std::uint32_t>(passes)};
 }
 
+// Whether a check does that much, for a line that may be damaged.
+constexpr bool affordable(const argon2_cost& cost) noexcept {
+  constexpr argon2_cost most = passphrase_box::most_allowed();
+  return cost.lanes <= most.lanes && cost.blocks() <= most.blocks() &&
+         cost.work_kib() <= most.work_kib();
+}
+
 } // namespace
+
+const detail::accepted_cost& detail::cost_for_lines(const accepted_cost& asked) {
+  if (!affordable(asked.cost))
+    raise<invalid_argument>(error::cost_too_high);
+  return asked;
+}
 
 void kept_password::add(std::string_view more) noexcept {
   VTR_ASSERT(more.size() <= text_.size() - size_);
@@ -128,7 +141,7 @@ void password_making::refuse_empty(input typed) {
     raise<invalid_argument>(error::empty_passphrase);
 }
 password_making::password_making(input typed, const detail::accepted_cost& cost, const salt& drawn)
-    : salt_(drawn), start_(new_hash_size, typed, drawn, cost.cost) {
+    : salt_(drawn), start_(new_hash_size, typed, drawn, detail::cost_for_lines(cost).cost) {
   refuse_empty(typed);
 }
 bool password_making::take(argon2id_run& run) noexcept {
@@ -164,17 +177,19 @@ password_checking::parts password_checking::read(std::string_view kept, const ar
         from.number(cost.passes) && from.word(",p=") && from.number(cost.lanes) && from.word("$") &&
         from.base64(out.salt, 8, out.salt_size) && from.word("$") &&
         from.base64(out.hash, 16, out.hash_size) && from.ended() && cost.valid()) ||
-      // Nobody makes others: so a line that was cut in its result is told, or its user would hear
-      // for ever that the password is wrong.
+      // Nobody makes others. So nearly every line that was cut in its result is told, whose user
+      // would hear for ever that the password is wrong; one cut to 24 bytes is not, nor one in
+      // sixteen of those cut to 16.
       out.hash_size % 8 != 0)
     raise<malformed_data>(error::not_a_kept_password);
-  constexpr argon2_cost most = passphrase_box::most_allowed();
-  if (cost.lanes > most.lanes || cost.blocks() > most.blocks() || cost.work_kib() > most.work_kib())
+  if (!affordable(cost))
     raise<malformed_data>(error::kept_too_costly);
   return out;
 }
 password_checking::password_checking(login&& what, const detail::accepted_cost& today)
-    : password_checking(what.typed, read(as_text(what.kept.view()), today.cost), today.cost) {}
+    : password_checking(what.typed,
+                        read(as_text(what.kept.view()), detail::cost_for_lines(today).cost),
+                        today.cost) {}
 password_checking::password_checking(input typed, const parts& kept, const argon2_cost& today)
     : start_(kept.hash_size, typed, std::span(kept.salt).first(kept.salt_size), kept.cost),
       rest_{0, 0, 0}, hash_(kept.hash), hash_size_(kept.hash_size), there_(kept.there),

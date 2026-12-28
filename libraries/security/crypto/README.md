@@ -183,7 +183,8 @@ What throws is new with decision 0242, and only what makes a key or draws from a
   in a buffer: `out_of_space` and `invalid_argument` as `box::open`, before its work. The
   forms without a buffer let std::bad_alloc through; the cost is never made smaller for
   it. Why a file does not open is a value, `passphrase_refusal`.
-- `keep_password`: as `passphrase_box::make`. `check_password`: `malformed_data` for a
+- `keep_password`: as `passphrase_box::make`, and `error::cost_too_high` for a cost whose
+  lines `check_password` would refuse. `check_password`: `malformed_data` for a
   text that is no kept password (`error::not_a_kept_password`) or asks for too much
   (`error::kept_too_costly`), `invalid_argument` for a cost, `out_of_space` or
   std::bad_alloc for the memory, all before its work. A wrong password is a value.
@@ -288,9 +289,13 @@ failures as `std::expected`. All others are `noexcept`.
   expects two to three times for X25519); the numbers are pending, as below.
 - **The time of a "no" is only nearly the same.** `check_password` does the same work for
   a wrong password, for a name that nobody has and for a line of a lower cost than
-  today's. Small memory is a little faster than the same work in large, and a line that
-  was kept at a higher cost than today's takes longer: do not lower a cost while such
-  lines are there.
+  today's. Small memory is a little faster than the same work in large, and new memory
+  much slower than memory that was used before. A line that was kept with more memory or
+  at a higher cost than today's takes longer: do not lower either while such lines are
+  there. A line that is damaged is refused at once.
+- **A line that was cut may look whole.** Without its last 11 characters it reads as one
+  with a shorter result, and every password is wrong for it. So does one in sixteen
+  without the last 21. Any other cut is told.
 - Argon2id's places in memory depend on the passphrase and the salt after the first half
   of its first pass, as RFC 9106 has it: a program on the same processor may learn
   something of them. `crypto_ct_test` checks every other step.
@@ -325,7 +330,7 @@ minute in a debug build); the 1,000-iteration one is.
 - `crypto_argon2_test`, `crypto_passphrase_test` and `crypto_passphrase_memory_test`: a
   file locked with a passphrase, down to a machine without the memory.
 - `crypto_vault_runs`: a file of notes with a passphrase, from two folders, by two at
-  once, typed into carelessly, and damaged.
+  once, typed into carelessly, damaged, and brought back while a new one is made.
 - `crypto_password_test`: the lines of Argon2's reference implementation, what is no line,
   and that each "no" costs the same.
 - `crypto_signing_test`: every entry of the generator's table and edge, patterned and

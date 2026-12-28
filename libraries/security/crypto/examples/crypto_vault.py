@@ -1,7 +1,7 @@
 """Runs crypto_vault (the command given) from a script, which gives the passphrase and the note on
 the standard input: a vault is made, read and added to, from two folders and by two at once, and
-then it is typed into carelessly and damaged. A person at a terminal is in the tests of
-secrets-linux and secrets-windows."""
+then it is typed into carelessly, damaged, and brought back while a new one is made. A person at a
+terminal is in the tests of secrets-linux and secrets-windows."""
 import pathlib
 import re
 import subprocess
@@ -83,6 +83,36 @@ with tempfile.TemporaryDirectory() as name:
             sys.exit('it took %r: %s' % (typed[-20:], said))
     if run(b'', 'add', 'my note')[1] != 2 or run(b'', 'show')[1] != 2:
         sys.exit('it took a word that it does not know')
+    # A vault that comes back, from a backup or another computer, while a new one is made. A program
+    # that is slow to start finds it at once; then both start again.
+    for _ in range(50):
+        kept.unlink()
+        with subprocess.Popen(sys.argv[1:] + ['add'], cwd=here, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as late:
+            time.sleep(0.2)
+            kept.write_bytes(whole)
+            heard = late.communicate(b'other words\na new note\n')[0]
+        if kept.read_bytes() != whole or late.returncode != 1:
+            sys.exit('it made a new vault over the one that came back')
+        if b'is there already' in heard:
+            break
+    else:
+        sys.exit('no vault came back in time')
+    # A link to a stick that is not plugged in. Windows lets few users make one, and one that Linux
+    # made on its disk leads it nowhere: `add` cannot even lock that.
+    kept.unlink()
+    away = top / 'stick' / 'notes.vault'
+    try:
+        kept.symlink_to(away)
+    except OSError:
+        kept.write_bytes(whole)
+    else:
+        for typed, arguments in ((WORDS + b'a new note\n', ['add']), (WORDS, [])):
+            away.parent.mkdir(exist_ok=True)
+            said, status = run(typed, *arguments)
+            if (status != 1 or away.exists() or
+                    not re.search('not there now|cannot take turns|cannot be read', said)):
+                sys.exit('a link to nothing is no vault that is there: ' + said)
     kept.unlink()
     for typed in (b'', b'\n', WORDS, WORDS + b'\n'):
         if run(typed, 'add')[1] != 1 or kept.exists():

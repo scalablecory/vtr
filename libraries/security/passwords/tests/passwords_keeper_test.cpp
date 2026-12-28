@@ -278,6 +278,42 @@ TEST_CASE("passwords: a task that is destroyed leaves zeros, and the next one be
   }
 }
 
+TEST_CASE("passwords: an ended task that is still held keeps nothing of the password") {
+  place at;
+  const std::string line = at.kept("words");
+  // The first bytes of a task's frame, which has more than these with every compiler.
+  constexpr std::size_t searched = 440;
+  // Whether what words can be tried from, the 64 bytes at a start's end, lies there.
+  const auto lies_in = [](const auto& ended, const crypto::argon2id_start& start) {
+    static_assert(sizeof(start) == 16 + 64);
+    const std::string_view secret(reinterpret_cast<const char*>(&start) + 16, 64);
+    const std::string_view frame(static_cast<const char*>(ended.work->handle().address()),
+                                 searched);
+    // Any eight of them in a row.
+    for (std::size_t i = 0; i < secret.size(); i += 8)
+      if (frame.contains(secret.substr(i, 8)))
+        return true;
+    return false;
+  };
+  const crypto::password_checking of_check({.typed = "words", .kept = line}, weak);
+  begun check(at.passwords.check({.typed = "words", .kept = line}));
+  io::cancel_source gone;
+  begun waits(at.passwords.check({.typed = "words", .kept = line}, gone.token()));
+  CHECK(lies_in(check, of_check.start())); // at work it has to, and the search finds it
+  CHECK(lies_in(waits, of_check.start()));
+  gone.request_cancel();
+  turns_until(at.ex, [&] { return check.ended() && waits.ended(); });
+  CHECK(!lies_in(check, of_check.start()));
+  CHECK(!lies_in(waits, of_check.start()));
+  counting_source again = at.chance;
+  const crypto::password_making of_keep("words", weak, again);
+  begun keep(at.passwords.keep("words"));
+  CHECK(lies_in(keep, of_keep.start()));
+  turns_until(at.ex, [&] { return keep.ended(); });
+  CHECK(!lies_in(keep, of_keep.start()));
+  CHECK_EQ(letter(check.result()), 'y');
+}
+
 TEST_CASE("passwords: a time limit gives no answer that lets somebody in") {
   place at;
   const std::string line = at.kept("words");
@@ -341,6 +377,7 @@ TEST_CASE("passwords: what cannot be done is thrown by the call, and by the cons
     } catch (const invalid_argument& e) {
       return e.is(crypto::error::empty_passphrase) ? 'p'
              : e.is(crypto::error::cost_too_low)   ? 'c'
+             : e.is(crypto::error::cost_too_high)  ? 'h'
                                                    : '?';
     } catch (const malformed_data& e) {
       return e.is(crypto::error::not_a_kept_password) ? '#'
@@ -365,6 +402,10 @@ TEST_CASE("passwords: what cannot be done is thrown by the call, and by the cons
   CHECK_EQ(thrown([&] { (void)at.passwords.keep("words"); }), 'e');
   CHECK_EQ(at.passwords.waiting(), 0u);
   CHECK_EQ(thrown([&] { keeper(at.ex, argon2_cost{64, 3}, at.chance); }), 'c');
+  // One whose lines the keeper would refuse, before its memory is asked for: 2 TiB here.
+  CHECK_EQ(thrown([&] { keeper(at.ex, argon2_cost{1u << 31, 1}, at.chance); }), 'h');
+  CHECK_EQ(thrown([&] { keeper(at.ex, argon2_cost{8 * 1024, 5, 128}, at.chance); }), 'h');
+  CHECK_EQ(thrown([&] { keeper(at.ex, weak_cost{{8, 530'000}}, at.chance, at.memory); }), 'h');
   const auto few = std::span(at.memory).first(cost.blocks() - 1);
   CHECK_EQ(thrown([&] { keeper(at.ex, weak, at.chance, few); }), 's');
 }

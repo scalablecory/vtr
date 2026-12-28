@@ -19,6 +19,7 @@ enum class error : std::uint8_t {
   not_a_kept_password, // what check_password was given to compare with is no line of
                        // keep_password's
   kept_too_costly,     // it is one, and asks for more memory or work than any check allows
+  cost_too_high,       // an argon2_cost whose lines would be kept_too_costly
 };
 
 // What happened, for whoever runs the program: a static text.
@@ -48,6 +49,9 @@ enum class error : std::uint8_t {
   case error::kept_too_costly:
     return "the line that is kept for this user asks for more than 1 GiB of memory or many "
            "seconds of work, which no login is worth: it may be damaged";
+  case error::cost_too_high:
+    return "the program asks for more than 1 GiB of memory, more than 64 lanes or many seconds of "
+           "work for each password; argon2_cost counts KiB, so 64 MiB are 64 * 1024";
   }
   return "unknown error";
 }
@@ -71,6 +75,7 @@ constexpr errc to_errc(error why) noexcept {
   case error::zero_shared_secret:
   case error::empty_passphrase:
   case error::cost_too_low:
+  case error::cost_too_high:
     break;
   }
   return errc::invalid_argument;

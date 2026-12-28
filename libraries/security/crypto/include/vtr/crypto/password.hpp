@@ -17,7 +17,8 @@
 // program said no at once, whoever asks would learn from the time which names there are. For the
 // same reason a wrong password for a line of an older and lower cost is paid up to `cost`. The
 // work is the same, the time only nearly: small memory is a little faster than the same work in
-// large. A line that was kept at a higher cost than `cost` takes longer.
+// large. A line that was kept at a higher cost than `cost` takes longer, and a damaged one is
+// refused at once.
 //
 // These calls take as long as their cost says, and nothing else runs on their thread meanwhile. A
 // server takes passwords::keeper (vtr/passwords/keeper.hpp), which does the same in small steps
@@ -48,7 +49,9 @@ namespace vtr::crypto {
 // nobody else's business either: whoever has it can try words.
 class kept_password {
 public:
-  // No line is longer. A column of a database that is shorter cuts it, and nobody gets in.
+  // No line is longer. A column of a database that is shorter cuts it, and nobody gets in: most
+  // cuts are told as `not_a_kept_password`, but a line without its last 11 characters, or now and
+  // then 21, looks like one with a shorter result, and every password is wrong for it.
   static constexpr std::size_t most_size = 118;
   [[nodiscard]] std::string_view view() const noexcept { return {text_.data(), size_}; }
   operator std::string_view() const noexcept { return view(); }
@@ -80,11 +83,29 @@ public:
   constexpr explicit operator bool() const noexcept { return right_; }
   // It is right, and was kept at a lower cost than today's: keep it again, now that it is known.
   [[nodiscard]] constexpr bool outdated() const noexcept { return outdated_; }
+  // Does not compile where it is used, and says why. Of a std::optional it asks whether there is an
+  // answer, which there is for a wrong password too, and exec::when_any and exec::first_answer ask
+  // the same of a result that they race: whoever read a yes in it would let everybody in. That it
+  // is declared is for io::within, which looks for a result that can say no.
+  template <class Asked = void>
+  [[nodiscard]] bool has_value() const {
+    static_assert(sizeof(Asked*) == 0,
+                  "a check of a password is not raced, and has no has_value(): an answer is there "
+                  "for a wrong password too. Ask `if (answer)`. To end a check early, give it a "
+                  "cancel_token, and ask that to stop.");
+    return false;
+  }
 
 private:
   bool right_;
   bool outdated_;
 };
+
+namespace detail {
+// The same cost, which a check takes when it reads it from a line, too. Throws: `invalid_argument`
+// (`error::cost_too_high`) for more than passphrase_box::most_allowed().
+const accepted_cost& cost_for_lines(const accepted_cost& asked);
+} // namespace detail
 
 // The two below are the work of the two calls without its slow part, for who does that in steps,
 // as passwords::keeper does:
@@ -184,7 +205,8 @@ auto work_through(Work work, std::span<argon2_block> memory) {
 
 // The line to keep for a new password. `cost` is an argon2_cost, or a weak_cost for one that is not
 // enough(). Throws: `invalid_argument` for no password (`error::empty_passphrase`), for too low a
-// cost (`error::cost_too_low`) and for one that is not valid(); `io_failure`
+// cost (`error::cost_too_low`), for one above passphrase_box::most_allowed(), whose lines no check
+// takes (`error::cost_too_high`), and for one that is not valid(); `io_failure`
 // (`error::entropy_failure`) when `chance` cannot deliver; `out_of_space` when `memory` has fewer
 // than cost.blocks(). The memory holds nothing else, and zeros afterwards.
 template <random::entropy_source E>

@@ -339,7 +339,7 @@ int add(const std::string& file, system_source& chance) {
     return 1;
   }
   // Only a file that is not there is a new vault. One that is empty was lost, and is refused.
-  const auto kept = secrets::read(file, secrets::any_size);
+  const auto kept = find_vault(file);
   const auto open = kept ? unlock(kept->content, chance) : make_vault(file, chance);
   if (!open)
     return 1;
@@ -352,7 +352,11 @@ int add(const std::string& file, system_source& chance) {
   secrets::bytes notes = open->notes.resized(before + note.size() + 1);
   std::ranges::copy(note, notes.begin() + before);
   notes.data()[notes.size() - 1] = std::byte{'\n'};
-  secrets::replace(file, open->box.lock({.name = "notes", .content = notes}), secrets::if_possible);
+  const auto locked = open->box.lock({.name = "notes", .content = notes});
+  if (kept)
+    secrets::replace(file, locked, secrets::if_possible);
+  else // refuses, if a vault came back while somebody typed: from a backup, or another computer
+    secrets::make(file, locked, secrets::if_possible);
   std::println("The note is in the vault.");
   return 0;
 }
@@ -398,8 +402,12 @@ another window is changing the vault
 - **The passphrase is never an argument.** Other programs can see the command line, and
   the shell keeps it. `ask_passphrase` does not show what is typed, and a script can give
   it on the standard input.
+- **A new vault never takes the place of one that is there.** `secrets::make` refuses, if
+  a backup or another computer brought the old one back while somebody typed. A link to a
+  stick that is not plugged in is no missing vault either.
 - **It does not notice an old file.** Whoever can write there can put last week's in the
-  place of today's, and it opens.
+  place of today's, and it opens. Nor does the lock keep out a program that copies files
+  between computers: what it writes while you type a note is replaced.
 
 On a computer with little memory take `argon2_cost::small_machine()`, and ask for a longer
 passphrase. The file says which it was made with, so both open.

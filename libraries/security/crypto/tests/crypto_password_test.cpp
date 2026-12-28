@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -133,17 +132,10 @@ TEST_CASE("password: a line of any size of salt and result, and the longest one"
     if (size >= 15)
       CHECK_EQ(says("words", line(16, size)), size < 16 || size > 64 || size % 8 != 0 ? '#' : 'y');
   }
-  // No cost can be kept that needs more room than a line has.
-  auto chance = counting_source();
-  constexpr argon2_cost widest{.memory_kib = std::numeric_limits<std::uint32_t>::max(),
-                               .passes = std::numeric_limits<std::uint32_t>::max(),
-                               .lanes = (1u << 24) - 1};
-  password_making work("words", weak_cost{widest}, chance);
-  // The line has no more to say than its cost, so it is enough to count.
+  // No cost needs more room than a line has, whatever its numbers.
   CHECK_EQ(std::string_view("$argon2id$v=19$m=4294967295,t=4294967295,p=16777215$").size() + 22 +
                1 + 43,
            crypto::kept_password::most_size);
-  CHECK_EQ(work.start().cost(), widest);
 }
 
 TEST_CASE("password: what is no such line is refused, and never compared") {
@@ -267,6 +259,7 @@ TEST_CASE("password: no password, too low a cost and no chance make no line") {
     } catch (const invalid_argument& e) {
       return e.is(crypto::error::empty_passphrase) ? 'p'
              : e.is(crypto::error::cost_too_low)   ? 'c'
+             : e.is(crypto::error::cost_too_high)  ? 'h'
              : e.is(errc::invalid_argument)        ? 'i'
                                                    : '?';
     } catch (const io_failure& e) {
@@ -282,6 +275,14 @@ TEST_CASE("password: no password, too low a cost and no chance make no line") {
   CHECK_EQ(
       thrown([&] { (void)check_password({.typed = "words", .kept = ""}, argon2_cost{64, 3}); }),
       'c');
+  // One whose lines the same program would refuse: too many lanes, too much memory, too much work.
+  const argon2_cost over[] = {{8 * 1024, 5, 128}, {1024 * 1024 + 4, 1}, {8, 530'000}};
+  for (const argon2_cost& high : over) {
+    CHECK_EQ(thrown([&] { (void)keep_password("words", weak_cost{high}, chance); }), 'h');
+    CHECK_EQ(thrown([&] { (void)check_password({.typed = "words", .kept = ""}, weak_cost{high}); }),
+             'h');
+  }
+  CHECK_EQ(thrown([&] { (void)keep_password("words", over[0], chance); }), 'h'); // it is enough()
   scripted_source none = counting_source();
   none.good = 0;
   CHECK_EQ(thrown([&] { (void)keep_password("words", weak, none); }), 'e');

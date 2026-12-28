@@ -36,8 +36,9 @@ the caller's, and gives it back when it goes. Between runs that memory is all ze
 
 `keep` and `check` read what they are given before they return their task, so nothing of
 it need live until the await. The task holds 64 bytes made from the password, from which
-words can be tried; they are wiped when it ends or is destroyed. The caller's own copy of
-the password is the caller's to wipe (`crypto::wipe`).
+words can be tried; they are wiped when it ends, also while somebody still holds the ended
+task, or when it is destroyed. The caller's own copy of the password is the caller's to
+wipe (`crypto::wipe`).
 
 A `cancel_token` ends a task in the line at the loop's next turn, and one at work after
 its slice and the wiping, which is done in slices too. A task that is destroyed at work
@@ -46,8 +47,9 @@ wipes its memory at once, 19 MiB in 1 to 3 ms.
 ### Errors
 
 - `keeper(...)` throws `invalid_argument` for a cost that is not enough
-  (`crypto::error::cost_too_low`) or not valid, `std::bad_alloc` when the page heap has
-  not the memory, and `out_of_space` when the caller's is too small.
+  (`crypto::error::cost_too_low`), is more than a check takes
+  (`crypto::error::cost_too_high`) or is not valid, `std::bad_alloc` when the page heap
+  has not the memory, and `out_of_space` when the caller's is too small.
 - `keep(...)` throws from the call `invalid_argument` for an empty password
   (`crypto::error::empty_passphrase`), and `io_failure` when the source of chance gives
   nothing.
@@ -64,8 +66,8 @@ is as it was. The library catches nothing.
 - One core checks some 40 passwords a second at `small_machine()` when it does nothing
   else; the guide says 30, for a machine with other work. Whoever comes as the 31st waits
   a second.
-- No limit on how many wait: each costs its task's frame, 488 bytes for `check` and up to
-  640 for `keep` with Clang, 624 and 808 with GCC (linux-clang, linux-gcc, 2026-12-28).
+- No limit on how many wait: each costs its task's frame, 496 bytes for `check` and up to
+  648 for `keep` with Clang, 648 and 832 with GCC (linux-clang, linux-gcc, 2026-12-28).
   `waiting()` says how many there are.
 - A run takes 1 KiB for each KiB of the cost, and 4 KiB. The page heap gives powers of
   two: 32 MiB for `small_machine()`, of which Linux backs only what is used. An image that
@@ -83,6 +85,14 @@ is as it was. The library catches nothing.
 - **After an await the user may have changed.** Between `check` and the line that a later
   `keep` gives, the user may have taken another password, or have gone. Look again before
   you write: the guide's program does.
+- **A line with more memory than the keeper has is slower, and gives it back in one go.**
+  A check of it takes new pages from the system. With a keeper of 19 MiB three times
+  through, a wrong password took 30 ms, and 70 ms for a line of 46 MiB once through, which
+  tells who measures it that the name is there. The memory goes back between two slices,
+  and for 256 MiB the loop stood still for 19 ms. A keeper that was given memory for the
+  largest line took 36 ms, and the loop never waited longer than for a slice (2026-12-28,
+  the machine below, 1-minute load average 23).
+- **A damaged line is refused at once,** so its name can be told from one that nobody has.
 - **A stopped check is false.** `if (!answer)` is right for it, and nobody is let in. A
   message "wrong password" is not: ask `stopped()`.
 - **A long password is hashed in one go.** The call reads all of `typed` before the first
@@ -97,12 +107,14 @@ refused, not checked.
 
 ## Verification
 
-- `passwords_keeper_test` (13 cases): the answers against `crypto`'s own; the order of the
+- `passwords_keeper_test` (14 cases): the answers against `crypto`'s own; the order of the
   line; what another task waits while ten log in; slices under a clock that stands still;
-  a stop and a destruction at each turn, with the memory looked at; a time limit; what an
-  older line costs; the refusals.
-- `passwords_memory_test` (2 cases): a page heap that refuses, at the start and at a login
-  whose line needs more.
+  a stop and a destruction at each turn, with the memory looked at; the frame of an ended
+  task searched for the password's 64 bytes; a time limit; what an older line costs; the
+  refusals.
+- `passwords_memory_test` (3 cases): a page heap that refuses, at the start and at a login
+  whose line needs more, and that is not asked when the keeper was given enough.
+- `passwords_refused_*`: a check in a race, and `has_value()`, do not compile.
 - `vtr_freestanding_probe` compiles it for the no-OS targets.
 - `club_door_runs`, `club_rush_runs`: the guide's programs.
 

@@ -167,7 +167,7 @@ No guide yet: network, network-testing.
 ### security
 
 - [crypto](security/crypto/USAGE.md): hashes, encryption and signatures, also without an operating system. **informed demo**
-- [passwords](security/passwords/USAGE.md): the passwords of your users, kept so that a thief learns nothing. **informed demo**
+- [passwords](security/passwords/USAGE.md): the passwords of your users, kept so that a thief has to guess each one. **informed demo**
 - [secrets](security/secrets/USAGE.md): a key or a password that your program keeps for itself. **informed demo**
 - [tls](security/tls/USAGE.md): TLS 1.3 as two state machines, the bytes yours. **informed demo**
 - [tls-connect](security/tls-connect/USAGE.md): a secure connection to a server by its name. **informed demo**

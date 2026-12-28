@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <optional>
 #include <print>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vtr/core/output.hpp>
@@ -45,6 +47,15 @@ vault make_vault(const std::string& file, system_source& chance) {
 }
 // guide: end
 
+// The file, or nothing when there is no vault yet. One on a stick that is not plugged in is there,
+// and a new one in its place would hide it.
+std::optional<secrets::kept> find_vault(const std::string& file) {
+  auto kept = secrets::read(file, secrets::any_size);
+  if (!kept && std::filesystem::is_symlink(file))
+    throw std::runtime_error("this is a link, and what it leads to is not there now");
+  return kept;
+}
+
 // guide: add
 int add(const std::string& file, system_source& chance) {
   const auto mine = secrets::lock(file); // one at a time, until this returns
@@ -53,7 +64,7 @@ int add(const std::string& file, system_source& chance) {
     return 1;
   }
   // Only a file that is not there is a new vault. One that is empty was lost, and is refused.
-  const auto kept = secrets::read(file, secrets::any_size);
+  const auto kept = find_vault(file);
   const auto open = kept ? unlock(kept->content, chance) : make_vault(file, chance);
   if (!open)
     return 1;
@@ -66,14 +77,18 @@ int add(const std::string& file, system_source& chance) {
   secrets::bytes notes = open->notes.resized(before + note.size() + 1);
   std::ranges::copy(note, notes.begin() + before);
   notes.data()[notes.size() - 1] = std::byte{'\n'};
-  secrets::replace(file, open->box.lock({.name = "notes", .content = notes}), secrets::if_possible);
+  const auto locked = open->box.lock({.name = "notes", .content = notes});
+  if (kept)
+    secrets::replace(file, locked, secrets::if_possible);
+  else // refuses, if a vault came back while somebody typed: from a backup, or another computer
+    secrets::make(file, locked, secrets::if_possible);
   std::println("The note is in the vault.");
   return 0;
 }
 // guide: end
 
 int show(const std::string& file, system_source& chance) {
-  const auto kept = secrets::read(file, secrets::any_size);
+  const auto kept = find_vault(file);
   if (!kept) {
     std::println("There is no vault yet: `crypto_vault add` makes one.");
     return 1;

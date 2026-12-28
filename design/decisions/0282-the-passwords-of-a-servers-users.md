@@ -49,7 +49,8 @@ design is Claude's; the PC lead chose it over the one with threads.
   wrong password.
 - **2. A text that is no such line throws,** and is never compared: a program that kept
   the passwords themselves learns it at its first login. So does one that asks for more
-  than `passphrase_box::most_allowed()`, before memory is taken.
+  than `passphrase_box::most_allowed()`, before memory is taken; and a cost above that is
+  refused where the program gives it, or its own lines would be.
 - **3. The two texts are given by name,** as in `lock` (decision 0279 item 12), in the
   call itself.
 - **4. The answer is looked at as a `bool` in a condition, and dropped it draws a
@@ -58,7 +59,11 @@ design is Claude's; the PC lead chose it over the one with threads.
 - **5. Every "no" costs the same work.** An empty `kept` is a name that nobody has: false,
   after one run at today's cost. A wrong password for a line of a lower cost is followed
   by a second run over what is missing. The work is the same, the time only nearly. A line
-  of a higher cost than today's takes longer, and so tells that it is there.
+  of a higher cost or with more memory than today's takes longer, and so tells that it is
+  there: new memory is slow, and no run that a program could add for a missing name knows
+  how large its largest line is. A program that has such lines gives the keeper memory for
+  them. A damaged line throws at once, which is worth more to who runs the program than
+  the time tells a stranger.
 - **6. The work is an object that others drive.** `argon2id_run` fills, gives its result
   and wipes in steps of any size, in `crypto`, with no coroutine and no clock.
   `password_making` and `password_checking` read what they are given when they are made,
@@ -71,12 +76,19 @@ design is Claude's; the PC lead chose it over the one with threads.
   one.
 - **9. The memory is taken once, for the keeper,** from the page heap or as the caller's
   span. A machine that has not so much says so at the start. A line that needs more takes
-  it for its own run.
-- **10. A stopped check is false and says `stopped()`.** Decision 0261's form for a call
-  with a token, `std::optional<T>`, would be true in a condition for a wrong password:
-  `if (co_await check(..., stop))` would let everybody in. `keep` has the usual form.
+  it for its own run, and gives it back between two slices in one go: this is longer than
+  a slice, 18 ms for 256 MiB.
+- **10. A stopped check is false and says `stopped()`,** a named exception to
+  decision 0261. Its form for a call with a token, `std::optional<T>`, would be true in a
+  condition for a wrong password: `if (co_await check(..., stop))` would let everybody in.
+  `keep` has the usual form.
 - **11. Whoever stops waiting leaves the line at the loop's next turn,** and a run that
   nobody waits for ends after its slice.
+- **12. No spelling that compiles takes a wrong password for a yes.** The answer has no
+  `has_value()`, and does not go into `exec::when_any` or `exec::first_answer`, where
+  whoever has an answer wins. Each of these fails to compile with a sentence that names
+  the way that works, a `cancel_token`. `io::within` takes a check, whose false it passes
+  on.
 
 ### Not now
 

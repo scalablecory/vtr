@@ -11,8 +11,11 @@ unlicensed (decision 0001).
   `check_password` answers at a login: yes, no, or yes and kept at a lower cost than
   today's. A name that nobody has costs what a wrong password costs. `password_making` and
   `password_checking` are the same for a program that does the slow part in steps, with
-  `argon2id_start` and `argon2id_run`; the library `passwords` does that on a loop.
-- Known hazard (README): "The time of a "no" is only nearly the same."
+  `argon2id_start` and `argon2id_run`; the library `passwords` does that on a loop. A cost
+  whose lines no check would take is refused (`error::cost_too_high`), and the answer has
+  no `has_value()`, which would be true for a wrong password.
+- Known hazards (README): "The time of a "no" is only nearly the same." and "A line that
+  was cut may look whole."
 - New: `passphrase_box` locks a file with words that a person knows, and opens it on any
   computer. `make` refuses a cost with which words are soon tried, unless it is given as a
   `weak_cost`; a stranger's file costs no more than the caller allows; a file that stays

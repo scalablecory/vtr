@@ -37,7 +37,7 @@
 // that can be written in two ways, such as an e with an accent, may still be two different things
 // on two keyboards. Nothing brings back a forgotten passphrase.
 //
-// Not for the passwords of a server's users: there is nothing here that keeps and checks them.
+// Not for the passwords of a server's users: vtr/crypto/password.hpp keeps and checks those.
 #pragma once
 
 #include <array>

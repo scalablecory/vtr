@@ -1,6 +1,7 @@
 // The door of a club, whose members sign up with a name and a password. The program keeps a line
 // for each member, from which nobody reads the password, and its lamp goes on blinking while
 // it checks one.
+#include <exception>
 #include <map>
 #include <print>
 #include <string>
@@ -15,8 +16,10 @@ struct club {
   passwords::keeper& passwords;
   std::map<std::string, std::string> members; // a name, and the line that is kept for it
 
-  task<void> join(std::string name, std::string typed) {
-    members[name] = co_await passwords.keep(typed);
+  // False when somebody has the name, whose line stays: or anybody could sign up as ada.
+  task<bool> join(std::string name, std::string typed) {
+    const std::string line(co_await passwords.keep(typed));
+    co_return members.try_emplace(name, line).second; // after the wait: two may want one name
   }
 
   task<bool> opens_for(std::string name, std::string typed) {
@@ -24,17 +27,32 @@ struct club {
     const std::string kept = found == members.end() ? "" : found->second; // empty: nobody
     const auto answer = co_await passwords.check({.typed = typed, .kept = kept});
     if (answer.outdated()) {
-      const auto anew = co_await passwords.keep(typed);
-      if (members[name] == kept) // the member may have taken another password meanwhile
-        members[name] = anew;
+      const std::string anew(co_await passwords.keep(typed));
+      const auto now = members.find(name); // who may have gone, or taken another password
+      if (now != members.end() && now->second == kept)
+        now->second = anew;
     }
     co_return bool(answer);
   }
 };
 // guide: end
 
+task<void> sign_up(club& club, std::string name, std::string typed) {
+  try {
+    const bool free = co_await club.join(name, typed);
+    std::println("{}: {}", name, free ? "welcome" : "somebody has that name");
+  } catch (const failure& e) { // no password
+    std::println("{}: {}", name, e.what());
+  }
+}
+
 task<void> knock(club& club, std::string name, std::string typed) {
-  const bool opens = co_await club.opens_for(name, typed);
+  bool opens = false;
+  try {
+    opens = co_await club.opens_for(name, typed);
+  } catch (const std::exception& e) { // the line is damaged, or there is no memory
+    std::println(stderr, "for the club alone: {}: {}", name, e.what());
+  }
   std::println("{}: {}", name, opens ? "come in" : "wrong name or password");
 }
 
@@ -48,14 +66,18 @@ task<void> evening(net::system_network& net) {
   // What a line costs to make, and to whoever steals it and tries words: 19 MiB and 0.03 s.
   passwords::keeper passwords(net.loop(), crypto::argon2_cost::small_machine(), net.entropy());
   club club{passwords, {}};
-  co_await club.join("ada", "seven green bottles");
-  co_await club.join("ben", "my dog is called Max");
+  co_await sign_up(club, "ada", "seven green bottles");
+  co_await sign_up(club, "ben", "my dog is called Max");
+  co_await sign_up(club, "ada", "I am ada too");
+  co_await sign_up(club, "cat", "");
   std::println("ada is kept as {}...", club.members["ada"].substr(0, 31));
+  club.members["dan"] = "hunter2"; // as an older program kept it
 
   int blinks = 0;
   co_await exec::with_scope([&](exec::open_scope& door) {
     door.start(knock(club, "ada", "seven green bottles"));
     door.start(knock(club, "ben", "seven green bottles"));
+    door.start(knock(club, "dan", "hunter2"));
     door.start(knock(club, "eve", "let me in"));
     door.start(knock(club, "ben", "my dog is called Max"));
     std::println("{} at the door", passwords.waiting());

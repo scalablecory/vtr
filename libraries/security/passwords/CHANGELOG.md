@@ -7,4 +7,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New (decision 0282): `keeper`, which makes the lines that a server keeps for its users'
   passwords and checks them at a login, in slices of half a millisecond, one at a time, so
   that the loop goes on with its other work; `login_answer`, which is false for a wrong
-  password, for a name that nobody has and for a check that was stopped.
+  password, for a name that nobody has and for a check that was stopped, and does not
+  compile in a race.
+- Known hazards (README): "A line with more memory than the keeper has is slower, and
+  gives it back in one go." and "A damaged line is refused at once,".

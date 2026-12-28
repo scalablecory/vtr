@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/testing/refusing_pages.hpp>
 #include <vtr/exec/run.hpp>
@@ -81,4 +82,18 @@ TEST_CASE("passwords: a line that needs memory that is not there fails its login
   CHECK_EQ(served, 'y');
   CHECK_EQ(passwords.waiting(), 0u);
   CHECK_EQ(exec::run(at.ex, std::move(third)), 'y');
+}
+
+TEST_CASE("passwords: a keeper with memory for the largest line takes no more for it") {
+  place at;
+  constexpr weak_cost small{{.memory_kib = 256, .passes = 1}},
+      one_chunk{{.memory_kib = 1900, .passes = 1}};
+  const std::string larger(crypto::keep_password("words", one_chunk, at.chance).view());
+  std::vector<crypto::argon2_block> memory(one_chunk.cost.blocks());
+  keeper passwords(at.ex, small, at.chance, memory);
+  auto check = passwords.check({.typed = "words", .kept = larger});
+  alloc::testing::no_more_pages = true;
+  const bool right = bool(exec::run(at.ex, std::move(check)));
+  alloc::testing::no_more_pages = false;
+  CHECK(right);
 }

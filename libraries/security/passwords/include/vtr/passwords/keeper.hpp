@@ -20,20 +20,25 @@
 // first: with a cost of 0.03 s a core does some 30 in a second, and the 31st waits a second. This
 // is the bound of a program on one core; it is not made better by letting them in together.
 //
-// The memory of one run is taken once, by the constructor, so that a login never fails for want
-// of it: 19 MiB for small_machine(). In an image it is one piece of the page heap, whose pieces
-// are powers of two: that cost takes 32 MiB there. Where that much is not in one piece the
-// constructor throws std::bad_alloc, at the start and not at the first login. A machine with less
-// gives a lower cost, or memory of its own by the other constructor. A line that was kept at a
-// cost with more memory is still checked: its run takes that much for itself, and gives it back.
+// The memory of one run is taken once, by the constructor, so that a login never fails for want of
+// it: 19 MiB for small_machine(). In an image it is one piece of the page heap, whose pieces are
+// powers of two: that cost takes 32 MiB there. Where that much is not in one piece the constructor
+// throws std::bad_alloc, at the start and not at the first login. A machine with less gives a lower
+// cost, or memory of its own by the other constructor. A line that was kept at a cost with more
+// memory is still checked: its run takes that much for itself, and gives it back. New memory is
+// slow, so its "no" takes longer than others', and the system takes it back in one go, for 256 MiB
+// in some 20 ms, in which the loop stands still. A keeper that is given memory for the largest line
+// that there is takes none.
 //
 // `typed` and `kept` are read before keep and check return their task: neither is copied, and
 // they may go before the await ends. What is left of a password, 64 bytes from which words can be
-// tried, is wiped as soon as the task has done with it or goes.
+// tried, is wiped when the task ends or goes. The program's own copy is the program's to wipe.
 //
 // Who no longer wants the answer asks with a cancel_token: a task in the line leaves it at the
 // loop's next turn, and one at work stops at the next slice, wipes the memory and ends. A task may
 // also be destroyed at any point; then the memory is wiped at once, in one go of some milliseconds.
+// A check does not compile in exec::when_any or exec::first_answer, where a wrong password would
+// win as an answer: whoever sees that the visitor has gone asks the token instead.
 //
 // Nothing here limits how often somebody guesses, nor how many may wait. Each that waits costs
 // the frame of its task; a program that wants a limit asks waiting() first.
@@ -68,8 +73,6 @@ public:
   // Stopped before there was an answer.
   constexpr login_answer() noexcept : password_answer(false, false), stopped_(true) {}
   [[nodiscard]] constexpr bool stopped() const noexcept { return stopped_; }
-  // For io::within: whether the check came to its end, not whether the password was right.
-  [[nodiscard]] constexpr bool has_value() const noexcept { return !stopped_; }
 
 private:
   bool stopped_;
@@ -83,14 +86,14 @@ public:
   // crypto::keep_password for the cost; std::bad_alloc when the memory is not there.
   template <random::entropy_source E>
   keeper(exec::executor& ex, const crypto::detail::accepted_cost& cost, E& chance)
-      : keeper(ex, cost, chance, room(cost.cost.blocks())) {}
+      : keeper(ex, cost, chance, room(crypto::detail::cost_for_lines(cost).cost.blocks())) {}
   // The same in the caller's memory, which holds nothing else meanwhile and outlives the keeper.
   // Throws: `invalid_argument` for the cost; `out_of_space` for fewer than cost.blocks().
   template <random::entropy_source E>
   keeper(exec::executor& ex, const crypto::detail::accepted_cost& cost, E& chance,
          std::span<crypto::argon2_block> memory)
       : keeper(ex, cost, chance, room(memory)) {
-    if (memory.size() < cost.cost.blocks())
+    if (memory.size() < crypto::detail::cost_for_lines(cost).cost.blocks())
       raise<out_of_space>(errc::no_space);
   }
   keeper(const keeper&) = delete;
@@ -196,9 +199,23 @@ private:
     return false;
   }
 
-  // What the call gives that does `work`: a password_making or a password_checking.
+  // Erases a password_making or password_checking when the work ends: a coroutine's own argument
+  // stays as long as somebody holds the ended task.
+  template <class Work>
+  struct erased_at_end {
+    std::optional<Work>& work;
+    ~erased_at_end() { work.reset(); }
+  };
+
+  // What the call gives that does `given`: a password_making or a password_checking.
   template <class Out, class Work>
-  task<Out> work(Work work, io::cancel_token stop) {
+  task<Out> work(Work given, io::cancel_token stop) {
+    return in_slices<Out, Work>(std::move(given), stop);
+  }
+  template <class Out, class Work>
+  task<Out> in_slices(std::optional<Work> given, io::cancel_token stop) {
+    const erased_at_end<Work> end{given};
+    Work& work = *given;
     const counted here(waiting_);
     const auto mine = co_await line_.lock(stop);
     if (!mine || stop.requested()) // a line that is empty lets it in all the same

@@ -319,7 +319,7 @@ TEST_CASE("error: each has a text of its own, and its kind") {
        {error::entropy_failure, error::request_too_large, error::invalid_public_key,
         error::invalid_private_key, error::zero_shared_secret, error::retries_exhausted,
         error::empty_passphrase, error::cost_too_low, error::not_a_kept_password,
-        error::kept_too_costly}) {
+        error::kept_too_costly, error::cost_too_high}) {
     texts.insert(crypto::describe(why));
     ++count;
     const bool source = why == error::entropy_failure || why == error::retries_exhausted;
