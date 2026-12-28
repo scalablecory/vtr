@@ -71,9 +71,10 @@ P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes
   cannot fail. `secret<N>` stays, for protocols.
 - **2. `crypto::box`** is ChaCha20-Poly1305 with a fresh nonce from the source in front:
   nonce, content, tag, 28 bytes more than the content, which other libraries can open.
-  `box(key, chance).lock(name, content)` and `open(name, box)`. The name is authenticated
-  and not in the box. One key is good for 2^32 boxes: two equal nonces are then as likely
-  as one in 2^33. A box cannot count over restarts, so the header and the guide say so.
+  `box(key, chance).lock(name, content)` and `open(name, box)` (since decision 0279 item
+  12: `lock({.name = ..., .content = ...})`). The name is authenticated and not in the
+  box. One key is good for 2^32 boxes: two equal nonces are then as likely as one in 2^33.
+  A box cannot count over restarts, so the header and the guide say so.
 - **3. Overlap.** The box takes content from anywhere, inside the room for the result too:
   it moves it first. A name inside the room is refused. The ciphers' own `seal` and `open`
   answer `false`, with nothing written, for content that overlaps the result and does not
@@ -246,7 +247,7 @@ phase 13j's E9 converts them.
 
 | | what it would take | who decides |
 |---|---|---|
-| password hashing | Argon2id (RFC 9106) and BLAKE2b (RFC 7693) with their vectors, memory of the caller's, advice on its cost for small machines, and an addition to decision 0045's set | the lead, by a record |
+| password hashing | Argon2id is there since decision 0279, for a file locked with a passphrase. Missing: a stored form of a user's password, with its check | the lead, by a record |
 | a box in pieces | a format that notices a missing, moved or repeated piece (the STREAM construction, or a key for each box). No RFC has one, so a record, and somebody outside the project who reads it | the lead for the record, the owner for the reader |
 | revocation | CRLs (RFC 5280 6.3) or OCSP, fetched over a network, and an answer to "what if the list cannot be fetched". It changes decision 0046 item 8 | the owner, since each answer refuses good servers or takes bad ones |
 

@@ -60,7 +60,9 @@ portable: no OS or hardware API, freestanding-clean, `std::expected`-style error
 **Algorithms** (established only; each validated against its RFC or NIST vectors and the
 Wycheproof sets where they exist):
 - **2.** Hashes and KDFs: SHA-256, SHA-384, SHA-512 (FIPS 180-4), HMAC (RFC 2104), HKDF
-  (RFC 5869). No SHA-1 or MD5: a certificate signed with either is rejected.
+  (RFC 5869). No SHA-1 or MD5: a certificate signed with either is rejected. For
+  passphrases also BLAKE2b and Argon2id ([0279](0279-a-secret-that-a-program-keeps.md)
+  item 7).
 - **3.** AEADs: AES-128-GCM and AES-256-GCM (FIPS 197, SP 800-38D), ChaCha20-Poly1305
   (RFC 8439).
 - **4.** Key exchange: X25519 (RFC 7748), ECDH on P-256 and P-384 (SP 800-56A, uncompressed

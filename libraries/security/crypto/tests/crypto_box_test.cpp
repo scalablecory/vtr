@@ -74,7 +74,7 @@ TEST_CASE("box: a box is the nonce, then what RFC 8439 2.8.2 gives, tag last") {
   REQUIRE(name && nonce && expected);
   scripted_source chance{.script = bytes(nonce->begin(), nonce->end())};
   const box b(key_of(0x80), chance);
-  const bytes locked = b.lock(*name, content);
+  const bytes locked = b.lock({.name = *name, .content = content});
   CHECK(same(locked, *expected));
   const auto back = b.open(*name, *expected);
   REQUIRE(back);
@@ -84,7 +84,7 @@ TEST_CASE("box: a box is the nonce, then what RFC 8439 2.8.2 gives, tag last") {
 TEST_CASE("box: opens under its own key and name only, whole and unchanged") {
   auto chance = counting_source();
   const box mine(key_of(1), chance);
-  bytes locked = mine.lock("letter.txt", "We meet at 8.");
+  bytes locked = mine.lock({.name = "letter.txt", .content = "We meet at 8."});
   CHECK(locked.size() == 13 + box::overhead);
   const auto letter = mine.open("letter.txt", locked);
   REQUIRE(letter);
@@ -109,7 +109,7 @@ TEST_CASE("box: opens under its own key and name only, whole and unchanged") {
 TEST_CASE("box: no content is content, and a box of nothing is none") {
   auto chance = counting_source();
   const box b(key_of(1), chance);
-  const bytes locked = b.lock("empty", "");
+  const bytes locked = b.lock({.name = "empty", .content = ""});
   CHECK(locked.size() == box::overhead);
   const auto back = b.open("empty", locked);
   REQUIRE(back);
@@ -120,7 +120,8 @@ TEST_CASE("box: no content is content, and a box of nothing is none") {
 TEST_CASE("box: each box has a nonce of its own") {
   auto chance = counting_source();
   const box b(key_of(1), chance);
-  const bytes one = b.lock("n", "same"), two = b.lock("n", "same");
+  const bytes one = b.lock({.name = "n", .content = "same"}),
+              two = b.lock({.name = "n", .content = "same"});
   CHECK(chance.delivered == 24);
   CHECK(!same(std::span(one).first(12), std::span(two).first(12)));
   CHECK(!same(std::span(one).subspan(12), std::span(two).subspan(12)));
@@ -130,14 +131,15 @@ TEST_CASE("box: without random bytes there is no box, and the room is as it was"
   auto chance = counting_source();
   chance.good = 1;
   const box b(key_of(1), chance);
-  (void)b.lock("n", "x");
-  CHECK(thrown([&] { (void)b.lock("n", "x"); }) == 'e');
+  (void)b.lock({.name = "n", .content = "x"});
+  CHECK(thrown([&] { (void)b.lock({.name = "n", .content = "x"}); }) == 'e');
   bytes room = pattern(40);
-  CHECK(thrown([&] { (void)b.lock(room, "n", std::span(room).first(9)); }) == 'e');
+  CHECK(thrown([&] { (void)b.lock(room, {.name = "n", .content = std::span(room).first(9)}); }) ==
+        'e');
   CHECK(same(room, pattern(40)));
   // Opening needs none.
   auto good = counting_source();
-  CHECK(b.open("n", box(key_of(1), good).lock("n", "x")).has_value());
+  CHECK(b.open("n", box(key_of(1), good).lock({.name = "n", .content = "x"})).has_value());
 }
 
 TEST_CASE("box: content over the cipher's limit is refused before anything is read") {
@@ -147,8 +149,8 @@ TEST_CASE("box: content over the cipher's limit is refused before anything is re
     std::byte one{};
     // A length that nobody looks behind.
     const std::span<const std::byte> huge(&one, std::size_t{box::cipher::max_message} + 1);
-    CHECK(thrown([&] { (void)b.lock("n", huge); }) == 'i');
-    CHECK(thrown([&] { (void)b.lock({}, "n", huge); }) == 'i');
+    CHECK(thrown([&] { (void)b.lock({.name = "n", .content = huge}); }) == 'i');
+    CHECK(thrown([&] { (void)b.lock({}, {.name = "n", .content = huge}); }) == 'i');
     CHECK(chance.draws == 0);
   }
 }
@@ -162,7 +164,7 @@ TEST_CASE("box: locks content from every place in the room, and outside it") {
     bytes room(room_size, std::byte{0xee});
     std::ranges::copy(content, room.begin() + static_cast<std::ptrdiff_t>(at));
     const bytes before = room;
-    const auto locked = b.lock(room, "n", std::span(room).subspan(at, size));
+    const auto locked = b.lock(room, {.name = "n", .content = std::span(room).subspan(at, size)});
     CHECK(locked.data() == room.data());
     CHECK(locked.size() == size + box::overhead);
     CHECK(same(std::span(room).subspan(locked.size()), std::span(before).subspan(locked.size())));
@@ -171,7 +173,7 @@ TEST_CASE("box: locks content from every place in the room, and outside it") {
     CHECK(same(*back, content));
   }
   bytes room(size + box::overhead);
-  const auto back = b.open("n", b.lock(room, "n", content));
+  const auto back = b.open("n", b.lock(room, {.name = "n", .content = content}));
   REQUIRE(back);
   CHECK(same(*back, content));
 }
@@ -181,7 +183,7 @@ TEST_CASE("box: opens a box from every place in the room, and outside it") {
   auto chance = counting_source();
   const box b(key_of(1), chance);
   const bytes content = pattern(size);
-  const bytes locked = b.lock("n", content);
+  const bytes locked = b.lock({.name = "n", .content = content});
   for (std::size_t at = 0; at + box_size <= room_size; ++at) {
     bytes room(room_size, std::byte{0xee});
     std::ranges::copy(locked, room.begin() + static_cast<std::ptrdiff_t>(at));
@@ -205,20 +207,21 @@ TEST_CASE("box: a room one byte too small, or with the name in it, throws and st
   auto chance = counting_source();
   const box b(key_of(1), chance);
   const bytes content = pattern(30);
-  const bytes locked = b.lock("n", content);
+  const bytes locked = b.lock({.name = "n", .content = content});
   const bytes before = pattern(80);
   bytes room = before;
   const std::span<std::byte> all(room);
 
-  CHECK(thrown([&] { (void)b.lock(all.first(57), "n", content); }) == 's');
+  CHECK(thrown([&] { (void)b.lock(all.first(57), {.name = "n", .content = content}); }) == 's');
   CHECK(thrown([&] { (void)b.open(all.first(29), "n", locked); }) == 's');
   // The box fills 58 bytes and the content 30: the name may lie behind them.
-  CHECK(thrown([&] { (void)b.lock(all, all.subspan(57, 4), content); }) == 'i');
+  CHECK(thrown([&] { (void)b.lock(all, {.name = all.subspan(57, 4), .content = content}); }) ==
+        'i');
   CHECK(thrown([&] { (void)b.open(all, all.subspan(29, 4), locked); }) == 'i');
   CHECK(same(room, before));
 
   const auto name = all.subspan(58, 4);
-  const auto out = b.lock(all, name, content);
+  const auto out = b.lock(all, {.name = name, .content = content});
   CHECK(b.open(name, out).has_value());
 }
 
@@ -226,5 +229,5 @@ TEST_CASE("box: a copy is the same box") {
   auto chance = counting_source();
   const std::optional<box> first(std::in_place, key_of(1), chance);
   const box second = *first;
-  CHECK(second.open("n", first->lock("n", "x")).has_value());
+  CHECK(second.open("n", first->lock({.name = "n", .content = "x"})).has_value());
 }

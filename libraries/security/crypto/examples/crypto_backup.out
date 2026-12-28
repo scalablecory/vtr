@@ -1,4 +1,5 @@
 $ crypto_backup lock letter.txt
+I made a new key. Put a copy of it into a safe: ~/.local/share/crypto_backup/backup.key
 letter.txt.locked is ready
 $ crypto_backup open letter.txt
 letter.txt is back
@@ -12,4 +13,4 @@ $ crypto_backup open letter.txt
 letter.txt.locked was changed, or is another file, or was locked with another key
 # backup.key is empty
 $ crypto_backup open letter.txt
-this is no private key: is the file whole, and was it ever filled in?
+~/.local/share/crypto_backup/backup.key: the file with the secret is empty: take the copy, or remove the file if nothing was ever made with it

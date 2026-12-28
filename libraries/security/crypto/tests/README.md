@@ -22,6 +22,43 @@ Wycheproof HMAC and HKDF sets for each hash (including modified tags and oversiz
 output); FIPS 180-4 examples, RFC 4231 case 6; incremental input split at every
 position, finish-and-continue, padding at the block boundaries.
 
+## crypto_argon2_test
+
+BLAKE2b: RFC 7693's digest of "abc" and its self-test (four sizes, with a key and
+without); every length from 0 to 300 at three sizes, with a key and without, against
+Python's `hashlib` (one SHA-256 over all of its results); a message cut at every position,
+with a look at the result between. Argon2id (`argon2id.rsp`): the tag of RFC 9106 5.3,
+four answers of the reference implementation (up to 64 MiB), and ten of a second, slow
+implementation, `tools/crypto-vectors/argon2_model.py`, at costs with an odd memory, up to
+seven lanes, segments of more than 128 blocks and results of 4 to 128 bytes. The memory is
+zero afterwards and no block behind it is touched; every refusal, with the result
+unchanged; every part of the question changes the key. The stack is searched behind one
+hash for the message, the compression's words and the half of the result that is not given
+out, and behind one `argon2id` for the words, H_0 and the key.
+
+## crypto_passphrase_test
+
+A locked file against one made by `argon2_model.py` and pyca/cryptography; other words,
+another name, every flipped bit and every shorter length refused, each for its reason; the
+halves of two files put together open under neither passphrase; the bound on the memory
+and on the work at its last value and one over, the default one among them, and costs that
+no file can have; the lowest cost that `make` takes, and OWASP's pairs; two boxes of the
+same words; the forms in the caller's memory and room, with the content and the file at
+every place in it, and the room unchanged by every refusal; the words, H_0 and the key
+searched for on the stack, when the file opens and when it does not.
+
+## crypto_passphrase_memory_test
+
+A program with an `operator new` of its own: each allocation of `make` and `open` refused
+in turn, and what Argon2 gives back to the heap is zeros, whether the file opened or not.
+
+## crypto_lock_names
+
+`lock` with content and name in the wrong order, without their names, or with one of them
+left out does not compile, for `box` and `passphrase_box`; nor does a `to_lock` that was
+kept, or a weak cost that is only one more pair of braces (`crypto_lock_names.cpp`, 14
+wrong calls, and case 0 with the right ones).
+
 ## crypto_aead_test
 
 RFC 8439's ChaCha20 block, encryption and Poly1305 examples; the Wycheproof

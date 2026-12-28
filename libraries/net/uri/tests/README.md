@@ -21,8 +21,10 @@ The summary is in the component's [README](../README.md#verification).
   the two pieces.
 - `uri_browser_test`: the same table given to `new URL()` in a browser without a window;
   skipped where there is none (Microsoft Edge 159 agreed with every row on 2026-12-25).
-- `uri_text_test` (11 cases): encoding for a path, a query and a form; `with_query` and
-  `with_path` with names that hold delimiters, are there already or cannot be in a path;
+- `uri_text_test` (15 cases): encoding for a path, a query and a form; `with_query` and
+  `with_path` with names that hold delimiters, are there already or cannot be in a path; a
+  `site` made of every kind of misspelled address, and the links that stay on a good one;
+  `with_host` with addresses and hosts that are none; `without_fragment`;
   the string calls against the arena's; the place of each kind of mistake, and what
   `explain` says, with a name and password never in it.
 - `uri_fuzz`: properties over every entry point, `query_params`, `find` and `port_number`

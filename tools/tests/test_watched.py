@@ -38,6 +38,20 @@ class Watched(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'there for others to read, and it ended with 1'):
             self.shows(self.REFUSES.replace('rm key; ', ''))
 
+    # A program may write under another name, and give the file its own at the end.
+    BESIDE = REFUSES.replace('key', 'key.1.new').replace('new;; ', 'new; mv key.1.new key;; ', 1)
+
+    def test_a_key_that_gets_its_name_at_the_end(self):
+        self.shows(self.BESIDE)
+
+    def test_a_key_that_was_open_under_another_name(self):
+        with self.assertRaisesRegex(SystemExit, 'key had the rights .*0o666'):
+            self.shows('echo x > key.new; chmod 600 key.new; mv key.new key')
+
+    def test_a_refusal_that_leaves_the_other_name(self):
+        with self.assertRaisesRegex(SystemExit, 'there for others to read, and it ended with 1'):
+            self.shows(self.BESIDE.replace('rm key.1.new; ', ''))
+
     def test_a_program_that_fails(self):
         with self.assertRaisesRegex(SystemExit, 'it ends with 3'):
             self.shows('umask 077; echo x > key; exit 3')

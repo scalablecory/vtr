@@ -20,7 +20,7 @@ what each library is for, how they depend on each other and what conventions the
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-port, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
 | [`media/`](media/README.md) | audio, audio-effect, color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, signal-resample, gain-curve, audio-dynamics, audio-meter, contour, text-grid, canvas, raster |
-| [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream, tls-connect |
+| [`security/`](security/README.md) | crypto, secrets, x509, x509-crypto, tls, tls-stream, tls-connect |
 | [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, sdio, flash, spi-nor, kept, drive, any-drive |
 | [`formats/`](formats/README.md) | json, qr |
 
@@ -83,6 +83,7 @@ unavoidable.
 | `hal/linux/malloc-shim` | `vtr::malloc-shim` | `<vtr/malloc_shim/...>` | `vtr::malloc_shim` |
 | `hal/linux/net-linux` | `vtr::net-linux` | `<vtr/net/...>` | `vtr::net` |
 | `hal/linux/random-linux` | `vtr::random-linux` | `<vtr/random/...>` | `vtr::random` |
+| `hal/linux/secrets-linux` | `vtr::secrets-linux` | `<vtr/secrets/...>` | `vtr::secrets` |
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
 | `hal/linux/x509-linux` | `vtr::x509-linux` | `<vtr/x509/...>` | `vtr::x509` |
 | `hal/windows/allocators-windows` | `vtr::allocators-windows` | `<vtr/allocators_windows/...>` | `vtr::alloc` |
@@ -92,6 +93,7 @@ unavoidable.
 | `hal/windows/log-windows` | `vtr::log-windows` | `<vtr/log/...>` | `vtr::log::windows_console` |
 | `hal/windows/net-windows` | `vtr::net-windows` | `<vtr/net/...>` | `vtr::net` |
 | `hal/windows/random-windows` | `vtr::random-windows` | `<vtr/random/...>` | `vtr::random` |
+| `hal/windows/secrets-windows` | `vtr::secrets-windows` | `<vtr/secrets/...>` | `vtr::secrets` |
 | `hal/windows/x509-windows` | `vtr::x509-windows` | `<vtr/x509/...>` | `vtr::x509` |
 | `hal/cortex_m` | `vtr::cortex_m` | `<vtr/cortex_m/...>` | `vtr::cortex_m` (the project is `vtr-cortex-m`) |
 | `hal/x86_64` | `vtr::x86_64` | `<vtr/x86_64/...>` | `vtr::x86_64` (the project is `vtr-x86-64`) |

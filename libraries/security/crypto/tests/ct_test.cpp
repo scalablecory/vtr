@@ -5,9 +5,10 @@
 // such error fails the test. Outputs are marked defined again before they are compared (the
 // comparison itself is public). Covered: the hashes, HMAC, HKDF, the AEADs, the HMAC-DRBG (its seed
 // secret), X25519 and P-256/P-384 ECDH (private keys), ECDSA and Ed25519 signing (private keys,
-// nonces), key generation, keys as hexadecimal, the box (key, content), hmac::verify (secret, tag).
-// Public verdicts (a scalar in range, a nonzero r or s, a public key) pass through
-// detail::declassify.
+// nonces), key generation, keys as hexadecimal, the box (key, content), hmac::verify (secret, tag),
+// Argon2id and the passphrase box (passphrase, pepper, content) but for the places in memory that
+// it takes from its blocks. Public verdicts (a scalar in range, a nonzero r or s, a public key),
+// and those places, pass through detail::declassify.
 //
 // `--planted` runs a deliberately leaky comparison instead; ctest expects that run to
 // fail, which shows the check can fail. Without valgrind the client requests are no-ops
@@ -16,6 +17,8 @@
 #include <cstring>
 #include <valgrind/memcheck.h>
 #include <vtr/crypto/aes_gcm.hpp>
+#include <vtr/crypto/argon2.hpp>
+#include <vtr/crypto/blake2b.hpp>
 #include <vtr/crypto/box.hpp>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/chacha20_poly1305.hpp>
@@ -25,6 +28,7 @@
 #include <vtr/crypto/hex.hpp>
 #include <vtr/crypto/hmac.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/crypto/passphrase_box.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/crypto/x25519.hpp>
 #include <vtr/random/entropy.hpp>
@@ -58,10 +62,31 @@ void hashes() {
   auto a = crypto::sha256::hash(msg);
   auto b = crypto::sha384::hash(msg);
   auto c = crypto::sha512::hash(msg);
+  crypto::blake2b<> keyed{std::span(msg).first(40)};
+  keyed.update(msg);
+  auto d = keyed.finish();
   reveal(a);
   reveal(b);
   reveal(c);
-  expect(a[0] != b[0] || b[0] != c[0] || a[1] != c[1], "hashes ran");
+  reveal(d);
+  expect(a[0] != b[0] || b[0] != c[0] || a[1] != c[1] || d[0] != c[0], "hashes ran");
+}
+
+// A key from a passphrase: 600 KiB are segments of more than 128 blocks, with two lanes and two
+// passes every kind of segment.
+void argon2id() {
+  static crypto::argon2_block memory[604];
+  constexpr crypto::argon2_cost cost{.memory_kib = 600, .passes = 2, .lanes = 2};
+  static_assert(cost.blocks() == 604);
+  std::byte words[20], pepper[8], key[80];
+  std::memset(words, 0x61, sizeof words);
+  std::memset(pepper, 0x62, sizeof pepper);
+  secret(words);
+  secret(pepper);
+  crypto::argon2id(key, std::span<const std::byte>(words), "saltsalt", cost, memory,
+                   std::span<const std::byte>(pepper));
+  reveal(key);
+  expect(key[0] != key[1] || key[1] != key[2], "argon2id ran");
 }
 
 void macs_and_kdf() {
@@ -250,7 +275,7 @@ void box() {
   std::byte msg[100], locked[128], back[100];
   std::memset(msg, 0x5a, sizeof msg);
   secret(msg);
-  (void)b.lock(locked, "name", msg);
+  (void)b.lock(locked, {.name = "name", .content = msg});
   reveal(locked);
   const bool opened = b.open(back, "name", locked).has_value();
   locked[60] ^= std::byte{1};
@@ -258,6 +283,29 @@ void box() {
   bool same = crypto::equal(msg, back);
   reveal(same);
   expect(opened && refused && same, "box");
+}
+
+// A file under secret words: only whether it opens is public.
+void passphrase() {
+  secret_source src;
+  std::byte words[16], msg[40];
+  std::memset(words, 0x61, sizeof words);
+  std::memset(msg, 0x5a, sizeof msg);
+  secret(words);
+  secret(msg);
+  const auto text = std::span<const std::byte>(words);
+  constexpr crypto::weak_cost cost{{.memory_kib = 16, .passes = 1}};
+  auto file = crypto::passphrase_box::make(text, cost, src).lock({.name = "name", .content = msg});
+  VALGRIND_MAKE_MEM_DEFINED(file.data(), file.size());
+  const auto opens = [&] {
+    return crypto::passphrase_box::open(text, "name", file, src).has_value();
+  };
+  const bool opened = opens();
+  file[100] ^= std::byte{1}; // the content
+  const bool damaged = !opens();
+  file[40] ^= std::byte{1}; // the check
+  const bool refused = !opens();
+  expect(opened && damaged && refused, "passphrase box");
 }
 
 // The calls that take a kept key, or a source of chance in the place of the DRBG.
@@ -315,6 +363,7 @@ int main(int argc, char** argv) {
     planted();
   } else {
     hashes();
+    argon2id();
     macs_and_kdf();
     aead();
     aes_gcm({});
@@ -330,6 +379,7 @@ int main(int argc, char** argv) {
     ecdsa<crypto::ecdsa_p384_sha384>();
     ed25519();
     box();
+    passphrase();
     keys_and_verify();
   }
   const unsigned errors = VALGRIND_COUNT_ERRORS;

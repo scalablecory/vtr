@@ -476,7 +476,11 @@ def own_trials(line, good, prefix):
             found.append((name, good.after / name, name in again.files))
         else:
             yield Trial("another's " + name, 'made', words, stdin, stranger(name), own=name)
-    for name in sorted(good.passing - named)[:OWN]:
+    passing = sorted(good.passing - named)[:OWN]
+    if passing:  # a name with a drawn part is another one each time: nobody's file has it
+        again = run(line, Trial('', '', words, stdin), prefix)
+        passing = [name for name in passing if name in again.passing]
+    for name in passing:
         yield Trial("another's " + name, 'passing', words, stdin, stranger(name), own=name)
         for old in line['inputs'][:1]:
             yield Trial('%s is %s' % (old, name), 'same', instead(line, old, name), stdin,

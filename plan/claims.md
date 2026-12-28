@@ -544,12 +544,13 @@ Claude's reading, the protocol both leads follow:
   whom it left out and misses less in a bad network, NSEC, when a patience begins. In
   `libraries/net/dns`, `mdns`, `neighbors`, `net-config`, `net-config-testing`,
   `web-client`. Nothing in `netstack`: its limit of 16 UDP sockets stays your question.
-- **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`, may
-  take decision 0279): a key read, or made and kept, in one call; a file locked with a
-  passphrase (Argon2id, its memory the caller's);
-  `uri::site`, `with_host` and `without_fragment`. In `libraries/security/crypto`,
-  `libraries/net/uri`, `vtr/net/secret_file.hpp` and the two `net` components that write
-  secrets. Nothing in `tls`, `web` or `http`.
+- **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`): has
+  landed, decision 0279: `secrets::read_or_make_key`, `crypto::passphrase_box` (Argon2id,
+  its memory the caller's), `uri::site`, `with_host` and `without_fragment`.
+  `crypto::box::lock` takes `{.name = ..., .content = ...}`, since two texts in the wrong
+  order lost the content. What stays: corrections and the open sub-items, in
+  `libraries/security/crypto` and `secrets`, `hal/linux/secrets-linux`,
+  `hal/windows/secrets-windows` and `libraries/net/uri`.
 - **PC lead, what a Pico 2 says on its USB cable** (2026-12-28, 12m's "Text over the USB
   cable that powers the board", and the device-side USB stack that 13f's item on the
   Zero 2 W starts with; decision 0280): a new component beside `usb` for a device's side,

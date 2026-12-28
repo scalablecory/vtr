@@ -4,10 +4,12 @@
 //
 //   const std::string link = uri::with_query("https://shop.example/login", {{"next", page}});
 //
+//   const uri::site home("https://shop.example/"); // once, when the program starts
 //   const uri::form sent(parts->ref.query);
-//   const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));
+//   const auto next = home.within(sent.text("next").value_or(""));
 #pragma once
 
+#include <cstdint>
 #include <initializer_list>
 #include <optional>
 #include <span>
@@ -39,6 +41,55 @@ namespace vtr::uri {
 // returns, never `link`.
 [[nodiscard]] std::optional<std::string> resolve_same_origin(std::string_view home,
                                                              std::string_view link);
+
+// Why an address is no site's.
+enum class site_error : std::uint8_t {
+  malformed, // no address: `explain` says where it goes wrong
+  no_scheme, // "shop.example/": nothing, or not http, https, ws, wss or ftp, in front
+  no_server, // "https:/shop.example/"
+  has_name,  // "https://ann@shop.example/", a name and password before the host
+  bad_port,  // over 65535
+};
+constexpr auto errors_of(site_error) noexcept {
+  using enum site_error;
+  return vtr::list_errors<site_error>(
+      "uri",
+      {{malformed, "the site's address is none: it holds a character that no address has there"},
+       {no_scheme, "the site's address has to begin with https:// or http://"},
+       {no_server, "the site's address names no server: are there two slashes behind https: ?"},
+       {has_name, "the site's address has a name or password before its host, and may not"},
+       {bad_port, "the site's address has a port over 65535"}});
+}
+
+// The site that a program calls its own, checked once: a misspelled address stops the program
+// when it starts, where `resolve_same_origin` would refuse every link and not say why.
+class site {
+public:
+  // `address`, whole, of the site or of one of its pages.
+  // Throws: `invalid_argument` with a `site_error` when no link could stay there, and
+  // std::bad_alloc. Make it in `main`: what a global throws before it, nobody catches.
+  explicit site(std::string_view address);
+
+  // The address in its normal form, without a "#place".
+  [[nodiscard]] const std::string& address() const noexcept { return address_; }
+  // `link`, which a stranger may have written, as a whole address within this site: what
+  // resolve_same_origin gives. A link without a server means what it means on the page that
+  // `address()` names. Throws: std::bad_alloc.
+  [[nodiscard]] std::optional<std::string> within(std::string_view link) const {
+    return resolve_same_origin(address_, link);
+  }
+
+private:
+  std::string address_;
+};
+
+// `address` at another server: "https://shop.example/a.png" with "cdn.example" is
+// "https://cdn.example/a.png". The old port, name and password go with the old host: another
+// port is written with the new one, "cdn.example:8080". The rest stays byte for byte.
+// Throws: `malformed_data` (`malformed`) when `address` is none, or names no server that could
+// be exchanged; `invalid_argument` (`invalid_argument`) when `host` is no host, has a name
+// before it, or a port over 65535; std::bad_alloc.
+[[nodiscard]] std::string with_host(std::string_view address, std::string_view host);
 
 // A parameter of a query, as it is before it is encoded.
 struct parameter {

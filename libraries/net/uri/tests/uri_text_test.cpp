@@ -37,6 +37,10 @@ std::string (*volatile set_query)(std::string_view,
                                   std::initializer_list<uri::parameter>) = uri::with_query;
 std::string (*volatile add_path)(std::string_view,
                                  std::initializer_list<std::string_view>) = uri::with_path;
+std::string (*volatile set_host)(std::string_view, std::string_view) = uri::with_host;
+uri::site (*volatile make_site)(std::string_view) = [](std::string_view address) {
+  return uri::site(address);
+};
 
 } // namespace
 
@@ -117,6 +121,87 @@ TEST_CASE("uri-text: with_path keeps one name one step") {
     CHECK(refused);
   }
   CHECK(refuses([] { (void)add_path("https://a b/", {"c"}); }));
+}
+
+TEST_CASE("uri-text: a site is refused at once where no link could stay on it") {
+  using enum uri::site_error;
+  struct wanted {
+    std::string_view address;
+    uri::site_error why;
+  };
+  for (const wanted& w : {wanted{"https://shop example/", malformed},
+                          {"https://shop.example/\n", malformed},
+                          {"", no_scheme},
+                          {"shop.example", no_scheme},
+                          {"//shop.example/", no_scheme},
+                          {"htps://shop.example/", no_scheme},
+                          {"localhost:8080/", no_scheme},
+                          {"mailto:ann@shop.example", no_scheme},
+                          {"https:/shop.example/", no_server},
+                          {"https:shop.example/", no_server},
+                          {"https:///shop.example/", no_server},
+                          {"https://:443/", no_server},
+                          {"https://ann:pw@shop.example/", has_name},
+                          {"https://@shop.example/", has_name},
+                          {"https://shop.example:65536/", bad_port}}) {
+    bool right = false;
+    try {
+      (void)make_site(w.address);
+    } catch (const vtr::invalid_argument& e) {
+      right = e.is(w.why) && std::string_view(e.what()).starts_with("the site's address");
+    }
+    CHECK(right);
+    CHECK(!uri::resolve_same_origin(w.address, "/")); // the refusal that said nothing
+  }
+}
+
+TEST_CASE("uri-text: a site keeps the links that stay on it") {
+  const uri::site home("HTTPS://Shop.example:443/a/b?x#place");
+  CHECK_EQ(home.address(), "https://shop.example/a/b?x"sv);
+  CHECK(home.within("/cart?y") == "https://shop.example/cart?y");
+  CHECK(home.within("c#d") == "https://shop.example/a/c#d");
+  CHECK(home.within("") == "https://shop.example/a/b?x");
+  for (const std::string_view link : {"//evil.example", "http://shop.example/", "/\\evil.example",
+                                      "https:evil.example", "//ann@shop.example/", "a b"})
+    CHECK(!home.within(link));
+  CHECK_EQ(uri::site("http://[::1]:65535").address(), "http://[::1]:65535/"sv);
+}
+
+TEST_CASE("uri-text: with_host leaves the old server's port, name and password behind") {
+  CHECK_EQ(uri::with_host("https://ann:pw@shop.example:8443/a%2fb.png?v=3#x", "cdn.example"),
+           "https://cdn.example/a%2fb.png?v=3#x"sv);
+  CHECK_EQ(uri::with_host("//shop.example", "[::1]:8080"), "//[::1]:8080"sv);
+  // Nothing there to exchange, so the result would be another kind of address.
+  for (const std::string_view address : {"/logo.png", "logo.png", "mailto:a@b.example", "",
+                                         "https:/a.example/", "file:///etc", "https://a b/"}) {
+    bool refused = false;
+    try {
+      (void)set_host(address, "cdn.example");
+    } catch (const vtr::malformed_data& e) {
+      refused = e.is(vtr::errc::malformed);
+    }
+    CHECK(refused);
+  }
+  for (const std::string_view host :
+       {"", ":80", "ann@cdn.example", "cdn.example/", "cdn.example?x", "cdn.example#x", "::1",
+        "cdn example", "cdn.example:65536", "cdn.example:8x", "https://cdn.example"}) {
+    bool refused = false;
+    try {
+      (void)set_host("https://shop.example/", host);
+    } catch (const vtr::invalid_argument& e) {
+      refused = e.is(vtr::errc::invalid_argument);
+    }
+    CHECK(refused);
+  }
+}
+
+TEST_CASE("uri-text: without_fragment looks at any text") {
+  const std::string_view link = "/a?b#c#d";
+  CHECK_EQ(uri::without_fragment(link), "/a?b"sv);
+  CHECK(uri::without_fragment(link).data() == link.data());
+  CHECK_EQ(uri::without_fragment("#top"), ""sv);
+  CHECK_EQ(uri::without_fragment("/a?b"), "/a?b"sv);
+  CHECK_EQ(uri::without_fragment(""), ""sv);
 }
 
 TEST_CASE("uri-text: parameters and names that only the running program knows") {

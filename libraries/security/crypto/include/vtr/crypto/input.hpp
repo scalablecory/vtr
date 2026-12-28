@@ -40,7 +40,8 @@ template <text T>
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-// Text, or a contiguous sequence of std::byte or unsigned char.
+// Text, or a contiguous sequence of std::byte or unsigned char. Bytes are taken whole: a literal in
+// an array of unsigned char counts with its zeros, unlike one in an array of char.
 class input {
 public:
   constexpr input() noexcept = default;
