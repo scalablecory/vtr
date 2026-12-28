@@ -232,10 +232,8 @@ $ fg
   shows the fingerprint that the server has printed. If they are the same, going on is
   safe, and the browser remembers it.
 - **The file `porch.key` is the server.** Whoever has it can pose as this server. Where
-  others on the machine can read or change it, the server says so at its start. On Windows
-  it does not look: name a place in your own user folder, where nobody but you and the
-  administrators can read. Back it up, or remove it to begin anew; then the browsers ask
-  again.
+  others on the machine can read or change it, the server says so at its start, and what
+  to type against it. Back it up, or remove it to begin anew; then the browsers ask again.
 - **Give the file's whole path** in a program that is not always started from the same
   folder. Servers with the same names in `web::called` may share one file, and are the
   same server to a browser then; others get a file each. A link by that name is followed,

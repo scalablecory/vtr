@@ -68,6 +68,7 @@ concept keeps_secrets = requires(Network& net, std::string_view path, std::span<
   { net.read_secret(path, out)->size } -> std::convertible_to<std::size_t>;
   { net.read_secret(path, out)->others_can_read } -> std::convertible_to<bool>;
   { net.read_secret(path, out)->others_can_write } -> std::convertible_to<bool>;
+  { net.read_secret(path, out)->mend } -> std::convertible_to<std::string_view>;
   net.write_secret(path, bytes);
   { net.lock_secret(path).has_value() } -> std::convertible_to<bool>;
 };

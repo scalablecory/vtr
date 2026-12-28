@@ -12,6 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `secret_file.hpp`: the types of a system network's `read_secret` and `write_secret`. The
   concept asks for neither of them.
 Usage guide unchanged: a program names a file for `web::kept_in`, and calls none of them.
+- `secret_file::mend`: what a person does when others can open the file, where it is not
+  `chmod 600`.
+Usage guide unchanged: a server prints it, and a program does not read it.
 - `neighborhood.hpp`: the links of a computer and their mDNS group, an ability that a
   network may have beside the concept; `testing/neighborhood_contract.hpp` is its suite.
   `sleep_watch.hpp` tells it that the computer has slept, and `called()` (`own_name`) what

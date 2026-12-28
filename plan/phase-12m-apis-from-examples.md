@@ -210,9 +210,14 @@ stack) go together.
       - [ ] Without memory for a frame of `tls-stream`'s sender, https ends the program or
             a connection waits for ever: TSM-1, the Linux lead's, with a patch.
       - [ ] `web_server_bench`'s numbers, in a quiet window, for the README.
-      - [ ] On Windows nobody looks whether others can read a key's file that somebody
-            else has made.
-      - [ ] `kept::value` copies the key in its own frames and does not wipe it.
+      - [x] On Windows the server says when others can read a key's file that somebody
+            else has made, and what to type (2026-12-28).
+      - [ ] `kept::value` copies the key in its own frames and does not wipe it: in
+            `load_bytes` and `save`, in the results of `load` and `load_or`, and in the
+            page of each call. Wiping there alone leaves the results, which `coro` moves.
+            Proposed: `load_into(T&)` and `save_from(const T&)`, which work in the
+            caller's object, a page that these two wipe, and `web::kept_in(place)`
+            asking for them; the other calls stay as they are and cost nothing more.
     - [ ] For the Linux lead (`async-io`, `http`, `http2`, `platforms/web-host`): a server
           can stop taking connections for as long as one of its own stays open. After an
           accept without a free descriptor `io::accept_gate` waits for one of the server's
@@ -2281,11 +2286,13 @@ and is not changed, so nothing that is new here is used by an image yet.
             `secrets-linux` and `secrets-windows` (decision 0279). A key is read, or made
             and kept, in one call; `crypto_backup`, `x509_device`, and the key of a web
             server on `net-linux` and `net-windows` are kept by it (2026-12-28).
-        - [ ] `net-windows` answers "no" to whether others can read a server's key,
-              without looking; `secrets-windows` looks. Passing it on changes what the web
-              server prints.
-        - [ ] `net-windows` has a lock of its own for each file, and `secrets::lock` one
-              for a folder, whose file stays there. One for both.
+        - [x] `net-windows` says whether others can read or change a server's key, and the
+              web server prints the two `icacls` lines that help; a test types them, for a
+              path and an account's name with spaces (2026-12-28).
+          - [ ] Not tried: the lines for a disk without rights, and for a file of another
+                user of the computer.
+        - [x] One lock for `net-windows` and `secrets`: `secrets::lock`, whose file stays in
+              the folder (2026-12-28).
         - [ ] The case of `secrets_windows_test` that makes symbolic links has not run: it
               takes an administrator or Windows' developer mode.
         - [ ] A refusal does not say which file it means (`secrets`' guide, "Where it
