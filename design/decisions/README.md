@@ -217,6 +217,7 @@ record needs only its file; the record holds the full status.
 | [0274](0274-a-chip-on-a-wire.md) | A chip on a wire, in the words of its data sheet | auto-accepted |
 | [0275](0275-a-test-finds-its-seed.md) | A test names what must be true, and gets the seed that breaks it | auto-accepted |
 | [0276](0276-a-pico-2-in-one-object.md) | A Pico 2 in one object | auto-accepted |
+| [0277](0277-a-read-in-doubt.md) | A read in doubt | auto-accepted |
 
 Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md).
 <!-- end generated -->

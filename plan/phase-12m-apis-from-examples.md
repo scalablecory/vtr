@@ -4694,15 +4694,14 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
-      - [ ] `dwc2_root_watch_test` takes 19 to 75 s on linux-gcc and 93 to over 120 s in
-            the unoptimized standalone build, whose limit is 120 s: a gate failed by it
-            once and passed the next time, with main's build of the test as slow as the
-            branch's. `dwc2_next_port_test` takes 63 s there. Each of its two cases makes
-            566 beds of 3.9 simulated seconds, with a look every 125 µs: 17.7 million
-            looks. More than half of that time is the end of a bed: `~watch_case()` always
-            lets 2 s go by. In a changed copy that stops when each `run()` has ended it was
-            8.6 million, and the contract still held. Wanted: that, after a look at what
-            an early end no longer sees (a watcher that acts after its `run()`).
+      - [x] `dwc2_root_watch_test` takes 1.5 s on linux-gcc, not 18.2, and 4.8 s at `-O0`
+            (the standalone build took 93 to over 120 s); `dwc2_next_port_test` 1.0 s, not
+            8.3, and 4.4 s. A bed ends with its `run()`s. While nothing moves a turn is up
+            to a millisecond, not a microframe, as on the other controllers' beds; that
+            was the larger part. The time without frames now begins at every turn, not at
+            every seventh. What an early end does not see, a watcher that acts after its
+            `run()`, has a case of its own ("after a run that ended"), which the old end
+            did not check: it let the time go by and looked at nothing.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
@@ -4734,8 +4733,21 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             over the receivers of the PL011, the mini UART and the Cadence UART (decision
             0273, items 7 to 10; `serial_port_test`, `serial_port_fuzz`, `cadence_test`,
             `kernel_scale_display_qemu` on the PL011).
-        - [ ] Sending holds the loop while the UART is full, a millisecond for each
-              character at 9600 baud. Wanted `co_await port.write("S\r\n");`.
+        - [x] `co_await port.write("S\r\n")` does not hold the loop, and `ask()` gives the
+              line that answers, over the PL011, the mini UART and the Cadence UART
+              (decision 0273, items 13 and 14; `serial_port_write_test`,
+              `serial_port_ask_test`, `raspberry_pi_serial_port_test`, the example
+              `parcel_scale`).
+          - [ ] A device that sends something behind each line's end (an ETX, a prompt)
+                and then pauses gives `read_line()` one line and none after it. Wanted a
+                field of `line_rules` that names the character; a guess would take the
+                rest of a cut line for a line.
+          - [ ] A device that says "wait" (XON and XOFF, RTS and CTS) is not heard.
+          - [ ] No image boots `parcel_scale`, and no real UART has sent with it. Wanted
+                a test on QEMU's Pi whose peer answers an `S`.
+          - [ ] The Pi's header has one port. Wanted a second one, for a scale and a
+                label printer at one Pi: a USB serial adapter as a `serial::receiver` and
+                `serial::sender`.
         - [ ] A loop that stands still while a cable goes out and comes back in a line
               does not see the pause, and gives a line without its middle.
         - [ ] No real UART has been read with it, and the Cadence one in no image.
@@ -4753,8 +4765,8 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
               (`kernel_guides_library_qemu`), which says nothing about `lan95xx`.
         - [ ] It asks a `pi::board` for the address, so an adapter with a LAN9500 on another
               board still needs the driver, a path and a keeper of its own.
-      - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: `pi::computer` does both (decision 0273). Wanted: this example on it.
+      - [x] The example for a board is on `pi::computer` (decision 0273), and runs on the
+            simulated Pi (`lan95xx_pi_runs`), where it was only compiled.
       - [x] `usb::sockets` runs the network socket, so a program awaits `sockets.run()`
             alone (`runs_in_sockets`, decision 0273, item 5;
             `raspberry_pi_network_socket_test`).
@@ -4800,9 +4812,24 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
         - [ ] After a crash the Pi switches off and the screen stays dark. Wanted: the
               restart designed under `aarch64`.
         - [ ] The images of the desk and of the library's desk, and the Pi examples of
-              `dwc2`, `sdhci`, `lan95xx` and `usb`, still have a loop of their own and
-              `board_lines`. Wanted: `pi::computer`, where the example is not about the
-              driver itself.
+              `dwc2`, `sdhci` and `usb`, still have a loop of their own and `board_lines`.
+              Wanted: `pi::computer`, where the example is not about the driver itself.
+              It is one change with `platforms/aarch64-kernel`: each example is a function
+              that takes the executor, the idle source and the interrupt source, and an
+              `app_main` in `demo/` makes those, binds the lines and calls it.
+          - To change there: `demo/guides_desk_demo.cpp` (`pi_at_desk`),
+            `guides_library_demo.cpp` (`pi_in_library`), `guides_usb_demo.cpp`
+            (`list_usb_of_pi`), `guides_pi_demo.cpp` (`usb_pi.cpp`),
+            `guides_note_demo.cpp` (`usb_note_pi.cpp`), `guides_card_log_demo.cpp`
+            (`sdhci_log_pi.cpp`) and `guides_sd_demo.cpp` (`sdhci_pi.cpp`), which then
+            call the example with a `pi::computer`. Those of the note and of the card's
+            log write to the medium before that, through `guide_board`, and need the
+            computer there too. Then the SOURCES and DEPS of these images in
+            `CMakeLists.txt`; and in `tools/tidy_profiles.py` the files that become an
+            `app_main` themselves, as `parcel_counter_pi.cpp` is.
+          - What stays: `demo/guides_board.hpp`, which `guides_cadence_demo.cpp` uses, the
+            tests and what each expects, and the platform's headers and start-up.
+            `sdhci_pi.cpp` shows the driver itself and may stay on a `pi::board`.
       - [ ] A paint can cost a scan. A slow scanner behind the 3B's hub is read by split
             transactions, whose second half may come 250 µs late at most; after that the
             report is lost, and the scan is asked for again. The loop that serves them
@@ -4816,19 +4843,27 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
           each painted at up to 600 µs a row, lost none on the simulated Pi. Not measured:
           a paint that a clock or the network starts, since the model wakes a program only
           where a frame begins.
-        - A poll that is lost while nobody scans makes the next scan within ten seconds be
-          asked for again, although nothing of it was lost. The data PID of the packet
-          after it would tell the two apart, in `dwc2`.
-        - The cheapest cure is that: a read whose second half came late is in doubt, and
-          the next packet's data PID settles it. About 30 lines in `splits_impl.hpp` and
-          one bit beside `toggle` in `usb::pipe`, since each poll may be a transfer of its
-          own, with the sweep of `dwc2_split_test` once more (an estimate, from reading
-          the code). It takes away the scans asked for again without need, not those of
-          which a part was lost.
-        - After a scan whose Enter was lost the first one after it is refused as well,
-          since it may be the rest of that one: the person scans three times. A scanner's
-          own speed would tell the two apart (its keys come within milliseconds), but a
-          person at a number pad is slow, and half a number must not pass for a whole one.
+        - [x] A read whose second half came late is in doubt, and the next packet's data PID
+              settles it (`usb::pipe::in_doubt`, decision 0277; `dwc2_doubt_test`,
+              `raspberry_pi_parcels_test`). A poll that is lost while nobody scans costs no
+              scan any more.
+          - [ ] Two reads in doubt with no report between them cannot be settled so, and
+                count as a loss: the scan after them, within ten seconds, is asked for
+                again although it may be whole. So does one before a scanner's very first
+                report. With one split in 2,000 harmed, 183 questions for 2,400 scans
+                (455 before; `raspberry_pi_random_scans_test` keeps the bound).
+          - [ ] A hub may give a report in two parts (PID MDATA) when it crosses a
+                microframe's end. Linux's and FreeBSD's drivers do not look for it, and no
+                public text says what the core reports. A part that comes alone is a short
+                report: the scan is asked for again, and is never wrong. Wanted: a look on
+                a real Pi (decision 0273's list), and the second part fetched if it needs
+                it.
+        - [x] After a scan whose Enter was lost, the same code scanned once more is taken:
+              two readings that agree (decision 0277, item 7; `usb_any_scanner_test`,
+              `raspberry_pi_parcels_test`). A scanner's speed does not do: one that pauses
+              in a code would pass half a number.
+          - [ ] Another parcel scanned first, and a code of five characters or fewer, are
+                still refused once after it.
         - Dearer: the splits served in the interrupt handler, which ends both. A paint in
           slices does not do alone: the smallest, one line of text, is near the limit.
       - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.

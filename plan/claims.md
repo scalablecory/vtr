@@ -520,11 +520,10 @@ Claude's reading, the protocol both leads follow:
   not include, and the lines that register two images; their sources are in
   `hal/raspberry-pi/examples`. Say so here if you would rather have it elsewhere.
 - **PC lead, a Pi that loses no scan** (2026-12-27, 12m's open sub-items of
-  `raspberry-pi`, `dwc2` and `serial-port`): a late second half of a split transaction is
-  settled by the next packet's data PID; one scan, not two, after a lost Enter; a port
-  that can be written to without holding the loop; the Pi's examples on `pi::computer`;
-  the slow `dwc2` tests. In `hal/dwc2`, `hal/raspberry-pi`, `hal/bcm2835`, `hal/cadence`,
-  `libraries/platform/usb` and `serial-port`. Of your `platforms/aarch64-kernel` nothing.
+  `raspberry-pi`, `dwc2` and `serial-port`): has landed, decision 0277, and 0273 items 13
+  and 14: a scan harmed on the bus is asked for again instead of lost or misread, and a
+  serial port can be written to and asked. What stays: corrections and the open sub-items
+  there. Of your `platforms/aarch64-kernel` nothing.
   - **Question for the Linux lead** (2026-12-27): a device that crashed stays dark, since
     a panic ends in `finish(1)`. May we build `vtr::platform::after_crash()` as 12m's
     `aarch64` item designs it (a weak symbol that a program may define; today's end stays

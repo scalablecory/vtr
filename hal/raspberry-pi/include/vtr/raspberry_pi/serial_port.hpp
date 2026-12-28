@@ -23,8 +23,15 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <type_traits>
 #include <vtr/arm/pl011_receiver.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/raspberry_pi/board.hpp>
 #include <vtr/raspberry_pi/seat.hpp>
 #include <vtr/serial/port.hpp>
@@ -45,6 +52,12 @@ inline constexpr vtr::error_domain serial_error_domain{
     "raspberry-pi serial port",
     [](std::uint16_t why) noexcept { return describe(static_cast<serial_error>(why)); }};
 constexpr const vtr::error_domain& domain_of(serial_error) noexcept { return serial_error_domain; }
+
+// Whether a board has the program's timers, as a pi::computer does.
+template <class Board>
+concept has_timers = requires(Board& board) {
+  requires io::timer_service<std::remove_reference_t<decltype(board.time())>>;
+};
 
 // The port (above). `Board` is a pi::computer or a pi::board, which outlives it.
 template <class Board>
@@ -72,8 +85,32 @@ public:
 
   using port_type::read_line;
   using port_type::stats;
-  // The UART, to send with put() and put_some().
+  // The UART itself.
   using port_type::uart;
+
+  // Sending, as serial::port has it: on a pi::computer without its timers, which it knows; a
+  // program with a pi::board names its executor first. It ends once all of it has left pin 8, or
+  // throws, and the loop goes on meanwhile.
+  //   co_await port.write("Parcel 17\r\n");
+  //   const auto weight = co_await port.ask("S\r\n", room, seconds(2)); // a line, or nothing
+  using port_type::ask;
+  using port_type::write;
+  [[nodiscard]] task<void> write(std::string_view text)
+    requires has_timers<Board>
+  {
+    return port_type::write(board_->time(), text);
+  }
+  [[nodiscard]] task<bool> write(std::string_view text, io::cancel_token stop)
+    requires has_timers<Board>
+  {
+    return port_type::write(board_->time(), text, stop);
+  }
+  [[nodiscard]] task<std::optional<std::string_view>>
+  ask(std::string_view question, std::span<char> room, time::duration patience)
+    requires has_timers<Board>
+  {
+    return port_type::ask(board_->time(), question, room, patience);
+  }
 
   // --- an event source, for exec::on_line or exec::run ---
   using port_type::poll;

@@ -104,8 +104,8 @@ due is counted once in `drain_waits` and looked at again at the next poll (kicke
   console's `put_some` fills the transmit FIFO and takes nothing while it is full;
   characters typed before `open` do not stop the port, `connect` over an open stream
   gives an open one, and an overrun counts once.
-- `arm_pl011_receiver_test` (5 cases): the contract of `serial-port`'s receivers, with
-  level and edge interrupts, an old overrun, and lines through a port.
+- `arm_pl011_receiver_test` (6 cases): the contracts of `serial-port`'s receivers and
+  senders, with level and edge interrupts, an old overrun, and lines through a port.
 - `arm_pl031_test`: the PL031's count read with no write, a stopped counter and another
   part refused; booted on `qemu-aarch64` by `hello_web_qemu` (the clock seeded from it).
 - Booted on `qemu-aarch64-kernel`: loopback, typed input and bulk transfers through the

@@ -11,7 +11,8 @@
 //   poll(): one turn of the model and the driver, true for progress;
 //   halt(): the controller stops;
 //   buffer(): a lease for `scratch`;
-//   turn (optional, constexpr): the time that each poll() takes, for a model that counts them.
+//   turn (optional, constexpr): the time that a poll() with progress takes, for a model that
+//     counts them. One without takes as long as nothing is due, at most a millisecond.
 // Every bed's ports share a bus: no two devices may be at address 0.
 #pragma once
 
@@ -96,6 +97,8 @@ struct watch_case {
   void expect(bool holds, const char* what);
 
   void start(int runs = 1);
+  // Stops every run(), and lets time go by until they ended, for at most 2 s. False: one did not.
+  bool end();
   [[nodiscard]] bool all_ended() const;
   // Lets `span` go by, at most a millisecond at a time. `each` is called at each turn.
   template <class Each>
@@ -185,6 +188,11 @@ void stopped_second(Case& x, int runs);
 // The controller stops `at` ms after a device has come.
 template <class Case>
 void halted(Case& x, int runs, std::int64_t at);
+
+// run() ends `at` ms after a device has come, by a stop or (`halts`) with the controller. Nobody
+// is told or asked anything after that, though the device leaves and comes again.
+template <class Case>
+void nothing_after(Case& x, int runs, std::int64_t at, bool halts);
 
 // No frames from turn `at` on, for a while, with a device coming or (`going`) leaving. False
 // if everything was over by then.

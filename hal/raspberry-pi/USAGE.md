@@ -808,9 +808,6 @@ an hour later it is back
   what else can go wrong.
 - **When there is no weight, the top line says what the scale sends instead,** so whoever
   stands there sees whether it is an error, another form or nothing at all.
-- **To ask the scale for a weight,** send with `scale.uart().put('S')`. That holds the
-  screen and everything else while the UART is full: a line of 20 characters at 9600 baud
-  takes 21 ms.
 - **Messages of the start-up go.** On a Pi 3 this repository's start-up prints at the same
   two pins. From `scale.start()` on they are the scale's.
 - **Bluetooth goes too.** The Pi 3 has its radio on this UART otherwise.
@@ -819,6 +816,98 @@ A test boots it on QEMU's Pi, is the scale, and reads the screen. QEMU knows nei
 pins nor the baud rate, so nothing but our reading of the manuals says that those are
 right.
 
+### A scale that is asked
+
+A packing table: each parcel is scanned, the scale is asked what it weighs, and the screen
+has both in a line. The scale here says nothing until it gets an `S`:
+
+<!-- example: examples/parcel_scale.hpp#ask -->
+```cpp
+namespace pi = vtr::raspberry_pi;
+namespace text = vtr::text_grid;
+using vtr::time::seconds;
+
+// This scale is asked with an S. It answers "S S      12.50 kg" when the parcel lies still, and
+// "S I" when it does not. Look into the book of yours: many speak this way, and not all.
+std::string_view weight_in(std::string_view answer) {
+  if (!answer.starts_with("S S "))
+    return {};
+  answer.remove_prefix(4);
+  return answer.substr(std::min(answer.find_first_not_of(' '), answer.size()));
+}
+
+// A parcel is scanned, the scale is asked, and the screen has both in a line.
+vtr::task<void> weigh_parcels(auto& scanner, auto& scale, text::grid& page,
+                              vtr::io::cancel_token stop) {
+  std::array<char, 48> code_room;
+  std::array<char, 48> answer_room;
+  while (const auto code = co_await scanner.read_line(code_room, stop)) {
+    if (!code->good()) {
+      page.write("Please scan the last parcel again.", {text::color::bright_red});
+    } else {
+      page.write(code->text(), {text::color::bright_white});
+      page.write("  ", {});
+      try {
+        const auto answer = co_await scale.ask("S\r\n", answer_room, seconds(2));
+        const std::string_view weight = answer ? weight_in(*answer) : std::string_view{};
+        if (!weight.empty())
+          page.write(weight, {text::color::bright_green});
+        else
+          page.write(answer ? "No weight yet. Scan it once more." : "The scale does not answer.",
+                     {text::color::bright_red});
+      } catch (const vtr::io_failure& failed) { // "the serial port sends nothing", say
+        page.write(failed.what(), {text::color::bright_red});
+      }
+    }
+    page.end_line();
+    page.paint();
+  }
+}
+
+vtr::task<void> pack(auto& scanner, auto& scale, text::grid& page, vtr::io::cancel_token stop) {
+  co_await weigh_parcels(scanner, scale, page, stop);
+  co_await scanner.close();
+}
+
+// Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
+void packing_table(auto& computer, vtr::io::cancel_token stop = {}) {
+  static pi::text_screen<640, 360> screen(computer); // at the HDMI socket
+  static pi::usb_port usb(computer);
+  static vtr::usb::any_scanner scanner(usb, computer.time()); // in any USB socket
+  static pi::serial_port scale(computer, 9600);               // at pins 8 and 10 of the header
+
+  screen.start();
+  usb.start();
+  scanner.start();
+  scale.start();
+  computer.run(pack(scanner, scale, screen.page(), stop));
+}
+```
+
+On the simulated Pi, with a scale that swings at the second parcel and whose cable is out
+at the third:
+
+<!-- output: examples/parcel_scale.out -->
+```text
+4006381333931  12.50 kg
+5901234123457  No weight yet. Scan it once more.
+5901234123457  0.35 kg
+9771234567003  The scale does not answer.
+9771234567003  7.20 kg
+```
+
+- **`scale.ask()` gives you the line that answers, or nothing** when none came in two
+  seconds. A person can then do something about it, so the screen says which of the two it
+  was: no answer, or no weight yet.
+- **The scanner and the screen go on meanwhile.** Whoever scans the next parcel before
+  the weight is there loses nothing: it waits for its turn.
+- **`co_await printer.write("Parcel 17\r\n")` prints a label.** The Pi's header has one
+  such port, so it is the scale's or the printer's.
+- **How the scale wants to be asked is in its book.** `S` and "S S 12.50 kg" are what many
+  speak. Try yours at a PC first.
+
+This one has run on the simulated Pi only.
+
 ## When it goes wrong
 
 `start()` throws, and `what()` is for the person in front of the Pi. After it the part
@@ -826,9 +915,9 @@ holds nothing, and `start()` may be called again.
 
 - **The screen stays dark.** The program did not come as far as its screen, or
   `screen.start()` threw. After a crash the Pi switches off, and nothing starts it again.
-- **"Please scan the last parcels again", though the scan was good.** On a 3B a slow
-  scanner can lose a digit while the program paints. A parcel that is scanned again counts
-  once.
+- **"Please scan the last parcels again."** On a 3B a slow scanner can lose a digit while
+  the program paints. After several disturbances in a row the program cannot tell, and
+  asks though the scan was good. A parcel that is scanned again counts once.
 - **"No weight for ... s" with nothing behind it:** the scale is off, its cable is out, or
   the baud rate is wrong. `scale.stats()` says what the port dropped.
 - **"the program was made for another board: this one is a ..."** Nothing was touched.
@@ -883,9 +972,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `co_await vtr::exec::when_any(` breaks 1: the program runs the USB sockets, the receive
   loop and the address beside its own work, a task each. Wanted: one `run` for the
   network.
-- "To ask the scale for a weight" breaks 4: the screen stands still while the UART is
-  full. Wanted: `co_await scale.write("S\r\n");`.
-- "On a 3B a slow scanner can lose a digit while the program paints" breaks 4: a good scan
-  is asked for again. Wanted: a paint in pieces, which gives the loop its turn.
+- "A second serial port: the header has one" breaks 4: a scale and a printer need two.
+  Wanted: a USB serial adapter as a second `serial_port`.
+- "On a 3B a slow scanner can lose a digit while the program paints" breaks 4: whoever
+  scans at that moment scans again. Wanted: a USB port that no paint can keep waiting.
 - "After a crash the Pi switches off" breaks 4: a device in a closed box stays dark.
   Wanted: a start-up that lets the watchdog start it again.

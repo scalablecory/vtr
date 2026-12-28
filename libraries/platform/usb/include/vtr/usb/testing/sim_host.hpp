@@ -255,6 +255,7 @@ public:
   bool holds_on = false;  // a running transfer goes on when canceled (a channel that won't halt)
   unsigned fail_next = 0; // the next N transfers to start fail with `fail_with`
   io::error fail_with = io::error::io_failure;
+  bool fail_in_doubt = false; // and leave the pipe `in_doubt`, until a packet comes
   // A non-coherent controller's rule: the storage of every IN buffer (what the device
   // writes, and what unmap invalidates) is whole 64-byte lines of its own. Counted when on.
   bool check_dma_lines = false;
