@@ -43,7 +43,7 @@ datagram_config test_bench::any_weather() noexcept {
 }
 
 void test_bench::after(vtr::time::duration time, std::string_view what, detail::action act) {
-  must(!over_, "after() comes before run(), after which nothing happens: {}", what);
+  own_rule(!over_, "after() comes before run(), after which nothing happens: {}", what);
   plan(what);
   ++ahead_;
   world.after(time, [this, what = std::string(what), act = std::move(act.run)] {
@@ -53,20 +53,22 @@ void test_bench::after(vtr::time::duration time, std::string_view what, detail::
   });
 }
 void test_bench::when(std::function<bool()> is_time, std::string_view what, detail::action act) {
-  must(!over_, "when() comes before run(), after which nobody asks: {}", what);
+  own_rule(!over_, "when() comes before run(), after which nobody asks: {}", what);
   asks_from_now();
   plan(what);
   awaited_.push_back({std::move(is_time), std::string(what), std::move(act.run)});
 }
 void test_bench::always(std::function<bool()> holds, std::string_view rule) {
-  must(!over_, "always() comes before run(), after which nobody asks: {}", rule);
+  own_rule(!over_, "always() comes before run(), after which nobody asks: {}", rule);
   asks_from_now();
   always_.push_back({std::move(holds), std::string(rule)});
 }
 
 void test_bench::asks_from_now() noexcept {
-  if (!somebody_asks())
+  if (!somebody_asks()) {
     looked_at_ = world.now();
+    looked_after_ = loop.stats().resumed;
+  }
   looked_ = false;
 }
 bool test_bench::somebody_asks() const noexcept {
@@ -75,15 +77,18 @@ bool test_bench::somebody_asks() const noexcept {
   });
 }
 void test_bench::must_have_looked(bool at_the_end) {
-  if (over_ || !somebody_asks() || (looked_at_ == world.now() && (looked_ || !at_the_end)))
+  if (over_ || !somebody_asks())
+    return;
+  const bool went_on = looked_at_ != world.now() || looked_after_ != loop.stats().resumed;
+  if (!went_on && (looked_ || !at_the_end))
     return;
   broken("run(), run_first() or try_run() turns the loop: always() and when() are asked by them "
          "alone, and the test went on without");
 }
 
 void test_bench::start(const char* who, task<void> t) {
-  must(!over_, "start() comes before run(), which ends every task");
-  must(loop.spawn(std::move(t), who), "there is memory to start a task");
+  own_rule(!over_, "start() comes before run(), which ends every task");
+  own_rule(loop.spawn(std::move(t), who), "there is memory to start a task");
   tell_panics();
 }
 
@@ -102,21 +107,21 @@ void test_bench::tell_panics() noexcept {
     text = nullptr; // it comes from the program
   else if (task_waits())
     text = "try_run() left a task that has not ended. When what it uses is destroyed below it, "
-           "that is why: start() takes a task that ends when closing() is told.\n";
+           "that is why: run() ends it before, by closing().\n";
   else if (!no_task_left())
     text = "run() was still to come, so its tasks had not ended: what they hold is no leak.\n";
   detail::add_to_panics(text);
 }
 
 test_bench::task_end* test_bench::begin_task(task<void> t) {
-  must(!over_, "run() comes once, at the end; run_first() is for what goes before");
+  own_rule(!over_, "run() comes once, at the end; run_first() is for what goes before");
   must_have_looked(false);
   turning_ = true;
   tell_panics();
   // On the heap, for a task that does not end keeps it.
   auto* const hook = new task_end;
   hook->on_done = [](detached_hook* h) noexcept { static_cast<task_end*>(h)->done = true; };
-  must(start_detached(std::move(t), hook), "there is memory to start a task");
+  own_rule(start_detached(std::move(t), hook), "there is memory to start a task");
   return hook;
 }
 void test_bench::finish_task(task_end* hook) {
@@ -132,6 +137,7 @@ bool test_bench::after_turn() {
   ++turns_;
   looked_ = true;
   looked_at_ = world.now();
+  looked_after_ = loop.stats().resumed;
   bool acted = false;
   for (std::size_t i = 0; i < awaited_.size(); ++i) // `act` may add one
     if (awaited_[i].is_time && awaited_[i].is_time()) {
@@ -142,7 +148,7 @@ bool test_bench::after_turn() {
       acted = true;
     }
   for (const auto& [holds, rule] : always_)
-    must(holds(), rule);
+    own_rule(holds(), rule);
   return acted;
 }
 
@@ -169,15 +175,15 @@ void test_bench::must_be_done(end how) {
 }
 
 void test_bench::tell_closing() {
-  if (!no_task_left())
+  if (!no_task_left() || task_waits())
     note_line("closing() is told");
   closing_.request_cancel();
 }
 
 void test_bench::must_have_run() {
-  must(over_ || no_task_left(), "the test calls run(), or its tasks run on without it");
-  must(!task_waits(), "a task that try_run() leaves has ended when the test does: one that is to "
-                      "go on is for start(), and ends when closing() is told");
+  own_rule(over_ || no_task_left(), "the test calls run(), or its tasks run on without it");
+  own_rule(!task_waits(), "a task that try_run() leaves has ended when the test does: run() ends "
+                          "it, by closing()");
   must_have_looked();
 }
 

@@ -40,20 +40,35 @@ struct running {
 };
 constinit thread_local running in_run{};
 constinit bool in_child_process = false; // of a run: check_taker's in_child()
-void (*handler_before)(int) = SIG_DFL;   // what a search found, and puts back
+
+extern "C" void say_the_seed(int signal);
+#ifdef _WIN32
+void (*handler_before)(int) = SIG_DFL; // what a search found, and puts back
+void take_signal() noexcept { handler_before = std::signal(SIGABRT, say_the_seed); }
+void give_signal_back() noexcept { std::signal(SIGABRT, handler_before); }
+#else
+// By sigaction, for a handler that takes three arguments (AddressSanitizer's with
+// handle_abort=1 is one) is another when std::signal puts it back.
+struct sigaction handler_before{};
+void take_signal() noexcept {
+  struct sigaction ours{};
+  ours.sa_handler = say_the_seed;
+  ::sigaction(SIGABRT, &ours, &handler_before);
+}
+void give_signal_back() noexcept { ::sigaction(SIGABRT, &handler_before, nullptr); }
+#endif
 
 // The handler of SIGABRT during a search: adds the seed to what the panic has said. It speaks
 // on the thread of the runs alone, whose abort() has called it: such a handler may call the
 // library, but not raise() (C17 7.14.1.1). A signal from outside comes to a thread that waits.
-// When it returns, abort() ends the program. The handler from before is not called: it may be
-// one of three arguments, which std::signal cannot tell.
-extern "C" void say_the_seed(int signal) {
+// When it returns, abort() ends the program, and the handler from before is not called.
+extern "C" void say_the_seed([[maybe_unused]] int signal) {
   if (in_run.now) {
     const auto seed = static_cast<unsigned long long>(in_run.seed);
     std::fprintf(stderr, "in the run of seed %llu: VTR_SEED=%llu\n%s", seed, seed,
                  in_run.panics_add != nullptr ? in_run.panics_add : "");
   }
-  std::signal(signal, handler_before);
+  give_signal_back();
 #ifdef _WIN32
   // There abort() ends with exit(3) after its one handler, and there is one kind of them: the
   // one from before is the test harness's, which gives the program's end its own status.
@@ -105,21 +120,35 @@ public:
   void work() {
     for (std::uint64_t made = 0; made < count_; ++made) {
       in_run = {.now = true, .seed = first_ + made};
+      began_ = std::chrono::steady_clock::now();
       run_(first_ + made, *this);
       in_run = {};
     }
     result_.different = kinds_.size();
-    if (what_ != kind_of::again)
+    if (what_ == kind_of::all && !asked_) {
+      result_.broken_rule = "a run asks for something";
+      print(line("%llu runs, and none asked for anything: no must() was reached, no turn of the "
+                 "loop and so no always(). (A CHECK that holds is not seen here: write it as a "
+                 "must().)\n",
+                 wide(result_.runs)));
+    } else if (what_ != kind_of::again) {
       print(what_ == kind_of::all ? good_report() : good_seed_report());
+    }
     hand_over();
   }
   void run_once(std::uint64_t seed, searching& s) const { run_(seed, s); }
-  // Returns when the search is over.
-  found wait() {
+  // Returns when the search is over; or, with a limit, empty when it is not over by then.
+  std::optional<found> wait(std::optional<std::chrono::steady_clock::duration> limit) {
     std::unique_lock lock(mutex_);
-    changed_.wait(lock, [&] { return over_; });
+    const auto over = [&] { return over_; };
+    if (!limit)
+      changed_.wait(lock, over);
+    else if (!changed_.wait_for(lock, *limit, over))
+      return std::nullopt;
     return result_;
   }
+  // The real time that the broken run took. After wait().
+  [[nodiscard]] std::chrono::steady_clock::duration took() const noexcept { return took_; }
 
   void begin(trial& t) noexcept override {
     belongs_to(t, this);
@@ -143,10 +172,12 @@ public:
     result_.seen.dropped += s.dropped;
     comparable_ |= kind(t) != untouched_;
     watch_asked_ |= watch_asked(t);
+    asked_ |= asked(t);
   }
   void end(test_bench& t) override {
     must_have_run(t);
-    comparable_ |= turned(t); // the loop tells the times
+    comparable_ |= turned(t);                           // the loop tells the times
+    asked_ |= turned(t) || t.loop.stats().resumed != 0; // that it ends is a rule
     end(static_cast<trial&>(t));
   }
 
@@ -174,6 +205,7 @@ private:
       std::fflush(stderr);
       std::abort();
     }
+    took_ = std::chrono::steady_clock::now() - began_;
     here = nullptr; // a second broken rule cannot come, and a check of the search's own may
     ++result_.runs;
     result_.different = kinds_.size();
@@ -189,10 +221,10 @@ private:
       std::this_thread::sleep_for(std::chrono::hours(1));
   }
   [[nodiscard]] std::string good_seed_report() const {
-    return line("seed %llu keeps every rule. No other was run (VTR_SEED), so this says nothing "
+    return line("seed %llu %s. No other was run (VTR_SEED), so this says nothing "
                 "of them.\nIf a search named this seed, something outlives a run: a static, a "
                 "global, what std::ref shares.\n",
-                wide(first_));
+                wide(first_), asked_ ? "keeps every rule" : "reached no must() and no run()");
   }
   [[nodiscard]] std::string good_report() const {
     std::string text =
@@ -225,6 +257,9 @@ private:
   std::uint64_t untouched_ = 0;                 // the kind of a run in which nothing was told
   bool comparable_ = false;                     // some run told something
   bool watch_asked_ = false;                    // some test called watch()
+  bool asked_ = false;                          // in some run a rule was asked
+  std::chrono::steady_clock::time_point began_; // the latest run
+  std::chrono::steady_clock::duration took_{};  // the broken one, in real time
   std::map<std::string, std::uint64_t> events_; // and in how many runs each came
   found result_;
   std::mutex mutex_;
@@ -249,10 +284,12 @@ constexpr vtr::testing::check_taker taker{[] noexcept { return search_at_work::h
                                           &search_at_work::check_failed,
                                           [] noexcept { in_child_process = true; }};
 
-found finish(const std::shared_ptr<search_at_work>& work) {
+// Makes the runs of `work`: what it found, or nothing when it takes longer than `limit`.
+std::optional<found> finish(const std::shared_ptr<search_at_work>& work,
+                            std::optional<std::chrono::steady_clock::duration> limit) {
   std::thread thread([work] { work->work(); });
-  found result = work->wait();
-  if (result)
+  std::optional<found> result = work->wait(limit);
+  if (result && !result->broken_seed)
     thread.join();
   else
     thread.detach(); // it keeps `work`, and what its run refers to
@@ -274,25 +311,35 @@ found search(std::uint64_t seeds, run_function run) {
   const auto work = one ? std::make_shared<search_at_work>(asked_for, *one, 1, std::move(run))
                         : std::make_shared<search_at_work>(all, 1, seeds, std::move(run));
   vtr::testing::takes_checks = &taker;
-  handler_before = std::signal(SIGABRT, say_the_seed);
-  found result = finish(work);
-  if (!result && !one) {
-    const found same = finish(std::make_shared<search_at_work>(
-        again, *result.broken_seed, 1,
-        [work](std::uint64_t seed, searching& s) { work->run_once(seed, s); }));
-    if (same.story != result.story) {
-      const std::string_view text =
-          same ? "Run once more, this seed keeps every rule: something outlives a run (a static, a "
-                 "global, what std::ref shares), and VTR_SEED may not show this story.\n"
-               : "Run once more, this seed has another story: something outlives a run (a static, "
-                 "a global, what std::ref shares), and VTR_SEED may not show this one.\n";
-      std::fputs(std::string(text).c_str(), stdout);
-      std::fflush(stdout);
-      result.story += text;
-    }
+  take_signal();
+  found result = *finish(work, std::nullopt);
+  bool runs_on = false; // the second run of a broken seed
+  if (result.broken_seed && !one) {
+    // It may wait for ever: for a lock that the broken run holds, say.
+    const auto limit = std::chrono::seconds(3) + 20 * work->took();
+    const std::optional<found> same =
+        finish(std::make_shared<search_at_work>(
+                   again, *result.broken_seed, 1,
+                   [work](std::uint64_t seed, searching& s) { work->run_once(seed, s); }),
+               limit);
+    runs_on = !same;
+    const char* text = "";
+    if (runs_on)
+      text = "Run once more, this seed does not end: something outlives a run (a lock that the "
+             "broken one holds, a static, a global), and VTR_SEED may not show this story.\n";
+    else if (*same)
+      text = "Run once more, this seed keeps every rule: something outlives a run (a static, a "
+             "global, what std::ref shares), and VTR_SEED may not show this story.\n";
+    else if (same->story != result.story)
+      text = "Run once more, this seed has another story: something outlives a run (a static, "
+             "a global, what std::ref shares), and VTR_SEED may not show this one.\n";
+    std::fputs(text, stdout);
+    std::fflush(stdout);
+    result.story += text;
   }
-  std::signal(SIGABRT, handler_before);
-  vtr::testing::takes_checks = nullptr;
+  give_signal_back();
+  if (!runs_on) // else its checks are still for nobody else
+    vtr::testing::takes_checks = nullptr;
   under_way = false;
   return result;
 }

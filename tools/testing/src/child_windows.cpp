@@ -193,6 +193,13 @@ child_end run_in_child(void (*call)(void* context), void* context, bool capture)
   start.hStdError = capture ? writer : ::GetStdHandle(STD_ERROR_HANDLE);
   const std::wstring program = program_path();
   std::wstring line = child_command(program);
+  if (constexpr std::size_t longest = 32'766; line.size() > longest) { // CreateProcessW's limit
+    std::fprintf(stderr,
+                 "%zu child calls in one test case: their ends do not fit on a command line "
+                 "(panics.hpp); this test program ends here\n",
+                 calls.size());
+    exit_child(1);
+  }
   PROCESS_INFORMATION child{};
   const BOOL started = ::CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, TRUE, 0,
                                         nullptr, nullptr, &start, &child);

@@ -5,6 +5,7 @@
 
 #include <coroutine>
 #include <csignal>
+#include <mutex>
 #include <vtr/exec/run.hpp>
 
 #ifndef _WIN32
@@ -31,6 +32,12 @@ task<void> twice_later(exec::executor& ex, int& n) {
   co_await ex.sleep_for(seconds(1));
   ++n;
   ++n;
+}
+
+task<void> up_and_down(exec::executor& ex, int& n) {
+  n = 5;
+  co_await ex.yield();
+  n = 0;
 }
 
 // A source without the simulator's clock: a card slot that a task waits for.
@@ -129,6 +136,17 @@ TEST_CASE("asked: so is one that turns it itself for a part of the way") {
     bench.always([] { return true; }, "nobody asks");
   });
   CHECK(holds(late.broken_rule, not_asked));
+}
+
+TEST_CASE("asked: so is one whose own turns take no time, after a run_first()") {
+  const auto found = sim::search(3, [](sim::test_bench& bench) {
+    int n = 0;
+    bench.always([&] { return n <= 1; }, "at most one");
+    bench.run_first(nothing());
+    // The clock stands still.
+    exec::run(bench.loop, up_and_down(bench.loop, n), bench.world);
+  });
+  CHECK(holds(found.broken_rule, not_asked));
 }
 
 TEST_CASE("asked: a loop of the test's own is its own when no always() or when() is open") {
@@ -256,7 +274,37 @@ TEST_CASE("asked: a seed that does the same again is run twice, and not told of"
   CHECK(lacks(found.story, "Run once more"));
 }
 
+TEST_CASE("asked: a repeat that waits for what the broken run holds is given up, and told") {
+  static std::mutex global;
+  const auto found = sim::search(3, [](sim::test_bench& bench) {
+    const std::lock_guard held(global);
+    bench.must(bench.seed() != 2, "never two");
+  });
+  CHECK_EQ(broken_seed(found), 2u);
+  CHECK(holds(found.story, "\nRun once more, this seed does not end: something outlives a run "));
+  CHECK(bool(sim::search(3, quiet_talk))); // the next one has nothing of it
+}
+
 // --- try_run
+
+TEST_CASE("asked: run() ends a task that try_run() has left, by closing() or by waiting") {
+  using end = sim::test_bench::end;
+  CHECK(bool(sim::search(3, [](sim::test_bench& bench) {
+    club c(bench);
+    bench.must(bench.try_run(c.hear(), seconds(5)) != end::done, "nothing comes");
+    bench.run(nothing()); // else the pool panics: a lease is out
+  })));
+  CHECK(bool(sim::search(3, [](sim::test_bench& bench) {
+    bench.must(bench.try_run(nap(bench.loop, seconds(9)), seconds(5)) == end::late, "it is late");
+    bench.run(nothing());
+    bench.must(bench.world.now() == time::instant{} + seconds(9), "it was waited for");
+  })));
+  const auto never = sim::search(3, [](sim::test_bench& bench) {
+    (void)bench.try_run(for_ever(bench.loop), seconds(1));
+    bench.run(nothing());
+  });
+  CHECK(holds(never.broken_rule, "every started task ends when closing() is told; one has not "));
+}
 
 TEST_CASE("asked: a task that try_run() leaves behind is a rule, unless it has ended since") {
   using end = sim::test_bench::end;
@@ -320,8 +368,37 @@ TEST_CASE("asked: a report says what it compares, and when there is nothing to c
   const auto unknown = sim::search(3, [](sim::trial& trial) { trial.must(true, "fine"); });
   CHECK_EQ(unknown.story,
            "3 runs, no rule broken. No message and no note tells whether they differ.\n");
-  const auto noted = sim::search(3, [](sim::trial& trial) { trial.note("{}", trial.seed()); });
+  const auto noted = sim::search(3, [](sim::trial& trial) {
+    trial.note("{}", trial.seed());
+    trial.must(true, "fine");
+  });
   CHECK_EQ(noted.story, "3 runs, no rule broken. 3 of them differ.\n");
+}
+
+TEST_CASE("asked: a search in which no run asks for anything fails, and says so") {
+  const auto trials = sim::search(3, [](sim::trial& trial) { trial.note("{}", trial.seed()); });
+  CHECK(!trials);
+  CHECK_EQ(broken_seed(trials), 0u);
+  CHECK_EQ(trials.runs, 3u);
+  CHECK_EQ(trials.broken_rule, "a run asks for something");
+  CHECK(holds(trials.story, "3 runs, and none asked for anything: no must() was reached, "));
+  // The bench's own calls are no question of the test's.
+  const auto planned = sim::search(3, [](sim::test_bench& bench) {
+    bench.after(seconds(1), "rain", [] {});
+    (void)bench.socket("Ann");
+  });
+  CHECK_EQ(planned.broken_rule, "a run asks for something");
+}
+
+TEST_CASE("asked: one run of a search that asks is enough, by must() or by turning the loop") {
+  CHECK(bool(sim::search(3, [](sim::trial& trial) {
+    if (trial.seed() == 2)
+      trial.must(true, "fine");
+  })));
+  CHECK(bool(sim::search(3, [](sim::test_bench& bench) { bench.run(nothing()); })));
+  CHECK(bool(sim::search(3, [](sim::test_bench& bench) {
+    exec::run(bench.loop, nap(bench.loop, seconds(1)), bench.world);
+  })));
 }
 
 TEST_CASE("asked: watch() on a world in which nobody speaks is told, in good runs and bad") {
@@ -363,11 +440,34 @@ TEST_CASE("asked: the story is out before a pool that the test case lent ends th
 }
 #endif
 
+#ifndef _WIN32
+namespace {
+volatile std::sig_atomic_t code_told = 0;
+void takes_three(int, siginfo_t* about, void*) { code_told = about->si_signo == SIGABRT ? 7 : 8; }
+} // namespace
+TEST_CASE("asked: a handler of SIGABRT that takes three arguments is back after a search") {
+  struct sigaction three{}, before{}, now{};
+  three.sa_sigaction = takes_three;
+  three.sa_flags = SA_SIGINFO;
+  REQUIRE(::sigaction(SIGABRT, &three, &before) == 0);
+  (void)sim::search(1, quiet_talk);
+  ::sigaction(SIGABRT, &before, &now);
+  CHECK((now.sa_flags & SA_SIGINFO) != 0);
+  CHECK(now.sa_sigaction == takes_three);
+  // And is called as before.
+  ::sigaction(SIGABRT, &now, nullptr);
+  ::raise(SIGABRT);
+  ::sigaction(SIGABRT, &before, nullptr);
+  CHECK_EQ(static_cast<int>(code_told), 7);
+}
+#endif
+
 TEST_CASE("asked: a check that fails in a child process of a run is that child's") {
   std::string texts;
   CHECK(bool(sim::search(
       3,
-      [](sim::test_bench&, const auto& said) {
+      [](sim::test_bench& bench, const auto& said) {
+        bench.must(true, "asked");
         // The first goes on after it, the second and the third end there; no rule broke.
         const auto check = dies([] {
           testing::limit_child(20);
@@ -399,6 +499,7 @@ TEST_CASE("asked: a rule that breaks in a child process of a run ends the child,
   CHECK(bool(sim::search(
       3,
       [](sim::test_bench& bench, const auto& said) {
+        bench.must(true, "asked");
         const auto [aborted, text] = dies([&] {
           testing::limit_child(20);
           bench.must(bench.seed() == 0, "never here");

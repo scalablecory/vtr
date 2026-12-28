@@ -105,6 +105,8 @@ struct tcp_line {
       text += " AGAIN";
     if (flags & tcp::flag::ack)
       text += "  has all before " + std::to_string(acknowledged) + further;
+    if (flags & tcp::flag::rst) // whose window says nothing
+      return text;
     return text + "  window " + std::to_string(window) + (window_scaled ? "" : " or more");
   }
 };
@@ -156,8 +158,9 @@ struct story_line {
   }
   // What became of it.
   [[nodiscard]] std::string fate(vtr::time::instant now) const {
-    if (refused == landing::nobody)
-      return "  LOST: no other card has the address " + card_text(to);
+    if (refused == landing::nobody) // but a card that reads every frame, as a bridge does, may
+      return (to == from ? "  no other card has the address " : "  no card has the address ") +
+             card_text(to);
     if (refused == landing::queue_full)
       return "  NOT SENT: the queue of its card is full";
     std::string text = copies == 0 ? "  LOST" : arrival(now);

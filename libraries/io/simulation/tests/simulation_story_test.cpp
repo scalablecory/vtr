@@ -114,7 +114,7 @@ TEST_CASE("story: a TCP connection is told with numbers from its start, and what
   CHECK(holds(text, there + page + " AGAIN  has all before 1  window 2000  arrives"));
   CHECK(holds(text, back + "has all before 28 and 41 to 50  window 0  arrives"));
   CHECK(holds(text, there + "FIN  has all before 1  window 2000  arrives"));
-  CHECK(holds(text, back + "RST  window 0  arrives"));
+  CHECK(holds(text, back + "RST  arrives"));
 }
 
 TEST_CASE("story: over IPv6 too, and a window is scaled only when both sides offered it") {
@@ -256,9 +256,8 @@ TEST_CASE("story: a frame that does not set out, and one for an address that no 
     bench.must(false, "the end");
   });
   const std::string& text = found.story;
-  CHECK(holds(text, "4 bytes of type 88cc  LOST: no other card has the address "
-                    "02:00:00:00:00:09\n"));
-  CHECK(holds(text, "4 bytes of type 88cd  LOST: no other card has the address "
+  CHECK(holds(text, "4 bytes of type 88cc  no card has the address 02:00:00:00:00:09\n"));
+  CHECK(holds(text, "4 bytes of type 88cd  no other card has the address "
                     "02:00:00:00:00:01\n"));
   const std::string hello = "bytes 1 to 5 \"hello\"  has all before 1  window 500 or more  ";
   CHECK(holds(text, hello + "NOT SENT: the queue of its card is full\n"));

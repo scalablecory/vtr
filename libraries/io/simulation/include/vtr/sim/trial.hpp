@@ -28,7 +28,7 @@ namespace vtr::sim {
 // How many messages the watched world carried, and what happened to them.
 struct weather_seen {
   std::uint64_t messages = 0, lost = 0, twice = 0, overtaken = 0, damaged = 0;
-  std::uint64_t dropped = 0; // copies that met a full queue, or that nobody there wanted
+  std::uint64_t dropped = 0; // copies that met a full queue, or whose address nobody has
 };
 
 namespace detail {
@@ -78,8 +78,8 @@ public:
   // for each of `values`: must(got == size, "all of it arrives: {} of {}", got, size).
   template <class... Values>
   void must(bool holds, std::string_view rule, const Values&... values) {
-    if (!holds) [[unlikely]]
-      broken(detail::filled(rule, {detail::shown(values)...}));
+    asked_ = true;
+    own_rule(holds, rule, values...);
   }
   // A line of the story, for what no message shows: note("page {} is saved", page).
   template <class... Values>
@@ -98,6 +98,12 @@ public:
 
 protected:
   [[noreturn]] void broken(std::string rule);
+  // must(), for a rule that the test did not name.
+  template <class... Values>
+  void own_rule(bool holds, std::string_view rule, const Values&... values) {
+    if (!holds) [[unlikely]]
+      broken(detail::filled(rule, {detail::shown(values)...}));
+  }
   void note_line(std::string text);
   // Something that a test plans, and whether it came: a good search says in how many runs.
   void plan(std::string_view what) { planned_.try_emplace(std::string(what), false); }
@@ -117,6 +123,7 @@ private:
   std::uint64_t seed_;
   std::uint64_t kind_ = 0xcbf29ce484222325ull; // what fold() has made of the run so far
   rng dice_;
+  bool asked_ = false;              // the test called must()
   world* world_ = nullptr;          // the one that watch() named, until it ends
   bool watch_asked_ = false;        // the test called watch()
   std::uint64_t first_passage_ = 0; // of that world's, that this trial has heard; 0: none

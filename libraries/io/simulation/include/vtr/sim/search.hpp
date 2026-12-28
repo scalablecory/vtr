@@ -7,14 +7,18 @@
 // `search` is given goes to every run as a constant copy, so that no run changes another;
 // std::ref gives them something to share.
 //
-// In a run a CHECK or a REQUIRE is a rule too, and the first that fails ends the run.
+// In a run a CHECK or a REQUIRE is a rule too, and the first that fails ends the run. One that
+// holds is not seen here, so a test has a must() or turns the bench's loop: a search in which
+// no run did either has asked for nothing, and fails.
 //
 // VTR_SEED=6 in the environment runs seed 6 alone and prints its whole story; the program
 // ends when it holds anything but a seed.
 //
 // A seed that breaks a rule is run once more, to see that it does the same again. When it
 // does not, something outlives a run, and the report says so: a static in the test, a global,
-// what std::ref shares. VTR_SEED then may show another run than the one that was found.
+// what std::ref shares. VTR_SEED then may show another run than the one that was found. The
+// second run gets 3 s of real time and 20 times what the first took: it may wait for a lock
+// that the first holds.
 //
 // What stays behind. A task that waits holds references into the frames around it, so a run
 // whose rule broke, or whose task never ends, can be neither unwound nor destroyed. Such a run
@@ -27,7 +31,7 @@
 // A panic, an uncaught exception and any other abort() in a run end the program, as
 // elsewhere; the last line of the output then has the seed. A handler of SIGABRT that was
 // there before the search is not called for them (AddressSanitizer's with handle_abort=1 is
-// one); it is back when the search ends.
+// one); it is back, as it was, when the search ends.
 #pragma once
 
 #include <concepts>
@@ -42,15 +46,16 @@
 
 namespace vtr::sim {
 
-// What a search found: true when no rule broke.
+// What a search found: true when rules were asked and none broke.
 struct [[nodiscard]] found {
-  std::optional<std::uint64_t> broken_seed{}; // the first seed that breaks a rule
-  std::string broken_rule{};                  // that rule, with its values
+  // The first seed that breaks a rule; none also when the search fails for having asked nothing.
+  std::optional<std::uint64_t> broken_seed{};
+  std::string broken_rule{};   // that rule, with its values
   std::string story{};         // what was printed: that run's, or what a good search says
   std::uint64_t runs = 0;      // that were made, without the one that repeats a broken one
   std::uint64_t different = 0; // among them, by their messages, notes and times
   weather_seen seen{};         // in all runs together
-  explicit operator bool() const noexcept { return !broken_seed.has_value(); }
+  explicit operator bool() const noexcept { return !broken_seed && broken_rule.empty(); }
 };
 
 namespace detail {
@@ -75,6 +80,7 @@ protected:
   static const auto& planned(const trial& t) noexcept { return t.planned_; }
   static bool watch_asked(const trial& t) noexcept { return t.watch_asked_; }
   static void must_have_run(test_bench& b) { b.must_have_run(); }
+  static bool asked(const trial& t) noexcept { return t.asked_; }
   static bool turned(const test_bench& b) noexcept { return b.turns_ != 0; }
   [[noreturn]] static void break_rule(trial& t, std::string rule) { t.broken(std::move(rule)); }
 

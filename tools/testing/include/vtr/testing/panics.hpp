@@ -13,7 +13,8 @@
 // way there, the whole test program ends at once with a message and fails; so it does there
 // when a child makes a child call of its own. Two calls of one lambda, in a loop say,
 // cannot be told apart by that check. An earlier call is answered without its text, so
-// in a run of sim::search, which a failed check ends, no check reads one.
+// in a run of sim::search, which a failed check ends, no check reads one. There is room for
+// some 1,500 calls in a test case, and one more ends the program there.
 #pragma once
 
 #include <string>

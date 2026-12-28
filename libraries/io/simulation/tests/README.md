@@ -10,12 +10,14 @@ each killed.
   late or never); `after`, `when` and `always`; the harness's checks in a run and after
   it; what a panic, an exception and a pool destroyed too early say; `VTR_SEED`; what a
   search leaves; the weather's bounds; `buffers`.
-- `simulation_asked_test.cpp` (`simulation_asked_test`, 23 cases): nothing that a test
-  asks for is left out in silence. `always()` and `when()` at the first thing that happens
-  and at the last, under a loop of the test's own, and after `run()`; a search without a
-  seed; a `VTR_SEED` that is none; a static that makes a seed another run; a task that
-  `try_run()` leaves; what a report says of runs that it cannot compare; the story before
-  a leak's panic (not on Windows); checks in a child process of a run.
+- `simulation_asked_test.cpp` (`simulation_asked_test`, 29 cases): nothing that a test
+  asks for is left out in silence. A search that asks for nothing; `always()` and `when()`
+  at the first thing that happens and at the last, under a loop of the test's own, and
+  after `run()`; a search without a seed; a `VTR_SEED` that is none; a static that makes a
+  seed another run, or keeps its repeat from ending; a task that `try_run()` leaves, and
+  `run()` ends; a handler of `SIGABRT` with three arguments (not on Windows); what a
+  report says of runs that it cannot compare; the story before a leak's panic (not on
+  Windows); checks in a child process of a run.
 - `simulation_refused.cpp` (`simulation_refused_0` to `_6`): what the compiler refuses: a
   test that returns something or is a coroutine, a coroutine in `after()` or `when()`, and
   weather that is chosen and not used.

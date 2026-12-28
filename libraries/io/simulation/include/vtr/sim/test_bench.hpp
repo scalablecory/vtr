@@ -67,7 +67,8 @@ public:
   // must(holds(), rule) after each turn of the loop, and at the end of run().
   //
   // It is run(), run_first() and try_run() that turn the loop and ask: a test that has a
-  // when() or an always() and turns the loop itself, with exec::run say, breaks a rule.
+  // when() or an always() and turns the loop itself, with exec::run say, breaks a rule. (One
+  // whose task never waits turns no loop, and is not seen.)
   void always(std::function<bool()> holds, std::string_view rule);
 
   // Told by run(), when its task has ended: what start() has started stops then.
@@ -93,9 +94,9 @@ public:
   // round while the clock stands; or it has not ended within its limit.
   enum class end : std::uint8_t { done, stuck, spinning, late };
   // For a task that may never end: says how it came out. One that has not ended waits, and
-  // goes on when the loop is turned again. In a search it has ended when the test does, or a
-  // rule is broken: what it uses would be destroyed below it. What is only to be looked at
-  // after a while, and stopped then, is for start() and a run_first() that sleeps.
+  // goes on when the loop is turned again; run() ends it as it does those of start(), so it
+  // takes closing(), or ends by itself. In a search that ends without run() a rule is broken
+  // then: what the task uses would be destroyed below it.
   template <class... Sources>
   [[nodiscard]] end try_run(task<void> work, vtr::time::duration within, Sources&... sources);
 
@@ -135,7 +136,7 @@ private:
     tell_panics();
     (void)turn_until([this] { return all_arrived(); }, vtr::time::seconds(60), sources...);
     tell_closing();
-    must_be_done(turn_until([this] { return no_task_left(); }, limit, sources...));
+    must_be_done(turn_until([this] { return no_task_left() && !task_waits(); }, limit, sources...));
     over_ = true;
     turning_ = false;
     tell_panics();
@@ -160,6 +161,7 @@ private:
   std::vector<standing> always_;
   bool looked_ = false;            // after_turn() has run since the latest when() or always()
   vtr::time::instant looked_at_{}; // when it did; or when the first of them came
+  std::uint64_t looked_after_ = 0; // resumptions of the loop's tasks, at that moment
   bool turning_ = false;           // the loop is being turned
   std::vector<task_end*> left_;    // of the tasks that try_run() has left
 };
