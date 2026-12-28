@@ -531,6 +531,10 @@ Claude's reading, the protocol both leads follow:
   A48, A49, most of N170). New for your gates: when a public header changes, the step
   `users` compiles the sources that include it, two minutes at most
   (`tools/header_users.py`). What stays: corrections.
+- **PC lead, tools batch 28** (2026-12-28, what a gate runs of a component's users, two
+  presets side by side, frame budgets that no build checks, a test on a small stack):
+  `tools/check.py` and what it calls, `tools/mutate/`, `tools/frames/`,
+  `tools/usage/usage.py`. Nothing in `tools/ci/`.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
   N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
   `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
