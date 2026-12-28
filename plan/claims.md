@@ -482,10 +482,10 @@ Claude's reading, the protocol both leads follow:
   and a `--match` that finds nothing ends with 1. What stays: corrections of it. What
   N159 asks of `tools/ci/run.py` is in the notes.
 - **PC lead, a kit that measures a real sound device** (2026-12-27, phase 13d section 5,
-  "Measure the owner's own ZOs"): one WAV of test signals, and a program that reads the
-  recording of it, both tried on simulated devices. A new program in `examples/`, and
-  additions in `libraries/media/` (not `color`, `theme`) where a measurement belongs
-  there.
+  "Measure the owner's own ZOs"): has landed, all of it in
+  `research/projects/smartvektor/measuring_kit/`, in no build and no tier. Nobody but the
+  owner starts its `measure.exe`. What stays: corrections there; its three headers that
+  become libraries after the evening are a claim of their own then.
 - **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): has landed,
   decision 0275: `sim::test_bench`, a search over seeds that names the one that breaks a
   rule, and its story in words. What stays: corrections in those new headers, its examples
