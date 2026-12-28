@@ -20,10 +20,12 @@
 #include <vector>
 #include <vtr/rp2350/i2c.hpp>
 #include <vtr/rp2350/testing/model_bus.hpp>
+#include <vtr/serial_bus/sim.hpp>
 
 namespace vtr::rp2350::testing {
 
-// A device on the model's bus: a register file behind a pointer.
+// A device on the model's bus: a register file behind a pointer, or `part`, a chip's own model,
+// which then answers in its place.
 struct i2c_device {
   std::uint8_t addr = 0;
   unsigned reg_bytes = 1; // bytes per register: 2 for the TMP117, 1 for the Si5340
@@ -32,6 +34,7 @@ struct i2c_device {
   // State of the current transaction.
   unsigned ptr = 0, written = 0;
   bool have_ptr = false;
+  serial_bus::sim::i2c_target* part = nullptr; // outlives the model
 };
 
 // The I2C block with `devices` on its bus: `s.bus()` and `resets.bus()` are the driver's
@@ -182,13 +185,18 @@ private:
       }
       dev_->have_ptr = false;
       dev_->written = 0;
+      if (dev_->part != nullptr && !dev_->part->start(read)) {
+        abort(r::abrt_7b_addr_noack);
+        return;
+      }
     }
     if (bus_bytes++ == arb_lose_at) {
       abort(r::abrt_arb_lost, false);
       return;
     }
     if (read) {
-      const std::uint8_t v = dev_->mem[dev_->ptr % dev_->mem.size()];
+      const std::uint8_t v =
+          dev_->part != nullptr ? dev_->part->read() : dev_->mem[dev_->ptr % dev_->mem.size()];
       ++dev_->ptr;
       if (rx_.size() >= r::fifo_depth)
         ++rx_over;
@@ -196,12 +204,12 @@ private:
         rx_.push_back(v);
       last_read_nakd = (cmd & r::cmd_stop) != 0;
     } else {
-      if (dev_->written >= dev_->nak_after) {
+      const std::uint8_t v = static_cast<std::uint8_t>(cmd);
+      if (dev_->written >= dev_->nak_after || (dev_->part != nullptr && !dev_->part->write(v))) {
         abort(r::abrt_txdata_noack);
         return;
       }
       ++dev_->written;
-      const std::uint8_t v = static_cast<std::uint8_t>(cmd);
       if (!dev_->have_ptr) {
         dev_->ptr = v * dev_->reg_bytes;
         dev_->have_ptr = true;
@@ -214,9 +222,17 @@ private:
       stop();
   }
   void stop() noexcept {
+    if (active_)
+      let_go();
     active_ = false;
     ++stops;
     raw_ |= i2c_regs::intr_stop_det;
+  }
+  // The transfer of the addressed device is over.
+  void let_go() noexcept {
+    if (dev_ != nullptr && dev_->part != nullptr)
+      dev_->part->stop();
+    dev_ = nullptr;
   }
   // 12.2.10.4: TX_ABRT with its source, the TX FIFO flushed and held so, and a STOP
   // (not by a master that lost arbitration: the winner owns the bus).
@@ -227,6 +243,8 @@ private:
     stretch_left_ = 0;
     if (send_stop && active_)
       stop();
+    else if (active_)
+      let_go();
     active_ = false;
   }
 

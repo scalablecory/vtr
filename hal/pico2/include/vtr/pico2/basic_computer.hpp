@@ -80,7 +80,8 @@ public:
     chip_.mask_interrupts();
     begin_chip();
     unfinished rest{this};
-    (part<Wires>().start(*this), ...);
+    (start_if<Wires::speaks, Wires>(), ...);
+    (start_if<!Wires::speaks, Wires>(), ...);
     rest.of = nullptr;
     to_nvic(nvic::enable);
     started_ = true;
@@ -147,6 +148,11 @@ private:
   template <class W>
   auto& part() noexcept {
     return static_cast<detail::leaf<Chip, W>&>(parts_).it;
+  }
+  template <bool Now, class W>
+  void start_if() {
+    if constexpr (Now)
+      part<W>().start(*this);
   }
   void to_nvic(std::uint32_t what) noexcept {
     auto bus = chip_.at(nvic::base);

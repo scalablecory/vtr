@@ -40,6 +40,8 @@ struct wiring {
   static constexpr std::uint32_t shared = 0;     // blocks that several parts may use
   static constexpr std::uint32_t channels = 0;   // PWM outputs: bit 2 * slice, + 1 for B
   static constexpr std::uint64_t interrupts = 0; // the lines that end the processor's sleep
+  // It is started before the others, so that it can say why one of them does not start.
+  static constexpr bool speaks = false;
 };
 
 namespace detail {

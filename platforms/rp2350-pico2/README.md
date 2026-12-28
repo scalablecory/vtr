@@ -13,8 +13,9 @@ board. What the program does with the board is [pico2](../../hal/pico2/README.md
 **No program made with it has run on a board yet.** QEMU has no RP2350. The start-up was run
 on QEMU's `mps2-an505`, which has the same kind of processor and none of the chip's parts.
 
-A program is a directory with two files. `blink.cpp` is
-[the example](examples/blink.cpp) with [its header](examples/blink.hpp), and:
+A program is a directory with two files. `blink.cpp` is [the example](examples/blink.cpp)
+with [its header](examples/blink.hpp), or
+[the lamp of `ti`'s guide](../../hal/ti/USAGE.md#put-it-on-a-board), and:
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
@@ -36,8 +37,9 @@ a file yet): hold BOOTSEL while you plug the board in, and copy `blink.uf2` onto
 again each time it has power.
 
 If the board's lamp blinks in groups with a pause between them, `start()` failed: 2 pins,
-3 crystal, 4 clocks, 5 a part of the chip, 6 timer. A fast blink without a pause is any other
-panic. With text on a serial port the panic says which.
+3 crystal, 4 clocks, 5 a part of the chip, 6 timer, 7 an I2C block. A fast blink without a
+pause is any other panic. With `text<0>` in the program's list, 7 and every later panic
+are also said in words, on GPIO 0 at 115,200 baud. 2 to 6 come before the port works.
 
 Untrusted input: none
 Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
@@ -84,22 +86,24 @@ processor's limit register and is a panic, not overwritten memory.
 
 ## Verification
 
-- `rp2350_pico2_examples_test` (1 case): the example program on the simulated Pico 2.
-- `pico2_blink_file`: the `.uf2` file read back and compared with the program, its vectors,
-  and the boot ROM's block within the first 4 KB.
+- `rp2350_pico2_examples_test` (1 case): `pico2_blink`'s program on the simulated Pico 2.
+  `pico2_heat_lamp`'s is run by `ti_lamp_pico2_test`.
+- `pico2_blink_file` and `pico2_heat_lamp_file`: the `.uf2` file read back and compared
+  with the program, its vectors, and the boot ROM's block within the first 4 KB.
 - `pico2_start_ok_qemu`: variables, constructors, tasks and the sleep, on `mps2-an505`.
   `pico2_start_uncaught_qemu`, `pico2_start_overflow_qemu`, `pico2_start_fault_qemu`,
   `pico2_start_unmasked_qemu` and `pico2_start_failed_qemu`: what each panic says.
 - `pico2_runtime_bench_qemu`: what the runtime costs, below.
 - `elf2uf2_test`: the writer of the file.
 - `pico2_blink_footprint`: a blinking lamp has no I2C, PIO, DMA or serial port in it.
+  `pico2_heat_lamp_footprint`: no PIO, DMA or SPI in the other.
 - The mutations: `tests/mutations.json`.
 
 ## Benchmarks
 
 Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 22,766 bytes of flash and 1,172 of
-memory besides the stack. Most of it is what every program has: exceptions, the allocator and
-the clocks.
+memory besides the stack. Most of it is what every program has: exceptions, the allocator
+and the clocks. `pico2_heat_lamp`, with inputs, I2C and text, takes 43,538 and 1,396.
 
 `pico2_runtime_bench`, in instructions, which QEMU counts on its `mps2-an505`
 (`tools/check.py test -p qemu-cortex-m pico2_runtime_bench_qemu` runs it). The chip's flash and

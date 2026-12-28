@@ -39,8 +39,8 @@ Examples: `examples/ti_thermometer.cpp` (a TMP117 read, waiting), `examples/ti_l
 (read from a program's own loop), `examples/ti_voltage.cpp` (the DAC8830 set in volts),
 `examples/ti_faults.cpp` (each failure and what to do about it), `examples/ti_lamp.hpp` (a
 lamp that warns of heat, with a button), `examples/ti_lamp.cpp` (on models, through its
-faults), `examples/ti_lamp_pico2.cpp` (on a Raspberry Pi Pico 2; compiled for the chip,
-never run on one).
+faults), and [its program for a Raspberry Pi Pico
+2](../../platforms/rp2350-pico2/examples/heat_lamp.cpp), which has not run on one.
 
 Untrusted input: the TMP117's register bytes, fuzzed by `ti_tmp117_fuzz`.
 Footprint gate: `ti_footprint`.
@@ -55,6 +55,7 @@ Footprint gate: `ti_footprint`.
 - `tests/ti_test.cpp`, `tests/ti_tasks_test.cpp`, `tests/ti_lamp_test.cpp`: the drivers
   over the models; the models under a program's own tasks; the lamp of the examples.
 - `tests/ti_thermometer_test.cpp`, over the bench in `tests/bench.hpp`: the thermometer.
+- `tests/ti_lamp_pico2_test.cpp`: the lamp's program on the simulated Pico 2.
 - `tests/mutations.json`: the mutations the tests kill.
 
 ### Where it lives, and why
@@ -98,7 +99,7 @@ wait looks at once, then after each `poll_us`, and for the last time when its bo
 over; a look that comes early reads "not yet" and disturbs nothing (7.5.1.1, 7.6.3). A bus
 error ends a wait at once (no retry). `latest`, the one coroutine, waits for the bus and
 for a sensor that is loading its EEPROM: a look every millisecond, at most ten after the
-first.
+first. Its frame takes 368 bytes on a Pico 2 (GCC 16.1, `-Os`).
 
 ## Known hazards
 - **Blocking waits.** `measure()` blocks for the whole conversion (15.5 ms, or 124 ms at 8
@@ -146,6 +147,9 @@ first.
   sets the DAC8830's, through `i2c::immediate` and `spi::immediate`.
 - `ti_lamp_test`: the example's lamp stays lit in the heat when its button's contacts open
   and close for ever, and is lit when its program ends.
+- `ti_lamp_pico2_test`: its program for a Pico 2 on the simulated board, for thirteen
+  seconds with a button, a sensor that comes off and the text on the wire, and with a
+  crystal that does not start.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by the test
   that it names.
 

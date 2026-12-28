@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `testing/i2c_model.hpp`: a device on the bus can be a chip's own model
+  (`serial_bus::sim::i2c_target`), such as `ti`'s TMP117.
 - For tasks (decision 0243): `gpio_bank`, pins that are taken once and waited for;
   `timer_clock`, a timer as the program's clock and as a delay; `clock_hz` and
   `chip_selects` of the two masters, which `i2c::immediate` and `spi::immediate` ask. The

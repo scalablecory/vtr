@@ -1,7 +1,7 @@
 // What a Pico 2 shows after a panic: its own lamp blinks for ever (decision 0276). For those who
 // write a start-up; platforms/rp2350-pico2's panic calls it.
 //
-//   a start that failed    as many blinks as start_error says (2 to 6), then a pause
+//   a start that failed    as many blinks as start_error says (2 to 7), then a pause
 //   any other panic        on and on, without a pause
 //
 // It works before the clocks run, so a blink has no exact length: it is counted in turns of an

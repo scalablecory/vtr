@@ -7,4 +7,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - `computer`: a Raspberry Pi Pico 2 as one object that is given the list of what a program
   uses (decision 0276), with `led` and `output`, and a simulated Pico 2 for a program's own
   tests.
+- `input`, a pin that a task waits for; `i2c`, a bus with chips on it; `text`, a serial
+  port for what the program says (`say`). The simulated board has chips on its I2C buses,
+  and hears what is said.
 - Known hazards: "Two names swapped", "An unmasked interrupt", "A wait that holds the core".

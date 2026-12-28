@@ -18,10 +18,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
 
   if(VTR_BUILD_EXAMPLES)
     vtr_pico2_image(NAME pico2_blink SOURCES examples/blink.cpp)
+    vtr_pico2_image(NAME pico2_heat_lamp SOURCES examples/heat_lamp.cpp
+      ${VTR_ROOT}/hal/ti/examples/ti_lamp_pico2.cpp DEPS ti gpio async-io)
   endif()
 
   if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES)
-    foreach(image pico2_blink)
+    foreach(image pico2_blink pico2_heat_lamp)
       add_test(NAME ${image}_file COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/image-builder/elf2uf2_test.py $<TARGET_FILE:${image}>
         $<TARGET_FILE_DIR:${image}>/${image}.uf2)
@@ -69,6 +71,13 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       --require "vtr::pico2::" --require "vtr::rp2350::" --require "vtr::exec::")
     set_tests_properties(pico2_blink_footprint PROPERTIES
       LABELS "footprint;build-target:pico2_blink")
+    add_test(NAME pico2_heat_lamp_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:pico2_heat_lamp>
+      --forbid "vtr::cortex_m::" --forbid "vtr::rp2350::pio" --forbid "vtr::rp2350::dma"
+      --forbid "vtr::rp2350::spi" --forbid "::testing::" --forbid "malloc"
+      --require "vtr::pico2::i2c_t" --require "vtr::pico2::text_t" --require "vtr::ti::")
+    set_tests_properties(pico2_heat_lamp_footprint PROPERTIES
+      LABELS "footprint;build-target:pico2_heat_lamp")
   endif()
 else()
   vtr_library(NAME rp2350-pico2 KIND platform HEADER_ONLY DEPS pico2)

@@ -3209,8 +3209,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             - [x] The start-up and the file for the board (`platforms/rp2350-pico2`,
                   `vtr_pico2_image`): `pico2_blink.uf2`, and the start-up on QEMU's
                   `mps2-an505` (`pico2_start_ok_qemu`). Nothing has run on a board.
-            - [ ] Inputs, I2C, text on a serial port, PWM, the watchdog and sound as parts
-                  of the list.
+            - [x] Inputs, I2C and text on a serial port as parts of the list
+                  (`pico2_wires_test`), and the lamp of `ti`'s guide as a whole program,
+                  `pico2_heat_lamp` (`ti_lamp_pico2_test`). Not on a board.
+            - [ ] PWM, the watchdog and sound as parts of the list.
             - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
             - [ ] Text over the USB cable that powers the board: the tree has no USB
                   device stack, so a program's text needs a USB-to-serial adapter.

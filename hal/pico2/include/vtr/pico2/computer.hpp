@@ -5,7 +5,10 @@
 //   auto [lamp] = computer.start();
 //   computer.run(blink(computer.time(), lamp));
 //
-//   led, output<17>, output<17, high>     pins.hpp
+//   led, output<17>, output<17, high>     pins.hpp    a pin that the program drives
+//   input<4>, input<4, pull::none>        input.hpp   one that it looks at or waits for
+//   i2c<2, 3>, i2c<2, 3, 100'000>         i2c.hpp     a bus with SDA and SCL, for chips
+//   text<0>                               text.hpp    where `say` and `print` go
 //
 // The names come in the order of the list. A pin that is in the list twice, or that cannot do
 // what it is named for, does not compile.
@@ -25,8 +28,11 @@
 
 #include <cstdint>
 #include <vtr/pico2/basic_computer.hpp>
+#include <vtr/pico2/i2c.hpp>
+#include <vtr/pico2/input.hpp>
 #include <vtr/pico2/parts.hpp>
 #include <vtr/pico2/pins.hpp>
+#include <vtr/pico2/text.hpp>
 #include <vtr/regs/regs.hpp>
 
 namespace vtr::pico2 {

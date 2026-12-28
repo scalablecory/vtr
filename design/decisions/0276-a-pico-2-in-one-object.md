@@ -38,10 +38,11 @@ on a board: QEMU has no RP2350.
    `hal/cortex_m` has, would need a vector table that the program fills, and state shared
    with it. An interrupt that is taken all the same is a panic that says so.
 5. **A panic blinks the board's lamp**, since most boards have nothing else to say it with: a
-   start that failed as many times as its `start_error` says, anything else on and on. The
-   first three failures of a start come before the crystal's clock, when a serial port has
-   the wrong speed, so their text cannot be read and the count is all there is. All other
-   pins stay as they are.
+   start that failed as many times as its error's number says, anything else on and on. What
+   is common to every program (`start_error`: pins, crystal, clocks, blocks, timer) fails
+   before a serial port works, so the count is all there is. A part has an error and a text
+   of its own, so that a program holds only the texts of its parts, and `text` starts before
+   the other parts and says them. All other pins stay as they are.
 6. **A program runs in a test as it is.** `basic_computer` is a template over the chip, and
    `testing::sim_pico` is one made of the register models of `hal/rp2350`, with a time that
    passes and a processor that sleeps. The list is a constant (`pico::parts`) and the tasks
@@ -55,6 +56,11 @@ on a board: QEMU has no RP2350.
    blocks.
 9. **The file for the board is written by our own tool** from the UF2 specification and the
    RP2350's datasheet, in the family of Secure Arm programs, which an RP2040 does not take.
+10. **An I2C transaction holds the core, although it is awaited.** The driver waits, and
+    `i2c::immediate` makes it a controller for tasks. An interrupt for each byte would free
+    0.1 ms of a program that has nothing to do in it, for more code in every list with a
+    bus. The buffers lie in the part, before the bus, where a program cannot put them in the
+    wrong order.
 
 ## Consequences
 
@@ -70,6 +76,7 @@ on a board: QEMU has no RP2350.
 
 - `pico2_start_ok_qemu` and its five neighbours (`platforms/rp2350-pico2/tests/`): items 4,
   7 and 8 on QEMU's Cortex-M33.
-- `pico2_computer_test`: items 1 to 5 on the simulated Pico.
+- `pico2_computer_test`: items 1 to 5 on the simulated Pico. `pico2_wires_test`: items 5 and
+  10. `ti_lamp_pico2_test`: item 6, with a whole program.
 - RP2350 datasheet: 5.5.2 and 5.5.3 (UF2), 5.9.5 (image definition), 7.5 (resets), 8.1
-  (clocks), 8.5 (ticks), 12.8 (timer).
+  (clocks), 8.5 (ticks), 9 (GPIO), 12.1 (UART), 12.2 (I2C), 12.8 (timer).

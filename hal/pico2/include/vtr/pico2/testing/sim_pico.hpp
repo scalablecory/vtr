@@ -28,15 +28,18 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <string>
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/pico2/basic_computer.hpp>
+#include <vtr/pico2/testing/sim_wires.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/rp2350.hpp>
 #include <vtr/rp2350/testing/clocks_model.hpp>
 #include <vtr/rp2350/testing/models.hpp>
 #include <vtr/rp2350/timer.hpp>
+#include <vtr/serial_bus/sim.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::pico2::testing {
@@ -91,6 +94,22 @@ public:
   rp2350::testing::clocks_model clocks;
   rp2350::testing::gpio_model pins;
   rp2350::testing::timer_model timer;
+  std::array<sim_i2c, 2> i2c;
+  std::array<sim_uart, 2> uart{sim_uart(0), sim_uart(1)};
+
+  // The board's time for the models of the chips on its wires, in microseconds.
+  serial_bus::sim::clock chips_time;
+  // Connects a chip's model to two pins, which outlives the board. It answers at `address` while
+  // the pins are an I2C bus. The bus takes the time that it has on a board; pull-ups are not
+  // looked at.
+  void connect(unsigned sda, unsigned scl, std::uint8_t address,
+               serial_bus::sim::i2c_target& part) {
+    i2c[sda / 2 % 2].connect(sda, scl, address, part);
+  }
+  // What somebody hears who listens to a pin at 115,200 baud.
+  [[nodiscard]] const std::string& heard(unsigned pin) const noexcept {
+    return uart[(pin + 4) / 8 % 2].heard[pin];
+  }
 
   // --- faults to plant ---------------------------------------------------------------------
   // The crystal is `clocks.xin_hz = 0`, a clock that does not settle `clocks.pll_never_locks`.
@@ -111,7 +130,8 @@ public:
     return in_reset + unknown + taken + clocks.glitches() + clocks.clocks.faults() +
            clocks.xosc.faults() + clocks.pll_sys.faults() + clocks.pll_usb.faults() +
            clocks.resets.faults() + pins.io.faults() + pins.pads.faults() + pins.sio.faults() +
-           pins.contention + timer.s.faults();
+           pins.contention + timer.s.faults() + i2c[0].faults() + i2c[1].faults() +
+           uart[0].faults() + uart[1].faults();
   }
   // The interrupt lines that the program has enabled.
   [[nodiscard]] std::uint64_t enabled() const noexcept { return enabled_; }
@@ -145,6 +165,16 @@ private:
       return act(pins.sio.bus(), no_reset);
     case at::timer0:
       return act(timer.s.bus(), bit(block_reset::timer0));
+    case at::i2c0:
+    case at::i2c1: {
+      const unsigned n = base == at::i2c1 ? 1 : 0;
+      i2c[n].before(now_ns_, clocks.sys_hz(), pins);
+      return act(i2c[n].model.s.bus(), bit(block_reset::i2c0) + n);
+    }
+    case at::uart0:
+      return act(uart[0].model.bus(), bit(block_reset::uart0));
+    case at::uart1:
+      return act(uart[1].model.bus(), bit(block_reset::uart1));
     default:
       ++unknown;
     }
@@ -185,11 +215,17 @@ private:
       else
         bus.template write<std::uint32_t>(offset, value);
     });
-    if (block == rp2350::base::resets && held(static_cast<unsigned>(rp2350::block_reset::timer0)))
-      forget_timer();
+    if (block == rp2350::base::resets) {
+      if (held(static_cast<unsigned>(rp2350::block_reset::timer0)))
+        forget_timer();
+      for (unsigned n = 0; n < i2c.size(); ++n)
+        if (held(static_cast<unsigned>(rp2350::block_reset::i2c0) + n))
+          i2c[n].reset();
+    }
     look();
   }
-  // TIMER0's state goes in its reset (the other blocks keep theirs, which the chip's do not).
+  // TIMER0's state goes in its reset, and the I2C blocks'. The other blocks keep theirs, which
+  // the chip's do not.
   void forget_timer() noexcept {
     namespace t = rp2350::timer_regs;
     auto bus = timer.s.bus();
@@ -283,6 +319,9 @@ private:
     now_ns_ = ns;
     timer.advance(static_cast<std::uint64_t>(part_ / 1'000'000'000));
     part_ %= 1'000'000'000;
+    chips_time.advance(static_cast<std::uint64_t>(ns / 1000) - chips_time.now_us());
+    for (sim_uart& u : uart)
+      u.pass(ns, clocks.peri_hz(), pins);
   }
   // How long until the next of the timer's alarms, or -1.
   [[nodiscard]] std::int64_t until_alarm() const noexcept {

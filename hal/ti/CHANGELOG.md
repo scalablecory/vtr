@@ -13,8 +13,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   `thermometer`, or in a program without tasks `configure()`, `data_ready()` and `read()`.
 - The guide's board is a whole device: a lamp that warns of heat, with a button for the
   limit. It is lit before all else and goes dark only for a new temperature. It runs on
-  models through each of its faults and compiles for a Raspberry Pi Pico 2; it replaces
-  `ti_board.cpp`.
+  models through each of its faults, and is a whole program for a Raspberry Pi Pico 2
+  (`pico2_heat_lamp`); it replaces `ti_board.cpp`.
 - `tmp117::decode_temperature` also takes the `std::byte`s that `i2c::read_register<2>`
   gives.
 - `start_one_shot()`, and so `measure()`, shuts a sensor down that is converting by

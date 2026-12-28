@@ -13,6 +13,8 @@ vtr_test(NAME ti_thermometer_test SOURCES tests/ti_thermometer_test.cpp
   DEPS ti serial-bus i2c coro executor pools time)
 vtr_test(NAME ti_lamp_test SOURCES tests/ti_lamp_test.cpp
   DEPS ti serial-bus i2c gpio coro executor pools async-io simulation)
+vtr_test(NAME ti_lamp_pico2_test SOURCES tests/ti_lamp_pico2_test.cpp
+  DEPS ti pico2 gpio coro async-io core)
 vtr_fuzz(NAME ti_tmp117_fuzz SOURCES fuzz/tmp117_fuzz.cpp DEPS ti serial-bus
          CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
 vtr_benchmark(NAME ti_bench SOURCES benchmarks/ti_bench.cpp DEPS ti serial-bus)
@@ -21,8 +23,8 @@ vtr_example(NAME ti_thermometer SOURCES examples/ti_thermometer.cpp DEPS ti seri
 vtr_example(NAME ti_lamp SOURCES examples/ti_lamp.cpp examples/ti_lamp.hpp
   DEPS ti serial-bus i2c gpio coro executor pools async-io simulation
   OUTPUT examples/ti_lamp.out)
-vtr_example(NAME ti_lamp_pico2 SOURCES examples/ti_lamp_pico2.cpp examples/ti_lamp.hpp
-  DEPS ti rp2350 regs i2c gpio coro executor pools async-io cortex_m BOARD arm)
+vtr_example(NAME ti_lamp_pico2 SOURCES examples/ti_lamp_pico2.cpp examples/ti_lamp_pico2.hpp
+  examples/ti_lamp.hpp DEPS ti pico2 gpio coro async-io BOARD arm)
 vtr_example(NAME ti_loop SOURCES examples/ti_loop.cpp DEPS ti serial-bus
   OUTPUT examples/ti_loop.out)
 vtr_example(NAME ti_voltage SOURCES examples/ti_voltage.cpp DEPS ti serial-bus

@@ -7,11 +7,13 @@
 
 namespace vtr::pico2 {
 
-// What computer::start() throws, in the order in which it can happen. The number of each is what
-// the board's lamp blinks after a panic (panic_lamp.hpp).
+// What computer::start() throws whatever is in the list, in the order in which it can happen. The
+// number of each is what the board's lamp blinks after a panic (panic_lamp.hpp). They come before
+// a serial port works: the blinks are all there is.
 //
-// The first three come before the crystal's clock runs, when a serial port has the wrong speed:
-// their texts cannot be read at the other end of a wire, and the blinks are all there is.
+// A part of the list that can fail has an error of its own, beside it, so that a program has only
+// the texts of its parts. Their numbers go on from these: 7 is i2c_error's (i2c.hpp). They are
+// said in words too, when a `text` is in the list.
 enum class start_error : std::uint8_t {
   pins = 2,
   crystal,
@@ -32,7 +34,8 @@ namespace detail {
 // How often the lamp blinks after a panic: 0, on and on. For start() and the panic alone.
 inline constinit std::uint8_t blinks = 0;
 
-[[noreturn, gnu::cold, gnu::noinline]] inline void refuse(start_error why) {
+template <class Error>
+[[noreturn, gnu::cold, gnu::noinline]] void refuse(Error why) {
   blinks = static_cast<std::uint8_t>(why);
   vtr::raise<vtr::io_failure>(why);
 }

@@ -1,6 +1,6 @@
 // A lamp that says it is too warm: a TMP117 thermometer and a button that sets the limit.
-// ti_lamp.cpp runs it on models, ti_lamp_pico2.cpp on a Raspberry Pi Pico 2. Nothing here names
-// a chip but the thermometer.
+// ti_lamp.cpp runs it on models, and pico2_heat_lamp (platforms/rp2350-pico2/examples) is its
+// program for a Raspberry Pi Pico 2. Nothing here names a chip but the thermometer.
 #pragma once
 
 #include <algorithm>
