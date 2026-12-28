@@ -128,7 +128,7 @@ Sizes are of 64 bits (GCC, on the simulated Pi).
 | a question to the firmware | 64 in the frame that asks, no frame of its own | nothing |
 | `pi::screen` | 256 | nothing; the picture is the firmware's memory |
 | `pi::text_screen<640, 360>` | 4,032, with its cells | nothing |
-| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (256 bytes with Clang, 528 with GCC) and each `ask()` (600, and 608 beside the write's) |
+| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (248 bytes with Clang, 528 with GCC) and each `ask()` (592, and 616 beside the write's) |
 | `usb::any_scanner` | 1,328 | frames for the sockets, each scanner and each hub, two for each line read; buffers of 2 KB |
 | `usb::any_keyboard` | 4,840 | as the scanner |
 | `pi::watchdog` | 24 | nothing |

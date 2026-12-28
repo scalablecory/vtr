@@ -70,7 +70,8 @@ that is destroyed while it waits leaves the port. `stop()` resumes the task that
 ended (decision 0119). Each is a coroutine with a frame of its own, from where the
 program's frames come from. A write that is canceled, or destroyed, gives no further
 character to the UART; those that the UART holds still go out, so the device may have a
-part of the text.
+part of the text. A port that is destroyed while a task is in any of the three calls
+panics: the task would go on with a port that is gone.
 
 ### Errors
 - `read_line` throws `state_conflict` (`closed`) when the port is not started, or was
@@ -92,8 +93,8 @@ part of the text.
 | memory for lines that nobody has read | 256 characters, `Characters` in the type; a line has to fit too |
 | the size of a port, without its UART | 384 bytes |
 | `read_line`, in the frame of its caller | 64 bytes, 96 with a token; no frame of its own |
-| `write`, a frame of its own (64 bits) | 256 bytes with Clang, 528 with GCC, as `serial_port_write_test` has it |
-| `ask`, a frame of its own (64 bits) | 600 bytes with Clang, with that of the write in it; with GCC 608, and the write's 520 while the question goes out |
+| `write`, a frame of its own (64 bits) | 248 bytes with Clang, 528 with GCC, as `serial_port_write_test` has it |
+| `ask`, a frame of its own (64 bits) | 592 bytes with Clang, with that of the write in it; with GCC 616, and the write's beside it while the question goes out |
 | longest silence of the UART in a `write` | the time of 128 characters, and `line_pause()` more: 0.25 s at 9600 baud |
 | characters that one poll takes | 256 |
 | silence after `start()` until a line counts as whole (`line_pause`) | 100 ms, or four characters when they take longer (147 ms at 300 baud) |
@@ -138,7 +139,7 @@ One task reads at a time. The port belongs to one core, and to its loop.
 - `serial_port_fuzz`: the same check, on any stream, with pauses, a cable that goes out
   and in, stops and starts, a UART that keeps characters for a while as a PL011 does, and
   a loop that stands still. It says in its header what it forgives.
-- `serial_port_write_test` (17 cases): when a write ends, the loop beside it, a UART that
+- `serial_port_write_test` (19 cases): when a write ends, the loop beside it, a UART that
   stands still at each moment, a token, a stop, a start and a destroyed task, several
   writers in random order, and the answers and silences of `ask`.
 - The drivers of three UARTs pass both contracts of `testing/contract.hpp` on their

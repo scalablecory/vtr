@@ -69,6 +69,8 @@ private:
 template <receiver Uart, std::size_t Characters>
 port<Uart, Characters>::~port() {
   VTR_ASSERT(waiter_ == nullptr);
+  if (callers_ != 0) [[unlikely]]
+    vtr::panic("serial: a port was destroyed while a task wrote to it");
   if (listening_)
     uart_.listen(false);
 }
@@ -91,6 +93,7 @@ void port<Uart, Characters>::start(line_rules rules) noexcept {
   tail_ = line_ = whole_; // a line that stop() cut is none
   after_cr_ = dropping_ = false;
   settling_ = listening_ = true;
+  ++starts_;
   pause_ = line_pause(uart_.baud());
   if (pause_ < rules.pause)
     pause_ = rules.pause;

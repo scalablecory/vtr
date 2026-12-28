@@ -3,10 +3,28 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/serial/port.hpp>
 
 namespace vtr::serial {
+
+// Counts a task that uses the port, until it has ended or is destroyed.
+template <receiver Uart, std::size_t Characters>
+class port<Uart, Characters>::caller {
+public:
+  explicit caller(port& of) noexcept : port_(&of) {
+    if (++port_->callers_ == 0) [[unlikely]]
+      vtr::panic("serial: more than 255 tasks write to one port");
+  }
+  caller(const caller&) = delete;
+  caller& operator=(const caller&) = delete;
+  ~caller() { --port_->callers_; }
+
+private:
+  port* port_;
+};
 
 // The port's sending side is one write's until this goes, also when its task is destroyed.
 template <receiver Uart, std::size_t Characters>
@@ -30,21 +48,23 @@ auto port<Uart, Characters>::send_all(Time& time, std::string_view text, io::can
   // After so many it is looked at again. The smallest UART holds eight, one of them is on the wire,
   // and most wires send ten bits for a character, not eleven: none runs empty between two looks.
   constexpr std::int64_t each_look = 6;
+  const caller here(*this);
   const std::uint32_t baud = uart_.baud();
+  const std::uint8_t started = starts_; // another one after a start(), which may empty the UART
 
   // One text after another. Who has just written and writes again lets those go first that wait.
-  for (bool waited = false; listening_ && (writing_ || (wanted_ && !waited)); waited = true) {
+  for (bool waited = false; listening_ && started == starts_ && (writing_ || (wanted_ && !waited));
+       waited = true) {
     wanted_ = true;
     const auto slept = co_await time.sleep_until(time.now() + sending_time(baud, each_look), stop);
     if constexpr (Stops)
       if (!slept.has_value())
         co_return false;
   }
-  if (!listening_)
+  if (!listening_ || started != starts_)
     vtr::raise<vtr::state_conflict>(vtr::errc::closed);
   wanted_ = false;
   const turn mine(*this);
-  const time::instant started = settled_; // another one after a start(), which empties the UART
 
   const time::duration longest = sending_time(baud, most_held) + line_pause(baud);
   time::instant last = time.now(); // when the UART last took a character
@@ -65,7 +85,7 @@ auto port<Uart, Characters>::send_all(Time& time, std::string_view text, io::can
             ? each_look
             : std::clamp<std::int64_t>(static_cast<std::int64_t>(given - before), 1, each_look);
     const auto slept = co_await time.sleep_until(now + sending_time(baud, wait), stop);
-    if (!listening_ || settled_ != started)
+    if (!listening_ || started != starts_)
       vtr::raise<vtr::state_conflict>(vtr::errc::closed);
     if constexpr (Stops)
       if (!slept.has_value())
@@ -98,8 +118,9 @@ port<Uart, Characters>::ask(Time& time, std::string_view question, std::span<cha
                             time::duration patience)
   requires sender<Uart>
 {
+  const caller here(*this);
   // Sooner the answer would be taken for a line that had begun before the start.
-  if (listening_ && settling_)
+  while (listening_ && settling_ && time.now() < settled_)
     (void)co_await time.sleep_until(settled_, io::cancel_token{});
   // What is here by now is no answer.
   if (tail_ != line_)

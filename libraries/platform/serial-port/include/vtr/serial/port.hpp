@@ -119,6 +119,8 @@ public:
       : clock_(clock), uart_(std::forward<Args>(uart)...) {}
   port(const port&) = delete;
   port& operator=(const port&) = delete;
+  // Panics while a task is in read_line(), write() or ask(): it would go on with a port that is
+  // gone. Destroy the task first, or stop() the port and let the loop run.
   ~port();
 
   // Listens from now on. Nothing if it does. The UART has its baud rate already. What waits in it
@@ -199,7 +201,8 @@ private:
   std::optional<std::size_t> give(std::span<char> room) noexcept;
   bool resume_waiter() noexcept;
 
-  class turn; // a write's
+  class caller; // of write() and ask()
+  class turn;   // a write's
   template <bool Stops, io::timer_service Time>
   auto send_all(Time& time, std::string_view text, io::cancel_token stop)
       -> task<std::conditional_t<Stops, bool, void>>;
@@ -215,11 +218,15 @@ private:
   // (a batch is what was taken since the UART last had nothing), and to tail_ is the one coming.
   std::uint32_t head_ = 0, whole_ = 0, line_ = 0, tail_ = 0;
   bool listening_ = false;
-  bool settling_ = false; // no character has come since start(), and settled_ is not reached
-  bool dropping_ = false; // until the next line end
-  bool after_cr_ = false; // an LF now belongs to the CR before it
-  bool writing_ = false;  // a write has its turn
-  bool wanted_ = false;   // another has waited for one since the last turn began
+  bool settling_ = false;    // no character has come since start(), and settled_ is not reached
+  bool dropping_ = false;    // until the next line end
+  bool after_cr_ = false;    // an LF now belongs to the CR before it
+  bool writing_ = false;     // a write has its turn
+  bool wanted_ = false;      // another has waited for one since the last turn began
+  std::uint8_t callers_ = 0; // the write() and ask() that have begun and not ended
+  // How often start() began anew: a write belongs to one. It wraps, and a write looks each few
+  // characters: 256 starts between two looks are not seen.
+  std::uint8_t starts_ = 0;
   line_stats stats_{};
   std::array<char, Characters> kept_;
 };

@@ -20,6 +20,7 @@
 #include <vtr/serial/testing/sim_receiver.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/error_texts.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/time/time.hpp>
 
@@ -293,6 +294,37 @@ TEST_CASE("serial port write: a task that is destroyed while it writes leaves th
     CHECK((ends == std::vector<end>{end::whole}));
     CHECK(at.wire.heard.ends_with("|second"));
   }(on, one.handle));
+}
+
+TEST_CASE("serial port write: a stop and a start at one moment end the writes that had begun") {
+  bench on;
+  const std::string text = long_text(100);
+  on.run([](bench& at, std::string_view what) -> task<void> {
+    std::vector<end> ends;
+    at.time.spawn(at.note(what, ends));
+    at.time.spawn(at.note("|second", ends));
+    co_await at.time.yield(); // no time has gone since the first start()
+    at.port.stop();
+    at.port.start();
+    co_await at.sleep(milliseconds(20));
+    CHECK((ends == std::vector<end>{end::closed, end::closed}));
+    CHECK(at.wire.heard.find("second") == std::string::npos);
+  }(on, text));
+}
+
+TEST_CASE("serial port write: a port that is destroyed while a task writes or waits panics") {
+  for (const bool waits : {false, true}) {
+    const auto [panicked, message] = vtr::testing::panics_with([&] {
+      auto* const on = new bench;
+      const abandoned one = begin_write(*on, "a text that is on its way");
+      const abandoned two = begin_write(*on, "another");
+      (waits ? one : two).handle.destroy();
+      std::destroy_at(&on->port);
+      std::_Exit(0);
+    });
+    CHECK(panicked);
+    CHECK(message.contains("a port was destroyed while a task wrote to it"));
+  }
 }
 
 TEST_CASE("serial port write: texts of several tasks go out whole, one after another") {
