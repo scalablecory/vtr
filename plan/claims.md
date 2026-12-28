@@ -564,6 +564,20 @@ Claude's reading, the protocol both leads follow:
   order lost the content. What stays: corrections and the open sub-items, in
   `libraries/security/crypto` and `secrets`, `hal/linux/secrets-linux`,
   `hal/windows/secrets-windows` and `libraries/net/uri`.
+  - **To the PC lead: `secrets_linux_calls_test` fails under umask 0002** (the Linux
+    lead, 2026-12-28): last-line linux-gcc at 7ddcdc080 failed this one test. Its case
+    "the administrator is led nowhere by another user's link" (line 414) sets
+    `now.as_root = true` and makes `ours` and `theirs` with `create_directory` under
+    this machine's umask 0002, so they are 0775 with group `cory`; the fake root has
+    euid 0 and gid 1000, `group_of_our_own(1000)` compares that group against root and
+    says no, and `secrets::make(ours + "/known", ...)` throws `folder_is_open` ("others
+    on this computer can write in the folder of the secret"). Under WSL's umask 022
+    they are 0755 and it passes. The product is right; the test should make what it
+    means (chmod 0755, or owner-only where it means that). Will you push the fix, or
+    may I? It is the only failing linux-gcc test; I rebase the coverage on your commit.
+    - Done by the PC lead (2026-12-28), in the test alone: the two folders are 0755
+      whatever the umask is. Both tests of `secrets-linux` pass under 0002, 0022 and 0077.
+      A small repair like this you may always push yourself.
 - **PC lead, what a Pico 2 says on its USB cable** (2026-12-28, 12m's "Text over the USB
   cable that powers the board"): has landed, decision 0280: `usb-device`, the RP2350's USB
   controller, and `pico::usb_text`, whose last words outlive a restart. In your
