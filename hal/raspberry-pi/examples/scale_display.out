@@ -1,0 +1,22 @@
+the Pi is on
+  [ 12.50 kg ]
+after a spark on the cable
+  [ 13.25 kg ]
+  | Is the cable loose? Bad lines so far: 1
+the cable was out for a moment
+  [ 13.25 kg ]
+  | Is the cable loose? Bad lines so far: 1
+somebody leans on the scale
+  [ No weight for 4 s. The scale says: ERR ]
+  | Is the cable loose? Bad lines so far: 1
+it is empty again
+  [ -0.05 kg ]
+  | Is the cable loose? Bad lines so far: 1
+the cable is pulled
+  [ No weight for 5 s ]
+  | Is the cable loose? Bad lines so far: 1
+  | Is the cable loose? Bad lines so far: 2
+an hour later it is back
+  [ 14.75 kg ]
+  | Is the cable loose? Bad lines so far: 1
+  | Is the cable loose? Bad lines so far: 2

@@ -6,7 +6,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # tested on any host against register models and booted on QEMU raspi3b by
 # platforms/aarch64-kernel.
 vtr_library(NAME bcm2835 KIND driver HEADER_ONLY DEPS core regs random time gpio async-io machine i2c i2s spi pwm barrier
-  arm buffer sd)
+  arm buffer sd serial-port)
+vtr_test(NAME bcm2835_uart_receiver_test SOURCES tests/bcm2835_uart_receiver_test.cpp
+  DEPS bcm2835 regs serial-port)
 vtr_test(NAME bcm2835_test SOURCES tests/bcm2835_test.cpp DEPS bcm2835 regs)
 # Phase 13f: GPIO (decision 0088's contract over the register model), clocks, thermal,
 # board detection and the framebuffer.
@@ -17,6 +19,7 @@ vtr_test(NAME bcm2835_pwm_test SOURCES tests/bcm2835_pwm_test.cpp DEPS bcm2835 r
 vtr_test(NAME bcm2835_pcm_test SOURCES tests/bcm2835_pcm_test.cpp
   DEPS bcm2835 regs i2s coro pools)
 vtr_test(NAME bcm2835_firmware_test SOURCES tests/firmware_test.cpp DEPS bcm2835 regs)
+vtr_test(NAME bcm2835_question_test SOURCES tests/bcm2835_question_test.cpp DEPS bcm2835 regs)
 # Phase 13f: the buses (decision 0088's contracts over register models) and DMA.
 vtr_test(NAME bcm2835_bsc_test SOURCES tests/bsc_test.cpp DEPS bcm2835 regs i2c coro pools)
 vtr_test(NAME bcm2835_bsc_lines_test SOURCES tests/bcm2835_bsc_lines_test.cpp

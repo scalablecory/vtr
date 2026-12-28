@@ -26,6 +26,7 @@
     "spi": ["executor"],
     "i2c": ["executor"],
     "i2s": ["executor"],
+    "serial-port": ["executor"],
     "pwm": ["executor"],
     "adc": ["executor"],
     "xhci": ["executor", "pci", "dwc2"],

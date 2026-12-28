@@ -213,6 +213,7 @@ record needs only its file; the record holds the full status.
 | [0269](0269-a-network-program-on-hyper-v.md) | A network program on Hyper-V in one object | auto-accepted |
 | [0271](0271-a-devices-program-on-a-desk.md) | A device's program on a computer with Linux | auto-accepted |
 | [0272](0272-a-table-made-by-a-device.md) | A partition table that a device makes and repairs by itself | auto-accepted |
+| [0273](0273-a-devices-program-in-a-screenful.md) | A Raspberry Pi program in a screenful | auto-accepted |
 | [0274](0274-a-chip-on-a-wire.md) | A chip on a wire, in the words of its data sheet | auto-accepted |
 | [0275](0275-a-test-finds-its-seed.md) | A test names what must be true, and gets the seed that breaks it | auto-accepted |
 

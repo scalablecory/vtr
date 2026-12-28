@@ -72,6 +72,7 @@ struct tt_model {
   unsigned lose_starts = 0;    // the next N start splits get no answer
   unsigned lose_acks = 0;      // the next N are taken, and the answer is lost
   unsigned lose_completes = 0; // the next N complete splits get no answer
+  unsigned skip_starts = 0;    // the core sends none of the next N interrupt start splits
   // --- counts ------------------------------------------------------------------------------
   std::uint64_t starts = 0, completes = 0, nyets = 0, start_naks = 0, expired = 0;
 

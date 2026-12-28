@@ -22,9 +22,8 @@
 vtr::task<void> with_network(auto& usb, auto& network, vtr::exec::executor& time,
                              vtr::buffer_pool& buffers, vtr::task<void> work) {
   vtr::usb::sockets sockets(usb, time, buffers, network); // finds the chip
-  vtr::io::cancel_source done;                            // the work has ended: so do the others
-  co_await vtr::exec::when_any(done, sockets.run(done.token()), network.run(done.token()),
-                               std::move(work));
+  vtr::io::cancel_source done;                            // the work has ended: so do the sockets
+  co_await vtr::exec::when_any(done, sockets.run(done.token()), std::move(work));
 }
 // guide: end
 
@@ -61,7 +60,7 @@ vtr::task<void> keep_calling(auto& network, vtr::buffer_pool& buffers, vtr::exec
         call(network, buffers, who);
         now.called = true;
       }
-    } catch (const vtr::failure&) { // the chip is gone: network.run() brings it back
+    } catch (const vtr::failure&) { // the chip is gone: the sockets bring it back
     }
     (void)co_await time.sleep_for(vtr::time::seconds(1), stop);
   }

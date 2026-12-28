@@ -34,6 +34,8 @@ Footprint gate: `cadence_footprint`; the composition's `m1_footprint_kernel`.
 
 ## Files
 - `include/vtr/cadence/uart.hpp`: the UART and the baud search.
+- `include/vtr/cadence/uart_receiver.hpp`: `uart_receiver`, the UART for `serial::port`,
+  which gives a program whole lines.
 - `include/vtr/cadence/gem.hpp`: `gem_mdio`, `gem_device`, declared with their contracts,
   and `gem_init_error` with its words (`describe`).
 - `include/vtr/cadence/detail/gem_impl.hpp`: the bodies of `gem_mdio`'s and
@@ -148,7 +150,8 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
 
 ## Verification
 - `cadence_test`: the UART against a register model: the baud table, init and its FIFO
-  resets (also one that never ends), the bounded transmit wait, receive and its interrupt.
+  resets (also one that never ends), the bounded transmit wait, receive and its interrupt,
+  and the contract of `serial-port`'s receivers.
 - `cadence_gem_test` against the register model: init and its every failure, the packet
   contract, the rings, forged write-backs, each transmit error (the program woken, the next
   frame sent), DMA refusals, shutdown, the interrupt, `set_link`, the MDIO port and the PHY

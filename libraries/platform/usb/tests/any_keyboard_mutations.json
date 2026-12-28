@@ -1,0 +1,8 @@
+[
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/typed_alone.hpp", "from": "      ended.keys->wake();", "to": "      (void)0;", "test": "usb_any_keyboard_test", "filter": "told as closed", "why": "whoever waits hears that nothing comes any more"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/typed_alone.hpp", "from": "      if (!serving_.running)\n        raise_ended", "to": "      if (!serving_.running && false)\n        raise_ended", "test": "usb_any_keyboard_test", "filter": "told as closed", "why": "a wait before start() is refused"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/typed_alone.hpp", "from": "    if (serving_.running)\n      return;", "to": "    if (serving_.running && false)\n      return;", "test": "usb_any_keyboard_test", "filter": "starts again", "why": "a second start() is nothing"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/typed_alone.hpp", "from": "    stop_.reset();", "to": "    (void)0;", "test": "usb_any_keyboard_test", "filter": "starts again", "why": "start() begins anew after close()"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/typed_alone.hpp", "from": "    if (keys_.awaited())", "to": "    if (keys_.awaited() && false)", "test": "usb_any_keyboard_test", "filter": "a second task", "why": "one task waits at a time"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/typed_alone.hpp", "from": "    if (served_)\n", "to": "    if (served_ && false)\n", "test": "usb_any_keyboard_test", "filter": "starts again", "why": "a second start finds the ports enabled"}
+]
