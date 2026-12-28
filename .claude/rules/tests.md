@@ -411,15 +411,16 @@ Search this list before writing a fake, a run loop or an RNG:
 ## Time
 
 A test that takes more than a minute is a defect (`CLAUDE.md`). The minute is the time
-ctest reports for it on linux-gcc in `tools/ci.sh build-test linux-gcc` (eight tests at
-once) with the machine at the load two build-heavy agents make (a 1-minute load average
-up to 16). Other presets run it slower, bounded by its timeout times the preset's
-`VTR_TEST_TIME_SCALE` (`cmake/vtr.cmake`). A long test under ASan runs at a small size;
-the full-size scenario runs on linux-gcc and linux-clang. A test that waits on a real
-peer (chrony, testssl, tlsfuzzer) is held to the same minute. A test that proves a
+ctest reports for it on linux-gcc in `tools/ci.sh build-test linux-gcc` (one test per
+physical core: `ctest_jobs` in `tools/ci/run.py`, four on the 4-core, 8-thread dev
+machine, at most eight) with the machine at the load two build-heavy agents make (a
+1-minute load average up to 16). Other presets run it slower, bounded by its timeout times
+the preset's `VTR_TEST_TIME_SCALE` (`cmake/vtr.cmake`). A long test under ASan runs at a
+small size; the full-size scenario runs on linux-gcc and linux-clang. A test that waits on
+a real peer (chrony, testssl, tlsfuzzer) is held to the same minute. A test that proves a
 deadline runs its program with short timeouts of its own, never the shipped defaults; when
-the program takes no such option, the missing option is an open sub-item with the time
-it costs.
+the program takes no such option, the missing option is an open sub-item with the time it
+costs.
 
 A new network test that asserts which address family or path wins runs five times before
 its first commit: RFC 6724's default policy ranks IPv4 above a ULA, so one pass can hide a

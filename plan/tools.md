@@ -1297,6 +1297,10 @@ Done:
   - [ ] **Not recorded:** `check.py test --repeat` runs, `run.py`'s "passed alone"
     reruns of QEMU timeouts, and imported results before a snapshot existed (they count
     as runs and times, not as runs at a known code).
+  - [ ] **A sample can spend its budget building:** `tools/ci.sh sample 5m` at a tree
+    whose preset trees were cold (after 12g's `VTR_ASYNC_FRAMES` change, 2026-12-28)
+    picked 198 tests, predicted 267 s, spent 305 s building them and ran none: the build
+    is not held to a share of the budget beside the picks it serves.
   - [x] **Wiring into the tiers** (the Linux lead, 2026-12-27): outside them. The lead
     runs `tools/ci.sh sample 5m` after each merge whose outer tier passed, while no
     build-heavy worker runs, and `sample 20m` when the machine is otherwise idle
@@ -1879,6 +1883,17 @@ Done:
         folded into the deadline. (From the tiers self-review, 2026-12-24.)
       - [ ] Not run cold on the tree (the batch had no build slot): only the fixture
         tests show the shares; the first last line is its first real run.
+      - [x] Two fixes from M5's first real last line (2026-12-28; `ctest_jobs`,
+        `physical_cores` and `stage_shared` in `tools/ci/run.py`; `TestJobs` in
+        `tools/tests/test_ci_labels.py`; the `Share` case
+        `test_compiler_contract_tests_run_first_in_a_round_of_their_own`; one mutation
+        each, killed). ctest runs one job per physical core (`ctest_jobs`; 4 here, where 8
+        at once timed out `fat_torn_test` and `kept_power_test`, 35 and 41 s alone and 77
+        and 85 CPU-s at load 12, and `fat_exfat_format_test`, `gpsdo_days_runs` and
+        `website_make_test`). And a preset's compiler-contract tests go first, in a round
+        of their own: `tidy` fails until they are passed on the linux-clang ledger
+        (`tidy_contracts.ast_sources`), which a share that ends before the scope does
+        cannot be relied on to reach.
     - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
       dominates these compiles; unmeasured, and the probe build failed on file-local
       names in charconv, http, web, x509, http3, hyperv, the netstack test variants, the
