@@ -42,12 +42,12 @@ Footprint gate: none (hosted, on Windows alone)
   them count, and how a socket joins a link's group.
 - `src/console.cpp`: Ctrl-C and Ctrl-Break, and lines for the console.
 - `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file for
-  its user, the system and administrators, replaced whole, by one writer at a time. The
-  lock is a file beside it, `house.key.lock`, which goes with the lock. A program that is
-  killed while it writes leaves another there for good, with the secret in it and for the
-  same people: `house.key` with a dot, sixteen digits and `.new` behind it. It may be
-  removed. It does not look whether others can read or change a file that somebody else
-  has made.
+  its user, the system and administrators, replaced whole, by one writer at a time: the
+  calls of `secrets`, and a lock of its own, which is a file beside it, `house.key.lock`,
+  that goes with the lock. A program that is killed while it writes leaves another there,
+  with the secret in it and for the same people: `house.key` with a dot, sixteen digits
+  and `.new` behind it. A write that comes a minute later removes it. It does not say
+  whether others can read or change a file that somebody else has made.
 
 ## Ownership, cancellation, allocation
 

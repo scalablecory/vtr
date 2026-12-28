@@ -15,6 +15,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   it and replace it, of all threads and programs; `read_secret` says whether others can
   read it, and whether they can change it or own it.
 Usage guide unchanged: `web::kept_in` is how a program uses them.
+- These three are `secrets`' calls now. A file that a killed program left goes with a
+  later write. Where the name is a link, the file that it leads to is written and the link
+  stays, but the administrator writes through no link that another user may have made.
+Usage guide unchanged: a program calls them as before, through `web::kept_in`.
 - The guide says how its programs run on Windows.
 - The guide tests its programs on a network that the test makes up (`network-testing`),
   one of them for an hour of its time.
