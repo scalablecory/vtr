@@ -17,9 +17,9 @@ std::size_t crypto_probe(std::span<std::byte> room, vtr::crypto::input words,
                          vtr::random::entropy_ref chance,
                          std::span<vtr::crypto::argon2_block> memory) {
   using vtr::crypto::passphrase_box;
-  constexpr vtr::crypto::argon2_cost cost{.memory_kib = 64, .passes = 3};
+  constexpr vtr::crypto::weak_cost cost{{.memory_kib = 64, .passes = 3}};
   const auto mine = passphrase_box::make(words, cost, chance, memory);
-  const auto file = mine.lock(room, "notes", "We meet at 8.");
+  const auto file = mine.lock(room, {.name = "notes", .content = "We meet at 8."});
   const auto opened = passphrase_box::open(room, words, "notes", file, chance, memory);
   if (!opened)
     return static_cast<std::size_t>(*describe(opened.error().why));

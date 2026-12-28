@@ -15,6 +15,7 @@ enum class error : std::uint8_t {
   zero_shared_secret,  // X25519's all-zero output (a small-order peer key), or infinity
   retries_exhausted,   // a rejection loop that should end at once did not (bounded)
   empty_passphrase,    // no words to make a key of
+  cost_too_low,        // an argon2_cost with which words are tried too fast
 };
 
 // What happened, for whoever runs the program: a static text.
@@ -34,6 +35,9 @@ enum class error : std::uint8_t {
     return "the random numbers did not fit again and again: is their source broken?";
   case error::empty_passphrase:
     return "the passphrase is empty, and would keep nobody out";
+  case error::cost_too_low:
+    return "the program asks for so little memory or work that many passphrases can be tried in a "
+           "short time; argon2_cost counts KiB, so 64 MiB are 64 * 1024";
   }
   return "unknown error";
 }
@@ -53,6 +57,7 @@ constexpr errc to_errc(error why) noexcept {
   case error::invalid_private_key:
   case error::zero_shared_secret:
   case error::empty_passphrase:
+  case error::cost_too_low:
     break;
   }
   return errc::invalid_argument;

@@ -55,19 +55,28 @@ struct argon2_cost {
   [[nodiscard]] constexpr bool valid() const noexcept {
     return passes >= 1 && lanes >= 1 && lanes < (1u << 24) && memory_kib / 8 >= lanes;
   }
-  // How many blocks argon2id needs, for a valid cost: the RFC's, and four to work in.
+  // Whether it is enough for words that a person chose: 7 MiB, and 35 MiB gone through, which is
+  // the least that OWASP's list for passwords has (7 MiB five times, 19 MiB twice, 46 MiB once).
+  [[nodiscard]] constexpr bool enough() const noexcept {
+    return valid() && memory_kib >= 7 * 1024 && std::uint64_t(memory_kib) * passes >= 35 * 1024;
+  }
+  // How many blocks argon2id needs: the RFC's, and four to work in. 0 for no valid cost.
   [[nodiscard]] constexpr std::uint64_t blocks() const noexcept {
+    if (!valid())
+      return 0;
     return std::uint64_t(memory_kib) / (4 * lanes) * (4 * lanes) + work_blocks;
   }
   [[nodiscard]] constexpr std::uint64_t bytes() const noexcept {
     return blocks() * sizeof(argon2_block);
   }
-  // KiB gone through in all, to which the time is proportional.
+  // KiB gone through in all, to which the time is roughly proportional. A lane takes as long to
+  // begin and to end as some 32 KiB.
   [[nodiscard]] constexpr std::uint64_t work_kib() const noexcept {
-    return std::uint64_t(memory_kib) * passes;
+    return std::uint64_t(memory_kib) * passes + std::uint64_t(lanes) * lane_kib;
   }
 
   static constexpr std::uint32_t work_blocks = 4;
+  static constexpr std::uint32_t lane_kib = 32;
   friend constexpr bool operator==(const argon2_cost&, const argon2_cost&) noexcept = default;
 };
 

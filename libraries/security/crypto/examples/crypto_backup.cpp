@@ -102,7 +102,7 @@ int main(int argc, char** argv) try {
   system_source chance;
   if (what == "lock") {
     const crypto::box mine(my_key(chance), chance);
-    save(locked, mine.lock(name, load(file)));
+    save(locked, mine.lock({.name = name, .content = load(file)}));
     std::println("{} is ready", locked);
   } else {
     const crypto::box mine(crypto::box::key::from_bytes(load("backup.key")), chance);

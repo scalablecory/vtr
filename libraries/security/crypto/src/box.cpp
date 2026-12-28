@@ -34,7 +34,8 @@ std::size_t box::size_for(input content) {
   return content.size() + overhead;
 }
 
-std::span<std::byte> box::lock(std::span<std::byte> room, input name, input content) const {
+std::span<std::byte> box::lock(std::span<std::byte> room, const to_lock& what) const {
+  const input name = what.name, content = what.content;
   const auto out = place(room, size_for(content), name);
   // Into its own array first: nothing in `room` changes when there is no nonce.
   std::array<std::byte, nonce_size> nonce;

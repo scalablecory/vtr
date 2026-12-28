@@ -275,7 +275,7 @@ void box() {
   std::byte msg[100], locked[128], back[100];
   std::memset(msg, 0x5a, sizeof msg);
   secret(msg);
-  (void)b.lock(locked, "name", msg);
+  (void)b.lock(locked, {.name = "name", .content = msg});
   reveal(locked);
   const bool opened = b.open(back, "name", locked).has_value();
   locked[60] ^= std::byte{1};
@@ -294,13 +294,18 @@ void passphrase() {
   secret(words);
   secret(msg);
   const auto text = std::span<const std::byte>(words);
-  constexpr crypto::argon2_cost cost{.memory_kib = 16, .passes = 1};
-  auto file = crypto::passphrase_box::make(text, cost, src).lock("name", msg);
+  constexpr crypto::weak_cost cost{{.memory_kib = 16, .passes = 1}};
+  auto file = crypto::passphrase_box::make(text, cost, src).lock({.name = "name", .content = msg});
   VALGRIND_MAKE_MEM_DEFINED(file.data(), file.size());
-  const bool opened = crypto::passphrase_box::open(text, "name", file, src).has_value();
-  file[70] ^= std::byte{1};
-  const bool refused = !crypto::passphrase_box::open(text, "name", file, src);
-  expect(opened && refused, "passphrase box");
+  const auto opens = [&] {
+    return crypto::passphrase_box::open(text, "name", file, src).has_value();
+  };
+  const bool opened = opens();
+  file[100] ^= std::byte{1}; // the content
+  const bool damaged = !opens();
+  file[40] ^= std::byte{1}; // the check
+  const bool refused = !opens();
+  expect(opened && damaged && refused, "passphrase box");
 }
 
 // The calls that take a kept key, or a source of chance in the place of the DRBG.

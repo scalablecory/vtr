@@ -171,10 +171,11 @@ What throws is new with decision 0242, and only what makes a key or draws from a
 - `argon2id`: `invalid_argument` for a cost, a salt or a result that RFC 9106 does not
   allow, `out_of_space` when the memory is too small. `blake2b` with an empty key or a too
   long one: `invalid_argument`.
-- `passphrase_box::make`: `invalid_argument` (`error::empty_passphrase`, or for the cost),
-  and as `box`. `open` in a buffer: `out_of_space` and `invalid_argument` as `box::open`,
-  before its work. The forms without a buffer let std::bad_alloc through; the cost is
-  never made smaller for it. Why a file does not open is a value, `passphrase_refusal`.
+- `passphrase_box::make`: `invalid_argument` (`error::empty_passphrase`,
+  `error::cost_too_low`, or for a cost that Argon2id does not allow), and as `box`. `open`
+  in a buffer: `out_of_space` and `invalid_argument` as `box::open`, before its work. The
+  forms without a buffer let std::bad_alloc through; the cost is never made smaller for
+  it. Why a file does not open is a value, `passphrase_refusal`.
 
 After a throw nothing was made: the buffer is as it was, and the object can be used again.
 Whether something is genuine is a value, `false` or nothing, because a stranger decides
@@ -202,7 +203,8 @@ failures as `std::expected`. All others are `noexcept`.
 - One `box::key` is good for 2^32 boxes: the chance that two of them had the same nonce is
   then 2^-33. Nothing counts them.
 - `passphrase_box::open` allows what `argon2_cost::few_seconds()` asks for, unless it is
-  told another bound: 1 GiB, and 4 GiB gone through in all.
+  told another bound: 1 GiB, and 4 GiB gone through in all. `make` takes less than 7 MiB,
+  or than 35 MiB gone through, only as a `weak_cost`.
 - No coroutines.
 
 ## Known hazards
@@ -300,13 +302,17 @@ debug build); the 1,000-iteration one is.
 - Edge cases against OpenSSL, pyca/cryptography and Python's integers; every flipped
   bit, wrong size and non-canonical encoding refused.
 - `crypto_overlap_test`: the result of a cipher at every place around its input.
-- `crypto_box_test` and `crypto_keys_test`: the calls for programs.
+- `crypto_box_test` and `crypto_keys_test`: the calls for programs; `crypto_lock_names_*`:
+  a content and its name in each other's place do not compile.
+- `crypto_argon2_test`, `crypto_passphrase_test` and `crypto_passphrase_memory_test`: a
+  file locked with a passphrase, down to a machine without the memory.
 - `crypto_signing_test`: every entry of the generator's table and edge, patterned and
   random scalars against the general multiplication; the stack searched for secrets.
 - `crypto_ct_test`: decision 0045's constant-time check under valgrind, with the
   `crypto_ct_planted` control.
-- `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`;
-  `crypto_dropped_*`, a dropped answer draws a warning; `crypto_predictable_*`.
+- `crypto_aead_fuzz`, `crypto_verify_fuzz` and `crypto_passphrase_fuzz`;
+  `crypto_footprint_tls_minimal`; `crypto_dropped_*`, a dropped answer draws a warning;
+  `crypto_predictable_*`.
 
 Per-test evidence is in `tests/README.md`. Mutations are in `tests/mutations.json`, those
 of signing, SHA-2's schedule and the wipes in `tests/signing_mutations.json`; the older

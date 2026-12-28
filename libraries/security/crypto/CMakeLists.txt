@@ -34,6 +34,10 @@ foreach(t hash aead crypto_overlap crypto_box crypto_keys aes_gcm drbg mp x25519
       VTR_CRYPTO_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
   endif()
 endforeach()
+# It replaces operator new, which ThreadSanitizer's runtime defines.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
+  vtr_test(NAME crypto_passphrase_memory_test SOURCES tests/passphrase_memory_test.cpp DEPS crypto)
+endif()
 # A dropped answer to "is it genuine?" draws a warning: tests/crypto_dropped.cpp.
 if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
   set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/crypto_dropped.rsp)
@@ -60,6 +64,18 @@ if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
     if(NOT n EQUAL 0)
       set_tests_properties(crypto_predictable_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "same bytes again after a restart")
+    endif()
+  endforeach()
+  # Content and name do not compile in each other's place: tests/crypto_lock_names.cpp.
+  foreach(n 0 1 2 3 4 5 6 7 8 9 10)
+    add_test(NAME crypto_lock_names_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_lock_names.cpp)
+    set_tests_properties(crypto_lock_names_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_lock_names.cpp")
+    if(NOT n EQUAL 0)
+      set_tests_properties(crypto_lock_names_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "error: (no matching|use of deleted|converting to)")
     endif()
   endforeach()
 endif()

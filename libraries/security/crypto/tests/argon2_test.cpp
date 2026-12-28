@@ -13,6 +13,7 @@
 #include <vtr/crypto/blake2b.hpp>
 #include <vtr/crypto/hex.hpp>
 #include <vtr/crypto/sha2.hpp>
+#include <vtr/testing/own_stack.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -175,7 +176,10 @@ TEST_CASE("crypto-argon2: argon2id refuses what RFC 9106 has no answer for") {
   constexpr std::uint32_t most = std::numeric_limits<std::uint32_t>::max();
   CHECK(refused(32, "saltsalt", {most, 1, 1u << 24}));
   CHECK((argon2_cost{most, 1, (1u << 24) - 1}.valid()));
-  CHECK_EQ((argon2_cost{most, most, 1}.work_kib()), std::uint64_t(most) * most);
+  CHECK_EQ((argon2_cost{most, most, 1}.work_kib()), std::uint64_t(most) * most + 32);
+  CHECK_EQ((argon2_cost{8u << 24, 1, (1u << 24) - 1}.work_kib()),
+           (std::uint64_t(8) << 24) + 32 * ((std::uint64_t(1) << 24) - 1));
+  CHECK_EQ((argon2_cost{8, 1, 0}.blocks()), 0u);
   CHECK_EQ((argon2_cost{most, 1, 1}.bytes()), ((std::uint64_t(1) << 32) - 4 + 4) * 1024);
 
   // One block too few, and just enough.
@@ -220,3 +224,64 @@ TEST_CASE("crypto-argon2: the named costs are valid, and each asks for more than
   CHECK(named[0].bytes() < named[1].bytes() && named[1].bytes() < named[2].bytes());
   CHECK(named[0].work_kib() < named[1].work_kib() && named[1].work_kib() < named[2].work_kib());
 }
+
+#if defined(VTR_TESTING_OWN_STACK)
+TEST_CASE("crypto-argon2: blake2b leaves neither its message nor its work on the stack") {
+  constexpr std::string_view text = "my passphrase is a horse that is correct, and a battery that "
+                                    "somebody has stapled to it one day";
+  const std::vector<std::byte> message(crypto::bytes_of(text).begin(),
+                                       crypto::bytes_of(text).end());
+  // The compression's 16 words after its rounds, and the half of the result that is not given
+  // out, by a second implementation in Python whose other half is hashlib's result.
+  const auto rounds =
+      crypto::from_hex<128>("14f1cca844c83edd22cd91614549bdf8146ca0d5df5ed66ac1f71e1e599a5ac0"
+                            "c364747aa2a92db20cdef76e2cd61bed5f5e649fe1f351dd427fb9a591016d35"
+                            "6c87d79a861f38de754fdb86738dddd7e30000cc5082921e2eef7f2149c4d9fb"
+                            "50112272adc4187cfbb0aa0e7fec698588adf68546edc21bcbd02e6a9784d1fd");
+  const auto rest =
+      crypto::from_hex<32>("42f7b0a5703f3b9fe802634bdf5277f3bc4ed3e10cc710d9f08ee9dc1f485c93");
+  REQUIRE(rounds && rest);
+  crypto::blake2b<32>::digest out{};
+  testing::own_stack stack;
+  auto work = [&] { out = crypto::blake2b<32>::hash(message); };
+  stack.run(work);
+  CHECK(crypto::hex(out).view() ==
+        "50bfa6c0a5310f696c258063b36a0794dc9434e7fd2f2a481e2e7c602aabcc9e");
+  for (std::size_t at = 0; at + 32 <= message.size(); at += 32)
+    CHECK(!stack.holds(std::span(message).subspan(at, 32)));
+  for (std::size_t at = 0; at < rounds->size(); at += 16)
+    CHECK(!stack.holds(std::span(*rounds).subspan(at, 16)));
+  CHECK(!stack.holds(std::span(*rest).first(16)));
+  CHECK(!stack.holds(std::span(*rest).last(16)));
+}
+
+TEST_CASE("crypto-argon2: neither H_0 nor the key stays on the stack") {
+  const std::vector<std::byte> words(crypto::bytes_of("correct horse").begin(),
+                                     crypto::bytes_of("correct horse").end());
+  std::array<std::byte, 16> salt;
+  for (std::size_t i = 0; i < salt.size(); ++i)
+    salt[i] = static_cast<std::byte>(i + 1);
+  constexpr argon2_cost cost{67, 2, 2};
+  // By tools/crypto-vectors/argon2_model.py's parts, for a key of 64 bytes.
+  const auto h0 =
+      crypto::from_hex<64>("972108edb28e6b6d8f3dad12e9d9a12f85c778581f4e9876daaddaac45b7d0a9"
+                           "fb84cd419eac1f961a858788efeca1a7a4b0c5c065da69146d8909985c9d7aac");
+  REQUIRE(h0.has_value());
+  std::vector<argon2_block> memory(cost.blocks());
+  // 64 bytes come from one hash, and 128 through the links of H'.
+  for (const std::size_t size : {std::size_t{64}, std::size_t{128}}) {
+    std::vector<std::byte> key(size);
+    testing::own_stack stack;
+    auto work = [&] { crypto::argon2id(key, words, salt, cost, memory); };
+    stack.run(work);
+    if (size == 64) {
+      CHECK(crypto::hex(std::span<const std::byte>(key).first<8>()).view() == "2ce117e70243e6dc");
+      CHECK(!stack.holds(std::span(*h0).first(32)));
+      CHECK(!stack.holds(std::span(*h0).last(32)));
+    }
+    for (std::size_t at = 0; at < size; at += 16)
+      CHECK(!stack.holds(std::span(key).subspan(at, 16)));
+    CHECK(!stack.holds(words));
+  }
+}
+#endif

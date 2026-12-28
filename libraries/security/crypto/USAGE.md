@@ -178,7 +178,7 @@ int main(int argc, char** argv) try {
   system_source chance;
   if (what == "lock") {
     const crypto::box mine(my_key(chance), chance);
-    save(locked, mine.lock(name, load(file)));
+    save(locked, mine.lock({.name = name, .content = load(file)}));
     std::println("{} is ready", locked);
   } else {
     const crypto::box mine(crypto::box::key::from_bytes(load("backup.key")), chance);
@@ -230,7 +230,7 @@ The headers are `<vtr/crypto/box.hpp>` and `<vtr/random/system.hpp>`; link
   snapshot may draw the same bytes. Give each a key of its own that was made outside it:
   one that they draw after the start may be the same, too.
 - **Without a heap,** the same calls take a buffer first:
-  `mine.lock(room, name, content)`.
+  `mine.lock(room, {.name = name, .content = content})`.
 
 ### Keep the key
 
@@ -250,7 +250,8 @@ Whoever reads `backup.key` can open everything, and without it nobody can.
 ### What the box does not do
 
 - **Make a key of a password.** Do not hash a password with `sha256` for it: a graphics
-  card tries billions of them in a second. That takes Argon2, which libsodium has.
+  card tries billions of them in a second. Take `passphrase_box`, from
+  `<vtr/crypto/passphrase_box.hpp>`: it is a box that opens with words.
 - **Hide everything.** The size, the name of the file and when it changed can be seen.
 - **Notice an old box.** Last year's `letter.txt` opens as well as today's. If that
   matters, put a number into the name, and keep the newest one with the key, not with the
