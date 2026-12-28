@@ -19,6 +19,10 @@ The lint step is mostly clang-tidy, which has jobs of its own (tidy.json): 12 so
 one after another and 3.4 s four at a time (2026-12-27). A load over the number of processors makes
 any of them longer in proportion: arithmetic, not measured.
 
+What `check.py warm` built has a first time without the build, so such a time is a later one: `tests
+linux-asan bcm2835` was once priced by it at 2 min 50 s and took 5 min 0 s (2026-12-28). `warm`
+notes what its builds took, and that and the first time are the price of one from nothing.
+
 Jobs are never more than the processors that the gate may use (tools/processors.py). One under
 `taskset` with 4 of 32 once counted as 32 jobs: it was priced at 11 min 33 s and took 21 min 46
 s."""
@@ -41,6 +45,8 @@ LIMIT, NEAR = 20 * 60, 15 * 60
 # records on 2026-12-27, one took 1.93 times the price of its first steps and the others 0.67 to
 # 1.73; gates that somebody stopped left no record, one of over 2.6 times among them.
 COLD = 2
+# What the parts of a gate that is too long may take: the load changes until somebody starts one.
+ROOM = LIMIT * 9 // 10
 # The steps whose first time is mostly a build, and the most jobs that make one shorter here.
 BUILDS = ('tests', 'link', 'standalone', 'consumer', 'models', 'sizes')
 MOST_JOBS = 8
@@ -54,12 +60,14 @@ def present(env=os.environ):
 def kept(root, now, tidy):
     """{step: its times in the checkout `root`, oldest first}, each that has its load and jobs
     made the time with those of `now`, and with `tidy` clang-tidy at a time."""
-    beside, tidied = (gate_record.load(root, n) for n in ('beside.json', 'tidy.json'))
+    beside, tidied, built = (gate_record.load(root, n)
+                             for n in ('beside.json', 'tidy.json', 'warm.json'))
     out = {}
     for step, times in gate_record.load(root, 'times.json').items():
         runs = beside.get(step, [])[-len(times):]
         runs = [None] * (len(times) - len(runs)) + runs
-        first = 0 if step.split()[0] in BUILDS and len(times) < gate_record.KEPT else None
+        first = 0 if step.split()[0] in BUILDS and len(times) < gate_record.KEPT and \
+            not is_built(step, built) else None
         out[step] = [seconds * factor(run, now, i == first) if run else seconds
                      for i, (seconds, run) in enumerate(zip(times, runs))]
         was = tidied.get(step, [])[-len(times):]
@@ -67,6 +75,22 @@ def kept(root, now, tidy):
             if n:
                 out[step][i] *= fewer(n, tidy)
     return out
+
+
+def is_built(step, built):
+    """Whether `check.py warm` built the tests of `step`, by its record `built`."""
+    if not step.startswith('tests '):
+        return False
+    _, preset, name = step.split(' ', 2)
+    return name in built.get(preset, ())
+
+
+def build_time(root, step, now):
+    """The seconds of the build from nothing that `check.py warm` made for `step` in the checkout
+    `root`, with the load and jobs `now`; None when it noted none."""
+    _, preset, name = step.split(' ', 2)
+    noted = gate_record.load(root, 'warmed-%s.json' % preset).get(name)
+    return noted[0] * factor(noted[1], now, True) if noted else None
 
 
 def factor(then, now, builds):
@@ -94,28 +118,38 @@ class Times:
         now, tidy = now or present(), tidy or processors.tidy_jobs()
         self.own = kept(root, now, tidy)
         self.built = gate_record.load(root, 'warm.json')  # tools/warm.py's BUILT
-        # step: the oldest time that each other checkout kept, and the middle one of the rest
+        # step: the oldest time that each other checkout kept, and the middle one of the rest.
+        # After `check.py warm` the oldest is one of the rest.
         self.first, self.later = {}, {}
         for other in others:
+            built = gate_record.load(other, 'warm.json')
             for step, times in kept(other, now, tidy).items():
-                self.first.setdefault(step, []).extend(times[:1])
-                if times[1:]:
-                    self.later.setdefault(step, []).append(statistics.median(times[1:]))
+                oldest, rest = times[:1], times[1:]
+                if is_built(step, built):
+                    build = build_time(other, step, now)
+                    oldest, rest = [build + times[0]] if build is not None else [], times
+                if oldest:
+                    self.first.setdefault(step, []).extend(oldest)
+                if rest:
+                    self.later.setdefault(step, []).append(statistics.median(rest))
 
     def of(self, step):
         """(at least, at most, likely) seconds, or None: this checkout's times of the step, else
-        the middle half of the others', else the middle one of what is most like it."""
+        the middle half of the others', by whether `check.py warm` built it here; else the middle
+        one of what is most like it, and no less than a later time of the step itself."""
         if self.own.get(step):
             times = self.own[step]
             if len(times) == 1 and self.later.get(step):
                 again = min(times[0], statistics.median(self.later[step]))
                 return again, times[0], again
             return min(times), max(times), statistics.median(times)
-        if self.first.get(step):
-            times = sorted(self.first[step])
+        later = self.later.get(step)
+        if times := later if later and is_built(step, self.built) else self.first.get(step):
+            times = sorted(times)
             return times[len(times) // 4], times[-1 - len(times) // 4], statistics.median(times)
-        like = self.like(step)
-        return (statistics.median_low(like),) * 3 if like else None
+        like = [*([statistics.median_low(some)] if (some := self.like(step)) else []),
+                *([statistics.median(later)] if later else [])]
+        return (max(like),) * 3 if like else None
 
     def like(self, step):
         """The times most like those of a step that nobody timed: of the component's tests on
@@ -142,12 +176,15 @@ class Times:
     def likely(self, steps):
         return self.sum(steps)[2]
 
+    def new(self, steps):
+        """The `steps` with a price that never ran in this checkout, and that `check.py warm` did
+        not build either."""
+        return {s for s in steps if not self.own.get(s) and self.of(s) and
+                not is_built(s, self.built)}
+
     def cold(self, steps):
-        """The `steps` that never ran in this checkout and that `check.py warm` did not build
-        either, when they are most of those with a price; else none."""
-        found = {s for s in steps if not self.own.get(s) and self.of(s) and
-                 not (s.startswith('tests ') and
-                      s.split(' ', 2)[2] in self.built.get(s.split()[1], ()))}
+        """The `new` ones when they are most of those with a price; else none."""
+        found = self.new(steps)
         return found if 2 * len(found) > sum(bool(self.of(s)) for s in steps) else set()
 
     def cost(self, steps, cold):
@@ -215,8 +252,9 @@ def heaviest(times, steps, each):
 
 def over(times, steps, each):
     """None when `steps` fit in LIMIT by their `cost`; else (why the gate does not start, the
-    components of a part of it that fits, the rest). `each`: {component: its own steps}; every call
-    runs those of `steps` that are nobody's."""
+    components of each part that fits, those that alone may be over it). `each`: {component: its
+    own steps}; every call runs those of `steps` that are nobody's. In a part each step that is new
+    here has its upper price: they may be most of that part, though not of the whole gate."""
     cold = times.cold(steps)
 
     def cost(some):
@@ -227,10 +265,19 @@ def over(times, steps, each):
     why = '%s over the %d minutes for the end of a batch; the longest steps: %s' % (
         'most of its steps never ran here, so perhaps' if cold else 'likely', LIMIT // 60,
         ', '.join('%s %s' % (s, gate_progress.seconds(cost([s]))) for s in dear))
-    seconds = cost(set(steps) - {s for own in each.values() for s in own})
-    part = []
+    new = times.new(steps)
+    shared = times.cost(set(steps) - {s for own in each.values() for s in own}, new)
+    parts, alone = [], []  # [seconds, components] each; the components that no part holds
     for name, own in each.items():
-        if seconds + cost(own) <= LIMIT:
-            seconds += cost(own)
-            part.append(name)
-    return why, part, [n for n in each if n not in part]
+        seconds = times.cost(own, new)
+        if shared + seconds > LIMIT:
+            alone.append(name)
+            continue
+        for part in parts:
+            if part[0] + seconds <= ROOM:
+                part[0] += seconds
+                part[1].append(name)
+                break
+        else:
+            parts.append([shared + seconds, [name]])
+    return why, [some for _, some in parts], alone

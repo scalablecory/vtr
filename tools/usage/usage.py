@@ -449,6 +449,22 @@ def cmd_check(root, dirs, out=print, names=((), ())):
     return 1 if problems else 0
 
 
+def half_read(presets):
+    """Whether a preset is missing from `presets` (check_release.Presets), and says so."""
+    if not presets.unread and presets.examples_whole:
+        return False
+    print('usage: a preset\'s CMake files could not be read, so its components are '
+          'unknown: %s' % (', '.join(sorted(presets.unread)) or 'see cmake_tests.py'))
+    return True
+
+
+def check(presets):
+    """`usage.py check` with `presets` as they were read; `check_release.py --guides` asks this."""
+    return 1 if half_read(presets) else cmd_check(
+        ROOT, in_scope(presets.components.values(), ROOT),
+        names=(presets.components, presets.tests))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -477,12 +493,9 @@ def main(argv=None):
         return cmd_refresh(ROOT, dirs, a.names, functools.lru_cache(cmake_tests.interpret))
     if a.cmd == 'numbers':
         return cmd_numbers(ROOT, dirs, a.names)
-    if presets.unread or not presets.examples_whole:
-        print('usage: a preset\'s CMake files could not be read, so its components are '
-              'unknown: %s' % (', '.join(sorted(presets.unread)) or 'see cmake_tests.py'))
-        return 1
-    return cmd_index(ROOT, dirs) if a.cmd == 'index' else cmd_check(
-        ROOT, dirs, names=(presets.components, presets.tests))
+    if a.cmd == 'check':
+        return check(presets)
+    return 1 if half_read(presets) else cmd_index(ROOT, dirs)
 
 
 if __name__ == '__main__':

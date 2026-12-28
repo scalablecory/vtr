@@ -23,7 +23,6 @@ import http.client
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -207,7 +206,8 @@ def main():
                 m1_test.monitor(mon, 'set_link n0 on')
                 time.sleep(15)  # DHCP confirms the lease, mDNS probes and announces again
                 load.flapping.clear()
-                events.write('%s link flap\n' % datetime.datetime.now().isoformat(timespec='seconds'))
+                events.write('%s link flap\n' % datetime.datetime.now().isoformat(
+                    timespec='seconds'))
             last = now >= end
             if now >= next_sample or last:
                 next_sample = now + 3600

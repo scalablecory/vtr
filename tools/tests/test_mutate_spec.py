@@ -66,6 +66,7 @@ class SpecCheck(unittest.TestCase):
                            'lib/c/src/old.cpp': 'int old_value;\n',
                            'lib/c/include/c/new.hpp': 'return parse_header(x);\n',
                            'lib/c/build/gen.cpp': 'return parse_header(x);\n',
+                           'lib/c/a/x_mutations.json': '["return parse_header(x);"]\n',
                            'lib/d/src/d.cpp': 'return parse_header(x);\n'}.items():
             Path(self.root, path).parent.mkdir(parents=True, exist_ok=True)
             Path(self.root, path).write_text(text)
@@ -144,6 +145,34 @@ class SpecCheck(unittest.TestCase):
                 self.assertEqual(spec.check_specs(['broken.json'], self.root), 1)
             finally:
                 sys.stdout = old
+
+    def checked(self, entries):
+        Path(self.root, 's.json').write_text(json.dumps(entries))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(spec.check_specs(['s.json'], self.root), 1)
+        return out.getvalue().splitlines()
+
+    def test_a_stale_entry_is_told_whole_below_its_last_problem(self):
+        gone = 'a line of "code" that is longer than the sixty characters which a problem quotes\n'
+        lines = self.checked([entry(), entry(**{'from': gone, 'to': gone, 'filter': 'x\u00e9'}),
+                              entry(**{'from': 'short'})])
+        first = [i for i, l in enumerate(lines) if l.startswith('[STALE] s.json#1')]
+        self.assertEqual(len(first), 2, lines)
+        self.assertEqual(lines[first[1] + 1:first[1] + 5], [
+            '    "from": ' + json.dumps(gone), '    "to": ' + json.dumps(gone),
+            '    "cmd": "true"', '    "filter": "x\u00e9"'])
+        self.assertTrue(lines[first[1] + 5].startswith('[STALE] s.json#2'), lines)
+        self.assertEqual(lines.count('    "cmd": "true"'), 2, lines)  # each once
+        self.assertNotIn('    "from": "alpha"', lines)  # no problem: not told
+
+    def test_a_check_that_names_hundreds_tells_the_first_ones_whole(self):
+        lines = self.checked([entry(**{'from': 'gone %d' % i}) for i in range(23)])
+        self.assertEqual(sum(l.startswith('[STALE]') for l in lines), 23)
+        self.assertIn('    "from": "gone 19"', lines)
+        self.assertNotIn('    "from": "gone 20"', lines)
+        self.assertEqual(sum('3 entries with a problem are told by their first line alone' in l
+                             for l in lines), 1)
 
     def test_tracked_specs_leave_plan_out(self):
         specs = spec.tracked_specs(str(ROOT))
