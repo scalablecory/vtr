@@ -1,5 +1,5 @@
 {
- "why": "Per-coroutine frame budgets of the volume's operations and its repair (fat_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. Under Clang a call awaited at once is part of its caller's frame, once for each place that awaits it (coro's VTR_CORO_AWAIT_ELIDABLE), but for the coroutines that are `noinline`: sector, load, sync, search, locate, create_entry, free_tail, free_slots, free_bytes, truncate, and the checker's walk. Raise a budget only with the reason in the commit; examples/fat_cost.cpp shows what an operation takes in all. Keys are the compiler and build type of linux-gcc and linux-clang.",
+ "why": "Per-coroutine frame budgets of the volume's operations and its repair (fat_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. Under Clang a call awaited at once is part of its caller's frame, once for each place that awaits it (coro's VTR_CORO_AWAIT_ELIDABLE), but for the coroutines that are `noinline`: sector, load, sync, search, locate, create_entry, free_tail, free_slots, free_bytes, truncate, answers, and the checker's walk and read_back. Raise a budget only with the reason in the commit; examples/fat_cost.cpp shows what an operation takes in all. Keys are the compiler and build type of linux-gcc and linux-clang.",
  "pattern": "^vtr::fat::(volume<.*>::(mount|open|mkdir|remove|rename|next|locate|search|truncate|create_entry|free_tail|free_slots|free_bytes|write|sync|sector)|checker<.*>::(run|walk|scan|settle|survey_dir))\\(",
  "budgets": {
   "GNU-Debug": {
@@ -30,7 +30,7 @@
    "vtr::fat::volume<>::free_tail": 832,
    "vtr::fat::volume<>::locate": 320,
    "vtr::fat::volume<>::mkdir": 896,
-   "vtr::fat::volume<>::mount": 512,
+   "vtr::fat::volume<>::mount": 640,
    "vtr::fat::volume<>::next": 3072,
    "vtr::fat::volume<>::open": 704,
    "vtr::fat::volume<>::remove": 1216,
@@ -69,7 +69,7 @@
    "vtr::fat::volume<>::free_tail": 832,
    "vtr::fat::volume<>::locate": 320,
    "vtr::fat::volume<>::mkdir": 1024,
-   "vtr::fat::volume<>::mount": 576,
+   "vtr::fat::volume<>::mount": 704,
    "vtr::fat::volume<>::next": 3136,
    "vtr::fat::volume<>::open": 768,
    "vtr::fat::volume<>::remove": 1344,

@@ -486,7 +486,7 @@ private:
   // A sector could not be read, and a repair goes on without it: first the device shows that it is
   // the sector, and that it still answers from the same medium (drive/detail/window.hpp), by a
   // read of `lba`, which could be read before.
-  task<result<void>> answers(std::uint64_t lba);
+  [[gnu::noinline]] task<result<void>> answers(std::uint64_t lba);
 
   // Takes the answer to a flush: afterwards all that was written is safe, or waits in the
   // cache to be written again (io), or is lost (writes_lost).

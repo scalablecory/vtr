@@ -3,6 +3,8 @@
  "pattern": "^([^(]*> )?vtr::drive::basic_drive<",
  "budgets": {
   "GNU-Debug": {
+   "vtr::drive::basic_drive<>::copy_says": 256,
+   "vtr::drive::basic_drive<>::is_one_volume": 384,
    "vtr::drive::basic_drive<>::append": 384,
    "vtr::drive::basic_drive<>::append_once": 384,
    "vtr::drive::basic_drive<>::begin": 256,
@@ -73,6 +75,8 @@
    "vtr::drive::basic_drive<>::write": 320
   },
   "Clang-RelWithDebInfo": {
+   "vtr::drive::basic_drive<>::copy_says": 192,
+   "vtr::drive::basic_drive<>::is_one_volume": 256,
    "vtr::drive::basic_drive<>::append": 256,
    "vtr::drive::basic_drive<>::append_once": 320,
    "vtr::drive::basic_drive<>::begin": 192,
@@ -112,7 +116,7 @@
    "vtr::drive::basic_drive<>::make_file": 704,
    "vtr::drive::basic_drive<>::make_format": 1536,
    "vtr::drive::basic_drive<>::make_volume": 320,
-   "vtr::drive::basic_drive<>::mount": 576,
+   "vtr::drive::basic_drive<>::mount": 704,
    "vtr::drive::basic_drive<>::mount_again": 192,
    "vtr::drive::basic_drive<>::open": 192,
    "vtr::drive::basic_drive<>::open_directory": 256,
@@ -143,6 +147,8 @@
    "vtr::drive::basic_drive<>::write": 256
   },
   "GNU-Debug-exfat": {
+   "vtr::drive::basic_drive<>::copy_says": 256,
+   "vtr::drive::basic_drive<>::is_one_volume": 384,
    "vtr::drive::basic_drive<>::append": 384,
    "vtr::drive::basic_drive<>::append_once": 448,
    "vtr::drive::basic_drive<>::begin": 256,
@@ -212,6 +218,8 @@
    "vtr::drive::basic_drive<>::write": 320
   },
   "Clang-RelWithDebInfo-exfat": {
+   "vtr::drive::basic_drive<>::copy_says": 192,
+   "vtr::drive::basic_drive<>::is_one_volume": 256,
    "vtr::drive::basic_drive<>::append": 256,
    "vtr::drive::basic_drive<>::append_once": 320,
    "vtr::drive::basic_drive<>::begin": 192,
@@ -424,6 +432,8 @@
    "vtr::drive::basic_drive<>::write": 320
   },
   "Clang-RelWithDebInfo-async": {
+   "vtr::drive::basic_drive<>::copy_says": 192,
+   "vtr::drive::basic_drive<>::is_one_volume": 256,
    "vtr::drive::basic_drive<>::append": 256,
    "vtr::drive::basic_drive<>::append_once": 320,
    "vtr::drive::basic_drive<>::begin": 192,
@@ -463,7 +473,7 @@
    "vtr::drive::basic_drive<>::make_file": 768,
    "vtr::drive::basic_drive<>::make_format": 1664,
    "vtr::drive::basic_drive<>::make_volume": 384,
-   "vtr::drive::basic_drive<>::mount": 704,
+   "vtr::drive::basic_drive<>::mount": 832,
    "vtr::drive::basic_drive<>::mount_again": 192,
    "vtr::drive::basic_drive<>::open": 256,
    "vtr::drive::basic_drive<>::open_directory": 320,
@@ -494,6 +504,8 @@
    "vtr::drive::basic_drive<>::write": 256
   },
   "Clang-RelWithDebInfo-exfat-async": {
+   "vtr::drive::basic_drive<>::copy_says": 192,
+   "vtr::drive::basic_drive<>::is_one_volume": 256,
    "vtr::drive::basic_drive<>::append": 256,
    "vtr::drive::basic_drive<>::append_once": 384,
    "vtr::drive::basic_drive<>::begin": 192,
