@@ -2844,6 +2844,11 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N159.** A test sees the same settings however it is run. `check.py test NAME` sets
+  `PYTHONUNBUFFERED` for it; `--repeat`, ctest and `ci.sh` do not. `fridge_first_runs`
+  failed under the first alone, each time, and passed 4 of 4 with `--repeat`, which
+  looked like a flake. Python's own web server had said one line more; `example_net.py`
+  is repaired. (A check round, 2026-12-27.)
 - [ ] **N158.** From the self-review of the kept connections (2026-12-27).
   - [ ] `check.py test`, `build` and `gate` refuse a second `-p`, or take both: they run
     the last one alone and say nothing. A broken test was committed so.
