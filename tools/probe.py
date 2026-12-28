@@ -27,7 +27,11 @@ Libraries: a program that needs none is linked as it is, and no preset is config
 Otherwise those of the headers that it reads, with all that they need, are brought up to date
 and linked, from the preset, or linux-gcc or linux-clang for --cxx. A source with TEST_CASEs and no
 main() gets the test runner's. --link adds what no header names, such as an implementation; when a
-name stays undefined, the message says which library has it.
+name stays undefined, the message says which library has it. The source is compiled with the
+definitions that the libraries it links were (-DVTR_ASYNC_FRAMES=1, for one), or a class would have
+two layouts in one program; the line says which, and a --flags with another value is refused.
+--sizeof and --functions link nothing, so --cxx has none of them there: ask with -p for the size of
+a coroutine's frame, or of what is in one, as the tree has it.
 
 --like TARGET puts FILE in place of the program's first source, and keeps its options, other sources
 and libraries: for a program of an image or with sources of its own. What this machine does not run
@@ -309,14 +313,15 @@ def programs(a, way, sides, exe):
         return 0
     made = []
     for side, path in zip(sides, (exe, exe + '-base')):
-        libs = building.program(way, side.source, path, side.headers, a.link)
+        libs, added = building.program(way, side.source, path, side.headers, a.link)
         made.append(path)
-        print('[ok] compiled %s (%s)%s%s%s -> %s' % (
+        print('[ok] compiled %s (%s)%s%s%s%s -> %s' % (
             os.path.relpath(side.source), way.name,
             ' with the headers of %s' % side.headers.name if side.headers.name else '',
             ', in place of %s of %s' % (os.path.basename(way.program.sources[0]['file']),
                                         a.like) if way.program else '',
             ', linked with ' + ', '.join(libs) if libs else '',
+            ', and with %s as they are' % ' '.join(added) if added else '',
             os.path.relpath(path, ROOT)), flush=True)
     if a.no_run:
         return 0

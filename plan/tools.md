@@ -2878,12 +2878,12 @@ Done:
   `web-server`'s two tests that have a client in them, which no longer compiled.
   `--dependents web-client --plan` names all seven on linux-clang. (Self-review of the
   kept connections, 2026-12-27.)
-- [ ] **N157.** `tools/probe.py FILE --cxx clang` compiles FILE without `VTR_ASYNC_FRAMES`
-  and links it with the libraries of the preset, which have it: a coroutine's frame then
-  has two layouts in one program. One with `network-testing` ends with "assertion failed:
-  has_value" in `coro/task.hpp`. With `-p linux-clang`, or
-  `--flags=-DVTR_ASYNC_FRAMES=1`, it runs. The probe takes the definitions of the
-  libraries that it links, or refuses. (Self-review of the kept connections, 2026-12-27.)
+- [x] **N157.** `tools/probe.py FILE --cxx clang` compiles FILE with the definitions of
+  the libraries that it links, says which, and refuses a `--flags` with another value. It
+  had compiled without `VTR_ASYNC_FRAMES`, which the libraries have: a coroutine's frame
+  had two layouts in one program, and one with `network-testing` ended with "assertion
+  failed: has_value" in `coro/task.hpp`. (Self-review of the kept connections,
+  2026-12-27.)
 - [x] **N1.** `tools/probe.py` with a target's or preset's flags: `--like TARGET` (it was
   there), `-p PRESET` with the preset's own compiler and options, a cross preset too, and
   `--at DIR` for a changed header or one that no component owns yet. (From the workers'

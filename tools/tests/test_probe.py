@@ -136,6 +136,16 @@ class Compiled(Case):
         for preset in ('linux-gcc', 'linux-clang'):
             self.write('build/%s/build.ninja' % preset, NINJA % {
                 'root': self.root, 'dirs': include})
+            self.units(preset)
+
+    def units(self, preset='linux-gcc', a='', b='', main=''):
+        """The preset's compile database, with these definitions for the libraries' objects."""
+        build = self.root / 'build' / preset
+        self.write('build/%s/compile_commands.json' % preset, json.dumps([
+            {'directory': str(build), 'file': f, 'output': o, 'command': 'g++ %s -o %s -c %s' % (
+                more, o, f)} for f, o, more in (('a.cpp', 'a.o', a), ('b.cpp', 'b.o', b),
+                                                ('main.cpp', 'main.o', main))]
+            + [{'directory': str(build), 'file': 'x.cpp', 'command': 'g++ -DX -c x.cpp'}]))
 
     def commit(self):
         for args in (['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t',
@@ -162,6 +172,57 @@ class Compiled(Case):
         self.write('libraries/core/low-a/src/a.cpp', 'int a() { return 5; }\n')
         self.assertIn('\n15 1\n', self.told(source, '--cxx', 'clang')[1])
         self.assertEqual(self.built[1][0], 'linux-clang')
+
+    SHOWS = ('#include <cstdio>\n#include <vtr/b/b.hpp>\n#ifndef F\n#define F -1\n#endif\n'
+             '#ifndef G\n#define G -1\n#endif\n#ifdef NDEBUG\n#define N 1\n#else\n#define N 0\n'
+             '#endif\nint main() { std::printf("%d %d %d %d\\n", F, G, N, b()); }\n')
+
+    def test_a_program_has_the_definitions_of_the_libraries_that_it_links(self):
+        source = self.write('scratch/try.cpp', self.SHOWS)
+        self.assertRegex(self.told(source)[1], r'low-a -> \S+\n-1 -1 0 11\n$')
+        self.units(a='-DF=3 -D NDEBUG', b='-DNDEBUG -DF=3 -D G')
+        status, out = self.told(source)
+        self.assertRegex(out, r'linked with b, low-a, and with -DF=3 -DG=1 as they are -> \S+\n'
+                              r'3 1 0 11\n$')
+        self.units(a='-DF=3', b='')  # a library of a library counts too
+        self.assertIn('\n3 -1 0 11\n', self.told(source)[1])
+        # what the program has already is not said again
+        self.assertRegex(self.told(source, '--flags=-DF=3')[1], r'low-a -> \S+\n3 -1 0 11\n$')
+        self.units(main='-DF=3')  # a library that is not linked does not count
+        self.assertIn('\n-1 -1 0 11\n', self.told(source)[1])
+
+    def test_a_definition_that_some_of_a_library_s_objects_have_is_their_own(self):
+        source = self.write('scratch/try.cpp', self.SHOWS)
+        ninja = self.root / 'build/linux-gcc/build.ninja'
+        ninja.write_text(ninja.read_text().replace('__any a.o\n', '__any a.o main.o\n'))
+        self.units(a='-DF=3 -DG=2', main='-DG=2')
+        with mock.patch.object(probe_build.Libraries, 'files', return_value=[]):
+            self.assertIn('undefined', self.told(source)[1])
+        self.assertEqual(probe_build.Libraries('linux-gcc').defined(['vtr/low-a/libvtr_low_a.a']),
+                         {'G': '2'})
+
+    def test_other_values_than_the_libraries_have_are_refused(self):
+        source = self.write('scratch/try.cpp', self.SHOWS)
+        self.units(a='-DF=3', b='-DF=3')
+        for flag in ('-DF=4', '-DF', '-UF'):
+            status, out = self.told(source, '--flags=' + flag)
+            self.assertEqual(status, 2)
+            self.assertIn('its libraries were compiled with -DF=3, and it is compiled with %s: two '
+                          'layouts of one class' % flag.replace('-DF', '-DF=1')
+                          if flag == '-DF' else 'is compiled with %s: two' % flag, out)
+        self.assertFalse((self.root / 'build/probe/try').exists())
+        self.units(a='-DF=3', b='-DF=4')
+        self.assertIn('vtr/b/libvtr_b.a has F=4 and vtr/low-a/libvtr_low_a.a has F=3: no one '
+                      'program links both', self.told(source)[1])
+
+    def test_a_header_that_only_a_definition_brings_in_has_its_library_linked(self):
+        source = self.write('scratch/try.cpp', '#include <vtr/a/a.hpp>\n#ifdef F\n#include <vtr/b/'
+                            'b.hpp>\n#else\nint b() { return 0; }\n#endif\n'
+                            'int main() { return a() + b(); }\n')
+        self.units(a='-DF', b='-DG')
+        status, out = self.told(source)
+        self.assertEqual(status, 12)
+        self.assertIn('linked with low-a, b, and with -DF=1 -DG=1 as they are', out)
 
     def test_a_missing_name_is_looked_up_in_the_libraries(self):
         self.build('linux-gcc', ['vtr_b', 'vtr_low_a'])
