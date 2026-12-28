@@ -2925,6 +2925,23 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N-new.** A check that notices LLVM #230940, where Clang for Windows loses a value
+  on its way out of a `try` and a destructor may act twice
+  (`bug-reports/clang/003-value-lost-between-exception-pads/`). (The PC's lead asked for
+  it, 2026-12-28.)
+  - [x] Looked for once by hand, with a pass over the optimized code
+    (`find_lost_values.cpp` there): 1244 of windows-clang's 1250 translation units, in 14
+    minutes. One function has it, `take_back` in
+    `hal/windows/audio-effect-windows/src/install_steps.cpp`: `last_`, the step last
+    announced, is lost when a part throws and then `progress` throws too. Read, not run:
+    an announcement would be missed or come twice, and nothing is undone twice.
+  - [ ] The other 6 did not compile alone: three tests of `crypto` that were renamed
+    meanwhile, and `audio_effect_windows_night_install.cpp`, `tls`' `interop_peer.cpp` and
+    `contour_dll.cpp`, whose generated files were not built.
+  - [ ] The pass in a build of windows-clang, as a check: `catch_on_stack.cpp` in
+    `cmake/toolchains/` is loaded there already.
+  - [ ] A contract test with the report's `example.cpp` that fails when a new Clang gets
+    it right, so that nobody goes on looking for it.
 - [ ] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
   - [ ] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
     break a rule and the first three stories. A shell loop with a process for each seed
