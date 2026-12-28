@@ -2959,9 +2959,17 @@ Done:
 
 ## N. Other tools
 
-- [ ] **N167.** `check.py test` names every failed test in its last line. A run piped into
-  `tail` cut the failure off, and a red test stood for seven hours. (From the self-review
-  of a Pico 2's sound, 2026-12-28.)
+- [ ] **N168.** From the self-review of tools batch 26 (2026-12-28).
+  - [ ] `commit_checks.py` compiles the mutants of old entries near a changed line: one
+    that N165 broke passed every check until the closing run.
+  - [ ] `mutate.py --near-hunks` says in its last line how many of the entries that it
+    left out have no recorded run on this machine.
+  - [ ] `frames.py list --image` may miss a frame that is elided into a plain function and
+    whose resume part is inlined there too: a test, or a sentence in the README.
+  - [ ] C23, A48 and A49 look partly done: compare each with the tools and close what is.
+- [ ] **N167.** `check.py test` names every failed test in its last line, with its first
+  failure; `gate` too (C21). A run piped into `tail` cut the failure off, and a red test
+  stood for seven hours. (From the self-review of a Pico 2's sound, 2026-12-28.)
 - [x] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
   - [x] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
     break a rule and the first three stories, and stops at 100 of them or where a repeat

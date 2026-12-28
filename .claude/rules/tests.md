@@ -315,14 +315,15 @@ Verification names the file. Where a composition's spec holds a library's mutati
   its test, filter or oracle changes, not in a batch at the end. Never `--since main`
   mid-work on a tool spec whose oracles share one glob: it selects them all. A gate without
   `--only` fails at its start while an entry of the branch has no verdict.
-- After a code edit, rerun with `--spec F --since main` (the entries added since main
-  and those whose verdict the change can affect; it says what it left out and why), one
-  spec per background job, smallest first, QEMU-oracle entries last (`--match`). Run
+- After a code edit, rerun with `--spec F --since main` (the entries added since main and
+  those whose verdict the change can affect; it says what it left out and why), one spec
+  per background job, smallest first, QEMU-oracle entries last (`--match`). Run
   `--estimate` first. A batch closes with `--since main --skip-proven`, which runs what
-  the batch can affect and is not proven at this code; add `--all-inputs` when it
-  changed a library that other components' tests are built from. When that selects more
-  than the tier holds, a batch closes with `--since origin/main --near-hunks 5`: the
-  entries near the changed lines, and those that never ran.
+  the batch can affect and is not proven at this code; add `--all-inputs` when it changed
+  a library that other components' tests are built from. When that selects more than the
+  tier holds, a batch closes with `--since origin/main --near-hunks 5`: the entries near
+  the changed lines, and those of the branch that never ran. It does not see a change that
+  acts through a shared header or test helper: choose those entries by hand.
 - **A test meant to cross a threshold asserts that its input crosses it** (a head past
   the headroom, more fields than the inline table, a body past the buffer): a check
   that the size exceeds the threshold, beside the behavior. Inputs that only seem large
