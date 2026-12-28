@@ -100,9 +100,9 @@ task is in any of the three calls panics: the task would go on with a port that 
 | the size of a port, without its UART | 384 bytes |
 | `read_line`, in the frame of its caller | 64 bytes, 96 with a token; no frame of its own |
 | `write`, a frame of its own (64 bits) | 272 bytes with Clang, 552 with GCC, as `serial_port_write_test` has it; 8 more with a token |
-| `ask`, a frame of its own (64 bits) | 432 bytes with Clang, 1,032 with GCC |
+| `ask`, a frame of its own (64 bits) | 440 bytes with Clang, 1,040 with GCC |
 | silence on the wire before a question goes out | `line_pause()`, or `line_rules::pause`. A program that asks once a second waits for nothing; one that asks again at once has its answer after 127 ms, not 26 (4 characters each way at 9600 baud, a device that takes 20 ms) |
-| longest wait of an `ask` whose turn has come | the patience of the question before, that silence, and twice its own patience |
+| longest wait of an `ask` whose turn has come | the patience of the question before, that silence, and twice its own patience. The first two patiences count 10 s at most (`longest_owed`, a choice, not measured on a device), so one with `duration::max()` holds nothing back once it has its answer or is given up |
 | longest silence of the UART in a `write` | the time of 128 characters, and `line_pause()` more: 0.25 s at 9600 baud |
 | characters that one poll takes | 256 |
 | silence after `start()` until a line counts as whole (`line_pause`) | 100 ms, or four characters when they take longer (147 ms at 300 baud) |
@@ -130,8 +130,11 @@ One task reads at a time. The port belongs to one core, and to its loop.
   when that one is asked before it is here. The port then waits out the patience of that
   one too, so the question behind it has its own answer. When the device is late by more
   than another patience, or twice in a row, each question may get the answer before its
-  own, until the program pauses. Be patient for longer than the device ever takes. A
-  device that numbers its answers settles it.
+  own, and nothing tells of it, until the program lets the device catch up. Be patient for
+  longer than the device ever takes. A device that numbers its answers settles it.
+- **A second line that comes later than the pause** (100 ms) behind the first is taken for
+  the answer to the next question, when that one is out by then. Start the port with a
+  `line_rules::pause` longer than the gap.
 - **A device that also sends unasked cannot be asked safely.** A line of its own that
   comes behind the question, or while it goes out, is taken for the answer. Read such a
   device with `read_line`.
@@ -165,7 +168,7 @@ One task reads at a time. The port belongs to one core, and to its loop.
 - `serial_port_write_test` (26 cases): when a write ends, the loop beside it, a UART that
   stands still at each moment, a token, a stop, a start and a destroyed task, several
   writers in random order, and questions in turns.
-- `serial_port_ask_test` (12 cases): each way in which an answer can be left over for the
+- `serial_port_ask_test` (17 cases): each way in which an answer can be left over for the
   next question, and random wires on which all of them happen: an answer belongs to the
   question that was asked, or came later than its patience.
 - The drivers of three UARTs pass both contracts of `testing/contract.hpp` on their

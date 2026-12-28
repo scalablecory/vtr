@@ -123,13 +123,16 @@ than whether it works: what does the person see when it does not?
   asks once a second nothing. The alternative, to take the first line at once, gave the
   weight of one parcel to the next. Behind a question that had no answer, the first line
   pays nothing, and the patience is waited out: else one late answer gives each parcel
-  from then on the weight of the one before. A wire that is never quiet is a failure of
-  its own, since its cure is another than that of a silent device; that a device is silent
-  is an outcome. What no port can tell: an answer that comes later than its patience, a
-  line that the device sends unasked behind the question, and an echo. Tasks that ask or
-  write take turns in the order in which they came, and a question's turn ends with its
-  answer or its patience: two tasks that ask one scale is what a person writes. A
-  `read_line()` beside an `ask()` panics, since a line does not say for whom it is.
+  from then on the weight of the one before. What is owed ends after 10 s at most, a
+  choice that was not measured on a device: who asks with `duration::max()` means "until
+  it answers", and not that no label is printed after it. A wire that is never quiet is a
+  failure of its own, since its cure is another than that of a silent device; that a
+  device is silent is an outcome. What no port can tell: an answer that comes later than
+  its patience, a second line later than the pause, a line that the device sends unasked
+  behind the question, and an echo. Tasks that ask or write take turns in the order in
+  which they came, and a question's turn ends with its answer or its patience: two tasks
+  that ask one scale is what a person writes. A `read_line()` beside an `ask()` panics,
+  since a line does not say for whom it is.
 
 ### What each costs
 
@@ -141,7 +144,7 @@ Sizes are of 64 bits (GCC, on the simulated Pi).
 | a question to the firmware | 64 in the frame that asks, no frame of its own | nothing |
 | `pi::screen` | 256 | nothing; the picture is the firmware's memory |
 | `pi::text_screen<640, 360>` | 4,032, with its cells | nothing |
-| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (272 bytes with Clang, 552 with GCC) and each `ask()` (432 and 1,032) |
+| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (272 bytes with Clang, 552 with GCC) and each `ask()` (440 and 1,040) |
 | `usb::any_scanner` | 1,328 | frames for the sockets, each scanner and each hub, two for each line read; buffers of 2 KB |
 | `usb::any_keyboard` | 4,840 | as the scanner |
 | `pi::watchdog` | 24 | nothing |

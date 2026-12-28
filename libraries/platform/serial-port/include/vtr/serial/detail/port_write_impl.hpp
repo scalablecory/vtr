@@ -96,7 +96,7 @@ auto port<Uart, Characters>::exchange(Time& time, std::string_view text, io::can
         if (now >= quiet && waiter_ == nullptr)
           break;
         free = std::min(free, now);
-        if (now - free >= pause_ + reply.patience)
+        if (now - free >= pause_ + std::min(reply.patience, longest_owed))
           vtr::raise<vtr::io_failure>(ask_error::never_quiet);
       } else if (!unsent_) {
         next = std::max(quiet, std::min(owed_, now + pause_)); // the answer may come sooner
@@ -109,7 +109,7 @@ auto port<Uart, Characters>::exchange(Time& time, std::string_view text, io::can
     settling_ = dropping_ = after_cr_ = false;
     doubted_ = unanswered_;
     unsent_ = unanswered_ = true;
-    owed_ = time::instant{} + reply.patience;
+    owed_ = time::instant{} + std::min(reply.patience, longest_owed);
     last = time.now();
   }
 
@@ -137,9 +137,10 @@ auto port<Uart, Characters>::exchange(Time& time, std::string_view text, io::can
   }
   if constexpr (asks) {
     unsent_ = false;
-    owed_ = time.now() + reply.patience;
+    const time::instant out = time.now();
+    owed_ = out + std::min(reply.patience, longest_owed);
     io::cancel_source late;
-    const typename Time::deadline bound(time, late, owed_);
+    const typename Time::deadline bound(time, late, out + reply.patience);
     const auto line = co_await read_line(reply.room, late.token());
     if (line)
       answered();

@@ -31,12 +31,24 @@ using vtr::time::seconds;
 
 namespace {
 
+// The simulated UART, and when the port last gave it the first character of a question.
+struct noting_wire : serial::testing::sim_receiver {
+  explicit noting_wire(const vtr::sim::world& of) : in(&of) {}
+  void send(char letter) noexcept {
+    if (letter == 'Q')
+      asked = in->now();
+    serial::testing::sim_receiver::send(letter);
+  }
+  const vtr::sim::world* in;
+  instant asked{};
+};
+
 // A device that is asked, on a wire of 9600 baud.
 struct table {
   vtr::sim::test_bench own{1};
   vtr::sim::test_bench& on;
-  serial::testing::sim_receiver wire{};
-  serial::port<serial::testing::sim_receiver&> port;
+  noting_wire wire{on.world};
+  serial::port<noting_wire&> port;
 
   table() : table(own) {}
   explicit table(vtr::sim::test_bench& bench)
@@ -150,6 +162,26 @@ TEST_CASE("serial ask: a question that lay in a UART that stood still has its pa
   }(at));
 }
 
+TEST_CASE("serial ask: one that was left in a UART that stood still, and has no end, is owed for a "
+          "while") {
+  table at;
+  at.run([](table& t) -> task<void> {
+    co_await t.sleep(seconds(1));
+    t.wire.stands_still = true;
+    CHECK_EQ(co_await t.ask("Q1\r\n", duration::max()), "stands still");
+    t.answers(milliseconds(100));
+    t.wire.on_line = [answer = t.wire.on_line](std::string_view question) {
+      if (question != "Q1")
+        answer(question);
+    };
+    t.wire.goes_on();
+    const instant began = t.on.world.now();
+    CHECK_EQ(co_await t.ask("Q2\r\n", seconds(1)), "A2");
+    CHECK(t.on.world.now() - began >= serial::longest_owed);
+    CHECK(t.on.world.now() - began <= serial::longest_owed + milliseconds(300));
+  }(at));
+}
+
 TEST_CASE("serial ask: an answer that came while the loop was busy is not the next one's") {
   for (const int busy : {13, 20, 50, 300}) { // it comes 10 ms after the first one's patience
     table at;
@@ -194,6 +226,89 @@ TEST_CASE("serial ask: the second line of an answer is nobody's") {
       CHECK_EQ(co_await t.ask("Q3\r\n", milliseconds(500)), "A3");
     }(at));
   }
+}
+
+TEST_CASE("serial ask: a second line later than the pause is kept out by a longer pause") {
+  for (const bool cured : {false, true}) {
+    table at;
+    if (cured) {
+      at.port.stop();
+      at.port.start({.pause = milliseconds(200)});
+    }
+    at.wire.on_line = [&at](std::string_view question) {
+      const std::string name(question.substr(1));
+      at.after(milliseconds(60), "A" + name + "\r\n");
+      at.after(milliseconds(210), "gross" + name + "\r\n");
+    };
+    at.run([](table& t, bool right) -> task<void> {
+      co_await t.sleep(seconds(1));
+      CHECK_EQ(co_await t.ask("Q1\r\n", milliseconds(500)), "A1");
+      CHECK_EQ(co_await t.ask("Q2\r\n", milliseconds(500)), right ? "A2" : "gross1");
+      CHECK_EQ(co_await t.ask("Q3\r\n", milliseconds(500)) == "A3", right);
+    }(at, cured));
+  }
+}
+
+TEST_CASE("serial ask: a long patience holds the wire only while its question waits, and a little "
+          "longer when there is a doubt") {
+  for (const duration patience : {seconds(600), duration::max()}) {
+    table at;
+    int asked = 0;
+    at.wire.on_line = [&](std::string_view question) { // the first question has no answer
+      if (++asked > 1)
+        at.after(milliseconds(100), "A" + std::string(question.substr(1)) + "\r\n");
+    };
+    at.run([](table& t, duration long_one) -> task<void> {
+      co_await t.sleep(seconds(1));
+      CHECK_EQ(co_await t.ask("Q1\r\n", seconds(2)), "nothing");
+      const instant began = t.on.world.now();
+      CHECK_EQ(co_await t.ask("Q2\r\n", long_one), "A2");
+      CHECK_EQ(co_await t.ask("Q3\r\n", seconds(2)), "A3");
+      CHECK(t.on.world.now() - began >= serial::longest_owed);
+      CHECK(t.on.world.now() - began <= serial::longest_owed + milliseconds(300));
+    }(at, patience));
+  }
+}
+
+TEST_CASE("serial ask: a question without an end that was given up is owed for a while, over a "
+          "start too") {
+  for (const bool answers : {false, true}) {
+    table at;
+    int asked = 0;
+    at.wire.on_line = [&](std::string_view question) {
+      if (++asked > 1 || answers)
+        at.after(asked == 1 ? seconds(8) : milliseconds(100),
+                 "A" + std::string(question.substr(1)) + "\r\n");
+    };
+    at.run([](table& t, bool late) -> task<void> {
+      co_await t.sleep(seconds(1));
+      std::string first = "gone";
+      const leaves one = begin(t.note("Q1\r\n", duration::max(), first));
+      co_await t.sleep(milliseconds(50));
+      one.handle.destroy();
+      t.port.stop();
+      t.port.start();
+      const instant began = t.on.world.now();
+      CHECK_EQ(co_await t.ask("Q2\r\n", seconds(1)), "A2");
+      CHECK(t.on.world.now() - began >= (late ? seconds(8) : milliseconds(9'900)));
+      CHECK(t.on.world.now() - began <= (late ? milliseconds(8'300) : milliseconds(10'300)));
+      CHECK_EQ(first, "gone");
+    }(at, answers));
+  }
+}
+
+TEST_CASE("serial ask: without an end to its patience it still says that the wire is never quiet") {
+  table at;
+  std::function<void()> noise = [&] {
+    at.wire.arrives({0, serial::flaw::damaged});
+    if (at.on.world.now() < instant{} + seconds(20))
+      at.on.world.after(milliseconds(90), noise);
+  };
+  noise();
+  at.run([](table& t) -> task<void> {
+    CHECK_EQ(co_await t.ask("Q1\r\n", duration::max()), "never quiet");
+    CHECK(t.on.world.now() <= instant{} + serial::longest_owed + milliseconds(300));
+  }(at));
 }
 
 TEST_CASE("serial ask: a device that sends something behind its line's end answers each time") {
@@ -274,15 +389,23 @@ TEST_CASE("serial ask: its failure has words") {
 
 namespace {
 
-// What may happen on one wire. A device that keeps to all but the first two is honest.
+// What may happen on one wire.
 struct habits {
-  double late = 0;   // an answer comes after its patience
+  double late = 0;   // an answer comes after its patience, and within another one
   double silent = 0; // or not at all
   double second_line = 0, tail = 0, noise = 0;
   double leaves = 0;  // the task that asks is destroyed
   double busy = 0;    // the loop stands still
   double restart = 0; // the port is stopped, and started
   double still = 0;   // the UART's clock is off for a while
+};
+
+// A line of the device, "A17" say.
+struct sent_line {
+  std::string text;
+  std::size_t question; // that it answers: a place in random_wire::heard
+  instant whole;        // when its end arrives
+  bool late;            // that is after the patience, by the device's own clock
 };
 
 // Tasks that ask "Q17" and so on, and a device that answers "A17", and behind it "B17".
@@ -306,49 +429,60 @@ struct random_wire {
     if (found == std::string_view::npos)
       return;
     const std::string name(text.substr(found + 1));
-    // Two late ones in a row, or one that is later than another patience, are taken for more than
-    // one question's: the port cannot know which of the two is still to come.
-    const bool may_be_late = !missed;
-    missed = likely(how.silent);
-    if (missed)
+    // Two late ones in a row, or one that is later than another patience, may cost more than one
+    // question: the port cannot know which of the two is still to come.
+    const bool may_be_late =
+        lines.empty() || !lines.back().late || lines.back().question + 1 != heard.size();
+    const std::size_t question = heard.size();
+    heard.push_back(name);
+    if (likely(how.silent))
       return;
-    const duration answer_takes = sending("A" + name + "\r\n");
-    // Within its patience, whole; or later.
-    const duration in_time = milliseconds(patience_ms) - answer_takes - milliseconds(5);
+    const duration patience = milliseconds(patience_ms);
+    const duration takes = sending("A" + name + "\r\n");
+    const duration in_time = patience - takes - milliseconds(5); // whole within its patience
     duration later = up_to(static_cast<std::uint64_t>(in_time.ns / 1'000'000));
-    if (may_be_late && likely(how.late)) {
-      missed = true;
-      later = milliseconds(patience_ms) + up_to(patience_ms);
-      last_late = std::max(last_late, at.on.world.now() + later + answer_takes + milliseconds(100));
-    }
+    if (may_be_late && likely(how.late))
+      later = in_time + up_to(patience_ms - 5); // or within another one
     std::string tail = likely(how.tail) ? (likely(0.5) ? "\x03" : "> ") : "";
     at.after(later, "A" + name + "\r\n" + tail);
+    const instant now = at.on.world.now();
+    lines.push_back({"A" + name, question, now + later + takes, later + takes > patience});
     if (likely(how.second_line)) {
       const duration gap = up_to(80);
-      at.after(later + answer_takes + gap, "B" + name + "\r\n");
-      // It is the only one when the first is lost, and then it can be too late.
-      const duration both = later + answer_takes + gap + answer_takes;
-      const bool loses = how.noise + how.busy + how.restart + how.still > 0;
-      if (loses && both > milliseconds(patience_ms))
-        last_late = std::max(last_late, at.on.world.now() + both + milliseconds(100));
+      const duration both = later + takes + gap + takes;
+      if (both >= patience + patience || (both > patience && !may_be_late))
+        return;
+      at.after(later + takes + gap, "B" + name + "\r\n");
+      lines.push_back({"B" + name, question, now + both, both > patience});
     }
   }
 
-  // One question, and the rule: its answer, or one that came too late for another.
+  // One question, and the rule. Its answer; or, for one question and no more, a line that was late
+  // for the question just before it, and whole after this one was given to the UART.
   task<void> asks(int number) {
     const std::string name = std::to_string(number);
-    const instant began = at.on.world.now();
     const std::string got = co_await at.ask("Q" + name + "\r\n", milliseconds(patience_ms));
+    const instant given = at.wire.asked;
     ++ended;
     at.on.note("Q{} -> {}", number, got);
+    if (got == "nothing" || got == "closed" || got == "stands still" || got == "never quiet")
+      co_return;
     // Noise may cost the first line; then the tail begins the second: "> B17".
-    if (got.ends_with("A" + name) || got.ends_with("B" + name)) {
+    const auto from = std::ranges::find_if(
+        lines, [&](const sent_line& each) { return got.ends_with(each.text); });
+    at.on.must(from != lines.end(), "Q{} got {}, which nobody sent", number, got);
+    const std::string& of = heard[from->question];
+    if (of == name) {
       ++answered;
-    } else if (got != "nothing" && got != "closed" && got != "stands still" &&
-               got != "never quiet") {
-      at.on.must(last_late != instant{} && began <= last_late, "Q{} got {}, and nothing was late",
-                 number, got);
+      co_return;
     }
+    at.on.must(from->late, "Q{} got {}, which was in time for its own", number, got);
+    at.on.must(from->whole >= given, "Q{} got {}, which was here before it went out", number, got);
+    at.on.must(from->question + 1 < heard.size() && heard[from->question + 1] == name,
+               "Q{} got {}, of a question further back", number, got);
+    at.on.must(std::ranges::find(paid, of) == paid.end(),
+               "Q{} got {}, and it has cost a question already", number, got);
+    paid.push_back(of);
   }
   task<void> person(int first) {
     for (int n = first; n < first + 6; ++n) {
@@ -401,8 +535,9 @@ struct random_wire {
   static constexpr std::int64_t patience_ms = 200;
   table at;
   habits how;
-  instant last_late{}; // until when a late answer may still be on the wire
-  bool missed = false; // the last question had no answer in time
+  std::vector<std::string> heard; // the questions, "17", in the order in which the device had them
+  std::vector<sent_line> lines;   // all that it answered
+  std::vector<std::string> paid;  // the questions whose late line went to another
   int ended = 0, answered = 0;
 };
 

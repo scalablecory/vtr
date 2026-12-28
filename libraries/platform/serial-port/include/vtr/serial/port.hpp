@@ -97,6 +97,11 @@ struct line_rules {
   time::duration pause{};
 };
 
+// How long an ask() waits for the answer to the question before it at most, also when that one had
+// more patience. No scale takes so long, and a program that asks with duration::max() means "until
+// it answers", not that nothing may be asked or printed after it.
+inline constexpr time::duration longest_owed = time::seconds(10);
+
 // What a port has given, and what it has dropped and why (the comment above).
 struct line_stats {
   std::uint64_t lines = 0; // given to read_line()
@@ -170,22 +175,26 @@ public:
   // answer or its patience. A write() behind it may wait for that long.
   //
   // A question goes out only on a quiet wire that owes nothing: when the question before has its
-  // answer or its patience is over, also when that one's task is gone, and when nothing has come
-  // for line_pause() (or line_rules::pause). What came until then is thrown away: old lines, the
-  // second line of an answer, what a device sends behind a line's end.
+  // answer or its patience is over (longest_owed at most, once that one waits no more), also when
+  // that one's task is gone or the port was started anew, and when nothing has come for
+  // line_pause() (or line_rules::pause). What came until then is thrown away: old lines, what a
+  // device sends behind a line's end, and the second line of an answer when it comes within that
+  // pause.
   //
   // THE PAUSE LIMITS HOW OFTEN A DEVICE CAN BE ASKED: 100 ms lie between an answer and the next
   // question, also when all was well, since the port cannot know that the answer has no second
   // line. A device that takes 20 ms at 9600 baud is asked eight times a second at most, not ten. A
-  // program that leaves 100 ms between its questions by itself waits for nothing. The longest wait:
-  // the patience of the question before, then line_pause() and its own patience until the wire is
-  // quiet, then its patience again.
+  // program that leaves 100 ms between its questions by itself waits for nothing. The longest wait
+  // once its turn has come: longest_owed for the question before, then the pause and longest_owed
+  // until the wire is quiet (with a shorter patience that instead, for each), then its patience.
   //
   // A line has no name on it. What the port cannot tell from the answer:
   //  - a line that the device sends by itself, behind the question or while it goes out. A device
   //    that also sends unasked cannot be asked safely: read it with read_line().
   //  - an echo. On two wires (RS-485) many adapters hear what they send, and the question comes
   //    back as the answer. Switch the echo off.
+  //  - the second line of an answer, when it comes later than the pause and the next question is
+  //    out by then: start the port with a line_rules::pause that is longer than that gap.
   //  - an answer that comes later than its patience, when the next question is out by then: be
   //    patient for longer than the device ever takes. One that is late by less than another
   //    patience costs that one question alone: when a question had no answer, the port waits out

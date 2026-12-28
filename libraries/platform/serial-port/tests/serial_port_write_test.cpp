@@ -472,6 +472,8 @@ TEST_CASE("serial port ask: right behind a reader that was canceled it asks, and
       over = true;
     }(at, stop.token(), ended, had_a_line));
     co_await at.sleep(milliseconds(10));
+    at.wire.sends(at.world, "99.99 kg\r\n"); // an old line, which nobody has taken from the UART
+    at.holds_the_loop(milliseconds(50));
     stop.request_cancel();
     CHECK(!ended);
     std::array<char, 32> room;

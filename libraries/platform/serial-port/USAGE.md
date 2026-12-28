@@ -172,13 +172,18 @@ parcel 19: no label, the serial port sends nothing
 
 ### Can I trust an answer?
 
-A line does not say which question it answers. Three things make `ask` give you a wrong
+A line does not say which question it answers. Four things make `ask` give you a wrong
 one that looks right:
 
 - **The scale also sends by itself.** A line of its own that comes behind the question is
   taken for the answer. Read such a scale with `read_line`.
 - **The scale takes longer than your patience.** Its answer is then the next question's.
-  Be patient for longer than it ever takes: two seconds cost nothing when it is fast.
+  With a scale that is always too slow, each weight is the one of the parcel before, and
+  nothing tells you. So be patient for longer than its slowest answer: two seconds cost
+  nothing when it is fast.
+- **The scale sends a second line, and late.** `ask` throws it away when it comes within a
+  tenth of a second behind the first. When yours takes longer, say how long at the start,
+  with room to spare: `port.start({.pause = milliseconds(300)})`.
 - **The adapter sends an echo.** On two wires (RS-485) many hear what they send, and your
   own `S` comes back as the answer. Switch the echo off.
 
