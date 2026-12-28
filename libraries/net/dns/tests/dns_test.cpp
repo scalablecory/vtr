@@ -882,8 +882,7 @@ TEST_CASE("dns: a watched lookup is told each query's wait, its server and the d
   // The servers in order each round, the first round's 2 s, then 4 s for each of the next
   // two, each from the moment its query left (the server's log has it a link's delay later).
   const lab<>::endpoint servers[] = {first, second, first, second, first, second};
-  const duration waits[] = {seconds(2), seconds(2), seconds(4), seconds(4), seconds(4),
-                            seconds(4)};
+  const duration waits[] = {seconds(2), seconds(2), seconds(4), seconds(4), seconds(4), seconds(4)};
   const auto* logs = t.scripts;
   for (std::size_t i = 0; i < 6; ++i) {
     const wait_record& w = watch.waits[i];

@@ -157,8 +157,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
                                                                    const name& q,
                                                                    std::uint16_t type,
                                                                    time::duration wait,
-                                                                   io::cancel_token stop,
-                                                                   W watch)
+                                                                   io::cancel_token stop, W watch)
     -> vtr::task<attempt> {
   attempt a;
   if (!last.socket || !(last.to == server)) {
