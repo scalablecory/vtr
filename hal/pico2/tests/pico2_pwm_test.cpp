@@ -225,7 +225,9 @@ TEST_CASE("pico watchdog: a time that it cannot count panics") {
   dog.start(nanoseconds(1));
   CHECK_EQ(board.dog.left(), 1u); // never shorter than asked
   dog.start(milliseconds(16'777));
-  for (const duration wrong : {duration{}, milliseconds(-1), seconds(17), duration{INT64_MAX}}) {
+  // 4296 s in microseconds, cut to 32 bits, would be a second.
+  for (const duration wrong :
+       {duration{}, milliseconds(-1), seconds(17), seconds(4'296), duration{INT64_MAX}}) {
     const auto [died, said] = vtr::testing::panics_with([&] { dog.start(wrong); });
     CHECK(died);
     CHECK(said.find("up to 16.7 seconds") != std::string::npos);

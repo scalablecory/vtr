@@ -190,5 +190,8 @@
  {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "part >= 0 && part <= 1", "to": "part <= 1", "test": "pwm_say_test", "filter": "duty takes parts", "why": "a negative part is taken"},
  {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "part <= 1 && period <= UINT32_MAX", "to": "part <= 1", "test": "pwm_say_test", "filter": "duty takes parts", "why": "a rate too slow for the period's 32 bits is taken"},
  {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "period + 0.5", "to": "period", "test": "pwm_say_test", "filter": "rounded to the nearest", "why": "a period is cut off, not rounded"},
- {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "whole * part + 0.5", "to": "whole * part", "test": "pwm_say_test", "filter": "rounded to the nearest", "why": "the active part is cut off, not rounded"}
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "whole * part + 0.5", "to": "whole * part", "test": "pwm_say_test", "filter": "rounded to the nearest", "why": "the active part is cut off, not rounded"},
+ {"file": "libraries/platform/pwm/examples/pwm_cooler.hpp", "from": "    if (was_set)\n", "to": "    if (was_set || true)\n", "test": "pwm_pico2_test", "filter": "takes no speed for eight seconds", "why": "a fan that keeps its old speed for ever feeds the watchdog"},
+ {"file": "libraries/platform/pwm/examples/pwm_cooler.hpp", "from": "    was_set = set.has_value();", "to": "    was_set = was_set && set.has_value();", "test": "pwm_pico2_test", "filter": "takes its speed again in time", "why": "one speed that was refused restarts the board"},
+ {"file": "libraries/platform/pwm/examples/pwm_cooler.hpp", "from": "co_await fan.apply(vtr::pwm::duty(25'000, 1));", "to": "co_await fan.apply(vtr::pwm::duty(25'000, 0.3));", "test": "pwm_pico2_test", "filter": "the fan follows the box", "why": "the fan stays slow after the end"}
 ]

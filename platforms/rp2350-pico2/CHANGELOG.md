@@ -10,4 +10,5 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   and puts the pins of the program's list at their levels.
 - Three programs: `pico2_blink`, `pico2_heat_lamp`, the lamp of `ti`'s guide, and
   `pico2_cooler`, the fan of `pwm`'s.
-- Known hazards: "Another board with the same chip".
+- Known hazards: "Another board with the same chip", "What an earlier program can leave after
+  a debugger's restart".

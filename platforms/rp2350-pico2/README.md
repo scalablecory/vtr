@@ -83,6 +83,9 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
 - **Another board with the same chip**: every RP2350 takes the file, and nothing on a board
   says which it is. GPIO 25 is a lamp on a Pico 2, and may be anything elsewhere. A first
   Pico (RP2040) refuses the file by its family.
+- **What an earlier program can leave after a debugger's restart**: the regulator's
+  voltage, the access rules and two more, which the start-up does not write. Pulling the
+  plug ends them; `tests/README.md` has the whole list.
 
 ## Not supported
 

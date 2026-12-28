@@ -107,9 +107,12 @@ volatile bool a_pico_2 = false;
 constexpr std::uintptr_t systick = 0xe000e010, icsr = 0xe000ed04, scr = 0xe000ed10,
                          cfsr = 0xe000ed28, mpu = 0xe000ed94;
 [[maybe_unused]] void again() noexcept {
-  volatile std::uint32_t* const been_here = __stack_bottom + 1; // nothing clears it
+  volatile std::uint32_t* const been_here = __stack_bottom + 1; // nothing clears these two
+  volatile std::uint32_t* const first_frame = __stack_bottom + 2;
+  const auto here = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
   if (*been_here != begun_mark) {
     *been_here = begun_mark;
+    *first_frame = here;
     at(systick + 4) = 100;
     at(systick) = 7;
     at(scr) = 4 | 2;
@@ -125,9 +128,8 @@ constexpr std::uintptr_t systick = 0xe000e010, icsr = 0xe000ed04, scr = 0xe000ed
   }
   std::uint32_t control, limit;
   asm volatile("mrs %0, control\n\tmrs %1, msplim" : "=r"(control), "=r"(limit));
-  const auto here = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
   expect(control == 0 && limit == reinterpret_cast<std::uintptr_t>(__stack_bottom) &&
-             here > limit && here < limit + 16 * 1024,
+             here == *first_frame,
          "a second start has the main stack");
   expect((at(systick) & 3) == 0 && at(scr) == 0 && at(mpu) == 0, "and none of the first's timer");
   expect((at(icsr) & 1u << 26) == 0 && !is_pending(other_line), "nothing pends to end a sleep");

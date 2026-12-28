@@ -277,8 +277,9 @@ TEST_CASE("pwm slice: stop() leaves the pins inactive, and nothing wakes the pro
     CHECK_EQ(board.block.until_interrupt(), 0u);
   }
   CHECK(!hook.done);
-  // The waiting task's frame goes with the wrap that ends its wait.
+  // The waiting task's frame goes with the wrap that ends its wait. A wrap interrupts no more.
   both.board.block.registers.raise(rp2350::pwm_regs::intr, 1);
+  CHECK(!both.board.block.interrupt());
   CHECK(both.board.until(hook.done));
 }
 

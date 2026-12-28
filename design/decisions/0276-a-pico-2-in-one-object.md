@@ -97,6 +97,7 @@ on a board: QEMU has no RP2350.
   4, 7 and 8 on QEMU's Cortex-M33.
 - `pico2_computer_test`: items 1 to 5 on the simulated Pico. `pico2_ends_test`: item 3.
   `pico2_wires_test`: items 5 and 10. `pico2_pwm_test`: items 3 and 11.
-  `ti_lamp_pico2_test`: item 6, with a whole program.
+  `ti_lamp_pico2_test` and `pwm_pico2_test`: items 6 and 11, with whole programs.
+- `pico2_ends_test` and `rp2350_clocks_test`: item 7's clocks, on models whose clocks stop.
 - RP2350 datasheet: 5.5.2 and 5.5.3 (UF2), 5.9.5 (image definition), 7.5 (resets), 8.1
   (clocks), 8.5 (ticks), 9 (GPIO), 12.1 (UART), 12.2 (I2C), 12.8 (timer).
