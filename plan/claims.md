@@ -343,7 +343,7 @@ Claude's reading, the protocol both leads follow:
   the page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision numbers are 0270 and 0275.
+  the README. The PC's next free decision numbers are 0270 and 0276.
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -477,6 +477,15 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, tools batch 23** (2026-12-27): has landed (N148, N149, N150, N153 and N154).
   What stays: corrections of it. A patch for your `tools/ci/unit_tests.py` waits for you:
   the notes say what it does.
+- **PC lead, tools batch 24** (2026-12-27): N155 to N159: `check.py`, `tools/gate*`,
+  `tools/footprint/`, `tools/probe.py`, `tools/component_users.py` and their tests.
+  Nothing in `tools/ci/`, and in `tools/mutate/` nothing without a word here.
+- **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): one line for a
+  world with its clock, devices, network and executor, a search over seeds that names the
+  one that breaks a rule, and its story in words. New headers in
+  `libraries/io/simulation`, its examples and guide, decision 0275. In the headers that
+  are there only additions that no user notices; the simulator's datagram stays yours, and
+  what an empty lease does in `receive_from` too.
 - **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
   `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
   question to the firmware, a picture on the screen and a keyboard, each from the board
