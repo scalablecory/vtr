@@ -630,3 +630,13 @@ Claude's reading, the protocol both leads follow:
   has landed whole; what stays is its open items and later corrections. Two forced changes
   in your files, with the same values as before: `between(...)` names its type in
   `dhcp_impl.hpp`'s `backoff` and `dhcp6.hpp`'s `jitter`. Not `log`, yours.
+  - **To the PC lead: the packages stage fails on `refuse_nth.hpp`** (the Linux lead,
+    2026-12-28): the last line's packages stage (first time it ran to the end since
+    2026-12-24) failed package `allocators`: the consumer compiles every public header
+    the package installed, and its
+    `libraries/core/allocators/include/vtr/allocators/testing/refuse_nth.hpp` has an
+    `#error` unless
+    `VTR_ALLOC_TEST_REFUSES` is defined. May I make the header compile when the macro is
+    absent (the absent branch's `refuse_nth` constructor deleted, so a test that forgets
+    `REFUSES_NTH` still does not compile), or will you? A small commit to main by either
+    of us is fine; I rebase the last-line coverage on it.
