@@ -22,19 +22,24 @@ API:
   last write that succeeded; none before the first, and none after a failed write, since
   a cut word leaves the latch holding a mix of two words). `spi_mode_required` (mode 0)
   and `max_hz` (50 MHz) for the binding; `volts(code, vref)`.
-- `vtr/ti/tmp117.hpp` (`vtr::ti::tmp117`): `sensor<I2c, Delay>`: `probe()` (Device_ID
-  low 12 bits 0x117, else `wrong_id`; then EEPROM_Busy polled clear: writes during the
-  POR load are ignored by the part), `configure(config)` (`config::valid()` first, else
+- `vtr/ti/tmp117.hpp` (`vtr::ti::tmp117`): `sensor<I2c, Delay>`: `probe()` (Device_ID low
+  12 bits 0x117, else `wrong_id`; then EEPROM_Busy polled clear: writes during the POR
+  load are ignored by the part), `configure(config)` (`config::valid()` first, else
   `out_of_range` before the bus; mode, CONV, AVG, DR/Alert, read back: `verify_failed`),
   `start_one_shot()`, `data_ready()`, `read()` (refuses the reset value 0x8000 as
-  `not_ready` and anything outside -60 to +160 °C as `bad_value`), `measure()`
-  (one-shot, waited for), `soft_reset()`. `decode_temperature(bytes)` is the parser,
-  `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per LSB).
+  `not_ready` and anything outside -60 to +160 °C as `bad_value`), `measure()` (one-shot,
+  waited for), `latest(config)` (the newest reading of a sensor that converts by itself,
+  which it sets up first when it has to: a new sensor or one that lost its power; `empty`
+  when there is none since the last look), `soft_reset()`. `decode_temperature(bytes)` is
+  the parser, `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per
+  LSB).
 
 Examples: `examples/ti_thermometer.cpp` (a TMP117 read, waiting), `examples/ti_loop.cpp`
 (read from a program's own loop), `examples/ti_voltage.cpp` (the DAC8830 set in volts),
-`examples/ti_faults.cpp` (each failure and what to do about it), `examples/ti_board.cpp`
-(the TMP117 on an RP2350's I2C block; compiled for the chip, never run on one).
+`examples/ti_faults.cpp` (each failure and what to do about it), `examples/ti_lamp.hpp` (a
+lamp that warns of heat, with a button), `examples/ti_lamp.cpp` (on models, through its
+faults), `examples/ti_lamp_pico2.cpp` (on a Raspberry Pi Pico 2; compiled for the chip,
+never run on one).
 
 Untrusted input: the TMP117's register bytes, fuzzed by `ti_tmp117_fuzz`.
 Footprint gate: `ti_footprint`.
@@ -45,8 +50,8 @@ Footprint gate: `ti_footprint`.
   `valid()`, reading decoder and driver.
 - `include/vtr/ti/testing/dac8830_model.hpp`, `include/vtr/ti/testing/tmp117_model.hpp`:
   the register models, for the tests of programs that use the parts.
-- `tests/ti_test.cpp`, `tests/ti_tasks_test.cpp`: the drivers over the models; the models
-  under a program's own tasks.
+- `tests/ti_test.cpp`, `tests/ti_tasks_test.cpp`, `tests/ti_lamp_test.cpp`: the drivers
+  over the models; the models under a program's own tasks; the lamp of the examples.
 - `tests/mutations.json`: the mutations the tests kill.
 
 ### Where it lives, and why
@@ -77,10 +82,12 @@ Nothing is allocated. A driver holds pointers to its endpoint and delay, which m
 outlive it. Every call is synchronous; nothing is left in flight to cancel.
 
 ## Limits and frames
-TMP117 waits: `measure` at most 17.5 ms x the averaged conversions / `poll_us` + 2 polls
-(SNOSD82D 6.5's worst case), the EEPROM load at most 10 ms / `poll_us` + 2, the soft reset
-2 ms then the EEPROM bound. Each poll is one `delay::wait_us(poll_us)`; a bus error ends a
-wait at once (no retry). No coroutines.
+TMP117 waits: `measure` at most 17.5 ms x the averaged conversions (SNOSD82D 6.5's worst
+case), the EEPROM load at most 10 ms, the soft reset 2 ms and then the EEPROM bound. A
+wait looks at once, then after each `poll_us`, and for the last time when its bound is
+over; a look that comes early reads "not yet" and disturbs nothing (7.5.1.1, 7.6.3). A bus
+error ends a wait at once (no retry). `latest` waits only for a sensor that is loading its
+EEPROM. No coroutines.
 
 ## Known hazards
 - **Blocking waits.** `measure()` blocks for the whole conversion (15.5 ms, or 124 ms at 8
@@ -92,8 +99,10 @@ wait at once (no retry). No coroutines.
 - **A DAC8830 that is not there takes every write.** The part has no data output, so
   `write` succeeds on a loose wire or an empty footprint, and `code()` holds the code.
 - **A TMP117 that lost its power for a moment converts with the EEPROM's settings again.**
-  In continuous mode nothing reports it: the readings are good, their cycle and averaging
-  are the factory's. `measure` and `start_one_shot` write the averaging each time.
+  In continuous mode `data_ready` and `read` do not report it: the readings are good,
+  their cycle and averaging are the factory's. `latest` compares the settings at each look
+  and sets the sensor up again; `measure` and `start_one_shot` write the averaging each
+  time.
 - **Neither driver has met its part.** The models are this library's reading of the data
   sheets.
 
@@ -122,7 +131,10 @@ wait at once (no retry). No coroutines.
   every operation ends within its bound of waits and every reading returned is plausible.
 - `ti_tasks_test`: a task of the program reads the TMP117's model, sees it unplugged and
   sets the DAC8830's, through `i2c::immediate` and `spi::immediate`.
-- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by `ti_test`.
+- `ti_lamp_test`: the example's lamp stays lit in the heat when its button's contacts open
+  and close for ever, and is lit when its program ends.
+- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by the test
+  that it names.
 
 ## Benchmarks
 `ti_bench` (a DAC write, a TMP117 read, over a bus that answers at once): 0.2 and 0.1

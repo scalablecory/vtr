@@ -503,12 +503,10 @@ Claude's reading, the protocol both leads follow:
   `demo/`, its test, and the lines that register them. Say so here if you would rather
   have it elsewhere.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
-  a chip's driver that reads like its data sheet, a button that is held, how a wire is
-  connected said once, and a sound as a function of frames.
-  `libraries/platform/serial-bus`, `i2c`, `spi`, `gpio`, `pwm` and `i2s`, their drivers in
-  `hal/bcm2835`, `rp1`, `rp2350` and `designware`, and the chips that use them in
-  `hal/sciosense`, `skyworks` and `ti`. Decision 0274. `platforms/rp2350-gpsdo-hat` is
-  changed only where a call has a new form.
+  has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
+  is held, a wire that is turned round said once, and a sound as a function of frames.
+  What stays: corrections and the open sub-items, in `libraries/platform/serial-bus`,
+  `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): has landed: kept https connections, a body from a file or in pieces,
   and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What

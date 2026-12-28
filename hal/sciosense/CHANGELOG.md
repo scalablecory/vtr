@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The driver returns the bus's errors as they come, now that `serial-bus` has one error
+  type (decision 0274).
+  Usage guide unchanged: no call or answer of the driver changed.
 - Changed: a burst of 24 zero bytes ends a `drain` with `wrong_id` and gives no edge. A
   MISO that is held low was read as edges at index 0 on all four channels, to the bound of
   the rounds. `lost_bursts` counts it.

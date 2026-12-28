@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/pwm/inverted.hpp`: `pwm::attach_inverted(timer, index)`, a channel on a wire that a
+  transistor turns round (decision 0274). How the wire is connected is said once, and
+  every waveform is the one at the far end.
+- The guide's board is a whole device: a fan that follows a thermometer, run on simulated
+  parts and compiled for a Raspberry Pi 3.
 - `vtr/pwm/say.hpp`: `pulse(period, width)` and `duty(hertz, part)` make a waveform, and
   `apply` refuses what is none (decision 0243).
 - A new error, `timed_out`, from `io::within`. Breaking for a `switch` over all values.

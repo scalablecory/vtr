@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `button::released()` waits until the button is up, from which a program makes a long
+  press, a double press or a repeat (decision 0274). `pressed()` and `released()` are
+  awaiters in the caller's frame: neither takes a frame of its own. Breaking for who names
+  `pressed()`'s type or keeps it as a task: await it where it is made.
+- `edge_callback` and `edge_awaiter::await_call`: an awaiter that is made of edge waits is
+  called when one ends, in place of a coroutine. Breaking for a pin of your own: the
+  `edge_input` concept now asks that `wait_edge` returns an `edge_awaiter`.
+- Fixed in `button`: an edge in the moment in which the 20 ms ended was taken for rest,
+  so that two short touches could count as a press. After its pin was switched off a
+  button never worked again; now the next call switches the pin on.
+- Breaking: a wait for an edge or a level that is stopped in the same turn in which its
+  pin is disarmed, given back or fails ends with `disarmed` or `fault`, not `canceled`. So
+  a wait with a limit hears that its pin is gone.
 - `vtr/gpio/button.hpp`: `gpio::button`, whose `pressed()` waits for the next press of a
   button that bounces (decision 0243). Known hazard: a press is lost while nobody waits.
 - A new error, `timed_out`, from `io::within`. Breaking for a `switch` over all values.
