@@ -210,11 +210,15 @@ stack) go together.
       - [ ] Without memory for a frame of `tls-stream`'s sender, https ends the program or
             a connection waits for ever: TSM-1, the Linux lead's, with a patch.
       - [ ] `web_server_bench`'s numbers, in a quiet window, for the README.
-      - [ ] On Windows nobody looks whether others can read a key's file that somebody
-            else has made.
-      - [ ] `kept::value` copies the key in its own frames and does not wipe it. Gate
-        `kept` whole after it, and report the lines of the step `users`: no full gate has
-        run it.
+      - [x] On Windows the server says when others can read a key's file that somebody
+            else has made, and what to type (2026-12-28).
+      - [ ] `kept::value` copies the key in its own frames and does not wipe it: in
+            `load_bytes` and `save`, in the results of `load` and `load_or`, and in the
+            page of each call. Wiping there alone leaves the results, which `coro` moves.
+            Proposed: `load_into(T&)` and `save_from(const T&)`, which work in the
+            caller's object, a page that these two wipe, and `web::kept_in(place)`
+            asking for them; the other calls stay as they are and cost nothing more. Gate
+            `kept` whole after it, and report the lines of the step `users`.
     - [ ] For the Linux lead (`async-io`, `http`, `http2`, `platforms/web-host`): a server
           can stop taking connections for as long as one of its own stays open. After an
           accept without a free descriptor `io::accept_gate` waits for one of the server's
@@ -2323,35 +2327,60 @@ and is not changed, so nothing that is new here is used by an image yet.
             `secrets-linux` and `secrets-windows` (decision 0279). A key is read, or made
             and kept, in one call; `crypto_backup`, `x509_device`, and the key of a web
             server on `net-linux` and `net-windows` are kept by it (2026-12-28).
-        - [ ] `net-windows` answers "no" to whether others can read a server's key,
-              without looking; `secrets-windows` looks. Passing it on changes what the web
-              server prints.
-        - [ ] `net-windows` has a lock of its own for each file, and `secrets::lock` one
-              for a folder, whose file stays there. One for both.
+        - [x] `net-windows` says whether others can read or change a server's key, and the
+              web server prints the two `icacls` lines that help; a test types them, for a
+              path and an account's name with spaces (2026-12-28).
+          - [ ] Not tried: the lines for a disk without rights, and for a file of another
+                user of the computer.
+        - [x] One lock for `net-windows` and `secrets`: `secrets::lock`, whose file stays in
+              the folder (2026-12-28).
         - [ ] The case of `secrets_windows_test` that makes symbolic links has not run: it
               takes an administrator or Windows' developer mode.
-        - [ ] A refusal does not say which file it means (`secrets`' guide, "Where it
-              stands"): each program carries the name to its `catch` by hand.
-        - [ ] No test runs the mend that a message names: `secrets_first.py` looks for the
-              words `chmod 600`, and nothing runs the `icacls` line. `crypto_backup.py`
-              starts its program from one folder only.
-        - [ ] A first page of the guide with `read_key` and `read_or_make_key` alone, the
-              seven other names behind it, if that suffices.
+        - [x] Closed without the change: a refusal that names its file. It would need an
+              exception class that owns a string, and decision 0096 lets a library derive
+              none. `catch (const state_conflict&)` is the contract, and a comfort in
+              `main` is not worth its first exception. The guide says to name the path
+              before the `try` and to print it, as its programs do (2026-12-28).
+        - [x] Tests run the mends that messages name, and then the program again:
+              `chmod 600` in `secrets_key.py`, the `icacls` lines in
+              `secrets_windows_test`. `crypto_backup.py` starts its program from two
+              folders (2026-12-28).
+          - [ ] `chown USER FILE` and `icacls FILE /setowner USER`, which a refusal names
+                for another user's file, are run by none: they take an administrator.
+        - [x] The first page of the guide has `path_for`, `read_or_make_key` and `read_key`
+              alone, with a thermometer that signs its readings (`secrets_key`); the other
+              names come behind it (2026-12-28).
         - [ ] The stores that systems have for passwords (Windows' DPAPI, the Secret
               Service of a Linux desktop).
       - [x] A file locked with a passphrase: `passphrase_box`, over Argon2id (RFC 9106),
             whose memory the caller can give, and BLAKE2b (decision 0279, 2026-12-28).
-        - [ ] A vault as the guide's program for it: the passphrase asked for twice when
-              the file is made, a sentence that a forgotten one cannot be recovered,
-              nothing of it on the command line or the screen, `secrets::lock` and
-              `secrets::replace` around each change; its test types carelessly too. Until
-              then the guide names `passphrase_box` and shows no program with it.
-      - [ ] A stored form of a user's password with its check at a login, one call each.
-            It is what decision 0266 item 3 (a password of one's own in the web server)
-            would need besides: `argon2id` is there; a text form with its cost and salt,
-            the check in constant time, a limit on how many run at once, since each takes
-            megabytes and up to seconds, and a place for the work where the loop does not
-            stand still are not.
+        - [x] A vault is the guide's program for it, `crypto_vault`: the passphrase is
+              asked for twice when the file is made, after a sentence that a forgotten one
+              cannot be recovered, and nothing of it is on the command line or the screen;
+              `secrets::lock` and `secrets::replace` are around each change. Its test
+              types carelessly, from two folders and in two windows (2026-12-28).
+      - [x] A user's password is kept as a line of text, and checked at a login, in one
+            call each: `crypto::keep_password` and `check_password`, in the form that
+            Argon2's reference implementation writes. In a server `passwords::keeper` does
+            both in slices of half a millisecond, one login at a time (decision 0282,
+            2026-12-28). `web-server` does not use it: decision 0266 item 3 is where that
+            is decided.
+        - [ ] A line of another cost takes another time: one with more memory than the
+              keeper has says "no" in 70 ms where a name that nobody has takes 30, and in
+              36 when the keeper was given memory for it. The guide and the README say so
+              (`passwords`, "Known hazards").
+        - [ ] A large block of memory goes back to the system in one call, and the loop
+              stands still for it: 19 ms for 256 MiB, only for a line with more memory
+              than the keeper has. The page heap has no call that gives a block back in
+              pieces.
+        - [ ] Checks on other cores, and `secrets`' blocking calls, in a server: `aside`,
+              which runs a function in a thread and resumes who awaits it on its own loop,
+              by the doorbell of `uring` or `iocp`. As many threads as processors, or
+              `.threads`; `.most_waiting` when somebody configures it. The function owns
+              what it captures, a caller who stops waiting leaves at once, and the
+              destructor waits for what still runs. `keeper`'s two calls stay as they are.
+              Not begun: one core checks some 30 passwords a second, and nobody has
+              asked for more.
       - [ ] "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that
             notices a missing end; a construction of its own, so with a decision record.
       - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:

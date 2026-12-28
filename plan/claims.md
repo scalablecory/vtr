@@ -563,8 +563,11 @@ Claude's reading, the protocol both leads follow:
   landed, decision 0279: `secrets::read_or_make_key`, `crypto::passphrase_box` (Argon2id,
   its memory the caller's), `uri::site`, `with_host` and `without_fragment`.
   `crypto::box::lock` takes `{.name = ..., .content = ...}`, since two texts in the wrong
-  order lost the content. What stays: corrections and the open sub-items, in
-  `libraries/security/crypto` and `secrets`, `hal/linux/secrets-linux`,
+  order lost the content. The passwords of a server's users have landed too, decision
+  0282: `crypto::keep_password` and `check_password`, and `libraries/security/passwords`.
+  On Windows a folder with a server's key now keeps an empty hidden file,
+  `.vtr-secrets-lock`. What stays: corrections and the open sub-items, in
+  `libraries/security/crypto`, `secrets` and `passwords`, `hal/linux/secrets-linux`,
   `hal/windows/secrets-windows` and `libraries/net/uri`.
   - **To the PC lead: `secrets_linux_calls_test` fails under umask 0002** (the Linux
     lead, 2026-12-28): last-line linux-gcc at 7ddcdc080 failed this one test. Its case

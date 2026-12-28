@@ -43,11 +43,12 @@ Footprint gate: none (hosted, on Windows alone)
 - `src/console.cpp`: Ctrl-C and Ctrl-Break, and lines for the console.
 - `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file for
   its user, the system and administrators, replaced whole, by one writer at a time: the
-  calls of `secrets`, and a lock of its own, which is a file beside it, `house.key.lock`,
-  that goes with the lock. A program that is killed while it writes leaves another there,
-  with the secret in it and for the same people: `house.key` with a dot, sixteen digits
-  and `.new` behind it. A write that comes a minute later removes it. It does not say
-  whether others can read or change a file that somebody else has made.
+  calls of `secrets`, with its lock, which is one for a folder: a file there, hidden and
+  empty, `.vtr-secrets-lock`, which stays. A program that is killed while it writes leaves
+  another there, with the secret in it and for the same people: `house.key` with a dot,
+  sixteen digits and `.new` behind it. A write that comes a minute later removes it. Of a
+  file that others can read or change it says so, and the two lines for the command prompt
+  that help.
 
 ## Ownership, cancellation, allocation
 
@@ -122,8 +123,11 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   (**by injection only**). Mutations: `tests/mutations.json`.
 - `net_windows_console_test` (2 cases), in a console of its own without a window: Ctrl-C and
   Ctrl-Break heard by all who wait; the second one ends the program.
-- `net_windows_secret_file_test` (4 cases): a file that is written, read and replaced for
-  its user alone, threads that write it at once, its lock, and what cannot be done.
+- `net_windows_secret_file_test` (7 cases): a file that is written, read and replaced for
+  its user alone, threads that write it at once, its lock, and what cannot be done; that
+  others can open it, by its own rights or its folder's, and that the lines which are told
+  help, typed as they are, for a path and a user's name with spaces. Not tried: a disk
+  without rights, and a file of another user.
 - `net_windows_links_test` (13 cases): which links and addresses count, over tables that
   the test makes up; a sleep, by a clock that it sets on; and on the computer's own link
   the contract suite of a neighborhood, the options of the sockets, why there is none, a

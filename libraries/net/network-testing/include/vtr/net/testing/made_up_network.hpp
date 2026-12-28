@@ -61,6 +61,9 @@ struct made_up_file {
   bool others_can_read = false;
   bool others_can_write = false;
   bool locked = false; // it can be neither read nor written
+  // What `read_secret` says that a person does when others can: empty as on Linux, or lines as on
+  // Windows.
+  std::string mend = {};
 };
 
 // The time of day. It moves with the network's time.

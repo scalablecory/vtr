@@ -457,6 +457,23 @@ TEST_CASE("web server https: a key that others can read is told, and served with
   CHECK_EQ(at.got[3], "off");
 }
 
+TEST_CASE("web server https: what the system says that helps is told whole, a line at a time") {
+  scene at;
+  play(at, ask_once, kept);
+  net::testing::made_up_file& file = at.net.files()[std::string(key_file)];
+  file.others_can_read = true;
+  const std::string command = "icacls \"" + std::string(400, 'x') + "\" /reset";
+  file.mend = "To take that away, type:\n" + command + "\nthe last";
+  play(at, ask_once, kept);
+  const auto& told = at.net.told();
+  REQUIRE(told.size() == 10u); // three lines for each start, and four
+  CHECK_EQ(told[3], "house.key holds the server's key, and others on this machine can read it.");
+  CHECK_EQ(told[4], "To take that away, type:");
+  CHECK_EQ(told[5], command);
+  CHECK_EQ(told[6], "the last");
+  CHECK_EQ(at.got[1], "off");
+}
+
 TEST_CASE("web server https: a disk that knows no rights is told when the key is made, and once") {
   scene at;
   at.net.disk_without_rights();

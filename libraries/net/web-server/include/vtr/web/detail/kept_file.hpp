@@ -16,9 +16,12 @@
 namespace vtr::web::detail {
 
 // "house.key holds the server's key, and others on this machine can read it: chmod 600 helps, or
-// another owner or disk if that changes nothing". One of the two is true.
-line open_file_line(std::string_view path, std::string_view what, bool can_read,
-                    bool can_write) noexcept;
+// another owner or disk if that changes nothing". One of the two is true. With `mended_below` it
+// ends after "read it": what helps is in lines of its own.
+line open_file_line(std::string_view path, std::string_view what, bool can_read, bool can_write,
+                    bool mended_below) noexcept;
+// Takes the first line off `text`.
+std::string_view next_line(std::string_view& text) noexcept;
 
 // What a file can hold: `most_file` is its greatest size, and `what` its name in a line.
 template <class Secret>
@@ -65,8 +68,12 @@ private:
     const bool good = one_->take(std::span<const std::byte>(file.value).first(found->size));
     if (!warned_ && (found->others_can_read || found->others_can_write)) {
       warned_ = true;
-      (*tell_)(open_file_line(path_, Secret::what, found->others_can_read, found->others_can_write)
+      std::string_view mend = found->mend; // told whole: half of a command is none
+      (*tell_)(open_file_line(path_, Secret::what, found->others_can_read, found->others_can_write,
+                              !mend.empty())
                    .view());
+      while (!mend.empty())
+        (*tell_)(next_line(mend));
     }
     return good ? file_is::taken : file_is::out_of_date;
   }

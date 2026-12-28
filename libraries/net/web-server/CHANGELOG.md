@@ -55,6 +55,10 @@ Usage guide unchanged: it is about programs on Linux and Windows.
   server for everybody: such a name can only be pointed here to read and use the server.
   Its page has a link to the server's own name, and a line, at most one a minute, says how
   to allow the name.
+- Of a key's or a password's file that others can open, a system can say what helps
+  (`secret_file::mend`), which is told in lines of its own; on Linux the line is as it
+  was. On Windows the server looks at such a file now, and one lock serves all files of a
+  folder.
 - Fixed: "serving on" was told before the server listened for Ctrl-C, which then ended the
   program without its last lines when it came at once.
 - Known hazard (README): With `web::found_as` a name of the DNS needs `web::called`.
