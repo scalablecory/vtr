@@ -69,6 +69,12 @@ class ExampleNet(unittest.TestCase):
         self.enter()
         self.assertEqual(self.said.getvalue(), '$ unshare -rn\n')
 
+    def test_a_program_gets_no_setting_that_check_py_makes_for_tests(self):
+        net.os.environ['PYTHONUNBUFFERED'] = '1'
+        self.enter()
+        net.show('echo "<$PYTHONUNBUFFERED>"')
+        self.assertEqual(self.said.getvalue().splitlines()[-1], '<>')
+
     def test_on_the_readers_own_network_sudo_stands_before_what_needs_root(self):
         self.enter(sudo=True)
         self.assertEqual(self.said.getvalue(), '')
