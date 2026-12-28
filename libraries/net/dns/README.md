@@ -80,6 +80,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
   there is IPv6, and IPv4 ones elsewhere.
 - `include/vtr/dns/machine_resolver.hpp`: what the three finished forms share: a resolver
   with its sockets and buffers, the calls, and the count of lookups under way.
+- `include/vtr/dns/detail/shared_ports.hpp`: many questions over few UDP ports.
+- `include/vtr/dns/detail/same_question.hpp`: one question for all who ask the same.
+- `include/vtr/dns/detail/pace.hpp`: how fast questions leave.
 - `include/vtr/dns/searching_resolver.hpp`: what `dns-linux` and `dns-windows` share
   beyond it: the order in which a name is looked for.
 - `include/vtr/dns/files_error.hpp`: what keeps one of those two from being made.
@@ -114,6 +117,32 @@ violation, asserted).
 
 A resolver and a connector serve any number of coroutines of one thread at once, and have
 no locks for a second one.
+
+### Many lookups at once
+A `resolver` takes a socket for each question. The three finished forms, which have
+`machine_resolver` below them, do more, since a machine has few sockets and a program may
+want a hundred names:
+
+- **Few ports.** Each question has a port of its own while there are fewer than 12
+  (`detail::usual_ports`; `net::resolver` takes the stack's `udp_sockets` less the 4 that
+  a machine needs). Further ones join the port with the fewest. A port takes questions for
+  2 s and closes with its last one. One lookup reads the port for all, and passes that on
+  when it ends, however it ends. All of them belong to one thread, as without it.
+- **What a forger has to guess is the same**: an answer counts for the one question that
+  it repeats, whose port and ID were both drawn at random, and no two questions on a port
+  to one server have the same ID. Who has found out a port, though, needs only the ID
+  for each question on it.
+- **One question** for each name and type, whose answer all get who want it meanwhile.
+  When the lookup that asked is canceled or throws, the one that has waited longest asks
+  anew: the time that it has waited is lost to it.
+- **A pace.** 64 questions may leave at once, and then one each 0.5 ms (`usual_pace`),
+  counting those that are asked again. A thousand in one instant overran the 256 frames of
+  a network card's queue on the simulated network: 768 names were found, half of them
+  after 2 s or more. With the pace all thousand are, in 0.48 s. A lookup that ends while
+  it waits for its turn sends nothing and takes nobody's time.
+
+An ICMP report on a shared port ends no question, since it does not say whose datagram it
+is about: each waits for its answer or its time.
 
 ### A lookup
 `resolve(host, family)` asks for A or AAAA records. It copies the name at the call and
@@ -320,10 +349,11 @@ child's own body records no chain at the child and gets the connect's chain at i
   for those who have to guess: of 65,536 IDs times the ports the system draws from (28,232
   by Linux's default range, 32768 to 60999), a forged datagram hits one in 1.85 billion
   while a query is out. Authenticate the peer (TLS).
-- **Lookups of one name at once help a forger.** Each sends a query of its own, and a
-  forged answer need only match one of them: with 100 out, its chance is 100 times as
-  large (RFC 5452 5). Where others decide what is looked up, and how often, let one
-  coroutine ask and the others wait for it.
+- **Lookups of one name at once help a forger** in `resolver` itself. Each sends a query
+  of its own, and a forged answer need only match one of them: with 100 out, its chance is
+  100 times as large (RFC 5452 5). Where others decide what is looked up, and how often,
+  let one coroutine ask and the others wait for it. The finished forms (`net::resolver`
+  and the `system_resolver`s) do so.
 - **Lookups must end before their resolver.** It does not count those under way. One that
   outlives it, a task spawned and not waited for, uses freed memory; the buffer pool's
   assertion at its end (`stats_.live_bytes == 0`) usually finds it first.
@@ -350,7 +380,8 @@ TCP for anything but a truncated answer's retry (no TCP-first queries, no pipeli
 connection reuse, RFC 7766 6.2.1: each retry opens its own connection), EDNS (RFC 6891),
 DNSSEC validation, record types other than A and AAAA, the options of resolv.conf but
 `ndots`, short names, a hosts file or `localhost` in `resolver` itself (`system_resolver`
-has them), merging concurrent identical lookups (each asks on its own), and more than
+has them), merging concurrent identical lookups in `resolver` itself (each asks on its
+own; the finished forms merge them), and more than
 `max_addresses` (4) addresses per answer (the rest are counted in `response::dropped`,
 which `result` does not carry). Of Happy Eyeballs (RFC 8305,
 `research/protocols/compliance/rfc8305.md`): RFC 6724 6's rules that need each
@@ -363,24 +394,28 @@ Count other than one.
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
 contracts, the parser's limits, `named_pool`, and a watched lookup's waits.
-`dns_exhaustion_test` (12 cases) takes
-the buffers and sockets away at each step of a lookup, and makes resolvers without naming
-their types. `dns_failures_test` (20 cases) checks what is remembered of a failure, and of
-a "no" that is not sure, and for how long, and the config's ranges. `dns_sweep_test` (9
-cases) stops a lookup, or changes its servers, at every 5 ms; destroys its task at every
-10; refuses each frame; floods it with forgeries; asks for a year; and cuts an answer that
-comes late. `dns_late_test` (4 cases) has a slow server and a silent one: late answers,
-and the waits. `dns_order_test` (35 cases) lets servers die, come back and change under
-`silent_last`, `dns_rule_test` (3 cases) compares what a lookup says with a plain model
-over 52,871 cases of what two and three servers do, how their list changes and who else
-asks, `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
-`dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
-outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
-`dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
-(19 cases) connects by name over IPv4, a watched connect's watch told the SYN-ACK's wait, `dns_connect_dual_test` (27 cases) over dual-stack
-streams, with the races over timed lookups and simulated connections, and in each a
-connect's context given to its lookups; `dns_happy_eyeballs_test` (15 cases) checks the
-decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,
+`dns_exhaustion_test` (12 cases) takes the buffers and sockets away at each step of a
+lookup, and makes resolvers without naming their types. `dns_failures_test` (20 cases)
+checks what is remembered of a failure, and of a "no" that is not sure, and for how long,
+and the config's ranges. `dns_sweep_test` (9 cases) stops a lookup, or changes its
+servers, at every 5 ms; destroys its task at every 10; refuses each frame; floods it with
+forgeries; asks for a year; and cuts an answer that comes late. `dns_late_test` (4 cases)
+has a slow server and a silent one: late answers, and the waits. `dns_order_test` (35
+cases) lets servers die, come back and change under `silent_last`, `dns_rule_test` (3
+cases) compares what a lookup says with a plain model over 52,871 cases of what two and
+three servers do, how their list changes and who else asks. `dns_shared_ports_test` (1
+case) runs crowds of lookups over shared ports and, in the same world, over a port for
+each: every one ends alike and at the same nanosecond. `dns_pace_test` (4 cases) compares
+when questions leave with the rule, `dns_crowd_test` (11 cases) lets one of many fail: its
+port, its ID, its connection, the lookup that asks for others. `dns_search_test` (13
+cases) checks the search line, `ndots` and completed names, `dns_words_test` (6 cases)
+checks names copied at the call, limits and the texts of outcomes, `dns_hosts_test` (11
+cases) hosts files and special names, `dns_hosts_table_test` (15 cases) long ones, against
+the plain search. `dns_connect_test` (19 cases) connects by name over IPv4, a watched
+connect's watch told the SYN-ACK's wait, `dns_connect_dual_test` (27 cases) over
+dual-stack streams, with the races over timed lookups and simulated connections, and in
+each a connect's context given to its lookups; `dns_happy_eyeballs_test` (15 cases) checks
+the decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,
 `dns_resolv_conf_test` the resolv.conf texts. `dns_message_fuzz` fuzzes the reader and
 `parse_response`, `dns_resolv_conf_fuzz` the resolv.conf parser, `dns_hosts_fuzz` the
 hosts reader. The examples run against kernel sockets and on the simulated network,

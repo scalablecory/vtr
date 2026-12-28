@@ -87,7 +87,8 @@ TEST_CASE("machine: with the fewest sockets that it may have, a hundred names at
           "through what is left of them") {
   office_far_away in({.limits = {.udp_sockets = 4}});
   const seen told = in.look_up_at_once(100);
-  // Two ports, and a hundred answers within 2 ms: some are lost to the queues, and asked again.
+  // One port, whose socket holds eight datagrams: of the first 64 answers, which come within 2 ms,
+  // some may be lost, and are asked for again.
   CHECK_EQ(told.found, 100u);
   CHECK(told.longest < 7);
 }

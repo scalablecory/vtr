@@ -136,14 +136,14 @@ struct tcp_server {
     void close() noexcept {}
   };
   io::testing::ready<io::result<stream_type>> connect(endpoint_type, io::cancel_token) {
-    ++of->connects;
-    if (of->throws > 0) {
-      --of->throws;
+    ++plan->connects;
+    if (plan->throws > 0) {
+      --plan->throws;
       throw receive_failed{};
     }
     return {stream_type{}};
   }
-  tcp_script* of;
+  tcp_script* plan;
 };
 static_assert(dns::stream_source<tcp_server>);
 

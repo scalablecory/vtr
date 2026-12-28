@@ -196,7 +196,7 @@ allocated.
   (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1272.
 - `machine_name` 1728 bytes and 3000 with one service, `service_browser` 544,
   `lone_service_browser` 792; on `qemu-cortex-m` 1544, 2768, 384 and 536.
-- `resolver` 3456 bytes over IPv4 and 3528 with an `any_address6` among its address
+- `resolver` 3536 bytes over IPv4 and 3608 with an `any_address6` among its address
   objects. It asks 3 servers at most, of the address objects in the order that they were
   given in, and remembers 8 answers. Frames of a lookup that waits for a server: 3.6
   kilobytes in four (GCC), 4.9 in three (Clang).
@@ -262,21 +262,21 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (75 cases): `net::network`'s contract on `machine`, and the names
-contract of `neighbors` on its `machine_name`; `neighbors`' list of printers on it, with
-and without a cable and beside a name, and a browser when the cable was out for a moment
-and when its card has another address; a card whose hardware address changes, seen by a
-look at the cable or not, with IPv4, with IPv6 alone and with a name, what a DHCPv6 server
-knows it by, and when its neighbors follow; forged frames, what a connect says without a
-cable, an address, a name server or an answer, each family alone and one after the other,
-who waits for a DHCP server that is silent or never confirms and who does not, a name
-server that cannot say until its router's line is up,
-every way that the cable and the address go, a loose plug, a check with the cable out,
-another network after each time without the cable and what goes out there, a name asked
-for in the last one, 900 starts with one frame in a hundred lost, which all connect, and
-900 with one in ten, of which 3 % may fail, each refused config, and the end: what was
-written just before it, and 240 seeds with routers and servers that go on talking. In QEMU
-it is `fridge_network_contract_qemu` (`examples/fridge`).
+`net_machine_test` (79 cases): a thousand names at once; `net::network`'s contract on
+`machine`, and the names contract of `neighbors` on its `machine_name`; `neighbors`' list
+of printers on it, with and without a cable and beside a name, and a browser when the
+cable was out for a moment and when its card has another address; a card whose hardware
+address changes, seen by a look at the cable or not, with IPv4, with IPv6 alone and with a
+name, what a DHCPv6 server knows it by, and when its neighbors follow; forged frames, what
+a connect says without a cable, an address, a name server or an answer, each family alone
+and one after the other, who waits for a DHCP server that is silent or never confirms and
+who does not, a name server that cannot say until its router's line is up, every way that
+the cable and the address go, a loose plug, a check with the cable out, another network
+after each time without the cable and what goes out there, a name asked for in the last
+one, 900 starts with one frame in a hundred lost, which all connect, and 900 with one in
+ten, of which 3 % may fail, each refused config, and the end: what was written just before
+it, and 240 seeds with routers and servers that go on talking. In QEMU it is
+`fridge_network_contract_qemu` (`examples/fridge`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

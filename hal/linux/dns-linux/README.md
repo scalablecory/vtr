@@ -87,7 +87,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   does a name without an address of the kind asked for, so that the two addresses of
   `printer` are of one machine.
 - Each file up to `system_resolver::max_file`, 8 MiB.
-- The object is 5304 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
+- The object is 5384 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
   bytes, one for each lookup that waits for a server. An answer over TCP has to fit into
   one.
 - Frames of a lookup that waits for a server, x86-64, by `tools/frames/frames.py`: 5,016
