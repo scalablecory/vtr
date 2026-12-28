@@ -80,6 +80,7 @@ None of them opens a sound device or makes a sound.
   `tests/simulate.cpp`, and those of `tests/trial.cpp` and `tests/trial_second.hpp`, which
   somebody wrote who wanted to mislead the kit. Pairs of them try what one unit does that
   the other does not. `run.py FOLDER second` tries a class, `run.py FOLDER NAME...` a few.
+  The first run in a new folder only makes the recordings, and the second reads them.
 - `tests/loudness.py PAGE` computes from a page alone that all forms of the song are
   equally loud at 1 kHz.
 - `tests/evening.cpp` is a whole evening with a simulated card and person: a device that

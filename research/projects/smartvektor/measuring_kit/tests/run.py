@@ -8,6 +8,9 @@ The classes: cards, ours, poor (through a poor card), first and second (the tria
 author), pairs (two units, what one does that the other does not). No sound is played or recorded:
 everything is files. The recordings stay in FOLDER, and are made again only when the signal or a
 simulator changed. Four cases run at a time.
+
+A run that had to make many recordings ends there with exit 3, and the next one reads them, so that
+each fits into ten minutes. Naming a class or a few cases is for the work on the kit.
 """
 import collections
 import concurrent.futures
@@ -24,6 +27,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[4]
 KIT, SIMULATE, TRIAL = (ROOT / 'build/probe' / name for name in ('kit', 'simulate', 'trial'))
 JOBS = 4
+MANY = 30  # recordings made, after which a run does not read them too
 SONG = 20  # seconds of it; an evening has 40, and the answers were the same with that
 
 # What must be found, and behind "+" what may be, as it is true too or cannot be told apart.
@@ -135,6 +139,7 @@ def run(program, *words):
 
 
 MAKING = collections.defaultdict(threading.Lock)  # two pairs may want one recording
+MADE = []  # by this run
 
 
 def recorded(folder, name, program, words):
@@ -146,6 +151,7 @@ def recorded(folder, name, program, words):
             said.unlink(missing_ok=True)
             text = run(program, folder / 'test.wav', out, *words)
             said.write_text(key + '\n' + text)
+            MADE.append(name)
     return out, said.read_text().partition('\n')[2]
 
 
@@ -298,6 +304,11 @@ def main():
                                                   'bend=2e-4', 'wander=0.3'])
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        single = dict.fromkeys(each for name in wanted for each in name.split('+'))
+        list(pool.map(lambda each: make(folder, each), single))
+        if len(MADE) > MANY:
+            print('%d recordings made, NOTHING READ YET: run it once more' % len(MADE))
+            return 3
         for some in pool.map(lambda each: each(), list(groups(folder, wanted, pool))):
             for name, said, wrong in some:
                 print('[%s] %s%s' % ('FAIL' if wrong else 'ok', name,
