@@ -75,7 +75,7 @@ void check_box(std::span<const std::byte> name, std::span<const std::byte> bytes
   const box b(box::key::from_bytes(key), chance);
   if (b.open(name, bytes))
     __builtin_trap();
-  const auto locked = b.lock(name, bytes);
+  const auto locked = b.lock({.name = name, .content = bytes});
   const auto back = b.open(name, locked);
   if (!back || !std::ranges::equal(*back, bytes))
     __builtin_trap();

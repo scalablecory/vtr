@@ -317,7 +317,8 @@ TEST_CASE("error: each has a text of its own, and its kind") {
   int count = 0;
   for (const error why :
        {error::entropy_failure, error::request_too_large, error::invalid_public_key,
-        error::invalid_private_key, error::zero_shared_secret, error::retries_exhausted}) {
+        error::invalid_private_key, error::zero_shared_secret, error::retries_exhausted,
+        error::empty_passphrase}) {
     texts.insert(crypto::describe(why));
     ++count;
     const bool source = why == error::entropy_failure || why == error::retries_exhausted;

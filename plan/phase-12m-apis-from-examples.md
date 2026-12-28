@@ -1572,17 +1572,16 @@ Each batch of 12l appends its components' items under its own heading below.
         `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`).
   - [x] `basic_writer::value` of a `__float128` does not compile, whatever the compiler's
         options (`json_gnu_test`; `log`'s is open in Batch 1).
-- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): a site checked once at the start,
-      and one part of an address exchanged or left out in one call. Target example:
-      examples/uri_links.cpp without its `find('#')`. The earlier target is
-      `uri_login.cpp` now (decision 0255).
-      - `const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));`
-        breaks 2: wanted `const uri::site home("https://shop.example/");`, which throws at
-        the start. First: a misspelled `home` refuses every link and says nothing.
-      - "An address built from a `reference`" breaks 4: wanted
-        `uri::with_host(link, "cdn.example")`.
-      - `const std::string_view page = link.substr(0, link.find('#')); // without the place in the page`
-        breaks 5: wanted `uri::without_fragment(link)`.
+- [x] `uri` ([guide](../libraries/net/uri/USAGE.md)): a site checked once at the start,
+      and one part of an address exchanged or left out in one call; graded shippable. Its
+      examples are uri_links.cpp and `uri_login.cpp` (decision 0255).
+      - [x] `const uri::site home("https://shop.example/");` throws at the start for a
+            misspelled address and says what is wrong with it; `home.within(link)` keeps a
+            link on it (`uri_text_test`).
+      - [x] `uri::with_host(link, "cdn.example")` exchanges the server; the old port, name
+            and password go with the old host (`uri_text_test`).
+      - [x] `uri::without_fragment(link)` in place of the example's `find('#')`
+            (`uri_text_test`, `uri_links_runs`).
       - Holds 1: the first program is one call for each question, with no memory to size.
       - Holds 3: the same calls serve a server, a crawler and a board; only the memory for
         the results is the program's choice.
@@ -2277,21 +2276,41 @@ and is not changed, so nothing that is new here is used by an image yet.
             draws it (0242 item 2), and a key cannot be empty (item 1).
       - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
             `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
-      - [ ] A secret kept in a file by a program without a network. `crypto_backup` and
-            `x509_device` each have sixty lines for it (`load`, `make`, `others_can_read`,
-            `save`), and each was wrong once: a key that everybody could read for a
-            moment, a half key after a full disk. Wanted: the key read, or made and kept,
-            in one call. `vtr/net/secret_file.hpp` has the types of a network's
-            `read_secret` and `write_secret`; for these two it would need to be reachable
-            as functions that take a path and no network; a way to make a file that must
-            not be there yet, since a key that took another's place opens nothing that the
-            other has locked; the rights looked at after the file is made and before the
-            secret goes in, as a stick with FAT has none; and "not known" beside yes and
-            no, for a system that does not tell.
-      - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
-        the caller gives.
-      - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
-        missing end; a construction of its own, so with a decision record.
+      - [x] A secret kept in a file by a program without a network: `secrets`, with
+            `secrets-linux` and `secrets-windows` (decision 0279). A key is read, or made
+            and kept, in one call; `crypto_backup`, `x509_device`, and the key of a web
+            server on `net-linux` and `net-windows` are kept by it (2026-12-28).
+        - [ ] `net-windows` answers "no" to whether others can read a server's key,
+              without looking; `secrets-windows` looks. Passing it on changes what the web
+              server prints.
+        - [ ] `net-windows` has a lock of its own for each file, and `secrets::lock` one
+              for a folder, whose file stays there. One for both.
+        - [ ] The case of `secrets_windows_test` that makes symbolic links has not run: it
+              takes an administrator or Windows' developer mode.
+        - [ ] A refusal does not say which file it means (`secrets`' guide, "Where it
+              stands"): each program carries the name to its `catch` by hand.
+        - [ ] No test runs the mend that a message names: `secrets_first.py` looks for the
+              words `chmod 600`, and nothing runs the `icacls` line. `crypto_backup.py`
+              starts its program from one folder only.
+        - [ ] A first page of the guide with `read_key` and `read_or_make_key` alone, the
+              seven other names behind it, if that suffices.
+        - [ ] The stores that systems have for passwords (Windows' DPAPI, the Secret
+              Service of a Linux desktop).
+      - [x] A file locked with a passphrase: `passphrase_box`, over Argon2id (RFC 9106),
+            whose memory the caller can give, and BLAKE2b (decision 0279, 2026-12-28).
+        - [ ] A vault as the guide's program for it: the passphrase asked for twice when
+              the file is made, a sentence that a forgotten one cannot be recovered,
+              nothing of it on the command line or the screen, `secrets::lock` and
+              `secrets::replace` around each change; its test types carelessly too. Until
+              then the guide names `passphrase_box` and shows no program with it.
+      - [ ] A stored form of a user's password with its check at a login, one call each.
+            It is what decision 0266 item 3 (a password of one's own in the web server)
+            would need besides: `argon2id` is there; a text form with its cost and salt,
+            the check in constant time, a limit on how many run at once, since each takes
+            megabytes and up to seconds, and a place for the work where the loop does not
+            stand still are not.
+      - [ ] "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that
+            notices a missing end; a construction of its own, so with a decision record.
       - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:
             `crypto::hex` and `crypto::from_hex<N>` (0242 item 5).
       - [x] `byte_view bytes(std::string_view text)` broke 1: the functions take text as it
@@ -3381,8 +3400,52 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                   by it, in its board's constructor alone; the Pico's images 8 to 16 bytes
                   shorter.
             - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
-            - [ ] Text over the USB cable that powers the board: the tree has no USB
-                  device stack, so a program's text needs a USB-to-serial adapter.
+            - [x] Text over the USB cable that powers the board (decision 0280):
+                  `pico::usb_text` in the list, over the new `usb-device` and a driver of
+                  the RP2350's controller. The program never waits for a computer, who
+                  opens a terminal late reads the last 1,024 characters, and a panic's
+                  words outlive the watchdog's restart (`pico2_usb_text_test`,
+                  `pico2_start_kept_qemu`). `pico2_hello` is a first program with it. Run
+                  on simulated hosts and register models only.
+                  - [ ] First: a judge that is not ours, Linux's own USB host. No real
+                        computer has met this device, and every check so far comes from our
+                        own reading of the specifications. A program on 127.0.0.1 has the
+                        device behind it (`usb_device::device` with `serial` over
+                        `plain_controller`, then over the RP2350's driver on its model),
+                        moved by a script on `testing/running_host.hpp`, and speaks the
+                        USB/IP protocol of the kernel's `Documentation/usb/usbip_protocol.rst`:
+                        each URB that comes becomes a control transfer or the INs and OUTs
+                        of an endpoint. Then `cdc_acm` binds and `/dev/ttyACM*` is opened,
+                        closed and read by `cat`, `screen` and a program without DTR.
+                        - A small helper needs root: it loads `vhci_hcd` and `cdc_acm`, and
+                          hands the connected socket to `vhci_hcd` by writing port, socket,
+                          device id and speed (full) to its `attach` file in sysfs. It was
+                          not tried: check the format and that the socket is the writer's
+                          own. All else runs as a user in the group of the port.
+                        - Skipped without the module, and started by hand by the lead,
+                          never by a test: it adds a device to the computer that runs it.
+                          Never with a real USB device.
+                        - Linux's timing over a socket is not a cable's: what depends on
+                          microseconds stays with the model's sweeps.
+                        - What it answers: whether text of a closed port is kept, the echo
+                          before a terminal switches it off, `-hupcl`, the empty packet
+                          that says who reads, a program that comes back within a second.
+                  - [ ] Second: what somebody types, `read_line(room)` and `read()`. Before
+                        it, the board finds out whether the port echoes, or its own words
+                        come back as commands: once per opening it sends one SOH (0x01)
+                        after the 100 ms, and when that returns it hears nothing until the
+                        port is closed, and says the `stty` line. Typed text before the
+                        first `read_line` is thrown away.
+                  - [ ] On the first board: the six questions in the README of
+                        `platforms/rp2350-pico2`, "To try on the first board".
+                  - [ ] The board does not see whether a cable is in (a Pico 2 has a pin
+                        for it), draws what it draws while the computer sleeps, has no
+                        serial number, and cannot be sent to its boot loader over USB.
+                  - [ ] `usb_device_bench`'s numbers are older than the library's last
+                        changes: taken again in the next quiet window.
+                  - [ ] Other functions than text: CDC-ECM (a board that is a network
+                        adapter), mass storage, HID; and DWC2's device mode, for a
+                        Raspberry Pi Zero 2 W, under the same `usb-device`.
       - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
             while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
             survived there.
@@ -4518,6 +4581,31 @@ does not follow. Not `color`, `theme` and `text-grid`.
         and `digital_output` cannot ask. Wanted: the concepts of `gpio` have a form that can
         say `fault`, on every bank that sits behind a bus.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `pico2` ([guide](../hal/pico2/USAGE.md)): a program that can be asked something.
+      Target example: examples/pico2_target.cpp (new): the lamp is switched by what
+      somebody types into the terminal.
+      - `auto [lamp, text] = computer.start(); // in the order of the list` breaks 2:
+        wanted names that come from the list.
+      - "What somebody types into the terminal: it is thrown away" breaks 4: wanted
+        `co_await text.read_line(room)`.
+      - "It has not run on a board yet" breaks 4: wanted a run on a board, with each of
+        the three systems.
+      - Holds 1: a list, `start()` and `run()`; nothing is copied without a meaning.
+      - Holds 3: the serial wire, a number of one's own and the simulated board are a word
+        away.
+      - Holds 5: no example reaches into `detail/`.
+- [ ] `usb-device` ([guide](../libraries/platform/usb-device/USAGE.md)): a board that is
+      more than a port that talks.
+      Target example: examples/usb_device_target.cpp (new): a device that answers what is
+      typed, and one that is a network adapter.
+      - "Text from the computer: what it sends is taken and thrown away" breaks 4: wanted
+        `text.read()`.
+      - "Network adapters (CDC-ECM), disks and keyboards: no function here does them yet"
+        breaks 4: wanted a board that is a network adapter.
+      - Holds 1: an identity, a controller and a function, and three calls.
+      - Holds 2: the names are the reader's: a cable, a computer, text.
+      - Holds 3: another controller or function is another type.
+      - Holds 5: no example reaches into `detail/`.
 - [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
       Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
       `start` names the program, the pin and the time of a step, once each.

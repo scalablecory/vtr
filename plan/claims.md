@@ -509,6 +509,9 @@ Claude's reading, the protocol both leads follow:
   our loops over seeds, and the open sub-items of `fat`, `exfat`, `kept` and `drive` on
   what a power cut leaves): `libraries/storage/`, tests and what they find in the code.
   Not phase 12e's store, and nothing in `hal/`.
+- **PC lead, tools batch 27** (2026-12-28, N167, N168, C60, C61, C67, C69 and what a
+  component's gate says about its users): `tools/check.py` and what it calls,
+  `tools/mutate/`, `tools/commit_checks.py`. Nothing in `tools/ci/`.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
   N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
   `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
@@ -544,19 +547,22 @@ Claude's reading, the protocol both leads follow:
   whom it left out and misses less in a bad network, NSEC, when a patience begins. In
   `libraries/net/dns`, `mdns`, `neighbors`, `net-config`, `net-config-testing`,
   `web-client`. Nothing in `netstack`: its limit of 16 UDP sockets stays your question.
-- **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`, may
-  take decision 0279): a key read, or made and kept, in one call; a file locked with a
-  passphrase (Argon2id, its memory the caller's);
-  `uri::site`, `with_host` and `without_fragment`. In `libraries/security/crypto`,
-  `libraries/net/uri`, `vtr/net/secret_file.hpp` and the two `net` components that write
-  secrets. Nothing in `tls`, `web` or `http`.
+- **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`): has
+  landed, decision 0279: `secrets::read_or_make_key`, `crypto::passphrase_box` (Argon2id,
+  its memory the caller's), `uri::site`, `with_host` and `without_fragment`.
+  `crypto::box::lock` takes `{.name = ..., .content = ...}`, since two texts in the wrong
+  order lost the content. What stays: corrections and the open sub-items, in
+  `libraries/security/crypto` and `secrets`, `hal/linux/secrets-linux`,
+  `hal/windows/secrets-windows` and `libraries/net/uri`.
 - **PC lead, what a Pico 2 says on its USB cable** (2026-12-28, 12m's "Text over the USB
-  cable that powers the board", and the device-side USB stack that 13f's item on the
-  Zero 2 W starts with; decision 0280): a new component beside `usb` for a device's side,
-  its serial function, the RP2350's USB controller with a register model, and
-  `pico::usb_text` in the Pico's list. New files there, in `hal/rp2350`, `hal/pico2` and
-  `platforms/rp2350-pico2`. In `libraries/platform/usb` only what both sides share, if
-  anything. Not DWC2's device mode and not CDC-ECM: they stay free to take.
+  cable that powers the board"): has landed, decision 0280: `usb-device`, the RP2350's USB
+  controller, and `pico::usb_text`, whose last words outlive a restart. In your
+  `throw-trace`, a tiny addition: `uncaught.cpp` calls the weak `vtr_program_ends` before
+  its first word, so that a platform can let its pins go; 20 bytes in an image that calls
+  `print_uncaught` or ends in `std::terminate`, nothing in the others. What stays: Linux'
+  host as a judge over USB/IP, typing to the board, and corrections, in
+  `libraries/platform/usb-device`, `hal/rp2350`, `hal/pico2` and `platforms/rp2350-pico2`.
+  Not DWC2's device mode and not CDC-ECM: they stay free to take.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
   has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
   is held, a wire that is turned round said once, and a sound as a function of frames.

@@ -17,8 +17,16 @@ inline volatile std::uint32_t& at(std::uintptr_t address) noexcept {
   return *reinterpret_cast<volatile std::uint32_t*>(address);
 }
 
+// Whether the line of a panic ends QEMU. Without it the handler goes on to the lamp (below), which
+// is reached only in an image that links src/serving.cpp.
+inline constinit bool panic_is_the_end = true;
+
 // The serial port (a CMSDK UART).
 inline constexpr std::uintptr_t uart = 0x50200000;
+inline void uart_on() noexcept {
+  at(uart + 0x10) = 173; // the divider of its clock
+  at(uart + 8) = 1;      // transmit
+}
 inline void to_uart(const char* text, std::size_t size) noexcept {
   static char line[12];
   static std::size_t column = 0;
@@ -30,7 +38,7 @@ inline void to_uart(const char* text, std::size_t size) noexcept {
       line[column] = text[n];
     ++column;
     if (text[n] == '\n') {
-      if (column > 10 && std::memcmp(line, "vtr panic:", 10) == 0)
+      if (panic_is_the_end && column > 10 && std::memcmp(line, "vtr panic:", 10) == 0)
         vtr::cortex_m::semihosting_exit(35);
       column = 0;
     }
@@ -39,8 +47,7 @@ inline void to_uart(const char* text, std::size_t size) noexcept {
 // Made by a static constructor of the image.
 struct text_part {
   text_part() noexcept {
-    at(uart + 0x10) = 173; // the divider of its clock
-    at(uart + 8) = 1;      // transmit
+    uart_on();
     vtr::pico2::console = to_uart;
   }
 };
@@ -79,18 +86,30 @@ extern "C" void vtr_pico2_begin() noexcept {
   for (volatile std::uint32_t* word = __bss_start; word < __bss_end; word = word + 1)
     *word = 0xdeadbeef;
   *const_cast<volatile std::uint32_t*>(__stack_bottom) = an505::begun_mark;
-#if defined(VTR_CASE_early)
+#if defined(VTR_CASE_early) || defined(VTR_CASE_early_served)
   asm volatile("udf #0"); // a fault while every variable is wrong
 #endif
 }
 // This one is said instead.
-extern "C" void vtr_pico2_rest() noexcept {
+extern "C" [[gnu::weak, gnu::alias("vtr_pico2_pins_rest")]] void vtr_pico2_rest() noexcept;
+extern "C" void vtr_pico2_pins_rest() noexcept {
 #if defined(VTR_CASE_early)
   // What the real one and the text after it read has its first value.
   vtr::cortex_m::semihosting_exit(
       vtr::pico2::console == nullptr && vtr::pico2::detail::resting == nullptr ? 33 : 35);
 #endif
+#if !defined(VTR_CASE_early_served) // whose variables hold anything yet
   an505::to_uart("pins at rest\n", 13);
   if (an505::end_is_good)
     vtr::cortex_m::semihosting_exit(33);
+#endif
+}
+// The lamp of a panic, as src/serving.cpp has it: some turns of its loop, and QEMU ends.
+extern "C" [[noreturn]] void vtr_pico2_lamp(void (*meanwhile)() noexcept) noexcept {
+  for (unsigned n = 0; n < 3; ++n)
+    meanwhile();
+  an505::uart_on();
+  an505::panic_is_the_end = false;
+  an505::to_uart("\nthe lamp goes on\n", 18);
+  vtr::cortex_m::semihosting_exit(33);
 }

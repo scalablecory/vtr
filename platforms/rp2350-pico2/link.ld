@@ -2,8 +2,8 @@
    2.2.3; Pico 2 datasheet for its size), where the boot ROM finds the vector table and the
    IMAGE_DEF block, data in the chip's striped SRAM (512 KB). .data is loaded with the code and
    copied at reset. The two 4 KB banks after the striped SRAM are left alone.
-   Mirrored in platforms/mps2-an505/link.ld but for the addresses, .image_def and .pico2_lists:
-   change both. */
+   Mirrored in platforms/mps2-an505/link.ld but for the addresses, .image_def, .pico2_lists and
+   .noinit: change both. */
 /* The boot ROM reads the reset vector from the table. The ELF's entry is for a debugger that
    starts a program there. */
 ENTRY(vtr_pico2_reset)
@@ -55,6 +55,13 @@ SECTIONS
     . = ALIGN(4);
     __bss_end = .;
   } > RAM
+  /* What no start-up writes: a program's last words, for the next one (src/serving.cpp). */
+  .noinit (NOLOAD) : ALIGN(4)
+  {
+    *(.noinit .noinit.*)
+    . = ALIGN(4);
+    __noinit_end = .;
+  } > RAM
   /* The main stack at the top of RAM, its bottom the limit that MSPLIM enforces, so an
      overflow faults before it reaches the system pages below it. */
   .stack ORIGIN(RAM) + LENGTH(RAM) - 16K (NOLOAD) :
@@ -63,12 +70,14 @@ SECTIONS
     . += 16K;
     __stack_top = .;
   } > RAM
-  /* The system pages (decision 0113 item 6): every byte from the end of .bss to the
+  /* The system pages (decision 0113 item 6): every byte from the end of .noinit to the
      bottom of the main stack, installed by src/runtime.cpp. */
-  __pages_start = __bss_end;
+  __pages_start = __noinit_end;
   __pages_end = __stack_bottom;
   __pages_bytes = __pages_end - __pages_start;
   ASSERT(__pages_end >= __pages_start, "rp2350-pico2: the static objects run into the stack")
+  ASSERT(ADDR(.noinit) >= __bss_end && ADDR(.noinit) + SIZEOF(.noinit) <= __pages_start,
+         "rp2350-pico2: .noinit lies where the start-up or the allocator writes")
   ASSERT(__image_def + 20 <= ORIGIN(CODE) + 4K,
          "rp2350-pico2: the boot ROM looks for the IMAGE_DEF in the first 4 KB")
   /DISCARD/ : { *(.comment) *(.note*) }

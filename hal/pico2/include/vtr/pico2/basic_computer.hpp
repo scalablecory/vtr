@@ -64,6 +64,9 @@ struct made {}; // the constructor that the two public ones share
 //   sleep()                  until an enabled interrupt is pending, or was before the call
 //   dma_address(memory, n)   where the chip's DMA finds these bytes of the program, a 32-bit
 //                            number; only for a list with `i2s_out`
+//   words()                  a last_words that a restart does not clear, and
+//   go_on_after_end(what)    what is called once the program has ended, or null (last_words.hpp);
+//                            both only for a list with `usb_text`
 template <class Chip, class... Wires>
 class basic_computer {
   static_assert(detail::check_apart<Wires...>());

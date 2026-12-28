@@ -1,6 +1,7 @@
 // The bodies of text.hpp: inline, so that the library itself needs no `std::string`.
 #pragma once
 
+#include <utility>
 #include <vtr/uri/text.hpp>
 
 namespace vtr::uri {
@@ -68,6 +69,44 @@ inline std::optional<std::string> resolve_same_origin(std::string_view home,
                                                       std::string_view link) {
   const auto whole = resolve(home, link);
   return whole && stays_on(home, *whole) ? normalize(*whole) : std::nullopt;
+}
+
+namespace detail {
+// Why `address` is no site's, or nothing.
+inline std::optional<site_error> not_a_site(std::string_view address) noexcept {
+  const auto parts = parse(address);
+  if (!parts)
+    return site_error::malformed;
+  if (!usual_port(parts->scheme))
+    return site_error::no_scheme;
+  if (parts->authority.find('@') != std::string_view::npos)
+    return site_error::has_name;
+  if (parts->host().empty())
+    return site_error::no_server;
+  if (!parts->port())
+    return site_error::bad_port;
+  return std::nullopt;
+}
+} // namespace detail
+
+inline site::site(std::string_view address) {
+  if (const auto wrong = detail::not_a_site(address))
+    vtr::raise<vtr::invalid_argument>(*wrong);
+  if (auto whole = normalize(without_fragment(address)))
+    address_ = std::move(*whole);
+}
+
+inline std::string with_host(std::string_view address, std::string_view host) {
+  auto parts = parse(address);
+  if (!parts || parts->host().empty())
+    detail::raise_no_address();
+  const auto to = parse_authority(host);
+  if (!to || to->host.empty() || to->has_userinfo || (!to->port.empty() && !to->port_number()))
+    vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
+  parts->authority = host;
+  std::string out(parts->size(), '\0');
+  (void)parts->write(out);
+  return out;
 }
 
 inline std::string with_query(std::string_view address, std::span<const parameter> parameters) {

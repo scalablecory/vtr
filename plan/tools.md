@@ -2959,6 +2959,33 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N170.** From the self-review of a secret that a program keeps (2026-12-28).
+  - [ ] The gate of a component whose public header changed compiles its users on
+    linux-gcc and runs nothing: `net-linux` leaked the name `vtr::secrets` into each
+    network program, and 820 `.cpp` files say `using namespace vtr;`.
+  - [ ] It says which `vtr` headers and namespaces a public header newly brings.
+  - [ ] `mutate.py` names the case that skips in an oracle and proposes a `filter`, before
+    it compiles the mutants.
+  - [ ] 41 entries that had been run from a list in the scratchpad counted as "never ran"
+    at the gate: why?
+  - [ ] `check.py test NAME -p A,B` runs the presets side by side.
+- [ ] **N169.** A check that notices LLVM #230940, where Clang for Windows loses a value
+  on its way out of a `try` and a destructor may act twice
+  (`bug-reports/clang/003-value-lost-between-exception-pads/`). (The PC's lead asked for
+  it, 2026-12-28.)
+  - [x] Looked for once by hand, with a pass over the optimized code
+    (`find_lost_values.cpp` there): 1244 of windows-clang's 1250 translation units, in 14
+    minutes. One function has it, `take_back` in
+    `hal/windows/audio-effect-windows/src/install_steps.cpp`: `last_`, the step last
+    announced, was lost when a part threw and then `progress` threw too. It keeps nothing
+    across a `try` any more, and the pass finds nothing there.
+  - [ ] The other 6 did not compile alone: three tests of `crypto` that were renamed
+    meanwhile, and `audio_effect_windows_night_install.cpp`, `tls`' `interop_peer.cpp` and
+    `contour_dll.cpp`, whose generated files were not built.
+  - [ ] The pass in a build of windows-clang, as a check: `catch_on_stack.cpp` in
+    `cmake/toolchains/` is loaded there already.
+  - [ ] A contract test with the report's `example.cpp` that fails when a new Clang gets
+    it right, so that nobody goes on looking for it.
 - [ ] **N168.** From the self-review of tools batch 26 (2026-12-28).
   - [ ] `commit_checks.py` compiles the mutants of old entries near a changed line: one
     that N165 broke passed every check until the closing run.

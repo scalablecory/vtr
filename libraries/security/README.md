@@ -6,6 +6,7 @@ HTTPS and QUIC. Each library's README cites the decision records behind it.
 | Library | What it is for |
 |---|---|
 | [`crypto`](crypto/README.md) | The primitives: hashes, MACs, KDFs, AEADs, key exchange, signatures, HMAC-DRBG |
+| [`secrets`](secrets/README.md) | A program's key or password in a file of its user's own, and a passphrase typed without showing it |
 | [`x509`](x509/README.md) | X.509 certificates and certification path validation; names no algorithm |
 | [`x509-crypto`](x509-crypto/README.md) | A signature verifier for `x509` on `crypto`, for callers that want one ready-made |
 | [`tls`](tls/README.md) | TLS 1.3 client and server, sans-I/O: the caller moves bytes in and out |
@@ -22,9 +23,10 @@ x509   <- x509-crypto, tls
 tls    <- tls-stream <- tls-connect
 ```
 
-Outside the area, `quic` (`libraries/net/`) uses `crypto` and `tls`, `web-client` uses
-`tls-connect`, and the web app's HTTPS builds use `tls-stream`. `tls-connect` finds the
-server through `network` (`libraries/net/`).
+`secrets` needs none of them, and keeps the keys of any. Outside the area, `quic`
+(`libraries/net/`) uses `crypto` and `tls`, `web-client` uses `tls-connect`, and the web
+app's HTTPS builds use `tls-stream`. `tls-connect` finds the server through `network`
+(`libraries/net/`).
 
 Two components do one job here, and the one named for it is not the one TLS uses:
 

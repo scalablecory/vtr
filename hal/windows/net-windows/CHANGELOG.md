@@ -11,7 +11,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `system_network::read_secret` and `write_secret`, as `net-linux` has them: a small file
   for its user, the system and administrators, replaced whole. `lock_secret` lets one
   writer at a time look at it and replace it. A file in a directory that is missing is no
-  file.
+  file. Reading and writing are `secrets`' calls now: a file that a killed program left
+  goes with a later write, and where the name is a link, the file that it leads to is
+  written and the link stays.
 - `system_network::neighborhood`: the links on which neighbors are, and sockets for
   multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
   beside Windows' responder. Tried on the computer's own link alone. `called()` is the

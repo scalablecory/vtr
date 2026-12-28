@@ -10,4 +10,4 @@ another of that name: STRANGER
 # the same number
 # heating.key is empty
 $ x509_device
-this is no private key: is the file whole, and was it ever filled in?
+~/.local/share/heating/heating.key: the file with the secret is empty: take the copy, or remove the file if nothing was ever made with it

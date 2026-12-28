@@ -126,8 +126,9 @@ public:
   // or a power cut it is the old one or the new one, whole. Throws: io_failure
   // (secret_file_error::cannot_write).
   static void write_secret(std::string_view path, std::span<const std::byte> bytes);
-  // A program that is killed meanwhile leaves its part beside the file, `path` with sixteen
-  // digits and ".new" behind it: nobody uses it again, and it may be removed.
+  // When `path` is a link, the file that it leads to is written, and the link stays. A program
+  // that is killed meanwhile leaves its part beside the file, `path` with sixteen digits and
+  // ".new" behind it: nobody uses it again, and a write that comes a minute later removes it.
   //
   // While it lives, whoever else asks for the lock of this file gets none: another program, or
   // another thread or call of this one. So nobody writes between a look at the file and a write.

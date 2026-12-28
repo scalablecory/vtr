@@ -6,6 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - New: `issue_for_names`, `issue` for a server that has several host names.
 Usage guide unchanged: its device has one name.
+- The example `x509_device` keeps its key and its certificate in one file, with `secrets`,
+  in one place from whatever folder it is started.
 - The example `x509_device` makes its key's file with its user's rights from the first
   moment, keeps no key on a disk that knows no rights, and takes back half a file; a first
   start that failed is no longer in the way of the next one. `x509_first` says that it

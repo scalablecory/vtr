@@ -15,7 +15,10 @@
        "reason": "^this system does not allow io_uring$", "why": "no io_uring under qemu-user"},
       {"test": "^(gheap_linux|allocators_hosted_huge)_test$", "preset": "^linux-aarch64$",
        "reason": "^/proc/self/smaps (counts no byte|does not show the advice) ",
-       "why": "smaps under qemu-user is not the program's"}
+       "why": "smaps under qemu-user is not the program's"},
+      {"test": "^secrets_windows_test$", "preset": "^windows-clang$",
+       "reason": "^this Windows lets no user make a link$",
+       "why": "a link takes the administrator or the developer mode"}
     ]
   }
 }
