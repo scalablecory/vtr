@@ -349,11 +349,12 @@ TEST_CASE("dns crowd: one that waits for another's answer ends when it is told t
 }
 
 TEST_CASE("dns crowd: canceling all who want one name costs each the same, however many they are") {
-  std::array<double, 2> seconds_each{};
-  for (const std::size_t few_or_many : {0uz, 1uz}) {
-    const std::size_t count = few_or_many == 0 ? 2'000 : 32'000;
+  // Sixteen crowds of 2,000 and one of all of them, since a clock may count whole milliseconds.
+  std::array<std::clock_t, 2> took{};
+  for (int round = 0; round < 17; ++round) {
+    const std::size_t count = round < 16 ? 2'000 : 32'000;
     crowd in(12);
-    in.run([](crowd& on, std::size_t lookups, double& each) -> task<void> {
+    in.run([](crowd& on, std::size_t lookups, std::clock_t& sum) -> task<void> {
       io::cancel_source all;
       for (std::size_t i = 0; i < lookups; ++i)
         on.start("www.test", all.token());
@@ -361,15 +362,15 @@ TEST_CASE("dns crowd: canceling all who want one name costs each the same, howev
       const std::clock_t from = std::clock();
       all.request_cancel();
       (void)co_await on.bench.loop.sleep_for(milliseconds(1));
-      each = static_cast<double>(std::clock() - from) / static_cast<double>(lookups);
+      sum += std::clock() - from;
       (void)co_await on.bench.loop.sleep_for(seconds(1));
-    }(in, count, seconds_each[few_or_many]));
+    }(in, count, took[round / 16]));
     CHECK(std::ranges::all_of(in.ends,
                               [](const ending& each) { return each.code == status::canceled; }));
     CHECK_EQ(in.ends.size(), count);
   }
-  // Sixteen times as many would cost each sixteen times as much, if each went through the others.
-  CHECK(seconds_each[1] < seconds_each[0] * 6);
+  // The one would cost sixteen times as much, if each lookup went through the others.
+  CHECK(took[1] < took[0] * 6 + CLOCKS_PER_SEC / 100);
 }
 
 TEST_CASE("dns crowd: a patient lookup is answered beside programs that ask for the same name "

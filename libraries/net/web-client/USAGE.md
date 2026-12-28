@@ -304,9 +304,9 @@ co_await memory_of(web, "https, the next request:", "https://www.lab.example/");
 $ web_client_cost
 the client: 272 bytes, an answer: 8
 a secure connection: 59088 bytes
-http, a new connection:   13 bytes, 26 blocks of the pool, 0 larger ones, 5 with new
+http, a new connection:   13 bytes, 28 blocks of the pool, 0 larger ones, 5 with new
 http, the next request:   13 bytes, 16 blocks of the pool, 0 larger ones, 0 with new
-https, a new connection:  13 bytes, 38 blocks of the pool, 0 larger ones, 21 with new
+https, a new connection:  13 bytes, 40 blocks of the pool, 0 larger ones, 21 with new
 https, the next request:  13 bytes, 22 blocks of the pool, 0 larger ones, 0 with new
 to a server that is 10 ms away:
 http, a new connection:   60 ms

@@ -22,7 +22,6 @@
 #include <exception>
 #include <optional>
 #include <string_view>
-#include <utility>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/async_frame.hpp>
@@ -64,7 +63,7 @@ public:
     // remembered (RFC 9520 3.2).
     time::instant tell(const result& found, time::instant began, time::instant now) noexcept;
     // What the question threw is for the one that has waited longest.
-    void threw(std::exception_ptr what) noexcept;
+    void threw(const std::exception_ptr& what) noexcept;
 
   private:
     friend class same_questions;
@@ -185,11 +184,11 @@ inline time::instant same_questions::question::tell(const result& found, time::i
   return found.expires;
 }
 
-inline void same_questions::question::threw(std::exception_ptr what) noexcept {
+inline void same_questions::question::threw(const std::exception_ptr& what) noexcept {
   if (waiting_.empty())
     return;
   lookup& first = waiting_.front();
-  first.threw_ = std::move(what);
+  first.threw_ = what;
   first.take_leave();
 }
 

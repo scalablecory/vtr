@@ -158,12 +158,13 @@ default one, when the first lookup for a name begins, and goes back when the que
 ends. In `fridge_uefi` (Clang, `kvm-x86_64`) it has 3,992 bytes. 3,480 of them are the
 frame of the resolver's lookup, which Clang puts inside and which each lookup had before;
 the rest is mostly the copy of the name. A lookup that only waits has a frame of 512 bytes
-for that. GCC makes the resolver's frames one by one. Without memory for the question's
-frame the lookup that would begin it throws `out_of_space`, as for its own frame, and
-nothing of the question is left; the next lookup tries to begin one. Without memory for a
-frame below it, the question lives and the lookup that has waited longest throws; for the
-others it is asked anew, at once, so with no memory at all each of them throws in the
-same moment.
+for that. GCC makes the resolver's frames one by one. A `web::client`'s new connection
+takes two blocks more from the pool with Clang (28 for 26) and six with GCC (49 for 43).
+Without memory for the question's frame the lookup that would begin it throws
+`out_of_space`, as for its own frame, and nothing of the question is left; the next lookup
+tries to begin one. Without memory for a frame below it, the question lives and the lookup
+that has waited longest throws; for the others it is asked anew, at once, so with no
+memory at all each of them throws in the same moment.
 
 **What an image pays.** `fridge_uefi` (`kvm-x86_64`) looks up one name now and then. It
 grows by 16.2 KB of code (506,626 to 522,786 bytes; `qemu-aarch64` 14.5 KB) and 0.5 KB of
