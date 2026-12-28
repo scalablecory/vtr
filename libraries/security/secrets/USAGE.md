@@ -19,6 +19,7 @@ computer do not find it. With `secrets` that is one call.
 #include <print>
 #include <string>
 #include <string_view>
+#include <vtr/core/output.hpp>
 #include <vtr/crypto/ed25519.hpp>
 #include <vtr/crypto/hex.hpp>
 #include <vtr/random/system.hpp>
@@ -40,6 +41,7 @@ int main(int argc, char** argv) {
       const ed25519::signer me(secrets::read_key<ed25519::key>(file)); // never makes one
       std::println("my public key is {}", crypto::hex(me.public_key()).view());
     }
+    return end_of_output();    // whether all of it was written
   } catch (const failure& e) { // there is none, others can read it, the disk is full, ...
     std::println("{}: {}", file, e.what());
     return 1;
