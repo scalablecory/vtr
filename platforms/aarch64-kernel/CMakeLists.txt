@@ -65,8 +65,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/demo/console_stall_demo.cpp
     DEPS aarch64-kernel)
   vtr_qemu_test(NAME kernel_console_stall_zcu102_qemu IMAGE kernel_console_stall_demo TIMEOUT 60
-    ARGS ${zcu102} --pause-after "nobody reads now" --expect-status 35 --forbid "FAILED"
-    EXPECT "vtr: console: [0-9]+ characters lost" "console stall: ok")
+    ARGS ${zcu102} --pause-after "nobody reads now" --pause-seconds 8 --expect-status 35
+    --forbid "FAILED" EXPECT "vtr: console: [0-9]+ characters lost" "console stall: ok")
 
   # The memory providers' contracts, and the page sizes that map the memory, on each machine.
   vtr_kernel_image(NAME kernel_paging_demo

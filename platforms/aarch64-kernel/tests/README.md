@@ -32,7 +32,7 @@ are written); other mutation runs were not recorded.
   50,000 blocks of the general heap come and go undamaged, the mappings stay as large, and
   all the memory goes back. Not on raspi4b, where QEMU has no entropy source for its keys.
 - `kernel_console_stall_zcu102_qemu` (`../../uefi-common/demo/console_stall_demo.cpp`):
-  nobody reads the console, the Cadence UART, for 3 s; one write waits for 100 ms and the
+  nobody reads the console, the Cadence UART, for 8 s; one write waits for 100 ms and the
   rest do not, then a line says what was lost, and a panic that nobody hears still ends the
   image. Not on the other machines: QEMU's PL011 and mini UART hold the CPU in the write.
 - Wired interrupts through `bind_irq`: `kernel_uart_{raspi3b,raspi4b,virt}_qemu` (the

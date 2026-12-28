@@ -88,6 +88,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -1529,6 +1530,10 @@ def stage_standalone(dl, dry):
                                '-DCMAKE_CXX_COMPILER=/usr/bin/g++-14', '-DVTR_WERROR=ON',
                                '-DCMAKE_CXX_COMPILER_LAUNCHER=' + launcher], dl)
         if not ok:
+            # A configure the deadline stopped, or one that failed, would leave its cache
+            # behind: its half-written compiler check says the compiler has no features, and
+            # the next run's configure trusts it. Start the next attempt from nothing.
+            shutil.rmtree(b, ignore_errors=True)
             return ok, out
         p = subprocess.run(['ninja', '-C', b, '-t', 'targets', 'all'], capture_output=True,
                            text=True)

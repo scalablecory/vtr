@@ -1913,8 +1913,26 @@ Done:
         `--target=${CMAKE_CXX_COMPILER_TARGET}` when set
         (`libraries/core/throw-trace/CMakeLists.txt`). (3) `throw_trace_print_test`'s
         handler case saw QEMU user mode's own abort message after the handler's line under
-        the emulated preset: it checks the handler's line is the last the program wrote,
-        QEMU's line after it allowed.
+        the emulated preset: the harness now drops that line (below), and the case checks
+        the handler's line is the last the program wrote.
+      - [x] Three fixes from the second full last line (2026-12-28 06:35, 3585 s of 3600,
+        failed: kvm-x86_64-1core, linux-aarch64, standalone; tidy passed: 462 units, 236
+        compiler contract tests current; linux-clang 297 s, 74 of 157 groups in 2 rounds;
+        linux-gcc 1165 s, 2655 of 2655; linux-asan 441 s, 38 groups). (1)
+        `console_stall_qemu` on kvm-x86_64-1core under 4 concurrent tests pushed the pipe
+        full only as its 2 s fill budget ran out, so the waiting write was the last and
+        nothing came after it; the harness's pause is 8 s and the fill gets 4 s
+        (`--pause-seconds 8` in the four boards' tests, `console_stall_demo.cpp`). (2)
+        `core_test`'s exact panic-line checks failed on linux-aarch64: QEMU user mode
+        prints `qemu: uncaught target signal 6 (Aborted) - core dumped` on an emulated
+        process's stderr when it aborts (its core dumper reports success when the
+        process's limits forbid a core); `child_posix.cpp` drops that line from a captured
+        aborted child's text, tested by `testing_child_test` (4 mutations, killed). (3)
+        standalone: a configure killed at its share deadline left a cache whose
+        `CMakeCXXCompiler.cmake` listed no compile features, and the next run's configure
+        trusted it: 6 components (`topology-linux`, `machine`, `regs`, `devicetree`,
+        `hatproto`, `oscillator`) failed; `stage_standalone`'s `work` removes the build
+        directory when a configure fails or is stopped.
     - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
       dominates these compiles; unmeasured, and the probe build failed on file-local
       names in charconv, http, web, x509, http3, hyperv, the netstack test variants, the
