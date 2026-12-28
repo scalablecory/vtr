@@ -346,6 +346,10 @@ TEST_CASE("dns failures: a \"no\" held as a failure is kept no longer than its s
       }
       CHECK(longest <= ttl * 1000);
       CHECK(longest + 10 >= ttl * 1000); // but for the way of the packets
+      if (ttl == 0) {                    // it ends the memory of a failure, as each answer does
+        t.scripts[1].mode = reply::server_failure;
+        CHECK_EQ(t.held(t.resolve(asked, "nowhere.test")), 1000);
+      }
     }
   });
 }
@@ -439,6 +443,7 @@ TEST_CASE("dns failures: a \"no\" that ended long ago begins to be held anew, th
           "before the one that said it was heard meanwhile") {
   failing_lab t(reply::answer);
   t.scripts[0].broken = "nowhere.test";
+  t.scripts[0].hosts[0].ttl = 0; // which takes no place in the memory
   t.scripts[1].negative_ttl = 3600;
   dns::resolver asked(t.source, t.sim.ex, t.pool, t.cfg);
   t.use_servers(asked);

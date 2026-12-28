@@ -58,6 +58,9 @@ struct office {
                          std::optional<dns::result>* out) {
     *out = co_await self.asked.resolve(host, dns::family::ipv4, limit);
   }
+  static task<void> look6(office& self, const char* host, std::optional<dns::result>* out) {
+    *out = co_await self.asked.resolve(host, dns::family::ipv6);
+  }
   dns::result resolve(const char* host, time::duration limit = seconds(100)) {
     std::optional<dns::result> out;
     const instant start = sim.ex.now();
@@ -272,6 +275,7 @@ TEST_CASE("dns order: \"no such name\" from the first server is remembered, thou
   CHECK(t.resolve("a.test").code == dns::status::server_failure); // the second misses twice
   t.scripts[0].mode = reply::answer;
   CHECK(!t.resolve("nowhere.test").from_cache);
+  t.wait(seconds(3000)); // for as long as it said
   const dns::result again = t.resolve("nowhere.test");
   CHECK(again.code == dns::status::no_such_name);
   CHECK(again.from_cache);
@@ -520,6 +524,21 @@ TEST_CASE(
   t.scripts[0].mode = reply::silent;
   CHECK(t.resolve("nowhere.test").code == dns::status::no_such_name);
   CHECK(t.resolve("nowhere.test").code == dns::status::no_servers);
+}
+
+TEST_CASE(
+    "dns order: that a name has no address of the kind is still that when the servers changed "
+    "before the lookup's end") {
+  office t;
+  news of{.place = t, .asked_second = 1, .count = 3};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = reply::silent;
+  std::optional<dns::result> out;
+  t.sim.ex.spawn(office::look6(t, "a.test", &out));
+  REQUIRE(t.sim.run_until([&] { return out.has_value(); }, seconds(60)));
+  CHECK(of.told);
+  CHECK(out->code == dns::status::no_data);
+  CHECK_EQ(t.queries(), "2 1 0");
 }
 
 TEST_CASE("dns order: with no buffer free a lookup ends at once, in this order too") {

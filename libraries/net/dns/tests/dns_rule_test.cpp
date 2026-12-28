@@ -5,7 +5,8 @@
 //
 // - "There is no such name" is given when a server of the list as it is now has said so, and each
 //   before that one has failed, was silent to the end, or is known as silent at that moment.
-// - One that is known as silent is not asked for its word on another's "no".
+// - One that is known as silent, or has failed, is not asked for its word on another's "no", nor is
+//   one after that. One that failed is not asked again at once.
 // - It is remembered as long as its server allows when the first server of the list said it, and
 //   else for a second, as a failure is, or until one before it is heard. A found address is
 //   remembered whoever gave it.
@@ -321,23 +322,36 @@ known_of about(const world<Order>& in, std::size_t server, std::size_t lookup, i
   return out;
 }
 
-// Whether the lookup, with a "no" in hand, asked one before that which it knew as silent.
+// A question of the lookup that could tell it nothing, or nullptr.
 template <class Order>
-bool asked_in_vain(const world<Order>& in, std::size_t lookup) {
-  for (std::size_t i = 0; i < in.seen.size(); ++i) {
-    const question& each = in.seen[i];
+const char* asked_in_vain(const world<Order>& in, std::size_t lookup) {
+  for (const question& each : in.seen) {
     if (each.lookup != lookup)
       continue;
     const instant sent = each.at - in.one_trip;
+    const known_of then = about(in, each.server, lookup, sent);
+    const bool had_failed = then.times != 0 && then.last == came::failure;
+    if (had_failed && !then.another_silent)
+      return "it asked one again at once that could not say";
     const auto& list = in.changed_at && sent < *in.changed_at ? in.list_before : in.list;
-    for (std::size_t later = list.size(); later-- > 0 && list[later] != each.server;) {
-      const known_of said = about(in, list[later], lookup, sent);
-      if (said.times != 0 && said.last == came::no &&
-          about(in, each.server, lookup, sent).surely_silent)
-        return true;
+    bool before = true; // the server that it asked
+    for (const std::size_t server : list) {
+      if (server == each.server) {
+        before = false;
+        continue;
+      }
+      const known_of said = about(in, server, lookup, sent);
+      if (said.times == 0 || said.last != came::no)
+        continue;
+      if (before)
+        return "with a no in hand it asked one that stands after that";
+      if (then.surely_silent)
+        return "with a no in hand it asked one that it knew as silent";
+      if (had_failed)
+        return "with a no in hand it asked one that could not say";
     }
   }
-  return false;
+  return nullptr;
 }
 
 // What the lookup did against the rule; empty when it kept it.
@@ -350,20 +364,29 @@ std::string broken(const world<Order>& in, std::size_t lookup, bool remembered) 
     return !in.changed_at || each.asked_at > *in.changed_at;
   };
   unsigned in_all = 0;
-  bool found_fresh = false;
+  bool found = false, found_fresh = false;
   for (std::size_t i = 0; i < in.is_.servers; ++i) {
     const known_of each = about(in, i, lookup, end);
     in_all += each.times;
     if (each.times > 3)
       return "it asked one server " + std::to_string(each.times) + " times";
-    found_fresh |= each.times != 0 && each.last == came::yes && fresh(each);
+    if (each.times != 0 && each.last == came::yes) {
+      found = true;
+      found_fresh = fresh(each);
+    }
   }
   if (in_all > 9)
     return "it asked more than nine questions";
-  if (asked_in_vain(in, lookup))
-    return "with a no in hand it asked one that it knew as silent";
-  if (told.code == dns::status::ok)
-    return found_fresh && !remembered ? "the address that it found is not remembered" : "";
+  if (const char* const what = asked_in_vain(in, lookup))
+    return what;
+  if (told.code == dns::status::ok) {
+    if (!found)
+      return "it found an address that nobody gave";
+    if (remembered != found_fresh)
+      return remembered ? "an address of before the list changed is remembered"
+                        : "the address that it found is not remembered";
+    return {};
+  }
 
   std::vector<known_of> of;
   for (const std::size_t i : in.list_then[lookup])
@@ -382,6 +405,8 @@ std::string broken(const world<Order>& in, std::size_t lookup, bool remembered) 
       if (of[i].last == came::silence && of[i].times < 3)
         return "its no is given, and one before may still answer";
     }
+    if (remembered && !fresh(of[first_no]))
+      return "a no of before the list changed is remembered";
     if (first_no == 0)
       return !remembered && fresh(of[0]) ? "the first server's no is not remembered" : "";
     if (told.expires - end > seconds(1))

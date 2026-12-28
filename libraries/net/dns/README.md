@@ -359,7 +359,7 @@ a "no" that is not sure, and for how long, and the config's ranges. `dns_sweep_t
 cases) stops a lookup, or changes its servers, at every 5 ms; destroys its task at every
 10; refuses each frame; floods it with forgeries; asks for a year; and cuts an answer that
 comes late. `dns_late_test` (4 cases) has a slow server and a silent one: late answers,
-and the waits. `dns_order_test` (33 cases) lets servers die, come back and change under
+and the waits. `dns_order_test` (34 cases) lets servers die, come back and change under
 `silent_last`, `dns_rule_test` (3 cases) compares what a lookup says with a plain model
 over 52,871 cases of what two and three servers do, how their list changes and who else
 asks, `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
