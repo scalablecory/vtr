@@ -964,6 +964,8 @@ Each batch of 12l appends its components' items under its own heading below.
         would need a doorbell in the box (decision 0283, "Consequences").
   - [ ] A mailbox between two cores of an image, where there are no threads: `mailbox.hpp`
         is an `#error` there that names the rings.
+  - [ ] The mailbox's and the workers' numbers on a quiet machine: those in the README were
+        taken at a load of 6.6 (`sync_bench`).
   - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
         `mutex::lock(stop)` can be called off; a time limit goes around either (decision
         0252 item 16).
