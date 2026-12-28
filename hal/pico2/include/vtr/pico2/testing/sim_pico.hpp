@@ -36,6 +36,7 @@
 #include <vtr/pico2/last_words.hpp>
 #include <vtr/pico2/testing/sim_adc.hpp>
 #include <vtr/pico2/testing/sim_sound.hpp>
+#include <vtr/pico2/testing/sim_spi.hpp>
 #include <vtr/pico2/testing/sim_usb.hpp>
 #include <vtr/pico2/testing/sim_wires.hpp>
 #include <vtr/pico2/text_sink.hpp>
@@ -111,6 +112,7 @@ public:
   rp2350::testing::gpio_model pins;
   rp2350::testing::timer_model timer;
   std::array<sim_i2c, 2> i2c;
+  std::array<sim_spi, 2> spi{sim_spi(pins), sim_spi(pins)};
   std::array<sim_uart, 2> uart{sim_uart(0), sim_uart(1)};
   rp2350::testing::pwm_model pwm;
   // What lies at the analogue pins, and the chip's warmth: `adc.apply(26, 1.5)`, `adc.warm(40)`.
@@ -173,6 +175,11 @@ public:
                serial_bus::sim::i2c_target& part) {
     i2c[sda / 2 % 2].connect(sda, scl, address, part);
   }
+  // The same for a chip on SPI: `connect({.sck = 18, .mosi = 19, .miso = 16, .select = 17}, part)`.
+  // It is told its clock's rate and mode when it is selected.
+  void connect(const spi_wires& at, serial_bus::sim::spi_target& part) {
+    spi[at.sck / 8 % 2].connect(at, part);
+  }
   // What somebody hears who listens to a pin at 115,200 baud.
   [[nodiscard]] const std::string& heard(unsigned pin) const noexcept {
     return uart[(pin + 4) / 8 % 2].heard[pin];
@@ -195,10 +202,10 @@ public:
   // Everything that a correct program never causes. 0, or how many.
   [[nodiscard]] unsigned faults() const noexcept {
     return in_reset + unknown + ticks.unknown + taken + clocks.faults() + pins.faults() +
-           timer.s.faults() + i2c[0].faults() + i2c[1].faults() + uart[0].faults() +
-           uart[1].faults() + pwm.registers.faults() + pwm.cut + pwm.unmodelled + sound.faults() +
-           dog.registers.faults() + dog.psm.faults() + (dog.ended ? 1 : 0) + usb.faults() +
-           adc.faults();
+           timer.s.faults() + i2c[0].faults() + i2c[1].faults() + spi[0].faults() +
+           spi[1].faults() + uart[0].faults() + uart[1].faults() + pwm.registers.faults() +
+           pwm.cut + pwm.unmodelled + sound.faults() + dog.registers.faults() + dog.psm.faults() +
+           (dog.ended ? 1 : 0) + usb.faults() + adc.faults();
   }
   // The interrupt lines that the program has enabled.
   [[nodiscard]] std::uint64_t enabled() const noexcept { return enabled_; }
@@ -258,6 +265,8 @@ private:
     });
     if (block == rp2350::base::resets)
       forget();
+    for (sim_spi& one : spi)
+      one.look();
     if (may_close)
       pins.peripheral_out.fill(-1);
     sound.listen();
@@ -277,6 +286,8 @@ private:
     for (unsigned n = 0; n < 2; ++n) {
       if (lost(block_reset::i2c0, n))
         i2c[n].reset();
+      if (lost(block_reset::spi0, n))
+        spi[n].reset();
       if (lost(block_reset::uart0, n))
         uart[n].reset();
     }

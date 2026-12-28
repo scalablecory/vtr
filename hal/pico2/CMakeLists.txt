@@ -7,7 +7,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # start-up and makes the images.
 vtr_library(NAME pico2 KIND driver HEADER_ONLY
   DEPS core regs time coro executor async-io buffer adc gpio i2c i2s pools pwm serial-bus arm
-    rp2350 usb-device)
+    rp2350 spi usb-device)
+vtr_test(NAME pico2_spi_test SOURCES tests/pico2_spi_test.cpp DEPS pico2 spi serial-bus)
 vtr_test(NAME pico2_adc_test SOURCES tests/pico2_adc_test.cpp DEPS pico2 adc)
 vtr_test(NAME pico2_usb_text_test SOURCES tests/pico2_usb_text_test.cpp
   DEPS pico2 usb-device i2s)
