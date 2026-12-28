@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `resolver::resolve(host, type, token, watch)`. The `lookup_watch` concept is told
+  each wait for a server's answer, a `lookup_wait` naming the server and the deadline
+  armed for it, and each wait's end (decision 0244 amendment A4). A lookup without a watch
+  compiles as before: `dns_cost` prints the same frames.
+  Usage guide unchanged: the guide is the PC lead's; the call is reported to them for its
+  line.
 - Changed: `dns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fix: `resolver` builds for 32-bit boards again.

@@ -2751,14 +2751,49 @@ line), each part's absence still proven by a footprint gate.
               the starts `+5`, `+5`, `~08:12:13`, `~08:12:22`, `~08:12:23`, in order
               (29.3 s). Cases: canvas_scan_test's 800-wide case, test_screen_text's
               short-start row. The pictures (1280 by 800) do not change: no retake.
-      - [ ] What a live operation waits on ("timer, 180 ms left"): not built. The waits
-            the event log already sees say it now: "reading body" and "streaming" for a
-            request, "sending N" for a held response, a pending NTP query. The waits a
-            reader would want named (a TCP send window, a DNS answer, an HTTP/2 or HTTP/3
-            stream's flow-control credit, a TLS record) are inside `tcp`, `dns`, `http`
-            and `tls`, whose waiting points do not report to the event log; naming them
-            needs a hook in each, behind the same static knob, which is work in those
-            libraries.
+      - [ ] What a live operation waits on ("timer, 180 ms left"), the lead's proposal
+            (j5): partial. Landed: the hook's shape (decision 0244 amendment A4,
+            proposed), and the waits of the DHCP lease, the mDNS claim and DNS lookups.
+            Each library defines a `wait` and an optional concept (`dhcp::wait_host`,
+            mdns's observer, `dns::lookup_watch`), called under `if constexpr`.
+            - The log writes `op.wait<S>(until)` as an aside marked `site::wait`.
+            - The display (canvas's zoned_sink) and `/log`'s dashboard (zones.js) show
+              "probe 1 of 3 · timer, 180 ms left", counting down at each paint. The time
+              shown is the armed timer's deadline, and none is shown under a millisecond.
+            - The console and the text log leave waits out. A wait writes no end record:
+              the operation's next record takes it away.
+            - Tests: `log_wait_test` and `canvas_wait_test`; dhcp's and mdns's cases;
+              `dns_test`'s and `dns_order_test`'s watched lookups; the twins' claim rounds
+              and the NTP lookups' waits; `hello_web_dashboard_waits`;
+              `hello_web_qemu_no_rtc` reading the lease's "offer, 5.0 s left" from the
+              screen.
+            - hello.cpp asks for `web::live_log{.records = 128}`, 64 lines more at 320
+              bytes, 20 KB of page heap in hello-web alone. The default ring was near full
+              by the lease on kvm-x86_64: about 53 lines before "address". The boot's
+              twelve waits pushed the boot lines out of the replay that
+              `hello_web_qemu`'s BootWatch reads.
+            - [ ] `hello_web_qemu`'s BootWatch relies on /log's ring still holding the
+                  boot's lines when it connects, after the lease. One slower lease or more
+                  NTP traffic before it removes that margin, at any ring size. The test
+                  should read the boot lines as they happen, or the feed should keep them.
+            - [ ] TCP's send window and connect's SYN-ACK wait: not built in this batch.
+                  It needs netstack's connect and write watch overloads, and tcp's core to
+                  give the RTO deadline and the peer's window as values.
+            - [ ] HTTP/2 and HTTP/3 flow-control credit (stream or connection, and the
+                  bytes): not built in this batch. The waiting points are in the send
+                  paths of `http2` and `http3`.
+            - [ ] TLS: a read that waits for the rest of a record (N of M), and a
+                  handshake that waits for the peer's flight. Not built in this batch.
+                  `tls::pump_hook` (stream.hpp) and web-host's `tls_pump_marks`
+                  (delivery.hpp) are the route. `fill_input` would read the record's
+                  length from its header.
+            - [ ] NTP's poll: no wait row. A live operation per association would add rows
+                  to the first screen. The alternative is ntp reporting its due time on
+                  `queried`.
+            - [ ] The fetcher's lookups (through `dns_hook`) report no waits; neither
+                  does a TCP retry of a truncated DNS answer.
+            - [ ] The Linux host's NTP lookups (`reported_resolver`) take the same watch.
+                  No test reads them from /log.
       - [x] `hello_web_trace_names_size` holds the name table to 32 bytes a function
             (`--max-bytes-per-function`; the fixed 65,536 went, which 80,035 bytes had
             passed): the history ran 29.50 to 30.79 bytes a function from 1,584 to 2,618

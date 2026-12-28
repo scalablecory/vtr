@@ -244,6 +244,28 @@ struct resolver_tcp_stats {
   std::uint64_t queries = 0, failures = 0, timeouts = 0, too_long = 0;
 };
 
+// What a lookup waits on (decision 0244 amendment A4): `server`'s answer to the query that
+// left for it, until `until`, the deadline of the timer armed for that answer, when the next
+// server is asked or the round ends.
+template <class Endpoint>
+struct lookup_wait {
+  // What is awaited: a server's answer.
+  enum class on : std::uint8_t { answer };
+  on what;
+  Endpoint server;
+  time::instant until;
+};
+// A caller that follows what its lookup waits on (resolver::resolve's overload that takes
+// one): `waiting` each time a query has left over UDP and its answer is awaited, `waited`
+// when that wait is over (an answer, the deadline, a failure or `stop`). Both on the
+// resolver's core. A lookup answered from the cache, or by an address given as text, tells
+// none; neither is the retry over TCP of a truncated answer told.
+template <class W, class Endpoint>
+concept lookup_watch = requires(W& watch, const lookup_wait<Endpoint>& started) {
+  { watch.waiting(started) } noexcept;
+  { watch.waited() } noexcept;
+};
+
 namespace detail {
 // `c`, if a resolver can work with it. Throws: invalid_argument (a config_error).
 inline const config& checked(const config& c);
@@ -323,7 +345,15 @@ public:
   // "2001:db8::1") is its own answer for its type, `max_ttl` long, and no_data for the other;
   // no server is asked (RFC 1123 2.1).
   // `host` is read when the task runs: it must live until then.
-  vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop = {});
+  vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop = {}) {
+    return lookup(host, type, stop, no_watch{});
+  }
+  // The same, `watch` told what the lookup waits on (lookup_watch); it must live until the
+  // task ends. Only a lookup given a watch holds one in its frames.
+  template <lookup_watch<endpoint> W>
+  vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop, W& watch) {
+    return lookup(host, type, stop, &watch);
+  }
   // The same for a text of any kind, copied here: 256 bytes more in the lookup's frames.
   vtr::task<result> resolve(std::string_view host, family kind, io::cancel_token stop = {}) {
     return resolve_copy(host_text(host), record_type(kind), stop);
@@ -347,8 +377,18 @@ private:
   vtr::task<result> resolve_copy(host_text host, std::uint16_t type, io::cancel_token stop) {
     co_return co_await resolve(host.c_str(), type, stop);
   }
+  // The watch of a lookup that follows nothing: empty, so its frames hold no pointer.
+  struct no_watch {};
+  // Whether `W` (no_watch, or a pointer to a lookup_watch) is told of the waits.
+  template <class W>
+  static constexpr bool watches = !std::is_same_v<W, no_watch>;
+  // resolve's lookup, `watch` told of each wait for an answer.
+  template <class W>
+  vtr::task<result> lookup(const char* host, std::uint16_t type, io::cancel_token stop, W watch);
   // resolve's questions to the servers, the silent ones last (server_order.hpp).
-  vtr::task<result> ask_in_turn(const name& wanted, std::uint16_t type, io::cancel_token stop)
+  template <class W>
+  vtr::task<result> ask_in_turn(const name& wanted, std::uint16_t type, io::cancel_token stop,
+                                W watch)
     requires has_order;
   // Where `server` is among the servers now; server_count_ when it is not.
   std::size_t place_of(const endpoint& server) const noexcept
@@ -370,9 +410,11 @@ private:
     return true;
   }
 
-  // One query to one server, answered or not within `wait`.
+  // One query to one server, answered or not within `wait`; `watch` told of the wait for its
+  // answer once the query has left, and its caller of the wait's end.
+  template <class W>
   vtr::task<attempt> ask(endpoint server, const name& q, std::uint16_t type, time::duration wait,
-                         io::cancel_token stop);
+                         io::cancel_token stop, W watch);
 
   // What a response (not truncated) makes of the attempt.
   attempt judge(const response& r, std::uint16_t type, time::instant sent) noexcept;

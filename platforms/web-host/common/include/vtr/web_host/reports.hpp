@@ -7,6 +7,8 @@
 //                                               operation; `op`, the token it returns, is
 //                                               kept until its end, the next line); a
 //                                               get's lookup adds its cause (dns_hook)
+//   lookup_waiting(op, server, until)           the lookup waits for a server's answer
+//                                               (lookup_waits.hpp; not through dns_hook)
 //   answered(op, name, type, answer)            a lookup's answer (dns::result)
 //   op = handshake_started(peer)                a TLS handshake begins
 //   handshake(op, server_name, alpn)            a TLS handshake that completed
@@ -151,6 +153,10 @@ struct events_reports {
   template <class... Args>
   [[nodiscard]] auto lookup_started(const Args&... args) const noexcept {
     return events->lookup_started(args...);
+  }
+  template <class Op, class... Args>
+  void lookup_waiting(Op& op, const Args&... args) const noexcept {
+    events->lookup_waiting(op, args...);
   }
   template <class... Args>
   [[nodiscard]] auto ntp_query_started(const Args&... args) const noexcept {

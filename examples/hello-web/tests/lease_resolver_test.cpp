@@ -2,7 +2,8 @@
 // lease_resolver.hpp) over a scripted host and resolver: before a lease a lookup answers
 // no_servers at once without asking, and is reported; a lease's DNS server is given to the
 // resolver before the lookup it serves, once per change; a lease given up takes it away; the
-// operation a lookup is for goes to its report.
+// operation a lookup is for goes to its report, and so do the lookup's waits (decision 0244
+// amendment A4).
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -47,6 +48,29 @@ struct scripted_resolver {
     answer.type = type;
     co_return answer;
   }
+  // The same with a watch (dns::lookup_watch): with a server, one wait for its answer until
+  // 2 s past the clock's start, and its end.
+  unsigned watched = 0;
+  template <class Watch>
+  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop,
+                                 Watch& watch) {
+    ++watched;
+    if (!given.empty() && !given.back().empty()) {
+      watch.waiting(dns::lookup_wait<io::ipv4_endpoint>{
+          .what = dns::lookup_wait<io::ipv4_endpoint>::on::answer,
+          .server = given.back()[0],
+          .until = time::instant{} + time::seconds(2)});
+      watch.waited();
+    }
+    co_return co_await resolve(name, type, stop);
+  }
+};
+
+// A wait reported: the lookup's token, the server and the deadline.
+struct reported_wait {
+  std::size_t op = 0;
+  io::ipv4_address server{};
+  time::instant until{};
 };
 
 // The operation a lookup is for, as dns::connector passes a web::cause.
@@ -60,6 +84,12 @@ struct test_cause {
 struct recorded_reports {
   std::vector<dns::status>* seen = nullptr;
   std::vector<std::uint32_t>* parents = nullptr;
+  std::vector<reported_wait>* waits = nullptr;
+  void lookup_waiting(const std::size_t& op, io::ipv4_address server,
+                      time::instant until) const noexcept {
+    if (waits != nullptr)
+      waits->push_back({.op = op, .server = server, .until = until});
+  }
   [[nodiscard]] std::size_t lookup_started(const char* name, std::uint16_t type) const noexcept {
     return lookup_started(name, type, test_cause{});
   }
@@ -93,8 +123,9 @@ struct fixture {
   scripted_resolver base;
   std::vector<dns::status> reported;
   std::vector<std::uint32_t> parents;
+  std::vector<reported_wait> waits;
   resolver_type resolver{base, host};
-  fixture() { resolver.report_to(recorded_reports{&reported, &parents}); }
+  fixture() { resolver.report_to(recorded_reports{&reported, &parents, &waits}); }
 
   dns::result resolve() {
     dns::result out;
@@ -165,4 +196,17 @@ TEST_CASE("lease resolver: the operation a lookup is for goes to its report; non
   CHECK(f.resolve_for(test_cause{24}).code == dns::status::no_servers); // without a lease too
   CHECK(f.parents == std::vector<std::uint32_t>{23, 0, 24});
   CHECK_EQ(f.reported.size(), 3u);
+}
+
+TEST_CASE("lease resolver: a lookup's waits go to its report as the lookup's own, with the "
+          "server and the deadline the resolver gave") {
+  fixture f;
+  (void)f.resolve(); // before a lease: not asked, no wait
+  f.host.server = lease_dns;
+  CHECK(f.resolve().code == dns::status::ok);
+  CHECK_EQ(f.base.watched, 1u);
+  REQUIRE(f.waits.size() == 1u);
+  CHECK_EQ(f.waits[0].op, 2u); // the second lookup's token
+  CHECK(f.waits[0].server == lease_dns);
+  CHECK(f.waits[0].until == time::instant{} + time::seconds(2));
 }

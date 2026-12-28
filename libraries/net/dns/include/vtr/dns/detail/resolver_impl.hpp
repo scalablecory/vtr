@@ -142,8 +142,9 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
-vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::resolve(
-    const char* host, std::uint16_t type, io::cancel_token stop) {
+template <class W>
+vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::lookup(
+    const char* host, std::uint16_t type, io::cancel_token stop, W watch) {
   result out;
   out.type = type;
   name wanted;
@@ -169,14 +170,16 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
   }
   ++stats_.queries;
   if constexpr (has_order)
-    co_return co_await ask_in_turn(wanted, type, stop);
+    co_return co_await ask_in_turn(wanted, type, stop, watch);
   const std::uint32_t flushes_before = flushes_;
   bool any_failure = false, asked = false;
   time::duration wait = cfg_.timeout;
   for (unsigned round = 0; round < cfg_.attempts && !stop.requested(); ++round) {
     for (std::size_t i = 0; i < server_count_ && !stop.requested(); ++i) {
       const std::uint32_t flushes = flushes_;
-      auto r = co_await ask(servers_[i], wanted, type, wait, stop);
+      auto r = co_await ask(servers_[i], wanted, type, wait, stop, watch);
+      if constexpr (watches<W>)
+        watch->waited();
       if (r.kind == outcome::answer) {
         if (flushes == flushes_)
           store(wanted, type, r.answer);
@@ -203,10 +206,11 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
+template <class W>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint server, const name& q,
                                                                    std::uint16_t type,
                                                                    time::duration wait,
-                                                                   io::cancel_token stop)
+                                                                   io::cancel_token stop, W watch)
     -> vtr::task<attempt> {
   attempt a;
   auto sock = sockets_->open();
@@ -241,6 +245,9 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
   if constexpr (has_order)
     if (!a.asked) // ask_in_turn has another server to ask meanwhile, or waits
       co_return a;
+  if constexpr (watches<W>) // a lookup that follows its waits (decision 0244 amendment A4)
+    watch->waiting(lookup_wait<endpoint>{
+        .what = lookup_wait<endpoint>::on::answer, .server = server, .until = until});
   while (!stop.requested() && timers_->now() < until) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);

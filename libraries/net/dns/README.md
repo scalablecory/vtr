@@ -116,7 +116,12 @@ no locks for a second one.
 `resolve(host, family)` asks for A or AAAA records. It copies the name at the call and
 takes a limit, a cancel token or both; `timed_out` is the limit's end.
 `resolve(host, type, token)` is the form that `connector` calls: it reads the name at the
-`co_await`.
+`co_await`. `resolve(host, type, token, watch)` is the same, and `watch` (a
+`lookup_watch`) is told what the lookup waits on (decision 0244 amendment A4): each
+server's answer and the deadline armed for it, as a `lookup_wait`, once the query has left
+over UDP, and each wait's end. A host shows them as "answer from 10.0.0.1, 2.0 s left".
+Only a lookup given a watch holds one in its frames, and nothing is stored in the
+resolver.
 
 - An address as the host ("192.0.2.1", "2001:db8::1") is its own answer for its type,
   `max_ttl` long, and no data for the other (RFC 1123 2.1): no server is asked, or needed.
@@ -322,12 +327,13 @@ Count other than one.
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
-contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (11 cases) takes
+contracts, the parser's limits, `named_pool`, and a watched lookup's waits.
+`dns_exhaustion_test` (11 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
 their types. `dns_failures_test` (14 cases) checks what is remembered of a failure and for
 how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
 its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
-`dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
+`dns_order_test` (21 cases) lets servers die and come back under `silent_last`,
 `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,

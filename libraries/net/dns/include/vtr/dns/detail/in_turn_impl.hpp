@@ -9,8 +9,9 @@ namespace vtr::dns {
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
+template <class W>
 vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_in_turn(
-    const name& wanted, std::uint16_t type, io::cancel_token stop)
+    const name& wanted, std::uint16_t type, io::cancel_token stop, W watch)
   requires has_order
 {
   result out;
@@ -58,7 +59,9 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
       break;
     ++asked[at];
     const std::uint32_t flushes = flushes_;
-    auto r = co_await ask(servers_[at], wanted, type, wait, stop);
+    auto r = co_await ask(servers_[at], wanted, type, wait, stop, watch);
+    if constexpr (watches<W>)
+      watch->waited();
     if (r.kind == outcome::answer) {
       if (r.answer.code != status::ok && (order_.stands_in(at) || passed_over)) {
         denied = r.answer;

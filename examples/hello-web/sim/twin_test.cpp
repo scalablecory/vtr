@@ -900,6 +900,16 @@ TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it f
   CHECK(t.logged_line("I dns AAAA pool.ntp.org: ")
             .starts_with("I dns AAAA pool.ntp.org: no records of the type "));
   CHECK(t.logged_line("I dns A pool.ntp.org → ").starts_with("I dns A pool.ntp.org → 10.0.0.10 "));
+  // Each lookup waits for the server's answer (decision 0244 amendment A4), the deadline
+  // the resolver armed: its first round's 2 s from the query's leaving; the server's mapped
+  // address (the resolver's dual-stack socket) as IPv4. The local name's lookups first.
+  std::string lookups;
+  for (const std::string& line : t.logged())
+    if (line.starts_with("I dns > ") || line.starts_with("I dns = "))
+      lookups += line + "\n";
+  const std::string wait = "I dns = answer from 10.0.0.1, 2.0 s left\n";
+  CHECK_EQ(lookups, "I dns > AAAA time.home.arpa\n" + wait + "I dns > A time.home.arpa\n" + wait +
+                        "I dns > AAAA pool.ntp.org\n" + wait + "I dns > A pool.ntp.org\n" + wait);
   CHECK_EQ(t.request("/now").code, 200);
   CHECK(!t.logged_line("I http 10.0.0.4 GET /now HTTP/1.1 200 ").empty());
   CHECK(t.logged_line("E http ").empty());

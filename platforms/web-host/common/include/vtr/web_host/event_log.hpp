@@ -15,6 +15,7 @@
 //                                                to a conflict, replaced by a lease or
 //                                                dropped (web::link_local)
 //   dns   lookup_started(name, type),            each lookup, from the resolvers
+//         lookup_waiting(op, server, until),     each wait for a server's answer
 //         answered(op, name, type, answer)
 //   http  request_started(head, peer),           each request, through logged_handler
 //         request(op, head, peer, status),       (request_log.hpp); a throw is an error
@@ -328,6 +329,18 @@ public:
     } else {
       op.template failed<"{type} {name}: {answer}">(kind, asked, lookup_text(answer.code));
     }
+  }
+  // The lookup's wait for `server`'s answer until `until`, the resolver's deadline for it
+  // (decision 0244 amendment A4: lookup_waits.hpp; a mapped IPv4 address as IPv4); the
+  // executor's clock is the logger's.
+  template <class Address>
+  void lookup_waiting(lookup_op& op, const Address& server, time::instant until) noexcept {
+    if constexpr (std::is_same_v<Address, io::ipv6_address>)
+      if (server.is_v4_mapped()) {
+        op.template wait<"answer from {server}">(until, server.v4());
+        return;
+      }
+    op.template wait<"answer from {server}">(until, server);
   }
   // The same through a seam that holds the token's parts (dns_hook: reports.hpp, a fetcher's
   // resolver), the child of `parent`: the operation of the get that asked for it, which its

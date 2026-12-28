@@ -76,8 +76,8 @@
   "test": "hello_web_lease_resolver", "filter": "the answer before a lease is reported",
   "why": "the lease resolver reports each answer, the one before a lease too"},
  {"file": "platforms/web-host/common/include/vtr/web_host/lease_resolver.hpp",
-  "from": "    if (server == io::ipv4_address{})\n      answer.code = dns::status::no_servers;",
-  "to": "    if (false)\n      answer.code = dns::status::no_servers;",
+  "from": "    if (server == io::ipv4_address{}) {\n      answer.code = dns::status::no_servers;",
+  "to": "    if (false) {\n      answer.code = dns::status::no_servers;",
   "test": "hello_web_lease_resolver", "filter": "before a lease a lookup answers no_servers without asking",
   "why": "before a lease the resolver is not asked"},
  {"file": "platforms/web-host/common/include/vtr/web_host/lease_resolver.hpp",
@@ -1151,5 +1151,8 @@
  {"file": "examples/hello-web/zones.js", "from": "b=s+' · '+w;return b.length<=26?b:w}", "to": "b=s+' · '+w;return true?b:w}", "test": "hello_web_dashboard_waits", "why": "a state and wait too long for the state's 26 columns show the wait alone"},
  {"file": "examples/hello-web/zones.js", "from": "b=s+' · '+w;return b.length<=26?b:w}", "to": "b=s+' · '+w;return false?b:w}", "test": "hello_web_dashboard_waits", "why": "a state and wait that fit show both"},
  {"file": "platforms/web-host/common/include/vtr/web_host/mdns_reports.hpp", "from": "      reports->mdns_claim_waiting(claim, started.until);", "to": "      (void)started;", "test": "hello_web_twin", "filter": "mDNS logs every address it advertises after each change", "why": "each probe's wait for the probe interval reaches the claim's operation"},
- {"file": "platforms/web-host/uefi/include/vtr/web_host/host_log.hpp", "from": "        op.template wait<\"offer\">(started.until);", "to": "        op.template wait<\"answer\">(started.until);", "test": "hello_web_qemu_no_rtc", "preset": "kvm-x86_64", "why": "the lease's row on the display waits for an offer while no server answers"}
+ {"file": "platforms/web-host/uefi/include/vtr/web_host/host_log.hpp", "from": "        op.template wait<\"offer\">(started.until);", "to": "        op.template wait<\"answer\">(started.until);", "test": "hello_web_qemu_no_rtc", "preset": "kvm-x86_64", "why": "the lease's row on the display waits for an offer while no server answers"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/event_log.hpp", "from": "      if (server.is_v4_mapped()) {", "to": "      if (false) {", "test": "hello_web_twin", "filter": "the NTP pool's lookup is logged", "why": "a lookup's wait names a mapped IPv4 server as IPv4"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/listed_resolver.hpp", "from": "      answer = co_await resolver_->resolve(name, type, stop, watch);", "to": "      (void)watch; answer = co_await resolver_->resolve(name, type, stop);", "test": "hello_web_twin", "filter": "the NTP pool's lookup is logged", "why": "the NTP service's lookups over the host's server list report their waits"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/lease_resolver.hpp", "from": "      answer = co_await resolver_->resolve(name, type, stop, watch);", "to": "      (void)watch; answer = co_await resolver_->resolve(name, type, stop);", "test": "hello_web_lease_resolver", "filter": "a lookup's waits go to its report", "why": "the UEFI host's lookups report their waits as their own"}
 ]
