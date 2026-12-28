@@ -57,8 +57,44 @@ def review_patch(spec, m, root, with_patch=None):
     return None, '"needs_patch" is %r: true or a path' % (need,)
 
 
+class Problem(str):
+    """A line of spec_problems, with the entry that it is about."""
+    entry = None
+
+
+def whole(entry):
+    """The lines that tell an entry, but for its file and its why, which the line of its problem
+    has: each as the spec holds it, so that it can be copied from here into an edit."""
+    return ['    "%s": %s' % (k, json.dumps(v, ensure_ascii=False)) for k, v in entry.items()
+            if k not in ('file', 'why')] if isinstance(entry, dict) else []
+
+
+# The entries that a check tells whole; a directory that moved makes hundreds stale.
+TOLD_WHOLE = 20
+
+
+def problem_lines(problems):
+    """What a check prints of `problems`: each, and below an entry's last one the entry."""
+    out, told, left = [], 0, 0
+    for i, p in enumerate(problems):
+        out.append(p)
+        entry = getattr(p, 'entry', None)
+        if entry is None or (i + 1 < len(problems) and
+                             getattr(problems[i + 1], 'entry', None) is entry):
+            continue
+        told += 1
+        if told <= TOLD_WHOLE:
+            out += whole(entry)
+        else:
+            left += 1
+    if left:
+        out.append('mutate: %d entries with a problem are told by their first line alone, after '
+                   '%d told whole: name one spec, or repair these first' % (left, TOLD_WHOLE))
+    return out
+
+
 def spec_problems(spec, entries, root, tests=None, stats=None, with_patch=None):
-    """One line per problem in `entries` (a spec's parsed list), found without building.
+    """One line (a Problem) per problem in `entries` (a spec's parsed list), without building.
     `tests(preset)` gives {ctest name: sources or None} for a preset (None: unreadable,
     the test and filter go unchecked); without it they are not checked. `stats` (a
     collections.Counter), when given, counts the entries per oracle ('oracle cmd',
@@ -75,9 +111,10 @@ def spec_problems(spec, entries, root, tests=None, stats=None, with_patch=None):
 
         def bad(problem):
             why = m.get('why') if isinstance(m, dict) else None
-            out.append('[STALE] %s (%s): %s%s' % (
+            out.append(Problem('[STALE] %s (%s): %s%s' % (
                 where, m.get('file') if isinstance(m, dict) else '?', problem,
-                '; its why: %s' % why if why else ''))
+                '; its why: %s' % why if why else '')))
+            out[-1].entry = m
         if not isinstance(m, dict):
             bad('not an object')
             continue
@@ -415,7 +452,7 @@ def check_specs(specs, root, tests=None, stats=False, numbering=True, with_patch
     # A gate once passed on entries whose tests nobody had looked up.
     problems += ['[UNREAD] the tests of %s (above): what its entries name is not checked, so '
                  'this check fails' % p for p in getattr(tests, 'unread', ())]
-    for p in problems + warned:
+    for p in problem_lines(problems) + warned:
         print(p)
     if (problems or warned) and numbering:
         print(NUMBERING)

@@ -29,6 +29,7 @@
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: what takes seconds of it
+  tools/check.py precheck --tree                     the part of that which judges the whole tree
   tools/check.py warm [-j N] [--only STEP[,STEP]] COMPONENT[,COMPONENT...]
                                                      builds what their gate (with the same --only)
                                                      needs, presets side by side (tools/warm.py)
@@ -1612,6 +1613,9 @@ def touched_specs(files):
     return spec_tools.touched_specs(files, ROOT)
 
 
+SPEC_LINES = 60  # that a lint shows of what is wrong with them
+
+
 def check_touched_specs(files):
     """`mutate.py --check-spec` on touched_specs(files), so a mutation whose quoted code a
     change moved fails here, before a mutation run (a moved `from` line once surfaced only
@@ -1622,7 +1626,10 @@ def check_touched_specs(files):
     log = log_path('lint-specs')
     st, out, secs = run([sys.executable, 'tools/mutate.py', '--check-spec'] + specs, log)
     lines = [l for l in out.splitlines()[1:] if l.strip()]
-    report(st == 0, 'mutation specs (%d touched)' % len(specs), secs, log, lines[:15])
+    # An entry is told whole there, in some five lines.
+    report(st == 0, 'mutation specs (%d touched)' % len(specs), secs, log, lines[:SPEC_LINES] + (
+        ['(%d more lines in the log)' % (len(lines) - SPEC_LINES)] if len(lines) > SPEC_LINES
+        else []))
     return st == 0
 
 
@@ -2159,7 +2166,10 @@ def main():
                         'nothing')
     pre = sub.add_parser('precheck', help='before a gate, in about a minute: what takes seconds '
                          'of what it checks, and the commands for the rest')
-    pre.add_argument('component', help='directory name; several separated by commas')
+    pre.add_argument('component', nargs='?', help='directory name; several separated by commas')
+    pre.add_argument('--tree', action='store_true', help='also, or alone without a component, what '
+                     'judges the whole tree: indexes, decisions, boards, the test cases that '
+                     'matrices quote')
     wa = sub.add_parser('warm', help='build what a gate of these components needs, the presets '
                         'side by side')
     wa.add_argument('component', help='directory name; several separated by commas')

@@ -2935,13 +2935,23 @@ Done:
   - [ ] Its number for `tests linux-asan bcm2835` is 2 min 50 s, and it took 5 min 0 s.
 - [ ] **N165.** From the self-review of tools batch 25 (2026-12-27). At a load above 20
   `check.py precheck` takes 86 to 127 s, and that is when it is used.
-  - [ ] It leaves the usage guides to its release check when that one runs, once it is
-    shown that nothing is lost by it; the checks that judge the whole tree and not the
-    component (boards, decisions, the matrices' cases, indexes) go to a second call.
-  - [ ] What the 18 to 20 s of the release check are (67 s at a load above 20).
+  - [x] It checks the usage guides in the process of its release check when that one runs,
+    since each read the CMake files of the same ten presets, and what judges the whole
+    tree and not the component (boards, decisions, the matrices' cases, indexes) went to a
+    second call, `precheck --tree`, which its last lines name. With four faults planted in
+    `gpio` (a guide's block, the guides' index, a name of the README, a header that does
+    not build for 32 bits) the old and the new one found the same, in 30.3 s and in 22.7
+    s, with 109 and 68 s of processor time; the second call takes 8.8 s. All at a load of
+    7: at one above 20 it has not run again. (Tools batch 26, 2026-12-28.)
+  - [x] What the 18 to 20 s of the release check were: at a load of 4, 5 of 16 s read the
+    presets' CMake files, 5 read those of two presets once more for the case counts, 6
+    took apart each word of the tree each time that it occurs, and 2 looked through all
+    files for each component's sources. It takes 9 s now, with the same names, words and
+    sources (compared over the whole tree). (Tools batch 26, 2026-12-28.)
   - [ ] `tools/more_seeds.py` counts how often the loop is reached, and proposes a number
     of seeds: `fat_crash_test.cpp`'s takes 5 s a seed, since it is run once for each cut.
-  - [ ] `mutate.py --check-spec` prints stale entries whole.
+  - [x] `mutate.py --check-spec` prints stale entries whole, the first 20 of a run, and
+    `check.py lint` shows 60 lines of that, not 15. (Tools batch 26, 2026-12-28.)
 - [ ] **N164.** What tools batch 25 found beside its items (2026-12-27).
   - [x] Five unused imports went, from `examples/web-app/tests/soak_test.py`,
     `hardware/gpsdo-hat/design/sheet_ocxo.py` and

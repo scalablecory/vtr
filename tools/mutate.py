@@ -87,7 +87,8 @@ is "survives" if present, and present when its "why" says it survives ("Survives
 ...)", "SURVIVES on ...", "expected survivor", at the start or after punctuation); its "test" (each
 of a comma list) is a ctest name its preset registers, and its "filter" is part of a TEST_CASE name
 in that test's sources (both read from the CMake files by tools/cmake_tests.py; a preset it cannot
-read is an `[UNREAD]` problem). One `[STALE]` line per problem, with the entry's "why", exit 1 on
+read is an `[UNREAD]` problem). One `[STALE]` line per problem, with the entry's "why", and below an
+entry's last one its other fields whole, as the spec holds them (of the first 20 entries); exit 1 on
 any. A `[WARNING]` line, which changes no exit status, names an entry whose `to` leaves a parameter
 or a local of a C or C++ function unused (-Werror refuses the mutant: keep a use, `(void)name`), and
 one of main whose `from` is now in another function than where the branch left main, while the old

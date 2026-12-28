@@ -63,6 +63,10 @@ class Deps(unittest.TestCase):
         self.assertEqual(len(early_checks.of_deps(None, early_checks.Looked())),
                          len(early_checks.DEPS))
 
+    def test_what_is_left_to_another_call_are_checks_of_these(self):
+        named = [d[0] for d in early_checks.FIRST + early_checks.DEPS]
+        self.assertLessEqual({*early_checks.TREE, early_checks.GUIDES}, set(named))
+
     def test_each_is_a_check_of_the_deps_stage(self):
         stage = (Path(check.ROOT) / 'tools/ci.sh').read_text(encoding='utf-8')
         for _, cmd, *_ in early_checks.FIRST + early_checks.DEPS:
