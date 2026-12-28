@@ -343,9 +343,11 @@ TEST_CASE("asked: with VTR_SEEDS the last number there is ends the range, and a 
   const auto panics_at = [](std::uint64_t seed) {
     return with_seeds("3-9", [seed](sim::trial& trial) { VTR_ASSERT(trial.seed() != seed); });
   };
+  // This one first: on Windows a later child runs the case from its start, with no text for the
+  // calls before its own, and the other check would then print the words that this one looks for.
+  CHECK(lacks(panics_at(9), "the seeds after it"));
   CHECK(holds(panics_at(5), "in the run of seed 5: VTR_SEED=5\n"
                             "the seeds after it: VTR_SEEDS=6-9\n"));
-  CHECK(lacks(panics_at(9), "the seeds after it"));
 }
 
 // --- the same seed, another run
