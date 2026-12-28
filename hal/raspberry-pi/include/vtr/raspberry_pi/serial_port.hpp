@@ -13,8 +13,7 @@
 // with a pi::board exec::on_line is given pi::serial_interrupt.
 //
 // A LINE THAT IT GIVES CAN BE THE REST OF ONE when the cable is plugged in while the device sends:
-// nothing on the wire tells of that. start({.silence = ...}) is against it, for a device that sends
-// all the time; serial::port's header says what else helps.
+// nothing on the wire tells of that. serial::port's header says what helps.
 //
 // The pins carry 3.3 V and stand no more: a scale's RS-232 plug needs a level converter.
 //
@@ -59,7 +58,7 @@ public:
   ~serial_port() { shutdown(); }
 
   // Gives the port its pins and its baud rate, and listens, by the `rules` for what lies between
-  // two characters and two lines of this device. One that runs is shut down first.
+  // two characters of a line of this device. One that runs is shut down first.
   // Throws: as board::check(); `invalid_argument` (unsupported) for a baud rate that it cannot
   // have (serial_error), and where a pi::computer's start-up cannot bind its interrupt.
   void start(serial::line_rules rules = {});

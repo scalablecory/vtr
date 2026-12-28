@@ -70,12 +70,11 @@ that is destroyed while it waits leaves the port. `stop()` resumes the task that
 | | |
 | --- | --- |
 | memory for lines that nobody has read | 256 characters, `Characters` in the type; a line has to fit too |
-| the size of a port, without its UART | 392 bytes |
+| the size of a port, without its UART | 384 bytes |
 | `read_line`, in the frame of its caller | 64 bytes, 96 with a token; no frame of its own |
 | characters that one poll takes | 256 |
 | silence after `start()` until a line counts as whole (`line_pause`) | 100 ms, or four characters when they take longer (147 ms at 300 baud) |
 | silence in a line until it is given up | the same, or `line_rules::pause` when that is longer |
-| silence between two lines after which the first is not trusted | none, or `line_rules::silence` |
 
 One task reads at a time. The port belongs to one core, and to its loop.
 
@@ -84,14 +83,17 @@ One task reads at a time. The port belongs to one core, and to its loop.
   16 at 115,200 baud. That is counted as `lost`, and no wrong line comes of it.
 - **A character that was damaged into a good one is not seen.** A UART without parity has
   no check for it, and the BCM2835's mini UART tells no damage but a BREAK. Where a number
-  matters, the device sends a check sum or lines of a fixed length, or the program
-  believes a number that came twice.
+  matters, the device sends a check sum or lines of a fixed length.
 - **A cable that is plugged in while the device sends** gives the rest of a line, which
-  looks like one. `line_rules::silence` is against it, for a device that sends all the
-  time.
+  looks like one. With a device that sends all the time, a program believes a number that
+  came in two lines in a row, as `scale_display.hpp` in `hal/raspberry-pi/examples/` does.
+  One that sends once needs a check sum or lines of a fixed length.
 - **A plug that is loose for a moment**, shorter than `line_pause()`, leaves a line
   without its middle. So does a longer one while the loop stands still for as long: the
-  pause is seen when the loop looks.
+  pause is seen by a look that finds nothing.
+- **A fault at the end of a line costs the next one too**, however late that comes: a
+  damaged LF behind a good CR may be the first character of a line. So may a character
+  that waited in the UART at `start()`.
 
 ## Not supported
 - Sending: the UART's own `put()`, through `uart()`, waits for room without giving the
@@ -101,12 +103,13 @@ One task reads at a time. The port belongs to one core, and to its loop.
 - Serial ports of Linux and Windows.
 
 ## Verification
-- `serial_port_test` (27 cases): each reason for which a line is dropped, that the line
+- `serial_port_test` (29 cases): each reason for which a line is dropped, that the line
   after it is given, `stop`, `start` again, a token, a UART that never runs empty, and
-  random streams at the wire's speed against what the device sent and a model.
+  random streams at the wire's speed against what the device sent and a model that
+  requires each undisturbed line.
 - `serial_port_fuzz`: the same check, on any stream, with pauses, a cable that goes out
-  and in, stops and starts, and looks at any place. It says in its header what it
-  forgives.
+  and in, stops and starts, a UART that keeps characters for a while as a PL011 does, and
+  a loop that stands still. It says in its header what it forgives.
 - The receivers of three UARTs pass `testing/contract.hpp` on their register models:
   `arm_pl011_receiver_test`, `bcm2835_uart_receiver_test`, `cadence_test`.
 - `kernel_scale_display_qemu` reads lines on QEMU's Raspberry Pi 3B, with the first one

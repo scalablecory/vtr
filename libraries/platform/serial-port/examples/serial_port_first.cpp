@@ -28,13 +28,10 @@ int main() {
     scale.sends(world, ".5 kg\r\n");
   });
   world.after(seconds(3), [&] { scale.sends(world, "13.0 kg\r\n"); });
-  // Its cable is out for a minute, and back in the middle of "13.5 kg".
-  world.after(seconds(60), [&] { scale.sends(world, ".5 kg\r\n"); });
-  world.after(seconds(61), [&] { scale.sends(world, "14.0 kg\r\n"); });
   vtr::io::cancel_source stop;
-  world.after(seconds(62), [&] { stop.request_cancel(); });
+  world.after(seconds(4), [&] { stop.request_cancel(); });
 
-  port.start({.silence = seconds(2)}); // this scale is never silent for so long
+  port.start();
   vtr::exec::run(time, show_weights(port, stop.token()), world, port);
   const serial::line_stats& all = port.stats();
   std::printf("%llu weights; dropped: %llu cut, %llu damaged\n",

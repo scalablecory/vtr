@@ -23,49 +23,68 @@ namespace pi = vtr::raspberry_pi;
 namespace text = vtr::text_grid;
 using vtr::time::seconds;
 
-// This scale sends its weight each second. When it has not for so long, nobody knows the weight.
-constexpr vtr::time::duration longest_silence = seconds(3);
+// This scale sends its weight each second. When none was shown for so long, nobody knows it.
+constexpr vtr::time::duration longest_silence = seconds(4);
 
-// Whether it is a number with its unit, "12.50 kg". The scale has other lines too, as "ERR".
+struct scale_state {
+  vtr::time::instant shown;                   // when a weight was last shown
+  std::array<std::array<char, 80>, 2> room{}; // for the last line, and the one before it
+  std::string_view refused{};                 // the last line, when it was not shown
+};
+
+// Whether it is a number with its unit, "12.50 kg" or "-0.05 kg". The scale has other lines too.
 bool is_weight(std::string_view line) {
   constexpr std::string_view unit = " kg";
+  if (line.starts_with('-') || line.starts_with('+'))
+    line.remove_prefix(1);
   return line.ends_with(unit) && line.size() > unit.size() &&
          line.find_first_not_of("0123456789.") == line.size() - unit.size();
 }
 
-auto no_weight_for(std::int64_t seconds) {
-  return vtr::charconv::text<40>([&](std::span<char, 40> out) {
-    char* end = std::ranges::copy(std::string_view("No weight for "), out.data()).out;
-    end = std::ranges::copy(vtr::charconv::digits(seconds).view(), end).out;
-    end = std::ranges::copy(std::string_view(" s"), end).out;
+// "No weight for 5 s. The scale says: ERR"
+auto no_weight(std::int64_t seconds, std::string_view refused) {
+  return vtr::charconv::text<160>([&](std::span<char, 160> out) {
+    char* end = out.data();
+    const auto add = [&end](std::string_view part) { end = std::ranges::copy(part, end).out; };
+    add("No weight for ");
+    add(vtr::charconv::digits(seconds).view());
+    add(refused.empty() ? " s" : " s. The scale says: ");
+    add(refused);
     return static_cast<std::size_t>(end - out.data());
   });
 }
 
-// Shows each weight that the scale sends in the top line, and says in `last` when it came.
-vtr::task<void> show_weights(auto& computer, auto& scale, text::grid& page,
-                             vtr::time::instant& last, vtr::io::cancel_token stop) {
-  std::array<char, 32> room;
-  while (const auto line = co_await scale.read_line(room, stop)) {
-    if (!is_weight(*line))
+// Shows a weight in the top line when the scale has sent it twice in a row. "2.50 kg" may be the
+// rest of "12.50 kg", when somebody has just put the plug in. The next line is whole again.
+vtr::task<void> show_weights(auto& computer, auto& scale, text::grid& page, scale_state& state,
+                             vtr::io::cancel_token stop) {
+  std::string_view before;
+  for (unsigned n = 0;; n ^= 1) {
+    const auto line = co_await scale.read_line(state.room[n], stop);
+    if (!line)
+      break;
+    const bool twice = *line == before;
+    before = state.refused = *line;
+    if (!twice || !is_weight(*line))
       continue;
-    last = computer.time().now();
+    state.refused = {};
+    state.shown = computer.time().now();
     page.status(*line, {text::color::bright_white, text::color::blue});
     page.paint();
   }
 }
 
 // Takes a weight off the screen that is not true any more, and tells of a cable that is bad.
-vtr::task<void> watch_scale(auto& computer, auto& scale, text::grid& page,
-                            const vtr::time::instant& last, vtr::io::cancel_token stop) {
+vtr::task<void> watch_scale(auto& computer, auto& scale, text::grid& page, const scale_state& state,
+                            vtr::io::cancel_token stop) {
   std::uint64_t known = 0;
   while (co_await computer.time().sleep_for(seconds(1), stop)) {
-    const auto silent = computer.time().now() - last;
+    const auto silent = computer.time().now() - state.shown;
     if (silent >= longest_silence)
-      page.status(no_weight_for(silent.ns / seconds(1).ns),
+      page.status(no_weight(silent.ns / seconds(1).ns, state.refused),
                   {text::color::bright_white, text::color::red});
-    const auto& lines = scale.stats();
-    if (const auto bad = lines.damaged + lines.unfinished + lines.lost; bad != known) {
+    const auto& lines = scale.stats(); // the start of the program cuts one, and that is no fault
+    if (const auto bad = lines.dropped() - lines.cut; bad != known) {
       known = bad;
       page.write("Is the cable loose? Bad lines so far: ", {text::color::bright_red});
       page.write(vtr::charconv::digits(bad), {text::color::bright_red});
@@ -76,10 +95,10 @@ vtr::task<void> watch_scale(auto& computer, auto& scale, text::grid& page,
 }
 
 vtr::task<void> weigh(auto& computer, auto& scale, text::grid& page, vtr::io::cancel_token stop) {
-  vtr::time::instant last = computer.time().now();
+  scale_state state{.shown = computer.time().now()};
   co_await vtr::exec::when_all(
-      stop, [&](auto until) { return show_weights(computer, scale, page, last, until); },
-      [&](auto until) { return watch_scale(computer, scale, page, last, until); });
+      stop, [&](auto until) { return show_weights(computer, scale, page, state, until); },
+      [&](auto until) { return watch_scale(computer, scale, page, state, until); });
 }
 
 // Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
@@ -88,7 +107,7 @@ void scale_display(auto& computer, vtr::io::cancel_token stop = {}) {
   static pi::serial_port scale(computer, 9600);      // at pin 10 of the header
 
   screen.start();
-  scale.start({.silence = longest_silence}); // after one, the first line may be the rest of another
+  scale.start();
   computer.run(weigh(computer, scale, screen.page(), stop));
 }
 // guide: end

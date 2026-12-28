@@ -12,8 +12,7 @@ import parcel_counter_test
 from parcel_counter_test import qemu_run
 
 SWITCH = '\x01c'  # between the serial port and QEMU's monitor
-# The last one fills the program's room for a line, and with its end more than the UART's memory:
-# both are 32 characters.
+# The last one is with its end more than the 32 characters of the UART's memory.
 WEIGHTS = ['12.50 kg', '12.75 kg', '0' * 24 + '13.00 kg']
 SILENT = 'No weight for '
 
@@ -57,8 +56,8 @@ def main():
 
     try:
         # The first one begins before the program does: the UART holds its first character, and the
-        # rest comes when the port listens. The scale sends each until it is shown: the first line
-        # after a silence is not trusted.
+        # rest comes when the port listens. The scale sends each until it is shown, which is the
+        # second time.
         for weight in WEIGHTS:
             lines = []
             while goes_on() and not (lines and lines[0] == weight):

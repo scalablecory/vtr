@@ -275,11 +275,35 @@ TEST_CASE("serial port: a line that stops in the middle is not put before the ne
   CHECK(on.port.next_deadline() == vtr::time::instant::max());
   CHECK(on.sends("14.5\n15.5\n") == lines{"15.5"}); // it cannot know that "14.5" is whole
   CHECK(on.port.stats().unfinished == 1);
-  CHECK(on.sends("12.").empty());
-  on.clock.at += milliseconds(100); // the loop is late, and the next line is there already
-  on.wire.arrive_together("14.5\n15.5\n");
-  CHECK(on.take() == lines{"15.5"});
-  CHECK(on.port.stats().unfinished == 2);
+  on.port.stop();
+}
+
+TEST_CASE("serial port: characters that a UART kept for a while make no pause in their line") {
+  bench on(true, {}, 1'200); // as a PL011: it interrupts when nothing came for 32 bit times
+  on.reads();
+  on.wire.arrives({'1'});
+  CHECK(on.take().empty());
+  on.clock.at += milliseconds(99); // it holds the next ones since a moment after that
+  on.wire.arrive_together("2.5");
+  on.clock.at += milliseconds(1);
+  CHECK(on.port.next_deadline() == on.clock.at);
+  CHECK(on.take().empty());
+  on.clock.at += seconds(1); // the loop is late, too
+  on.wire.arrive_together(" kg\r\n");
+  CHECK(on.take() == lines{"12.5 kg"});
+  CHECK(on.port.stats().dropped() == 0);
+  on.port.stop();
+}
+
+TEST_CASE("serial port: a fault at the end of a line costs the next one too, however late") {
+  bench on;
+  on.reads();
+  on.wire.arrive_together("12.50 kg\r");
+  on.wire.arrives({'\n', flaw::damaged}); // or the first character of the next line
+  CHECK(on.take() == lines{"12.50 kg"});
+  on.silence(seconds(3600));
+  CHECK(on.sends("13.00 kg\r\n13.50 kg\r\n") == lines{"13.50 kg"});
+  CHECK(on.port.stats().dropped() == 1);
   on.port.stop();
 }
 
@@ -328,23 +352,8 @@ TEST_CASE("serial port: at a slow baud rate the rest of a line is one all the sa
   }
 }
 
-TEST_CASE("serial port: with a device that is never silent, the first line after a silence goes") {
-  bench on(true, {.silence = seconds(2)}, 9'600);
-  on.reads();
-  on.silence(seconds(60)); // then the cable is plugged in behind the 1 of 12.50
-  CHECK(on.sends_slowly("2.50 kg\r\n12.75 kg\r\n") == lines{"12.75 kg"});
-  CHECK(on.port.stats().cut == 1);
-  on.silence(milliseconds(1'998));
-  CHECK(on.sends_slowly("13.00 kg\r\n") == lines{"13.00 kg"});
-  on.silence(milliseconds(1'999)); // and the first character takes one
-  CHECK(on.sends_slowly("3.25 kg\r\n") == lines{});
-  CHECK(on.port.stats().cut == 2);
-  on.silence(seconds(5));
-  CHECK(on.sends_slowly("\r\n13.50 kg\r\n") == lines{"13.50 kg"}); // only its end came
-  CHECK(on.port.stats().cut == 2);
-  on.port.stop();
-
-  bench button(true, {}, 9'600); // one that sends when a button is pressed
+TEST_CASE("serial port: a line that comes after a long silence is given") {
+  bench button(true, {}, 9'600); // a scale that sends when a button is pressed
   button.reads();
   button.silence(seconds(3600));
   CHECK(button.sends_slowly("12.50 kg\r\n") == lines{"12.50 kg"});
@@ -525,7 +534,7 @@ TEST_CASE("serial port: random streams give the lines that a plain model gives")
   std::size_t given = 0, dropped = 0;
   for (int round = 0; round < 3000; ++round) {
     constexpr std::string_view what =
-        "0123456789012345.\n\n\n\n\n\r\r||||abcdefghIIIOSSDEBL!?"; // the last 21 are faults
+        "0123456789012345.\n\n\n\n\n\r\r||||~abcdefghIIIOSSDEBL!?"; // the last 20 are faults
     std::vector<std::uint8_t> input(2 + random() * (round % 2 == 0 ? 4u : 1u) / 4u);
     const unsigned good = random() % 4u; // of 4 streams one has no fault
     for (std::uint8_t& each : input)
@@ -536,12 +545,12 @@ TEST_CASE("serial port: random streams give the lines that a plain model gives")
     dropped += got.dropped;
   }
   CHECK(given > 10'000);
-  CHECK(dropped > 10'000);
+  CHECK(dropped > 5'000);
 }
 
 TEST_CASE(
     "serial port: what comes after a loss was told is trusted again, also in the same batch") {
-  std::string text = "\x03"; // at 115,200 baud
+  std::string text = "\x03~"; // at 115,200 baud, with a loop that stands still
   for (int line = 0; line < 31; ++line)
     text += "1234567\n";
   text += "123456\n"; // 255 characters, and the loss is the last that one look takes
@@ -554,11 +563,17 @@ TEST_CASE(
 
 TEST_CASE("serial port: the model gives the lines that the port has to, in each bad moment") {
   struct moment {
-    std::string_view input; // the first is the baud rate, 4 more with `silence`
+    std::string_view input; // the first is the baud rate, 4 more for a UART that keeps some
     std::size_t given;
     std::string_view why;
   };
   constexpr std::array moments{
+      moment{"\x05"
+             "9g\n0123456789012345678901234567890\r\n0123456789012345678901234567890\r\n",
+             3, "nothing is wrong, at 1,200 baud with a PL011"},
+      moment{"\x01"
+             "~12.50\n1g2.75\n|",
+             2, "and with a loop that stands still"},
       moment{"\x02"
              "12.50\n12.75\n",
              2, "nothing is wrong"},
@@ -566,8 +581,8 @@ TEST_CASE("serial port: the model gives the lines that the port has to, in each 
              "1Og12.50\nI7.25\n5\n",
              1, "the cable was out in a line"},
       moment{"\x06"
-             "OI12.50\n12.75\nh13.00\n13.25\n",
-             1, "and between two, for a long time"},
+             "12.50\nOh13.00\nI13.25\n",
+             2, "and between two, for a long time"},
       moment{"\x02"
              "1SS2.50\n12.75\n",
              1, "started in a line"},
@@ -594,8 +609,14 @@ TEST_CASE("serial port: the model gives the lines that the port has to, in each 
 TEST_CASE("serial port: the comparison with the model finds a glued line") {
   // What a port gives that takes no notice of a loss.
   using serial_port_check::compare;
-  CHECK_EQ(compare({"ab", "abcd"}, {"ab", "ef"}), "a line that the model does not give");
-  CHECK_EQ(compare({"ab"}, {"ab", "ef"}), "a good line is missing");
-  CHECK_EQ(compare({"ab", "ef"}, {"ab"}), "a line that the model does not give");
+  constexpr std::string_view missing =
+      "a good line is missing, or one that the model does not give is there";
+  CHECK_EQ(compare({"ab", "abcd"}, {{"ab"}, {"ef"}}), missing);
+  CHECK_EQ(compare({"ab"}, {{"ab"}, {"ef"}}), missing);
+  CHECK_EQ(compare({"ab", "ef"}, {{"ab"}}), "a line that the model does not give");
+  CHECK_EQ(compare({"ab"}, {{"ab"}, {"ef", false}}), ""); // it paused for too long
+  CHECK_EQ(compare({"ab", "ef"}, {{"ab"}, {"ef", false}}), "");
+  CHECK_EQ(compare({"ab", "ab"}, {{"ab", false}, {"ab"}, {"ab"}}), "");
+  CHECK_EQ(compare({"ab"}, {{"ab", false}, {"ab"}, {"ab"}}), missing);
   CHECK(!serial_port_check::is_part_of({"abcd"}, {"ab", "cd"}));
 }

@@ -37,6 +37,9 @@ endif()
 vtr_test(NAME raspberry_pi_parcels_test SOURCES tests/raspberry_pi_parcels_test.cpp
   examples/parcel_bench.hpp examples/parcel_counter.hpp
   DEPS raspberry-pi executor pools simulation)
+vtr_test(NAME raspberry_pi_scale_test SOURCES tests/raspberry_pi_scale_test.cpp
+  examples/parcel_bench.hpp examples/scale_display.hpp
+  DEPS raspberry-pi executor pools simulation)
 vtr_benchmark(NAME raspberry_pi_bench SOURCES benchmarks/raspberry_pi_bench.cpp
   DEPS raspberry-pi executor simulation)
 vtr_example(NAME raspberry_pi_first SOURCES examples/raspberry_pi_first.cpp examples/desk.hpp

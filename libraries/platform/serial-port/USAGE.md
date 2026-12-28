@@ -49,13 +49,10 @@ int main() {
     scale.sends(world, ".5 kg\r\n");
   });
   world.after(seconds(3), [&] { scale.sends(world, "13.0 kg\r\n"); });
-  // Its cable is out for a minute, and back in the middle of "13.5 kg".
-  world.after(seconds(60), [&] { scale.sends(world, ".5 kg\r\n"); });
-  world.after(seconds(61), [&] { scale.sends(world, "14.0 kg\r\n"); });
   vtr::io::cancel_source stop;
-  world.after(seconds(62), [&] { stop.request_cancel(); });
+  world.after(seconds(4), [&] { stop.request_cancel(); });
 
-  port.start({.silence = seconds(2)}); // this scale is never silent for so long
+  port.start();
   vtr::exec::run(time, show_weights(port, stop.token()), world, port);
   const serial::line_stats& all = port.stats();
   std::printf("%llu weights; dropped: %llu cut, %llu damaged\n",
@@ -68,8 +65,7 @@ int main() {
 ```text
 12.5 kg   (bad lines so far: 1)
 13.0 kg   (bad lines so far: 2)
-14.0 kg   (bad lines so far: 3)
-3 weights; dropped: 2 cut, 1 damaged
+2 weights; dropped: 1 cut, 1 damaged
 ```
 
 What it does with the weights works with every UART:
@@ -90,10 +86,6 @@ vtr::task<void> show_weights(auto& port, vtr::io::cancel_token stop) {
 
 - The first line had begun before the port listened, so it is not shown: "2.5 kg" is the
   rest of something else.
-- `.silence` is for a device that sends all the time. When nothing came for longer than
-  that, the next line may be the rest of one, and is dropped. Leave it out for a device
-  that sends only when somebody presses its button: each of its lines comes after a
-  silence.
 - `room` is yours, and as long as the longest line that you expect. A longer one is
   dropped.
 - Show the number of bad lines to a person. One in a day is a spark. If it grows with each
@@ -128,16 +120,27 @@ for up to 20 ms, less what the UART's own memory takes at once.
 ### Can I trust a line?
 
 Most faults show: a damaged character, one that was lost, a line that stops in the middle.
-Three do not, and then `read_line` gives you a wrong number that looks right:
+Four do not, and then `read_line` gives you a wrong number that looks right:
 
-- **The cable is plugged in while the device sends.** The rest of a line looks like a
-  line. `.silence` is against that, with a device that sends all the time.
+- **The cable is plugged in while the device sends.** The rest of a line, "2.50 kg" of
+  "12.50 kg", looks like a line.
 - **The plug is loose for less than a tenth of a second** (at 300 baud, 147 ms). What was
   sent meanwhile is missing in the middle.
+- **Your program does something for so long** that it does not see a longer gap.
 - **A character is damaged into another good one.** A UART without parity has no check.
 
-What helps is up to the device or to you: a check sum in the line, lines of a fixed
-length, or two equal readings before your program believes one.
+**If the device sends all the time, believe a number that came twice in a row.** The rest
+of a line comes once, and the next line is whole. The scale's display [on a Raspberry
+Pi](../../../hal/raspberry-pi/USAGE.md#a-scale-at-the-serial-port) does that with one
+variable. A plug that shakes in time with the lines can still cut two of them at the same
+place.
+
+**If it sends once,** when somebody presses its button, let it send a check sum or a fixed
+number of characters, and look at that.
+
+A fault at the end of a line costs the next line too, whenever that comes: the port cannot
+tell a damaged line end from the first character of a line. So a press of the scale's
+button can show nothing, and `stats()` has counted why.
 
 ### A person at a terminal
 
@@ -255,7 +258,9 @@ wrong line that looks right.
   that holds 16 characters is full after 1.4 ms at 115,200 baud. Do the long work in
   pieces, or take a lower baud rate.
 - **`unfinished` grows:** the device stopped in the middle of a line for a tenth of a
-  second or more. Its cable was pulled, it was switched off, or it is a person: see above.
+  second or more. Its cable was pulled, or it was switched off. If it grows with each line
+  and none is given, the device makes such a pause in each: say how long with `.pause`, as
+  for a person above.
 - **A device that is switched off** says nothing, and `read_line` waits. The last number
   that you showed is old then: note when it came, as [the scale's
   display](../../../hal/raspberry-pi/USAGE.md#a-scale-at-the-serial-port) does.
@@ -271,8 +276,8 @@ loses what comes when it is full. Time is simulated, so an hour of weighing take
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Reading is one line, and a fault that shows on the wire costs that line and no more.
-Sending is left to the UART.
+Reading is one line, and a fault that shows on the wire costs that line, or two when it
+lies between them. Sending is left to the UART.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

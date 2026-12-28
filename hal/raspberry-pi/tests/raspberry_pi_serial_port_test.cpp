@@ -118,11 +118,11 @@ TEST_CASE("pi serial port: a line that is cut by the start, the cable or the UAR
       CHECK_EQ(got, "12.75 kg");
     }(one));
   }
-  desk late(9'600); // the cable is plugged in a minute after the start, in a line
-  late.port.start({.silence = seconds(2)});
+  desk late(9'600);
+  late.port.start();
   late.computer.run([](desk& on) -> task<void> {
     co_await on.computer.time().sleep_for(seconds(60));
-    on.chip.serial_sends("2.50 kg\r\n12.75 kg\r\n1");
+    on.chip.serial_sends("12.75 kg\r\n1");
     std::string got = co_await on.line();
     CHECK_EQ(got, "12.75 kg");
     on.chip.serial_sends("7.25 kg\r\n27.50 kg\r\n"); // it was out after the 1, for two seconds

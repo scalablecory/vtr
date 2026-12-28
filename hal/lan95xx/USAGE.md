@@ -367,5 +367,5 @@ computes every checksum. The first frame from a real Pi 3B is what is missing mo
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-  breaks 1: each program repeats three lines about interrupts, and binds the numbers.
-  Wanted: `pi::interrupts`, which does both.
+  breaks 1: this program has a loop of its own, and binds the numbers. `pi::computer` does
+  both. Wanted: this example on it.

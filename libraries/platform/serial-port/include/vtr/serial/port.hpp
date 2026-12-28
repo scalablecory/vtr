@@ -11,29 +11,33 @@
 // the port can tell that something is missing or wrong is dropped, and read_line() goes on waiting
 // for the next one. stats() counts the dropped ones by their reason:
 //   cut         its first part may be missing: it had begun when the port was started, or within
-//               line_pause() after that, or it came after a `silence` (line_rules).
+//               line_pause() after that.
 //   damaged     a character of it was damaged on the wire, or the line was held in a BREAK.
 //   lost        the UART had no room for a character, since nobody served it for too long; or the
 //               port was started when characters waited in the UART already, whose time nobody
 //               knows. That can cost several lines, and is counted once.
 //   too_long    it is longer than `room`, or than the port's own memory.
-//   unfinished  it stopped in the middle for longer than the characters of a line do: its cable was
-//               pulled, say. What follows is taken for the rest of it.
+//   unfinished  it stopped in the middle for line_pause(): its cable was pulled, or the device
+//   makes
+//               such a pause in each line and needs line_rules::pause. What follows is taken for
+//               the rest of it.
 //   no_room     the port's memory was full of lines that nobody has read.
-// After a dropped line the port begins anew behind the next line end, never in the middle.
+// After a dropped line the port begins anew behind the next line end, never in the middle. So a
+// fault at the end of a line costs the next one too, however late that comes: a damaged LF behind a
+// good CR may as well be the first character of a line.
 //
 // Such drops are ordinary on a serial cable, and the next line comes soon. A program for which each
 // one matters reads the characters itself, with take() of the UART's receiver (receiver.hpp): it
 // tells each flaw at its place. It cannot do both with one UART.
 //
 // WHAT IT CANNOT SEE, so that a wrong line is given that looks right. Nothing on the wire tells of:
-//   - a cable that is plugged in while the device sends: the rest of a line looks like a line. With
-//     a device that sends all the time, line_rules::silence is against that.
+//   - a cable that is plugged in while the device sends: the rest of a line looks like a line.
 //   - a plug that is loose for less than line_pause(): what was sent meanwhile is missing in the
-//     middle of a line.
+//     middle of a line. A loop that stands still for longer sees a longer one no better.
 //   - a character that was damaged into another good one: a UART without parity has no check.
-// Where a number matters, the device sends a check sum with it, or lines of a fixed length, or the
-// program believes a number only when it came twice.
+// With a device that sends all the time, a program believes a number that came in two lines in a
+// row: the rest of a line comes once. One that sends once has to send a check sum with it, or lines
+// of a fixed length.
 //
 // The program's loop polls the port when the UART's interrupt came, as a pi::computer or
 // exec::on_line does. It allocates nothing, and read_line() has no frame of its own: `Characters`
@@ -77,11 +81,6 @@ struct line_rules {
   // a person at a terminal 10 seconds, say. A cable that is pulled in the middle of a line and
   // comes back sooner goes unseen, and so does a start in such a pause.
   time::duration pause{};
-  // For a device that sends all the time, a little more than the time between two of its lines.
-  // When nothing came for longer, its cable was out or it was off, and the first line after that
-  // may be the rest of one: it is dropped as `cut`. 0: such a line is given, as with a scale that
-  // sends when somebody presses its button.
-  time::duration silence{};
 };
 
 // What a port has given, and what it has dropped and why (the comment above).
@@ -129,7 +128,7 @@ public:
   [[nodiscard]] next_line<true> read_line(std::span<char> room, io::cancel_token stop) noexcept;
 
   // For the loop: takes what has come, and resumes who waits for it. False: nothing was to do. A
-  // pause in a line is seen when it is longer than the rules say by the time that this comes late.
+  // pause in a line is seen by a call that finds nothing, so by one at next_deadline().
   bool poll() noexcept;
   // When poll() has something to do though no character came.
   [[nodiscard]] time::instant next_deadline() const noexcept;
@@ -150,7 +149,7 @@ private:
     bool canceled = false;             // set by the token's callback; the next poll resumes
   };
 
-  void add(char c, time::instant now) noexcept;
+  void add(char c) noexcept;
   void end_line() noexcept;
   void drop(std::uint64_t& reason) noexcept;
   void doubt_all(std::uint64_t& reason) noexcept;
@@ -162,9 +161,9 @@ private:
   time::clock_ref clock_;
   [[no_unique_address]] Uart uart_;
   waiter* waiter_ = nullptr;
-  time::duration pause_{}, silence_{}; // the rules, from start() on
+  time::duration pause_{};  // the longest in a line, from start() on
   time::instant settled_{}; // while settling_: when a silent line shows that no line was cut
-  time::instant last_{};    // when the last character or flaw came, or start()
+  time::instant last_{};    // of the last look that found a character or a flaw, or start()
   // Whole lines, each with a '\n' behind it, then the one that is coming. These count up and wrap:
   // from head_ to whole_ are lines to give, to line_ are lines whose batch may still turn out bad
   // (a batch is what was taken since the UART last had nothing), and to tail_ is the one coming.

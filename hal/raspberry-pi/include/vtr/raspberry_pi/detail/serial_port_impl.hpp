@@ -35,9 +35,7 @@ time::instant serial_port<Board>::next_deadline() const noexcept {
   const time::instant due = port_type::next_deadline();
   if (!this->listening())
     return due;
-  // In the middle of a line twice as often: looks that lie a pause apart would make one of it.
-  const bool in_a_line = due != time::instant::max();
-  const time::instant look = board_->clock().now() + (in_a_line ? look_period / 2 : look_period);
+  const time::instant look = board_->clock().now() + look_period;
   return due < look ? due : look;
 }
 

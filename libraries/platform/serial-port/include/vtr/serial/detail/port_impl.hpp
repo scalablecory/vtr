@@ -94,7 +94,6 @@ void port<Uart, Characters>::start(line_rules rules) noexcept {
   pause_ = line_pause(uart_.baud());
   if (pause_ < rules.pause)
     pause_ = rules.pause;
-  silence_ = rules.silence;
   uart_.listen(true);
   // What waits came at a time that nobody knows, and there may have been more of it.
   bool waited = false;
@@ -131,7 +130,7 @@ bool port<Uart, Characters>::poll() noexcept {
     if (!got)
       empty = true;
     else if (got->what == flaw::none)
-      add(got->value, now);
+      add(got->value);
     else if (got->placed)
       drop(reason_of(got->what));
     else
@@ -141,8 +140,10 @@ bool port<Uart, Characters>::poll() noexcept {
   }
   if (empty)
     whole_ = line_;
+  // Only a look that finds nothing tells of a pause. One that finds characters does not know when
+  // they came: a UART may keep some for a while before it interrupts.
   if (empty && tail_ != line_ && now - last_ >= pause_)
-    drop(stats_.unfinished); // it is told now, and not when something comes
+    drop(stats_.unfinished);
   if (settling_ && !any && now >= settled_)
     settling_ = false; // the line was silent: what comes now begins a line
   const bool resumed = resume_waiter();
@@ -159,7 +160,7 @@ time::instant port<Uart, Characters>::next_deadline() const noexcept {
 }
 
 template <receiver Uart, std::size_t Characters>
-void port<Uart, Characters>::add(char c, time::instant now) noexcept {
+void port<Uart, Characters>::add(char c) noexcept {
   const bool ends = c == '\r' || (c == '\n' && !after_cr_);
   const bool rest_of_end = c == '\n' && after_cr_;
   after_cr_ = c == '\r';
@@ -169,13 +170,6 @@ void port<Uart, Characters>::add(char c, time::instant now) noexcept {
     settling_ = false;
     if (!ends) // else nothing of it came: the next one is whole
       drop(stats_.cut);
-  }
-  const time::duration silent = now - last_;
-  if (tail_ != line_) {
-    if (silent >= pause_)
-      drop(stats_.unfinished);
-  } else if (!ends && silence_.ns > 0 && silent >= silence_) {
-    drop(stats_.cut);
   }
   if (ends)
     end_line();

@@ -3,6 +3,7 @@
 #include "parcel_bench.hpp"
 
 #include <cstdio>
+#include <initializer_list>
 #include <vtr/arm/pl011.hpp>
 #include <vtr/core/failure.hpp>
 
@@ -10,33 +11,34 @@ using vtr::time::milliseconds;
 
 int main() {
   static parcel_bench on;
-  const auto sends = [](std::string_view line) { return [line] { on.chip.serial_sends(line); }; };
-  const auto shows = [](const char* when) {
-    return [when] {
-      std::printf("%s\n", when);
-      std::printf("  [ %s ]\n", on.line(0).c_str());
+  // The scale sends a line each second, from `second` on.
+  const auto sends = [](int second, std::initializer_list<const char*> lines) {
+    for (const char* line : lines)
+      on.after(seconds(second++) + milliseconds(100), [line] { on.chip.serial_sends(line); });
+  };
+  const auto shows = [](int second, const char* when) {
+    on.after(seconds(second) + milliseconds(500), [when] {
+      std::printf("%s\n  [ %s ]\n", when, on.line(0).c_str());
       for (std::size_t row = 1; !on.line(row).empty(); ++row)
         std::printf("  | %s\n", on.line(row).c_str());
-    };
+    });
   };
-  on.after(milliseconds(5), sends("2.50 kg\r\n")); // it was sending "12.50 kg" already
-  on.after(milliseconds(900), shows("the Pi is on"));
-  on.after(milliseconds(1100), sends("12.50 kg\r\n"));
-  on.after(milliseconds(1500), shows("a second later"));
-  on.after(milliseconds(2100), [] { // a spark
-    on.chip.serial_sends("1", vtr::arm::pl011::dr_fe);
-    on.chip.serial_sends("3.00 kg\r\n");
-  });
-  on.after(milliseconds(3100), sends("13.25 kg\r\n"));
-  on.after(milliseconds(3500), shows("after a spark on the cable"));
-  on.after(milliseconds(4100), sends("ERR\r\n"));
-  on.after(milliseconds(5100), sends("1")); // the cable is pulled in the middle of a line
-  on.after(milliseconds(9500), shows("the cable is pulled"));
-  on.after(vtr::time::hours(1), sends("4.75 kg\r\n14.75 kg\r\n")); // and is back in another
-  on.after(vtr::time::hours(1) + milliseconds(500), [shows] {
-    shows("an hour later it is back")();
-    on.stop.request_cancel();
-  });
+  on.after(milliseconds(5), [] { on.chip.serial_sends("2.50 kg\r\n"); }); // of "12.50 kg"
+  sends(1, {"12.50 kg\r\n", "12.50 kg\r\n"});
+  shows(2, "the Pi is on");
+  on.after(seconds(3), [] { on.chip.serial_sends("1", vtr::arm::pl011::dr_fe); }); // a spark
+  sends(3, {"3.00 kg\r\n", "13.25 kg\r\n", "13.25 kg\r\n"});
+  shows(5, "after a spark on the cable");
+  sends(6, {"3.25 kg\r\n", "13.25 kg\r\n", "13.25 kg\r\n"}); // of "13.25 kg"
+  shows(6, "the cable was out for a moment");
+  sends(9, {"ERR\r\n", "ERR\r\n", "ERR\r\n", "ERR\r\n", "ERR\r\n"});
+  shows(13, "somebody leans on the scale");
+  sends(14, {"-0.05 kg\r\n", "-0.05 kg\r\n", "-"}); // and the cable is pulled in a line
+  shows(15, "it is empty again");
+  shows(21, "the cable is pulled");
+  sends(3600, {"4.75 kg\r\n", "14.75 kg\r\n", "14.75 kg\r\n"});
+  shows(3602, "an hour later it is back");
+  on.after(seconds(3603), [] { on.stop.request_cancel(); });
 
   static decltype(on.chip)::computer_type computer(on.chip);
   try {

@@ -67,6 +67,15 @@ The usage guide's parcel counter, by what its screen shows.
 - Starts that fail: a baud rate, a clock of 0, a silent firmware, an interrupt that cannot
   be bound; the next start runs. A shutdown while a task waits.
 
+## raspberry_pi_scale_test
+
+- The cable is out between two lines and back within the next, twice, at different places:
+  the port gives the rests, and the screen never shows one. A cable that cuts two lines in
+  a row at the same place is not caught, and the guide says so.
+- A cable that is plugged in seconds after the start, and a scale below zero.
+- Lines in a form that the program does not know stand on the screen as they came; after a
+  scale that is off, no old line does.
+
 ## raspberry_pi_watchdog_test
 
 - The Pi starts again when its time is over, not before, and not while it is called again

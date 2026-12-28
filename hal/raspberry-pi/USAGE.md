@@ -646,20 +646,20 @@ Fahrenheit 451: lent until Monday
   without a network socket gets one.
 - **`network.start()` asks the firmware for the Pi's address.** The chip does not know it.
   An adapter has one of its own.
-- **`network.run` starts the chip, and starts it again** when it fails or was pulled out.
-  A start that fails is tried again after a second. After three in a row the chip's place
-  on the hub is reset. The keyboards do not notice.
+- **`sockets.run` runs the network socket too.** It starts the chip, and starts it again
+  when that fails or was pulled out. A start that fails is tried again after a second.
+  After three in a row the chip's place on the hub is reset. The keyboards do not notice.
 - **`network.started()` waits until the chip runs.** Before that an adapter has no address
   that the stack could use.
 - **While there is no chip, sending and receiving throw.** `net::receive_loop` waits then,
   and tries again. Your own loop has to do the same.
 - **`network.running()` says whether the chip runs,** `last_failure()` why it does not,
   and `link_up()` whether the cable is in.
-- **To send or receive allocates nothing.** While all is quiet `network.run` holds about a
+- **To send or receive allocates nothing.** While all is quiet the socket holds about a
   kilobyte of the heap for its tasks, and one of `buffers`. While the chip starts it needs
   up to 4.4 KB more, and one more buffer.
-- **Before your program ends,** it stops `run`, closes the keyboards, and shuts the USB
-  port down, as here.
+- **Before your program ends,** it stops `sockets.run`, closes the keyboards, and shuts
+  the USB port down, as here.
 
 Link `vtr::netstack`, `vtr::net-config` and `vtr::http` too.
 
@@ -674,49 +674,68 @@ namespace pi = vtr::raspberry_pi;
 namespace text = vtr::text_grid;
 using vtr::time::seconds;
 
-// This scale sends its weight each second. When it has not for so long, nobody knows the weight.
-constexpr vtr::time::duration longest_silence = seconds(3);
+// This scale sends its weight each second. When none was shown for so long, nobody knows it.
+constexpr vtr::time::duration longest_silence = seconds(4);
 
-// Whether it is a number with its unit, "12.50 kg". The scale has other lines too, as "ERR".
+struct scale_state {
+  vtr::time::instant shown;                   // when a weight was last shown
+  std::array<std::array<char, 80>, 2> room{}; // for the last line, and the one before it
+  std::string_view refused{};                 // the last line, when it was not shown
+};
+
+// Whether it is a number with its unit, "12.50 kg" or "-0.05 kg". The scale has other lines too.
 bool is_weight(std::string_view line) {
   constexpr std::string_view unit = " kg";
+  if (line.starts_with('-') || line.starts_with('+'))
+    line.remove_prefix(1);
   return line.ends_with(unit) && line.size() > unit.size() &&
          line.find_first_not_of("0123456789.") == line.size() - unit.size();
 }
 
-auto no_weight_for(std::int64_t seconds) {
-  return vtr::charconv::text<40>([&](std::span<char, 40> out) {
-    char* end = std::ranges::copy(std::string_view("No weight for "), out.data()).out;
-    end = std::ranges::copy(vtr::charconv::digits(seconds).view(), end).out;
-    end = std::ranges::copy(std::string_view(" s"), end).out;
+// "No weight for 5 s. The scale says: ERR"
+auto no_weight(std::int64_t seconds, std::string_view refused) {
+  return vtr::charconv::text<160>([&](std::span<char, 160> out) {
+    char* end = out.data();
+    const auto add = [&end](std::string_view part) { end = std::ranges::copy(part, end).out; };
+    add("No weight for ");
+    add(vtr::charconv::digits(seconds).view());
+    add(refused.empty() ? " s" : " s. The scale says: ");
+    add(refused);
     return static_cast<std::size_t>(end - out.data());
   });
 }
 
-// Shows each weight that the scale sends in the top line, and says in `last` when it came.
-vtr::task<void> show_weights(auto& computer, auto& scale, text::grid& page,
-                             vtr::time::instant& last, vtr::io::cancel_token stop) {
-  std::array<char, 32> room;
-  while (const auto line = co_await scale.read_line(room, stop)) {
-    if (!is_weight(*line))
+// Shows a weight in the top line when the scale has sent it twice in a row. "2.50 kg" may be the
+// rest of "12.50 kg", when somebody has just put the plug in. The next line is whole again.
+vtr::task<void> show_weights(auto& computer, auto& scale, text::grid& page, scale_state& state,
+                             vtr::io::cancel_token stop) {
+  std::string_view before;
+  for (unsigned n = 0;; n ^= 1) {
+    const auto line = co_await scale.read_line(state.room[n], stop);
+    if (!line)
+      break;
+    const bool twice = *line == before;
+    before = state.refused = *line;
+    if (!twice || !is_weight(*line))
       continue;
-    last = computer.time().now();
+    state.refused = {};
+    state.shown = computer.time().now();
     page.status(*line, {text::color::bright_white, text::color::blue});
     page.paint();
   }
 }
 
 // Takes a weight off the screen that is not true any more, and tells of a cable that is bad.
-vtr::task<void> watch_scale(auto& computer, auto& scale, text::grid& page,
-                            const vtr::time::instant& last, vtr::io::cancel_token stop) {
+vtr::task<void> watch_scale(auto& computer, auto& scale, text::grid& page, const scale_state& state,
+                            vtr::io::cancel_token stop) {
   std::uint64_t known = 0;
   while (co_await computer.time().sleep_for(seconds(1), stop)) {
-    const auto silent = computer.time().now() - last;
+    const auto silent = computer.time().now() - state.shown;
     if (silent >= longest_silence)
-      page.status(no_weight_for(silent.ns / seconds(1).ns),
+      page.status(no_weight(silent.ns / seconds(1).ns, state.refused),
                   {text::color::bright_white, text::color::red});
-    const auto& lines = scale.stats();
-    if (const auto bad = lines.damaged + lines.unfinished + lines.lost; bad != known) {
+    const auto& lines = scale.stats(); // the start of the program cuts one, and that is no fault
+    if (const auto bad = lines.dropped() - lines.cut; bad != known) {
       known = bad;
       page.write("Is the cable loose? Bad lines so far: ", {text::color::bright_red});
       page.write(vtr::charconv::digits(bad), {text::color::bright_red});
@@ -727,10 +746,10 @@ vtr::task<void> watch_scale(auto& computer, auto& scale, text::grid& page,
 }
 
 vtr::task<void> weigh(auto& computer, auto& scale, text::grid& page, vtr::io::cancel_token stop) {
-  vtr::time::instant last = computer.time().now();
+  scale_state state{.shown = computer.time().now()};
   co_await vtr::exec::when_all(
-      stop, [&](auto until) { return show_weights(computer, scale, page, last, until); },
-      [&](auto until) { return watch_scale(computer, scale, page, last, until); });
+      stop, [&](auto until) { return show_weights(computer, scale, page, state, until); },
+      [&](auto until) { return watch_scale(computer, scale, page, state, until); });
 }
 
 // Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
@@ -739,22 +758,30 @@ void scale_display(auto& computer, vtr::io::cancel_token stop = {}) {
   static pi::serial_port scale(computer, 9600);      // at pin 10 of the header
 
   screen.start();
-  scale.start({.silence = longest_silence}); // after one, the first line may be the rest of another
+  scale.start();
   computer.run(weigh(computer, scale, screen.page(), stop));
 }
 ```
 
-On a simulated Pi, with a spark on the cable, a line that is no weight, and a cable that
-is pulled for an hour, the screen shows this. The top line is in brackets:
+On a simulated Pi, with a spark on the cable, a scale that has no weight to tell, and a
+cable that is out for a moment and then for an hour, the screen shows this. The top line
+is in brackets:
 
 <!-- output: examples/scale_display.out -->
 ```text
 the Pi is on
-  [  ]
-a second later
   [ 12.50 kg ]
 after a spark on the cable
   [ 13.25 kg ]
+  | Is the cable loose? Bad lines so far: 1
+the cable was out for a moment
+  [ 13.25 kg ]
+  | Is the cable loose? Bad lines so far: 1
+somebody leans on the scale
+  [ No weight for 4 s. The scale says: ERR ]
+  | Is the cable loose? Bad lines so far: 1
+it is empty again
+  [ -0.05 kg ]
   | Is the cable loose? Bad lines so far: 1
 the cable is pulled
   [ No weight for 5 s ]
@@ -769,15 +796,16 @@ an hour later it is back
 - **Pin 10 of the header receives, pin 8 sends, pin 6 is ground.** They carry 3.3 V, and a
   scale's plug (RS-232) has 12: put a level converter between them, or the Pi is damaged.
 - **The rest of a weight looks like a weight:** "2.50 kg" of "12.50 kg". The port drops a
-  line that began before the program ran, one with a damaged or lost character, and with
-  `.silence` the first one after the cable was out. Leave `.silence` out for a scale that
-  sends only when somebody presses its button.
-- **Some faults leave no trace on the wire,** and a wrong weight is shown: a plug that is
-  loose for less than a tenth of a second, or a digit that becomes another digit. If a
-  weight decides something, let the scale send a check sum or a fixed number of
-  characters, or believe a weight that came twice.
+  line that began before the program ran, and one with a damaged or lost character. When
+  the cable is plugged in, nothing on the wire tells it, and it gives the rest. So the
+  display waits until a weight came twice in a row.
+- **That needs a scale that sends all the time.** One that sends when somebody presses its
+  button sends each weight once: let it send a check sum, or a fixed number of characters,
+  and look at that instead.
   [`serial-port`](../../libraries/platform/serial-port/USAGE.md#can-i-trust-a-line) says
-  more.
+  what else can go wrong.
+- **When there is no weight, the top line says what the scale sends instead,** so whoever
+  stands there sees whether it is an error, another form or nothing at all.
 - **To ask the scale for a weight,** send with `scale.uart().put('S')`. That holds the
   screen and everything else while the UART is full: a line of 20 characters at 9600 baud
   takes 21 ms.
@@ -794,6 +822,13 @@ right.
 `start()` throws, and `what()` is for the person in front of the Pi. After it the part
 holds nothing, and `start()` may be called again.
 
+- **The screen stays dark.** The program did not come as far as its screen, or
+  `screen.start()` threw. After a crash the Pi switches off, and nothing starts it again.
+- **"Please scan the last parcels again", though the scan was good.** On a 3B a slow
+  scanner can lose a digit while the program paints. A parcel that is scanned again counts
+  once.
+- **"No weight for ... s" with nothing behind it:** the scale is off, its cable is out, or
+  the baud rate is wrong. `scale.stats()` says what the port dropped.
 - **"the program was made for another board: this one is a ..."** Nothing was touched.
 - **The firmware does not answer.** It is asked for a second. On a real board that means
   that the registers are not mapped, or are mapped as ordinary memory.
@@ -819,7 +854,11 @@ slot with a card, and a USB port for the models of `usb`. It can also be broken:
 - `chip.break_line(pi::usb_interrupt)` has an interrupt that never comes.
 - `chip.firmware` is what the firmware says. Give it another board's number, or no power
   for USB.
-- `chip.mailbox` is the way to it, which can be silent.
+- `chip.mailbox` is the way to it, which can be silent for a while. Does your screen say
+  so?
+- `chip.serial_sends("12.50 kg\r\n")` is the device at the serial port, at the port's
+  speed. Send half a line, or nothing for an hour.
+- `chip.picture()` is what the screen shows.
 - `chip.slot`, `chip.card` and `chip.usb` are the models of the three, with faults of
   their own.
 - The network chip is a model of [`lan95xx`](../lan95xx/USAGE.md#testing-your-program)
@@ -833,14 +872,18 @@ both are.
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
-Three parts of the board, and all on models and QEMU only. The first keyboard on a real Pi
-is what is missing most, and then the first frame from its network chip.
+A device with a scanner, a scale and a screen is a program of a screenful, and has run on
+models and QEMU only. The first scan on a real Pi is what is missing most, and then the
+first frame from its network chip.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-  breaks 1: each program repeats three lines about interrupts, and binds the numbers.
-  Wanted: `pi::interrupts` that does both.
-- `co_await vtr::exec::when_any(` breaks 1: the program runs the USB sockets, the network
-  socket, the receive loop and the address beside its own work, a task each. Wanted: one
-  `run` for the board and one for the network.
+- `co_await vtr::exec::when_any(` breaks 1: the program runs the USB sockets, the receive
+  loop and the address beside its own work, a task each. Wanted: one `run` for the
+  network.
+- "To ask the scale for a weight" breaks 4: the screen stands still while the UART is
+  full. Wanted: `co_await scale.write("S\r\n");`.
+- "On a 3B a slow scanner can lose a digit while the program paints" breaks 4: a good scan
+  is asked for again. Wanted: a paint in pieces, which gives the loop its turn.
+- "After a crash the Pi switches off" breaks 4: a device in a closed box stays dark.
+  Wanted: a start-up that lets the watchdog start it again.
