@@ -42,7 +42,8 @@ if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
     add_test(NAME crypto_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_dropped.cpp)
-    set_tests_properties(crypto_dropped_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(crypto_dropped_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_dropped.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(crypto_dropped_${n} PROPERTIES PASS_REGULAR_EXPRESSION "nodiscard")
     endif()
@@ -53,7 +54,8 @@ if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
     add_test(NAME crypto_predictable_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_predictable.cpp)
-    set_tests_properties(crypto_predictable_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(crypto_predictable_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_predictable.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(crypto_predictable_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "same bytes again after a restart")
