@@ -381,10 +381,11 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 
 The tools for one thread are complete enough that vtr's own disk, card and web code uses
 them. The rings carry the messages between cores in its multicore examples, and a thread
-that takes from one sleeps and wakes in one call. A task cannot yet.
+that takes from one sleeps and wakes in one call. A task awaits what a thread sends with
+`sync::mailbox`, and a call on another thread with `sync::workers`.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "an awaitable cross-core channel is not provided" breaks 4: a task cannot `co_await`
-  what another thread sends. Wanted: a `channel` between two executors.
+- "a task awaits nothing from another core" breaks 4: in an image each core has a loop of
+  its own, and a message between them is polled for. Wanted: a mailbox between two cores.
 - Held by the release check: `tests/rings_test.cpp`.

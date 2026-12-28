@@ -2,7 +2,69 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-sync VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME sync KIND portable HEADER_ONLY DEPS executor)
+# One source: the threads of mailbox.hpp and workers.hpp, out of line because <thread> and
+# <mutex> are heavy. An image has no such threads, and there the library is its headers.
+if(VTR_FREESTANDING)
+  vtr_library(NAME sync KIND portable HEADER_ONLY DEPS executor)
+else()
+  vtr_library(NAME sync KIND portable DEPS executor SOURCES src/threads.cpp)
+endif()
+vtr_test(NAME sync_mailbox_test SOURCES tests/sync_mailbox_test.cpp DEPS sync)
+vtr_test(NAME sync_workers_test SOURCES tests/sync_workers_test.cpp DEPS sync)
+vtr_test(NAME sync_machines_test SOURCES tests/sync_machines_test.cpp
+  DEPS sync simulation net-system network-testing)
+vtr_test(NAME sync_mail_model_test SOURCES tests/sync_mail_model_test.cpp DEPS sync
+  TIMEOUT 60 SHARDS 3)
+if(TARGET sync_mail_model_test)
+  target_compile_options(sync_mail_model_test PRIVATE -O2) # as sync_rings_test
+  if(CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+    target_compile_definitions(sync_mail_model_test PRIVATE VTR_PREEMPTIONS=1)
+  endif()
+endif()
+# What is written wrongly with a mailbox or workers (tests/sync_threads_refused.cpp), with the
+# words that each refusal has; case 0 compiles. GCC warns after the syntax check, so it is a
+# real compilation.
+if(TARGET sync_workers_test AND VTR_COMPILE_TESTS)
+  set(threads_flags ${CMAKE_CURRENT_BINARY_DIR}/sync_threads_flags.rsp)
+  set(threads_definitions "$<TARGET_PROPERTY:sync_workers_test,COMPILE_DEFINITIONS>")
+  file(GENERATE OUTPUT ${threads_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:sync_workers_test,INCLUDE_DIRECTORIES>,\n-I>\n$<$<BOOL:${threads_definitions}>:-D$<JOIN:${threads_definitions},\n-D>>\n")
+  set(threads_expect ""
+    "run takes something to call"
+    "unused-(value|result)|nodiscard"
+    "a job is no coroutine"
+    "gives its answer by value"
+    "must be movable"
+    "the function captures nothing"
+    "only point to"
+    "only point to"
+    "a char pointer"
+    "belong to the loop"
+    "takes them by value"
+    "unused-result|nodiscard"
+    "could not convert|not contextually convertible"
+    "deleted|use of deleted function|call to implicitly-deleted|no matching"
+    "another thread cannot wake this machine"
+    "another thread cannot wake this"
+    "the work takes the sender")
+  foreach(n RANGE 17)
+    add_test(NAME sync_threads_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -Wall
+      -Werror -c -o ${CMAKE_CURRENT_BINARY_DIR}/sync_threads_refused_${n}.o -DVTR_CASE=${n}
+      @${threads_flags} ${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_threads_refused.cpp)
+    set_tests_properties(sync_threads_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_threads_refused.cpp")
+    if(NOT n EQUAL 0)
+      list(GET threads_expect ${n} expect)
+      set_tests_properties(sync_threads_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION
+        "${expect}")
+    endif()
+  endforeach()
+endif()
+# A system that has no thread left: the test takes the place of pthread_create, which the
+# sanitizers do too.
+if(NOT WIN32 AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  vtr_test(NAME sync_no_thread_test SOURCES tests/sync_no_thread_test.cpp DEPS sync)
+endif()
 vtr_test(NAME sync_test SOURCES tests/sync_test.cpp DEPS sync simulation)
 vtr_test(NAME sync_take_test SOURCES tests/sync_take_test.cpp DEPS sync simulation)
 # A dropped lock, turn or answer of a send is a warning (tests/sync_dropped.cpp; case 0, which

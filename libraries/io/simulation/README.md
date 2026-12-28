@@ -36,6 +36,8 @@ the same op-table ownership machinery as the io_uring backend.
   of each message.
 - `src/world.cpp`: scheduling and running due events, waiting (the blocking source),
   `run(task, limit)` and the trace hash.
+- `include/vtr/sim/doorbell.hpp`: `doorbell`, which wakes a task at an event of the world,
+  for `sync::mailbox` and `sync::workers` in a simulation.
 - `include/vtr/sim/backend.hpp`: `io_backend` (the op table), the slot result encoding,
   and `raising_ops` (a device policy in the form whose failures throw).
 - `include/vtr/sim/stream.hpp`: stream pairs, `stream` and `legacy::stream`, and `cable`,

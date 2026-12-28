@@ -37,6 +37,14 @@ Footprint gate: `sync_footprint`.
 
 - `include/vtr/sync/sync.hpp`: the single-core primitives.
 - `include/vtr/sync/rings.hpp`: the cross-core rings, the wake flag and the bell.
+- `include/vtr/sync/mailbox.hpp`: `mailbox`, values from other threads for a task.
+- `include/vtr/sync/workers.hpp`: `workers`, a call on another thread and its answer.
+- `include/vtr/sync/detail/mail.hpp`: the block that a box shares with its senders.
+- `include/vtr/sync/detail/jobs.hpp`: what a job may be, take and give, and how it is
+  asked to stop.
+- `include/vtr/sync/detail/listener.hpp`: the coroutine that hears a loop's doorbell.
+- `include/vtr/sync/detail/threads.hpp`, `src/threads.cpp`: the threads of a box and of a
+  crew, their end, and the line that says why an end waits.
 - `examples/printer.hpp`: the shared printer of two of the examples.
 
 ## Ownership, cancellation, allocation
@@ -113,11 +121,23 @@ bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 
 - **A semaphore must outlive the units taken from it.** A turn that ends, or a
   `release()`, after the semaphore was destroyed writes to freed memory; nothing notices.
 
+- **A thread that blocks for good holds the program at its end.** A box waits for the
+  threads that it started, and a crew for its jobs. Nothing can end a call that hangs in
+  somebody's library, a read from a sensor that says nothing among them; after three
+  seconds a line on the standard error names the box or the crew. Give the call a time
+  limit of its own, where the library has one.
+- **A `try_send` that never rests keeps a `send` waiting.** A `send` waits for room, and
+  whoever calls when a value is taken gets the place: beside a thread that calls `try_send`
+  in a loop, one in `send` got 3,491 values into a box of four in a second and the other
+  12.8 million.
+
 ## Not supported
 
-- Awaiting across cores (the rings are polled and drained by their consumer; an awaitable
-  cross-core channel is not provided), and synchronization with interrupt handlers
-  (interrupts hand off through `exec::interrupt_source`).
+- A task that awaits room in another loop's box: `send` waits on a thread, and panics on
+  the thread of the box's own loop. In an image, where there are no threads, a task awaits
+  nothing from another core: its rings are polled and drained by their consumer. Nor is
+  there synchronization with interrupt handlers (`exec::interrupt_source` hands off).
+- Ending a thread or a job from outside: it can only be asked.
 - Reader-writer locks, condition variables, channels that are unbounded or whose size is
   known only at run time.
 

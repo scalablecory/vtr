@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `exec::program` (`program.hpp`), for a program without a network whose loop other
+  threads wake: `exec::run([](exec::program& here) { ... })`. `sync::mailbox` and
+  `sync::workers` take it (decision 0283).
+  Usage guide unchanged: sync's guide shows it, with what wakes it.
 - New: `quiet_timer` (`quiet_timer.hpp`), for whoever writes a library that gives memory
   back after a pause: `run` waits for every other timer, and not for this one.
 - Changed: `executor_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES`

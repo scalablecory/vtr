@@ -3,7 +3,9 @@
 - Status: proposed
 - Date: 2026-12-28
 - Phase: 12m (`sync`'s item)
-- Governs: `libraries/core/sync/`, `hal/windows/iocp/`
+- Governs: `libraries/core/sync/`, `libraries/io/executor/`, `libraries/io/simulation/`,
+  `libraries/net/network-testing/`, `hal/linux/uring/`, `hal/linux/net-linux/`,
+  `hal/windows/iocp/`, `hal/windows/net-windows/`
 
 ## Context
 
@@ -265,7 +267,8 @@ has a frame of 120.
 | a job that gives a reference, or what cannot be moved | does not compile: "a job gives its answer by value" |
 | `crew.run(stop, work)` with a time limit | the limit ends with the job, not before. The guide's program with a limit has `run_with_copies` |
 | `crew.run_with_copies(stop, [&] { ... })` | does not compile: "the function captures nothing; pass what it uses as arguments" |
-| `crew.run_with_copies(stop, ask, &text)`, a pointer, or a `string_view` | the view does not compile. A pointer does, for a library's handle: what it points to has to outlive the crew |
+| `crew.run_with_copies(stop, ask, &text)`, a pointer, or a `string_view` | the view does not compile. A pointer does, for a library's handle: what it points to has to outlive the crew. A `char*`, as `c_str()` gives, does not |
+| in a scope, a job that waits in `send`, started with `run(work)` | nobody can ask it to stop, so a scope whose other task throws waits until somebody empties the box. `run(scope.token(), work)` is the form for a job that sends, and the guide says so |
 | `workers(here, 0)` | one thread |
 | `make_sender()` on the new thread | panics, and says where to call it |
 | `receive` from a box that never got a sender | an `exec::program` panics when nothing else can happen; with a ring, a port or a network the task waits |
@@ -295,7 +298,8 @@ has a frame of 120.
   `std::move_only_function` takes it.
 - Decision 0252 item 17's names change: no `close()`, since the end of the last sender is
   one, and no box in the arguments of `run`.
-- `uring` gets one function, `doorbell_for(ring&)`, and nothing else.
+- `uring`, `iocp`, the two networks and the network that a test makes up get one function
+  each, `doorbell_for`; `executor` and `simulation` get a header.
 
 ## Evidence
 

@@ -8,6 +8,15 @@ vtr_test(NAME executor_exception_test SOURCES tests/executor_exception_test.cpp
   DEPS executor simulation)
 vtr_test(NAME executor_run_test SOURCES tests/executor_run_test.cpp DEPS executor simulation)
 vtr_test(NAME executor_launch_test SOURCES tests/executor_launch_test.cpp DEPS executor simulation)
+vtr_test(NAME executor_program_test SOURCES tests/executor_program_test.cpp DEPS executor)
+vtr_test(NAME executor_program_model_test SOURCES tests/executor_program_model_test.cpp
+  DEPS executor)
+if(TARGET executor_program_model_test)
+  target_compile_options(executor_program_model_test PRIVATE -O2) # the model's many schedules
+  if(CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+    target_compile_definitions(executor_program_model_test PRIVATE VTR_PREEMPTIONS=2)
+  endif()
+endif()
 vtr_test(NAME executor_quiet_timer_test SOURCES tests/executor_quiet_timer_test.cpp
   DEPS executor simulation)
 vtr_test(NAME executor_race_test SOURCES tests/executor_race_test.cpp DEPS executor simulation)

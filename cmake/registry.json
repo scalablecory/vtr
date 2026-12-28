@@ -56,9 +56,11 @@
   "windows_unported_tests": {
     "fmath_test": "its references are long doubles, which have no more bits than a double there",
     "fmath_angles_test": "as fmath_test",
+    "executor_program_model_test": "as sync_model_test",
     "gheap_hardening_test": "it reads what a forked child says through a pipe",
     "gheap_model_test": "as sync_model_test",
     "gheap_reentry_test": "it stands in for glibc's __cxa_thread_atexit_impl",
+    "sync_mail_model_test": "as sync_model_test",
     "sync_model_test": "the model checker's fibers are ucontext's (vtr/testing/model_scheduler.hpp)",
     "sync_rings_test": "as sync_model_test"
   },

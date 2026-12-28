@@ -27,6 +27,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/iocp/doorbell.hpp>
 #include <vtr/iocp/net.hpp>
 #include <vtr/iocp/port.hpp>
 #include <vtr/net/network.hpp>
@@ -152,6 +153,8 @@ public:
   // The source of events that the loop polls and waits on.
   bool poll() noexcept { return port_.poll(); }
   void wait(time::instant deadline) noexcept { port_.wait(deadline); }
+  // For sync::mailbox and sync::workers. Throws: as the port's own.
+  friend iocp::doorbell doorbell_for(system_network& net) { return doorbell_for(net.port_); }
 
 private:
   iocp::monotonic_clock clock_;
