@@ -4,7 +4,7 @@
  {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "      std::ranges::fill(health_.subspan(static_cast<std::size_t>(lba), count), block_health::sound);", "to": "      (void)0;", "test": "block_power_test", "filter": "a torn sector cannot be read", "why": "a write that reaches the media mends the sector"},
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
-  "from": "      if (r.through)\n        destage_completed();",
+  "from": "      if (r.through && !opts_.flush_lies)\n        destage_completed();",
   "to": "      if (false)\n        destage_completed();",
   "test": "block_test",
   "why": "a FUA write is durable, with the writes before it, once it completes"
@@ -120,5 +120,10 @@
  {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "  { write(disk) } -> std::same_as<task<void>>;", "to": "  write(disk);", "test": "block_cuts_test", "filter": "returns its failure", "why": "a failure that is returned would be seen by nobody"},
  {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "        disk.torn_blocks_fail(how.unreadable_sector);", "to": "        (void)0;", "test": "block_cuts_test", "filter": "can be unreadable", "why": "a torn sector fails its reads when that is asked for"},
  {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "settle([](const record& r) { return r.lands; }, [](const record&) { return true; });", "to": "destage_all();", "test": "block_simple_test", "filter": "make no other write safe", "why": "two writes to one block at once would hide a flush that is missing for another"},
- {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "any && !r.lands && later < record_count_;", "to": "any && !r.lands && later < 0 * record_count_;", "test": "block_simple_test", "filter": "make no other write safe", "why": "an older write would land over a newer one that went first"}
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "any && !r.lands && later < record_count_;", "to": "any && !r.lands && later < 0 * record_count_;", "test": "block_simple_test", "filter": "make no other write safe", "why": "an older write would land over a newer one that went first"},
+ {"file": "libraries/storage/block/include/vtr/block/sector_cache.hpp", "from": "while (at != 0 && list[at - 1] > place)", "to": "while (at != 0 && list[at - 1] > place && false)", "test": "block_cache_test", "filter": "the list of sectors", "why": "the first copies are written before the second ones"},
+ {"file": "libraries/storage/block/include/vtr/block/sector_cache.hpp", "from": " && e.content != not_kept;", "to": " && (e.content != not_kept || true);", "test": "block_cache_test", "filter": "the list of sectors", "why": "the first block is not in the list: a mount writes it"},
+ {"file": "libraries/storage/block/include/vtr/block/sector_cache.hpp", "from": "e.valid && e.unflushed && e.content != Kind{}", "to": "e.valid && (e.unflushed || true) && e.content != Kind{}", "test": "block_cache_test", "filter": "the list of sectors", "why": "what a flush covered is safe"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "    if (!opts_.flush_lies)", "to": "    if (!opts_.flush_lies || true)", "test": "block_power_test", "filter": "lies", "why": "a disk whose flush lies loses what was flushed"},
+ {"file": "libraries/storage/block/include/vtr/block/sector_cache.hpp", "from": "(at != 0 && list[at - 1] == place)", "to": "(at != 0 && list[at - 1] == place && false)", "test": "block_cache_test", "filter": "the list of sectors", "why": "no sector has two places in the list"}
 ]

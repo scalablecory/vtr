@@ -30,7 +30,7 @@ auto service_book<Memory>::group_of(const mdns::service_view& view) noexcept -> 
   group* g = find_group(view.label, hash);
   if (g != nullptr)
     return g;
-  void* const block = mdns::take_block(memory_, sizeof(group), alignof(group));
+  void* const block = take_block(memory_, sizeof(group), alignof(group));
   if (block == nullptr)
     return nullptr;
   g = ::new (block) group{};
@@ -302,7 +302,7 @@ auto service_book<Memory>::new_entry(group& g, std::uint8_t part, time::instant 
   const auto view = best.from->found.view(best, now);
   if (!view || (count_ >= most_ && !make_room(view->from, now)))
     return nullptr;
-  void* const block = mdns::take_block(memory_, sizeof(entry), alignof(entry));
+  void* const block = take_block(memory_, sizeof(entry), alignof(entry));
   if (block == nullptr) {
     refused(now);
     return nullptr;

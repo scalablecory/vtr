@@ -86,3 +86,9 @@ Each has a section of `design/toolchains.md`:
 A freestanding link error (`undefined symbol: memchr`) means the platform runtime lacks a
 function a library needs: add it to `platforms/uefi-common/src/runtime.cpp`.
 `freestanding_link_probe` catches these per library.
+
+Never define `memcmp` inline in a forced header over `__builtin_memcmp`: Clang makes that
+builtin a call of `memcmp`, so the function calls itself, and the comparisons are deleted
+without a warning (hello_web 120 KB smaller, and a panic at boot). `-fbuiltin` after
+`-ffreestanding` does nothing in Clang; hot code spells `__builtin_memcpy` (`code.md`),
+and `plan/phase-12k-review-speed-findings.md`, item 3, has what the other ways cost.

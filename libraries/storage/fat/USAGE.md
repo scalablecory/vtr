@@ -224,7 +224,7 @@ the power went while something was written, and the card is repaired
 ```
 
 While it is open, a drive holds 8 KB of memory for a card with blocks of 512 bytes. An
-`append` to an open drive is two writes and two flushes, and a `keep` is twelve flushes.
+`append` to an open drive is two writes and two flushes, and a `keep` is fifteen flushes.
 A card takes a moment for each, and wears a little: keep settings when they change, not
 every second.
 
@@ -390,35 +390,35 @@ in this repository's debug build:
                          frames   reads writes flushes
 nothing                     400       0      0       0
 format a card of 8 MiB     4400      56     13       4
-mount                      2640       1      1       1
-unmount                    2384       0      1       1
-make a directory           4976       2      7       3
-open a new file in it      5488       2      0       0
-the first line, sync       3600       2      5       4
-one more, sync             3280       2      2       2
-write 64 KiB, sync         3600       2      4       3
-read 64 KiB                2320       3      0       0
-the next name in a list    2544       1      0       0
-remove the file            4016       3      1       1
-repair                     7504      38      0       0
-the volume: 528 bytes, and 4096 for its sectors
+mount                      2960       1      1       1
+unmount                    2704       0      1       1
+make a directory           4976       2      7       4
+open a new file in it      5264       2      0       0
+the first line, sync       3696       2      5       5
+one more, sync             3376       2      2       2
+write 64 KiB, sync         3696       2      4       4
+read 64 KiB                2416       3      0       0
+the next name in a list    2640       1      0       0
+remove the file            4336       3      1       1
+repair                     7536      42      0       0
+the volume: 552 bytes, and 4096 for its sectors
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which
   keeps them for the next call. You cannot name another place for them. The first line of
   the table is what the measurement itself takes.
-- **How large are the frames?** Up to 5.0 KB, and with an optimizing Clang 20
-  [up to 3.7 KB](examples/fat_cost.clang.out). A repair takes 6 and 9 KB.
+- **How large are the frames?** Up to 4.9 KB, and with an optimizing Clang 20
+  [up to 3.7 KB](examples/fat_cost.clang.out). A repair takes 7 and 10 KB.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
-  one more write for each of the card's two tables, and a flush. The first line of a new
-  file costs a write and a flush on top of that, so that a power cut cannot give the file
-  another one's place. A card wears with each write, so sync many small lines together, as
-  the station does, and accept that the last ones can be lost.
+  one more write for each of the card's two tables, and a flush after each. The first line
+  of a new file costs a write and a flush on top of that, so that a power cut cannot give
+  the file another one's place. A card wears with each write, so sync many small lines
+  together, as the station does, and accept that the last ones can be lost.
 - **What does a repair need?** Two bits of memory for each cluster of the card, and time:
-  it reads the whole table and every directory. The 38 reads above are for an empty card
-  of 8 MiB. An empty card of 32 GB takes 45,771 and 488 KB of memory, and that is before
-  the first photograph.
+  it reads the whole table and every directory. The 42 reads above are for an empty card
+  of 8 MiB. An empty card of 32 GB takes about 49,600 and 488 KB of memory, and that is
+  before the first photograph.
 - **How large are the clusters?** `format` chooses as other systems do: 16 KB on a card of
   32 GB. Each file takes whole ones, so for many small files choose smaller ones,
   `{.sectors_per_cluster = 8}`, at the price of larger tables.
@@ -526,6 +526,11 @@ can count on, with a card that keeps what it was told to flush:
   written into the middle of it may be old in one sector and new in the next.
 - **The card is marked.** Until it is repaired, every write to it fails with
   `needs_repair`. Reading works. A drive repairs the card with its `.ours` file on it.
+- **A card can lose the sector that was being written.** The table that says where files
+  are is there twice, so a repair can bring it back. Until then a file that only the
+  second table knows fails with `reads_copy` rather than give you bytes that may be
+  another file's. When the repair says `reads_copy` too, copy off what can be read, and
+  format the card.
 
 **There is an exception,** for cards that can leave a single sector half old and half new.
 Makers seldom say whether theirs can. On such a card the size of the file that was being
@@ -566,9 +571,10 @@ new file now and then: the station does so at each start, and one that runs for 
 should do it every day. For settings, use `keep`.
 
 **Worse is a card that cannot read a sector after a cut,** as disks with a checksum for
-each sector may do. When it is a sector of the directory, the files in it are gone, and no
-file system of this kind can help. Keep what the device needs to start in another place:
-[`kept`](../kept/USAGE.md) keeps one value on a disk like that.
+each sector may do. The table of what is where stands on the card twice, and the repair
+takes the sector from the other one. But a sector of the directory is there once: then the
+files in it are gone, and no file system of this kind can help. Keep what the device needs
+to start in another place: [`kept`](../kept/USAGE.md) keeps one value on a disk like that.
 
 ## When it goes wrong
 

@@ -399,6 +399,38 @@ Read on 2026-12-24; nothing is copied.
   task is gone. No pool is needed, which this record had, and no object that outlives the
   request.
 
+### A second copy
+
+- **20. A volume that writes never reads from a copy, and a volume that reads from a copy
+  never writes.** FAT32 and exFAT have their first block twice, and FAT its table. A copy
+  can be older than what it stands for, or of a volume that was there before.
+  - `load()` and `append()` take none of the first block's: they refuse with
+    `first_block_lost`, and the text names the call that helps. Reading by it unasked, as
+    this item had it first, gave the files of a disk's earlier owner as this one's.
+  - `open_from_copies()` reads by every copy and is never written to. The caller has said
+    that wrong bytes are better than none.
+  - `repair_from_copies()` is for a card that nobody else has used since. It writes the
+    first block only when the whole volume fits it.
+  - A lost sector of FAT's first table is written again unasked in one case: the second
+    table with all directories is a state that a cut of this library's own leaves. A dry
+    pass of the checker shows that before anything is written.
+  - What it costs a program, in bytes of code over the same program before this item
+    (x86-64 with Clang 20 and `-O2`; Cortex-M33 as `qemu-cortex-m` builds an image, GCC
+    and `-Os`):
+
+    | | FAT, x86-64 | exFAT, x86-64 | FAT, Cortex-M33 | exFAT, Cortex-M33 |
+    |---|---|---|---|---|
+    | calls `append()` | +39,024 | +19,680 | +21,952 | +9,680 |
+    | calls `load()` alone | +8,240 | +9,168 | +3,488 | +4,744 |
+
+    On FAT the dry pass is 10,126 bytes of it, 8,740 on the Cortex-M33: a second
+    instantiation of the checker, one that has no code that writes. The alternative was
+    one checker with a flag at run time. It would be smaller (not built, so not measured),
+    and then only a condition stands between a look at a failing card and a write to it.
+    The three largest new functions on the Cortex-M33 are the dry pass's own
+    `checker::scan`, 2,482 bytes, `checker::proven`, 2,300, and `checker::find_lost`,
+    1,848.
+
 ### What a call that waits costs
 
 All of these throw their failures from the first day, also over a library that does not

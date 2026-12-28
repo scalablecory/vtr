@@ -61,4 +61,43 @@ template <class Kind>
   return best;
 }
 
+// A sector's place as one number: what it holds in the upper two bits, so a list in the order of
+// these numbers is in that of the kinds.
+template <class Kind>
+[[nodiscard]] constexpr std::uint64_t place_of(const cached_sector<Kind>& sector) noexcept {
+  return static_cast<std::uint64_t>(sector.content) << 62 | sector.lba;
+}
+template <class Kind>
+[[nodiscard]] constexpr Kind kind_at(std::uint64_t place) noexcept {
+  return static_cast<Kind>(place >> 62);
+}
+[[nodiscard]] constexpr std::uint64_t lba_at(std::uint64_t place) noexcept {
+  return place & (~std::uint64_t{0} >> 2);
+}
+
+// Adds the unflushed sectors of a cache whose volume was abandoned to the `count` places of
+// `list`, which is in ascending order and has none twice, and gives the new count. They are not
+// unflushed any more, so the next call adds none again. File data and what is `not_kept` are left
+// out, and so is what the list has no room for.
+template <class Kind>
+std::size_t take_unflushed(std::span<cached_sector<Kind>> cache, Kind not_kept,
+                           std::span<std::uint64_t> list, std::size_t count) noexcept {
+  for (cached_sector<Kind>& e : cache) {
+    const bool is_unsafe = e.valid && e.unflushed && e.content != Kind{} && e.content != not_kept;
+    e.unflushed = false;
+    if (!is_unsafe)
+      continue;
+    const std::uint64_t place = place_of(e);
+    std::size_t at = count;
+    while (at != 0 && list[at - 1] > place)
+      --at;
+    if (count == list.size() || (at != 0 && list[at - 1] == place))
+      continue;
+    for (std::size_t i = count++; i != at; --i)
+      list[i] = list[i - 1];
+    list[at] = place;
+  }
+  return count;
+}
+
 } // namespace vtr::block

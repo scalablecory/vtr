@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -118,7 +119,14 @@ TEST_CASE("an integer is zero-padded to its minimum digits, the sign in front") 
   CHECK_EQ(integer_text(std::int64_t{-9223372036854775807 - 1}, 20), "-09223372036854775808");
 }
 
-// An integer's text computed in constant evaluation, which takes the writer's own branch.
+TEST_CASE("an integer is padded past the digits of the widest number, and nothing around it") {
+  char out[42];
+  std::memset(out, 'x', sizeof out);
+  CHECK_EQ(format_integer(-90, std::span<char>(out + 1, 40), 39), std::size_t{40});
+  CHECK_EQ(std::string_view(out, sizeof out), "x-" + std::string(37, '0') + "90x");
+}
+
+// An integer's text computed in constant evaluation.
 struct constant_text {
   char bytes[24]{};
   std::size_t size = 0;

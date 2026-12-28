@@ -46,6 +46,9 @@ Advice, but for the bullets that name their check.
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.
+- What may outlive its caller (a question that a second caller joined) is a coroutine or
+  object of its own from the start. A wait is handed over whole, with its port, its ID and
+  what is on its way, or not at all.
 - A coroutine awaits each callee coroutine from one call site: Clang elides a callee's
   frame into its caller once per call site, so eight `co_await send_error(...)` calls cost
   eight copies of that frame. Funnel the cases into one await, and build the response in

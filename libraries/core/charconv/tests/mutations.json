@@ -130,16 +130,16 @@
  },
  {
   "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
-  "from": "    __builtin_memset(out.data() + at, '0', width - count);",
-  "to": "    __builtin_memset(out.data() + at, '1', width - count);",
+  "from": "  } while (magnitude != 0 || at > length - width);",
+  "to": "  } while (magnitude != 0);",
   "test": "charconv_format_test",
   "why": "zeros pad an integer to its minimum digits",
   "filter": "zero-padded to its minimum digits"
  },
  {
   "file": "libraries/core/charconv/include/vtr/charconv/integer.hpp",
-  "from": "  if (length > out.size())\n    return 0;\n  std::size_t at = 0;",
-  "to": "  if (length > out.size() + 1)\n    return 0;\n  std::size_t at = 0;",
+  "from": "  if (length > out.size())\n    return 0;\n  if (negative)",
+  "to": "  if (length > out.size() + 1)\n    return 0;\n  if (negative)",
   "test": "charconv_format_test",
   "why": "an integer one character longer than the buffer writes nothing",
   "filter": "does not fit writes nothing"
@@ -232,8 +232,9 @@
   "filter": "a hair over a tie at every binary exponent"
  },
  {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "[[gnu::noinline]] constexpr std::size_t format_decimal(", "to": "constexpr std::size_t format_decimal(", "test": "charconv_integer_only_footprint", "preset": "linux-clang", "why": "every format_integer shares one out-of-line writer, not an inlined copy per call site (run on linux-clang, whose build inlines it without the attribute)"},
- {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "    for (std::size_t i = count; i < width; ++i)\n      out[at++] = '0';", "to": "    for (std::size_t i = count; i < width && false; ++i)\n      out[at++] = '0';", "test": "charconv_format_test", "filter": "in constant evaluation", "why": "zeros pad an integer in constant evaluation too"},
- {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "    __builtin_memcpy(out.data() + at + (width - count), digits + first, count);", "to": "    __builtin_memcpy(out.data() + at + (width - count), digits + first, count - 1);", "test": "charconv_format_test", "filter": "zero-padded to its minimum digits", "why": "every digit is copied at run time"},
+ {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "  } while (magnitude != 0 || at > length - width);", "to": "  } while (magnitude != 0 || at > length - width - (negative && min_digits > 1 ? 1 : 0));", "test": "charconv_format_test", "filter": "zero-padded to its minimum digits", "why": "the padding stops behind the sign"},
+ {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "  for (std::uint64_t rest = magnitude; rest >= 10; rest /= 10)", "to": "  for (std::uint64_t rest = magnitude; rest >= 9; rest /= 10)", "test": "charconv_format_test", "filter": "written as std::to_chars writes them", "why": "a number has as many digits as its tens say: 9 has one"},
+ {"file": "libraries/core/charconv/include/vtr/charconv/integer.hpp", "from": "  std::size_t at = length;\n  do {", "to": "  std::size_t at = length;\n  __builtin_memset(out.data() + (at - width), '0', width);\n  do {", "test": "charconv_bench_counts", "preset": "linux-clang", "why": "a plain number costs no call of memset, which an image pays for with each number that it writes"},
  {"file": "libraries/core/charconv/src/decimal.cpp", "from": "  digits[0] = 1; // all nines: 0.99..9 rounds to 1.0, one place up\n  nd = 1;\n  ++dp;", "to": "  digits[0] = 1; // all nines: 0.99..9 rounds to 1.0, one place up\n  nd = 1;\n  (void)0;", "test": "charconv_format_test", "filter": "", "why": "a carry through all nines adds a place"},
  {"file": "libraries/core/charconv/src/decimal.cpp", "from": "    count = limit;", "to": "    count = count + 0 * limit;", "test": "charconv_test", "filter": "", "why": "a left shift keeps at most limit digits"},
  {"file": "libraries/core/charconv/src/exact_bits.cpp", "from": "  if (exponent < format.least_exponent) {", "to": "  if (exponent < format.least_exponent - 1) {", "test": "charconv_test", "filter": "", "why": "the subnormal boundary"},

@@ -285,11 +285,39 @@ task<result<void>> volume<D, CacheSectors>::search(const file& dir, wanted& what
       co_return std::unexpected(error::corrupt);
     if (st != step::miss) {
       what.damaged = s.bad_sets;
-      co_return std::unexpected(s.wanted_broken ? error::corrupt : error::not_found);
+      co_return std::unexpected(s.wanted_broken ? error::corrupt
+                                : s.passed_over ? error::io
+                                                : error::not_found);
     }
-    if (auto r = co_await load(m, mk); !r)
-      co_return std::unexpected(r.error());
+    const auto loaded = co_await load_or_pass(c, m, mk);
+    if (!loaded)
+      co_return std::unexpected(loaded.error());
+    if (!*loaded)
+      s.pass_over();
   }
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<bool>> volume<D, CacheSectors>::load_or_pass(dir_cursor& c, std::uint64_t lba, kind k) {
+  const auto loaded = co_await load(lba, k);
+  if (loaded)
+    co_return true;
+  if (pass_over_ == nullptr || k != kind::dir || loaded.error() != error::io)
+    co_return std::unexpected(loaded.error());
+  auto passing = (this->*pass_over_)(c);
+  const auto passed = co_await std::move(passing);
+  if (!passed)
+    co_return std::unexpected(passed.error());
+  co_return false;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::pass_over(dir_cursor& c) {
+  // The mount has read this one, to learn the root's length.
+  const auto same = co_await answers(l_.fat_sector(l_.root_cluster));
+  if (same)
+    c.index = (c.index | (ss_ / 32 - 1)) + 1;
+  co_return same;
 }
 
 template <io::block_device D, std::size_t CacheSectors>

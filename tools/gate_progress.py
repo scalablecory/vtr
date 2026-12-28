@@ -23,6 +23,7 @@ class Progress:
         self.total = len(self.left)
         self.keep_going = keep_going
         self.stopped = None  # why, once a failure stopped the gate
+        self.always = False  # whether it does so with keep_going too
         self.took = []  # [(step, seconds)] of the steps that ended
         self.loads = {}  # {step: the machine's load as it ended}
         self.presets = {}  # {preset: [seconds building, seconds testing]}
@@ -66,11 +67,12 @@ class Progress:
             self.left.remove(step)
             self.total -= 1
 
-    def stop(self, why):
+    def stop(self, why, always=False):
         """A failure after which the other steps are not worth their time (a lint finding, a
-        build that fails), unless the gate was asked to go on."""
-        if not self.keep_going and self.stopped is None:
-            self.stopped = why
+        build that fails), unless the gate was asked to go on. `always`: one that was found in
+        seconds, which ends that gate too."""
+        if self.stopped is None and (always or not self.keep_going):
+            self.stopped, self.always = why, always
 
     def spent(self, preset, building, testing):
         times = self.presets.setdefault(preset, [0.0, 0.0])
@@ -111,8 +113,9 @@ class Progress:
         """The line that names the steps a stopped gate never reached, or None."""
         if self.stopped is None or not self.left:
             return None
-        return 'NOT RUN: %s (--keep-going runs every step, whatever fails)' % ', '.join(
-            self.left)
+        return 'NOT RUN: %s (%s)' % (', '.join(self.left), (
+            'what a check of seconds finds ends a gate, with --keep-going too' if self.always else
+            '--keep-going runs every step, whatever fails'))
 
     def only_skips(self):
         """What to say of a gate in which nothing else failed than tests that skipped."""

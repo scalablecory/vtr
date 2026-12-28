@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `browse_table` reads NSEC records (RFC 6762 6.1): what its owner says is not
+  there is not asked for, and a service without a text is told of at once, not after 1.3
+  s. It is believed for two minutes at the most, for each record by itself. A service and
+  a host take 32 bytes more.
+- Fix: a service whose text went from none to an empty one, or back, was told as `moved`.
+- Removed: `take_block` and `give_block`, which nobody else is to use.
+Usage guide unchanged: it is the responder's.
+
 - Added: an observer may follow what the responder waits on (optional `waiting(const
   wait&)` and `waited()`): the probe interval after each probe, with the deadline of the
   next step, ended as that step falls due. An observer without them costs nothing

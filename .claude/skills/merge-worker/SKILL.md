@@ -223,26 +223,28 @@ spawning server needs adds code to each). A brief that changes a primitive every
 (`coro`, `core`, `executor`) says which numbers decide and from which value on the worker
 comes back. A batch holds one design item at most: a footprint win-back or a new mechanism
 (multishot accept) beside a large rewrite is its own batch, and two devices with an
-example each are two. A brief never asks for a commit's own id inside a file that commit
-changes: ask for the commit's subject. A brief names only tools that exist (`ls tools/`),
-and for a missing one the scratch recipe. It states what the result must do, not the
-method a scratch script used ("modules the guest can load", not "decompressed"). A
-requested log or status line names the getter whose value fills it, and for a line with a
-width budget the worker reports its worst case in columns before the design. Plan items
-are anchored by their quoted first line (with its parent when it repeats), never a line
-number, and destinations by the receiving phase's section heading; a brief that cites plan
-line numbers tells the worker to merge main first. A brief that changes a function's
-signature names the mutation entries quoting its call sites (`grep` the specs), and one
-with a footprint target says each layout fix needs another diff of the unselected image,
-says whether the target is the total or the hot path, and asks for one diff per item, not
-one for the batch. A brief that applies plan edits names its rows, and the rows another
-worker holds, by exact first line, and separates a tick (landed, never ticked) from a
-close (not done, by decision). A standing rule that changes mid-batch is sent to the
-running worker, not left for it to find in a merge. A brief that deletes a public API asks
-for its caller count and a stop point before the deletion, and the lead `git grep`s the
-users before writing it, so the scope it states is the real one (`frame_pool_set` held
-every web-app frame, not only mDNS's). A brief resting on an owner decision made on
-numbers asks for them retaken against the current base.
+example each are two. Beside a design that needs a fresh reader stands nothing else that
+needs one. A sentence in a record that says what somebody loses is a finding until a
+number beside it says how often. A brief never asks for a commit's own id inside a file
+that commit changes: ask for the commit's subject. A brief names only tools that exist
+(`ls tools/`), and for a missing one the scratch recipe. It states what the result must
+do, not the method a scratch script used ("modules the guest can load", not
+"decompressed"). A requested log or status line names the getter whose value fills it, and
+for a line with a width budget the worker reports its worst case in columns before the
+design. Plan items are anchored by their quoted first line (with its parent when it
+repeats), never a line number, and destinations by the receiving phase's section heading;
+a brief that cites plan line numbers tells the worker to merge main first. A brief that
+changes a function's signature names the mutation entries quoting its call sites (`grep`
+the specs), and one with a footprint target says each layout fix needs another diff of the
+unselected image, says whether the target is the total or the hot path, and asks for one
+diff per item, not one for the batch. A brief that applies plan edits names its rows, and
+the rows another worker holds, by exact first line, and separates a tick (landed, never
+ticked) from a close (not done, by decision). A standing rule that changes mid-batch is
+sent to the running worker, not left for it to find in a merge. A brief that deletes a
+public API asks for its caller count and a stop point before the deletion, and the lead
+`git grep`s the users before writing it, so the scope it states is the real one
+(`frame_pool_set` held every web-app frame, not only mDNS's). A brief resting on an owner
+decision made on numbers asks for them retaken against the current base.
 
 A model-based regression names the publicly permitted state and distinguishes its
 generic contract claim from an observed concrete backend event order. Its fixture

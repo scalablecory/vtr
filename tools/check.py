@@ -107,33 +107,36 @@ first says how long it will take, by the last times of its steps in this checkou
 line names the files it rewrote, to read again and commit), then clang-tidy and `ci.sh deps`, before
 any test. A `[run]` line says when each step starts. The gate stops when one of these fails and at
 the first configure or build that fails, and its last lines then name the steps that did NOT RUN;
-`-k` (`--keep-going`) runs every step whatever fails. A failed test or release check stops nothing.
-A component whose tests passed before on the very same files, with all that they were built from,
-the tools and the compilers, is not tested again and a line says so; `--again` tests it
-(tools/gate_record.py). When nothing failed but tests that skipped, the last line says whether each
-skip is known on this machine (tools/known_skips.json): the gate has failed all the same. It runs
-every test of the component (tools/own_tests.py says which these are) and names, with the reason,
-each that it could not: one that only an image's preset has, a page's without a browser here. It
-ends with the build and test time of each preset and its slowest steps, marks each test of a minute
-or more, and names the mutation entries of the branch that no run has judged. Its standalone step
-builds and tests the component alone, and is skipped when no file of the component, no CMake file of
-a component it requires, nothing under cmake/ and no tool its build runs changed since main's merge
-base; `--standalone` runs it anyway. The QUIC interop runner's cases run on linux-gcc only, when the
-QUIC path changed. The step `consumer` compiles all libraries' headers in one program when the
-branch has a new public header, and `models` runs the tests that a changed testing/ header reaches
-and only other presets have (an image's), six at most, the others named. The step `sizes` runs the
-tests of other components that compare a size or a count of a program with the branch's change in it
-(tools/size_tests.py), twelve at most on each preset of this gate. The step `careless` runs the
-examples that the branch changed with bad names and files and a full disk (tools/usage/careless.py),
-for 50 s a component after they are built; it fails for a new fault, not for one that
-tools/usage/careless_known.json lists. With `--presets` a component that has no test on them is left
-out, with a line, when another has some: its verdict is `NOT TESTED`. `gate --changed` finds the
-components itself and also leaves out the tests and the link probe where the changed files cannot
-reach them, each named with its reason (tools/gate_reach.py): it is for a batch that is still open,
-a finished item needs `gate NAME`. `precheck` runs what takes seconds of a gate and names the rest.
-`--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, consumer, models,
-sizes, careless and probe (naming standalone runs it whatever changed), to rerun what failed; its
-last line names the steps that ran, never "all steps passed".
+`-k` (`--keep-going`) runs every step whatever fails, but for the checks that take seconds, which
+come first and end the gate. A failed test stops nothing. A component whose tests passed before on
+the very same files, with all that they were built from, the tools and the compilers, is not tested
+again and a line says so; `--again` tests it (tools/gate_record.py). When nothing failed but tests
+that skipped, the last line says whether each skip is known on this machine
+(tools/known_skips.json): the gate has failed all the same. It runs every test of the component
+(tools/own_tests.py says which these are) and names, with the reason, each that it could not: one
+that only an image's preset has, a page's without a browser here. It ends with the build and test
+time of each preset and its slowest steps, marks each test of a minute or more, and names the
+mutation entries of the branch that no run has judged. Its standalone step builds and tests the
+component alone, and is skipped when no file of the component, no CMake file of a component it
+requires, nothing under cmake/ and no tool its build runs changed since main's merge base;
+`--standalone` runs it anyway. The QUIC interop runner's cases run on linux-gcc only, when the QUIC
+path changed. The step `consumer` compiles all libraries' headers in one program when the branch has
+a new public header, and `models` runs the tests that a changed testing/ header reaches and only
+other presets have (an image's), six at most, the others named. The step `sizes` runs the tests of
+other components that compare a size or a count of a program with the branch's change in it
+(tools/size_tests.py), twelve at most on each preset of this gate. The step `users` compiles the
+sources of others that include a changed public header, for two minutes, says what that header newly
+brings, and names the tests of others that no gate of the component runs (tools/header_users.py).
+The step `careless` runs the examples that the branch changed with bad names and files and a full
+disk (tools/usage/careless.py), for 50 s a component after they are built; it fails for a new fault,
+not for one that tools/usage/careless_known.json lists. With `--presets` a component that has no
+test on them is left out, with a line, when another has some: its verdict is `NOT TESTED`.
+`gate --changed` finds the components itself and also leaves out the tests and the link probe where
+the changed files cannot reach them, each named with its reason (tools/gate_reach.py): it is for a
+batch that is still open, a finished item needs `gate NAME`. `precheck` runs what takes seconds of a
+gate and names the rest. `--only STEP[,STEP]` runs only those of lint, deps, tests, release,
+standalone, consumer, models, sizes, users, careless and probe (naming standalone runs it whatever
+changed), to rerun what failed; its last line names the steps that ran, never "all steps passed".
 `--only lint,release,careless,examples` is the short gate of a component of which only examples and
 guides changed, and refuses any other: `examples` runs the tests that such a change reaches, on
 linux-asan (tools/gate_examples.py). A gate of several components ends with a line per component,
@@ -249,9 +252,14 @@ def run(cmd, log, timeout=None, env=None, cwd=None, contained=False, memory=Fals
     return status, out, time.monotonic() - start
 
 
-def report(ok, what, secs, log, excerpt=()):
+def report(ok, what, secs, log, excerpt=(), noted=True):
+    """Prints a step's line, and why it failed; the last line of `test` and of `gate` repeats that
+    (tools/failures.py), unless the caller notes it itself (`noted` False)."""
     print('[%s] %s (%.1f s)' % ('ok' if ok else 'FAIL', what, secs))
     if not ok:
+        if noted:
+            failures.note(what.removeprefix('test ') if what.startswith('test ') else
+                          failures.shortened(what), failures.first(excerpt))
         for line in excerpt:
             print('    ' + line)
         print('    log: ' + os.path.relpath(log, ROOT))
@@ -1070,6 +1078,16 @@ OF_A_RUN = ('repeat', 'load', 'before', 'show', 'timeout', 'yes', 'jobs', 'keep_
 
 
 def cmd_test(args):
+    """`test`. When something failed, the last line names each failed test with its first failure,
+    also of several presets, for a reader who sees only the end."""
+    failures.start()
+    status = test_as_asked(args)
+    if status in (1, DID_NOT_RUN) and failures.found:  # else the line above says it all
+        print(failures.closing('test'))
+    return status
+
+
+def test_as_asked(args):
     changed = getattr(args, 'changed', False)
     # The two compilers' warnings and frames differ, so a change is tested on both.
     presets = presets_named(args.preset if args.preset is not None else
@@ -1118,9 +1136,13 @@ def test_presets(args, presets):
         if not ensure_configured(preset):
             statuses.append(1)
             continue
-        text, ran = io.StringIO(), []
+        text, ran, noted = io.StringIO(), [], len(failures.found)
         with contextlib.redirect_stdout(text):
             status = test_preset(args, preset, ran)
+        if status in (1, DID_NOT_RUN) and len(failures.found) == noted:
+            # What stopped it is printed, and another preset's lines may follow.
+            failures.note(preset, next((l.partition('] ')[2].rstrip(':') for l in text.getvalue(
+                ).splitlines() if l.startswith(('[FAIL]', '[REFUSED]'))), 'no test ran'))
         found.update(ran)
         lines = text.getvalue().splitlines()
         # With --show a passing test's own line stays too: it says whose lines follow it.
@@ -1145,8 +1167,11 @@ def test_presets(args, presets):
     for name in unknown:
         tell_unknown(presets, name)
     if unknown or not found:
-        print('[FAIL] on none of %s: %s' % (', '.join(presets), ', '.join(unknown or missing) or
-                                            'any test asked for'))
+        none = 'on none of %s: %s' % (', '.join(presets), ', '.join(unknown or missing) or
+                                      'any test asked for')
+        print('[FAIL] ' + none)
+        if failures.found:  # whose line comes after this one
+            failures.note(none)
         return 1
     return worst(statuses)
 
@@ -1196,7 +1221,10 @@ def test_preset(args, preset, several=None):
             print('%d of %d passed, %d not in this preset' % (
                 len(names), len(names) + len(others) + len(unknown), len(others)))
     if unknown:
-        print('[FAIL] not run, no preset has such a test: %s' % ', '.join(unknown))
+        none = 'not run, no preset has such a test: %s' % ', '.join(unknown)
+        print('[FAIL] ' + none)
+        if failures.found:  # whose line comes after this one
+            failures.note(none)
         return worst([status, 1])
     return status
 
@@ -1513,6 +1541,9 @@ def repeat_one_test(args, preset, build_dir, name, command, props):
             '; known on this machine: ' + known if known else ''))
         for line in failed + repeat_test.differing(printed[label]):
             print('    ' + line)
+        if not ok and not known:
+            failures.note('repeat %s %s%s' % (preset, name, ' (%s)' % label if label else ''),
+                          text)
         if label in folders:
             print('    [note] the first failed run left in its temporary directory: %s' %
                   folders[label])
@@ -1618,6 +1649,7 @@ def lint_source(files):
     print('[FAIL] source checks: %d in %d files (%.1f s)' % (
         len(fails), len({f[0] for f in fails}), secs))
     source_lint.report(fails, 15)
+    failures.note('source checks', '%d, the first in %s' % (len(fails), fails[0][0]))
     return False
 
 
@@ -1730,6 +1762,39 @@ def named_sources(named):
     return found
 
 
+def guides_of(files):
+    """The components whose usage guide may show one of `files`: those with a guide and an example
+    among them. [''] when the root README shows one."""
+    names = {root.rstrip('/').rsplit('/', 1)[-1] for f in files if '/examples/' in f
+             for root in [f.split('/examples/')[0]]
+             if os.path.isfile(os.path.join(ROOT, root, 'USAGE.md'))}
+    try:
+        readme = read_bytes('README.md').decode('utf-8')
+    except OSError:
+        readme = ''
+    return [''] if any('<!-- example: %s' % f in readme for f in files) else sorted(names)
+
+
+def sync_guides(files):
+    """`usage.py sync` for the guides that show one of `files`, which the formatter just rewrote:
+    a guide's block is its example's text, and went stale in a gate after such a rewrite. True
+    when there is none or each is written."""
+    names = guides_of(files)
+    if not names:
+        return True
+    log = log_path('lint-guides')
+    # Without a name it writes the root README's blocks too.
+    st, out, secs = run([sys.executable, 'tools/usage/usage.py', 'sync', *filter(None, names)],
+                        log)
+    lines = [l for l in out.splitlines()[1:] if l.strip()]
+    report(st == 0, 'usage guides of the reformatted examples (%s)' % (
+        ', '.join(filter(None, names)) or 'all, and README.md'), secs, log, lines[-10:])
+    for line in lines if st == 0 else ():
+        if line.endswith(' is written'):
+            print('    ' + line)
+    return st == 0
+
+
 def cmd_lint(args):
     # --changed [REV]: what this branch changed since its merge base with REV (main), as
     # --base does, without naming the files.
@@ -1778,6 +1843,7 @@ def cmd_lint(args):
         if changed:
             print('    reformatted (Read again before editing): ' + ', '.join(changed[:12]) +
                   (' ...' if len(changed) > 12 else ''))
+        ok &= sync_guides(changed)
     else:
         st, out, secs = run(['clang-format-20', '--dry-run', '--Werror'] + files, log)
         bad = sorted({m.group(1) for m in re.finditer(r'^(\S+):\d+:\d+: error', out, re.M)})
@@ -1883,6 +1949,7 @@ import once  # noqa: E402  an option given twice
 import processors  # noqa: E402  how many this may use
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
+import failures  # noqa: E402  the last line of a failed `test` or `gate`
 import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402 a run's peak resident size, kills for memory
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
@@ -2160,9 +2227,9 @@ def main():
                         "since main's merge base, without the steps their changed files "
                         'cannot reach, each named; a finished item needs `gate NAME`')
     g.add_argument('-k', '--keep-going', action='store_true',
-                   help='run every step whatever fails: without it the gate stops when lint '
-                        'or deps fails and at its first failed build, and names the steps '
-                        'that did not run')
+                   help='run every step whatever fails, but for the checks of seconds that come '
+                        'first: without it the gate stops when lint or deps fails and at its '
+                        'first failed build, and names the steps that did not run')
     g.add_argument('--slowest', type=positive, metavar='N',
                    help='name the N slowest tests of each preset')
     g.add_argument('--presets', default=None, metavar='PRESET[,PRESET]',
@@ -2173,7 +2240,7 @@ def main():
                    help='check formatting without rewriting files (CI)')
     g.add_argument('--only', metavar='STEP[,STEP]',
                    help='run only these steps (%s): rerun what failed; `early`: the checks of '
-                        'precheck, and the standalone step of what changed'
+                        'precheck, careless, and the standalone step of what changed'
                    % ', '.join(gate.GATE_STEPS))
     g.add_argument('--standalone', action='store_true',
                    help='run the standalone build even when nothing of the component, nor '

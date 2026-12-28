@@ -63,10 +63,13 @@ FRAMES_STEPS = 6  # to build, of all presets together: a program or two and what
 
 class Looked:
     """What precheck had nothing to look at for, [(check, why)], and what it left, [line]. `tree`:
-    whether it makes the checks of TREE too, which are left to another call else."""
+    whether it makes the checks of TREE too, which are left to another call else. `ends`: whether
+    one that fails of those that take seconds and build nothing ends it, as it does a whole gate,
+    those of `ci.sh deps` among them; then `ended` is set."""
 
-    def __init__(self, tree=True):
+    def __init__(self, tree=True, ends=False):
         self.nothing, self.left, self.tree = [], [], tree
+        self.ends, self.ended = ends, False
 
     def without_tree(self, scripts):
         """`scripts` without those that another call makes, of which there is a line."""
@@ -238,6 +241,8 @@ LEFT = {
     'models': ('tests of other presets that a changed testing/ header reaches',
                lambda n, d, c: [f for f in linked(n, d, c) if '/testing/' in f]),
     'sizes': ('sizes that tests of other components hold', linked),
+    'users': ('the sources of others that a changed header reaches, compiled',
+              lambda n, d, c: gate.gate_checks.with_users(n, d, c)),
     'careless': ('the changed examples as a careless reader runs them',
                  lambda n, d, c: gate.gate_checks.careless_names(n, d, c)),
     'probe': ('the link probe on the presets of 64 bits', in_images),

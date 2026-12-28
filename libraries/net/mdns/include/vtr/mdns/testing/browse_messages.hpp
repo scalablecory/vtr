@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -79,6 +80,16 @@ public:
   message& txt(const dns::name& instance_name, std::string_view data, std::uint32_t ttl = 4500,
                std::uint16_t cls = unique) {
     return record(instance_name, dns::type_txt, cls, ttl, std::as_bytes(std::span(data)));
+  }
+  // The owner of `about` has records of these types, below 256, and no others (NSEC, 6.1).
+  message& has_only(const dns::name& about, std::initializer_list<std::uint16_t> types,
+                    std::uint32_t ttl = 120) {
+    std::vector<std::byte> data(about.size + 2 + 32);
+    std::memcpy(data.data(), about.bytes, about.size);
+    data[about.size + 1] = std::byte{32};
+    for (const std::uint16_t type : types)
+      data[about.size + 2 + type / 8] |= std::byte(0x80 >> type % 8);
+    return record(about, dns::type_nsec, unique, ttl, data);
   }
   // Everything that a printer says about itself.
   message& printer(std::string_view label, const char* host, io::ipv4_address address,

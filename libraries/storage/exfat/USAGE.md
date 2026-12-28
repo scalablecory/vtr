@@ -291,7 +291,7 @@ formatted with FAT since:
     it is a FAT card: use vtr::fat
 never formatted:
     no exFAT volume was found here: the disk may be empty, or hold another file system
-with a sector that broke:
+with a start that broke:
     the disk failed to read or write: see that it is still connected, and try again
 ```
 
@@ -590,17 +590,17 @@ format a card of 8 MiB     4304      56     47       5
 mount                      4656      28      1       1
 unmount                    2416       0      1       1
 make a directory           7088       2      2       0
-open a new file in it      5872       2      0       0
+open a new file in it      6032       2      0       0
 the first record, sync     4784       1      3       3
 one more, sync             4144       2      2       2
 write 64 KiB, sync         4784       1      3       3
 read 64 KiB                1840       1      0       0
-the next name in a list    2768       1      0       0
-rename the file            6032       2      2       2
-repair, nothing torn       7728      27      0       0
-repair, the file torn      8944      27      1       1
-remove the file            3856       2      1       1
-the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
+the next name in a list    2928       1      0       0
+rename the file            6192       2      2       2
+repair, nothing torn       7696      28      0       0
+repair, the file torn      8912      28      1       1
+remove the file            4016       2      1       1
+the volume: 760 bytes, 4096 for its sectors, 8192 for its letters
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which keeps
@@ -628,6 +628,15 @@ the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
 - **`not_exfat`** is also the answer for a card that something else formatted or
   partitioned since, even when an old exFAT backup is still on it. A mount that used the
   backup there would write into the new contents.
+- **`reads_copy`** from `mount`: the start of the card cannot be read, as after a power
+  cut while it was written. exFAT keeps a copy of it, which can be of files that somebody
+  has replaced since. Mount it again first: a card that was loose for a moment is whole
+  then. If it stays so, `volume.mount_from_copies` opens it by the copy, to be read only:
+  copy the files off, and look at each. A person who knows that nothing else has formatted
+  this card since can have its start written again, with `exfat::repair_from_copies`.
+- **`io` from `repair`,** again after a second try, means that the card can no longer keep
+  what is written to one of its own sectors. Everything on it can still be read: copy the
+  files off, and take another card.
 - **`corrupt` for a file, on a card that needs a repair,** means that the file is there and
   its entry is half written. Repair, and look again. It is not `not_found`: do not make a
   new file in its place.

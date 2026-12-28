@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -80,17 +81,60 @@ task<void> basic_drive<D, System, Clock>::open(open_options how) {
   cause failed;
   if (open_)
     failed = co_await same_medium();
-  if (open_ && (failed || (volume_.read_only() && !how.read_only)))
+  if (open_ && (failed || (volume_.read_only() && !how.read_only) || by_copies_ != nullptr))
     drop(); // the medium was away, or nothing was written
   failed = cause{};
   held_ = &basic_drive::begin_held;
   if (!open_) {
     now.opened = true;
-    failed = co_await open_volume(how.read_only, &basic_drive::repair_volume, repairs::ours);
+    failed = co_await open_volume(how.read_only, &to_write, repairs::ours);
+    // Then its other files are there to be read, and each change says why it does not make it.
+    if (is_unproven(failed)) {
+      last_failure_ = failed;
+      failed = co_await open_volume(true, nullptr, repairs::ours);
+      only_to_read_ = !failed;
+    }
   }
   now.done = true;
   if (failed)
     detail::raise_cause(failed);
+}
+
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::open_from_copies() {
+  co_await turns_.wait();
+  call now(*this);
+  cause failed;
+  if (open_ && by_copies_ == nullptr)
+    failed = co_await put_down();
+  else if (open_ && co_await same_medium())
+    drop();
+  if (!failed) {
+    held_ = &basic_drive::begin_held;
+    if (!open_) {
+      now.opened = true;
+      by_copies_ = &System::template mount_from_copies<volume_type, window_type>;
+      failed = co_await open_volume(true, nullptr, repairs::ours);
+    }
+  }
+  now.done = true;
+  if (failed)
+    detail::raise_cause(failed);
+}
+
+// Closes an open drive for a call that opens it in another way. What cannot be written then is a
+// failure only when somebody could lose it: the drive's own calls have made theirs safe.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::put_down() -> task<cause> {
+  cause failed = co_await same_medium();
+  if (!failed) {
+    const auto closed = co_await volume_.unmount();
+    if (!closed)
+      failed = why(closed.error());
+  }
+  const bool loses = lent_;
+  drop();
+  co_return loses ? failed : cause{};
 }
 
 template <io::block_device D, class System, class Clock>
@@ -119,27 +163,55 @@ template <io::block_device D, class System, class Clock>
 task<void> basic_drive<D, System, Clock>::repair() {
   co_await turns_.wait();
   call now(*this);
+  now.of_person();
   cause failed;
   bool repaired = false;
   const bool stays = open_;
-  if (open_ && volume_.read_only()) {
+  if (open_ && only_reads() && by_copies_ == nullptr) {
     failed = volume_error::read_only; // on the next medium too
   } else if (open_) {
     failed = co_await same_medium();
-    if (failed)
+    if (failed || volume_.read_only())
       drop();
     failed = cause{};
   }
-  if (!open_) {
+  if (!failed && !open_) {
     now.opened = true;
     report_.reset(); // of an earlier call
-    failed = co_await open_volume(false, &basic_drive::repair_volume, repairs::any);
+    failed = co_await open_volume(false, &to_write, repairs::any);
     repaired = report_.has_value();
     now.opened = !stays;
   }
   // Also a volume that needs none: a person asked for it.
   if (!failed && !repaired)
     failed = co_await repair_volume();
+  if (is_unproven(failed)) // a card that was clean is unmounted so, and the next repair knows it
+    now.opened = true;
+  failed = co_await end(now, failed);
+  if (failed)
+    detail::raise_cause(failed);
+}
+
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::repair_from_copies() {
+  co_await turns_.wait();
+  call now(*this);
+  cause failed;
+  const bool stays = open_;
+  if (open_ && only_reads() && by_copies_ == nullptr)
+    failed = volume_error::read_only;
+  else if (open_)
+    failed = co_await put_down();
+  if (!failed) {
+    now.opened = true;
+    by_copies_ = &System::template mount_from_copies<volume_type, window_type>;
+    failed = co_await open_volume(true, nullptr, repairs::any);
+    if (!failed)
+      failed = co_await mend_from_copies();
+    if (failed)
+      drop();
+    now.opened = !stays;
+  }
   failed = co_await end(now, failed);
   if (failed)
     detail::raise_cause(failed);
@@ -171,14 +243,15 @@ task<bool> basic_drive<D, System, Clock>::changed(io::cancel_token stop) {
 // --- one call ---
 
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::begin(call& now, mender mends, bool goes_on) -> task<cause> {
+auto basic_drive<D, System, Clock>::begin(call& now, const writer* writes, bool goes_on)
+    -> task<cause> {
   if (open_) {
     // In two steps: GCC fails on an await of a call through a pointer to a member.
     task<cause> looking = (this->*held_)(goes_on);
     co_return co_await std::move(looking);
   }
   now.opened = true;
-  co_return co_await open_volume(mends == nullptr, mends, repairs::ours);
+  co_return co_await open_volume(writes == nullptr, writes, repairs::ours);
 }
 
 // begin() on a drive that open() has opened.
@@ -206,7 +279,11 @@ auto basic_drive<D, System, Clock>::same_medium(bool may_be_unreadable) -> task<
       const std::uint32_t size = window_.geometry().block_size;
       for (int left = tries;;) {
         window_.forget_failure();
-        const auto got = co_await window_.read_blocks(0, 1, vtr::lease::borrow(work().first(size)));
+        // Any block will do. The first one may be the one that cannot be read, and the next is its
+        // copy.
+        const std::uint64_t at = (tries - left) % 2 == 0 ? 0 : System::first_block_copy;
+        const auto got =
+            co_await window_.read_blocks(at, 1, vtr::lease::borrow(work().first(size)));
         if (got.status)
           break;
         const bool is_gone = detail::medium_is_gone(got.status.error());
@@ -228,9 +305,9 @@ auto basic_drive<D, System, Clock>::same_medium(bool may_be_unreadable) -> task<
 // Another medium is there than the one that the drive is held open on.
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::open_next() -> task<cause> {
-  const bool read_only = volume_.read_only();
+  const bool read_only = only_reads();
   drop();
-  co_return co_await open_volume(read_only, &basic_drive::repair_volume, repairs::ours);
+  co_return co_await open_volume(read_only, &to_write, repairs::ours);
 }
 
 // Repairs what a change of this program left on an open drive when it was broken off.
@@ -277,8 +354,12 @@ auto basic_drive<D, System, Clock>::end_reading(call& now, cause so_far) noexcep
 
 template <io::block_device D, class System, class Clock>
 void basic_drive<D, System, Clock>::drop() noexcept {
+  if (open_)
+    read_copy_ = volume_.reads_copy();
   volume_.abandon();
-  open_ = lent_ = asked_ = broken_off_ = false;
+  open_ = lent_ = asked_ = broken_off_ = only_to_read_ = false;
+  by_copies_ = nullptr;
+  window_.mounted(nullptr);
   window_.forget_failure();
   if (!window_.may_hold_memory())
     memory_.release();
@@ -289,6 +370,8 @@ auto basic_drive<D, System, Clock>::why(volume_error failed) const noexcept -> c
   if ((failed == volume_error::io || failed == volume_error::writes_lost) && window_.failure() &&
       detail::medium_is_gone(*window_.failure()))
     return error::no_medium;
+  if (failed == volume_error::reads_copy) // the volume's sentence names a call of its own
+    return error::file_table_lost;
   return failed;
 }
 
@@ -297,11 +380,13 @@ auto basic_drive<D, System, Clock>::device_failure(errc code) const noexcept -> 
   return detail::medium_is_gone(code) ? cause(error::no_medium) : cause(code);
 }
 
-// Whether the volume cannot be used any more after a call that failed so.
+// Whether the volume cannot be used any more after a call that failed so. One that is open by its
+// copies stays: a sector that is lost takes its own files, and the person is saving the others.
 template <io::block_device D, class System, class Clock>
-bool basic_drive<D, System, Clock>::ends_mount(cause c) noexcept {
+bool basic_drive<D, System, Clock>::ends_mount(cause c) const noexcept {
   return c.from == cause::origin::device || c == cause(error::no_medium) ||
-         c == cause(error::was_away) || c == cause(error::changed) || may_try_again(c);
+         c == cause(error::was_away) || c == cause(error::changed) ||
+         (by_copies_ == nullptr && may_try_again(c));
 }
 
 template <io::block_device D, class System, class Clock>
@@ -315,7 +400,8 @@ bool basic_drive<D, System, Clock>::says_other_contents(cause c) noexcept {
   switch (c.from) {
   case cause::origin::drive:
     return c != cause(error::no_medium) && c != cause(error::was_away) &&
-           c != cause(error::unsuitable_alignment);
+           c != cause(error::unsuitable_alignment) && c != cause(error::first_block_lost) &&
+           !is_unproven(c); // what is on it is not known
   case cause::origin::table:
     return true; // table_failure() has made a device's failure of the table's `io`
   case cause::origin::volume:
@@ -344,14 +430,23 @@ bool basic_drive<D, System, Clock>::take_memory(std::uint32_t block_size) {
 }
 
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::open_volume(bool read_only, mender mends, repairs which)
+auto basic_drive<D, System, Clock>::open_volume(bool read_only, const writer* writes, repairs which)
     -> task<cause> {
-  cause failed = co_await find_volume();
+  if (writes != nullptr)
+    writer_ = writes;
+  cause failed;
+  for (bool again : {false, true}) { // one read that failed once is no reason to say no
+    failed = co_await find_volume(nullptr, true);
+    if (again || failed != cause(error::first_block_lost))
+      break;
+  }
   if (!failed && beside_damaged_)
     failed = co_await is_shown_ours();
   if (!failed)
     failed = co_await mount(read_only);
-  if (!failed && mends != nullptr && volume_.needs_repair()) { // one mounted to read never does
+  if (failed == cause(error::first_block_lost))
+    read_copy_ = true;
+  if (!failed && writes != nullptr && volume_.needs_repair()) { // one mounted to read never does
     if (which == repairs::ours) {
       auto ours = step_result<bool>(false);
       if (!ours_.empty())
@@ -362,7 +457,7 @@ auto basic_drive<D, System, Clock>::open_volume(bool read_only, mender mends, re
         failed = error::needs_repair;
     }
     if (!failed) {
-      task<cause> mending = (this->*mends)(); // in two steps, as in begin()
+      task<cause> mending = (this->*writes->mends)(); // in two steps, as in begin()
       failed = co_await std::move(mending);
     }
   }
@@ -373,16 +468,53 @@ auto basic_drive<D, System, Clock>::open_volume(bool read_only, mender mends, re
 
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::mount(bool read_only) -> task<cause> {
+  cause failed;
   // First, so that a medium that goes away meanwhile is another one.
-  seen_.opened(window_.device());
-  auto mounting = System::mount(volume_, window_, sectors(), read_only);
-  const auto mounted = co_await std::move(mounting);
-  open_ = mounted.has_value();
-  if (open_)
-    co_return cause{};
-  if (mounted.error() == System::no_volume && window_.has_all())
-    co_return co_await what_is_there();
-  co_return why(mounted.error());
+  look_at_medium();
+  window_.mounted(&seen_);
+  read_copy_ = false;
+  for (bool again = false;; again = true) {
+    auto mounting = by_copies_ != nullptr ? by_copies_(volume_, window_, sectors())
+                                          : System::mount(volume_, window_, sectors(), read_only);
+    const auto mounted = co_await std::move(mounting);
+    open_ = mounted.has_value();
+    if (!open_ && mounted.error() == System::no_volume && window_.has_all())
+      co_return co_await what_is_there();
+    if (open_)
+      failed = cause{};
+    else if (mounted.error() == volume_error::reads_copy)
+      failed = error::first_block_lost;
+    else if (mounted.error() == volume_error::corrupt) // and a repair begins with a mount
+      failed = error::beyond_repair;
+    else
+      failed = why(mounted.error());
+    if (again || !((open_ && volume_.reads_copy()) || may_try_again(failed) ||
+                   failed == cause(error::first_block_lost)))
+      break;
+    // One read that failed once is no reason to do without what the volume says first. From the
+    // beginning, and on the same medium.
+    volume_.abandon();
+    open_ = false;
+    failed = co_await same_medium(true);
+    if (failed)
+      co_return failed;
+  }
+  // A read that failed may have been the first one of another medium, and nothing after it has
+  // shown that it was not.
+  if (open_ && window_.failure())
+    failed = co_await same_medium(true);
+  if (open_ && !failed && !read_only &&
+      unsafe_count_ != 0) {                          // before the volume writes, or a repair
+    task<cause> sending = (this->*writer_->sends)(); // in two steps, as in begin()
+    failed = co_await std::move(sending);
+  }
+  if (open_ && failed) {
+    volume_.abandon();
+    open_ = false;
+  }
+  if (open_ && !read_only && !volume_.needs_repair())
+    repair_failures_ = 0; // somebody else may have repaired it
+  co_return failed;
 }
 
 // The same volume, which this program has written to, so its repair is not another's. After the
@@ -399,6 +531,39 @@ auto basic_drive<D, System, Clock>::mount_again() -> task<cause> {
   co_return failed;
 }
 
+template <io::block_device D, class System, class Clock>
+constexpr basic_drive<D, System, Clock>::writer basic_drive<D, System, Clock>::to_write{
+    .mends = &basic_drive::repair_volume,
+    .takes_unsafe = &basic_drive::take_unsafe,
+    .sends = &basic_drive::send_again};
+
+template <io::block_device D, class System, class Clock>
+void basic_drive<D, System, Clock>::take_unsafe() noexcept {
+  const std::size_t count = volume_.take_unsafe(unsafe_, unsafe_count_);
+  if (count != unsafe_count_)
+    unsafe_of_ = System::number_of(volume_.geometry());
+  unsafe_count_ = count;
+}
+
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::send_again() -> task<cause> {
+  if (System::number_of(volume_.geometry()) == unsafe_of_) { // else somebody has formatted it
+    for (const std::uint64_t place : std::span(unsafe_).first(unsafe_count_)) {
+      const auto shown = co_await volume_.write_again(place);
+      if (shown)
+        continue;
+      // The disk shows nothing there, and whoever reads it will see that.
+      if (const cause failed = co_await same_medium(true))
+        co_return failed;
+    }
+    const auto sent = co_await volume_.sync();
+    if (!sent)
+      co_return why(sent.error());
+  }
+  unsafe_count_ = 0;
+  co_return cause{};
+}
+
 // Whether the options and the partition's type leave it as one that could be meant.
 template <io::block_device D, class System, class Clock>
 bool basic_drive<D, System, Clock>::may_be_meant(
@@ -410,7 +575,8 @@ bool basic_drive<D, System, Clock>::may_be_meant(
 // counts the volumes in `out_there`.
 template <io::block_device D, class System, class Clock>
 template <class Other>
-auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> task<cause> {
+auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there, bool asks_copy)
+    -> task<cause> {
   std::expected<partition::table<>, partition::error> found;
   for (bool looked = false;;) {
     window_.take_all();
@@ -430,6 +596,20 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
     }
     if (looked) {
       const errc code = window_.failure() ? *window_.failure() : errc::not_connected;
+      if (asks_copy && !found && partition_.empty() && !detail::medium_is_gone(code)) {
+        // Who asked for the copy gets the volume by it. The disk can be another's by now, so nobody
+        // else does.
+        beside_damaged_ = false;
+        if constexpr (std::is_void_v<Other>) {
+          const bool is_whole = co_await copy_says<System>(0, shape.block_count);
+          if (is_whole)
+            co_return by_copies_ != nullptr ? cause{} : cause(error::first_block_lost);
+        } else {
+          const bool counted = co_await count_copies<Other>(*out_there, 0, shape.block_count);
+          if (counted)
+            co_return cause{};
+        }
+      }
       co_return device_failure(code);
     }
     looked = true;
@@ -441,7 +621,7 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
   if (!found)
     co_return found.error();
   if constexpr (!std::is_void_v<Other>) {
-    auto counting = count_volumes<Other>(*found, *out_there);
+    auto counting = count_volumes<Other>(*found, *out_there, asks_copy);
     co_return co_await std::move(counting);
   }
   beside_damaged_ = false;
@@ -449,13 +629,19 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
     co_return partition_.empty() ? cause{} : cause(error::no_such_partition);
 
   const partition::partition_info* chosen = nullptr;
+  bool is_lost = false; // the first block of one that is chosen, or could be
   for (const partition::partition_info& part : found->partitions()) {
     if (!may_be_meant(part))
       continue;
     if (partition_.empty()) {
-      if (const cause failed = co_await read_first_block(part.first))
-        co_return failed;
-      if (!System::begins_volume(first_block(), window_.geometry().block_size, part.count)) {
+      if (const cause failed = co_await read_first_block(part.first)) {
+        if (!asks_copy || failed == cause(error::no_medium) || !detail::is_for_files(part))
+          co_return failed;
+        const bool begins = co_await copy_says<System>(part.first, part.count);
+        if (!begins)
+          co_return failed;
+        is_lost = true;
+      } else if (!System::begins_volume(first_block(), window_.geometry().block_size, part.count)) {
         const auto other = partition::volume_in(first_block());
         beside_damaged_ = beside_damaged_ ||
                           (detail::is_for_files(part) && (!other || *other == System::on_disk));
@@ -473,6 +659,8 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
     co_return error::first_copy_damaged;
   if (chosen == nullptr)
     co_return partition_.empty() ? error::other_partitions : error::no_such_partition;
+  if (is_lost && by_copies_ == nullptr)
+    co_return error::first_block_lost;
   window_.take(chosen->first, chosen->count);
   for_files_ = detail::is_for_files(*chosen);
   co_return cause{};
@@ -520,7 +708,8 @@ auto basic_drive<D, System, Clock>::read_first_block(std::uint64_t at) -> task<c
 template <io::block_device D, class System, class Clock>
 template <class Other>
 auto basic_drive<D, System, Clock>::count_volumes(const partition::table<>& found,
-                                                  volumes_there& out_there) -> task<cause> {
+                                                  volumes_there& out_there, bool asks_copy)
+    -> task<cause> {
   const io::block_geometry shape = window_.geometry();
   // Whether it is one of the two.
   const auto count = [&](std::uint64_t blocks) {
@@ -541,8 +730,14 @@ auto basic_drive<D, System, Clock>::count_volumes(const partition::table<>& foun
   for (const partition::partition_info& part : found.partitions()) {
     if (!may_be_meant(part))
       continue;
-    if (const cause failed = co_await read_first_block(part.first))
-      co_return failed;
+    if (const cause failed = co_await read_first_block(part.first)) {
+      if (!asks_copy || failed == cause(error::no_medium) || !detail::is_for_files(part))
+        co_return failed;
+      const bool counted = co_await count_copies<Other>(out_there, part.first, part.count);
+      if (!counted)
+        co_return failed;
+      continue;
+    }
     if (!count(part.count) && detail::is_for_files(part) &&
         partition::volume_in(first_block()) != partition::contents::ntfs)
       ++out_there.damaged;
@@ -555,13 +750,13 @@ auto basic_drive<D, System, Clock>::count_volumes(const partition::table<>& foun
 
 template <io::block_device D, class System, class Clock>
 template <class Other>
-task<volumes_there> basic_drive<D, System, Clock>::look(bool may_be_unreadable) {
+task<volumes_there> basic_drive<D, System, Clock>::look(bool may_be_unreadable, bool asks_copy) {
   co_await turns_.wait();
   call now(*this);
   now.opened = true; // for the memory, however it ends
   drop();
   volumes_there there;
-  const cause failed = co_await find_volume<Other>(&there);
+  const cause failed = co_await find_volume<Other>(&there, asks_copy);
   const bool is_enough = may_be_unreadable && failed.from == cause::origin::device &&
                          window_.geometry().block_count != 0;
   if (failed && !says_other_contents(failed) && !is_enough)
@@ -586,16 +781,74 @@ auto basic_drive<D, System, Clock>::what_is_there() -> task<cause> {
 
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::repair_volume() -> task<cause> {
+  // What a card can no longer do, it is not asked at each call again, since a repair can read all
+  // of it. But now and then: what failed can have been the plug.
+  const std::uint32_t number = System::number_of(volume_.geometry());
+  if (std::exchange(failing_volume_, number) != number)
+    repair_failures_ = 0;
+  if (!by_person_ && repair_failures_ >= tries && repair_failures_ % rests != 0) {
+    repair_failed_ = true;
+    co_return last_failure_;
+  }
+  const bool looks = by_person_ || volume_.geometry().cluster_count <= most_proven;
+  cause failed = co_await run_repair([&](std::span<std::uint64_t> bits, report_type& out) {
+    return System::repair(volume_, bits, out, looks ? ~0u : 0);
+  });
+  if (looks && failed == cause(error::file_table_lost)) // and a person's repair would find it too
+    failed = error::copy_unproven;
+  repair_failed_ = failed && !by_person_ &&
+                   (failed.from == cause::origin::volume || is_unproven(failed) ||
+                    failed == cause(error::beyond_repair));
+  if (repair_failed_)
+    last_failure_ = failed;
+  else if (!failed)
+    repair_failures_ = 0;
+  co_return failed;
+}
+
+// For a person who has said that also the copies of what is lost are this volume's, which is
+// mounted by them. Afterwards it is mounted for writing.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::mend_from_copies() -> task<cause> {
+  const bool lost_first = volume_.geometry().from_backup;
+  if (lost_first) {
+    const bool is_anothers = co_await find_other_owner();
+    if (is_anothers)
+      co_return error::copy_unproven;
+    if (const cause failed = co_await same_medium(true)) // those reads may have met the next one
+      co_return failed;
+  }
+  cause failed = co_await run_repair([this](std::span<std::uint64_t> bits, report_type& out) {
+    volume_.abandon();
+    open_ = false;
+    return System::repair_from_copies(volume_, window_, sectors(), bits, out);
+  });
+  if (failed == cause(error::file_table_lost) ||
+      (lost_first && failed == cause(error::beyond_repair))) // load() cannot read this one
+    failed = error::copy_unproven;
+  if (!failed) {
+    open_ = true;
+    by_copies_ = nullptr;
+    repair_failures_ = 0;
+  }
+  co_return failed;
+}
+
+// `repair`: gives the volume's task, whose memory it gets.
+template <io::block_device D, class System, class Clock>
+template <class Repair>
+auto basic_drive<D, System, Clock>::run_repair(Repair repair) -> task<cause> {
   const std::size_t words = System::repair_words(volume_.geometry());
   const detail::page_memory memory(words * sizeof(std::uint64_t));
   if (memory.bytes().empty())
     co_return cause::no_memory();
   auto* const bits = new (memory.bytes().data()) std::uint64_t[words];
   report_type report{};
-  auto repairing = System::repair(volume_, std::span(bits, words), report);
+  auto repairing = repair(std::span(bits, words), report);
   const auto repaired = co_await std::move(repairing);
-  if (!repaired)
-    co_return why(repaired.error());
+  if (!repaired) // the volume's text says that a repair may help
+    co_return repaired.error() == volume_error::corrupt ? cause(error::beyond_repair)
+                                                        : why(repaired.error());
   report_ = report;
   co_return cause{};
 }

@@ -83,6 +83,12 @@ template <class State, class Address>
   else
     return true;
 }
+// How many of a stack's UDP sockets a resolver takes before its questions share them: all but the
+// 4 that a machine needs for itself (machine_config), and one at least.
+[[nodiscard]] constexpr std::size_t ports_for_names(std::size_t udp_sockets) noexcept {
+  constexpr std::size_t others = 4;
+  return udp_sockets > others ? udp_sockets - others : 1;
+}
 template <class... Addresses>
 inline constexpr bool any_ipv6 = (std::same_as<address_of<Addresses>, io::ipv6_address> || ...);
 } // namespace detail
@@ -105,7 +111,8 @@ public:
   resolver(stack& machine, exec::executor& loop, const resolver_config& config,
            const Addresses&... addresses)
       : base(loop, typename parts::sockets(typename parts::udp{&machine}),
-             typename parts::streams(typename parts::tcp{&machine}), config.seed, 2048),
+             typename parts::streams(typename parts::tcp{&machine}), config.seed, 2048,
+             detail::ports_for_names(machine.limits().udp_sockets)),
         addresses_(&addresses...) {
     this->look_before_each(
         [](void* self) noexcept { static_cast<resolver*>(self)->look_at_addresses(); }, this);

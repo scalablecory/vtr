@@ -31,6 +31,18 @@ development headers (decision 0210); `arm-none-eabi` and `riscv-none-elf` GCC fo
 microcontrollers. CMake 3.28.3, Ubuntu 24.04's, cannot generate this tree, though it
 builds a project that uses vtr; CMake 4.5 does both.
 
+### Link-time optimization
+
+No preset has it. For a Linux program of your own, set
+`CMAKE_INTERPROCEDURAL_OPTIMIZATION=ON`. With Clang 20 that is ThinLTO, and hello_web as a
+Linux process is 16.7% smaller. Parsing a browser's request head takes 9 to 18% less time,
+a request through the HTTP server 2 to 7%, and scanning a large head about the same. With
+GCC 14 also set `CMAKE_LINKER_TYPE=BFD`: the link fails with `lld`, which the presets
+choose.
+
+Do not use it for images: `boot_smoke` does not link, and hello_web's grows by 11.3%.
+`plan/phase-12k-review-speed-findings.md`, item 11, has the measurements.
+
 ## The compile profile (`vtr.cmake`)
 
 | Target | What it adds |

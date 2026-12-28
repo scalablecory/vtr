@@ -89,8 +89,9 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
-task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std::byte> cache,
-                                                           mount_options o) {
+task<result<void>>
+volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache, mount_options o,
+                                             copy_reader by_copies, bool restores) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
   const io::block_geometry disk = dev.geometry();
@@ -121,14 +122,32 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
   l_.sector_size = ss_; // for the first read
   l_.total_sectors = disk.block_count;
   ro_ = true; // nothing is written before the boot sector is checked
+  needs_repair_ = met_copy_ = unproven_ = tells_copy_ = false;
+  by_copies_ = by_copies;
+  // FAT32's backup, when sector 0 cannot be read. One that can be read and is no FAT's is another
+  // system's, whatever an old volume left behind it.
   auto boot = co_await sector(0, kind::boot, access::read);
+  const bool backup =
+      !boot && boot.error() == error::io && disk.block_count > detail::backup_boot_sector;
+  if (backup)
+    boot = co_await sector(detail::backup_boot_sector, kind::boot, access::read);
   if (!boot)
     co_return std::unexpected(boot.error());
   auto parsed = parse_boot_sector({*boot, ss_}, ss_, disk.block_count);
+  if (backup) {
+    if (!parsed || parsed->type != fat_type::fat32 ||
+        parsed->reserved <= detail::backup_boot_sector ||
+        load_le16(*boot + 50) != detail::backup_boot_sector)
+      co_return std::unexpected(error::io); // what is wrong is that sector 0 cannot be read
+    if (by_copies == nullptr && !restores)
+      co_return std::unexpected(error::reads_copy);
+    parsed->from_backup = met_copy_ = true;
+  }
   if (!parsed)
     co_return std::unexpected(parsed.error());
   l_ = *parsed;
   ro_ = o.read_only || disk.read_only;
+  tells_copy_ = true; // until it takes writes
   if (o.date != 0)
     set_time(o.date, o.time);
   free_count_ = 0xffffffffu;
@@ -136,11 +155,12 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
   next_free_ = 2;
   if (l_.type == fat_type::fat32 && l_.fsinfo_sector != 0) {
     auto fi = co_await sector(l_.fsinfo_sector, kind::boot, access::read);
-    if (!fi)
-      co_return std::unexpected(fi.error());
-    const std::byte* p = *fi;
-    if (load_le32(p) == 0x41615252 && load_le32(p + 484) == 0x61417272 &&
-        load_le32(p + 508) == 0xaa550000) {
+    const std::byte* p = fi ? *fi : nullptr;
+    if (p == nullptr) {
+      // A hint, which repair() makes anew. But after a read that failed nothing is written unasked.
+      needs_repair_ = !ro_;
+    } else if (load_le32(p) == detail::fsinfo_lead && load_le32(p + 484) == detail::fsinfo_struct &&
+               load_le32(p + 508) == detail::fsinfo_trail) {
       const std::uint32_t free = load_le32(p + 488), next = load_le32(p + 492);
       if (free <= l_.cluster_count)
         free_count_ = free;
@@ -154,16 +174,17 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
   // has none, so bit 0 of the boot sector's BS_Reserved1 (byte 37), where Windows NT and
   // Linux keep a dirty flag for every type.
   {
+    // Without the first copy's mark it counts as dirty: a cut may have torn it as it was set.
     auto dirty = co_await dirty_flag();
-    if (!dirty)
+    if (!dirty && dirty.error() != error::reads_copy)
       co_return std::unexpected(dirty.error());
-    was_dirty_ = *dirty;
+    was_dirty_ = !dirty || *dirty || met_copy_;
   }
   // A power cut may have written FSInfo and lost FAT sectors (one sync group): its count
   // is not trusted on a dirty volume.
   if (was_dirty_)
     free_count_ = 0xffffffffu;
-  needs_repair_ = !ro_ && was_dirty_;
+  needs_repair_ = needs_repair_ || (!ro_ && was_dirty_);
   // FAT32's root chain is allocated: a cluster of it the FAT calls free would go to the
   // next file, and mkdir zeroes what it takes (P12S-20).
   if (!ro_ && !needs_repair_ && l_.type == fat_type::fat32) {
@@ -172,20 +193,32 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
       std::uint32_t n = 0;
       std::uint64_t m = 0;
       while (!fat_peek(c, n, m))
-        if (auto r = co_await load(m, kind::fat); !r)
-          co_return r;
+        if (auto r = co_await load(m, kind::fat); !r) {
+          if (r.error() != error::reads_copy)
+            co_return r;
+          break; // `n` stays 0
+        }
       if (l_.is_eoc(n))
         break;
-      if (!l_.valid_cluster(n) || steps > l_.cluster_count) { // free, bad, a loop
+      if (!l_.valid_cluster(n) || steps > l_.cluster_count) { // free, bad, a loop, not to be read
         needs_repair_ = true;
         break;
       }
       c = n;
     }
   }
+  // The mark goes into the first FAT, then into the second. A cut in the first of these writes can
+  // take that sector, so the other one has to be there: when an earlier cut took it, a repair
+  // writes it first. Not this mount: after a read that failed it could be another card by now.
+  if (!ro_ && !needs_repair_ && l_.type != fat_type::fat12 && l_.mirrored && l_.num_fats > 1) {
+    const std::uint64_t lba = std::uint64_t{l_.reserved} + l_.fat_sectors;
+    const auto second = co_await sector(lba, kind::boot, access::read);
+    needs_repair_ = !second;
+  }
   // The last step: a mount that fails before it leaves the volume clean. One that needs a repair
   // takes no writes until repair(), which marks it.
   if (!ro_ && !needs_repair_) {
+    tells_copy_ = false;
     if (auto r = co_await set_dirty_flag(true); !r)
       co_return r;
     set_dirty_flag_ = marked_dirty_ = true;
@@ -221,21 +254,23 @@ task<result<void>> volume<D, CacheSectors, Letters>::sync() {
     co_return std::unexpected(error::writes_lost);
   ++stats_.syncs;
   // Every write asks for a flush, data evicted between syncs too: the first group's flush
-  // also covers those, so nothing written earlier can land after the FAT that names it.
-  enum class pass : std::uint8_t { data, fats, new_files, directories };
-  for (const pass now : {pass::data, pass::fats, pass::new_files, pass::directories}) {
+  // also covers those, so nothing written earlier can land after the FAT that names it. The
+  // second FAT waits until the first is safe: a cut that tears a sector of one leaves the other's.
+  enum class pass : std::uint8_t { data, fats, copies, new_files, directories };
+  for (const pass now :
+       {pass::data, pass::fats, pass::copies, pass::new_files, pass::directories}) {
     if (now == pass::fats && fsinfo_dirty_ && l_.fsinfo_sector != 0) {
       if (auto r = co_await write_fsinfo(); !r)
         co_return r;
     }
     if (now == pass::new_files && !hide_new_sizes())
       continue; // the directories need one write only
-    const kind k = now == pass::data ? kind::data : now == pass::fats ? kind::fat : kind::dir;
+    const kind k = now == pass::data ? kind::data : now <= pass::copies ? kind::fat : kind::dir;
     result<void> written{};
     for (std::size_t i = 0; i < CacheSectors && written; ++i) {
       const cache_entry& e = cache_[i];
       if (e.valid && e.dirty && group(e) == k)
-        written = co_await write_back(i);
+        written = co_await write_back(i, now == pass::copies);
     }
     if (written && flush_.needed()) {
       ++stats_.flushes;

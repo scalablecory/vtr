@@ -87,7 +87,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   does a name without an address of the kind asked for, so that the two addresses of
   `printer` are of one machine.
 - Each file up to `system_resolver::max_file`, 8 MiB.
-- The object is 5304 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
+- The object is 5384 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
   bytes, one for each lookup that waits for a server. An answer over TCP has to fit into
   one.
 - Frames of a lookup that waits for a server, x86-64, by `tools/frames/frames.py`: 5,016
@@ -132,6 +132,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
   read or are too long; a long hosts file taken in steps, and without memory; a dead first
   server; the limit and the token; TCP; `dns::connector`; an object that goes before its
   lookup.
+- `dns_linux_dropped_test` (1 case), in the same network: the task of a lookup that reads
+  a port for others is destroyed as their answers come, and all are found.
 - `dns_linux_search_test` (17 cases), in the same network: which names the servers are
   asked for, those under `.local` too, in which order, and what ends the search.
 - `dns_linux_family_test` (7 cases): a process whose kernel refuses IPv6 sockets (a

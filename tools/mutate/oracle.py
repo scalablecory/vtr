@@ -8,6 +8,7 @@ import time
 
 from . import apply
 from . import contain
+from . import skipping
 from . import verdicts
 
 
@@ -168,9 +169,13 @@ def report(verdict, why, label, m, quiet=False):
     return verdict
 
 
-def summarize(results, spec=None, left=0, skipped=0, here=0):
+NO_RUN = ', %d of them without a run on this machine'
+
+
+def summarize(results, spec=None, left=0, skipped=0, here=0, never=0):
     """Prints the run's summary line (with `spec`, that spec's, printed as it finishes so a
-    run cut short keeps it), which says how many entries --since left out (`left`),
+    run cut short keeps it), which says how many entries --since left out (`left`), how many of
+    these --near-hunks left out though no run on this machine is known (`never`), and how many
     --skip-proven did not run (`skipped`) and have an oracle that skips here (`here`); 0
     when every entry that ran passed."""
     killed = results.count('killed')
@@ -185,7 +190,7 @@ def summarize(results, spec=None, left=0, skipped=0, here=0):
         ', %d expected survivor(s)' % expected if expected else '', extra,
         '; %d not run, proven at this code' % skipped if skipped else '',
         '; %d NOT RUN, their oracle skips here' % here if here else '',
-        '; %d left out' % left if left else ''))
+        '; %d left out%s' % (left, NO_RUN % never if never else '') if left else ''))
     return 0 if passed == len(results) else 1
 
 
@@ -217,7 +222,7 @@ def baseline(muts, preset, timeout, root, seen=None, times=None, log=None, befor
             continue
         if before:
             before()
-        start = time.monotonic()
+        start, clock = time.monotonic(), time.time()
         out, status = run_oracle(m, m.get('preset') or preset, None, m.get('timeout')
                                  or timeout or DEFAULT_TIMEOUT, root)
         took = time.monotonic() - start
@@ -231,8 +236,13 @@ def baseline(muts, preset, timeout, root, seen=None, times=None, log=None, befor
         seen[key] = verdict
         name = m.get('cmd') or m['test'] + (' "%s"' % m['filter'] if m.get('filter') else '')
         if verdict == SKIPS:
+            if not m.get('cmd'):  # check.py's own lines need not name the case
+                out += test_output(m, m.get('preset') or preset, root, clock)
             print('[SKIPS HERE] %s: %s on the unmodified tree: %s' % (
                 name, why, skip_reason(out) or 'it does not say why'))
+            for line in skipping.proposal(
+                    m, out, sum(oracle_key(n, preset, timeout) == key for n in muts), root):
+                print(line)
         elif verdict != 'survived':
             tail = ' | '.join(l.strip() for l in out.strip().splitlines()[-3:])
             print('[BASELINE FAILS] %s: %s on the unmodified tree%s' % (

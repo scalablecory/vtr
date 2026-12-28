@@ -4,6 +4,27 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `volume::take_unsafe()`, what a failed flush may have lost of the FAT and of
+  directories, for who abandons the volume then, and `volume::write_again()`, with which
+  the next `sync()` writes it once more.
+  Usage guide unchanged: a program that calls `sync()` again does not need it.
+- Fixed: a card that was switched off while it saved did not open any more when the drive
+  could not read the sector being written, although FAT has a second one: of the FAT, or
+  of FAT32's boot sector. `repair()` writes a sector of the FAT again when the second one
+  is what a cut leaves (`check_report::unreadable`), as it does FSInfo, and says which
+  files that was about (`repair_report::files_by_copy`, `names_by_copy`).
+- New: `error::reads_copy`, `volume::reads_copy()`, `volume::mount_from_copies()` and
+  `repair_from_copies()`. A volume that writes never reads from a copy, and a volume that
+  reads from a copy never writes: a file that only the second FAT knows is not given, a
+  volume without its boot sector does not mount, and only the calls with "from_copies" in
+  their names do more. `repair()` has `most_proven`, the size up to which it makes sure of
+  the second FAT.
+- Changed: `sync()` writes the second FAT after a flush of the first one, so that no cut
+  takes a sector of both: a flush more when the FAT changed, and at mount and unmount.
+- New hazards: "A disk that says yes to a flush and does nothing",
+  "A sector that cannot be read and has no copy is gone", "An old backup boot
+  sector can speak for a disk that is no longer FAT32's" and "A second FAT that is old in
+  one sector can pass for the first".
 - Changed: `fat_cost`, its usage guide and the README's size table give the bytes with
   `VTR_ASYNC_FRAMES` (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16
   bytes larger, and each await enters and leaves its frame.

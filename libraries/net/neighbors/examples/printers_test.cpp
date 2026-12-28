@@ -1,5 +1,5 @@
 // The test of printers.hpp, on a network that the test makes up: a printer on two links, two of one
-// name, nobody, and no cable. Nothing leaves the program, and the two seconds pass at once.
+// name, nobody, and no cable. Nothing leaves the program, and the seconds pass at once.
 #include "printers.hpp"
 
 #include <cstdlib>

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `resolver`, and so a `machine`, finds a hundred or a thousand names at once, over 12 of
+  the stack's 16 UDP sockets, or over all but 4 of another number. 14 of a hundred were
+  found, and the others ended with `no_resources`.
 - A `machine` on a cable that loses frames connects by name far more often: with one frame
   in ten lost, 1 start in 14 failed. A server asked again gets the same question, whose
   late answer counts, and three questions in place of two (`dns`);

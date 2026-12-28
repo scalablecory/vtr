@@ -572,9 +572,9 @@ byte of the file is in one row, and the rows stand in groups with their sums:
 | JSON | the reader and writer, typed binding, problem details | 30.5 KB |
 | Event log | the log, its sinks, and how a line is written | 69.2 KB |
 | Screen | drawing the log's rows and lanes, the text grid; the font is in the read-only data | 57.4 KB |
-| **C++ and the machine** | | **371.0 KB** |
+| **C++ and the machine** | | **370.9 KB** |
 | Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 30.2 KB |
-| Runtime | cooperative executor, tasks, allocators and pools, buffers, entropy, timers, number formatting | 48.7 KB |
+| Runtime | cooperative executor, tasks, allocators and pools, buffers, entropy, timers, number formatting | 48.6 KB |
 | Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 43.2 KB |
 | Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 186.2 KB |
 | Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 62.7 KB |

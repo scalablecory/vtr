@@ -4,23 +4,22 @@
 // (arithmetic for NoFatChain, the FAT otherwise), each cluster marked in a caller-supplied
 // bitmap, and the allocation bitmap compared with what was found.
 //
-// Errors (check_report::clean() is false with any): a boot region whose checksum or boot
-// sector is wrong (bad_boot_regions); an entry set whose checksum, stream or name entries
-// are wrong (bad_sets) and secondary entries of no set (orphan_entries: past a benign
-// primary's SecondaryCount, or after a critical primary but a file); a NameHash that does
-// not match the up-cased name (bad_hashes); a cluster out of range, or a chain that ends in
-// something other than end of chain (bad_chains); a cluster reached twice (cross_links,
-// which also stops directory loops), whether or not both entry sets start at it: two sets
-// naming the same clusters are one file under two names (what a rename or a directory's
-// growth cut by power loss leaves) or two files sharing their clusters, which the
-// structures cannot tell apart, and either way removing one frees clusters the other uses;
-// a data length whose cluster count is not the chain's, a valid data length past the data
-// length, a directory whose length is not a whole number of clusters (size_mismatches); a
-// cluster in use whose bitmap bit is clear (unallocated_in_use); clusters the bitmap marks
-// that nothing reaches (lost_clusters); directories deeper than max_check_depth (too_deep,
-// not walked); a directory other than the root holding a critical primary entry other than
-// a file (invalid_directories, 8.2; one the root holds unknown fails the mount). Not an
-// error: VolumeDirty (`dirty`).
+// Errors (check_report::clean() is false with any): a boot region whose checksum or boot sector is
+// wrong or that cannot be read (bad_boot_regions); an entry set whose checksum, stream or name
+// entries are wrong (bad_sets) and secondary entries of no set (orphan_entries: past a benign
+// primary's SecondaryCount, or after a critical primary but a file); a NameHash that does not match
+// the up-cased name (bad_hashes); a cluster out of range, or a chain that ends in something other
+// than end of chain (bad_chains); a cluster reached twice (cross_links, which also stops directory
+// loops), whether or not both entry sets start at it: two sets naming the same clusters are one
+// file under two names (what a rename or a directory's growth cut by power loss leaves) or two
+// files sharing their clusters, which the structures cannot tell apart, and either way removing one
+// frees clusters the other uses; a data length whose cluster count is not the chain's, a valid data
+// length past the data length, a directory whose length is not a whole number of clusters
+// (size_mismatches); a cluster in use whose bitmap bit is clear (unallocated_in_use); clusters the
+// bitmap marks that nothing reaches (lost_clusters); directories deeper than max_check_depth
+// (too_deep, not walked); a directory other than the root holding a critical primary entry other
+// than a file (invalid_directories, 8.2; one the root holds unknown fails the mount). Not an error:
+// VolumeDirty (`dirty`).
 //
 // repair() fixes what a power cut can leave (README "Crash consistency") and what a damaged volume
 // shows in the same shapes, so that check() then finds it clean: an entry set whose first cluster
@@ -31,15 +30,19 @@
 // it; an empty file loses a first cluster; a wrong NameHash is recomputed; broken sets and orphan
 // secondary entries are deleted (a benign primary's SecondaryCount secondaries are its set, kept),
 // and so is a critical primary that makes a subdirectory invalid (its files keep; its secondaries
-// are orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed. A
-// damaged boot region is left (the mount already chose the good one), and a volume whose root holds
-// an unknown critical primary does not mount, so repair never deletes an entry a newer
-// implementation may need. It needs the whole tree: with a directory deeper than max_check_depth it
-// changes nothing and fails with unsupported. It fails with corrupt, changing nothing, for a
-// contiguous file whose valid data length is more than the volume holds too: nothing says where it
-// ends. On success the volume takes writes again (volume::needs_repair()). The entry changes are
-// made durable before any cluster is freed, so a power cut during the repair leaves a volume the
-// next repair finishes.
+// are orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed; a
+// sector of the bitmap that cannot be read is made anew from the sets. The backup region is only
+// reported, never written (3: "implementations should not modify the contents of the Backup Boot
+// region"). Nor does repair() write the main one from it: whose the disk is by now, a lost sector 0
+// does not say. repair_from_copies() is the call for who was asked. A disk with another volume than
+// the one that was mounted gives io. A volume
+// whose root holds an unknown critical primary does not mount, so repair never deletes an entry a
+// newer implementation may need. It needs the whole tree: with a directory deeper than
+// max_check_depth it changes nothing and fails with unsupported. It fails with corrupt, changing
+// nothing, for a contiguous file whose valid data length is more than the volume holds too: nothing
+// says where it ends. On success the volume takes writes again (volume::needs_repair()). The entry
+// changes are made durable before any cluster is freed, so a power cut during the repair leaves a
+// volume the next repair finishes.
 //
 // Clusters two sets claim. Two sets with one first cluster are one file under two names when their
 // lengths and flags are equal (a rename), or when they are directories of one name in one directory
@@ -166,7 +169,35 @@ struct checker {
   bool marked(std::uint32_t c) const noexcept { return (bits[c / 64] >> (c % 64)) & 1; }
   void mark(std::uint32_t c) noexcept { bits[c / 64] |= std::uint64_t{1} << (c % 64); }
 
+  // Whether the bitmap marks `c`. Repairing, a sector of the bitmap that cannot be read counts as
+  // all marked, and is written so: what no set has is freed at the end like any lost cluster.
   task<result<bool>> allocated(std::uint32_t c);
+  // The same where the cache has the answer; false: ask allocated(). A loop over clusters asks here
+  // first, and knows_next() before fat_next(), knows_unowned() before unowned(): tasks that end at
+  // once nest on the stack in a build with GCC at -O0.
+  bool knows(std::uint32_t cluster, bool& out_used) noexcept {
+    std::uint64_t miss = 0;
+    return v.bit_peek(cluster, out_used, miss) == step::ok;
+  }
+  bool knows_next(std::uint32_t cluster, std::uint32_t& out_next) noexcept {
+    std::uint64_t miss = 0;
+    return v.fat_peek(cluster, out_next, miss);
+  }
+  [[gnu::noinline]] task<result<void>> all_used(std::uint32_t cluster, std::uint64_t lba);
+  // repair_from_copies(), whose volume is mounted here.
+  template <class D>
+  task<result<check_report>> mount_and_run(D& dev, std::span<std::byte> cache,
+                                           std::span<std::uint32_t> upcase);
+  // For it, before the first write: whether the main region may be written from the backup. The
+  // main one cannot be used now either, and nothing on the disk is as no power cut leaves it: else
+  // reads_copy. The backup is still this volume's: else io.
+  [[gnu::noinline]] task<result<void>> may_restore();
+  // Then writes the main boot region again from the backup that the mount used, marked dirty,
+  // and reads it back; io when it is still not whole, and then nothing else is written.
+  [[gnu::noinline]] task<result<void>> restore_boot_region();
+  // Repairing, after the last sync: whether the bitmap can be read now.
+  [[gnu::noinline]] task<result<void>> read_bitmap_back();
+  bool remade_ = false; // all_used() wrote a sector of the bitmap
 
   // Repairing: clusters two sets claim, found by the survey.
   bool contested(std::uint32_t cluster) const noexcept {
@@ -181,7 +212,7 @@ struct checker {
   // Marks one cluster of a file, its `index`-th; false (counted) when it cannot be the
   // file's: out of range, reached already (by another set, whether it starts there or not),
   // or contested and not proven by the set being taken.
-  task<result<bool>> take(std::uint32_t c, std::uint64_t index);
+  bool take(std::uint32_t c, std::uint64_t index) noexcept;
 
   // Marks the `n` clusters of a file or directory from `first`: consecutive, or along the
   // FAT, whose chain must end at the n-th. The count marked (n when all are). Repairing,
@@ -255,6 +286,7 @@ struct checker {
   }
   // Whether the bitmap marks `cluster` and no set has it.
   task<result<bool>> unowned(std::uint32_t cluster);
+  bool knows_unowned(std::uint32_t cluster, bool& out_unowned) noexcept;
   // Whether a directory without a chain goes on from `cluster` into `next`, the one behind it:
   // no end mark in the first, and entries in the second, which can be a file's in it instead.
   task<result<bool>> goes_on(std::uint32_t cluster, std::uint32_t next);
@@ -310,6 +342,27 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
   checker<V, true> c{vol, bitmap};
   c.notes = notes;
   auto r = co_await c.run();
+  if (out != nullptr)
+    *out = c.fixed;
+  co_return r;
+}
+
+// Repairs a volume that mount() refuses with reads_copy, because its main boot region is lost: that
+// is written again from the backup, marked dirty, before anything else, and read back (io when it
+// is still not whole); then the rest is done as repair() does it. **Only for a person who says that
+// nobody else has used this disk since**: the backup can be of a volume that was here before, and
+// then what stands in its place now is gone. It looks at the whole volume first, and fails with
+// reads_copy, nothing written, when something is as no power cut leaves it. `vol` is not mounted,
+// and takes writes when this succeeds; after a failure it is not mounted. `bitmap`: as repair()'s,
+// whose geometry() mount_from_copies() gives.
+template <class V, class D>
+task<result<check_report>>
+repair_from_copies(V& vol, D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
+                   std::span<std::uint64_t> bitmap, repair_report* out = nullptr,
+                   std::span<repair_note> notes = {}) {
+  checker<V, true> c{vol, bitmap};
+  c.notes = notes;
+  auto r = co_await c.mount_and_run(dev, cache, upcase);
   if (out != nullptr)
     *out = c.fixed;
   co_return r;

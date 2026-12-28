@@ -479,6 +479,10 @@ no IPv6, and a shop that has closed:
 - **Give it a limit** when somebody waits:
   `names.resolve(name, vtr::dns::family::ipv4, vtr::time::seconds(4), stop)`. Without one
   it takes as long as the servers may, ten seconds for one that is silent.
+- **Many names?** Start all the lookups at once: a hundred take some 20 milliseconds
+  longer than one. The questions leave 64 at once and then one each half millisecond, so a
+  lookup that you start behind a thousand others waits 0.47 seconds for its turn, which
+  count in its limit.
 - **Another network?** New servers are asked from the next lookup on, and what the old
   ones said is forgotten. After `cable_in()` of the address object call `flush()` here.
 - **To connect to a name** give the resolver to a `dns::connector`. The guide of
@@ -657,7 +661,7 @@ any_address6:    1448 bytes
 machine_name:    1728 bytes, with a service 3000
 service_browser: 544 bytes
 lone_service_browser: 792 bytes
-resolver:        3456 bytes, with IPv6 3528
+resolver:        3536 bytes, with IPv6 3608
 frames sent:    15 in the first minute
                 107 after 23 hours, with a lease of an hour
 ```

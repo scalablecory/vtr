@@ -160,22 +160,22 @@ TEST_CASE("fat: a file's first bytes and a directory cost a write and a flush mo
     CHECK_EQ(now.flushes - before.flushes, flushes);
   };
   const auto bytes = pattern(1, 100);
-  // The data, two FATs, and the directory's sector twice.
-  expect_cost("a new file", 5, 4, [&] { return f.put("/A", bytes).has_value(); });
+  // The data, two FATs, each flushed by itself, and the directory's sector twice.
+  expect_cost("a new file", 5, 5, [&] { return f.put("/A", bytes).has_value(); });
   auto log = f.open("/A");
   REQUIRE(log);
   expect_cost("an append", 2, 2, [&] { return f.write(*log, 100, bytes).has_value(); });
-  expect_cost("an append into the next cluster", 5, 3,
+  expect_cost("an append into the next cluster", 5, 4,
               [&] { return f.write(*log, 200, pattern(1, 400)).has_value(); });
-  expect_cost("eight new files", 12, 4, [&] {
+  expect_cost("eight new files", 12, 5, [&] {
     bool made = true;
     for (int i = 0; i < 8; ++i)
       made = made && f.put(numbered("/B", i), bytes);
     return made;
   });
-  expect_cost("a directory, which has its whole name or none", 5, 4,
+  expect_cost("a directory, which has its whole name or none", 5, 5,
               [&] { return f.mkdir("/D").has_value(); });
-  expect_cost("a file written anew", 6, 5, [&] { return f.put("/B0", bytes).has_value(); });
+  expect_cost("a file written anew", 6, 6, [&] { return f.put("/B0", bytes).has_value(); });
 }
 
 // A cut can write a directory's second sector and lose its first: the entries there stand

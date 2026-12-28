@@ -212,7 +212,9 @@ stack) go together.
       - [ ] `web_server_bench`'s numbers, in a quiet window, for the README.
       - [ ] On Windows nobody looks whether others can read a key's file that somebody
             else has made.
-      - [ ] `kept::value` copies the key in its own frames and does not wipe it.
+      - [ ] `kept::value` copies the key in its own frames and does not wipe it. Gate
+        `kept` whole after it, and report the lines of the step `users`: no full gate has
+        run it.
     - [ ] For the Linux lead (`async-io`, `http`, `http2`, `platforms/web-host`): a server
           can stop taking connections for as long as one of its own stays open. After an
           accept without a free descriptor `io::accept_gate` waits for one of the server's
@@ -392,16 +394,32 @@ stack) go together.
         - [ ] What is left is the work itself, or not the browser's: IGMP some 5 KB,
               `net-config`'s port of the native stack 4 KB, `when_all` 3 KB. A second
               shape of the list, for one link and one family, is not built.
-        - [ ] `mdns::take_block` and `give_block` are public and for the browser alone: to
-              `detail/`, when `browse.hpp` is next opened.
+        - [x] `mdns::take_block` and `give_block` are `browse_table`'s own, in its
+              `detail` namespace, and `neighbors` has a pair of its own.
       - [ ] A printer that speaks four ways over both families costs 6,152 bytes, one of
             one type over IPv4 1,841, for the texts and for a list over all links beside
             the tables. What less would do is not looked for.
       - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
             9,000 with the headers). No printer that needs more was met.
-      - [ ] `find_services` with `most` does not say that it left somebody out.
-      - [ ] `partial`, RFC 6762 6.1: the browser passes an NSEC over, and so asks for an
-            address or a text whose owner has said that there is none.
+      - [x] `find_services` with `most` says whether it left somebody out
+            (`service_list::left_some_out`; `neighbors_services_test`).
+      - [x] A search asks three times and not twice: it looks for 3.5 s when nothing else
+            is said, not 2 s. Of 1000 searches for one printer that is there, over a radio
+            that loses 1, 5, 10 or 20 % of the packets, 6, 26, 64 and 171 missed it in 2 s
+            and 0, 5, 16 and 70 do in 3.5 s (0, 0, 2 and 23 in 7.5 s). A browser is as
+            good at the same time. More questions in less time are not allowed: RFC 6762
+            5.2 has a second between the first two, and then at least twice as long
+            (`neighbors_services_test` at 10 %; the guide says the rest).
+      - [x] RFC 6762 6.1: the browser reads an NSEC, and does not ask for an address, a
+            place or a text whose owner has said that there is none, for two minutes at
+            the most, each by itself (`mdns_browse_none_test.cpp`). The gain is for a
+            service without a text, told of at once and not after 1.3 s, and for hosts
+            whose address is missing. The ordinary printer, whose address comes with its
+            name, is found no sooner.
+      - [ ] A service that switches between two hosts all the time has both asked for
+            their addresses more often than RFC 6762 5.2 allows: 33 and 32 A questions in
+            10 s. And a link-local address that comes while the host's other addresses are
+            denied shortens one pause. Both are older than the reading of the NSEC.
       - [ ] A host that has many services and many addresses costs their product when it
             changes them: one that offers 4,000 services was not looked at further.
     - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has
@@ -1243,8 +1261,11 @@ Each batch of 12l appends its components' items under its own heading below.
         | 10 | `net-config` (7), `tcp` (2), `net-config-testing` (1) | the same, with a `sim::trial`; their machines are fixtures of their own |
         | 16 | the applications' twins, `hello-web` (6) and six others | keep the few seeds, a run is long; a `sim::trial` for the story |
         | 2 | `network-testing` | its searches end the program at a bad seed; `sim::search` need not |
-        | 30 | `block`, `drive`, `exfat`, `fat`, `kept`, `flash`, `partition` | leave: they cut the power at every write, where a seed only makes the bytes |
+        | 30 | `block`, `drive`, `exfat`, `fat`, `kept`, `flash`, `partition` | leave: they cut the power at every write, where a seed only makes the bytes, and with 1,000 seeds nothing was lost in them (two of `fat`'s were ended after 15 minutes, with no failure until then). What they could not ask, days on end on one card, `drive_bad_days_test` asks with a `sim::search` |
         | 19 | `gpsdo`, `clocksim` and four others, `sync`, `random`, `hyperv`, `hyperv-board` | leave: numbers in, numbers out, and no messages to tell of |
+
+        Those of `mdns`, `neighbors` and `net-config` were to be done with the batch of
+        2026-12-28, which did not come to them; its own new tests have searches.
 
         And 140 files make a `virtual_clock` by hand, 73 with a loop of their own that ends
         with their task: a `sim::test_bench` is both.
@@ -1270,20 +1291,40 @@ Each batch of 12l appends its components' items under its own heading below.
           or REFUSED until its line is up: a program's first connect failed after 5 s. A
           `machine` asks again within its `patience`
           (`net_config_machine_line.cpp`).
-        - [ ] A hundred lookups at once on a `machine`: 14 names are found and 86 lookups
-          end at once with "this machine has no socket or buffer free", with a healthy
-          router too, and as it was before these repairs. Each question has a UDP socket
-          of its own, `stack_limits::udp_sockets` (`net/stack_config.hpp`) is 16 when
-          nobody says otherwise, and the machine keeps two for DHCP. `INTENT.md`,
-          "Limits": "If nobody configures a limit, there is none".
+        - [x] A hundred lookups at once on a `machine`, or a thousand, are all answered.
+          Before, 14 names were found and 86 lookups ended at once with "this machine has
+          no socket or buffer free". Questions share up to 12 ports, 64 leave at once and
+          then one each 0.5 ms, and one question serves all who want the same name
+          (decision 0281; `dns_crowd_test`, `net_config_machine_crowd.cpp`).
+          - [ ] One lost packet is lost for all who wait for a name, until it is asked
+            again after 2 s: with a request each 100 ms, a limit of 1 s and a server that
+            takes 20 to 100 ms, 504 to 543 lookups fail. When a second lookup waits for an
+            open question, its repeat could leave after 0.5 s: the same packet from the
+            same port, one of the three askings and not a fourth, the last wait longer by
+            as much. By a sum none would fail then, and a lookup alone would pay nothing.
+            It needs a way from the lookup that joins into the wait inside
+            `resolver::ask`, and a server must not count as silent after 0.5 s.
+          - [ ] A question could keep its port until its end, and none would move: all
+            four faults that readers found in the hand-over between ports could not exist
+            then. The price is a weaker bound under a flood, 4.65 s for a port's age in
+            place of 2.0 with 12 ports, 9.6 in place of 3.3 with 4. If a fifth fault turns
+            up there, take the moving out in place of a repair.
+          - [ ] `neighbors` has a copy of `mdns`' `take_block` and `give_block`: 1,034
+            bytes more in an image with both (`fridge_home_uefi`), half of what its
+            search's limit was raised by; the rest is the NSEC records. One pair in
+            `allocators` would give them back. Then the limits in
+            `examples/fridge/CMakeLists.txt` go down by as much.
         - [ ] A router without a line that gives an address of its own for every name:
           nothing in the answer tells it from a right one, and a machine remembers it for
-          as long as it says. Is there a router that does so, and with what TTL?
+          as long as it says. Is there a router that does so, and with what TTL? Not
+          looked for yet.
         - [ ] What is left of these: "nobody answers there" in 1 to 3 starts of 1000 at 10
           %. `dns::connector`'s `attempt_timeout` of 5 s is three SYNs for an address.
-        - [ ] `web::client`'s `within` is 30 s and begins with the call; a machine's first
-          address may take 40 s in a bad network. Should its time begin when there is a
-          network?
+        - [x] `web::client`'s `within` begins with the call, also on a machine whose first
+          address may take 40 s in a bad network, and stays so: a program that says 10 s
+          has an answer or an error after 10 s, whatever was slow. The alternative, a
+          time that begins when there is a network, would have no end without one. The
+          guide says it ("The time limit").
         - [x] "tcp: paced transfers under loss and reordering complete, both ways, every
           seed" (`tcp_test_pacing.cpp`) holds for 3000 seeds, and runs 300. It was the
           test's own: its `harness::connect()` took a SYN from the wire that had been
@@ -1314,9 +1355,10 @@ Each batch of 12l appends its components' items under its own heading below.
           and 12 at 5 and 10 % when the search took 4 s instead of 2; the guide says so
           and names `within`. 9000 pages over a kept connection (`web::client`): no wrong
           page; 0, 3 and 13 failures at 1, 5 and 10 %.
-        - [ ] The name servers of the simulated office (`net-config-testing`) share one
-          script, so no run there can try servers that disagree. Wanted: a script and a
-          delay for each.
+        - [x] The name servers of the simulated office (`net-config-testing`) have a script
+          and a delay each (`office::add_name_server`, 2026-12-28). Three that disagree, in
+          all 128 mixtures of an answer, a no, a failure and silence: the machine takes the
+          word of the first that can say.
       - [ ] A search has no limit in real time: a run that computes for ever ends with the
         test runner's limit, and its seed is not named. 60 s for a run was considered; it
         would be the one answer that depends on the machine.
@@ -2594,6 +2636,32 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
             came: the board's wire for it is not read, so `changed()` does not compile
             there.
+      - [x] A card that cannot read a sector after a cut, two cuts in a row, a card with
+            another life before, a clone: `drive_bad_days_test` lives such days at random
+            and holds that nothing that was safe is lost without a word. A volume that
+            writes never reads from a copy, and one that reads from a copy never writes.
+        - [ ] The first block of an exFAT or FAT32 volume that is lost waits for a
+              person's `repair_from_copies()`, and a logger on exFAT stops there. Inside a
+              partition that a readable table names today the block has a witness of the
+              present: with it the block could be written unasked.
+        - [ ] No copy: the first block of FAT12 and FAT16, a sector of a directory or of a
+              file, exFAT's only FAT, which holds the chain of its root. What was in it is
+              lost, and is said. Also a sector of both FATs, or the first block and a
+              sector of the first FAT together.
+        - [ ] A disk of 4096-byte sectors under blocks of 512 loses eight blocks at a cut,
+              and refuses to write a part of them: the table's second copy helps no more.
+        - [ ] `free_bytes()` over a FAT sector that cannot be read throws, though the
+              second FAT could tell the number.
+        - [ ] A card that was cut, or whose drive was held open when it met the lost
+              sector, is marked as in use, and then the second FAT is held to the weaker
+              rule of a cut: a sector of it that is older than one cut could pass.
+        - [ ] Unoptimized GCC (`-O0`) nests tasks that end at once on the stack. exFAT's
+              `extend()` still awaits `attach()` for each new cluster, and FAT's repair
+              `fat_next()` for each of a chain (`length`, `reserve`, `proves`), until a
+              sector has to be read. `drive_bad_days_exfat_test` in the standalone build
+              ends with a stack of 4 MiB and not with 2. No image is built so. Wanted with
+              the repair: a test that compares the depth on two volumes, one ten times as
+              large.
       - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
         know why a drive wants a file's name. The old wish, a drive that makes a mark of
         its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that
@@ -3011,9 +3079,34 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] A volume does not hear of a flush that failed for another volume on the same
             device, unless the program calls `other_flush_failed()`. `partition::slice`
             could pass it on (decision 0241, item 9).
-      - [ ] After a failed flush a device may show what it lost. A repair, or a program that
-            keeps two copies in files and starts again meanwhile, believes it: no cure is
-            known (both guides, "When `sync` fails").
+      - [x] A drive's `remove()` or `keep()` that had returned could be undone by a later
+            cut, after one failed flush in it: its second try believed what the disk
+            showed. `take_unsafe()` names what is in question, the drive keeps it, and its
+            next call that writes sends it again (decision 0241, item 11;
+            `drive_flush_test`).
+      - [x] exFAT: one lost sector of the root directory put every file of the card out of
+            reach, for `mount_from_copies()` too, as it was before (95 of 3,000 cuts).
+            It passes over such a sector and says that names may be missing
+            (`exfat_copies_test`).
+      - [ ] `fat`'s `mount_from_copies()` does not pass over a lost sector of a directory:
+            the files that stand behind it in that directory are out of reach (`io`).
+      - [ ] exFAT: with the FAT's first sector lost, which has the root's chain, nothing
+            of the volume can be read (8 of 3,000 cuts). A mount to save files could take
+            the root's first cluster and say that names may be missing.
+      - [ ] exFAT: with sector 0 and a sector of the bitmap both lost,
+            `repair_from_copies()` fails with `io` for ever: its look at the disk needs
+            the bitmap (1 of 3,000 cuts, two cuts in a row). The files can be read by
+            `mount_from_copies()`.
+      - [ ] The sentence of `io` ("see that it is still connected, and try again") names
+            no call that helps when a sector of exFAT's root is lost for good. The guide
+            and the README do.
+      - [ ] After a failed flush a device may show what it lost. A repair by another
+            program, one that was started again meanwhile, or a program that keeps two
+            copies in files, believes it: no cure is known (both guides, "When `sync`
+            fails").
+      - [ ] `open()` on a `fat::volume` that never mounted says `not_found`: a program
+            that did not look at `mount()`'s answer believes that its file is gone.
+            Wanted: `invalid_argument`, as `sync()` says.
 - [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
       copies, exFAT) over the finished disk of each other one and over a blank disk, whole
       and with a power cut at each write, and asks every reader: the new owner alone finds

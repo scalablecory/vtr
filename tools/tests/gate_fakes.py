@@ -28,6 +28,7 @@ class Alone(unittest.TestCase):
         self.given = self.put('presets_with_tests', return_value={})
         self.new_headers = self.put('new_headers', gate.gate_checks, return_value=[])
         self.size_steps = self.put('size_steps', gate.gate_checks, return_value={})
+        self.with_users = self.put('with_users', gate.gate_checks, return_value=[])
         self.model_tests = self.put('model_tests', gate.gate_checks, return_value=[])
         self.watch = self.put('Watch', gate.gate_watch).return_value
         self.watch.tests.return_value = contextlib.nullcontext()

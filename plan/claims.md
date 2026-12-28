@@ -523,13 +523,14 @@ Claude's reading, the protocol both leads follow:
   [`2026-12-27-quic-bad-link.md`](reviews/2026-12-27-quic-bad-link.md): the probe timeout
   that doubles, no fault. Beside it a patch for you: one small fault of `quic`'s endpoint
   (a damaged first Initial keeps a slot for 10 s), and other seeds for the three tests.
-- **PC lead, a thousand bad days for a drive** (2026-12-27, 12m's `simulation` item on
-  our loops over seeds, and the open sub-items of `fat`, `exfat`, `kept` and `drive` on
-  what a power cut leaves): `libraries/storage/`, tests and what they find in the code.
-  Not phase 12e's store, and nothing in `hal/`.
-- **PC lead, tools batch 27** (2026-12-28, N167, N168, C60, C61, C67, C69 and what a
-  component's gate says about its users): `tools/check.py` and what it calls,
-  `tools/mutate/`, `tools/commit_checks.py`. Nothing in `tools/ci/`.
+- **PC lead, a thousand bad days for a drive** (2026-12-27): has landed (0241 item 11,
+  0245 item 20): `libraries/storage/` opens after a cut that tore a sector of the
+  FAT, and `mount_from_copies()` and `repair_from_copies()` are new. What stays:
+  corrections and the open sub-items in 12m.
+- **PC lead, tools batch 27** (2026-12-28): has landed (N167, N168, C60, C61, C67, C69,
+  A48, A49, most of N170). New for your gates: when a public header changes, the step
+  `users` compiles the sources that include it, two minutes at most
+  (`tools/header_users.py`). What stays: corrections.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
   N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
   `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
@@ -554,17 +555,10 @@ Claude's reading, the protocol both leads follow:
     `platforms/aarch64-kernel/demo/guides_{desk,library,usb}_demo.cpp`, which
     `pi::computer` would replace. May we rewrite those three files and their `SOURCES` and
     `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
-- **PC lead, 12k's items 3 and 11** (2026-12-28, free since M5 is declared): what small
-  copies cost in an image, and a link-time optimized build tried once. In
-  `platforms/uefi-common/src/runtime.cpp` and its benchmark, one added line in each
-  freestanding file of `cmake/toolchains/`, and a preset only if the trial gains.
-  Anything else in `platforms/` stays yours.
-- **PC lead, a hundred names at once, and every printer found** (2026-12-28, 12m's open
-  sub-items under "Five of our loops say more than is so" and decision 0261's G; may take
-  decision 0281): many lookups at once without a socket for each, a search that says
-  whom it left out and misses less in a bad network, NSEC, when a patience begins. In
-  `libraries/net/dns`, `mdns`, `neighbors`, `net-config`, `net-config-testing`,
-  `web-client`. Nothing in `netstack`: its limit of 16 UDP sockets stays your question.
+- **PC lead, a hundred names at once, and every printer found** (2026-12-28): has landed,
+  decision 0281: a `net::machine`'s resolver puts many questions through at most 12
+  ports, a search says whom it left out, and NSEC. What stays: corrections and the open
+  sub-items in 12m. `netstack`'s limit of 16 UDP sockets stays your question.
 - **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`): has
   landed, decision 0279: `secrets::read_or_make_key`, `crypto::passphrase_box` (Argon2id,
   its memory the caller's), `uri::site`, `with_host` and `without_fragment`.

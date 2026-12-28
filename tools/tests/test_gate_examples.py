@@ -175,7 +175,7 @@ class Gate(gate_fakes.Alone, Tree):
                                 fails=('examples linux-asan',))
         self.assertEqual((status, len(self.ran)), (1, 3))
         self.assertIn('gate a: examples linux-asan failed', out)
-        self.assertTrue(out.endswith('gate a: FAILED\n'), out)
+        self.assertTrue(out.endswith('gate a: FAILED. Failed: examples linux-asan\n'), out)
         self.assertNotIn('examples linux-asan', gate.gate_record.load(self.root, 'times.json'))
 
     def test_it_refuses_a_component_of_which_more_changed(self):

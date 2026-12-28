@@ -17,6 +17,14 @@ constexpr bool names_exfat(std::span<const std::byte> s) noexcept {
       return false;
   return true;
 }
+// Whether it is a boot sector with FAT32's BS_FilSysType, as each system that formats writes it.
+constexpr bool names_fat32(std::span<const std::byte> s) noexcept {
+  constexpr char name[] = "FAT32   ";
+  bool same = s[510] == std::byte{0x55} && s[511] == std::byte{0xaa};
+  for (std::size_t i = 0; i < 8; ++i)
+    same = same && s[82 + i] == static_cast<std::byte>(name[i]);
+  return same;
+}
 } // namespace detail
 
 constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::uint32_t block_size,
@@ -79,16 +87,18 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> cache,
-                                                  std::span<std::uint32_t> upcase,
-                                                  mount_options o) {
+task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::byte> cache,
+                                                       std::span<std::uint32_t> upcase,
+                                                       mount_options o, copy_use copies) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
-  const io::block_geometry g = dev.geometry();
-  if (cache.size() < CacheSectors * g.block_size ||
-      reinterpret_cast<std::uintptr_t>(cache.data()) % g.buffer_alignment)
+  const io::block_geometry disk = dev.geometry();
+  if (cache.size() < CacheSectors * disk.block_size ||
+      reinterpret_cast<std::uintptr_t>(cache.data()) % disk.buffer_alignment)
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
+  if (copies != copy_use::read)
+    pass_over_ = nullptr;
   // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
   struct forget {
     D** device;
@@ -98,31 +108,32 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
     }
   } unless_mounted{&dev_};
   mem_ = cache;
-  ss_ = g.block_size;
-  limits_ = {
-      .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
+  ss_ = disk.block_size;
+  limits_ = {.sector_bytes = ss_,
+             .max_sectors = disk.max_transfer_blocks,
+             .alignment = disk.buffer_alignment};
   for (auto& e : cache_)
     e = {};
   closing_ = marked_dirty_ = set_dirty_flag_ = was_dirty_ = false;
-  flush_ = block::flush_state(g.volatile_cache);
+  flush_ = block::flush_state(disk.volatile_cache);
   l_ = {};
   ro_ = true; // nothing is written before the volume is checked
   label_size_ = 0;
-  // The main boot region. The backup, when that is damaged and still says that it is exFAT's:
-  // what formats or partitions a device writes sector 0, and may leave an old sector 12.
-  std::uint64_t base = 0;
-  result<layout> parsed = co_await boot_region(base, g.block_count);
-  if (!parsed && parsed.error() == error::not_exfat && g.block_count >= 24) {
-    auto first = co_await sector(0, kind::boot, access::read);
-    if (!first)
-      co_return std::unexpected(first.error());
-    if (detail::names_exfat({*first, ss_}))
-      base = 12;
+  // The main boot region, or the backup.
+  result<layout> parsed = std::unexpected(error::not_exfat);
+  error why = error::not_exfat; // what is wrong with the main one
+  for (std::uint64_t base = 0;; base = 12) {
+    parsed = co_await boot_region(base, disk.block_count);
+    if (parsed || base != 0)
+      break;
+    why = parsed.error();
+    if (!co_await backup_counts(why))
+      break;
   }
-  if (base != 0)
-    parsed = co_await boot_region(base, g.block_count);
   if (!parsed)
-    co_return std::unexpected(parsed.error());
+    co_return std::unexpected(why);
+  if (parsed->from_backup && parsed->num_fats != 1) // which FAT is in use only the main one says
+    co_return std::unexpected(error::unsupported);
   l_ = *parsed;
   // The root directory's size is its chain's length.
   root_ = {};
@@ -140,23 +151,35 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   if (auto r = co_await read_system_entries(); !r)
     co_return r;
   up_ = upcase_map(upcase);
-  if (auto r = co_await load_upcase(); !r)
-    co_return r;
-  ro_ = o.read_only || g.read_only;
+  if (auto r = co_await load_upcase(); !r) {
+    if (pass_over_ == nullptr || r.error() == error::unsupported)
+      co_return r;
+    up_.clear(); // these are the same on every volume (7.2.5.1)
+    for (char16_t letter = u'a'; letter <= u'z'; ++letter)
+      (void)up_.add(letter, static_cast<char16_t>(letter - u'a' + u'A'));
+  }
+  ro_ = o.read_only || disk.read_only;
   if (o.time != 0)
     time_ = o.time;
   next_free_ = 2;
   alloc_tried_ = 0;
-  was_dirty_ = (l_.flags & volume_flag::dirty) != 0;
+  // Whether it was dirty the backup cannot say, so it is taken for that; and the main region, where
+  // the mark is, has to be whole before anything is written.
+  was_dirty_ = (l_.flags & volume_flag::dirty) != 0 || l_.from_backup;
   needs_repair_ = !ro_ && was_dirty_;
-  if (!ro_ && !was_dirty_) {
+  if (l_.from_backup || (!ro_ && !was_dirty_)) {
     // The clusters of the bitmap, the up-case table and the root are allocated: one the
     // bitmap calls free would go to the next file, and mkdir zeroes what it takes (P12S-20).
+    // A bitmap that cannot be read needs a repair too, which makes it anew.
     auto ok = co_await system_clusters_allocated();
-    if (!ok)
+    if (!ok && ok.error() != error::io)
       co_return std::unexpected(ok.error());
-    needs_repair_ = !*ok;
+    if (ok && !*ok && l_.from_backup) // what the backup speaks of is not there any more
+      co_return std::unexpected(why);
+    needs_repair_ = !ro_ && (was_dirty_ || !ok || !*ok);
   }
+  if (l_.from_backup && copies == copy_use::never) // here, so that mount_from_copies() succeeds
+    co_return std::unexpected(error::reads_copy);
   if (!ro_ && !needs_repair_) {
     // The last step: a mount that fails before it leaves the volume clean. One that asks for a
     // repair has written nothing; the repair marks the volume.
@@ -362,10 +385,14 @@ task<result<void>> volume<D, CacheSectors>::next(dir_cursor& c, entry_info& out)
     std::uint64_t m = 0;
     kind mk = kind::dir;
     switch (scan_step(c, s, m, mk)) {
-    case step::miss:
-      if (auto r = co_await load(m, mk); !r)
-        co_return std::unexpected(r.error());
+    case step::miss: {
+      const auto loaded = co_await load_or_pass(c, m, mk);
+      if (!loaded)
+        co_return std::unexpected(loaded.error());
+      if (!*loaded)
+        s.pass_over();
       continue;
+    }
     case step::corrupt:
       co_return std::unexpected(error::corrupt);
     case step::ok:

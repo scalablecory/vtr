@@ -385,14 +385,31 @@ machine. What you may want to tell apart:
   call looks for the card again, so there is nothing to clean up. A card that goes away in
   the middle of a call and is back at once is `vtr::drive::error::was_away`: make the call
   again, and it uses the card as it is now
-  ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)).
+  ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)). When every call fails so
+  though the card is there, an exFAT card may have lost a part of its list of files:
+  `co_await drive.open_from_copies()` then lists and reads the others.
+- **`io_failure` with `e.is(vtr::drive::error::first_block_lost)`**: the card has lost the
+  block that says what is on it, as some do when the power goes while they write it. There
+  is an old copy, which may be of somebody's earlier files, so no call uses it by itself.
+  Ask the person. To save the files, `co_await drive.open_from_copies()` and read them:
+  look at each, since its bytes can be another file's. If nobody else has used the card
+  since, `co_await drive.repair_from_copies()` checks all of it and makes it usable again.
+  Your logger stops here on an exFAT card, whose first block is written each time. On
+  FAT32 it is not, and the logger goes on: take that for a card in a place where the power
+  fails.
+- **`io_failure` with `file_table_lost` or `copy_unproven`**: FAT has lost a part of the
+  list that says where files are, and the second list could not take its place. Files that
+  do not need that part are read as always. `what()` says which call helps.
+- **`drive.reads_copy()`** is true after a call that met such a block, also one that went
+  well: show it as a warning that the card is failing.
 - **`invalid_argument`**: the card holds something that is not for this drive, the file is
   longer than your memory, or a name is one that a file cannot have.
 - **`state_conflict`**: nothing known is on the card, as on a new one, or it needs a repair
   that a person has to allow: `e.is(vtr::drive::error::needs_repair)`.
 - **`malformed_data`**: the partition table or the volume is damaged. With
   `drive::error::changed` from an `append`, the card failed to save, and the file is
-  shorter than it was.
+  shorter than it was. With `beyond_repair` no repair can say which files are right:
+  `load()` those that you want to save elsewhere, then `erase_and_format()` the card.
 - **`out_of_space`**: the card is full, or there was no memory. `what()` says which.
 
 After an `append` that threw, some or all of the new bytes may be in the file. A program

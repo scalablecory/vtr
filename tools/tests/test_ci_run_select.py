@@ -135,6 +135,22 @@ class Targets(Fixture):
         self.assertIsNone(run.stage_build('linux-fuzz', run.Deadline(600), False, named=named))
         self.assertEqual(self.cmds, [['cmake', '--preset', 'linux-fuzz']])
 
+    def test_a_build_forgets_cached_stats_so_later_fingerprints_see_new_programs(self):
+        binary = Path(self.bdir, 'vtr', 'a', 'a_test')
+        binary.parent.mkdir(parents=True)
+        binary.write_text('old')
+        real = self.run_cmd
+        def run_cmd(cmd, log, timeout, cwd=None, env=None):
+            if '--build' in cmd:
+                binary.write_text('rebuilt')  # the build relinked it
+            return real(cmd, log, timeout)
+        with patch.dict(run._stat_cache, clear=True), \
+                patch.object(run, 'run_cmd', run_cmd):
+            before = run.stat_of(str(binary))
+            self.assertIsNone(run.stage_build('kvm-x86_64', run.Deadline(600), False,
+                                              select=['-LE', '^long$']))
+            self.assertNotEqual(before, run.stat_of(str(binary)))
+
 
 class Junit(Fixture):
     """stage_preset over a fixture junit report."""

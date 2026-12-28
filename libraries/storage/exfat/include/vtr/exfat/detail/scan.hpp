@@ -14,9 +14,10 @@ task<result<void>> volume<D, CacheSectors>::read_system_entries() {
   bm_ = {};
   upf_ = {};
   std::uint32_t up_sum = 0;
-  bool have_bm = false, have_up = false;
+  bool have_bm = false, have_up = false, passed_over = false;
   dir_cursor c = list(root_);
   for (;;) {
+    const std::uint64_t at = c.index;
     slot_pos p;
     std::uint64_t m = 0;
     const step st = dir_step(c, p, m);
@@ -31,10 +32,12 @@ task<result<void>> volume<D, CacheSectors>::read_system_entries() {
       break;
     const std::byte* s = fast(p.lba, kind::dir, access::read);
     if (s == nullptr) {
-      auto r = co_await sector(p.lba, kind::dir, access::read);
-      if (!r)
-        co_return std::unexpected(r.error());
-      s = *r;
+      c.index = at;
+      const auto loaded = co_await load_or_pass(c, p.lba, kind::dir);
+      if (!loaded)
+        co_return std::unexpected(loaded.error());
+      passed_over = passed_over || !*loaded;
+      continue;
     }
     const std::byte* d = s + p.offset;
     const auto type = std::to_integer<std::uint8_t>(d[0]);
@@ -63,6 +66,11 @@ task<result<void>> volume<D, CacheSectors>::read_system_entries() {
         label_size_ = to_utf8({u.data(), n}, label_);
       }
     }
+  }
+  if (passed_over && (!have_bm || !have_up)) { // files are read without either
+    bm_ = upf_ = {};
+    up_sum_ = 1; // not the empty table's: load_upcase() fails
+    co_return result<void>{};
   }
   if (!have_bm || !have_up)
     co_return std::unexpected(error::corrupt);

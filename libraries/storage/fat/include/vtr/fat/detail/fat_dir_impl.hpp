@@ -602,13 +602,16 @@ task<result<void>> volume<D, CacheSectors, Letters>::write_fsinfo() {
   // Cleared first: the sector call may evict, and an eviction may sync, which must not
   // come back here.
   fsinfo_dirty_ = false;
-  auto s = co_await sector(l_.fsinfo_sector, kind::boot, access::write);
+  auto s = co_await sector(l_.fsinfo_sector, kind::boot, access::overwrite);
   if (!s) {
     fsinfo_dirty_ = true;
     co_return std::unexpected(s.error());
   }
+  store_le32(*s, detail::fsinfo_lead); // all of it, unread: the rest is zeros by the format
+  store_le32(*s + 484, detail::fsinfo_struct);
   store_le32(*s + 488, free_count_);
   store_le32(*s + 492, l_.valid_cluster(next_free_) ? next_free_ : 0xffffffffu);
+  store_le32(*s + 508, detail::fsinfo_trail);
   // Written now, with the FAT group (a boot-kind sector is in no group of its own).
   for (std::size_t i = 0; i < CacheSectors; ++i)
     if (cache_[i].valid && cache_[i].lba == l_.fsinfo_sector && cache_[i].dirty)
