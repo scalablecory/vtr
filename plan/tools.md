@@ -3197,6 +3197,13 @@ Done:
   - [x] A shorter gate for a component of which only examples and guides changed: lint,
     release, and the changed examples on linux-asan (`--only
     lint,release,careless,examples`, `tools/gate_examples.py`; 40 s for one of `arena`).
+- [ ] **N-new.** Frame budgets that no build checks. 20 `*frames*.json` files hold budgets for
+  hosted builds without async frames (`GNU-Debug`, `Clang-RelWithDebInfo`), beside those
+  with `-async`; every hosted preset that runs these tests has `VTR_ASYNC_FRAMES` on, so
+  nothing reads the first ones. Copied ones in `drive` were up to ten times too wide, and no
+  check said so. Either one build with the option off checks them all (two builds of
+  `drive`'s two tests gave its numbers), or the keys go from every file. (A thousand bad
+  days for a drive, 2026-12-28.)
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
   - [x] `footprint.py diff OLD NEW --symbols --part NAME=REGEX` says what one saved image
