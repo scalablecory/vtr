@@ -25,6 +25,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   stored: Windows says in which store a change was, and the mark's holds no setting.
 - Fixed, found in the virtual machine: `installation::remove` left what a listener had set
   in the registry, and the next installation took it up. Now it is forgotten.
+- Fixed: when what a program does with `install_progress` threw during a removal, that
+  part of the removal was left out, and the step told again. Now each step is told once,
+  and done whoever throws.
 - Fixed, found by the first run in a real Windows 11 (in a virtual machine): the effect asked
   a part of the sound card for its settings instead of the output, and so never saw a knob.
   `testing::engine` had the same mistake, and gives the devices as Windows does now.

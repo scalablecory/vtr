@@ -11,10 +11,12 @@ freestanding and allocates nothing of its own: what it parses borrows from the t
 what it writes goes into the caller's arena. It is not the WHATWG URL standard (no IDNA,
 no lenient browser parsing) and does no I/O. [USAGE.md](USAGE.md) shows it in use.
 
-- `resolve_same_origin`: a link that a stranger wrote, as a whole address on the own site,
-  or refused; `same_origin` for two addresses. Held to a table of what a browser does.
+- `site`: the program's own address, checked once; `within` gives a link that a stranger
+  wrote as a whole address on that site, or refuses it. `resolve_same_origin` is the same
+  for one link, `same_origin` for two addresses. Held to a table of what a browser does.
 - `with_query` and `with_path` put names and values into an address, encoded; `encode`
-  does one, for a path, a query or a form.
+  does one, for a path, a query or a form. `with_host` exchanges the server, and
+  `without_fragment` leaves out the "#place".
 - `form`: a form's or query's values by name, decoded.
 - `explain` says for a person what is wrong with an address, without repeating a name and
   password in it; `find_mistake` gives the place.
@@ -33,22 +35,24 @@ no lenient browser parsing) and does no I/O. [USAGE.md](USAGE.md) shows it in us
 - Dot-segment removal, strict reference resolution and syntax-based normalization
   (case, percent-encoding, dot segments; http's and https's empty path and default port).
 
-API: `vtr/uri/text.hpp` (`with_query`, `with_path`, `form`, `explain`, and `encode`,
-`decode`, `resolve`, `normalize`, `resolve_same_origin` as `std::string`s), which includes
-the rest: `vtr/uri/uri.hpp` (`parse`, `parse_authority`, `parse_target`, `reference`,
-`split_absolute_target`, `origin_parts`), `vtr/uri/origin.hpp` (`same_origin`,
-`resolve_same_origin`, `stays_on`, `usual_port`), `vtr/uri/encode.hpp` (`encode`,
-`encoded_size`, `encode_into`), `vtr/uri/percent.hpp` (`decode`, `decodes_to`, `escapes`,
-`path_segments`, `query_params`), `vtr/uri/normalize.hpp` (`remove_dot_segments`,
-`resolve`, `normalize`), `vtr/uri/mistake.hpp` (`find_mistake`, `describe`). On its own:
-`vtr/uri/redirect.hpp` (`follow_redirect`), for who writes a web client.
+API: `vtr/uri/text.hpp` (`site`, `with_host`, `with_query`, `with_path`, `form`,
+`explain`, and `encode`, `decode`, `resolve`, `normalize`, `resolve_same_origin` as
+`std::string`s), which includes the rest: `vtr/uri/uri.hpp` (`parse`, `parse_authority`,
+`parse_target`, `without_fragment`, `reference`, `split_absolute_target`, `origin_parts`),
+`vtr/uri/origin.hpp` (`same_origin`, `resolve_same_origin`, `stays_on`, `usual_port`),
+`vtr/uri/encode.hpp` (`encode`, `encoded_size`, `encode_into`), `vtr/uri/percent.hpp`
+(`decode`, `decodes_to`, `escapes`, `path_segments`, `query_params`),
+`vtr/uri/normalize.hpp` (`remove_dot_segments`, `resolve`, `normalize`),
+`vtr/uri/mistake.hpp` (`find_mistake`, `describe`). On its own: `vtr/uri/redirect.hpp`
+(`follow_redirect`), for who writes a web client.
 
 ```cpp
 const std::string login = uri::with_query("https://shop.example/login", {{"next", page}});
 
+const uri::site home("https://shop.example/"); // once; throws when it is misspelled
 const uri::form sent(query);
-const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));
-redirect(next ? *next : home); // never the link itself
+const auto next = home.within(sent.text("next").value_or(""));
+redirect(next.value_or(home.address())); // never the link itself
 ```
 
 Examples: `examples/uri_first.cpp` (where a link goes), `examples/uri_links.cpp` (the
@@ -102,14 +106,17 @@ allocates, and nothing suspends.
 Only `text.hpp` throws: `std::bad_alloc` from each call when the heap is full, and
 `malformed_data` (`malformed`) from `with_query` and `with_path` for an address that is
 none, which is the program's own, not the stranger's; and `invalid_argument` from
-`with_path` for a name that no path can hold ("", "." and ".."). Every other function is
-`noexcept`, and what a stranger wrote is always answered with a value. A text that does
-not match the grammar is `std::nullopt` (the parsers) or `outcome::malformed`; an invalid
-escape is `outcome::invalid_escape`: both are input a peer sends as often as it likes
-(decision 0096 item 4.3). An arena whose memory refuses the result is `outcome::no_room`,
-with nothing written, but that `resolve_same_origin` may have taken the first of its two
-pieces: rewind. The arena is the caller's, over the caller's memory, so the caller decides
-what it means (a server's 500). There is no conversion boundary.
+`with_path` for a name that no path can hold ("", "." and ".."). A `site` throws
+`invalid_argument` with a `site_error` for an address on which no link could stay.
+`with_host` throws `malformed_data` for an address that is none or names no server, and
+`invalid_argument` for a host that is none. After a throw nothing has changed. Every other
+function is `noexcept`, and what a stranger wrote is always answered with a value. A text
+that does not match the grammar is `std::nullopt` (the parsers) or `outcome::malformed`;
+an invalid escape is `outcome::invalid_escape`: both are input a peer sends as often as it
+likes (decision 0096 item 4.3). An arena whose memory refuses the result is
+`outcome::no_room`, with nothing written, but that `resolve_same_origin` may have taken
+the first of its two pieces: rewind. The arena is the caller's, over the caller's memory,
+so the caller decides what it means (a server's 500). There is no conversion boundary.
 
 ## Limits and frames
 
@@ -155,7 +162,8 @@ address, and cuts there. No coroutines.
   percent-encoded.
 - Scheme-based normalization (6.2.3) beyond http and https; protocol-based (6.2.4).
 - An address built from a `reference`: `reference::write` joins parts that are already
-  escaped, and checks none of them. `with_query` and `with_path` encode what they add.
+  escaped, and checks none of them. `with_query` and `with_path` encode what they add, and
+  `with_host` checks it. No call exchanges the scheme or the port alone.
 - Public suffixes: whether two hosts belong to one owner (`a.example.co.uk` and
   `b.example.co.uk`) is not asked, only whether the origin is the same.
 
@@ -169,8 +177,8 @@ What each test covers is in [tests/README.md](tests/README.md).
 - Links and origins against a table of what a browser does with each: `uri_origin_test`;
   the table against a real browser, where there is one: `uri_browser_test`.
 - A redirect to every kind of address, also those that are refused: `uri_redirect_test`.
-- Encoding, `with_query`, `with_path`, `form`, and `explain` with names and passwords that
-  it must not repeat: `uri_text_test`.
+- Encoding, `site`, `with_host`, `with_query`, `with_path`, `form`, and `explain` with
+  names and passwords that it must not repeat: `uri_text_test`.
 - Properties over every entry point (what is recomposed is the input, normalizing twice is
   normalizing once, two readings of IPv6 agree), each allocation of exactly its size:
   `uri_fuzz`.

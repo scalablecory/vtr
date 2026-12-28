@@ -203,6 +203,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   at run time, or the promise needs a reading of all code there is, send that page to the
   lead for a reader first: a type that closes the set is usually the answer. In a mixed
   batch such an item comes after the small ones.
+- A design for a user who is no expert has a page, for each public call, before the first
+  line of code: (1) the call written wrongly in ten ways (arguments swapped, a unit
+  mistaken, the answer dropped, braces added until it compiles, a temporary kept): what
+  compiles, and what is lost? When something is lost without a word, the call's shape
+  changes, not its comment. (2) What is not the same at the next start: the folder, the
+  user, the clock, a second copy? (3) What does the person lose for good, and when are
+  they told? (4) For each message: what will its reader type, and is that right in every
+  case that gives it? Else it says what was seen and gives no command. (5) Which numbers
+  must they choose, and could they know them? (6) Whose ordinary set-up does a refusal
+  hit? (7) What do they believe afterwards that isn't so? The library's examples are
+  written second, right after the first calls work, and before its reader.
 - Code that answers before the program's own (a guard, a filter, a sign-in): before its
   cases, list what the server holds for a request (a place, a buffer, a frame, its own
   end) and try each with a client that never finishes. The frame of who does not need the
@@ -376,7 +387,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   what reads a stranger's bytes, when a connection or stream is ended, a client too) ask
   the lead for a fresh reader when the first tests are green, before mutants, documents
   and gates, and wait for the answer before the mutation run: a mutant shows that a line
-  is tested, never that a case is missing. The fixes of findings about lifetimes get a
+  is tested, never that a case is missing or that the test promises the wrong thing. A
+  test that ends its world at a certain line names what comes after that line. What a
+  reader calls unknowable goes into the reader's notes file, with its path in the report.
+  The fixes of findings about lifetimes get a
   second look by the same reader. A finding is repaired as a class: which other values of
   this field, and which other fields read the same way, do the same? A function that is
   taken apart gets the list of its refusals first, each with its new place. A finding that

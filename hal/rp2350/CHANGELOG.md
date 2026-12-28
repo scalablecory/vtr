@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `usb_device.hpp`: `usb_controller`, the USB controller as a device for `usb-device`, and
+  its model at the end of a simulated cable, `testing/usb_device_model.hpp`. A new
+  dependency on `usb-device`. Known hazards: what it assumes of flags, aborts and resets,
+  and a lost ACK of a control transfer's last packet.
+  Usage guide unchanged: it is for who writes a board's part.
 - Breaking: `clocks` is made from the chip, `rp::clocks clocks(rp::mapped_chip{})`, and
   finds its six blocks itself; `clocks::buses` is gone. A chip is anything with
   `at(address)`, `testing/clocks_model.hpp` too. The guide's boards are shorter by it.

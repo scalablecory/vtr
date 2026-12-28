@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `site` checks a program's own address once and throws for a misspelled one, saying what is
+  wrong; `site::within` keeps a link on it. `with_host` exchanges an address's server, and
+  leaves the old port, name and password behind. `without_fragment` leaves out the
+  "#place". The guide and its examples use them.
 - The usage guide's first program, `uri_first`, takes the links that you paste, in place
   of some that are written in it. It says nothing about one that a terminal may have cut.
 - `follow_redirect` (`vtr/uri/redirect.hpp`, decision 0261): the address that a server's

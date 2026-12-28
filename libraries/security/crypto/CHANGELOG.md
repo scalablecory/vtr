@@ -6,6 +6,16 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New: `passphrase_box` locks a file with words that a person knows, and opens it on any
+  computer. `make` refuses a cost with which words are soon tried, unless it is given as a
+  `weak_cost`; a stranger's file costs no more than the caller allows; a file that stays
+  shut says whether the words were wrong, the content is damaged or its end is missing.
+  Beneath it `argon2id` (RFC 9106), `argon2_cost` and `blake2b` (RFC 7693).
+- The example `crypto_backup` keeps its key with `secrets`: in one place for its user,
+  from whatever folder it is started, on Windows for this user alone too. It says when
+  it made one, and none for a file that is not there. The box is its user's alone to read.
+- Changed: `box::lock` takes `{.name = "letter.txt", .content = text}`. With two
+  arguments, name and content in the wrong order compiled, and the content was lost.
 - The example `crypto_backup` says that it cannot read a directory; it said
   `std::bad_alloc`. It reads a file to its end, whatever size the system gives for it, and
   takes back the file that a full disk did not let it finish. A box opens in another

@@ -152,6 +152,10 @@ Footprint gate: `rp2350_footprint`.
   anew but for its oscillators. `prepare` sets its tick and stops one that already runs,
   `start` begins the count again, `started_the_chip` says whether it was the cause. Its
   count comes from the crystal, and stops with it.
+- `vtr/rp2350/usb_device.hpp`: `usb_controller<Registers, Memory>`, the USB controller as a
+  device (12.7), which `usb-device`'s `device` drives (bodies in
+  `detail/usb_device_impl.hpp`). Full speed, one buffer for each direction of an endpoint,
+  polled; its interrupt only ends the processor's sleep.
 - `vtr/rp2350/earlier_program.hpp`: `end_earlier_program`, for a start-up. A debugger's
   restart resets the processor alone, so it stops the second core, the watchdog and every
   block but the flash's and the clocks', and lets every clock run again. Pins that a reset
@@ -164,7 +168,9 @@ Footprint gate: `rp2350_footprint`.
   `testing/i2c_model.hpp`, `testing/dma_model.hpp` (bodies in
   `testing/detail/dma_model_impl.hpp`), `testing/pwm_model.hpp`,
   `testing/watchdog_model.hpp`, `testing/i2s_ear.hpp` (what an amplifier hears on the three
-  wires of I2S), `testing/ticks_model.hpp` (the tick generators, which
+  wires of I2S), `testing/usb_device_model.hpp` (the USB controller at the end of a
+  simulated cable; bodies in `testing/detail/usb_device_model_impl.hpp`),
+  `testing/ticks_model.hpp` (the tick generators, which
   `pico2`'s simulated board uses), and `testing/model_bus.hpp`, the bus with the atomic
   aliases under all of the others.
 - `tests/dma_model.hpp`: only includes the DMA model, for an old path.
@@ -225,6 +231,10 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
   read the memory that would go back.
 - An I2S sound that ends anywhere but near zero clicks, and so does one that is stopped in
   the middle: the program fades it out first. The wires do not click by themselves.
+- `usb_controller` assumes what the datasheet leaves open about its flags, aborts and
+  resets; `tests/README.md` has the table. A host that misses the ACK of a control
+  transfer's last packet gives that request up, since the controller does not acknowledge
+  a repeated one.
 - A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
   `take_flags(sm).rx_stall` reports it.
 
@@ -234,6 +244,7 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
 - DMA: interrupt lines 1 to 3, the pacing timers, the CRC sniffer, the security
   configuration, aliases 1 and 2, byte swap, decrementing addresses, MODE endless; the
   UART and I2C DREQs are numbered but not used by those drivers.
+- USB: the host's side, double buffers, isochronous endpoints, low speed, remote wake-up.
 - UART: what `arm::pl011` leaves out (hardware flow control, DMA, formats other than
   8N1); `uart_switch` is called before the receiver's power changes, not after.
 - I2C: 10-bit addresses, the slave mode, high speed (3.4 MHz), general call and START
@@ -280,6 +291,12 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   each period and duty on the pins, that no pulse is cut, two outputs of one counter.
 - `rp2350_watchdog_test` (7 cases): the end of the count, what it resets, a tick that does
   not start, one that an earlier program left running.
+- `rp2350_usb_device_test` (27 cases): a host meets the device and reads its text, at each
+  moment of the program, with each packet lost, and with each open point of the datasheet
+  both ways; a host that goes on while the program is inside a call; a second request, one
+  that arrives during a call for the first, a halt and a packet taken back, cycle by
+  cycle.
+- `rp2350_usb_host_test` (1 case): `usb`'s host enumerates the device and reads its text.
 - `rp2350_target_probe` compiles every block for the Cortex-M33 over the real addresses.
 The models and cases are in `tests/README.md`; the mutation specs in `tests/mutations.json`.
 

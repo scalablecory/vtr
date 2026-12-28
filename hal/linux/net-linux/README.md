@@ -50,10 +50,11 @@ Footprint gate: `net-linux_footprint`
 - `src/console.cpp`: Ctrl-C and `kill`, and lines for the console. A program that calls
   neither does not link it.
 - `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file
-  that only its user can read, replaced whole, by one writer at a time. Linked by who
-  calls them (`web-server`, for its key). A program that is killed while it writes leaves
-  a file beside it for good, with the secret in it and for the same user alone:
-  `house.key` with a dot, sixteen digits and `.new` behind it. It may be removed.
+  that only its user can read, replaced whole, by one writer at a time: the calls of
+  `secrets`. Linked by who calls them (`web-server`, for its key). A program that is
+  killed while it writes leaves a file beside it, with the secret in it and for the same
+  user alone: `house.key` with a dot, sixteen digits and `.new` behind it. A write that
+  comes a minute later removes it. It does not say when others can write in the folder.
 
 ## Ownership, cancellation, allocation
 
@@ -116,9 +117,9 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - `net_linux_console_test` (5 cases): Ctrl-C and `kill` heard by all who wait, given back
   afterwards, and left alone where they are ignored or the program's own; a line for a pipe
   whose reader has gone.
-- `net_linux_secret_file_test` (6 cases): a file that is written, read and replaced for
-  its user alone, threads that write it at once, its lock between threads and programs,
-  what an interrupted write leaves, and what cannot be done.
+- `net_linux_secret_file_test` (8 cases): a file that is written, read and replaced for
+  its user alone, an open folder, a link, threads that write it at once, its lock between
+  threads and programs, what an interrupted write leaves, and what cannot be done.
 - `net_linux_links_netns` (`net_linux_links_test`, 15 cases), in a network namespace: the
   contract suite of a neighborhood; links, cables and addresses that come and go; a sleep,
   by a clock that the test sets on; which links and addresses count; that a link's socket

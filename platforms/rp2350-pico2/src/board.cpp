@@ -8,7 +8,9 @@
 
 extern "C" {
 void vtr_pico2_begin() noexcept;
-void vtr_pico2_rest() noexcept;
+void vtr_pico2_pins_rest() noexcept;
+// The same, unless serving.cpp has one that does more.
+[[gnu::weak, gnu::alias("vtr_pico2_pins_rest")]] void vtr_pico2_rest() noexcept;
 // link.ld: the levels of each list whose computer the program starts, constants in the flash.
 extern const vtr::rp2350::pin_levels __pico2_lists_start[], __pico2_lists_end[];
 }
@@ -31,4 +33,4 @@ void vtr_pico2_begin() noexcept {
 }
 
 // The program is over: each pin that it drove has the level of its list.
-void vtr_pico2_rest() noexcept { vtr::pico2::rest_pins(vtr::pico2::mapped_chip{}); }
+void vtr_pico2_pins_rest() noexcept { vtr::pico2::rest_pins(vtr::pico2::mapped_chip{}); }

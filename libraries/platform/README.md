@@ -14,6 +14,7 @@ USB host core. Nothing here touches a device: the drivers are in `hal/`, and
 | [`pci`](pci/README.md) | PCI and PCIe configuration over a platform's `config_access`; enumeration and resource assignment |
 | [`topology`](topology/README.md) | A description of the machine's CPUs, caches and NUMA nodes, from whatever the platform reports |
 | [`usb`](usb/README.md) | The USB host core: the `host_controller` concept, enumeration, hubs, recovery and the class drivers (CDC-ECM, HID keyboard) |
+| [`usb-device`](usb-device/README.md) | The other end of a USB cable: a board that a computer sees as a serial port |
 | [`serial-port`](serial-port/README.md) | Whole lines from a UART: a scale, a GPS receiver, a terminal |
 | [`serial-bus`](serial-bus/README.md) | Synchronous SPI and I²C for drivers that run to completion |
 | [`spi`](spi/README.md), [`i2c`](i2c/README.md) | Asynchronous, transaction-level SPI and I²C |
@@ -27,7 +28,7 @@ Which of `serial-bus` and `spi`/`i2c` a driver uses is in
 
 ## How they depend on each other
 
-`regs <- gpio`. Every other library here depends only on `core/` and `io/` (`buffer`,
+`regs <- gpio` and `usb <- usb-device`. Every other library here depends only on `core/` and `io/` (`buffer`,
 `coro`, `time`, `async-io`), or on nothing: `acpi`, `devicetree`, `regs` and
 `serial-bus` stand alone. The bus libraries never depend on `executor` (a checked rule).
 

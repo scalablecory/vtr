@@ -92,6 +92,16 @@ as a coroutine's local or by-value parameter.
   a watchdog's) has a table of all state that the weakest reset leaves, written with its
   design: what does the program use later, and what does the start-up use on its way? A
   row "written by us" names its test (`platforms/rp2350-pico2/tests/README.md`).
+- Code that must work while everything else fails (a panic's text, a safe state) has this
+  list before its code: (1) every entrance: a failed check, `std::terminate`, a failed
+  task, a fault, a full stack, `abort`, a return; (2) the state at each: before the
+  variables have values, inside a handler, in the middle of this code, a second time; (3)
+  each thing it leans on, dead: the clock, the memory, the stack, who takes the text; (4)
+  the harm first: the pins, then the text; (5) every witness a second and a minute later,
+  who watches as well as who comes after a restart or two; (6) a cut at any instruction,
+  and what the next program finds; (7) of a chain of ends the first is kept; (8) one test
+  runs the real handler to its last loop: an exit of the test board that comes earlier
+  hides what is behind it.
 - A driver written without its chip has a table of assumptions before any code: what it
   needs and the data sheet does not say, the source (somebody's measurement, searched
   for), what breaks if it is wrong, how the driver would notice. The model has a knob for

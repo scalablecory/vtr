@@ -357,6 +357,13 @@ class Careless(unittest.TestCase):
         self.assertEqual(got['from.txt is to.txt.part'][0], 'bad')
         self.assertIn('to.txt.part changed', got['from.txt is to.txt.part'][1])
 
+    def test_a_file_whose_name_is_another_one_each_time(self):
+        got = self.tries('cat "$1" > drawn.$$ && cat "$1" > same\nmv drawn.$$ out; rm same',
+                         FILES + '"$1" from.txt')
+        self.assertIn("another's same", got)
+        self.assertIn('from.txt is same', got)
+        self.assertEqual([one for one in got if 'drawn' in one], [])
+
     def test_a_key_that_was_there_before_and_is_made_anew(self):
         got = self.tries('[ "$(wc -c < key)" -ge 10 ] || echo fresh > key\ncat "$1"',
                          FILES + 'echo secret-secret > key\n"$1" from.txt')

@@ -1,6 +1,9 @@
 #include <cstddef>
+#include <vector>
 #include <vtr/bench/bench.hpp>
 #include <vtr/crypto/aes_gcm.hpp>
+#include <vtr/crypto/argon2.hpp>
+#include <vtr/crypto/blake2b.hpp>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/ed25519.hpp>
 #include <vtr/crypto/hmac.hpp>
@@ -32,6 +35,26 @@ BENCHMARK("crypto: sha-512 of 16 KiB", n) {
   for (std::uint64_t i = 0; i < n; ++i) {
     data[0] = static_cast<std::byte>(i);
     bench::do_not_optimize(crypto::sha512::hash(data));
+  }
+}
+
+BENCHMARK("crypto: blake2b-512 of 16 KiB", n) {
+  for (std::uint64_t i = 0; i < n; ++i) {
+    data[0] = static_cast<std::byte>(i);
+    bench::do_not_optimize(crypto::blake2b<>::hash(data));
+  }
+}
+
+// The arithmetic alone, in memory that the cache holds. A real cost waits for the memory too: the
+// README has the time of the named ones.
+BENCHMARK("crypto: argon2id, 64 KiB once through", n) {
+  constexpr crypto::argon2_cost cost{.memory_kib = 64, .passes = 1};
+  std::vector<crypto::argon2_block> memory(cost.blocks());
+  std::byte key[32];
+  for (std::uint64_t i = 0; i < n; ++i) {
+    data[0] = static_cast<std::byte>(i);
+    crypto::argon2id(key, std::span<const std::byte>(data).first(16), "saltsalt", cost, memory);
+    bench::do_not_optimize(key[0]);
   }
 }
 

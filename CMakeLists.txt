@@ -95,14 +95,15 @@ if(VTR_FREESTANDING)
     tests/freestanding/machine_probe.cpp tests/freestanding/raspberry_pi_probe.cpp
     tests/freestanding/fat_probe.cpp tests/freestanding/fat_drive_probe.cpp
     tests/freestanding/exfat_probe.cpp tests/freestanding/exfat_drive_probe.cpp
-    tests/freestanding/any_drive_probe.cpp tests/freestanding/raster_probe.cpp)
+    tests/freestanding/any_drive_probe.cpp tests/freestanding/raster_probe.cpp
+    tests/freestanding/crypto_probe.cpp tests/freestanding/usb_device_probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_adc vtr_gpio vtr_i2c vtr_pwm vtr_spi vtr_allocators vtr_http3 vtr_quic vtr_block vtr_fat
-    vtr_exfat vtr_any_drive vtr_flash vtr_kept vtr_x509_crypto vtr_log vtr_audio vtr_gain_curve vtr_signal_envelope vtr_wav
+    vtr_exfat vtr_any_drive vtr_flash vtr_kept vtr_crypto vtr_x509_crypto vtr_log vtr_audio vtr_gain_curve vtr_signal_envelope vtr_wav
     vtr_audio_effect vtr_audio_transition vtr_contour vtr_raster vtr_gpsdo vtr_hatproto vtr_nmea vtr_servo vtr_timebase
     vtr_robust vtr_stability vtr_estimation vtr_oscillator vtr_wide_text
     vtr_json vtr_qr vtr_uri vtr_field_coding vtr_arena vtr_gheap vtr_random vtr_telemetry
-    vtr_nvme vtr_pci vtr_e1000 vtr_xhci vtr_usb vtr_raspberry_pi vtr_virtio
+    vtr_nvme vtr_pci vtr_e1000 vtr_xhci vtr_usb vtr_usb_device vtr_raspberry_pi vtr_virtio
     vtr_network vtr_net_config vtr_ntp_keeper vtr_tls_connect vtr_web_client vtr_web_server
     vtr_warnings vtr_profile)
 

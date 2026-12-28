@@ -5,21 +5,33 @@ namespace vtr::audio_effect::windows {
 namespace {
 using step = install_step;
 
-// The removal, whose parts are all tried. Returns the first step that failed.
+template <class Call>
+bool succeeds(const Call& call) noexcept {
+  try {
+    call();
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+// The removal, whose parts are all tried, and the first step that failed. Each step is told once,
+// before it, and done also when whoever is told throws.
+// What it knows changes only outside of a `try`: Clang 20 for Windows can lose a value that is
+// changed in one, on the way of a second exception (LLVM #230940).
 class taking_back {
 public:
   explicit taking_back(const install_progress& progress) : progress_(progress) {}
   template <class Part>
-  void operator()(step of, const Part& part) {
-    try {
-      if (progress_ && last_ != of) // several parts may be of one step
-        progress_(of);
+  void operator()(step of, const Part& part) noexcept {
+    bool good = true;
+    if (progress_ && last_ != of) { // several parts may be of one step
       last_ = of;
-      part();
-    } catch (...) { // also what `progress` throws: the rest is to go all the same
-      if (!failed_)
-        failed_ = of;
+      good = succeeds([&] { progress_(of); });
     }
+    good = succeeds(part) && good;
+    if (!good && !failed_)
+      failed_ = of;
   }
   [[nodiscard]] std::optional<step> failed() const noexcept { return failed_; }
 
