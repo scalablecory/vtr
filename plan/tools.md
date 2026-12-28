@@ -2904,6 +2904,14 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
+  - [ ] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
+    break a rule and the first three stories. A shell loop with a process for each seed
+    did it eight times.
+  - [ ] `check.py gate --price` counts a preset that is not built in minutes, inside its
+    estimate (8 min 55 s to 18 min 44 s were told, 20 min 13 s it took), and proposes no
+    part that the gate itself then refuses (`bcm2835,dwc2,usb`).
+  - [ ] Its number for `tests linux-asan bcm2835` is 2 min 50 s, and it took 5 min 0 s.
 - [ ] **N165.** From the self-review of tools batch 25 (2026-12-27). At a load above 20
   `check.py precheck` takes 86 to 127 s, and that is when it is used.
   - [ ] It leaves the usage guides to its release check when that one runs, once it is

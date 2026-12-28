@@ -351,6 +351,10 @@ On the Windows PC (`uname -r` says `microsoft`):
 - When main has moved, merge it before the first full two-compiler run, not after. The merge
   is a call of its own: look at its result before you start jobs on the tree.
 - Splitting a file is a commit of its own, before the change that needed it.
+- While a reader reads, run `check.py warm` for the closing gates: cold presets took 8 of
+  a gate's 20 minutes, and its price does not count them.
+- The tests that a commit's message speaks of and the commit are two calls, or joined by
+  `&&` without a filter between them.
 - Read the brief again before the closing checks, not only before the report.
 - What can still change a header comes before the mutation run: both compilers, the header
   compiled alone, the 32-bit images, `ci.sh deps`. So does a reading of the README's
