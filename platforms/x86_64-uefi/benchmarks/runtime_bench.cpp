@@ -1,9 +1,9 @@
-// The no-OS runtime's memcpy, backward memmove and memcmp, timed on the machine they run
-// on (a QEMU image: the host's libc would measure something else), against the versions
-// they replaced (bytewise memcmp, `std; rep movsb` backward, rep movsb at every size).
-// memcmp compares equal buffers (a full scan); memmove copies with dst 8 bytes past src,
-// the overlap that takes the backward path. The write of the timer's deadline is timed too:
-// in a guest it leaves to the host. Then checks the runtime's results against
+// The no-OS runtime's memcpy, backward memmove, memcmp and memset, timed on the machine they
+// run on (a QEMU image: the host's libc would measure something else), against the versions
+// they replaced (bytewise memcmp, `std; rep movsb` backward, rep movsb and rep stosb at every
+// size). memcmp compares equal buffers (a full scan); memmove copies with dst 8 bytes past
+// src, the overlap that takes the backward path. The write of the timer's deadline is timed
+// too: in a guest it leaves to the host. Then checks the runtime's results against
 // bytewise references at every size to 300 and every alignment.
 #include <cstdint>
 #include <cstring>
@@ -29,14 +29,21 @@ __attribute__((no_builtin)) void* memcpy_rep(void* d, const void* s, std::size_t
   asm volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
   return r;
 }
+__attribute__((no_builtin)) void* memset_rep(void* d, int v, std::size_t n) {
+  void* r = d;
+  asm volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(v) : "memory");
+  return r;
+}
 
 alignas(64) unsigned char a[65536 + 64], b[65536 + 64];
 
 using cmp_fn = int (*)(const void*, const void*, std::size_t);
 using copy_fn = void* (*)(void*, const void*, std::size_t);
+using set_fn = void* (*)(void*, int, std::size_t);
 cmp_fn volatile cmp_runtime = &memcmp, cmp_old = &memcmp_bytes;
 copy_fn volatile move_runtime = &memmove, move_old = &memmove_std_rep, copy_runtime = &memcpy,
                  copy_old = &memcpy_rep;
+set_fn volatile set_runtime = &memset, set_old = &memset_rep;
 
 template <class F>
 std::uint64_t ps_per_call(F&& f, std::size_t n) {
@@ -84,6 +91,47 @@ void fill(std::size_t n) {
   for (std::size_t i = 0; i < n; ++i)
     a[i] = b[i] = static_cast<unsigned char>(i * 7 + 3);
 }
+
+// The small sizes that most calls have, with both pointers on a cache line and one byte
+// past it. memset's old form is rep stosb at every size.
+void small_rows() {
+  static constexpr std::size_t sizes[] = {0,  1,  2,  4,   7,   8,   12,   16,   24,
+                                          32, 48, 64, 128, 256, 512, 1024, 2048, 4096};
+  const auto line = [](const char* what, std::size_t n, std::uint64_t aligned, std::uint64_t off) {
+    vtr::platform::print("%-10s %5zu B aligned %5llu.%01llu ns, off by 1 %5llu.%01llu ns\n", what,
+                         n, static_cast<unsigned long long>(aligned / 1000),
+                         static_cast<unsigned long long>(aligned % 1000 / 100),
+                         static_cast<unsigned long long>(off / 1000),
+                         static_cast<unsigned long long>(off % 1000 / 100));
+  };
+  fill(sizeof a);
+  for (std::size_t n : sizes)
+    line("memcmp", n, ps_per_call([n] { (void)cmp_runtime(a, b, n); }, n),
+         ps_per_call([n] { (void)cmp_runtime(a + 1, b + 1, n); }, n));
+  for (std::size_t n : sizes)
+    line("memcpy", n, ps_per_call([n] { copy_runtime(b, a, n); }, n),
+         ps_per_call([n] { copy_runtime(b + 1, a + 1, n); }, n));
+  for (std::size_t n : sizes)
+    line("memset", n, ps_per_call([n] { set_runtime(a, 0x5a, n); }, n),
+         ps_per_call([n] { set_runtime(a + 1, 0x5a, n); }, n));
+  for (std::size_t n : sizes)
+    line("rep stosb", n, ps_per_call([n] { set_old(a, 0x5a, n); }, n),
+         ps_per_call([n] { set_old(a + 1, 0x5a, n); }, n));
+}
+
+// memset at every size to 300 and every offset in 16 bytes: the bytes asked for hold the
+// value's low byte, those around them what they held.
+bool memset_right() {
+  bool ok = true;
+  for (std::size_t n = 0; n <= 300; ++n)
+    for (std::size_t off = 0; off < 16; ++off) {
+      fill(n + 64);
+      ok &= set_runtime(a + 16 + off, 0x1a5, n) == a + 16 + off;
+      for (std::size_t i = 0; i < n + 64; ++i)
+        ok &= a[i] == (i >= 16 + off && i < 16 + off + n ? 0xa5 : b[i]);
+    }
+  return ok;
+}
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -99,8 +147,9 @@ int vtr::platform::app_main() noexcept {
     row("memcpy", n, ps_per_call([n] { copy_runtime(b, a + 32, n); }, n),
         ps_per_call([n] { copy_old(b, a + 32, n); }, n));
   }
+  small_rows();
   timer_rows();
-  bool ok = true;
+  bool ok = memset_right();
   unsigned char ref[400];
   for (std::size_t n = 0; n <= 300; ++n)
     for (std::size_t off = 0; off < 8; ++off) {

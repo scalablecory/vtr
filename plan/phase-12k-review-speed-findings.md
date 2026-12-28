@@ -103,9 +103,23 @@ instead, and 12k runs one worker.
         | hello-web, `/dashboard.js` (3 frames), 1 connection | not counted | 1.002 | 6.30 |
         | hello-web, `/dashboard.js`, 24 connections | not counted | 0.049 | 0.55 |
         | web app on Hyper-V's synthetic timer, 1 connection | 1.004 | not counted | 4.02 |
-  - [ ] Calls of `memcpy`, `memset` and `memcmp` of up to 16 octets, each per request: not
-        counted. They need counters in a measuring build of the runtime; item 3 is what
-        the number is for.
+  - [x] Calls of `memcpy`, `memmove`, `memset` and `memcmp`, per request (2026-12-28, the
+        PC): hello_web on KVM, 4 s of `wrk` for each row, a counter for each return
+        address and size in a runtime that is not committed. "Constant" is a size of up to
+        16 octets that the compiler knew. `/` is the plain text; `/dashboard.js` has 3.4
+        KB, the largest kind of answer tried. In brackets, after item 3's change to
+        `charconv`:
+
+        | | All | Up to 8 octets | 9 to 16 | 17 to 64 | Constant |
+        |---|---|---|---|---|---|
+        | HTTP `/`, 1 connection | 125 (66) | 106 (47) | 3 | 11 | 25 |
+        | HTTP `/dashboard.js`, 1 | 165 (103) | 130 (68) | 10 | 13 | 53 |
+        | HTTPS `/`, 1 | 162 (101) | 126 (67) | 14 | 11 | 41 |
+        | HTTPS `/dashboard.js`, 1 | 208 (145) | 160 (98) | 15 | 14 | 69 |
+        | HTTP `/`, 24 connections | 106 (63) | 90 (46) | 3 | 10 | 24 |
+        | HTTPS `/dashboard.js`, 24 | 181 (130) | 144 (96) | 12 | 12 | 65 |
+        | HTTP `/`, a connection for each | 221 (123) | 187 (93) | 6 | 15 | 74 |
+        | HTTPS `/`, a handshake for each | 1202 (975) | 546 (384) | 235 | 307 | 477 |
   - [x] `bench::hide` (`tools/bench/include/vtr/bench/bench.hpp`) hides an input from the
         compiler, which `do_not_optimize` does not: past it `40 + 2` is still 42 at
         compile time, on both compilers (2026-12-23). `virtio_bench`'s bursts use it, and
@@ -161,8 +175,45 @@ instead, and 12k runs one worker.
   - **Given up:** a second GHASH loop to maintain. Eight blocks, AVX2 and ciphering and
     hashing in one pass are left until these numbers ask for them.
 
-- [ ] 3. Memory functions in images (WR-H16, WR-H4).
-  - **Defect, two parts.** (a) The freestanding toolchain files compile with
+- [x] 3. Small calls of the memory functions in images are counted and timed; the
+      toolchains and the runtimes stay, and `charconv` makes two fewer for each number
+      (WR-H16, WR-H4).
+  - **Result** (2026-12-28, the PC). Both parts of the defect are real, neither is worth
+    its change. (a) Clang 20 makes the calls too: hello_web on kvm-x86_64 has 1,512 call
+    sites, 640 of them with a constant size of up to 16 octets. A request makes 24 to 69
+    such calls (item 1's table), about 2 ns each. (b) `memset` takes 4.7 ns for no octets,
+    8.0 for 16 and 18.2 for 64, `memcpy` 1.9, 1.9 and 2.5 (load 1.0, the fastest of 5
+    rounds). But about 30 of the 32 to 35 small `memset`s of a request had
+    no octets at all, the empty padding of `charconv`'s `format_decimal`.
+  - **What landed:** `format_decimal` writes a number's digits in place, with no `memset`
+    and no `memcpy`: 59 to 62 calls fewer for a kept-alive request at one connection, 43
+    to 52 at 24. hello_web's `.text` is 32 bytes smaller on kvm-x86_64 and the same on
+    qemu-aarch64. One to six `memset`s a request are left, so (b) has nothing to gain.
+  - **(a), a forced header, tried in a scratch build:** `memcpy`, `memmove` and `memset`
+    over their builtins take 21 to 58 calls from a request, by estimate 0.05 to 0.1 us of
+    about 10 at 24 connections; two rounds of requests a second, in turn with main,
+    showed no difference beyond the noise. hello_web's `.text` grew by 4,136 bytes, over
+    the budget. Such a definition must go through a second inline function: Clang leaves
+    out one that calls its own builtin.
+  - **The trap:** with `memcmp` in that header, the image was 120 KB smaller and panicked
+    at boot (mDNS could not join its group: a comparison had become "different"). Clang
+    has no intrinsic for `memcmp`, so `__builtin_memcmp` becomes a call of `memcmp`, which
+    is the inline definition itself. Claude's reading: that is no fault of Clang's. Its
+    manual says that a freestanding program provides the four functions, which its code
+    generation needs. So a `memcmp` written with the builtin calls itself without end,
+    which has no defined meaning; Clang's own guard against it sees only the direct form,
+    not the one through a second function. Nothing was reported.
+  - **Flags instead of a header:** `-fbuiltin` after `-ffreestanding` does nothing in
+    Clang (`.text` and call sites the same). In GCC it works: two Cortex-M images change
+    by -756 and -228 bytes, two RV32 ones by +148 and +69. Clang as a hosted compiler with
+    `__STDC_HOSTED__` set to 0 makes hello_web 32 KB (1.9%) smaller, and `hello_web_qemu`
+    passes, but loops become calls: 34 to 78 more a request at one connection.
+  - **The other runtimes:** `mps2-an505`, `riscv32-virt` and `rp2350-pico2` work octet by
+    octet, chosen for size, and have no start-up cost like `rep stosb`'s; the calls of (a)
+    are in their images too. `aarch64-kernel` shares the UEFI runtime's file.
+  - [x] `runtime_bench`'s new table (sizes from 0 to 4 KiB, on a cache line and one octet
+        past it) is in `platforms/x86_64-uefi/README.md`, from a quiet machine.
+  - **Defect, two parts (before).** (a) The freestanding toolchain files compile with
     `-ffreestanding` (`cmake/toolchains/x86_64-freestanding.cmake:18`,
     `aarch64-freestanding.cmake:22`, `cortex-m33-freestanding.cmake:27`,
     `riscv32-freestanding.cmake:33`), which implies `-fno-builtin`. A `std::memcpy` of two
@@ -410,15 +461,70 @@ instead, and 12k runs one worker.
     body and the answer, each ended at its own limit. **Given up:** simple scopes that
     disarm themselves.
 
-- [ ] 11. A link-time optimized build, tried once (WR-T9).
-  - **Defect:** no preset has it (`CMakePresets.json:33-157`), and no document found says
-    that it was tried. Calls between the small libraries stay calls. **Basis:** a guess.
+- [x] 11. A link-time optimized build is tried and measured; it ends without a preset
+      (WR-T9).
+  - **Defect (before):** no preset has it (`CMakePresets.json:33-157`), and no document
+    found says that it was tried. Calls between the small libraries stay calls. **Basis:**
+    a guess.
   - **Ends with no change if** hello_web on kvm-x86_64 is under 5% smaller and
     `http_bench` under 5% faster. The numbers are recorded all the same.
   - **Change:** a ThinLTO preset for Linux and one for the image, beside today's.
     **Budget:** no image grows. **Given up:** link time, and more binaries to keep right.
   - **Regression guard:** the image tests and footprint gates on the new presets; the wrap
     of `__cxa_throw`, the unwinder and the memory functions are the known hazards.
+  - **Tried** (2026-12-28, the PC; Clang 20, `-flto=thin` in scratch builds):
+    - **The image: no preset.** hello_web on kvm-x86_64 is 11.3% larger, not smaller
+      (`llvm-size`'s text 1,732,330 to 1,928,889 bytes). With `-import-instr-limit` at 0,
+      5, 10 and 30 it is 2.8, 3.0, 4.0 and 1.3% smaller; those four were linked, not
+      booted.
+    - **What does not link:** `boot_smoke`. `memcpy`, `vtr_panic_handler`, `vtr_cpu_index`
+      and `std::terminate` are undefined: LTO makes calls of them after the linker has
+      searched the archives. An image needs them kept by name before LTO is tried again.
+    - **The hazards, in hello_web's linked image:** 20 calls go to the wrap of
+      `__cxa_throw`, as without LTO. `__cxa_throw` and `vtr_exception_take` become weak,
+      with one definition each. No memory function calls itself. The image boots, and
+      `hello_web_qemu` passes all but HTTP/3, skipped for want of a curl that has it; the
+      throw, unwind and interrupt images pass. Four footprint gates fail, since the
+      symbols that they require are inlined away.
+    - **The Linux process** hello_web is 16.7% smaller (2,561,203 to 2,134,694 bytes). The
+      item sets no limit for it.
+    - **`http_bench`, instructions:** parsing a browser's request head -5.1 to -7.6%, a
+      4 KiB head -2.6%, round trips -2.2 to -5.4%, the scans and chunked decoding 0.
+    - **Linux: no preset.** `http_bench`'s median change over its 22 rows is -3.0%, under
+      the 5%; that measure was set before the run. A quiet machine (load 1.0 to 1.7), the
+      two builds in turn, the fastest of 3 runs, ns for each operation:
+
+      | `http_bench` | Without | ThinLTO | Change |
+      |---|---|---|---|
+      | parse a 480-byte browser request head | 266.1 | 224.6 | -15.6% |
+      | browser head, `head_parser`, split at each offset | 291.3 | 239.9 | -17.6% |
+      | browser head, `request_parser`, whole | 260.7 | 237.6 | -8.9% |
+      | browser head, `request_parser`, split at each offset | 301.0 | 265.8 | -11.7% |
+      | parse a 4 KiB request head | 986.7 | 971.8 | -1.5% |
+      | find head end, portable, 4 KiB | 1138.3 | 1124.9 | -1.2% |
+      | validate field values, portable, 4 KiB | 2210.9 | 2191.3 | -0.9% |
+      | find head end, SSE2, 4 KiB | 152.5 | 148.1 | -2.9% |
+      | validate field values, SSE2, 4 KiB | 143.1 | 142.6 | -0.3% |
+      | chunked decode, 64 KiB in 4 KiB chunks | 1991.9 | 2023.7 | +1.6% |
+      | round trip, four fields added per response | 275.8 | 267.1 | -3.2% |
+      | round trip, four fields from a prepared response | 249.4 | 230.9 | -7.4% |
+      | round trip, owned body, head in its headroom | 282.0 | 277.2 | -1.7% |
+      | round trip, owned body, no room for the head | 373.6 | 360.1 | -3.6% |
+      | round trip, eight pipelined GETs per read | 245.2 | 228.8 | -6.7% |
+      | static head image copied with the body | 8.1 | 8.2 | +0.1% |
+      | static head image borrowed as its own segment | 4.0 | 3.9 | -1.3% |
+      | request in memory, minimal GET | 252.7 | 246.4 | -2.5% |
+      | request in memory, minimal GET, prepared head | 233.7 | 220.1 | -5.8% |
+      | request in memory, 480-byte browser GET | 487.7 | 452.1 | -7.3% |
+      | request, arena pages from the heap with a spare | 253.5 | 245.9 | -3.0% |
+      | request, arena pages from a `paged_buffer_pool` | 264.8 | 256.7 | -3.1% |
+
+    - **Requests a second of the images** on KVM: no difference beyond the noise between
+      main, item 3's change (two rounds each) and ThinLTO (one round; the time ran out in
+      its second). At `/` over HTTP with 24 connections: 111,713 and 111,221; 111,139 and
+      112,525; 113,454.
+    - **Instead of a preset:** `cmake/README.md`, "Link-time optimization", says how
+      somebody switches it on for a Linux build of their own, and what it gives.
 
 - [ ] 14. The UDP receive of `iocp` that waits. Not from the review: found on 2026-12-24
       while `rio`'s guide was written. `hal/windows/iocp` alone.

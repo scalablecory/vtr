@@ -2959,6 +2959,12 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N171.** A tool that counts an image's calls of a runtime function for each
+  request, by return address and size: `memcpy`, `memset` and `memcmp` first. 12k's item 3
+  needed it, and wrote it by hand: a runtime that counts into a hash table, which QEMU's
+  monitor saves (`pmemsave`) before and after 4 s of `wrk`, and a script that names the
+  callers with the image's symbols. It found that `format_decimal` filled nothing, 30
+  times a request, which no profile had shown. (A worker's wish, 2026-12-28.)
 - [ ] **N170.** From the self-review of a secret that a program keeps (2026-12-28).
   - [ ] The gate of a component whose public header changed compiles its users on
     linux-gcc and runs nothing: `net-linux` leaked the name `vtr::secrets` into each
