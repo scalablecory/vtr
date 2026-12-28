@@ -25,8 +25,9 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   `testing_own_stack_test`, used by `crypto_aes_gcm_test` and `crypto_ecdsa_stack_test`).
 - `src/child_posix.cpp`, `src/child_windows.cpp`, `src/child_windows.hpp`: that child, by
   `fork` and on Windows by starting the program again (decision 0210 item 6). There a case
-  that takes other steps the second time fails the program, and a program that an uncaught
-  exception ends names it, which Microsoft's runtime does not
+  that takes other steps the second time fails the program; on its way there the child
+  prints nothing of a check that fails, which the parent has reported. A program that an
+  uncaught exception ends names it, which Microsoft's runtime does not
   (`tests/child_steps_windows.cpp`).
 - `tests/catch_on_stack_windows.py`: the Windows preset's compiler plugin and the guard in
   `vtr/core/panic.hpp` (decision 0210 item 9). Its mutations: `tests/mutations.json`.
