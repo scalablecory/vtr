@@ -16,6 +16,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
@@ -69,6 +70,9 @@ public:
 
   // What the server chose of `connect_options::alpn`; empty when it chose none.
   [[nodiscard]] std::string_view alpn() const noexcept { return block_->client().alpn(); }
+  // The last second in which the server's certificate is good, since 1970. It was checked when
+  // the connection was made: whoever keeps one for later use looks at this again.
+  [[nodiscard]] std::int64_t certificate_ends() const noexcept { return block_->checks().ends(); }
   // The server's address, for a stream that knows it.
   [[nodiscard]] auto peer_endpoint() const noexcept
     requires requires(const Stream& below) { below.peer_endpoint(); }

@@ -31,16 +31,21 @@ if(VTR_FREESTANDING)
       LABELS "netns;qemu;build-target:fridge_home_uefi" TIMEOUT 200)
     # What a search of the network costs: its functions in the image that has one, within 200 bytes
     # of what they take, and none in the one that has not. A change that needs more says why.
+    # report_to_hub names the browser in its type, and is the program's own with its web::client.
     set(search "vtr::mdns::|service_book|service_browser|stack_ears|browsers_port|mdns_port")
-    set(search_bytes_x86_64 49500)
-    set(search_bytes_aarch64 47200)
+    set(search "^(?!.*report_to_hub).*(${search})")
+    set(search_bytes_x86_64 46600)
+    set(search_bytes_aarch64 44700)
     add_test(NAME fridge_home_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:fridge_home_uefi>
       --require "browse_table.*::heard" --require "service_book.*::arrange"
       --max-text "${search}=${search_bytes_${VTR_UEFI_ARCH}}")
     add_test(NAME fridge_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:fridge_uefi>
-      --require "web::client" --forbid "${search}" --forbid "vtr::ip::igmp")
+      --require "web::client" --forbid "${search}" --forbid "vtr::ip::igmp"
+      # It sends a text: what a web::client needs for a body in pieces is not there.
+      --require "web::detail::exchange.*::send_text"
+      --forbid "::send_pieces|::reach_in_time|::skip_within|write_lease")
     set_tests_properties(fridge_home_footprint PROPERTIES
       LABELS "footprint;build-target:fridge_home_uefi" TIMEOUT 60)
     set_tests_properties(fridge_footprint PROPERTIES

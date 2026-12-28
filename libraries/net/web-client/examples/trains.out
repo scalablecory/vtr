@@ -1,9 +1,9 @@
 $ trains Utrecht
-  4 min  Rotterdam
- 11 min  Groningen
+  4 min  Rotterdam   11b
+ 11 min  Groningen   7
 $ trains Den Haag
-1:29: value of the wrong type (/0/minutes)
-  [{"to": "Delft", "minutes": "soon"}]
-                              ^
+1:42: value of the wrong type (/0/minutes)
+  [{"number": 5, "to": "Delft", "minutes": "soon"}]
+                                           ^
 $ trains Atlantis
-no trains: 404 Not Found
+https://trains.example/next?from=Atlantis: 404 Not Found

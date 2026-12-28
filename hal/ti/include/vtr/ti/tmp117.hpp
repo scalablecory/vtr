@@ -7,36 +7,36 @@
 //   configure        mode (continuous or shutdown), conversion cycle, averaging; written
 //                    and read back (verify_failed if the writable bits differ); a config
 //                    that is not valid() is out_of_range, before the bus
-//   start_one_shot   clears Data_Ready, then one conversion, after which the sensor shuts
-//                    down
+//   start_one_shot   ends what the sensor is doing and clears Data_Ready, then one conversion,
+//                    after which the sensor shuts down
 //   data_ready       Data_Ready (configuration bit 13; reading the register clears it)
 //   read             the temperature register; refuses the reset value 0x8000 (-256 °C:
 //                    no conversion has finished) and anything outside -60 to +160 °C
 //   measure          start_one_shot, wait for Data_Ready (bounded), read
+//   latest           a new reading, or why there is none; sets the sensor up when it has to
 //   soft_reset       configuration bit 1; waits 2 ms and for the EEPROM load (bounded)
 //
-// Every wait is a bounded number of delay::wait_us calls: `timing::poll_us` apart, at most
-// what the datasheet's worst case allows plus two polls. The registers this driver never
+// Every wait looks at once, then every `timing::poll_us`, and for the last time when the
+// datasheet's worst case is over. A look too early only says no: a register may be read during
+// a conversion and during the power-on load (7.5.1.1), and Data_Ready, cleared by the read
+// before the start, comes with the conversion's end (7.6.3). The registers this driver never
 // writes: the limits, the EEPROM and its unlock register (so it never programs the
 // EEPROM), and the offset.
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <vtr/serial_bus/serial_bus.hpp>
+#include <vtr/serial_bus/driver.hpp>
 
 namespace vtr::ti::tmp117 {
 
 namespace reg {
-inline constexpr std::uint8_t temperature = 0x00;
-inline constexpr std::uint8_t configuration = 0x01;
-inline constexpr std::uint8_t high_limit = 0x02;
-inline constexpr std::uint8_t low_limit = 0x03;
-inline constexpr std::uint8_t eeprom_unlock = 0x04;
-inline constexpr std::uint8_t offset = 0x07;
-inline constexpr std::uint8_t device_id = 0x0F;
+using word = serial_bus::register_of<std::uint16_t>; // each is 16 bits, MSB first
+inline constexpr word temperature{0x00}, configuration{0x01}, high_limit{0x02}, low_limit{0x03},
+    eeprom_unlock{0x04}, offset{0x07}, device_id{0x0F};
 } // namespace reg
 
 // EEPROM_Busy, bit 14 of reg::eeprom_unlock (SNOSD82D): set while the EEPROM is programmed
@@ -120,6 +120,13 @@ decode_temperature(std::span<const std::uint8_t, 2> b) noexcept {
   return temperature{v};
 }
 
+// The same for a program that reads register 0 with i2c::read_register<2>.
+constexpr serial_bus::result<temperature>
+decode_temperature(std::span<const std::byte, 2> read) noexcept {
+  return decode_temperature(
+      serial_bus::bytes(std::to_integer<int>(read[0]), std::to_integer<int>(read[1])));
+}
+
 struct timing {
   std::uint32_t poll_us = 1'000; // between two looks at a status bit; at least 1
 };
@@ -135,23 +142,26 @@ public:
 
   // The identity, then the EEPROM load. Returns the die revision (Device_ID[15:12]).
   serial_bus::result<std::uint8_t> probe() noexcept {
-    const auto id = read16(reg::device_id);
+    known_ = false;
+    const auto id = serial_bus::read_register(*bus_, reg::device_id);
     if (!id)
       return std::unexpected(id.error());
     if ((*id & 0x0FFFu) != device_id_value)
       return std::unexpected(serial_bus::device_error::wrong_id);
     if (auto r = wait_eeprom(); !r)
       return std::unexpected(r.error());
+    known_ = true;
     return static_cast<std::uint8_t>(*id >> 12);
   }
 
   serial_bus::result<void> configure(const config& c) noexcept {
     if (!c.valid())
       return std::unexpected(serial_bus::device_error::out_of_range);
+    owed_ = false;
     const std::uint16_t w = config_word(c, static_cast<std::uint8_t>(c.conversion_mode));
-    if (auto r = write16(reg::configuration, w); !r)
+    if (auto r = serial_bus::write_register(*bus_, reg::configuration, w); !r)
       return r;
-    const auto back = read16(reg::configuration);
+    const auto back = serial_bus::read_register(*bus_, reg::configuration);
     if (!back)
       return std::unexpected(back.error());
     if ((*back & cfg::writable) != w)
@@ -161,61 +171,98 @@ public:
   }
 
   // One conversion with the configured averaging (MOD = 11). The configuration is read
-  // first: an earlier result that nobody looked at (the part converts by itself from
-  // power-on) leaves Data_Ready set, only a read clears it, and `measure` would take that
-  // result for the new one.
+  // first: an earlier result that nobody looked at leaves Data_Ready set, only a read clears
+  // it, and `measure` would take that result for the new one. A sensor that is converting, as
+  // it does by itself from power-on, could end one just after that read. So it is shut down
+  // first, which ends the conversion under way (7.4.2), at the cost of two more transfers.
   serial_bus::result<void> start_one_shot() noexcept {
-    if (const auto cleared = data_ready(); !cleared)
-      return std::unexpected(cleared.error());
-    return write16(reg::configuration, config_word(cfg_, 3));
+    const auto now = serial_bus::read_register(*bus_, reg::configuration);
+    if (!now)
+      return std::unexpected(now.error());
+    if ((*now >> cfg::mod_shift & 3u) != 1) {
+      if (auto r = serial_bus::write_register(*bus_, reg::configuration, config_word(cfg_, 1)); !r)
+        return r;
+      if (const auto cleared = data_ready(); !cleared)
+        return std::unexpected(cleared.error());
+    }
+    owed_ = false;
+    return serial_bus::write_register(*bus_, reg::configuration, config_word(cfg_, 3));
   }
 
   // Data_Ready. Reading the configuration register clears it (and the alert flags).
   serial_bus::result<bool> data_ready() noexcept {
-    const auto v = read16(reg::configuration);
+    const auto v = serial_bus::read_register(*bus_, reg::configuration);
     if (!v)
       return std::unexpected(v.error());
     return (*v & cfg::data_ready) != 0;
   }
 
   serial_bus::result<temperature> read() noexcept {
-    std::array<std::uint8_t, 2> b{};
-    if (auto r = read_reg(reg::temperature, b); !r)
-      return std::unexpected(r.error());
-    auto t = decode_temperature(b);
+    const auto word = serial_bus::read_register(*bus_, reg::temperature);
+    if (!word)
+      return std::unexpected(word.error());
+    owed_ = false;
+    auto t = decode_temperature(serial_bus::bytes(*word >> 8, *word));
     if (!t && t.error() == serial_bus::device_error::bad_value)
       ++implausible_;
     return t;
   }
 
-  // A one-shot conversion, waited for: at most the averaged conversion's worst case plus
-  // two polls, then not_ready.
+  // A one-shot conversion, waited for: at most the averaged conversion's worst case, then
+  // not_ready.
   serial_bus::result<temperature> measure() noexcept {
     if (auto r = start_one_shot(); !r)
       return std::unexpected(r.error());
-    const std::uint32_t polls = conversion_max_us * conversions(cfg_.average) / t_.poll_us + 2;
-    for (std::uint32_t i = 0; i < polls; ++i) {
-      delay_->wait_us(t_.poll_us);
-      const auto ready = data_ready();
-      if (!ready)
-        return std::unexpected(ready.error());
-      if (*ready)
-        return read();
+    if (auto r = wait(conversion_max_us * conversions(cfg_.average),
+                      [this]() noexcept { return data_ready(); });
+        !r)
+      return std::unexpected(r.error());
+    return read();
+  }
+
+  // What the sensor has measured since the last look, for a program that looks now and then
+  // and that nothing may stop: a sensor that is missing, was plugged in only now or lost its
+  // power is set up here, so there is no start to write beside it. The sensor converts by
+  // itself as `wanted` says, whatever its mode. Look less often than its cycle.
+  //
+  // Each look reads the configuration first. When it is not `wanted`, this is probe() and
+  // configure(), whose errors it returns, and then `empty`: the first measurement comes later.
+  // `empty` too when no conversion has ended since the last look. So a temperature is always a
+  // new one, and one that the bus failed to bring is there at the next look. The identity is
+  // checked when the sensor is set up, and at the first look if no probe() came before. Only a
+  // sensor that is just starting is waited for, for as long as probe() does. `not_ready`, once,
+  // for one that lost its power before it gave such a late value, when `wanted` is the
+  // factory's setting.
+  serial_bus::result<temperature> latest(config wanted) noexcept {
+    wanted.conversion_mode = mode::continuous;
+    if (!wanted.valid())
+      return std::unexpected(serial_bus::device_error::out_of_range);
+    const auto now = serial_bus::read_register(*bus_, reg::configuration);
+    if (!now)
+      return std::unexpected(now.error());
+    const bool set_up = (*now & cfg::writable) == config_word(wanted, 0);
+    owed_ = owed_ || (*now & cfg::data_ready) != 0; // configure() takes it back
+    if (!set_up || !known_) {
+      if (auto r = probe(); !r)
+        return std::unexpected(r.error());
     }
-    ++timeouts_;
-    return std::unexpected(serial_bus::device_error::not_ready);
+    if (!set_up) {
+      if (auto r = configure(wanted); !r)
+        return std::unexpected(r.error());
+    }
+    if (!owed_)
+      return std::unexpected(serial_bus::device_error::empty);
+    return read();
   }
 
   // The configuration returns to the EEPROM's (factory: continuous, 1 s, 8 averages);
   // the driver's copy follows.
   serial_bus::result<void> soft_reset() noexcept {
-    if (auto r = write16(reg::configuration,
-                         static_cast<std::uint16_t>(
-                             config_word(cfg_, static_cast<std::uint8_t>(cfg_.conversion_mode)) |
-                             cfg::soft_reset));
-        !r)
+    const auto now = config_word(cfg_, static_cast<std::uint8_t>(cfg_.conversion_mode));
+    if (auto r = serial_bus::write_register(*bus_, reg::configuration, now | cfg::soft_reset); !r)
       return r;
     delay_->wait_us(reset_us);
+    owed_ = false;
     cfg_ = config{mode::continuous, 4, averaging::x8, false};
     return wait_eeprom();
   }
@@ -225,44 +272,29 @@ public:
   [[nodiscard]] constexpr std::uint64_t implausible() const noexcept { return implausible_; }
 
 private:
-  serial_bus::result<void> read_reg(std::uint8_t r, std::span<std::uint8_t, 2> b) noexcept {
-    const std::array<std::uint8_t, 1> p{r};
-    if (auto x = bus_->write_read(p, b); !x)
-      return std::unexpected(serial_bus::to_device_error(x.error()));
-    return {};
+  // Until `ask()` says yes; not_ready, and counted, after limit_us.
+  template <class Ask>
+  serial_bus::result<void> wait(std::uint32_t limit_us, Ask ask) noexcept {
+    const auto done = serial_bus::wait_until_us(*delay_, limit_us, t_.poll_us, ask);
+    timeouts_ += !done && done.error() == serial_bus::device_error::not_ready;
+    return done;
   }
-  serial_bus::result<std::uint16_t> read16(std::uint8_t r) noexcept {
-    std::array<std::uint8_t, 2> b{};
-    if (auto x = read_reg(r, b); !x)
-      return std::unexpected(x.error());
-    return static_cast<std::uint16_t>(std::uint16_t{b[0]} << 8 | b[1]);
-  }
-  serial_bus::result<void> write16(std::uint8_t r, std::uint16_t v) noexcept {
-    const std::array<std::uint8_t, 3> w{r, static_cast<std::uint8_t>(v >> 8),
-                                        static_cast<std::uint8_t>(v)};
-    if (auto x = bus_->write(w); !x)
-      return std::unexpected(serial_bus::to_device_error(x.error()));
-    return {};
-  }
-  // EEPROM_Busy (unlock register bit 14), polled until clear: at most eeprom_busy_max_us.
+  // EEPROM_Busy (unlock register bit 14) until it is clear.
   serial_bus::result<void> wait_eeprom() noexcept {
-    const std::uint32_t polls = eeprom_busy_max_us / t_.poll_us + 2;
-    for (std::uint32_t i = 0; i < polls; ++i) {
-      const auto v = read16(reg::eeprom_unlock);
+    return wait(eeprom_busy_max_us, [this]() noexcept -> serial_bus::result<bool> {
+      const auto v = serial_bus::read_register(*bus_, reg::eeprom_unlock);
       if (!v)
         return std::unexpected(v.error());
-      if ((*v & unlock_eeprom_busy) == 0)
-        return {};
-      delay_->wait_us(t_.poll_us);
-    }
-    ++timeouts_;
-    return std::unexpected(serial_bus::device_error::not_ready);
+      return (*v & unlock_eeprom_busy) == 0;
+    });
   }
 
   I2c* bus_;
   Delay* delay_;
   timing t_;
   config cfg_{mode::continuous, 4, averaging::x8, false}; // the factory configuration
+  bool known_ = false;                                    // probe() has found this part here
+  bool owed_ = false; // latest() saw Data_Ready, which its look cleared, and has no value yet
   std::uint64_t timeouts_ = 0, implausible_ = 0;
 };
 

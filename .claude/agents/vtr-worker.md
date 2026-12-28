@@ -36,7 +36,8 @@ the lead's messages are lost with it. This file stays.
   with `--only lint,tests,release`, a library that nothing changes any more first, while
   you go on with the rest; in the closing call whatever changed since. A component in
   which only tests changed that nothing else includes: `--only lint,release`, and its
-  tests on one compiler. A header under
+  tests on one compiler. One in which only examples and guides changed:
+  `--only lint,release,careless,examples`, which refuses any other. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
@@ -99,6 +100,8 @@ the lead's messages are lost with it. This file stays.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
   harness allows shell edits, and `cp` over a source is one. So is a Python script that
   writes them, which no hook sees: several small edits go in one call as several Edits.
+  An Edit whose strings end in a space loses it (`lines =[`, a mutation entry, two CMake
+  lists): end them at a word.
 - **A change to when memory goes back**, or to anything that depends on time: run the
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
@@ -374,6 +377,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   loses a user's data or hides a failure is repaired in the batch, however low the reader
   ranked it. For a fast path that may answer before the full one, give the reader the list
   of what may come first, with the test of each.
+- That first look is one for each new piece of code, not one for the batch, and the report
+  says for each file which look was its first. Write the questions for the reader before
+  the code and answer each with a test yourself; the reader gets the list and what is
+  left. For whatever has two halves or shares a port, the list is a table: every way to
+  end against everybody who is still there. For a device: what if it was already so before
+  the program began, stops in the middle, or never stops? For a promise about what comes
+  over a wire: what can come, when, who looks when, and what nobody can see; the reader
+  gets that table before there is code. For what judges (a test helper,
+  a check, a gate): each thing that it can be asked against each way in which it could
+  stay silent, and each sentence that it prints against what else could be so. A finding
+  is repaired as its cell of such a table, not as the reader's case.
 - A sentence with "never", "none" or "always" in a README or a header is tried in every
   fallback branch, with the ways it can fail listed first. A hazard named in the README is
   no test of it.
@@ -530,7 +544,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   prints the marker leaves the loop running for good). To wait for a process you started
   that is not a background job of yours, run `tools/wait.py --pid PID --cap 0` as one (in
   the foreground a call waits at most 100 s, then prints the command that resumes). When a
-  turn ends while a job runs, say which job and that the report is still to come.
+  turn ends while a job runs, say which job and that the report is still to come. A job
+  that hangs sends no notice: start each under `timeout`, at some five times what it should
+  take (a gate: its upper estimate), so that a notice always comes.
 - Never filter a check's output to its last lines or to those that match `FAIL`: a test
   that is not in a preset is neither. Read the log it names, or its summary, whole. A
   commit message names a preset only from the log's line for that test.
@@ -557,8 +573,7 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Forks you start share your tree. Give each a set small enough to run its own checks
   (mutation specs included) before it reports, and state the edit rule in its brief:
   files change only through Write and Edit; a script may compute content into the
-  scratchpad, which the fork then Writes. An Edit whose strings end in a space loses it
-  (it broke a mutation entry and two CMake lists): end them at a word. A mutation entry is a claim until `mutate.py`
+  scratchpad, which the fork then Writes. A mutation entry is a claim until `mutate.py`
   shows it `[killed]`; commit only run entries. A bound that you loosen in a test is in
   your report, with its reason.
 - A design with two knobs or limits of one kind puts their ranges side by side and says why
@@ -705,7 +720,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   it); when it is skipped although a required library changed, the output names the
   cheaper check. While a batch is open, `check.py gate --changed`; a finished item is
   gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its log), not
-  only its last lines, and fix them all before the next run.
+  only its last lines, and fix them all before the next run. That holds for an early gate
+  too: a line that is left there, without its reason in your notes, is found again by the
+  closing gate, which then runs twice.
 
 ## Before you report
 

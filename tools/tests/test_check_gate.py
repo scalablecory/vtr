@@ -82,6 +82,17 @@ class StandaloneInputs(Fixture):
                          {'b', 'core', 'a', 'e'})
         self.assertEqual(gate.cmake_dep_names('libraries/core/b', self.root), {'c'})
 
+    def test_a_link_to_the_tree_it_lies_in_is_not_followed_nor_a_build_folder_read(self):
+        a = Path(self.root, 'libraries/core/a')
+        a.joinpath('up').symlink_to(self.root, target_is_directory=True)
+        self.write('libraries/core/a/examples/CMakeLists.txt', 'vtr_require(d)\n')
+        for name in ('build', '.git'):
+            self.write('libraries/core/a/%s/x/CMakeLists.txt' % name, 'vtr_require(stale)\n')
+        found = sorted(gate.cmake_lists(a))
+        self.assertEqual(found, [str(a / 'CMakeLists.txt'), str(a / 'examples/CMakeLists.txt')])
+        self.assertEqual(gate.cmake_dep_names('libraries/core/a', self.root),
+                         {'b', 'core', 'a', 'e', 'd'})
+
     def test_required_components_count_transitively(self):
         self.assertEqual(gate.standalone_inputs('libraries/core/a', self.root),
                          {'libraries/core/' + n for n in ('a', 'b', 'c', 'core', 'e')})
@@ -383,6 +394,15 @@ class Script(unittest.TestCase):
             self.assertTrue(gate.gate_script('release bench', ['x']))
         self.assertIn(skip, printed.getvalue().splitlines())
 
+    def test_a_standalone_build_s_tests_have_the_settings_of_every_other_run(self):
+        for cmd, of_a_test in ((['ctest', '--test-dir', 'b'], True), (['cmake'], False)):
+            with patch.object(check, 'run', return_value=(0, '$ x\n', 1.0)) as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertTrue(gate.gate_script('x', cmd))
+            env = run.call_args.kwargs.get('env') or {}
+            self.assertEqual((env.get('PYTHONUNBUFFERED'), 'vtr-t-' in env.get('TMPDIR', '')),
+                             ('1', True) if of_a_test else (None, False))
+
 
 class HeaderSet(gate_fakes.Alone):
     """A header set (cmake/registry.json's header_sets) gates through its covering
@@ -652,6 +672,8 @@ class InteropAndSlowest(unittest.TestCase):
                 patch.object(check, 'build', return_value=True), \
                 contextlib.redirect_stdout(out):
             self.assertTrue(gate.gate_tests_on(preset, 'quic', slowest))
+        # The settings of `check.py test`.
+        self.assertEqual(run.call_args.kwargs['env']['PYTHONUNBUFFERED'], '1')
         command = run.call_args.args[0]
         return command[command.index('-R') + 1], out.getvalue()
 
@@ -775,12 +797,19 @@ class Precheck(unittest.TestCase):
             for answer, status in ((0, 0), (1, 1), (2, 0)):
                 with patch.object(gate_checks.sweep, 'alone', return_value=answer) as alone:
                     got, out, ran = self.precheck(changed=changed)
-                self.assertEqual((got, len(ran)), (status, len(self.ALL)))
+                # and the names in the detail namespaces of all components are compared
+                self.assertEqual((got, sorted(map(str, ran))), (
+                    status, sorted(map(str, [*self.ALL[:-4], [], 'precheck detail names',
+                                             *self.ALL[-3:]]))))
                 self.assertEqual(alone.call_args.args[0], [changed[0]])
                 self.assertEqual('FAILED (headers alone)' in out, status == 1)
+            with patch.object(gate_checks.sweep, 'alone', return_value=0):
+                got, out, _ = self.precheck(changed=changed, failing=['precheck detail names'])
+            self.assertEqual((got, 'FAILED (detail names)' in out), (1, True))
             with patch.object(gate_checks.sweep, 'alone') as alone:
-                self.precheck(changed=changed[1:])
+                _, _, ran = self.precheck(changed=changed[1:])
             alone.assert_not_called()
+            self.assertNotIn('precheck detail names', ran)
 
     def test_a_header_that_was_not_checked_fails_where_its_component_is_built(self):
         header = 'libraries/net/tcp/include/vtr/tcp/a.hpp'

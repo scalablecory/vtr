@@ -53,7 +53,8 @@ struct responder_host {
     VTR_ASSERT(s.has_value());
     sock = std::move(*s);
     st.join_group(mdns::group);
-    mdns::config c{.seed = random::key{0x6d64, reinterpret_cast<std::uintptr_t>(&st)}};
+    // Another for each host, and the same in each run of the test.
+    mdns::config c{.seed = random::key{0x6d64, net::interface_address(&st).value}};
     c.hostname = name;
     c.on_link = &net::interface_on_link;
     r.emplace(sock, n.ex, pool, &net::interface_address, &st, c, mdns::no_observer{}, frames);

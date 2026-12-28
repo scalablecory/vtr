@@ -1,16 +1,15 @@
 // Reads the time from a DS3231 clock chip, on a simulated I2C bus with the chip on it.
 #include <array>
 #include <cstdio>
-#include <vtr/serial_bus/serial_bus.hpp>
+#include <vtr/serial_bus/driver.hpp>
 #include <vtr/serial_bus/sim.hpp>
 
 // The program, written from the chip's data sheet. The registers from 0x00 on are seconds,
 // minutes, hours, weekday, day, month and year, two decimal digits to a byte.
 void show_time(vtr::serial_bus::i2c_endpoint auto& chip) {
-  const std::array<std::uint8_t, 1> first_register{0x00};
   std::array<std::uint8_t, 16> r{};
-  if (!chip.write_read(first_register, r)) {
-    std::puts("the clock does not answer");
+  if (const auto done = vtr::serial_bus::read_registers(chip, 0x00, r); !done) {
+    std::printf("no time: %s\n", describe(done.error()));
     return;
   }
   if (r[0x0f] & 0x80) { // it has stood still since somebody set it: a flat battery

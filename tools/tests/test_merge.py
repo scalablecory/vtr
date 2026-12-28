@@ -79,7 +79,7 @@ class Fixture(unittest.TestCase):
                 self.write(p, page(p))
         for tool in ('tools/check-deps/docs_check.py', 'tools/decisions.py', 'tools/mutate.py',
                      'tools/lint/source_lint.py', 'tools/lint/py_lint.py',
-                     'tools/ci/unit_tests.py'):
+                     'tools/tool_tests.py'):
             self.write(tool, CHECK)
         self.write('tools/check.py', TEST)
         (self.root / 'tools/check.py').chmod(0o755)

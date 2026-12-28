@@ -23,5 +23,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   own trouble, in place of a server that is silent or hung up, on a network that knows it.
 - The guide tests its programs on a network that the test makes up, with a web server of a
   few lines (`network-testing`).
+- An https connection is kept for the next request, as a plain one is, and every one that
+  is kept goes by itself when its time is over: 90 seconds, `client_options::keep_for`, or
+  less when the server says so. A POST may use one whose last request is less than a
+  second old.
+- `web::error::maybe_done`: what is not to be sent twice went out, and no answer came. It
+  takes the place of `cut_off`, `no_memory` and this machine's own trouble there.
+- An answer that outlives its client ends the program and says so.
+- `web.post(address, web::file("garden.jpg"))`: what is sent may come in pieces, from a
+  file or a class of the program's own, and never lies in memory whole. A program that
+  sends none so has none of its code. `web::piece_source`, `web::file`,
+  `web::file_error`, `web::error::body_too_short`.
+- A server that says no before it has all of a large body is heard, and is sent no more; a
+  413 was a connection that broke.
+- The connection of an answer without a body, to a HEAD or a DELETE, is kept too.
+- `options.extra = {{"Accept", "text/plain"}}` no longer compiles: the list was gone after
+  its line. Write it in the call, or keep an array; none is `web::fields()`.
 - Known hazard (README): An address from a stranger reaches your own network.
 - Known hazard (README): A kept connection trusts its server a little.

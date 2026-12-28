@@ -212,11 +212,13 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A31.** Every entry gets a timeout scaled from its oracle, so a hanging mutant is
   killed fast; today only a script mutant's is scaled (36d1ca924). (From the uring
   exchange self-review, 2026-12-18.) What exists (tools batch 9, 2026-12-23): 300 s for a
-  "cmd"; for a script's mutant 5 times the baseline, at least 20 s; for a "test" only twice
-  its ctest TIMEOUT, 1,200 s by default. Of the 628 mutant runs of "test" oracles in the
-  PC's `times.json`, 3 took more than 5 times the baseline and 20 s (96 s for a 14 s
+  "cmd"; for a script's mutant 5 times the baseline, at least 20 s; for a "test" only
+  twice its ctest TIMEOUT, 1,200 s by default. Of the 628 mutant runs of "test" oracles in
+  the PC's `times.json`, 3 took more than 5 times the baseline and 20 s (96 s for a 14 s
   baseline the longest), so 10 times the baseline's run, at least 60 s, would have cut
-  none: pass it as `check.py test --timeout`, which bounds the run and not the build.
+  none: pass it as `check.py test --timeout`, which bounds the run and not the build. Seen
+  again (a chip on a wire, 2026-12-27): 15 entries of `i2s`, estimated at 42 to 104 s,
+  took about seven minutes, with two stretches of two minutes in which none ended.
 - [ ] **A32.** Measure the scaled mutant limit's constants (5 times the baseline, 20 s
   floor) under two build-heavy agents' load. (From the mutate tool items self-review,
   2026-12-15.)
@@ -999,6 +1001,16 @@ Done:
 - [ ] **C26.** `check.py gate` refused at its budget suggests the split by `--presets` that
   fits, not `--yes`; and its estimate counts a cold preset (none built since the last
   merge) at its cold build time. (From the 12g leftovers 3 self-review, 2026-12-27.)
+- [ ] **C80.** `check.py precheck NAME` also runs clang-tidy on the `.cpp` files that
+  the branch changed, when linux-clang is configured; it only looks whether they have a
+  compile command today. Capturing coroutine lambdas in a test were told at the closing
+  gate, over an hour after they were written; that gate's tidy step took 7 s for the 59
+  files of seven components, on a built tree. (From the self-review of a chip on a wire,
+  2026-12-27.)
+- [ ] **C81.** `check.py precheck NAME` also runs the `*_frames` tests of NAME whose
+  program is built (about 2 s each). A new coroutine in `usb::sockets` had no budget: that
+  was told by the closing gate, over three hours after its commit, and the gate had to run
+  again. (From the self-review of a Pi in a screenful, 2026-12-27.)
 
 ## D. footprint.py and image sizes
 
@@ -2290,6 +2302,11 @@ Done:
 - [x] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed, and
   `--fix --whole` refuses a file under `plan/`: on a whole file it had rewrapped other
   sessions' paragraphs, 1,760 lines of 12m's file among them. (12l usage6, 2026-12-25.)
+- [ ] **G75.** `usage.py check`, which `commit_checks.py` runs, also tells of a changed
+  guide what `check_release.py` finds in its shape and its grade: a first section that
+  does not open with a whole example, a gap that the README does not state. The commits of
+  two guides passed it, and the gate's release step refused both. (From the self-review of
+  a Pi in a screenful, 2026-12-27.)
 
 ## H. Perf, bench and the lock
 
@@ -2844,6 +2861,84 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N163.** From the self-review of a test that finds its seed (2026-12-27).
+  - [ ] `check.py gate` passes when each mutation entry of the branch has a verdict, also
+    one of older code, and does not say how many are of older code; a line in its summary
+    with `mutate.py --skip-proven` would.
+  - [ ] `tools/traces.py --base REV`: builds the simulated tests at REV and here, runs
+    both with `VTR_TRACE_OUT`, and prints "N worlds in M programs, K programs differ",
+    each with how many of its worlds. A program that differs from itself from one start to
+    the next is named as that. It was a scratch script of 40 lines and 18 minutes with 8
+    jobs; it is the proof for any change to the simulator, the executor or a clock.
+  - [ ] `tools/more_seeds.py FILE:LINE --seeds 300`: runs a test's loop over seeds in a
+    changed copy, each seed in a process of its own, and lists the seeds that fail with
+    the first line of each. By hand it took three tries: a loop without braces, a build
+    that failed and old programs that ran in its place. 5 of 19 loops failed. Once a loop
+    is a `sim::search` it needs only the number.
+  - [ ] `check.py gate testing` says that there is no such component, and not what does
+    test `tools/testing`: its tests' names, on windows-clang too, and
+    `affected-tests` of its headers.
+- [ ] **N162.** From the self-review of tools batch 24 (2026-12-27).
+  - [ ] `check.py gate NAME --price` says what the gate would take, and runs nothing.
+  - [ ] `tools/gate.py`'s steps are a table, before another step is added: each is now
+    named in some eight places of `cmd_gate`.
+- [ ] **N160.** What tools batch 24 found silent and left (2026-12-27). Unknown names and
+  options given twice were tried on `check.py`, `footprint.py`, `mutate.py`, `merge.py`
+  and `usage.py`; these four remain.
+  - [ ] `footprint.py check BINARY` without a rule says "ok". A CMake caller may pass an
+    empty list on purpose, so look at the callers first.
+  - [ ] `footprint.py` with a binary that is not there ends with a traceback (exit 1), not
+    with a line that names the file.
+  - [ ] `mutate.py --only N -p nosuch` ignores the preset for an entry with a `cmd`.
+  - [ ] `check.py test --plan` ignores `--repeat`, `--show` and `--yes`.
+- [ ] **N161.** `py_lint.py` reports an operator with a space on one side only
+  (`lines =[`). An Edit whose strings end in a space loses it: six lines of tools batch 24
+  came out so, and no lint looks at spaces. A scan by `tokenize` of the `=`, `+=`, `-=`
+  and comparison operators with both neighbors on one line finds 10 such lines in 732
+  files, each a fault, and no false alarm. Beside those six they are in
+  `libraries/time/robust/examples/robust_sensors.py`, `tools/winvm/proof.py`,
+  `tools/x509-certs/generate.py` and `research/blue-edge-in-oklch/blue_edge.py`.
+  (Self-review of tools batch 24, 2026-12-27.)
+- [ ] **N159.** A test sees the same settings however it is run. `check.py test NAME` sets
+  `PYTHONUNBUFFERED` for it; `--repeat`, ctest and `ci.sh` do not. `fridge_first_runs`
+  failed under the first alone, each time, and passed 4 of 4 with `--repeat`, which
+  looked like a flake. Python's own web server had said one line more; `example_net.py`
+  is repaired. (A check round, 2026-12-27.)
+  - [x] `check.py test`, `--repeat` and the gate start a test by one function,
+    `check.run_test`, with the same environment and a temporary directory of its own; and
+    `run_example.py` keeps the variable from the program that it compares.
+  - [ ] `ci.sh` and ctest by hand: `tools/ci/run.py` and `CMakePresets.json` (the Linux
+    lead's; `plan/briefs/windows-pc-notes.md` says what is needed).
+- [x] **N158.** From the self-review of the kept connections (2026-12-27).
+  - [x] `check.py test`, `build` and `gate` refuse a second `-p`, or take both: they ran
+    the last one alone and said nothing. A broken test was committed so. Refused, for each
+    option with one value, in `check.py`, `footprint.py`, `mutate.py`, `merge.py`,
+    `probe.py` and `usage.py` (`tools/once.py`).
+  - [x] `footprint.py diff` names an unknown target within a second. This item said that
+    it ended with 0, which did not reproduce: it ended with 2, but only after the base was
+    built.
+  - [x] `--repeat N` counts the different outputs of a test by line.
+  - [x] `check.py warm` takes a number of jobs, and leaves out what the gate named does
+    not build.
+  - [x] A check that no two components define one name in one `detail` namespace:
+    `web-client` and `web-server` both had `vtr::web::detail::line`, and no program could
+    use both (`tools/lint/detail_names.py`, 2 s, when a public header changed). Of 2485
+    such names none is in two components; two pairs of functions share a name and differ
+    in their parameters, and are left out. Not seen: overloads with as many parameters of
+    other types count as a clash, and names in sources are not looked at.
+- [x] **N156.** `check.py list --users NAME` says at its end that it leaves out the tests
+  of other libraries, and prints the command that runs them,
+  `check.py test --dependents NAME -p PRESET`. It lists compositions alone, by design
+  (`tools/component_users.py`), so for `web-client` it named the fridge, and not
+  `web-server`'s two tests that have a client in them, which no longer compiled.
+  `--dependents web-client --plan` names all seven on linux-clang. (Self-review of the
+  kept connections, 2026-12-27.)
+- [x] **N157.** `tools/probe.py FILE --cxx clang` compiles FILE with the definitions of
+  the libraries that it links, says which, and refuses a `--flags` with another value. It
+  had compiled without `VTR_ASYNC_FRAMES`, which the libraries have: a coroutine's frame
+  had two layouts in one program, and one with `network-testing` ended with "assertion
+  failed: has_value" in `coro/task.hpp`. (Self-review of the kept connections,
+  2026-12-27.)
 - [x] **N1.** `tools/probe.py` with a target's or preset's flags: `--like TARGET` (it was
   there), `-p PRESET` with the preset's own compiler and options, a cross preset too, and
   `--at DIR` for a changed header or one that no component owns yet. (From the workers'
@@ -3073,49 +3168,68 @@ Done:
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
 - [ ] **N154.** From the self-review of a device's program on a desk (2026-12-27).
-  - [ ] After a crash of the machine, one command that finds what a build left half
-    written: objects, archives and programs that are empty or begin with zeros. `ninja`
-    took a `clipboard_day` of 18 MB of zeros for built. Until then a build folder that was
-    being written goes as a whole.
-  - [ ] `check.py gate` prices a step that never ran here from the same step on another
-    preset, or from the number and kind of its tests, before that of another component: it
-    refused three times for 8 min 56 s that were 16 s.
-  - [ ] `check.py test` shows the last output of a script test that timed out.
-  - [ ] A worktree's `build/` goes when its self-review is merged: `merge.py` says so, or
-    does it. 91 worktrees held 187 GB, and the disk ran full.
-  - [ ] No tool's search of the tree follows a link: `glob` with `**` does. A link in
-    `build/scratch` to its own worktree kept `gate.py`'s `cmake_dep_names` busy for 80
-    minutes in a commit (that one is repaired with the batch "a disk in one line").
-  - [ ] `commit_checks.py` ends a tool test that takes ten times its usual time, and names
-    it: nobody was told for those 80 minutes.
+  - [x] After a crash of the machine, `tools/half_written.py [--delete]` finds what a
+    build left half written: objects, archives and programs that are empty, begin with
+    zeros or have lost their end. `ninja` took a `clipboard_day` of 18 MB of zeros for
+    built. The compiler cache is left out: ccache makes a broken result anew by itself.
+  - [x] `check.py gate` prices the tests of a component that never ran on a preset from
+    its tests on other presets of the sort, else from the middle one of all components of
+    all checkouts: from the one component timed here it refused three times for 8 min 56 s
+    that were 16 s.
+  - [x] `check.py test` shows the last output of a script test that timed out: a script's
+    print was held back in its buffer, and lost when ctest ended it.
+  - [x] `merge.py builds` says which worktrees' build folders can go, since their
+    self-review is merged, and deletes them by name; `check.py` warns under 40 GB of free
+    space. 91 worktrees held 187 GB, and the disk ran full.
+  - [x] No tool's search of the tree follows a link: `py_lint.py` refuses an added
+    `recursive=True` and `followlinks=True` (`glob` with `**` follows, `pathlib` does not;
+    `tools/` had one more, over QEMU's directory). A link in `build/scratch` to its own
+    worktree kept `gate.py`'s `cmake_dep_names` busy for 80 minutes in a commit (that one
+    is repaired with the batch "a disk in one line").
+  - [x] `commit_checks.py`, and `merge.py check` with it, ends a tool test that takes ten
+    times its usual time, and names it with what it was doing (`tools/tool_tests.py`;
+    nobody was told for those 80 minutes).
+  - [ ] `ci.sh deps` runs `tools/ci/unit_tests.py` without that limit.
+- [x] **N155.** From the self-review of a disk in one line (2026-12-27).
+  - [x] `check.py gate` goes by its upper estimate when most steps are guessed: it said
+    "likely 11 min" of eight components, 39 of whose 41 steps had never run there, and was
+    stopped after 29 minutes with 27 steps to start.
+  - [x] A shorter gate for a component of which only examples and guides changed: lint,
+    release, and the changed examples on linux-asan (`--only
+    lint,release,careless,examples`, `tools/gate_examples.py`; 40 s for one of `arena`).
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
-  - [ ] `footprint.py diff --elf OLD NEW` compares two saved images or two targets, with
-    parts named by regular expressions. The merge base has no new image, so today's `diff`
-    cannot say what one costs over another; four scratch scripts did.
-  - [ ] `footprint.py repeats IMAGE`: symbols grouped by their name without template
+  - [x] `footprint.py diff OLD NEW --symbols --part NAME=REGEX` says what one saved image
+    costs over another, by parts. The comparison of two files was there already; the parts
+    were four scratch scripts.
+  - [x] `footprint.py repeats IMAGE`: symbols grouped by their name without template
     arguments, with count, sum and largest.
-  - [ ] `rewrap.py` leaves "Usage guide unchanged:" at the start of its line, where the
-    release check looks for it.
-- [ ] **N149.** From the self-review of a device that joins a real network (2026-12-27).
-  - [ ] A namespace trial as a tool, from the parts of `tools/netns/example_net.py`: a
+  - [x] `rewrap.py` (tools batch 22 did this) leaves "Usage guide unchanged:" at the start
+    of its line, where the release check looks for it.
+- [x] **N149.** From the self-review of a device that joins a real network (2026-12-27).
+  - [x] A namespace trial as a tool, `tools/netns/cable_trial.py` over `sweep.py`: a
     program, the server's options, and a list such as `3:off 14:on` for the cable; it
     prints both logs as one, by time. With a sweep over the length of an outage: a fault
     that showed only from 11 to 16 s was found by chance.
-  - [ ] `usage.py refresh` keeps each `...` of an output where the lines around it still
-    match, and prints what it could not place.
-  - [ ] `check.py warm` gives the jobs of a finished preset to the others: linux-asan
-    built alone on one job for eight minutes.
-  - [ ] `commit_checks.py --commit` refuses a message file that is older than the last
+  - [x] `usage.py refresh` keeps each `...` of an output where its line, or the lines
+    around it, still match, and prints what it could not place.
+  - [x] `check.py warm` gives each preset four jobs at least, so that with few jobs they
+    build one after another: linux-asan built alone on one job for eight minutes. That a
+    finished preset gives its jobs to the others needs ninja 1.13's job server; 1.11 is
+    here. With eight jobs the last preset may still build on four.
+  - [x] `commit_checks.py --commit` refuses a message file that is older than the last
     commit.
 - [ ] **N148.** From the self-review of a drive's smaller erase (2026-12-27).
-  - [ ] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
+  - [x] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
     differs by less than 1 % though the programs do different things: one of them links
-    the other's steps. By hand it was 42 KB in an image that calls `erase_whole_disk()`,
-    and it is about 29 KB still for an `any_drive` (105,272 and 105,288 bytes).
+    the other's steps. By hand it was 42 KB in an image that calls `erase_whole_disk()`.
+    Over both tables of the tree it names one pair, `drive`'s `append()` with all letters
+    and with `ascii_letters`, 576 bytes apart: a choice, not another call's steps.
+  - [ ] An `any_drive` links about 29 KB of another call's steps (105,272 and 105,288
+    bytes by hand). No `sizes.json` has it, so `--alike` cannot show it: its rows first.
   - [x] `check.py precheck` says that it ran no clang-tidy, and what does (tools batch
     22).
-  - [ ] `frames.py budget` refuses a key that ends in `-async` already.
+  - [x] `frames.py budget` refuses a key that ends in `-async` already.
 - [ ] **N147.** A build folder that exists follows its preset. When a preset gains or changes
   a cache variable, ninja's regeneration keeps the old value, and `check.py` and `ci.sh`
   build and pass in a configuration that `main` does not have: `VTR_ASYNC_FRAMES` stayed
@@ -3555,10 +3669,11 @@ Done:
   - [x] Kept low, by decision: the lines of hello-web's program in the wide layout (21),
     which touch each other, and the parts of the studio's previews (18 to 23). These are
     pictures of a page, though a click on one gives it a color of its own.
-- [ ] **N153.** `examples/website/tests/mutations.json` #166 survives ("the code and what
-  is beside it do not end together", by `website_first_test`): nothing tests that the code
-  on the first page ends with what is beside it. It survived before N152 too, at
-  `05771dac5`. (Tools batch 22's follow-up, 2026-12-27.)
+- [x] **N153.** `website_first_test` asks that the code on the first page ends with what
+  is beside it, over 800 pixels, and that the link there ends less than 100 above, so
+  `examples/website/tests/mutations.json` #166 ("the code and what is beside it do not end
+  together") is killed. The old check asked only for one direction. (Tools batch 22's
+  follow-up, 2026-12-27.)
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given

@@ -20,6 +20,44 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A test that finds its seed** (2026-12-27, decision 0275). `sim::search(1000, test)`
+  runs a test once for each seed, stops at the first that breaks a rule, and tells that
+  run message by message. In your simulator's datagram there are lines that report each
+  message to a watcher, and whether somebody took it where it came, and
+  `datagram_network::config()`, so that the weather can change during a run: no draw
+  changes (twelve trace hashes from before hold). `VTR_SEED=6` runs
+  seed 6 alone. `check.py` and `mutate.py` drop it, so that nothing is judged by one seed;
+  [a patch](../reviews/2026-12-27-ci-drops-vtr-seed.patch) does the same in
+  `tools/ci/run.py`, which is yours. Until then a search says that only one seed was run,
+  but ctest shows a passing test's output only with `-V`.
+  - **For `netstack`, if you want it:** [a
+    patch](../reviews/2026-12-27-netstack-outage.patch) puts the bulk transfer's 20 seeds
+    on `sim::search` and adds a case in which nothing passes for 0.3 to 8 s in the middle
+    of the upload (50 seeds; the bulk cases take 0.7 s together). `tcp` with no
+    retransmission timer after the first timeout still passes the 20 uploads; the new case
+    breaks at seed 1, with 41,944 of 2,097,152 bytes received. It is no hole in your
+    tests: at least seven of `tcp`'s own cases fail with that fault.
+- **A test sees the same settings however it is run, but for `ci.sh`** (2026-12-27, tools
+  batch 24, N159). `check.py test`, `--repeat` and the gate now start ctest through one
+  function, `check.run_test`: unbuffered Python output and a temporary directory of the
+  test's own. `tools/ci/run.py` starts it with neither (its ctest commands of the preset
+  stages, `ctest_streamed`, and the rerun of a failed test alone), and so does `ctest` by
+  hand. A failure under one of them alone looks like a flake. Not changed, as it is yours:
+  `"environment": {"PYTHONUNBUFFERED": "1"}` in the `base` test preset of
+  `CMakePresets.json` would cover every `ctest --preset`, and `test_tmp.given` gives the
+  directory. In `tools/mutate/cli.py` two things are changed: an option given twice is
+  refused (`tools/once.py`), and `--match` that finds no entry fails.
+- **Tools for many worktrees on one disk** (2026-12-27, tools batch 23, after a full disk
+  stopped this PC). `tools/merge.py builds` lists whose build folders can go and why the
+  others stay, `--delete NAME` deletes one's; `tools/half_written.py` finds what a crash
+  left half written; `check.py` warns below 40 GB of free disk, on your machine too.
+  `commit_checks.py` ends a tool test at ten times its usual time and prints where it was:
+  one had run for 80 minutes. It refuses a message file older than the last commit, also a
+  good one written before a rebase (`touch` it). For yours,
+  [a patch](../reviews/2026-12-27-unit-tests-limit.patch) gives `tools/ci/unit_tests.py`
+  the same limit, and keeps the times of files that passed alone: today a file that fails
+  at once has that time as its usual one. It applies to main, and was not run in a full
+  `ci.sh deps`; after it, most of `tools/tool_tests.py` can go.
 - **`netstack` keeps its IPv4 neighbors over a short cable outage** (2026-12-27; yours,
   not repaired). When another machine has the same address after the cable is back, as a
   router that was exchanged, the first answer takes 5.12 s, since the old hardware address
@@ -1317,14 +1355,29 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   `net::system_network` asks for it at both places; who opens `uring`'s streams directly
   has to. Wanted in `hal/linux/uring/include/vtr/uring/net.hpp`: `set_nodelay(bool)`, as
   the native stack's streams have it.
-- Two faults in `http::client` (`detail/client_read.hpp`), found by a reader of
-  `web-client`, which works around both:
+- Three gaps in `http::client` (`detail/client_read.hpp`), found by a reader of
+  `web-client`, which works around each:
   - Bytes behind the head of an answer without a body are dropped, and `reusable()` stays
     true. `HTTP/1.1 204 No Content\r\n\r\nxxxx` in one segment, then a second request on
     the connection: the rest of what the server sends there is read as its answer. The
     same behind `Content-Length: 0` and an answer to HEAD. Proposed: in `receive`, where
     the phase becomes `done`, the check that `end_body` makes: `keep_alive = false` when
-    the buffer holds more than the head.
+    the buffer holds more than the head. `web-client` counts the ends of heads below it
+    (`head_ends` in `detail/wire.hpp`), which goes then. In `receive`, behind the line
+    that sets `phase_`, untested as it stands in your component:
+
+    ```cpp
+    if (phase_ == phase::done && in_.size() > body_from_)
+      head_.keep_alive = false; // more than the answer: nobody knows whose it is
+    ```
+  - An answer that comes before the request is out cannot be read: `receive` wants the
+    phase `response`, which only a whole `finish()` gives, and after a failed send the
+    client is broken. `web-client` listens beside the sending, and then plays `begin` and
+    `finish` again into nothing and lets `receive` read what came (`send_and_listen`).
+    Proposed: `bool stop_sending()`, which from the phases `request` and `broken` by a
+    failed send goes to `response`, sets `response_started_` as `finish` does, and makes
+    `keep_alive` false for good; and a `pool` buffer that `receive` begins with, for who
+    has read already.
   - Interim heads add up in the caller's arena without a limit: 32 MiB of `103` heads held
     about 300 MiB. Proposed: rewind the arena after each interim head, and count them all
     against `lim.max_head`.
@@ -1344,8 +1397,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 - What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
   for the owner of each:
   - `http::client`: takes no cancel token.
-  - `http::client`: the cause of a failed send is lost, and an answer that came before the
-    end of the request (a 413) cannot be read after it.
+  - `http::client`: the cause of a failed send is lost.
   - `http::client`: a head that is too large, one that is none, and a refused arena are
     the same `io_failure`; `error()` says which only in words.
   - `http::client`: eight fields besides the prepared ones, a request head of 1,024 bytes

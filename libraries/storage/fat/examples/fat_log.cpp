@@ -14,13 +14,13 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/at_every_cut.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/fat/drive.hpp>
 
 namespace fat = vtr::fat;
-using card_type = vtr::block::memory_device<>;
+using card_type = vtr::block::simulated_disk;
 
 // guide: begin
 using drive_type = fat::drive<card_type>;
@@ -135,11 +135,8 @@ vtr::task<void> show(drive_type& drive) {
 }
 
 struct test_card {
-  explicit test_card(std::vector<std::byte> content) : memory(std::move(content)) {}
-  std::vector<std::byte> memory;
-  std::vector<std::byte> cache = std::vector<std::byte>(memory.size());
-  std::vector<std::byte> log = std::vector<std::byte>(65536);
-  card_type card{{}, memory, cache, log};
+  explicit test_card(std::uint64_t blocks) : card({.blocks = blocks}) {}
+  card_type card;
   drive_type drive{card, {.ours = mark}};
 };
 
@@ -161,42 +158,41 @@ bool run(test_card& on, vtr::task<void> work, bool say = false) {
   return good;
 }
 
-bool cut_the_power(const std::vector<std::byte>& after_one_start) {
-  int cuts = 0, missing = 0;
-  for (unsigned write = 1;; ++write)
-    for (unsigned seed = 0; seed < 20; ++seed) {
-      test_card test(after_one_start);
-      test.card.cut_power_after_writes(write, {.seed = seed * 1000 + write});
-      int safe = 0;
-      run(test, station(test.drive, safe));
-      if (test.card.powered()) { // the second start was over before that
-        std::printf("%d power cuts: lines were missing after %d\n", cuts, missing);
-        return true;
-      }
-      test.card.power_on();
-      ++cuts;
-      const bool first = vtr::exec::run(has_lines(test.drive, 1, lines_a_start), test.card);
-      const bool second = vtr::exec::run(has_lines(test.drive, 2, safe), test.card);
-      if (!first || !second)
-        ++missing;
-      if (!run(test, station(test.drive, safe)) || safe != lines_a_start) {
-        std::puts("the station did not start again");
-        return false;
-      }
-    }
+vtr::task<void> second_start(card_type& card, int& safe) {
+  drive_type drive(card, {.ours = mark});
+  safe = 0;
+  co_await station(drive, safe);
+}
+// After a power cut: the lines of both starts are there, and the third one goes on.
+vtr::task<bool> goes_on(card_type& card, int safe) {
+  drive_type drive(card, {.ours = mark});
+  const bool first = co_await has_lines(drive, 1, lines_a_start);
+  const bool second = co_await has_lines(drive, 2, safe);
+  int again = 0;
+  co_await station(drive, again);
+  co_return first ? second : false;
+}
+bool cut_the_power(const card_type& after_one_start) {
+  int safe = 0;
+  const auto tried = vtr::block::at_every_cut(
+      after_one_start.visible(), [&](auto& card) { return second_start(card, safe); },
+      [&](auto& card) { return goes_on(card, safe); }, {.tries = 20});
+  std::printf("%d power cuts: lines were missing after %d\n", static_cast<int>(tried.cuts),
+              static_cast<int>(tried.wrong));
+  return tried.ok();
 }
 
 int main() {
   int safe = 0;
-  test_card card(std::vector<std::byte>(1 << 20)); // nobody has formatted it
+  test_card card(2048); // nobody has formatted it
   if (!run(card, station(card.drive, safe), true))
     std::puts("To erase it and use it for the log, press the button for ten seconds.");
   if (!run(card, erase(card.drive)) || !run(card, station(card.drive, safe)))
     return 1;
-  if (!cut_the_power(card.memory))
+  if (!cut_the_power(card.card))
     return 1;
 
-  test_card small(std::vector<std::byte>(64 << 10));
+  test_card small(128); // 64 KB
   if (!run(small, erase(small.drive)))
     return 1;
   for (int start = 1; start <= 200; ++start)

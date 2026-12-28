@@ -50,7 +50,8 @@ class Gate(gate_fakes.Alone):
             return 0, '', 0.0
         out = io.StringIO()
         with patch.object(check, 'cmd_lint', side_effect=lambda a: does('lint', 0, 1)), \
-                patch.object(check, 'component_dir', side_effect=DIRS.get), \
+                patch.object(check, 'component_dir', side_effect=lambda name, root=None: (
+                    DIRS.get(name))), \
                 patch.object(gate, 'gate_script', side_effect=lambda label, cmd: does(
                     label, True, False)), \
                 patch.object(check, 'ensure_configured', side_effect=lambda p: 'configure ' + p

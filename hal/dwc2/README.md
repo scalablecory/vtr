@@ -112,8 +112,13 @@ buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside t
 - **A split that is waited for costs an interrupt each microframe** (8,000 a second), and an
   idle bulk read through a hub a retry each frame: the driver repeats a NAK, not the core.
 - **A late interrupt handler loses an interrupt endpoint's packet**: more than two
-  microframes (250 us) late, and the hub has dropped it. It is counted (`late`). The
-  device's next packet then has the wrong data PID and is dropped too.
+  microframes (250 us) late, and the hub has dropped it. The read ends with `io_failure`
+  and is counted (`late`). The device's next packet then has the wrong data PID and is
+  dropped too, with the same error. What each reader makes of it: a line of
+  `usb::any_scanner` is dropped and told; a key of `usb::keyboards` is missing, and
+  counted in `hid::keyboard`'s `read_errors`; `usb::hub_watcher` looks again, since the
+  hub keeps its change bits until they are cleared; `cdc::ecm_device` counts
+  `notify_errors`, and its word of the cable may be old until the next one.
 - **A packet given up may keep the hub's buffer** (`uncleared`): the driver has the hub drop
   it (Clear_TT_Buffer), but a hub that refuses, or takes longer than 50 ms, is left as it
   is. One with a single buffer then refuses the other devices' requests until it is reset.

@@ -1,4 +1,5 @@
 [
+ {"file": "tools/netns/example_net.py", "from": "    os.environ.pop('PYTHONUNBUFFERED', None)", "to": "    pass", "why": "an example says more under check.py than in a reader's shell", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
  {"file": "tools/netns/example_net.py", "from": "            if not shutil.which(program):", "to": "            if not shutil.which(program) and False:", "why": "a missing program is a failure, not a skip", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
  {"file": "tools/netns/example_net.py", "from": "stderr=subprocess.DEVNULL).returncode != 0:", "to": "stderr=subprocess.DEVNULL).returncode > 1:", "why": "a machine without namespaces fails", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
  {"file": "tools/netns/example_net.py", "from": "    sys.exit(SKIPPED)", "to": "    sys.exit(0)", "why": "a test that could not run passes silently", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},

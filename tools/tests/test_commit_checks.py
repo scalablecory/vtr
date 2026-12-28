@@ -3,6 +3,7 @@ check's output, in a repository of the test's own with small scripts for the che
 import contextlib
 import importlib.util
 import io
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -174,7 +175,7 @@ class CommitChecks(unittest.TestCase):
         until = 'import os, sys, time\nwhile not os.path.exists(%r): time.sleep(.01)\n' % started
         self.write('tools/lint/py_lint.py', until + 'sys.exit("too long")\n')
         self.write('tools/plan.py', until + ready)
-        self.write('tools/ci/unit_tests.py', '''import signal, subprocess, sys, time
+        self.write('tools/tool_tests.py', '''import signal, subprocess, sys, time
 %s
 child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
 open(%r + '.new', 'w').write(str(child.pid))
@@ -232,7 +233,7 @@ finally:
 
     def test_keep_going_waits_for_all(self):
         self.write('tools/lint/py_lint.py', 'import sys\nsys.exit("too long")\n')
-        self.write('tools/ci/unit_tests.py', 'import time\ntime.sleep(1)\nprint("[note] late")\n')
+        self.write('tools/tool_tests.py', 'import time\ntime.sleep(1)\nprint("[note] late")\n')
         self.commit()
         with mock.patch.object(commit_checks, 'GRACE', 0):
             status, out = self.run_it('-k')
@@ -315,10 +316,10 @@ finally:
         self.assertIn(ran + '\n', self.run_it('--all')[1])
 
     def test_the_tool_tests_are_given_the_files_they_may_read(self):
-        self.write('fail', 'tools/ci/unit_tests.py')
+        self.write('fail', 'tools/tool_tests.py')
         for path in ('tools/b.py', 'examples/x/tests/y.py', 'libraries/a.hpp', 'README.md'):
             self.write(path, 'two\n')
-        ran = 'ran tools/ci/unit_tests.py'
+        ran = 'ran tools/tool_tests.py'
         self.assertIn(ran + ' --of examples/x/tests/y.py tools/b.py\n', self.run_it()[1])
         self.assertIn(ran + '\n', self.run_it('--all')[1])
 
@@ -466,6 +467,21 @@ finally:
         self.assertEqual(status, 2)
         self.assertIn('nothing is staged, and no PATH is given; nothing was checked', out)
 
+    def test_commit_refuses_a_message_that_is_older_than_the_last_commit(self):
+        message = self.to_commit()
+        made = int(self.git('log', '-1', '--format=%ct'))
+        os.utime(message, (made - 1, made - 1))
+        status, out = self.run_it('--commit', message, 'tools')
+        self.assertEqual((status, out.count('\n')), (2, 1), out)
+        self.assertRegex(out, r'is older than the commit before, [0-9a-f]{7,} c: write this')
+        self.ran('--message', message)  # `git commit -F` may take an old file: a template
+        os.utime(message, (made, made))
+        self.assertEqual(self.run_it('--commit', message, 'tools')[0], 0)
+        os.utime(message, (made, made))  # the text of the commit itself, put into it again
+        with mock.patch.dict('os.environ', GIT_COMMITTER_DATE='2099-01-01T00:00:00'):
+            self.assertEqual(self.run_it('--commit', message, '--amend', 'plan')[0], 0)
+            self.assertEqual(self.run_it('--commit', message, '--amend', 'README.md')[0], 0)
+
     def test_commit_does_nothing_when_a_check_fails_or_the_message_or_a_path_is_wrong(self):
         message = self.to_commit()
         before = self.git('rev-parse', 'HEAD'), self.git('status', '--porcelain')
@@ -485,6 +501,7 @@ finally:
         self.write('tools/mutate.py', READS)
         self.git('add', 'tools/mutate.py')
         self.git('commit', '-q', '-m', 'c', 'tools/mutate.py')
+        self.subject('the subject')  # again: a second may have passed since, and it be too old
         self.write('libraries/a_mutations.json', 'stale\n')  # of an item that is not finished
         note = '[note] the mutation specs are checked as the commit holds them, without '
         # Staged: README.md, and a file of which the tree has a later text.

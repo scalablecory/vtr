@@ -49,12 +49,15 @@ protected:
 // block, and as much as `what` was told that it may ask for at once; it comes back through the
 // reference, emptied.
 //
-// An error::io when a read failed, and then nothing is known, whatever `what` says.
-// error::too_short when `scratch` holds no block. A disk whose failed reads throw throws here too.
+// An error::io when a read failed, or when the disk has another size at the end than at the
+// beginning, because another one was put in: then nothing is known, whatever `what` says. An
+// exchange for one of the same size only the device can tell. error::too_short when `scratch` holds
+// no block. A disk whose failed reads throw throws here too.
 template <io::block_device D>
 [[gnu::noinline]] task<std::expected<void, error>> look(D& disk, vtr::lease& scratch,
                                                         search& what) {
   const std::uint32_t size = disk.geometry().block_size;
+  const std::uint64_t blocks = disk.geometry().block_count;
   if (scratch.capacity() < size)
     co_return std::unexpected(error::too_short);
   scratch.clear();
@@ -68,6 +71,8 @@ template <io::block_device D>
     }
   }
   scratch.clear();
+  if (disk.geometry().block_count != blocks)
+    co_return std::unexpected(error::io);
   co_return std::expected<void, error>{};
 }
 

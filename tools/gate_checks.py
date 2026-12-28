@@ -245,9 +245,10 @@ def cmd_precheck(args):
     """The checks a gate fails late or often on that need no test: the document checks of
     `ci.sh deps`, format, source, spec and Python checks on what the branch changed (nothing
     is rewritten), that clang-tidy will find each changed .cpp of these components, that each
-    changed public header compiles as the first of a source (tools/sweep.py --alone), the
-    release check (README fields, names, counts, test file names) and the link probe on the
-    two 32-bit presets. All run, whatever fails. A note says when images have a change of the
+    changed public header compiles as the first of a source (tools/sweep.py --alone) and that no
+    two components have a name of one detail namespace (tools/lint/detail_names.py), the
+    release check (README fields, names, counts, test file names) and the link probe on the two
+    32-bit presets. All run, whatever fails. A note says when images have a change of the
     branch that no footprint diff showed."""
     names = [n for n in args.component.split(',') if n]
     dirs = gate.gated_dirs(names)
@@ -298,6 +299,9 @@ def prechecks(names, dirs, base, fix, probe):
     headers = [f for f in check.changed_files(base) if f.startswith(inside)
                and sweep.PUBLIC.match(f) and os.path.isfile(os.path.join(ROOT, f))]
     step('headers alone', not headers or headers_alone(headers))
+    if headers:  # of the whole tree: the other name is in another component
+        step('detail names', gate.gate_script('precheck detail names', [
+            sys.executable, 'tools/lint/detail_names.py']))
     checked = [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/'))]
     for n in names:
         if n not in checked:

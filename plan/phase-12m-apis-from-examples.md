@@ -180,12 +180,19 @@ stack) go together.
         `vtr::web`.
     - [x] Slice 1: `get`, `post` and `request` for `http` and `https`, `.within`, a stop,
           bodies in pieces and `text(limit)`; redirects by rules without I/O in `uri`,
-          fuzzed; a plain connection kept, a TLS one closed after its answer. Its
-          programs: `trains` and `fetch URL`, run against servers of Python and OpenSSL
-          by name, and by hand against a public one.
+          fuzzed; a plain connection kept. Its programs: `trains` and `fetch URL`, run
+          against servers of Python and OpenSSL by name, and by hand against a public one.
     - [x] Its errors: one list of its own, each text saying which step failed and why.
           Decision 0096 has the rule for a call with a token.
-    - [ ] Kept HTTPS connections, once an idle `tls-stream` gives its 70,415 bytes back.
+    - [x] Kept HTTPS connections, each with its 64 KiB until 90 seconds after its last
+          request, closed by a timer that keeps no program running
+          (`libraries/io/executor/include/vtr/exec/quiet_timer.hpp`), and first of all
+          when memory runs out.
+      - [ ] An idle `tls-stream` gives its buffers back, so that a kept connection costs
+            its keys and its socket alone.
+      - [ ] `web_client_bench`'s numbers for a kept https connection, in a quiet window.
+      - [ ] A machine without a socket for the connect is told `nobody_answers`:
+            `dns::connector` does not say why no attempt was made.
     - [ ] HTTP/2 where both sides offer it, once `http2`'s client reads bodies in pieces.
   - [ ] C. `web::serve` (record, "C. A web server in your own program"): what the `web`
         and `web-json` items ask for. Under it:
@@ -431,15 +438,25 @@ stack) go together.
       decision 0261. Target example: examples/fetch.cpp, over a connection that is kept.
       - "On Windows some https sites that Windows itself trusts are refused" breaks 4:
         wanted that Windows is asked for the authority that is missing (slice 2 above).
-      - "Keeping an https connection for the next request." breaks 3: wanted that it is
-        kept, as a plain one is (B above).
-      - [ ] Keep the connection of an answer without a body: the workaround in
-        `detail/exchange.hpp`, `end_well(false)`, goes when `http::client` tells that
-        bytes came behind such a head (`plan/briefs/windows-pc-notes.md`, "Known gaps").
-      - [ ] Read an answer that comes while a large body goes out: a 413 with a hang-up is
-        told as `cut_off` today. It needs a read beside the write, which `http::client`
-        does not have.
-      - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
+      - [x] The connection of an answer without a body is kept: the wire counts where
+        heads end (`head_ends` in `detail/wire.hpp`), as `http::client` does not tell that
+        bytes came behind one.
+      - [x] An answer that comes while a large body goes out is read, and a no ends the
+        sending (`send_and_listen` in `detail/exchange.hpp`).
+      - [x] `web.post(address, web::file(name))`, or any source of pieces.
+      - [ ] Both workarounds in `detail/` go when `http::client` has what
+        `plan/briefs/windows-pc-notes.md` proposes ("Known gaps").
+      - [ ] A POST that may be repeated (it carries a number of its own, an
+        `Idempotency-Key`) has no way to say so. With one, `{.may_repeat = true}`, it would
+        go over any kept connection and be asked again as a GET is. Without it a POST goes
+        over a kept connection within a second only: on the made-up network, 20 ms there
+        and back, one sent in the 20 ms around the server's own limit is lost, and never
+        one outside them; a program with a fixed period of 5, 60 or 75 s meets such a limit
+        each time, as servers have just these.
+      - [ ] `web::testing::server` answers a path with the same each time: a test of a
+        program that asks until a job is done wants `answers(path, {"running", "done"})`.
+      - [ ] A `web::file` blocks the loop while the disk gives a piece: the tree has no
+        file that is read beside the loop, by io_uring and IOCP.
       - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that
         unpacks an answer from a service that compresses whether asked or not.
       - Holds 1: a page is one call with its address, and a client is one line.
@@ -1196,23 +1213,63 @@ Each batch of 12l appends its components' items under its own heading below.
         platforms' demos and the applications; this lead `coro`, `executor`, `sync`,
         `storage`, `platform` and the drivers under `hal/`. `git grep` for the name lists
         the callers.
-- [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
-      true and gets the seed that breaks it, with its story. Target example:
-      examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and
-      `sim::search`, and no printing of its own.
-      - `sim::io_backend devices(world);` breaks 1: wanted `sim::test_bench bench(seed);`,
-        with the world, the clock, the devices, a network and an executor in it.
-      - `for (std::uint64_t seed = 1; seed <= 1000; ++seed) {` breaks 1: wanted
-        `sim::search(1000, evening_is_good)`.
-      - `tell(ex, "customer: a pizza, please");` breaks 4: wanted a trace that a person can
-        read; today no datagram's loss is in it (only `udp.send`).
-      - `sim::datagram_network air(devices, weather);` breaks 4: wanted a live `config()`,
-        as `ethernet_segment` has.
-      - `memory.fail_after = 0; // the pool finds none for its first message` breaks 2:
-        wanted a pool for tests that lends nothing from now on. A pool that has a page
-        lends its other buffers, so an outage in the middle of a run is none (the guide's
-        reader had 0 refusals from 25 s to 55 s).
-      - `if (!paper) { // no memory now, perhaps in a second` breaks 2: wanted a
+- [x] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must
+      be true and gets the seed that breaks it, with its story (decision 0275):
+      `sim::search`, `sim::test_bench`, `sim::trial`, `sim::buffers`, a live
+      `datagram_network::config()`. Target example:
+      `libraries/io/simulation/examples/simulation_pizza.cpp`, the guide's first program,
+      without a loop or a line of its own to print. `sd` and `usb` are tested with it (a
+      card, an adapter, that go at any moment); for `netstack` there is a patch
+      (`plan/reviews/2026-12-27-netstack-outage.patch`).
+      - [ ] The loops over seeds of our own, 117 in 36 components on 2026-12-28, take
+        `sim::search` when somebody next works on them. Not all of them should:
+
+        | Loops | Where | What to do |
+        |---|---|---|
+        | 5 | one each of `net-config` and `tcp`, two of `quic`, one of `http3`: the item below | first: they break within 300 seeds |
+        | 8 | `netstack` (2 to 20 seeds) | the patch has an outage that they miss, and that `tcp`'s own tests do not |
+        | 27 | `ntp` (12), `quic` (4), `http3` (3), `linklocal` (3), `mdns` (2), `neighbors` (2), `http2` (1) | convert when somebody is there: those of them that were tried hold for 300 seeds |
+        | 10 | `net-config` (7), `tcp` (2), `net-config-testing` (1) | the same, with a `sim::trial`; their machines are fixtures of their own |
+        | 16 | the applications' twins, `hello-web` (6) and six others | keep the few seeds, a run is long; a `sim::trial` for the story |
+        | 2 | `network-testing` | its searches end the program at a bad seed; `sim::search` need not |
+        | 30 | `block`, `drive`, `exfat`, `fat`, `kept`, `flash`, `partition` | leave: they cut the power at every write, where a seed only makes the bytes |
+        | 19 | `gpsdo`, `clocksim` and four others, `sync`, `random`, `hyperv`, `hyperv-board` | leave: numbers in, numbers out, and no messages to tell of |
+
+        And 140 files make a `virtual_clock` by hand, 73 with a loop of their own that ends
+        with their task: a `sim::test_bench` is both.
+      - [ ] Five of our loops say more than is so. 19 of them, all over a lossy network,
+        ran in a scratch copy with 300 seeds in place of their 2 to 16 (three of
+        `net-config` with 60; 2026-12-27, g++-14); 14 held. No fault of a library is shown
+        by the five, but for the first it is a question:
+        - [ ] "machine: a cable that loses every tenth frame costs time and nothing else"
+          (`net_config_machine.cpp`, 5 seeds): 22 of 300 end with an exception, the first
+          at seed 6. 18 say "no name server answered" (`dns::config` asks in 2 rounds), 4
+          "this machine has no address". Is that enough patience for one frame in ten?
+        - [ ] "tcp: paced transfers under loss and reordering complete, both ways, every
+          seed" (`tcp_test_pacing.cpp`, 6 seeds): 9 of 300 panic, the first at 43, in the
+          test's own `harness::connect()`. The assertion says that no SYN is there; by
+          reading, the SYN was lost and `front()` reads an empty queue.
+        - [ ] "quic lossy link" (`connection_test.cpp`, 12 seeds) and "quic tls: lossy
+          links" (`tls_test.cpp`, 6): one handshake in 300, seed 101 in both, does not end
+          within the library's 10 s (`handshake_timeout`). In the first, 10 more runs had
+          no corrupt packet, which the test asks for.
+        - [ ] "http3 server: answers_acknowledged..." (`http3_streams_test.cpp`, 16 seeds,
+          30 % loss): 3 of 300 take longer than the test's 10 s after the GOAWAY. Two end
+          after 13.9 and 13.1 s (seeds 72 and 175); in seed 95 the connection ends by its
+          idle timeout of 30 s, with every answer acknowledged and
+          `answers_acknowledged()` still false. Why nothing was sent for 30 s is not
+          known.
+      - [ ] A search has no limit in real time: a run that computes for ever ends with the
+        test runner's limit, and its seed is not named. 60 s for a run was considered; it
+        would be the one answer that depends on the machine.
+      - [ ] Several threads for a search: 200,000 evenings take 0.7 to 0.9 s on one thread
+        and 0.25 s on eight. A rule that adds to a variable of its test would have to
+        promise that it does not. Nobody asks for it yet.
+      - [ ] A fuzz input as the dice of a run, each byte a draw, so that coverage guides
+        it. It changes what `sim::rng` draws, on which every test's trace depends.
+      - [ ] Code that takes a `buffer_pool&` goes past `sim::buffers`, whose `try_acquire`
+        it does not call. A pool whose free buffers a test can take away would do for it.
+      - [ ] `if (!paper) { // no memory now, perhaps in a second` breaks 2: wanted a
         `receive_from` that answers `no_buffer_space` for an empty lease. Today it waits,
         and the next datagram comes truncated to nothing, a success of size 0; the
         guide's own shop baked a pizza for one. The `datagram_socket` concept does not
@@ -1223,7 +1280,11 @@ Each batch of 12l appends its components' items under its own heading below.
         browser's old spin). The network tests (dhcp, dhcp6, dns, linklocal, mdns, net-config,
         netstack, ntp, web) ran once with every simulated clock moving, by 1 ns and by 1 us a
         reading: nothing hung, and what failed asks for an exact time or an exact tie.
+      - Holds 1: a test is what it says of its program: one line for the world, one for
+        the search.
       - Holds 3: the code under test is the same over `uring::udp_socket` (run).
+      - Holds 4: the network, its weather and the memory change while a test runs, and a
+        broken run is told message by message.
       - Holds 5: a thousand runs take a few milliseconds.
       - Held by the release check: `vtr/sim/stream.hpp stream_config`.
       - Held by the release check: `vtr/sim/devices.hpp datagram_config`.
@@ -1944,6 +2005,12 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `start("the server has lost its records:");` breaks 3: wanted
         `config::reboot_attempts`, apart from `request_attempts`.
       - "Only the first name server of a lease" breaks 4: wanted `lease.dns_servers()`.
+      - [ ] `dhcp_watch` tells its address while the cable is out: the server had answered,
+        the cable went at 3 s, and the address came at 5.9 s (`tools/netns/cable_trial.py`,
+        2026-12-27, one run). Not looked into. A guess: the probes for another user of the
+        address (RFC 2131, 4.4.1) go out unheard and count as "nobody has it". To settle:
+        should a client wait for its link before it calls an address its own, and does
+        `net::leased_address` do the same?
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
 - [ ] `dhcp6` ([guide](../libraries/net/dhcp6/USAGE.md)): a client that says when its
@@ -2392,14 +2459,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                 dropped: 0.4 KB less, for 1.3 KB of frame held during the whole call.
           - [ ] A program with an `any_drive` still links all three ways of erasing, since
                 `erase_with()` chooses at run time. No image has one.
-          - [ ] `is_whole_volume()` asks for the size of the disk once, where it asked again
-                for each boot region of exFAT. Called on a device itself, during an exchange
-                for a card of another size, it can answer otherwise than before, wrongly in
-                both. A drive keeps one size for the whole look and is not affected.
-          - [ ] `fat_proof()` judges block 0 as it was read a second time, and takes 0
-                reserved sectors or 0 FATs, which `is_volume_boot_record()` refuses. On a
-                device that does not tell of an exchange, another card's block could count
-                as a whole FAT volume. Judge that block by the same function again.
+          - [x] A disk that has another size after `look()` than before was exchanged, and
+                the answer of `is_whole_volume()`, `find_foreign_mark()` and `find_data()` is
+                `error::io`: nothing is known. A drive keeps one size for the whole look and
+                was never affected. An exchange for a card of the same size only the device
+                can tell.
+          - [x] `is_whole_volume()` judges block 0 by `volume_in()` again when it is read a
+                second time, so that another card's block with 0 reserved sectors, 0 FATs or
+                no jump at its beginning is no whole FAT volume (`partition_format_test`).
           - [ ] `drive_exfat_fuzz` tried 4,553 inputs in 60 s, too few for its "clean" to
                 mean much (`drive_fuzz` 18,989, `partition_fuzz` 483,333).
       - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
@@ -2481,54 +2548,59 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             calls left beside one touch no frame. The look was at the code after all
             inlining, and at no program outside the tree.
 
-- [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
-      cut at each of its writes in three lines, and write a block in one.
-      Target example: examples/block_target.cpp (new): the system image, written through every
-      cut of a run, with no buffer, lease, loop or count of writes.
-      - `vtr::lease data = vtr::lease::borrow(bytes);` breaks 1: wanted
-        `co_await disk.write(block, bytes);`.
-      - `std::vector<std::byte> media = old_one, cache(8 * 512), log(16 * 512);` breaks 1:
-        wanted `block::simulated_disk disk({.blocks = 8});`.
-      - `written.status.value();` breaks 2: wanted a queue that grows (decision 0124:
-        no compile-time size that load can reach, and no wait for room), and a result that
-        the compiler does not let a program drop.
+- [x] `block` ([guide](../libraries/storage/block/USAGE.md)): graded shippable (2026-12-27):
+      a program tried against a power cut at each of its writes in three lines, and blocks
+      written in one. Target example: `examples/block_first.cpp`, the system image, written
+      through every cut of a run, with no buffer, lease, loop or count of writes.
+      - [x] `block::write(disk, block, bytes)`, `read` and `flush` on any
+            `io::block_device`, not members: the disk gets a copy in pages, never the
+            caller's bytes, so a task can be destroyed. The price is in the guide.
+      - [x] `block::simulated_disk disk({.blocks = 8})`, whose queue and log grow.
+      - [x] A failure of the one-line calls is thrown, a full queue too, so there is no
+            result to drop. The lease calls still return one.
       - [x] The loop that runs the disk is `vtr::exec::run(task, disk)`.
-      - `for (unsigned number = 1; number <= 10; ++number, ++cuts) { // it writes 9 times`
-        breaks 4: wanted `block::at_every_cut(write, look)`, which counts the writes, checks
-        that there was a cut and that the task ended, and refuses a log that ran full.
-      - `if (file.is_device() || first > blocks || count > blocks - first || count == 0) {`
-        breaks 2: wanted `block::slice::of(file, first, count)`, which throws.
+      - [x] `block::at_every_cut(before, write, look)` counts the writes, and `ok()` is false
+            when there were none. A task that waits for something else panics.
+      - [x] `block::slice_of(file, first, count)` throws.
       - [x] A place on a disk that knows its owner by name is `vtr::kept`'s.
-      - "multiple queues, latency models" breaks 4: wanted a time for each request.
+      - [x] A time for each request was not built (the lead agreed, 2026-12-27): nobody in
+            the tree waits for one, a made-up time says nothing of a real disk, and the
+            guide sends the reader to the real one.
       - [x] The disk in memory keeps no more than the contract: a flush covers completed
             writes, a failed flush loses some of what it covered
             (`memory_options::failed_flush_loses`), and a cut tears the write on its way also
             without a write cache (`block_power_test`).
       - Holds 3: the disk under the code can be a file, a card or a drive.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by its
-      name and open it in one line each, and make a card's table on the card.
-      Target example: examples/partition_target.cpp (new): the device's settings partition,
-      found, opened and made, with no buffer or wrapper.
+- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by
+      its name and open it in one line each, and make a card's table on the card. Target
+      example: `examples/partition_first.cpp` with `door.hpp`: the device's settings
+      partition, found, opened and made, with no buffer or wrapper. Decision 0272.
       - [x] `partition::describe(error)` has a text for each error, by the shared item on
             errors; the guide's list uses it in place of a function of its own.
       - [x] `partition::identify(disk, buffer)` has another answer for a blank disk, a file
             system without a table, a GPT without its mark and an MBR without partitions
             (decision 0245 item 11). It took the guide's list from one answer to these.
-      - `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: wanted
-        `co_await partition::read_table(disk)`.
-      - `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: wanted
-        `partition::read_table(file)`. Without the wrapper the program compiles, and a
-        failed read of the first copy leaves by an exception before the second is tried; it
-        goes with 13j's E9.
-      - `bool is_called(const partition::partition_info& part, std::u16string_view name) {`
-        breaks 4: wanted `table.find(u8"settings")`.
-      - `found.emplace(disk, part.first, part.count);` breaks 4: wanted `part.on(disk)`.
-      - `inline const char* type_of(const partition::partition_info& part) {` breaks 4: wanted
-        `part.type_name()`.
-      - "Writing tables to a device" breaks 4: wanted
-        `co_await partition::write_gpt(disk, parts)`.
-      - "repairing a damaged header" breaks 4: wanted `co_await partition::repair(disk)`.
+      - [x] `partition::read_table(disk)` and `identify(disk)` take any disk, with no
+            buffer and no wrapper; a disk that throws is read by its second copy too. The
+            forms with a buffer stay for `drive` and the images, which answer with codes
+            until 13j's E9.
+      - [x] `table.find("settings")`, `part.on(disk)`, `part.name_text()` and
+            `part.type_name()`; `partition::open(disk, "settings")` is the first two with
+            the refusals that a program needs that writes there.
+      - [x] `partition::make_table(disk, parts, chance, prepare)` in place of a
+            `write_gpt`: it writes on a blank disk only, does nothing where just this
+            table is, and the same call finishes after a power cut. `erase_whole_disk` is
+            a person's word.
+      - [x] `partition::repair(disk)` writes a damaged copy anew from the sound one.
+      - [ ] `make_table` and `repair` heal a first sector of 4096 bytes that cannot be read
+            also on a drive with blocks of 512 that refuses to write a part of it: they
+            write blocks 2 to 7 before block 0. `simulated_disk` takes such a write, so
+            nothing shows it; it wants an option of `torn_blocks_fail` first.
+      - `.unique = guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D01"),` breaks 1: wanted
+        `build_gpt(image, 512, chance, parts)`.
+      - "Changing a table that is there" breaks 4: wanted
+        `partition::add(card, {.name = "photos"})`, where there is room.
       - [x] Two sound copies of a GPT with other partitions are reported:
             `table::copies_differ`.
       - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and the
@@ -2548,16 +2620,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come
       and go, without knowing what a controller wants.
-      Target example: [`sd_log.cpp`](../libraries/storage/sd/examples/sd_log.cpp): the
-      weather station, which writes to whatever card is in the slot, with one kind of error.
+      Target example: examples/sd_log.cpp: the weather station, which writes to whatever
+      card is in the slot, with one kind of error.
       - [x] A program that writes now and then needs no wait for a card and no memory of the
             last one: a `fat::drive` looks at the card in each call (`find_medium()`, which
             is `init()`).
       - `if (const auto found = co_await card.init({}); !found) {` breaks 2: wanted
         `co_await card.init();`, which throws.
-      - `struct alignas(4) sector {` breaks 1: wanted a card that takes any memory, or a
-        buffer from it. GCC 14 ignores `alignas` on a coroutine's local variable, so the
-        plain way to write it fails there only.
+      - [x] A card's block is read into any memory, in one line: `block::read(card, 0, bytes)`,
+            where a program needed a type with `alignas(4)` before.
       - [x] `sd::card` in its usual form is under a file system, and the partition is found by
             the drive.
       - [x] A drive waits for a card: `drive.changed()`, over `card.medium_sign()`.
@@ -2571,6 +2642,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] A locked card is `read_only` where the slot's owner says that it has the wire:
             `sd::obeys_lock`, over `sdhci::host::write_protected()`. The SDHOST controller
             has no register for it.
+      - Holds 1: a block is one call with its number and any memory.
       - Holds 3: the controller is the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `sdio` ([guide](../libraries/storage/sdio/USAGE.md)): write the driver of a radio chip
@@ -3125,31 +3197,25 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batch 10, platform, the buses
 
-- [ ] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
-      that reads like its data sheet. Target example: examples/serial_bus_target.cpp
-      (new): the memory of `examples/serial_bus_eeprom.cpp` with neither a copy nor a
-      loop for its wait.
-      - `const std::array<std::uint8_t, 1> first_register{0x00};` breaks 1: wanted
-        `chip.read_registers(0x00, r)`.
-      - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
-        `return done;`.
-      - [x] Its two error types have a text for each value.
+- [x] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
+      reads like its data sheet (decision 0274; `vtr/serial_bus/driver.hpp`,
+      `vtr/serial_bus/pin_spi.hpp`): registers with a number and a type, one error type,
+      an address in front of data, and waits with a limit.
+      `examples/serial_bus_eeprom.cpp` and the drivers of `hal/ti`, `hal/skyworks` and
+      `hal/sciosense` are written with it.
+      - [x] Its errors have a text for each value.
       - [x] A transfer whose result is dropped is a compiler warning.
-      - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
-        `bus_.write(address_bytes, data)`, one transaction from two spans.
-      - `for (int ms = 0;; ++ms) {` breaks 4: wanted
-        `sb::retry_for(delay_, 10ms, transaction)`.
-      - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: wanted
-        `bus.probe(address)`; `rp2350`'s controller refuses an empty write, and the
-        concept does not say that one may.
-      - `return; // and it would be so at every other address` breaks 4: wanted
-        `bus.recover()` in the concept.
-      - `if (const auto done = chip.transfer({}, in); !done) {` breaks 4: wanted
-        `chip.exchange(out, in)`, full duplex.
-      - `pins_.select(true);` breaks 4: wanted `sb::pin_spi bus(clock, out, in, select);`,
-        on `gpio` pins.
+      - [ ] `sb::spi_device flash(bus, {.chip_select = 0, .max_hz = 1'000'000});` breaks
+            2: without `max_hz` it compiles, and is refused when it runs. Wanted a
+            compiler error, as in `spi` below.
+      - Not built, with the reasons in 0274: a transaction of two spans in the controllers
+        (a second loop in each cost 104 to 374 bytes; `sb::write` copies instead),
+        `bus.recover()` (a controller that can free its lines does it before it answers)
+        and a full-duplex `exchange` (no driver in the tree needs one).
       - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
+      - Holds 1: a register is a line that names it, and an error is returned as it came.
       - Holds 3: the bus and the delay are types that the caller gives.
+      - Holds 4: the wait, the scan and a bus on pins are calls, with their limits.
       - Holds 5: the simulated bus calls a chip as a wire would, faults included.
   - [x] `rp2350`'s I2C looks at the lines after an abort that finished, as its contract said
         (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet (12.2.10.4)
@@ -3224,15 +3290,26 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
-- [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
-      Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
-      function that fills or looks at frames of numbers, with no buffer and no second task.
-      - `co_await vtr::when_all(play_from(one, port, sound, end_one),` breaks 1: wanted
-        `co_await i2s::stream(port, memory, fill)`.
-      - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
-        breaks 1: wanted `frame = {sample, sample};`.
-      - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
-        breaks 1: wanted `for (const auto [left, right] : got.frames())`.
+- [x] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound is a function of frames,
+      `co_await i2s::play(port, memory, fill)` with `frame = {sample, sample};`, and
+      `co_await i2s::record(port, memory, look)` with
+      `for (const auto [left, right] : block)` (decision 0274; `vtr/i2s/stream.hpp`). The
+      tone and the meter are written with them, with no buffer and no second task.
+      - [ ] `pi::pcm_controller controller(registers(0x3f20'3000), clocks, clock);` breaks 1:
+            the addresses of the chip's blocks. Wanted: a board that knows its own.
+      - [ ] `say(describe(vtr::exec::run(play_a440(*port, memory, gaps), controller)));`
+            breaks 4: the Pi's controller has to be served about every millisecond. Wanted:
+            one that takes the samples from memory by itself (DMA).
+      - [ ] A second sound on a port that went on has `after_gap()` once although no call
+            was late: it tells of the pause before it. `port.stop()` in the function's
+            first call stops nothing, and later on the port starts again for the block in
+            hand. Both are said in `stream.hpp`; a port that tells whether it runs would
+            settle them.
+      - [ ] On the BCM2835's register model, with halves of 16 frames and a clock that
+            goes away, a player that begins again at once is ended once more with
+            `stopped` by the recording's failure, which comes later in the same pass. Not
+            seen with halves of 480 frames.
+      - Holds 2: what ended a sound is returned, with a text for each.
       - [x] The guide's programs are run by `exec::run` (decision 0243), and need no loop
             of their own.
       - [x] Its errors have a text each.
@@ -3243,10 +3320,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       `gpio::button button(pin, time);` and `co_await button.pressed()` (decision 0243;
       `vtr/gpio/button.hpp`), and a wait with a limit is one line with `io::within`. The
       guide's programs are written with them and with `exec::run`.
-      - [ ] A long press, a double press and a repeat while a button is held: wanted
-            `co_await button.released(stop)`, from which a program makes all three.
-      - [ ] `pressed()` is a coroutine, with a frame from the heap for each press.
+      - [x] A long press, a double press and a repeat while a button is held are made of
+            `co_await button.released(stop)` (decision 0274; `examples/gpio_dimmer.cpp`).
+      - [x] `pressed()` and `released()` are awaiters, without a frame of their own.
       - [x] Its errors have a text each.
+      - [ ] `pi::gpio_bank<registers, true> pins(registers(0x3f20'0000)); // true: with edges`
+            breaks 1: a bare `true`. Wanted: a bank whose pins have edges when a program
+            waits for one, as `rp2350`'s do.
+      - Holds 2: a wait says how it ended, and each error has a text.
+      - Holds 4: a button, a long press and a wait with a limit are calls.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
       - Holds 5: an edge between two waits is kept.
@@ -3254,10 +3336,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       say it, `pwm::pulse(milliseconds(20), microseconds(1500))` and
       `pwm::duty(25'000, 0.30)` (decision 0243; `vtr/pwm/say.hpp`). The guide's programs
       are written with them and with `exec::run`.
-      - [ ] `speed.polarity = pwm::polarity::inverted; // the transistor turns it back`
-            breaks 1: how the wire is connected is said for every pulse. Wanted
-            `timer.attach(0, pwm::polarity::inverted)`.
+      - [x] How the wire is connected is said once, `pwm::attach_inverted(timer, 0)`
+            (decision 0274; `vtr/pwm/inverted.hpp`).
+      - [ ] `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the
+            addresses of the chip's blocks. Wanted: a board that knows its own.
+      - [ ] The guide's fan reads a TMP117 by its register numbers, since
+            `ti::tmp117::sensor` is for a synchronous bus. So it does not ask for the
+            chip's identity, and writes its settings to whatever answers at 0x48. Wanted:
+            that driver on `i2c` too.
       - [x] Its errors have a text each.
+      - Holds 2: a waveform is said in hertz and parts, or as a pulse.
+      - Holds 4: what a servo, a lamp and a fan need is there; the rest is in "Not
+        supported".
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
 - [x] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading is in volts,
@@ -3280,9 +3370,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `co_await keys.pressed(stop)` gives the next key of every keyboard, which may
             come and go meanwhile (`usb::keyboards`, decision 0246, item 13;
             `usb_keyboards_test`).
-      - `beside.spawn(usb.run(end.token())); // meets who is plugged in, and tells who is gone`
-        breaks 1: a program with one keyboard runs two objects, and ends both in the right
-        order. Wanted `usb::keyboards` that needs nothing beside it.
+      - [x] A program with keyboards or scanners alone needs one object:
+            `usb::any_keyboard` and `usb::any_scanner`, whose `read_line()` gives whole
+            lines and says when one was lost (decision 0273; `usb_any_keyboard_test`,
+            `usb_any_scanner_test`, `usb_scanner_runs`). `usb::sockets` runs a taker that
+            has work of its own (`runs_in_sockets`).
+        - [ ] No real scanner has been used with it.
+        - [ ] A keyboard beside a stick still runs two objects, and ends both in the right
+              order: `beside.spawn(usb.run(end.token()));`. To put the sockets into
+              `usb::keyboards` made `close()` 352 bytes larger there (a prototype).
       - [x] A request that outlives the library's own limit says `timed_out`, not
         `canceled`, and the guides' programs no longer tell the two apart themselves.
       - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
@@ -4248,18 +4344,23 @@ does not follow. Not `color`, `theme` and `text-grid`.
         shortened it without a word.
       - [x] After a lost answer one question waits for it, and the next ones are refused at
         once; a second `firmware` object with a buffer of its own can ask meanwhile.
-      - `while (power.watchdog_start(10'000)) // milliseconds; each call begins again`
-        breaks 2: wanted a duration.
+      - [x] `watchdog_start` takes a duration, never fires before it, and `pi::watchdog`
+            has it without an address (decision 0273, `raspberry_pi_watchdog_test`).
+        - [ ] QEMU's Pi starts again at once when it is started, so no image has tried it.
       - `mast::work_guarded(power, work);` breaks 4: after a crash `finish(1)` calls
         `pm::power_off()`, which replaces the running watchdog's count and boots the halt
         partition. Wanted: the restart designed under `aarch64`, above; here `reset()`
         goes through `pm::reset()`.
       - [x] The models are in `vtr/bcm2835/testing/`, for a program's own tests.
-      - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
-        the mailbox's interrupt.
-      - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
-        Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
-        already (from the batch's intent review).
+      - [x] A question to the firmware is awaited, and ended by the mailbox's interrupt:
+            `co_await computer.temperature()` and `power_supply()` of a `pi::computer`
+            (decision 0273, item 3; `raspberry_pi_computer_test`).
+      - [x] A picture on the HDMI screen: `pi::screen` and `pi::text_screen`, in the guide
+            of `raspberry-pi` (`raspberry_pi_screen_test`, `kernel_parcel_counter_qemu`).
+      - No guide shows `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work (from the
+        batch's intent review).
+      - [ ] The mini UART gives lines through `serial::port` (`mini_uart_receiver`), but
+            it has no object like `pi::serial_port`, and tells no damage but a BREAK.
       - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
         `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
         `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,
@@ -4503,6 +4604,15 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
+      - [ ] `dwc2_root_watch_test` takes 19 to 75 s on linux-gcc and 93 to over 120 s in
+            the unoptimized standalone build, whose limit is 120 s: a gate failed by it
+            once and passed the next time, with main's build of the test as slow as the
+            branch's. `dwc2_next_port_test` takes 63 s there. Each of its two cases makes
+            566 beds of 3.9 simulated seconds, with a look every 125 µs: 17.7 million
+            looks. More than half of that time is the end of a bed: `~watch_case()` always
+            lets 2 s go by. In a changed copy that stops when each `run()` has ended it was
+            8.6 million, and the contract still held. Wanted: that, after a look at what
+            an early end no longer sees (a watcher that acts after its `run()`).
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
@@ -4530,8 +4640,15 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] `describe(started.error())` says why the controller does not start, the model is
             `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
             has `valid()`.
-      - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
-        `co_await port.read_line(line)`, for every serial port.
+      - [x] `co_await port.read_line(room)`, for every serial port: `vtr::serial-port`
+            over the receivers of the PL011, the mini UART and the Cadence UART (decision
+            0273, items 7 to 10; `serial_port_test`, `serial_port_fuzz`, `cadence_test`,
+            `kernel_scale_display_qemu` on the PL011).
+        - [ ] Sending holds the loop while the UART is full, a millisecond for each
+              character at 9600 baud. Wanted `co_await port.write("S\r\n");`.
+        - [ ] A loop that stands still while a cable goes out and comes back in a line
+              does not see the pause, and gives a line without its middle.
+        - [ ] No real UART has been read with it, and the Cadence one in no image.
       - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
 - [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
       finds its chip, its address and its cable by itself.
@@ -4547,10 +4664,10 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
         - [ ] It asks a `pi::board` for the address, so an adapter with a LAN9500 on another
               board still needs the driver, a path and a keeper of its own.
       - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: wanted `pi::interrupts`, as for `raspberry-pi`.
-      - `co_await vtr::exec::when_any(done, sockets.run(done.token()), network.run(done.token()),`
-        breaks 1: the program runs two tasks for its network, beside its own. Wanted one that
-        `usb::sockets` runs for its takers.
+        breaks 1: `pi::computer` does both (decision 0273). Wanted: this example on it.
+      - [x] `usb::sockets` runs the network socket, so a program awaits `sockets.run()`
+            alone (`runs_in_sockets`, decision 0273, item 5;
+            `raspberry_pi_network_socket_test`).
       - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
         plugged in without a hub has no path. Wanted the finder as a parameter, as
         `hub_path` has it.
@@ -4583,9 +4700,47 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             on one hub, on the simulated Pi with the chip's model and on QEMU's with a
             CDC-ECM adapter (`raspberry_pi_network_socket_test`,
             `kernel_guides_library_qemu`: a DHCP address and two web requests).
-      - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: each program repeats three lines about interrupts, and binds the numbers.
-        Wanted `pi::interrupts`, which does both.
+      - [x] A device's program in a screenful (decision 0273): `pi::computer` has the loop
+            and its parts' interrupts, and with a screen, a barcode scanner, the box's
+            heat, a serial port and a watchdog no program names an address or an interrupt
+            (`raspberry_pi_parcels_test`, `raspberry_pi_scale_test`,
+            `kernel_parcel_counter_qemu`, `kernel_scale_display_qemu`).
+        - [ ] It has run in QEMU and on models only. The record lists what a real Pi has
+              to answer.
+        - [ ] After a crash the Pi switches off and the screen stays dark. Wanted: the
+              restart designed under `aarch64`.
+        - [ ] The images of the desk and of the library's desk, and the Pi examples of
+              `dwc2`, `sdhci`, `lan95xx` and `usb`, still have a loop of their own and
+              `board_lines`. Wanted: `pi::computer`, where the example is not about the
+              driver itself.
+      - [ ] A paint can cost a scan. A slow scanner behind the 3B's hub is read by split
+            transactions, whose second half may come 250 µs late at most; after that the
+            report is lost, and the scan is asked for again. The loop that serves them
+            also paints. A page of 640 by 360 that scrolls is about 3.9 million
+            instructions, and its top line about 180,000 (linux-clang, x86-64, from
+            `text_grid_bench` under `insn.py`: 281,450 for a row of 128 characters). The
+            first is longer than 250 µs on any Pi 3; the second is near it. No time was
+            taken on a Pi.
+        - A paint harms only when it begins between the two halves. One that follows a
+          scanner's own report does not: 1,440 scans with one scanner and 2,880 with two,
+          each painted at up to 600 µs a row, lost none on the simulated Pi. Not measured:
+          a paint that a clock or the network starts, since the model wakes a program only
+          where a frame begins.
+        - A poll that is lost while nobody scans makes the next scan within ten seconds be
+          asked for again, although nothing of it was lost. The data PID of the packet
+          after it would tell the two apart, in `dwc2`.
+        - The cheapest cure is that: a read whose second half came late is in doubt, and
+          the next packet's data PID settles it. About 30 lines in `splits_impl.hpp` and
+          one bit beside `toggle` in `usb::pipe`, since each poll may be a transfer of its
+          own, with the sweep of `dwc2_split_test` once more (an estimate, from reading
+          the code). It takes away the scans asked for again without need, not those of
+          which a part was lost.
+        - After a scan whose Enter was lost the first one after it is refused as well,
+          since it may be the rest of that one: the person scans three times. A scanner's
+          own speed would tell the two apart (its keys come within milliseconds), but a
+          person at a number pad is slow, and half a number must not pass for a whole one.
+        - Dearer: the splits served in the interrupt handler, which ends both. A paint in
+          slices does not do alone: the smallest, one line of text, is near the limit.
       - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.

@@ -139,7 +139,10 @@ design choice in it skips this.
   (content type). A gate already runs `ci.sh deps`: ask for it alone only after a change
   since the gate. A size target is given per architecture, from that architecture's
   measurement. A step conditional on something existing (a benchmark) is settled by a grep
-  before the brief is sent. A brief asking for a test to be made deterministic names the
+  before the brief is sent. A brief that asks what a controller cannot do also asks what
+  it demands of its caller and how soon, for every bus of the batch. A condition ("dark
+  only while a fresh reading says so") asks for the list of all ways to break it, beyond
+  those that the brief names. A brief asking for a test to be made deterministic names the
   boot or input that produces the state, after checking that one exists. A brief that
   wires an external suite asks for a timed sweep of every case before any fix and after,
   how many runs decide "under a minute" for a case whose time varies, and the failing
@@ -180,8 +183,8 @@ confirmed to produce that output. A brief asking a test to show a failure path c
 line that handles that failure today, so it does not ask for what the design forbids (a
 refused frame panics). After a merge that changes the dashboard's page, its scripts or
 `/`, run `tools/screenshots/screenshots.py --unlocked` (about 5 minutes) before pushing. A
-measured input is named by its benchmark. A commit to try a tool on is the one that has the
-fault, not the merge that brought it. A brief offering a fallback asks the worker to
+measured input is named by its benchmark. A commit to try a tool on is the one that has
+the fault, not the merge that brought it. A brief offering a fallback asks the worker to
 size every part before starting the first. A sweep brief leaves out items whose plan text
 gives a cost over the tier. A flaky-test brief asks for the failed run's console (from a
 transcript or saved log) and a deterministic reproduction, not a pass count. Before
@@ -218,28 +221,28 @@ largest symbols (code that run-time paths reach links into every server, cold or
 "no larger" promise names the change it excludes or the bytes it accepts (a catch every
 spawning server needs adds code to each). A brief that changes a primitive everybody uses
 (`coro`, `core`, `executor`) says which numbers decide and from which value on the worker
-comes back. A batch holds one design item at most: a
-footprint win-back or a new mechanism (multishot accept) beside a large rewrite is its own
-batch. A brief never asks for a commit's own id inside a file that commit changes: ask for
-the commit's subject. A brief names only tools that exist (`ls tools/`), and for a missing
-one the scratch recipe. It states what the result must do, not the method a scratch script
-used ("modules the guest can load", not "decompressed"). A requested log or status line
-names the getter whose value fills it, and for a line with a width budget the worker
-reports its worst case in columns before the design. Plan items are anchored by their
-quoted first line (with its parent when it repeats), never a line number, and destinations
-by the receiving phase's section heading; a brief that cites plan line numbers tells the
-worker to merge main first. A brief that changes a function's signature names the mutation
-entries quoting its call sites (`grep` the specs), and one with a footprint target says
-each layout fix needs another diff of the unselected image, says whether the target is the
-total or the hot path, and asks for one diff per item, not one for the batch. A brief that
-applies plan edits names its rows, and the rows another worker holds, by exact first line,
-and separates a tick (landed, never ticked) from a close (not done, by decision). A
-standing rule that changes mid-batch is sent to the running worker, not left for it to
-find in a merge. A brief that deletes a public API asks for its caller count and a stop
-point before the deletion, and the lead `git grep`s the users before writing it, so the
-scope it states is the real one (`frame_pool_set` held every web-app frame, not only
-mDNS's). A brief resting on an owner decision made on numbers asks for them retaken
-against the current base.
+comes back. A batch holds one design item at most: a footprint win-back or a new mechanism
+(multishot accept) beside a large rewrite is its own batch, and two devices with an
+example each are two. A brief never asks for a commit's own id inside a file that commit
+changes: ask for the commit's subject. A brief names only tools that exist (`ls tools/`),
+and for a missing one the scratch recipe. It states what the result must do, not the
+method a scratch script used ("modules the guest can load", not "decompressed"). A
+requested log or status line names the getter whose value fills it, and for a line with a
+width budget the worker reports its worst case in columns before the design. Plan items
+are anchored by their quoted first line (with its parent when it repeats), never a line
+number, and destinations by the receiving phase's section heading; a brief that cites plan
+line numbers tells the worker to merge main first. A brief that changes a function's
+signature names the mutation entries quoting its call sites (`grep` the specs), and one
+with a footprint target says each layout fix needs another diff of the unselected image,
+says whether the target is the total or the hot path, and asks for one diff per item, not
+one for the batch. A brief that applies plan edits names its rows, and the rows another
+worker holds, by exact first line, and separates a tick (landed, never ticked) from a
+close (not done, by decision). A standing rule that changes mid-batch is sent to the
+running worker, not left for it to find in a merge. A brief that deletes a public API asks
+for its caller count and a stop point before the deletion, and the lead `git grep`s the
+users before writing it, so the scope it states is the real one (`frame_pool_set` held
+every web-app frame, not only mDNS's). A brief resting on an owner decision made on
+numbers asks for them retaken against the current base.
 
 A model-based regression names the publicly permitted state and distinguishes its
 generic contract claim from an observed concrete backend event order. Its fixture
@@ -421,8 +424,9 @@ finding was resolved.
    -d <branch>`), and only after the self-review's merge commit exists: a worker whose
    worktree is gone cannot be resumed. In one command chain, a merge that stops on a
    conflict must stop the chain (`&&`, not `;`). A worktree that is kept, so that its
-   worker can be resumed, loses its presets' build directories (`build/<preset>`, tens of
-   GB); the worker's notes in `build/` stay. Under WSL the disk's file on `C:` grows with
+   worker can be resumed, loses its presets' build directories (tens of GB) by
+   `tools/merge.py builds --delete NAME`, which says why another one stays; the worker's
+   notes in `build/` stay. Under WSL the disk's file on `C:` grows with
    builds and does not shrink by itself: look at `df -h /mnt/c` when you start a worker.
 7. File the self-review's recommendations in the same turn, one commit ("File the <slug>
    self-review: ..."). Grep first: a recommendation already filed or done is skipped, and

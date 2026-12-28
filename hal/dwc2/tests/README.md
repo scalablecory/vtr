@@ -26,7 +26,7 @@ CLEAR_FEATURE(ENDPOINT_HALT), as a device does.
 
 ## dwc2_split_test
 
-`tests/dwc2_split_test.cpp`, 41 cases (linux-gcc, linux-clang, linux-asan), over the same
+`tests/dwc2_split_test.cpp`, 43 cases (linux-gcc, linux-clang, linux-asan), over the same
 model with a high-speed hub on the root port and `vtr/dwc2/testing/sim_tt.hpp` as its
 transaction translator. The model also fails on a full- or low-speed device addressed
 without a split, a split that names another hub or port, a complete split of a packet the
@@ -38,8 +38,9 @@ hub does not have, an OUT's with data, and an interrupt split outside its microf
 - A hub that needs time, has no free buffer, shares its one buffer between two devices, or
   never answers; an idle bulk read asked once a frame.
 - Lost start and complete splits, at each stage of a control request; a stall.
-- Interrupt reads begun in each of the eight microframes; one fetched too late; a driver
-  that always is.
+- Interrupt reads begun in each of the eight microframes; one fetched too late; five
+  faults at each turn of a run of reads, where no report is missing without an
+  error; a start split that is not sent; a write whose driver is always too late.
 - Cancellation at each of the first 24 microframes, with the hub's buffer free after it; a
   port loss and a shutdown while a channel waits.
 - Seven keyboards behind one hub, read from each of the eight microframes: no report is late,

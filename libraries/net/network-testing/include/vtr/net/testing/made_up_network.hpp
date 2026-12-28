@@ -165,7 +165,8 @@ public:
   void keep_mdns_port(bool kept = true) noexcept;
 
   // This machine was asleep for so long, and wakes now on the same links. Its system tells nobody;
-  // of its two clocks one stood still. For everybody else no time has passed.
+  // of its two clocks one stood still, its loop's too, and its time of day went on. The other
+  // machines notice no time that has passed.
   void has_slept(time::duration so_long) noexcept;
 
   // Runs `then` when that time has passed, whatever the program does meanwhile. It does not

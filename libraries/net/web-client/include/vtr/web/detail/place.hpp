@@ -5,11 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vtr/arena/arena.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/web/client_error.hpp>
 
 namespace vtr::web::detail {
@@ -45,11 +47,20 @@ inline constexpr std::size_t max_request_head = 8192;
 // 8.6).
 [[nodiscard]] bool has_a_body(std::string_view method) noexcept;
 
+// For how long after an answer a connection can be used again, by the server's Keep-Alive field
+// ("timeout=5, max=100"): a second less than it says, or half of two seconds or less, as the
+// next request is under way for a while. Nothing when the field says nothing of it.
+[[nodiscard]] std::optional<time::duration> announced_pause(std::string_view field) noexcept;
+
 // What is sent on after a redirect with `status`: 303 asks for the answer with GET, and so do
 // 301 and 302 after a POST, as every browser does (RFC 9110 15.4).
 [[nodiscard]] bool becomes_get(int status, std::string_view method) noexcept;
 // Whether `status` is a redirect that a client follows by itself.
 [[nodiscard]] bool is_redirect(int status) noexcept;
+
+// The status of an answer that begins with `text`, behind the 1xx heads before it; 0 while that
+// cannot be said.
+[[nodiscard]] int early_status(std::string_view text) noexcept;
 
 // Which of the program's fields go along.
 struct going_along {

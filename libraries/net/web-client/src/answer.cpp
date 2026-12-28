@@ -83,6 +83,15 @@ void raise_as_web_error(const failure& below, std::optional<error> own) {
   throw; // the caller is its handler
 }
 
+void raise_if_maybe_done(const failure& below) {
+  using tls_error = tls::connect_error;
+  if (below.is(error::timed_out) || below.is(tls_error::timed_out))
+    raise_error(error::timed_out);
+  if (below.is(error::broken_tls) || dynamic_cast<const connection_failure*>(&below) != nullptr ||
+      dynamic_cast<const out_of_space*>(&below) != nullptr)
+    raise_error(error::maybe_done);
+}
+
 error error_for(errc code) noexcept {
   switch (code) {
   case errc::no_buffer_space:

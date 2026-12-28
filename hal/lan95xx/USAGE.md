@@ -82,7 +82,7 @@ socket needs around it. The rest is the same on a real board.
 
 The chip is on the Pi's USB hub, beside the four sockets. `sockets` watches the hub and
 gives the chip to `network`, which starts it, and starts it again when it was lost. Both
-do so while their `run` runs:
+do so while `sockets.run` runs:
 
 <!-- example: examples/wake.hpp#beside -->
 ```cpp
@@ -90,14 +90,13 @@ do so while their `run` runs:
 vtr::task<void> with_network(auto& usb, auto& network, vtr::exec::executor& time,
                              vtr::buffer_pool& buffers, vtr::task<void> work) {
   vtr::usb::sockets sockets(usb, time, buffers, network); // finds the chip
-  vtr::io::cancel_source done;                            // the work has ended: so do the others
-  co_await vtr::exec::when_any(done, sockets.run(done.token()), network.run(done.token()),
-                               std::move(work));
+  vtr::io::cancel_source done;                            // the work has ended: so do the sockets
+  co_await vtr::exec::when_any(done, sockets.run(done.token()), std::move(work));
 }
 ```
 
-When the work has ended, the two are asked to end as well. `sockets.run` runs once in a
-program, so all that needs the network belongs in `work`.
+When the work has ended, the sockets are asked to end as well. `sockets.run` runs once in
+a program, so all that needs the network belongs in `work`.
 
 Then the program itself:
 
@@ -135,7 +134,7 @@ vtr::task<void> keep_calling(auto& network, vtr::buffer_pool& buffers, vtr::exec
         call(network, buffers, who);
         now.called = true;
       }
-    } catch (const vtr::failure&) { // the chip is gone: network.run() brings it back
+    } catch (const vtr::failure&) { // the chip is gone: the sockets bring it back
     }
     (void)co_await time.sleep_for(vtr::time::seconds(1), stop);
   }
@@ -275,7 +274,7 @@ and need the hub for themselves. An adapter without a hub has no such path.
 ## When it goes wrong
 
 Somebody pulls the cable out and puts it back, and then the chip fails for a second. The
-program needs no line for it, because `network.run` starts the chip again. When you want
+program needs no line for it, because `network` starts the chip again. When you want
 to tell somebody, wait for a change. Only one task may: each change is told once. On a
 real board it begins with "there", when the cable is noticed:
 
@@ -368,8 +367,5 @@ computes every checksum. The first frame from a real Pi 3B is what is missing mo
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-  breaks 1: each program repeats three lines about interrupts, and binds the numbers.
-  Wanted: `pi::interrupts`, which does both.
-- `co_await vtr::exec::when_any(done, sockets.run(done.token()), network.run(done.token()),`
-  breaks 1: the program runs two tasks for its network, beside its own. Wanted: one that
-  the USB port's sockets run for their takers.
+  breaks 1: this program has a loop of its own, and binds the numbers. `pi::computer` does
+  both. Wanted: this example on it.

@@ -229,5 +229,15 @@
   "to": "        if (taken == wanted && false)",
   "test": "arm_queue_runs",
   "why": "the till sells no more codes than it was asked for, though one read brought more"
- }
+ },
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "    lost_ = lost_ || loses;", "to": "    (void)loses;", "test": "arm_pl011_receiver_test", "why": "a character that waited at the set-up is told as a loss"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "    listen(false);\n", "to": "", "test": "arm_pl011_receiver_test", "why": "nobody is interrupted before listen()"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "      lost_ = lost_ || (status & int_oe) != 0;", "to": "      (void)int_oe;", "test": "arm_pl011_receiver_test", "why": "an overrun is told"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "        lost_ = false;\n", "to": "", "test": "arm_pl011_receiver_test", "why": "and once"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "      if (status != 0)", "to": "      if (status != 0 && false)", "test": "arm_pl011_receiver_test", "why": "the interrupt is acknowledged"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "(got & dr_be) != 0", "to": "(got & dr_be & 0) != 0", "test": "arm_pl011_receiver_test", "why": "a BREAK is told at its place"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "(got & (dr_fe | dr_pe)) != 0", "to": "(got & dr_fe) != 0", "test": "arm_pl011_receiver_test", "filter": "wrong parity", "why": "a wrong parity is damage"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "(got & (dr_fe | dr_pe)) != 0", "to": "(got & dr_pe) != 0", "test": "arm_pl011_receiver_test", "filter": "on the TRM", "why": "a wrong stop bit is damage"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "    baud_ = baud;", "to": "    baud_ = 0 * baud;", "test": "arm_pl011_receiver_test", "why": "the port has to know the rate"},
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "(r_.template read<ris>().raw() & int_oe) != 0;", "to": "false;", "test": "arm_pl011_receiver_test", "why": "an overrun before the set-up is told"}
 ]

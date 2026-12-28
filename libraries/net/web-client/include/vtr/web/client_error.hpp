@@ -15,6 +15,7 @@ enum class error : std::uint8_t {
   bad_field,
   request_too_large,     // its address and fields are over 8 KiB
   exactly_without_https, // a client with `exactly` was asked for an http address
+  body_too_short,        // it ended before the size that it had said
   // The way there.
   no_such_name,
   local_name, // one under .local, which nobody here answers
@@ -40,6 +41,7 @@ enum class error : std::uint8_t {
   broken_tls,
   // The answer.
   cut_off,
+  maybe_done, // the connection failed when what is not to be sent twice was on its way
   timed_out,
   not_http,
   head_too_long, // with the 1xx heads before it
@@ -56,7 +58,7 @@ enum class error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<error, 38> errors_of(error) noexcept {
+constexpr error_list<error, 40> errors_of(error) noexcept {
   using enum error;
   return {"web",
           {{bad_address, "that is not a web address: it begins with http:// or https:// and a "
@@ -67,6 +69,8 @@ constexpr error_list<error, 38> errors_of(error) noexcept {
            {request_too_large, "the address and the fields of the request are over 8 KiB"},
            {exactly_without_https, "over http:// a server shows no certificate, and this client "
                                    "accepts one alone: ask by https://"},
+           {body_too_short, "what was to be sent ended before the size that it had at first, so "
+                            "the server did not get it whole"},
            {no_such_name, "there is no such name"},
            {local_name, "names under .local are found on the local network, by mDNS, which was "
                         "not asked"},
@@ -91,6 +95,8 @@ constexpr error_list<error, 38> errors_of(error) noexcept {
            {refused, "it refused the secure connection"},
            {broken_tls, "its secure connection is damaged or breaks the rules of TLS"},
            {cut_off, "it hung up before its answer was whole"},
+           {maybe_done, "there is no answer, and it may have done what was asked, or not: look "
+                        "there before you send it again"},
            {timed_out, "it took too long"},
            {not_http, "what it answered is not HTTP as this client understands it"},
            {head_too_long, "the head of its answer, with any that came before it, is over 16 KiB"},
@@ -152,8 +158,10 @@ constexpr errc to_errc(error code) noexcept {
   case refused:
     return errc::connection_refused;
   case cut_off:
+  case maybe_done:
     return errc::connection_reset;
   case no_random_numbers:
+  case body_too_short:
     return errc::io_failure;
   case too_long:
     return errc::message_too_long;

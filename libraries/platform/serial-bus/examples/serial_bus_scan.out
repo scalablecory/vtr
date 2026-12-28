@@ -1,4 +1,8 @@
 0x57 answers
 0x68 answers
 2 found
-0x57: another controller took the bus, or a line is held low: look for a short, a missing pull-up or a stuck device
+start: ok
+it was told 0x0120
+start: another part answers here, or nothing is connected: check the wiring
+start: nobody answers at this address: check the wiring and the address pins
+0x48: another controller took the bus, or a line is held low: look for a short, a missing pull-up or a stuck device

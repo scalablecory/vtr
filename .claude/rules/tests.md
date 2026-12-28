@@ -376,10 +376,20 @@ Search this list before writing a fake, a run loop or an RNG:
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
   (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.
+- A model of a chip or a wire has time: the delay after which an answer is valid, the
+  speed at which characters come, pauses, a plug that comes out, a stop and a start. One
+  that answers at once hides a read at the wrong edge and every fault that depends on a
+  pause. Its rule for what is right uses when a thing happened, not when the code looked.
+- An option that protects is tested by the harm: the wrong value is there without it, and
+  gone with it. A test that it does what its comment says does not show that it helps.
 - Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`). Never a
   `std::` distribution (`std::normal_distribution`): each standard library gives other
   numbers for the same seed, so make them from the engine's bits. The bound of a
   statistical check comes from a run at least ten times as long as the test's.
+- A loop over seeds is a `sim::search` (`vtr/sim/search.hpp`) where the test has a
+  simulated world. It is run once with 300 seeds before its number is chosen, and what
+  breaks there is repaired or named in a comment. A seed never comes from an address, a
+  clock or a process number: its failure could not be run again.
 - Code that writes a name or a record over several slots of a medium has a case in which
   it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`
@@ -452,6 +462,16 @@ event comes first.
 
 The repair of a test that fails on a busy machine is shown by making the machine slow on
 purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
+
+No "..." in an expected output stands over a number that changes from run to run: find
+what changes it, and let the peer order its writes. In a test that refuses memory, what
+waits is a loop and not a coroutine, whose own frame would be refused too; it runs on
+linux-gcc after every edit, since GCC makes the frames that Clang leaves out.
+
+A test "at every cut" or "at every step" says what its model of the medium forgives (a torn
+sector that can be read, a failure that passes), and goes through a table of states, faults
+and calls: a sweep over every cut on one kind of medium missed a disk that was stuck for
+good and a stranger's table written over.
 
 A check that every wait or every window size of a page test repeats is timed first, with
 and without it: 27 ms each were 15 s in one test. A change of a style sheet begins with

@@ -338,10 +338,11 @@ class Estimate(unittest.TestCase):
             self.took(('tests p a', 2), root=root)  # warm by then
         self.assertEqual(self.sum('tests p a', 'link probe x'), (47, 67, 57, []))
         self.assertEqual(self.sum('tests p new'), (50, 50, 50, []))
-        self.assertEqual(self.line('tests p a', 'tests p new'), 'estimate: likely 100.0 s '
-                         '(90.0 s to 110.0 s) for 2 steps, 1 of them guessed from other '
-                         'components; 2 of them run here for the first time, which has taken up '
-                         'to 4 times as long')
+        self.took(('deps', 3), ('lint', 4))
+        self.assertEqual(self.line('deps', 'lint', 'tests p a', 'tests p new'), 'estimate: likely '
+                         '107.0 s (97.0 s to 117.0 s) for 4 steps, 1 of them guessed from other '
+                         'presets or components; 2 of them run here for the first time, which '
+                         'has taken up to 4 times as long')
         # After its first, which held a build from nothing, the others' later ones.
         self.took(('tests p a', 90))
         self.assertEqual(self.sum('tests p a'), (2, 90, 2, []))
@@ -350,6 +351,17 @@ class Estimate(unittest.TestCase):
         for root in self.others:
             self.took(('link probe x', 8), root=root)
         self.assertEqual(self.sum('link probe x'), (6, 6, 6, []))
+
+    def test_a_step_never_timed_is_priced_by_the_component_s_other_presets_first(self):
+        self.took(('tests linux-asan slow', 536), ('tests linux-gcc slow', 400))
+        self.took(('tests linux-gcc small', 12), ('tests linux-clang small', 16),
+                  ('tests kvm-x86_64 small', 90), root=self.others[0])
+        self.assertEqual(self.sum('tests linux-asan small')[2], 12)
+        self.assertEqual(self.sum('tests qemu-aarch64 small')[2], 90)
+        # A component of which nothing is known: the middle one of all, here and elsewhere.
+        for root, secs in zip(self.others[1:], (5, 7)):
+            self.took(('tests linux-asan other%d' % secs, secs), root=root)
+        self.assertEqual(self.sum('tests linux-asan new')[2], 7)
 
     def test_the_others_are_the_repository_s_checkouts(self):
         with patch.object(gate_price.mutate_times, 'worktrees', return_value=self.others):
@@ -471,6 +483,35 @@ class Estimate(unittest.TestCase):
         self.assertEqual(why, 'likely over the 20 minutes for the end of a batch; the longest '
                               'steps: tests p a 11 min 40 s, tests p b 8 min 20 s, tests p c '
                               '6 min 40 s')
+
+    def test_a_gate_most_of_whose_steps_never_ran_here_goes_by_the_upper_estimate(self):
+        self.took(('deps', 100))
+        for root, secs in zip(self.others, (10, 300, 300, 300, 2000)):
+            self.took(*[('tests p ' + n, secs) for n in 'abc'], root=root)
+        each = {n: ['tests p ' + n] for n in 'abc'}
+        steps = ['deps', *(s for own in each.values() for s in own)]
+
+        def asked():
+            times = gate_price.Times(self.root, self.others)
+            return gate_price.line(times, steps), gate_price.over(times, steps, each), \
+                gate_price.heaviest(times, steps, each)
+        line, over, _ = asked()  # likely 1000 s, which is under the limit
+        self.assertEqual(line, 'estimate: 16 min 40 s to 31 min 40 s for 4 steps, and the upper '
+                               'one counts: 3 of them never ran here')
+        self.assertEqual(over, (
+            'most of its steps never ran here, so perhaps over the 20 minutes for the end of a '
+            'batch; the longest steps: tests p a 10 min 00 s, tests p b 10 min 00 s, tests p c '
+            '10 min 00 s', ['a'], ['b', 'c']))
+        # Two built by `check.py warm`: no longer most.
+        gate_record.save(self.root, 'warm.json', {'p': ['a', 'b'], 'q': ['c']})
+        line, over, _ = asked()
+        self.assertTrue(line.startswith('estimate: 16 min 40 s for 4 steps; 3 of them run'), line)
+        self.assertIsNone(over)
+        gate_record.save(self.root, 'warm.json', {})
+        for root in self.others:  # at most 850 s by what they took, and 1600 s by COLD
+            self.took(*[('tests p ' + n, 250) for n in 'abc'] * 9, root=root)
+        with patch.object(gate_price, 'LIMIT', 9999):
+            self.assertEqual(asked()[2], 'a')
 
     def test_near_the_limit_the_component_that_weighs_most_is_known(self):
         self.took(('deps', 100), ('tests p a', 100), ('tests p b', 400), ('tests p b', 700))

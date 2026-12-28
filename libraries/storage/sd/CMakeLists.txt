@@ -7,7 +7,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # controllers are drivers (hal/sdhci).
 vtr_library(NAME sd KIND portable HEADER_ONLY DEPS core buffer coro time async-io)
 vtr_test(NAME sd_test SOURCES tests/sd_test.cpp tests/sd_high_speed_test.cpp
-  tests/sd_exchange_test.cpp DEPS sd executor pools simulation)
+  tests/sd_exchange_test.cpp DEPS sd executor pools simulation block)
 vtr_test(NAME sd_volume_test SOURCES tests/sd_volume_test.cpp
   DEPS sd executor pools simulation block fat)
 vtr_test(NAME sd_refused_test SOURCES tests/sd_refused_test.cpp
@@ -39,10 +39,10 @@ vtr_fuzz(NAME sd_response_fuzz SOURCES fuzz/response_fuzz.cpp DEPS sd executor p
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME sd_bench SOURCES benchmarks/sd_bench.cpp DEPS sd executor pools simulation)
 vtr_example(NAME sd_first SOURCES examples/sd_first.cpp examples/card_facts.hpp
-  DEPS sd executor simulation OUTPUT examples/sd_first.out FOOTPRINT sd)
+  DEPS sd block executor simulation OUTPUT examples/sd_first.out FOOTPRINT sd)
 vtr_example(NAME sd_log SOURCES examples/sd_log.cpp
   DEPS sd block fat partition executor simulation OUTPUT examples/sd_log.out)
-vtr_example(NAME sd_trouble SOURCES examples/sd_trouble.cpp DEPS sd executor simulation
-  OUTPUT examples/sd_trouble.out)
+vtr_example(NAME sd_trouble SOURCES examples/sd_trouble.cpp
+  DEPS sd block executor simulation OUTPUT examples/sd_trouble.out)
 vtr_example(NAME sd_pi SOURCES examples/sd_pi.cpp examples/card_facts.hpp
-  DEPS sd sdhci executor bcm2835 BOARD aarch64)
+  DEPS sd block sdhci executor bcm2835 BOARD aarch64)

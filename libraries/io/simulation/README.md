@@ -14,6 +14,8 @@ devices with latency and faults. The same seed and inputs produce the same event
 so a failure reproduces exactly. The devices implement the async-io contracts through
 the same op-table ownership machinery as the io_uring backend.
 
+- a search over seeds: a test names what must be true, and gets the first seed that breaks
+  it, with the story of that run, message by message;
 - a world of totally ordered events with a replayable trace hash, and its clock, which
   stands still between events or moves on at each reading;
 - simulated byte streams (their pipe of any size, their cable in or out), datagram
@@ -23,7 +25,15 @@ the same op-table ownership machinery as the io_uring backend.
 
 ## Files
 
-- `include/vtr/sim/world.hpp`: `world`, `rng`, `virtual_clock`.
+- `include/vtr/sim/search.hpp`, `src/search.cpp`: `search`, which gives a test its runs,
+  one for each seed, on a thread of its own, and says what it found.
+- `include/vtr/sim/test_bench.hpp`, `src/test_bench.cpp`: `test_bench`, a run's world with
+  a clock, devices, a network, an executor and the loop that turns them.
+- `include/vtr/sim/trial.hpp`, `src/trial.cpp`: `trial`, a run's seed, rules and story,
+  for a test that has a world of its own, such as `sim_network`'s.
+- `include/vtr/sim/buffers.hpp`: `buffers`, a pool that can be out.
+- `include/vtr/sim/world.hpp`: `world`, `rng`, `virtual_clock`, and `watcher`, who hears
+  of each message.
 - `src/world.cpp`: scheduling and running due events, waiting (the blocking source),
   `run(task, limit)` and the trace hash.
 - `include/vtr/sim/backend.hpp`: `io_backend` (the op table), the slot result encoding,
@@ -51,14 +61,15 @@ the same op-table ownership machinery as the io_uring backend.
   protocol's `run`, or let something happen to it, at every moment of a scenario on
   `sim_network`, and look at what it leaves and whether it runs again.
 
-API: `vtr/sim/world.hpp` (`world`, an `io::blocking_event_source` an executor can be
-driven by; `rng`; `virtual_clock`), `vtr/sim/devices.hpp` (`stream` pairs,
-`datagram_network`, `ethernet_segment` and their ports, each fault a field of its
-config) and `vtr/sim/memory.hpp` (`faulty_provider`, which over a `paging_provider` also
-refuses huge pages and decommits; `faulty_allocator`, an allocator of
-the family that refuses runs with a seeded probability, after a count or beyond a page
-limit until `recover()`, counting the runs and pages it holds: decision 0113 item 11).
-Each header's comments are the reference.
+API: `vtr/sim/search.hpp` (`search`, with `test_bench` or `trial` for the test's
+parameter), `vtr/sim/world.hpp` (`world`, an `io::blocking_event_source` an executor can
+be driven by; `rng`; `virtual_clock`), `vtr/sim/devices.hpp` (`stream` pairs,
+`datagram_network`, `ethernet_segment` and their ports, each fault a field of its config)
+and `vtr/sim/memory.hpp` (`faulty_provider`, which over a `paging_provider` also refuses
+huge pages and decommits; `faulty_allocator`, an allocator of the family that refuses runs
+with a seeded probability, after a count or beyond a page limit until `recover()`,
+counting the runs and pages it holds: decision 0113 item 11). Each header's comments are
+the reference.
 
 Untrusted input: none
 Footprint gate: `simulation_footprint`
@@ -70,8 +81,11 @@ A test-only library, hosted, and it allocates freely. The world owns its event q
 Operations go through the same op table design as the real backends, so an operation owns
 its lease until terminal completion, an abandoned read keeps its buffer, and a late
 completion for a reused slot is ignored, exactly as with io_uring and virtio (the lifetime
-suite checks it). Everything is single-threaded and deterministic: no wall clock, no OS
-randomness, no threads.
+suite checks it). A run is single-threaded and deterministic: no wall clock and no OS
+randomness. `search` makes one thread and does all its runs there, one after another,
+while its caller waits. When a run breaks a rule, that thread stops where it is and sleeps
+until the program ends, with everything that the run holds: nothing is unwound below tasks
+that still wait. A search in which every run was good leaves nothing.
 
 ### Errors
 
@@ -111,6 +125,24 @@ no coroutine frames (`world::run` drives the task it is given; it is not a corou
 
 ## Known hazards
 
+- **A search says nothing of the seeds that it did not run,** and its runs are only as
+  different as the test makes them: read "N of them differ" and in how many each event
+  came. With `VTR_SEED` set it runs that seed alone, and says so. A search in which no run
+  reached a `must()` or turned the loop fails; a `CHECK` that holds is not seen.
+- **What a test's function refers to outlives a broken run.** The run stays where it
+  stopped, so a search is given copies, or objects that live as long as the program. A
+  pool is made in the test's function: one that is outside and lent to it panics as a leak
+  when it goes, after the story is printed.
+- **A static or a global makes the same seed another run.** A search runs a broken seed
+  once more and says so when it does something else, or does not end (it waits 3 s and 20
+  times what the first took); a seed that holds is run once.
+- **A panic ends the program, not the run.** It says the seed (a handler of `SIGABRT`, for
+  as long as the search lasts; one from before is not called meanwhile). AddressSanitizer
+  ends a program without that signal: with `ASAN_OPTIONS=abort_on_error=1` its report has
+  the seed too. A crash says no seed.
+- **A pool that a test destroys while its tasks still hold leases panics as a leak.**
+  Until `run()` has ended the tasks, that is the test's order and no leak; the text says
+  so. The same after `try_run()` has left a task, which `run()` ends too.
 - **A loop of your own over `world::wait` can spin:** `wait` with no event and no deadline
   returns at once. `exec::run` panics there and says what waits (`world::stalled`), and
   `world::run` returns false; a hand-written loop checks `pending_events()`.
@@ -158,7 +190,9 @@ Each device passes async-io's contract suite for its concept, ideal and with its
 and `faulty_provider` and `faulty_allocator` theirs. The same seed gives the same trace.
 Abandoned operations, late completions and exhausted pools have cases of their own, and
 the stop sweeps find each fault of a toy run at its moment. A world in which nothing can
-happen names each operation that waits, for every kind of device. The examples' outputs
+happen names each operation that waits, for every kind of device. A search stops at the
+first bad seed, and its story is compared whole; that the story changes no draw is checked
+by the hashes of twelve traces. The examples' outputs
 are tests too, and every network test in the repository runs on this library, the
 simulated M1 composition (`m1_sim*`) included. What each file covers and where its
 mutations are is in `tests/README.md`.

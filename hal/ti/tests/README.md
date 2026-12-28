@@ -13,6 +13,9 @@
   conversions that never finish (bounded), the reset value and implausible readings,
   Data_Ready clearing, an earlier result not taken for the new one, three sensors on one
   bus.
+- TMP117, looked at now and then (`latest`): set up at the first look, each value given
+  once, missing at the start and plugged in later, without power between two looks,
+  another part left alone, a set-up that fails half way done again.
 - Bus errors from every operation, and no spin on a failing bus.
 
 `ti_tasks_test` has no driver of this library in it. It puts the two models on the simulated

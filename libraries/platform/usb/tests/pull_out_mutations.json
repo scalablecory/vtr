@@ -1,0 +1,7 @@
+[
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "    ++d.stats_.tx_errors;", "to": "    (void)0;", "test": "usb_pull_out_test", "why": "a frame that was on the bus when the adapter went is counted nowhere"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  t.buffer.reset(); // the terminal completion: the lease goes back, the slot is free", "to": "  // the slot is free", "test": "usb_pull_out_test", "why": "a send's buffer stays with its slot"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  out_ = endpoint_pipe(d.address, f.bulk_out, d.speed);", "to": "  if (!started_)\n    out_ = endpoint_pipe(d.address, f.bulk_out, d.speed);", "test": "usb_pull_out_test", "why": "an adapter plugged in again is sent to with the data toggle from before"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  detach_.reset();", "to": "  (void)0;", "test": "usb_pull_out_test", "why": "an adapter plugged in again reads nothing"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  while (in_flight() != 0) {", "to": "  while (in_flight() != 0 && false) {", "test": "usb_pull_out_test", "why": "detach() returns while a transfer runs"}
+]
