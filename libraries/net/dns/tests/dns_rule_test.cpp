@@ -5,9 +5,12 @@
 //
 // - "There is no such name" is given when a server of the list as it is now has said so, and each
 //   before that one has failed, was silent to the end, or is known as silent at that moment.
-// - It is remembered only when the first server of the list said it.
-// - A lookup fails only when every server of the list has been asked, and the silent ones three
-//   times.
+// - One that is known as silent is not asked for its word on another's "no".
+// - It is remembered as long as its server allows when the first server of the list said it, and
+//   else for a second, as a failure is, or until one before it is heard. A found address is
+//   remembered whoever gave it.
+// - A lookup fails only when every server of the list has been asked, the silent ones three times,
+//   and one that failed once more after another was silent.
 //
 // One difference between the orders: as_given does not know who is silent from one lookup to the
 // next, so for a "no" it takes a server for silent that has missed one question of this lookup.
@@ -41,11 +44,29 @@ template <class Order>
 using resolver_of =
     dns::resolver<sockets, exec::executor, 8, alloc::default_pool, dns::no_streams, Order>;
 
-enum class does : std::uint8_t { yes, no, fails, once_silent_yes, once_silent_no, silent };
-constexpr std::array manners{
-    does::yes, does::no, does::fails, does::once_silent_yes, does::once_silent_no, does::silent};
-constexpr std::array manner_names{
-    "yes", "no", "fails", "silent once, then yes", "silent once, then no", "silent"};
+enum class does : std::uint8_t {
+  yes,
+  no,
+  fails,
+  once_silent_yes,
+  once_silent_no,
+  silent,
+  once_fails_yes
+};
+constexpr std::array manners{does::yes,
+                             does::no,
+                             does::fails,
+                             does::once_silent_yes,
+                             does::once_silent_no,
+                             does::silent,
+                             does::once_fails_yes};
+constexpr std::array manner_names{"yes",
+                                  "no",
+                                  "fails",
+                                  "silent once, then yes",
+                                  "silent once, then no",
+                                  "silent",
+                                  "fails once, then yes"};
 
 // How the list changes. A server that comes is the last of `is`.
 enum class change : std::uint8_t { none, one_before, one_behind, first_gone, last_gone };
@@ -124,6 +145,7 @@ struct world {
         seen.size() - before != is_.at_question)
       return;
     changed_at = sim.ex.now();
+    list_before = list;
     if (is_.then == change::one_before)
       list.insert(list.begin(), is_.servers - 1);
     else if (is_.then == change::one_behind)
@@ -139,7 +161,7 @@ struct world {
   came reply_of(std::size_t server, std::size_t lookup) {
     if (lookup >= 2) // before: the first is silent, and the others know the names
       return server == 0 ? came::silence : came::yes;
-    const bool once_silent = std::exchange(asked_before[server], true);
+    const bool once_asked = std::exchange(asked_before[server], true);
     switch (is_.is[server]) {
     case does::yes:
       return came::yes;
@@ -148,9 +170,11 @@ struct world {
     case does::fails:
       return came::failure;
     case does::once_silent_yes:
-      return once_silent ? came::yes : came::silence;
+      return once_asked ? came::yes : came::silence;
     case does::once_silent_no:
-      return once_silent ? came::no : came::silence;
+      return once_asked ? came::no : came::silence;
+    case does::once_fails_yes:
+      return once_asked ? came::yes : came::failure;
     case does::silent:
       break;
     }
@@ -229,7 +253,8 @@ struct world {
   fixed_buffer_pool<2048, 8> pool;
   sockets source{net::udp_socket_source{&client}};
   resolver_of<Order> asked{source, sim.ex, pool, dns::config{.seed = random::key{7, 7}}};
-  std::vector<std::size_t> list; // as it is now
+  std::vector<std::size_t> list;        // as it is now
+  std::vector<std::size_t> list_before; // as it was before `changed_at`
   std::vector<question> seen;
   std::size_t before = 0; // so many of `seen` are of the lookups before
   std::array<bool, 3> asked_before{};
@@ -240,18 +265,19 @@ struct world {
   std::array<std::vector<std::size_t>, 4> list_then;
 };
 
-// The model: what is known of one server when a lookup ends.
+// The model: what is known of one server when a lookup ends, or at another moment `end` of it.
 struct known_of {
   unsigned times = 0; // that this lookup asked it
   came last = came::silence;
-  instant asked_at{};     // its last question; after silence the same packet goes out again
-  bool as_silent = false; // or perhaps, when two things happen in the same moment
+  instant asked_at{};          // its last question; after silence the same packet goes out again
+  bool as_silent = false;      // or perhaps, when two things happen in the same moment
+  bool surely_silent = false;  // the same without the perhaps
+  bool another_silent = false; // was, in this lookup, since this one was asked last
 };
 template <class Order>
-known_of about(const world<Order>& in, std::size_t server, std::size_t lookup) {
+known_of about(const world<Order>& in, std::size_t server, std::size_t lookup, instant end) {
   known_of out;
-  const instant end = in.ended[lookup];
-  unsigned missed = 0;
+  unsigned missed = 0, surely_missed = 0;
   instant asked_last{};
   const question* before = nullptr; // this lookup's last, to whichever server
   for (std::size_t i = 0; i < in.seen.size(); ++i) {
@@ -260,10 +286,13 @@ known_of about(const world<Order>& in, std::size_t server, std::size_t lookup) {
       continue;
     const bool mine = each.lookup == lookup;
     const question* const last = mine ? std::exchange(before, &each) : nullptr;
-    if (each.server != server)
+    if (each.server != server) {
+      out.another_silent |= mine && each.what == came::silence;
       continue;
+    }
     asked_last = each.at;
     if (mine) {
+      out.another_silent = false;
       if (last == nullptr || last->server != server || last->what != came::silence)
         out.asked_at = each.at;
       ++out.times;
@@ -274,36 +303,71 @@ known_of about(const world<Order>& in, std::size_t server, std::size_t lookup) {
     for (std::size_t next = in.seen.size(); next-- > i + 1;)
       if (in.seen[next].lookup == each.lookup)
         learned = in.seen[next].at - in.one_trip;
-    if (each.what == came::silence)
+    if (each.what == came::silence) {
       missed += learned <= end ? 1 : 0;
-    else if (learned < end || each.lookup == lookup)
-      missed = 0;
+      surely_missed += learned < end || (mine && learned == end) ? 1 : 0;
+    } else {
+      surely_missed = 0;
+      if (learned < end || mine)
+        missed = 0;
+    }
   }
-  out.as_silent = std::is_same_v<Order, dns::as_given>
-                      ? out.times != 0 && out.last == came::silence
-                      : missed >= 2 && end - asked_last < minutes(5);
+  if constexpr (std::is_same_v<Order, dns::as_given>) {
+    out.as_silent = out.surely_silent = out.times != 0 && out.last == came::silence;
+  } else {
+    out.as_silent = missed >= 2 && end - asked_last < minutes(5);
+    out.surely_silent = surely_missed >= 2 && end - asked_last < minutes(5);
+  }
   return out;
+}
+
+// Whether the lookup, with a "no" in hand, asked one before that which it knew as silent.
+template <class Order>
+bool asked_in_vain(const world<Order>& in, std::size_t lookup) {
+  for (std::size_t i = 0; i < in.seen.size(); ++i) {
+    const question& each = in.seen[i];
+    if (each.lookup != lookup)
+      continue;
+    const instant sent = each.at - in.one_trip;
+    const auto& list = in.changed_at && sent < *in.changed_at ? in.list_before : in.list;
+    for (std::size_t later = list.size(); later-- > 0 && list[later] != each.server;) {
+      const known_of said = about(in, list[later], lookup, sent);
+      if (said.times != 0 && said.last == came::no &&
+          about(in, each.server, lookup, sent).surely_silent)
+        return true;
+    }
+  }
+  return false;
 }
 
 // What the lookup did against the rule; empty when it kept it.
 template <class Order>
 std::string broken(const world<Order>& in, std::size_t lookup, bool remembered) {
   const dns::result& told = *in.told[lookup];
+  const instant end = in.ended[lookup];
+  // What was asked for before the list changed is not kept, or no more.
+  const auto fresh = [&](const known_of& each) {
+    return !in.changed_at || each.asked_at > *in.changed_at;
+  };
   unsigned in_all = 0;
+  bool found_fresh = false;
   for (std::size_t i = 0; i < in.is_.servers; ++i) {
-    const unsigned times = about(in, i, lookup).times;
-    in_all += times;
-    if (times > 3)
-      return "it asked one server " + std::to_string(times) + " times";
+    const known_of each = about(in, i, lookup, end);
+    in_all += each.times;
+    if (each.times > 3)
+      return "it asked one server " + std::to_string(each.times) + " times";
+    found_fresh |= each.times != 0 && each.last == came::yes && fresh(each);
   }
   if (in_all > 9)
     return "it asked more than nine questions";
+  if (asked_in_vain(in, lookup))
+    return "with a no in hand it asked one that it knew as silent";
   if (told.code == dns::status::ok)
-    return {};
+    return found_fresh && !remembered ? "the address that it found is not remembered" : "";
 
   std::vector<known_of> of;
   for (const std::size_t i : in.list_then[lookup])
-    of.push_back(about(in, i, lookup));
+    of.push_back(about(in, i, lookup, end));
   const auto first_no = static_cast<std::size_t>(
       std::ranges::find_if(of, [](const known_of& each) { return each.last == came::no; }) -
       of.begin());
@@ -318,12 +382,23 @@ std::string broken(const world<Order>& in, std::size_t lookup, bool remembered) 
       if (of[i].last == came::silence && of[i].times < 3)
         return "its no is given, and one before may still answer";
     }
-    if (remembered && first_no != 0)
-      return "its no is remembered, and the first server did not say it";
-    // What was asked for before the list changed is not kept, or no more.
-    const bool fresh = !in.changed_at || of[0].asked_at > *in.changed_at;
-    if (!remembered && first_no == 0 && fresh)
-      return "the first server's no is not remembered";
+    if (first_no == 0)
+      return !remembered && fresh(of[0]) ? "the first server's no is not remembered" : "";
+    if (told.expires - end > seconds(1))
+      return "its no is remembered for long, and the first server did not say it";
+    const auto& list = in.list_then[lookup];
+    const auto one_before_heard_since = [&](instant from) {
+      return std::ranges::any_of(in.seen, [&](const question& each) {
+        return each.at > from && (each.what == came::yes || each.what == came::no) &&
+               std::ranges::find(list, each.server) - list.begin() <
+                   static_cast<std::ptrdiff_t>(first_no);
+      });
+    };
+    if (!remembered && fresh(of[first_no]) && !one_before_heard_since(end - in.one_trip * 2) &&
+        in.sim.ex.now() < told.expires)
+      return "its no is not remembered for a second";
+    if (remembered && one_before_heard_since(end))
+      return "its no is still remembered, and one before was heard";
     return {};
   }
   if (first_no != of.size())
@@ -333,6 +408,8 @@ std::string broken(const world<Order>& in, std::size_t lookup, bool remembered) 
       return "it failed, and one was never asked";
     if (each.last == came::silence && each.times < 3)
       return "it failed, and one may still answer";
+    if (each.last == came::failure && each.times < 3 && each.another_silent && in_all < 9)
+      return "it failed, and did not ask one again that could not say when another was silent";
   }
   return {};
 }
@@ -393,7 +470,7 @@ TEST_CASE("dns rule: one lookup keeps the rule whatever two or three servers do,
       }
     });
   CHECK_EQ(all.bad, 0);
-  CHECK_EQ(all.cases, 3 * 25 * (36 + 216));
+  CHECK_EQ(all.cases, 3 * 25 * (49 + 343));
 }
 
 TEST_CASE("dns rule: of two lookups at once each keeps the rule, whatever two servers do and "
@@ -408,7 +485,7 @@ TEST_CASE("dns rule: of two lookups at once each keeps the rule, whatever two se
       }
   });
   CHECK_EQ(all.bad, 0);
-  CHECK_EQ(all.cases, 5 * 3 * 25 * 36);
+  CHECK_EQ(all.cases, 5 * 3 * 25 * 49);
 }
 
 TEST_CASE("dns rule: a resolver that asks its servers as they were given keeps the same rule, but "
@@ -417,5 +494,5 @@ TEST_CASE("dns rule: a resolver that asks its servers as they were given keeps t
   for (const std::size_t servers : {2u, 3u})
     walk<dns::as_given>(servers, [&](const one_case& is) { all.take<dns::as_given>(is); });
   CHECK_EQ(all.bad, 0);
-  CHECK_EQ(all.cases, 13 * (36 + 216));
+  CHECK_EQ(all.cases, 13 * (49 + 343));
 }

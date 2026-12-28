@@ -436,23 +436,43 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::store(const name&
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
-void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::remember(const name& q,
-                                                                        std::uint16_t type,
-                                                                        result& r) noexcept {
+void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::remember(
+    const name& q, std::uint16_t type, result& r, time::instant until,
+    std::uint8_t place) noexcept {
   const time::instant now = timers_->now();
   entry* known = find(q, type);
   if (known && now < known->answer.expires) { // what a lookup beside this one was told
-    if (known->held != 0)
-      r.expires = known->answer.expires;
+    if (known->held != 0) {
+      r.expires = std::min(known->answer.expires, until);
+      if (is_no(r.code)) { // it says more than a failure
+        known->no_from = place;
+        known->answer = r;
+      }
+    }
     return;
   }
   std::uint32_t held = cfg_.failure_ttl;
   if (known && known->held != 0 &&
       now < known->answer.expires + time::seconds(cfg_.max_failure_ttl))
     held = std::min<std::uint32_t>(2u * known->held, cfg_.max_failure_ttl);
-  r.expires = now + time::seconds(held);
+  r.expires = std::min(now + time::seconds(held), until);
   entry& slot = known ? *known : make_room(true);
-  slot = {.q = q, .type = type, .held = static_cast<std::uint16_t>(held), .answer = r};
+  slot = {.q = q,
+          .type = type,
+          .held = static_cast<std::uint16_t>(held),
+          .no_from = place,
+          .answer = r};
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams, class Order>
+void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::doubt_later_ones(
+    const endpoint& server) noexcept {
+  const std::size_t place = place_of(server);
+  const time::instant now = timers_->now();
+  for (entry& each : cache_)
+    if (each.no_from > place && now < each.answer.expires)
+      each.answer.expires = now;
 }
 
 template <class Resolver>

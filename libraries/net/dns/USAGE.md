@@ -335,12 +335,12 @@ build:
 <!-- output: examples/dns_cost.gcc.out -->
 ```text
 $ dns_cost
-the first one:  found, frames: 3 of 2664 bytes together, other allocations: 1
-asked again:    found, frames: 3 of 2664 bytes together, other allocations: 0
-from the cache: found, frames: 2 of 1368 bytes together, other allocations: 0
+the first one:  found, frames: 3 of 2672 bytes together, other allocations: 1
+asked again:    found, frames: 3 of 2672 bytes together, other allocations: 0
+from the cache: found, frames: 2 of 1376 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
 the resolver: 3120 bytes, without a cache 600
-a connect:      made, frames: 8, at most 6696 bytes at once, from elsewhere: 2
+a connect:      made, frames: 8, at most 6712 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
 
@@ -412,9 +412,9 @@ you cancel after 1.5 s:            canceled       after 1.5 s
 - **A dead first server slows every new name.** The resolver always starts with the first
   one and does not remember that it was silent. With `dns::silent_last` as its sixth
   template argument, which the finished forms have, it does: two lookups pay, and then the
-  dead one is asked last for five minutes. "No such name" is remembered only when the
-  first server said it, since that may know names that the others do not. So while it is
-  dead, a program that asks for a wrong name again and again asks the network each time.
+  dead one is asked last for five minutes. "No such name" from another server is not sure,
+  since the first may know names that the others do not. So it is remembered as a failure
+  is, for a second and then longer each time, to half a minute, and no more than that.
 - **Forged answers are dropped.** To be believed, an answer needs the server's address,
   the question, and two numbers that are drawn at random for each question: its ID and the
   port it was sent from. A stranger who guesses is right once in almost two billion tries,

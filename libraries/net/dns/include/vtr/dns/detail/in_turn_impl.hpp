@@ -49,9 +49,9 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
   if (const auto* e = find(wanted, type); e && timers_->now() < e->answer.expires) {
     out = e->answer;
     out.from_cache = true;
-    ++(e->held != 0             ? stats_.failure_hits
-       : out.code == status::ok ? stats_.cache_hits
-                                : stats_.negative_hits);
+    ++(out.code == status::ok ? stats_.cache_hits
+       : is_no(out.code)      ? stats_.negative_hits
+                              : stats_.failure_hits);
     co_return out;
   }
   const std::uint32_t flushes_before = flushes_;
@@ -80,10 +80,16 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
     const auto next = detail::step_after(std::span(mine.of).first(mine.count), attempts);
     if (next.what == step::final_no || next.what == step::given_no) {
       const auto& no = mine.no[next.at];
+      const time::instant now = timers_->now();
+      const bool for_a_moment = next.what == step::given_no && now < no.expires;
       out.code = no.code;
-      out.expires = next.what == step::final_no ? no.expires : timers_->now();
-      if (no.flushes == flushes_ && server_count_ != 0)
-        store(wanted, type, out); // which ends a remembered failure, and keeps only the former
+      out.expires = next.what == step::final_no ? no.expires : now;
+      if (no.flushes == flushes_ && server_count_ != 0) {
+        if (for_a_moment)
+          remember(wanted, type, out, no.expires, static_cast<std::uint8_t>(next.at));
+        else
+          store(wanted, type, out); // which ends a remembered failure
+      }
       co_return out;
     }
     std::size_t at = next.at;
@@ -111,6 +117,8 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
       out.code = status::no_resources;
       co_return out;
     }
+    if (r.kind == outcome::answer)
+      doubt_later_ones(mine.each[at]);
     if (r.kind == outcome::answer && r.answer.code == status::ok) {
       if (last.flushes == flushes_ && server_count_ != 0) // it may be one that is not there now
         store(wanted, type, r.answer);

@@ -205,7 +205,8 @@ struct config {
   std::uint32_t max_ttl = 86400;         // answers cached at most this long (seconds)
   std::uint32_t max_negative_ttl = 3600; // and negative ones (RFC 2308 5: 1 to 3 hours)
   // How long a failed lookup is remembered (seconds), and what that grows to, doubling,
-  // while the lookup goes on failing: 1 to longest_failure_ttl (RFC 9520 3.2).
+  // while the lookup goes on failing: 1 to longest_failure_ttl (RFC 9520 3.2). So is a "no" of a
+  // server while one before it could not be asked (detail/next_question.hpp).
   std::uint32_t failure_ttl = 1;
   std::uint32_t max_failure_ttl = 30;
 
@@ -237,7 +238,8 @@ inline constexpr vtr::error_domain config_error_domain{
 constexpr const vtr::error_domain& domain_of(config_error) noexcept { return config_error_domain; }
 constexpr vtr::errc to_errc(config_error) noexcept { return vtr::errc::invalid_argument; }
 
-// `failure_hits`: lookups answered by a remembered failure, no server asked.
+// `failure_hits`: lookups answered by a remembered failure, no server asked; `negative_hits`: by a
+// remembered "no such name" or "no address of this kind".
 struct resolver_stats {
   std::uint64_t queries = 0, answers = 0, cache_hits = 0, negative_hits = 0, timeouts = 0,
                 server_failures = 0, truncated = 0, ignored = 0, no_socket = 0, no_buffer = 0,
@@ -422,9 +424,7 @@ private:
   // Writes which of them are known as silent now.
   void look_who_is_silent(asked_servers& mine) const noexcept;
   // Where `server` is among the servers now; server_count_ when it is not.
-  std::size_t place_of(const endpoint& server) const noexcept
-    requires has_order
-  {
+  std::size_t place_of(const endpoint& server) const noexcept {
     const auto known = std::span(servers_).first(server_count_);
     return static_cast<std::size_t>(std::ranges::find(known, server) - known.begin());
   }
@@ -471,9 +471,12 @@ private:
   struct entry {
     name q{};
     std::uint16_t type = 0; // 0: unused, and the rest means nothing
-    // Seconds that a failure is remembered; 0 for an answer. An ended one stays until its
-    // slot is needed: the next failure of the lookup is remembered for longer.
+    // Seconds that a failure is remembered, or a "no" that is not sure since a server before the
+    // one that said it could not be asked; 0 for an answer. An ended one stays until its slot is
+    // needed: the next failure of the lookup is remembered for longer.
     std::uint16_t held = 0;
+    // Of such a "no": the place of the server that said it. 0 for all else.
+    std::uint8_t no_from = 0;
     result answer{};
     [[nodiscard]] bool used() const noexcept { return type != 0; }
   };
@@ -491,8 +494,15 @@ private:
       e.type = 0;
   }
   void store(const name& q, std::uint16_t type, const result& r) noexcept;
-  // Keeps the failure `r`, and sets how long in it (decision 0236 item 3).
-  void remember(const name& q, std::uint16_t type, result& r) noexcept;
+  static constexpr bool is_no(status code) noexcept {
+    return code == status::no_such_name || code == status::no_data;
+  }
+  // Keeps the failure `r`, and sets how long in it (decision 0236 item 3); or a "no" of the server
+  // at `place`, which is not sure, `until` its own end at most.
+  void remember(const name& q, std::uint16_t type, result& r,
+                time::instant until = time::instant::max(), std::uint8_t place = 0) noexcept;
+  // `server` answers questions: what one after it denied in its place is asked for anew.
+  void doubt_later_ones(const endpoint& server) noexcept;
 
   auto wait_out(time::instant until, io::cancel_token stop) noexcept {
     return io::pause_until(*timers_, until, stop);

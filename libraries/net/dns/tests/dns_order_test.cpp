@@ -109,7 +109,7 @@ TEST_CASE("dns order: a dead first server costs two lookups its two seconds, and
 }
 
 TEST_CASE("dns order: a server that no query can be sent to costs no time, and its stand-in's \"no "
-          "such name\" is not remembered") {
+          "such name\" is remembered for a second alone") {
   office t;
   // Another network, to which this machine knows no way.
   t.endpoints[0] = {io::ipv4_address::from_octets(203, 0, 113, 1), dns::server_port};
@@ -118,6 +118,7 @@ TEST_CASE("dns order: a server that no query can be sent to costs no time, and i
     CHECK_EQ(t.say(each), "found, 0 s");
   CHECK_EQ(t.queries(), "0 4 0");
   CHECK_EQ(t.say("inside.test"), "there is no such name, 0 s");
+  t.wait(seconds(1));
   CHECK_EQ(t.say("inside.test"), "there is no such name, 0 s");
   CHECK_EQ(t.queries(), "0 6 0");
 }
@@ -244,13 +245,15 @@ TEST_CASE("dns order: a name that only the first server knows is found when one 
   CHECK_EQ(t.queries(), "2 1 0");
 }
 
-TEST_CASE("dns order: \"no such name\" from a stand-in is given and not remembered, and a name "
-          "that only the first server knows is found once that is back") {
+TEST_CASE("dns order: \"no such name\" from a stand-in is remembered for a second alone, and a "
+          "name that only the first server knows is found once that is back") {
   office t;
   t.scripts[0].mode = reply::silent;
   // The first question, the second server's no, and the first asked once more.
   CHECK_EQ(t.say("inside.test"), "there is no such name, 4 s");
   CHECK_EQ(t.queries(), "2 1 0");
+  CHECK(t.resolve("inside.test").from_cache);
+  t.wait(seconds(1));
   const dns::result again = t.resolve("inside.test");
   CHECK(again.code == dns::status::no_such_name);
   CHECK(!again.from_cache);
@@ -467,12 +470,13 @@ TEST_CASE("dns order: a server that comes and cannot say does not end the lookup
   CHECK_EQ(t.queries(), "2 1 0");
 }
 
-TEST_CASE("dns order: \"no such name\" from the second is not remembered when the first could not "
-          "say, as a router does that was just switched on") {
+TEST_CASE("dns order: \"no such name\" from the second is remembered for a second alone when the "
+          "first could not say, as a router does that was just switched on") {
   office t;
   t.scripts[0].mode = reply::server_failure;
   CHECK_EQ(t.say("inside.test"), "there is no such name, 0 s");
   t.scripts[0].mode = reply::answer;
+  t.wait(seconds(1));
   CHECK_EQ(t.say("inside.test"), "found, 0 s");
 }
 
@@ -510,6 +514,12 @@ TEST_CASE(
     CHECK_EQ(t.queries(), begun ? "1 1 0" : "0 0 0");
     CHECK(t.resolve("a.test").code == dns::status::no_servers); // nor from its memory
   }
+  office t; // and the same for a "no"
+  news of{.place = t, .after = seconds(1), .count = 0};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = reply::silent;
+  CHECK(t.resolve("nowhere.test").code == dns::status::no_such_name);
+  CHECK(t.resolve("nowhere.test").code == dns::status::no_servers);
 }
 
 TEST_CASE("dns order: with no buffer free a lookup ends at once, in this order too") {

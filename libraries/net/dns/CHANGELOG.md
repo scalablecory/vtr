@@ -19,10 +19,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fix: "no such name" was remembered, for an hour at most, though the first server had not
   said it: it had failed, as a router does that was just switched on, was silent, was not
   asked yet when it came to the list, or had just answered another lookup. Now it is
-  remembered only when the first server said it, in either order, and a server before the
-  one that said it is asked first unless it failed or is known as silent. So with a dead
-  first server a wrong name is asked for anew each time. A lookup's frames are larger by
-  304 bytes (GCC's Debug build) and 144 (Clang's).
+  remembered so only when the first server said it, in either order, and a server before
+  the one that said it is asked first unless it failed or is known as silent. Else the no,
+  and "no address of this kind", is held as a failure is: 1 s, doubling to 30 s, until the
+  servers change or one before is heard. A "no" from the memory is counted in
+  `negative_hits`, also one that is held so. A lookup's frames are larger by
+  312 bytes (GCC's Debug build) and 144 (Clang's).
 - Fix: a server that came to the list and answered with a failure ended a lookup in which
   the first had only missed one question.
 - Changed: with `as_given` too a server that no query can be sent to costs no time, and a

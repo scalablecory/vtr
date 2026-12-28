@@ -144,15 +144,22 @@ takes a limit, a cancel token or both; `timed_out` is the limit's end.
 - A lookup fails when no server of the list as it is now may still say something. One that
   replied with a failure is asked again only when another was silent since: at once it
   would say the same. So servers that all replied with one end it `server_failure`.
-- "No such name", or no address of the kind, is remembered only when the first server of
-  the list said it: a company's first server knows names that its second does not. From
-  another one it is final only for this lookup. A server before that one is asked first
-  when it has not been, or once more when it was silent; when it failed, or was silent to
-  the end, the no is given and not remembered. One that is known as silent at that moment
-  is not asked for it, or a dead first server would make each misspelt name slow: the no
-  is given at once and not remembered. For `as_given` that is one that missed a question
-  of this lookup. The price: while the first server is dead, a program that asks for a
-  wrong name again and again asks the network each time.
+- "No such name", or no address of the kind, is sure only when the first server of the
+  list said it: a company's first server knows names that its second does not. When
+  another one says it, a server before that one is asked first when it has not been, or
+  once more when it was silent. When it failed, or was silent to the end, the no is given,
+  and held as a failure is (below): for `failure_ttl` (1 s), doubling to `max_failure_ttl`
+  (30 s) while the name is asked for again, and never longer than the no's own time. One
+  that is known as silent at that moment is not asked for it, and the no is given at once
+  and held so too; for `as_given` that is one that missed a question of this lookup. The
+  no ends early when a server before the one that said it answers any question, and with
+  `set_servers` and `flush`.
+
+  What a program meets while the first server is dead: with `as_given` a name that does
+  not exist, and the IPv6 address of a name that has none, cost 2 s when they are asked
+  for, then nothing for 1, 2, 4, 8, 16 and at last 30 s, and 2 s again. A program that
+  asks once a second for an hour sends 117 questions to each server. With `silent_last`
+  such a question goes to the second server at once and takes no time.
 - A server that no query can be sent to, for want of a way there, costs no time: the next
   one is asked at once. Only a round of which no query could leave takes its 2 or 4 s.
 - A lookup sees each `set_servers` before its next question: a server that is new comes
@@ -347,15 +354,15 @@ Count other than one.
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
 contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (12 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
-their types. `dns_failures_test` (14 cases) checks what is remembered of a failure and for
-how long, and the config's ranges. `dns_sweep_test` (9 cases) stops a lookup, or changes
-its servers, at every 5 ms; destroys its task at every 10; refuses each frame; floods it
-with forgeries; asks for a year; and cuts an answer that comes late.
-`dns_late_test` (4 cases) has a slow server and a silent one: late answers, and the waits.
-`dns_order_test` (33 cases) lets servers die, come back and change under `silent_last`,
-`dns_rule_test` (3 cases) compares what a lookup says with a plain model over 35,676 cases
-of what two and three servers do, how their list changes and who else asks,
-`dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
+their types. `dns_failures_test` (20 cases) checks what is remembered of a failure, and of
+a "no" that is not sure, and for how long, and the config's ranges. `dns_sweep_test` (9
+cases) stops a lookup, or changes its servers, at every 5 ms; destroys its task at every
+10; refuses each frame; floods it with forgeries; asks for a year; and cuts an answer that
+comes late. `dns_late_test` (4 cases) has a slow server and a silent one: late answers,
+and the waits. `dns_order_test` (33 cases) lets servers die, come back and change under
+`silent_last`, `dns_rule_test` (3 cases) compares what a lookup says with a plain model
+over 52,871 cases of what two and three servers do, how their list changes and who else
+asks, `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 `dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
