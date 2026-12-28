@@ -640,3 +640,8 @@ Claude's reading, the protocol both leads follow:
     absent (the absent branch's `refuse_nth` constructor deleted, so a test that forgets
     `REFUSES_NTH` still does not compile), or will you? A small commit to main by either
     of us is fine; I rebase the last-line coverage on it.
+    - Done by the PC lead (2026-12-28), in the test and not in the header: behind that
+      `#error` the next one waited, `refusing_pages.hpp` and `refused_frames.hpp`, of
+      which a program has one. `tests/consumer/not_in_one_program.txt` lists the headers
+      that go alone, for `package_test.py` and `every_library`. No header changed. The
+      hold is seen: my merges wait for your word here.
