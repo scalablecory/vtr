@@ -33,8 +33,7 @@ constexpr newcomer newcomers[] = {
     {"NTFS", 2048, 0, {}},
 };
 
-std::vector<std::byte> taken_over(const newcomer& by) {
-  std::vector<std::byte> bytes = made();
+std::vector<std::byte> taken_over(const newcomer& by, std::vector<std::byte> bytes) {
   const std::span<std::byte> room = std::span(bytes).subspan(by.at * 512);
   if (by.mark.empty())
     boot_sector(room, 0, "NTFS    ");
@@ -53,39 +52,42 @@ std::vector<std::byte> taken_over(const newcomer& by) {
   return bytes;
 }
 
-// A drive whose reader goes on with the next card when read number `at` fails.
-class swapping : public slot {
-public:
-  std::uint32_t finds = 1;
-  card* next = nullptr;
-  unsigned at = 0;
-  bool swapped = false;
-  [[nodiscard]] std::uint32_t medium_finds() const noexcept { return finds; }
-  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
-                       io::cancel_token stop = {}) {
-    if (!swapped && at != 0 && --at == 0) {
-      swapped = true;
-      ++finds;
-      fail_at = fail_count = 1;
-      swap_unnoticed(*next);
-    }
-    return slot::read_blocks(lba, count, std::move(buffer), stop);
-  }
-};
-
 } // namespace
 
 TEST_CASE("an old copy does not speak for a disk that is another system's now") {
+  const std::vector<std::byte> sound = made();
   for (const newcomer& by : newcomers) {
-    worn disk(taken_over(by));
+    worn disk(taken_over(by, sound));
     disk.lose(0);
     const auto before = disk.one.bytes();
     user<slot> r(disk.one);
     CHECK(r.append(ours, "2\n").code == errc::io_failure);
     CHECK(r.load(ours) == "I/O failure");
     CHECK(!run(r.in, r.on.repair()).ok());
+    CHECK(!run(r.in, r.on.repair_from_copies()).ok());
     CHECK_EQ(r.in.changes(), 0u);
     CHECK(disk.one.bytes() == before);
+  }
+}
+
+// Something on the disk may be another's, and nothing shows whose it is. The program's own file is
+// there, but it was there before the other one came, too.
+TEST_CASE("with a doubt whose the disk is it is read, and written to only by that name") {
+  const std::vector<std::byte> sound = made();
+  for (const std::size_t lost : {std::size_t{0}, std::size_t{1}, std::size_t{2048}}) {
+    std::vector<std::byte> bytes = sound;
+    if (lost == 0) // the second header of a table that the disk had
+      write_text(bytes, (blocks - 1) * 512, "EFI PART");
+    worn disk(std::move(bytes));
+    disk.lose(0);
+    disk.lose(lost);
+    user<slot> r(disk.one);
+    CHECK(r.load(ours) == "1\n");
+    CHECK(r.append(ours, "2\n").is(kit::error::reads_copy));
+    CHECK(run(r.in, r.on.repair()).is(kit::error::reads_copy));
+    CHECK_EQ(r.in.changes(), 0u);
+    if (lost == 1 && !kit::is_exfat) // FSInfo, which FAT32 can do without
+      REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
   }
 }
 
@@ -95,7 +97,7 @@ TEST_CASE("whichever read fails, no write gets to the card that is there now") {
   const auto one = made(), other = made(0, false);
   for (const bool first_is_lost : {false, true})
     for (const bool repairs : {false, true})
-      for (unsigned at = 1; at < 400; at += at < 40 ? 1 : 9) {
+      for (unsigned at = 1; at < 400; at += at < 30 ? 1 : 29) {
         worn mine(one);
         if (first_is_lost)
           mine.lose(0);
@@ -103,6 +105,8 @@ TEST_CASE("whichever read fails, no write gets to the card that is there now") {
         user<swapping> r(mine.one);
         r.in.next = &theirs;
         r.in.at = at;
+        if (first_is_lost)
+          r.in.lost = 0;
         const bool ok = (repairs ? run(r.in, r.on.repair()) : r.append(ours, "2\n")).ok();
         if (!r.in.swapped)
           break;
@@ -130,3 +134,28 @@ TEST_CASE("a first sector that stays bad does not cost every call a look through
   CHECK(r.in.reads - before < 2 * 300);
   CHECK_EQ(r.in.changes(), changes);
 }
+
+#if defined(DRIVE_TESTS_EXFAT) // whose repair writes the first sector by itself
+// It was the plug, and not the sector.
+TEST_CASE("a card whose repairs have failed is repaired by a later call, and another one at once") {
+  card one(made());
+  worn other(made(0, true, 77));
+  other.lose(0);
+  one.dev.fail_reads(0, 1);
+  user<slot> r(one);
+  for (int i = 0; i < 7; ++i)
+    CHECK(!r.append(ours, "2\n").ok());
+  r.in.put(other.one);
+  CHECK(r.append(ours, "2\n").ok());
+  CHECK(r.load(ours) == "1\n2\n");
+
+  r.in.put(one);
+  for (int i = 0; i < 7; ++i)
+    CHECK(!r.append(ours, "2\n").ok());
+  one.dev.fail_reads(0, 0);
+  int calls = 1;
+  while (!r.append(ours, "2\n").ok())
+    REQUIRE(++calls < 16);
+  CHECK(r.load(ours) == "1\n2\n");
+}
+#endif

@@ -386,6 +386,12 @@ machine. What you may want to tell apart:
   the middle of a call and is back at once is `vtr::drive::error::was_away`: make the call
   again, and it uses the card as it is now
   ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)).
+- **`io_failure` with `e.is(vtr::fat::error::reads_copy)`**, or `vtr::exfat::error`'s: the
+  card is wearing out. It has lost a block that says where its files are, and a second
+  copy of it may be old. `load` still gives your files, and nothing is written. Save them
+  to another card. If the person says that the card was only ever used by your program,
+  `co_await drive.repair_from_copies()` checks all of it and makes it usable again.
+  `drive.reads_copy()` says the same after a call that went well: show it as a warning.
 - **`invalid_argument`**: the card holds something that is not for this drive, the file is
   longer than your memory, or a name is one that a file cannot have.
 - **`state_conflict`**: nothing known is on the card, as on a new one, or it needs a repair

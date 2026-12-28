@@ -235,7 +235,7 @@ task<result<void>> checker<V, Job>::take_copies()
     co_return result<void>{};
   if (first && (geo.num_fats < 2 || !geo.mirrored))
     co_return std::unexpected(error::io);
-  if (first && geo.from_backup)
+  if (first && (geo.from_backup || geo.cluster_count > most_proven))
     co_return std::unexpected(error::reads_copy);
   auto good = co_await proven();
   if (!good)

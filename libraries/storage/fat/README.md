@@ -215,7 +215,8 @@ lost, torn or reordered):
       has its clusters and shares none. Then the sector is written from there and read
       back. Else, and always for the boot sector, `repair()` fails with `reads_copy` and
       nothing is written. `repair_options::from_copies` writes the boot sector too, when
-      both FATs are the same. A sector that stays bad is `io`.
+      both FATs are the same. A sector that stays bad is `io`. With `most_proven` a caller
+      that nobody has asked leaves out the proof on a large volume.
 
 ### Ownership and frames
 
@@ -427,7 +428,7 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   a cut in the next try costs no other file.
 - `fat_unreadable_test` (8 cases): point 13. Cuts on a drive that cannot read what they
   tore, found by `sim::search`; each sector with a copy bad for a while and for good.
-- `fat_copies_test` (7 cases): point 13, what a copy must not do: an old one, one that a
+- `fat_copies_test` (8 cases): point 13, what a copy must not do: an old one, one that a
   PC left, one that does not know which FAT is in use, and each sign of the proof missing.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `fat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were

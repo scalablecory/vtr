@@ -12,6 +12,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `repair_options::from_copies`. A volume that writes never reads from a copy, and a
   volume that reads from a copy never writes: a file that only an unproven copy knows is
   not given, and FAT32's boot sector is written from its backup only when asked for.
+  `repair()` has `most_proven`, the size up to which it makes sure of the second FAT.
 - Changed: `sync()` writes the second FAT after a flush of the first one, so that no cut
   takes a sector of both: a flush more when the FAT changed, and at mount and unmount.
 - New hazards: "A sector that cannot be read and has no copy is gone", "An old backup boot

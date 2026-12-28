@@ -54,20 +54,31 @@ struct drive_system {
   // Where a volume keeps a copy of its first block (3.1).
   static constexpr std::uint32_t first_block_copy = 12;
   template <class V, class D>
-  static task<result<void>> mount(V& volume, D& device, std::span<std::byte> memory,
-                                  bool read_only) {
+  static task<result<void>> mount(V& volume, D& device, std::span<std::byte> memory, bool read_only,
+                                  bool /*from_copies*/) { // it has one table
     const std::size_t sectors = cache_sectors * device.geometry().block_size;
     auto* const letters = new (memory.data() + sectors) std::uint32_t[upcase_room];
     return volume.mount(device, memory.first(sectors), {letters, upcase_room},
                         {.read_only = read_only});
   }
+  // The number that the volume got when it was made.
+  static constexpr std::uint32_t number_of(const layout& volume) noexcept { return volume.serial; }
   static constexpr std::size_t repair_words(const layout& volume) noexcept {
     return repair_bitmap_words(volume);
   }
   template <class V>
   static task<result<check_report>> repair(V& volume, std::span<std::uint64_t> bitmap,
-                                           repair_report& changed) {
-    return exfat::repair(volume, bitmap, &changed);
+                                           repair_report& changed, bool restores,
+                                           std::uint32_t /*most_proven*/) {
+    return exfat::repair(volume, bitmap, {.from_copies = restores}, &changed);
+  }
+  // Whether repair() writes a first block from its copy when it is told to (`restores`).
+  static constexpr bool restores_first_block = true;
+  // For a person who has asked for it: also the first block.
+  template <class V>
+  static task<result<check_report>> repair_from_copies(V& volume, std::span<std::uint64_t> bitmap,
+                                                       repair_report& changed) {
+    return exfat::repair(volume, bitmap, {.from_copies = true}, &changed);
   }
   template <class D>
   static task<result<layout>> format(D& device, std::span<std::byte> memory, format_options how) {

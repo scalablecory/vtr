@@ -40,12 +40,16 @@ struct worn {
 };
 
 // The volume with this program's file and a large one, at `first` of a card without a table.
-inline std::vector<std::byte> made(std::size_t first = 0, bool with_ours = true) {
+inline std::vector<std::byte> made(std::size_t first = 0, bool with_ours = true,
+                                   std::uint32_t number = 1) {
   card blank(first + blocks);
   bare_volume v(blank, first, blocks);
   kit::system::format_options how{.sectors_per_cluster = 1, .label = "OTHER"};
 #if !defined(DRIVE_TESTS_EXFAT)
   how.type = fat::format_options::type_choice::fat32; // the one FAT with a copy of sector 0
+  how.volume_id = number;
+#else
+  how.serial = number;
 #endif
   REQUIRE(run(v.dev, kit::system::format(v.blocks, v.memory, how)).value->has_value());
   REQUIRE(v.mount());
@@ -61,6 +65,33 @@ inline std::vector<std::byte> in_a_partition() {
   REQUIRE(pt::build_mbr(std::span(bytes).first(512), one, 7));
   return bytes;
 }
+
+// A reader that goes on with the next card at read number `at`: that read fails, or the one before
+// it did, since it was of the block that the first card has lost.
+class swapping : public slot {
+public:
+  std::uint32_t finds = 1;
+  card* next = nullptr;
+  unsigned at = 0;
+  std::uint64_t lost = ~std::uint64_t{0};
+  bool swapped = false;
+  [[nodiscard]] std::uint32_t medium_finds() const noexcept { return finds; }
+  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                       io::cancel_token stop = {}) {
+    if (!swapped && at != 0 && --at == 0) {
+      swapped = true;
+      ++finds;
+      if (!has_failed_)
+        fail_at = fail_count = 1;
+      swap_unnoticed(*next);
+    }
+    has_failed_ = lost >= lba && lost - lba < count;
+    return slot::read_blocks(lba, count, std::move(buffer), stop);
+  }
+
+private:
+  bool has_failed_ = false; // the last read
+};
 
 // Somebody with a drive on such a card.
 template <class Slot>

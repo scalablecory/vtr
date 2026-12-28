@@ -89,6 +89,14 @@ public:
 
   // Only when a person has said that the card is theirs.
   task<void> repair();
+  // And only when they have also said that nobody else has used it: also the first block of a card
+  // that cannot read it any more, from its copy. Until then its files are read, and every change
+  // throws the volume's reads_copy (drive.hpp).
+  task<void> repair_from_copies();
+  // Whether what the last call gave came by such a copy.
+  [[nodiscard]] bool reads_copy() const noexcept {
+    return fat_.reads_copy() || exfat_.reads_copy();
+  }
   // What the last repair changed; nothing when there was none since the last question.
   std::optional<any_repair> last_repair() noexcept;
   // Only when a person has said that the card may be erased. **Erases a blank medium, or a disk or
@@ -162,6 +170,8 @@ private:
   [[nodiscard]] bool only_reads() const noexcept {
     return fat_.only_reads() || exfat_.only_reads();
   }
+  template <class Repair>
+  [[gnu::noinline]] task<void> repair_with(Repair repair);
   // Which of the two the medium is for. The drives are closed.
   [[gnu::noinline]] task<kind> look();
   // Whether another one could be meant than the volume that would be taken: there is one of each

@@ -6,6 +6,10 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Fixed: a card whose first block cannot be read was the device's failure in every call.
+  Its files are read by the copy of that block, as `drive` does it. New:
+  `repair_from_copies()` and `reads_copy()`.
+  Usage guide unchanged: what they are for is in `drive`'s.
 - New: `erase_and_format(how, look)`, `partition_to_erase()` and `erase_partition(shown)`,
   as `drive` has them, and what `erase_and_format()` takes is decided as there (decision
   0267).

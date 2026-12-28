@@ -393,6 +393,7 @@ struct checker {
   // check() of a volume that run() cannot read without the copies. When they are proven, the
   // volume gives them from then on.
   [[gnu::noinline]] task<result<check_report>> run_by_copies();
+  std::uint32_t most_proven = 0xffff'ffff; // repair()'s
   // proven() looks at the tree with the steps of a check, also when repairing.
   bool dry_ = false;
   std::uint32_t short_files_ = 0; // files that need more clusters than they have
@@ -422,10 +423,16 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 // counts it, before the fixes), what it changed in `out`. Run it when was_dirty()
 // (volume::needs_repair()): until it succeeds, a volume found dirty refuses writes, and so does
 // one it failed on, which stays marked dirty.
+//
+// `most_proven`: on a volume with more clusters, a lost sector of the first FAT is reads_copy at
+// once. To make sure of the second one reads all directories and both FATs once more, which can
+// take a minute on a large card.
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
-                                  repair_report* out = nullptr) {
+                                  repair_report* out = nullptr,
+                                  std::uint32_t most_proven = 0xffff'ffff) {
   checker<V, check_job::repair> c{vol, bitmap};
+  c.most_proven = most_proven;
   auto r = co_await c.run();
   if (out != nullptr)
     *out = c.fixed;

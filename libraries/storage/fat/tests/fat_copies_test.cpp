@@ -278,6 +278,34 @@ TEST_CASE("fat copies: the second table is taken when all is as a cut leaves it,
   }
 }
 
+// The proof reads the volume once more: who has not asked for a repair can leave it out.
+TEST_CASE("fat copies: over the size that the caller gives, a lost sector is told at once") {
+  std::vector<std::byte> card = card_with_files();
+  for (const unsigned number : {0u, 1u}) {
+    std::byte* const mark = table(card, number).data() + 4;
+    store_le32(mark, load_le32(mark) & ~0x08000000u); // in use when the power went
+  }
+  const fat::layout on = layout_of(card);
+  for (const bool fits : {false, true}) {
+    disk d(card, false);
+    std::vector<block_health> health(card.size() / 512);
+    health[on.reserved + 1] = block_health::unreadable;
+    d.dev.torn_blocks_fail(health);
+    fs<> f(d);
+    REQUIRE(f.mount());
+    const std::vector<std::byte> before = d.media;
+    std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
+    const auto got = wait(f.drive.dev, fat::repair(f.vol, std::span(bits), nullptr,
+                                                   on.cluster_count - (fits ? 0 : 1)));
+    CHECK_EQ(got.has_value(), fits);
+    if (!fits) {
+      REQUIRE(!got);
+      CHECK(got.error() == fat::error::reads_copy);
+      CHECK(d.media == before);
+    }
+  }
+}
+
 // BPB_ExtFlags can say that one table alone is kept, and which. The copy of the boot sector is as
 // the format left it, and says that both are.
 TEST_CASE("fat copies: the copy of the boot sector does not know which table is in use") {

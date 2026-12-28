@@ -30,7 +30,7 @@ auto any_drive<D, Clock>::held(bool goes_on) -> task<std::optional<kind>> {
 
 template <io::block_device D, class Clock>
 auto any_drive<D, Clock>::look() -> task<kind> {
-  auto looking = fat_.template look<exfat::drive_system>();
+  auto looking = fat_.template look<exfat::drive_system>(false, true);
   const drive::volumes_there there = co_await std::move(looking);
   if (is_unsure(there)) {
     auto choosing = choose_ours();
@@ -107,6 +107,17 @@ task<bool> any_drive<D, Clock>::changed(io::cancel_token stop) {
 
 template <io::block_device D, class Clock>
 task<void> any_drive<D, Clock>::repair() {
+  return repair_with([](auto& on) { return on.repair(); });
+}
+
+template <io::block_device D, class Clock>
+task<void> any_drive<D, Clock>::repair_from_copies() {
+  return repair_with([](auto& on) { return on.repair_from_copies(); });
+}
+
+template <io::block_device D, class Clock>
+template <class Repair>
+task<void> any_drive<D, Clock>::repair_with(Repair repair) {
   co_await turns_.wait();
   const call now(turns_);
   auto asking = held(only_reads()); // a drive that only reads refuses, also for the next medium
@@ -118,7 +129,7 @@ task<void> any_drive<D, Clock>::repair() {
     auto looking = look();
     on = co_await std::move(looking);
   }
-  auto repairing = *on == kind::fat ? fat_.repair() : exfat_.repair();
+  auto repairing = *on == kind::fat ? repair(fat_) : repair(exfat_);
   co_await std::move(repairing);
   if (reopens) {
     auto opening = *on == kind::fat ? fat_.open() : exfat_.open();
@@ -316,8 +327,7 @@ template <io::block_device D, class Clock>
 task<bool> any_drive<D, Clock>::holds(std::string_view path) {
   co_await turns_.wait();
   const call now(turns_);
-  // Each of them says false for a disk of the other kind. An open one is asked alone, if it still
-  // is open then: the medium may be another one.
+  // An open one is asked alone, if it still is open then: the medium may be another one.
   bool there = false;
   if (exfat_.is_open()) {
     auto asking = exfat_.holds(path);
@@ -325,12 +335,25 @@ task<bool> any_drive<D, Clock>::holds(std::string_view path) {
     if (there || exfat_.is_open())
       co_return there;
   }
-  auto first = fat_.holds(path);
-  there = co_await std::move(first);
-  if (there || fat_.is_open())
-    co_return there;
-  auto second = exfat_.holds(path);
-  there = co_await std::move(second);
+  if (fat_.is_open()) {
+    auto asking = fat_.holds(path);
+    there = co_await std::move(asking);
+    if (there || fat_.is_open())
+      co_return there;
+  }
+  fat_.forget(); // what reads_copy() said of an earlier card
+  exfat_.forget();
+  // A drive whose kind is not there would fail for a first block that cannot be read.
+  auto looking = fat_.template look<exfat::drive_system>(false, true);
+  const drive::volumes_there found = co_await std::move(looking);
+  if (found.own != 0) {
+    auto first = fat_.holds(path);
+    there = co_await std::move(first);
+  }
+  if (!there && found.other != 0) {
+    auto second = exfat_.holds(path);
+    there = co_await std::move(second);
+  }
   co_return there;
 }
 

@@ -302,6 +302,8 @@ auto basic_drive<D, System, Clock>::write(typename System::file& file, std::uint
 template <io::block_device D, class System, class Clock>
 template <class Once>
 auto basic_drive<D, System, Clock>::change(Once once) -> task<cause> {
+  if (only_to_read_)
+    co_return volume_error::reads_copy;
   if (volume_.read_only())
     co_return volume_error::read_only; // and settle(), which mounts for writing, has no reason
   struct stopping {

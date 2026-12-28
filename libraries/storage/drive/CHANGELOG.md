@@ -7,9 +7,15 @@ unlicensed (decision 0001).
 ## 0.1.0
 
 - Fixed: a card whose first block, or a sector of whose FAT, could not be read after a
-  power cut was an I/O failure for ever, though the card has a copy. The drive opens it,
-  repairs it when it is the program's, and goes on. Nothing that erases looks at a copy.
-  New hazard: "An old copy of a first block can speak for a volume that is gone".
+  power cut was an I/O failure for ever, though the card has a copy. Its files are read. A
+  volume that writes never reads from a copy, and a volume that reads from a copy never
+  writes: a change repairs the card first when the drive can be sure of the copy, and else
+  throws the volume's `reads_copy`. Nothing that erases looks at a copy. New hazards: "A
+  card that cannot read a sector after a cut" and "An old copy of a first block can speak
+  for a volume that is gone".
+- New: `repair_from_copies()`, `reads_copy()` and `open_options::from_copies`.
+- Fixed: a read that failed while the volume was mounted was forgotten, so that the first
+  write could go to another card in the same slot. The drive looks at the card again.
 - Changed: a `keep()` over FAT takes two flushes more, so that no cut takes both tables.
   Usage guide unchanged: the calls are the same.
 - Fixed: on x86, a card that was exchanged for a blank one while `erase_and_format()` or

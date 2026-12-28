@@ -102,11 +102,11 @@ told.
   without it, and with one that is tied to ground, goes to a PC between two calls and at
   each command of a call, and comes back with the PC's files: they stay, and each line
   that a call said was safe is there. The same for the user of `fat::drive`'s `volume()`.
-- `any_drive_test` (31 cases): every call on both kinds, open and closed, on the whole
+- `any_drive_test` (32 cases): every call on both kinds, open and closed, on the whole
   disk and in a partition; one volume of each kind, and two of one; a disk with neither;
   the next card of the other kind, told and not told; a device that fails at each request;
-  repair; what is erased, and what is refused or stopped; the kind of a new volume at its
-  borders; dates; turns; the reads counted.
+  repair; a first block that cannot be read; what is erased, and what is refused or
+  stopped; the kind of a new volume at its borders; dates; turns; the reads counted.
 - What the calls do on one volume, and their power cuts: `drive`'s tests, on the same
   code.
 - `any_drive_fuzz`: a sound disk of each kind, or with both, whose table and first blocks

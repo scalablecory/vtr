@@ -78,6 +78,7 @@ public:
     all_ = false;
   }
   [[nodiscard]] bool has_all() const noexcept { return all_; }
+  [[nodiscard]] std::uint64_t first() const noexcept { return first_; }
   [[nodiscard]] D& device() const noexcept { return *device_; }
 
   // The code of the last request that failed, since forget_failure().

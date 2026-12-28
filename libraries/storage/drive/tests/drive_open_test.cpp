@@ -751,9 +751,10 @@ TEST_CASE("a partition whose first boot region is damaged is taken, and not free
   // It is read from the second one. To write it wants the first one whole again, which is a repair,
   // and nothing says that the card is this program's.
   CHECK(run(r.in, r.on.holds(ours)).ok());
-  CHECK(r.append("1\n").is(drive_error::needs_repair));
+  CHECK(r.append("1\n").is(kit::error::reads_copy));
+  CHECK(run(r.in, r.on.repair()).is(kit::error::reads_copy));
   CHECK(one.bytes() == bytes);
-  REQUIRE(run(r.in, r.on.repair()).ok());
+  REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
   REQUIRE(r.append("1\n").ok());
   CHECK(loaded(one, ours) == "1\n");
   CHECK(one.bytes()[2048 * 512 + 110] == std::byte{1});

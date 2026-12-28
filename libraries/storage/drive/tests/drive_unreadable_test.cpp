@@ -1,6 +1,6 @@
 // drive: a card with a sector that cannot be read, as a power cut leaves the one that was being
-// written. What has a second copy on the card is read from there and written again; whose card it
-// is stays the question that it was, and what may be another's is not touched.
+// written. What has a second copy on the card is read from there; it is written again when the
+// drive can be sure of the copy, and else when a person says so.
 #include "worn_kit.hpp"
 
 #include <vector>
@@ -22,15 +22,25 @@ std::size_t table_sector() {
 #endif
 }
 
+// exFAT's drive writes the first sector at each mount, so that its own cut can have lost it.
+// FAT32's never does.
 template <class Slot>
 void first_sector_is_lost(std::vector<std::byte> bytes, std::size_t first) {
   worn card(std::move(bytes));
   card.lose(first);
   user<Slot> r(card.one);
   CHECK(r.load(ours) == "1\n");
+  CHECK(r.on.reads_copy());
   CHECK_EQ(r.in.changes(), 0u); // who only reads repairs nothing
   CHECK(card.is_lost(first));
+  if (!kit::is_exfat) {
+    CHECK(r.append(ours, "2\n").is(kit::error::reads_copy));
+    CHECK(run(r.in, r.on.repair()).is(kit::error::reads_copy));
+    CHECK_EQ(r.in.changes(), 0u);
+    REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
+  }
   REQUIRE(r.append(ours, "2\n").ok());
+  CHECK(!r.on.reads_copy());
   CHECK(!card.is_lost(first));
   CHECK(r.load(ours) == "1\n2\n");
   CHECK(r.load(large) == long_text());
@@ -61,7 +71,8 @@ void goes_bad_in_use(std::size_t bad) {
   REQUIRE(r.append(large, "and one more\n").ok());
   REQUIRE(r.append(ours, std::string(3000, 'x')).ok());
   REQUIRE(run(r.in, r.on.close()).ok());
-  REQUIRE(run(r.in, r.on.repair()).ok());
+  const bool by_name = !kit::is_exfat && bad == 0;
+  REQUIRE(run(r.in, by_name ? r.on.repair_from_copies() : r.on.repair()).ok());
   CHECK(!card.is_lost(bad));
   CHECK(r.load(large) == long_text() + "and one more\n");
   CHECK(r.load(ours) == "1\n" + std::string(3000, 'x'));
@@ -70,7 +81,7 @@ void goes_bad_in_use(std::size_t bad) {
 
 } // namespace
 
-TEST_CASE("a card whose first sector is lost opens from the copy, and a write repairs it") {
+TEST_CASE("a card whose first sector is lost gives its files, and takes changes after a repair") {
   first_sector_is_lost<slot>(made(), 0);
   first_sector_is_lost<counting_slot>(made(), 0);
 }
@@ -98,17 +109,93 @@ TEST_CASE("a sector that is lost while the drive is open, and has a copy, costs 
   }
 }
 
-TEST_CASE("a stranger's card without its first sector is read, and not repaired unasked") {
+TEST_CASE("a stranger's card without its first sector is read, and repaired only by that name") {
   worn card(made(0, false));
   card.lose(0);
   user<slot> r(card.one);
   CHECK(r.load(large) == long_text());
-  CHECK(r.append(ours, "1\n").is(drive_error::needs_repair));
+  CHECK(r.append(ours, "1\n").is(kit::error::reads_copy));
+  CHECK(run(r.in, r.on.repair()).is(kit::error::reads_copy));
   CHECK_EQ(r.in.changes(), 0u);
-  REQUIRE(run(r.in, r.on.repair()).ok());
+  REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
   CHECK(r.append(ours, "1\n").ok());
   CHECK_EQ(faults_of(card.one), 0u);
 }
+
+// What only a copy says can be read, so open() does not refuse it. The way back to a card that
+// takes changes leads through the repair, also while the drive stays open.
+TEST_CASE("a drive that opens by a copy gives the files, and says why it changes none") {
+  worn card(made(0, false));
+  card.lose(0);
+  user<counting_slot> r(card.one);
+  REQUIRE(run(r.in, r.on.open()).ok());
+  CHECK(r.on.is_open());
+  CHECK(r.on.reads_copy());
+  CHECK(!r.on.only_reads()); // nobody has asked for that
+  CHECK(r.load(large) == long_text());
+  CHECK(r.append(ours, "1\n").is(kit::error::reads_copy));
+  CHECK(run(r.in, r.on.repair()).is(kit::error::reads_copy));
+  CHECK_EQ(r.in.changes(), 0u);
+  CHECK(r.load(large) == long_text());
+  REQUIRE(run(r.in, r.on.open()).ok());
+  REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
+  CHECK(r.on.is_open());
+  CHECK(!r.on.reads_copy());
+  CHECK(r.append(ours, "1\n").ok());
+  REQUIRE(run(r.in, r.on.close()).ok());
+  CHECK_EQ(faults_of(card.one), 0u);
+}
+
+TEST_CASE("a drive that is open to be read refuses each repair") {
+  worn card(made());
+  card.lose(0);
+  user<slot> r(card.one);
+  REQUIRE(run(r.in, r.on.open({.read_only = true})).ok());
+  CHECK(run(r.in, r.on.repair()).is(kit::error::read_only));
+  CHECK(run(r.in, r.on.repair_from_copies()).is(kit::error::read_only));
+  CHECK(r.append(ours, "2\n").is(kit::error::read_only));
+  CHECK_EQ(r.in.changes(), 0u);
+}
+
+// A bad contact, not a lost sector: no volume is opened by the copy of its first one.
+TEST_CASE("one read that fails at a mount is made again, and no copy is asked") {
+  const std::vector<std::byte> bytes = made();
+  for (unsigned at = 1; at < 12; ++at) {
+    card one(bytes);
+    user<slot> r(one);
+    r.in.fail_at = at;
+    const bool was_open = run(r.in, r.on.open({.read_only = true})).ok();
+    CHECK(was_open);
+    CHECK(!r.on.reads_copy());
+    r.in.fail_at = 0;
+    CHECK(r.append(ours, "2\n").is(kit::error::read_only));
+    r.in.fail_at = at;
+    r.in.fail_count = 1;
+    REQUIRE(run(r.in, r.on.open()).ok());
+    r.in.fail_at = 0;
+    CHECK(r.append(ours, "2\n").ok());
+    CHECK(!r.on.reads_copy());
+  }
+}
+
+#if !defined(DRIVE_TESTS_EXFAT)
+// The second table says where the file goes on, and may be old: nothing on the card tells.
+TEST_CASE("a file that only the second table knows is given to who asks for it by that name") {
+  worn card(made());
+  card.lose(table_sector());
+  user<slot> r(card.one);
+  CHECK(r.load(large).contains("this file may be damaged"));
+  CHECK(r.on.reads_copy());
+  CHECK(r.load(ours) == "1\n");
+  CHECK(!r.on.reads_copy()); // no part of this one is there
+  REQUIRE(run(r.in, r.on.open({.read_only = true})).ok());
+  CHECK(r.load(large).contains("this file may be damaged"));
+  REQUIRE(run(r.in, r.on.open({.read_only = true, .from_copies = true})).ok());
+  CHECK(r.load(large) == long_text());
+  CHECK(r.on.reads_copy());
+  CHECK_EQ(r.in.changes(), 0u);
+}
+#endif
 
 // A card that had one volume on all of it, and was divided later: the old copy still stands before
 // the first partition, and the table that says so is the sector that is lost.
@@ -201,15 +288,17 @@ TEST_CASE("a repair that lost its card writes nothing to the one that is there n
 TEST_CASE("after a read that failed nothing is written to a card that came into the place") {
   const std::size_t bad = table_sector();
   unsigned kept_off = 0;
-  for (unsigned at = 1;; ++at) {
-    worn mine(made());
-    card theirs(made());
-    const auto before = theirs.bytes();
-    user<counting_slot> r(mine.one);
+  const std::vector<std::byte> before = made();
+  for (unsigned at = 1;; at += at < 30 ? 1 : 113) { // FAT's repair is 3000 reads
+    REQUIRE(at < 6000);
+    worn mine(before);
+    card theirs(before);
+    user<swapping> r(mine.one);
     REQUIRE(run(r.in, r.on.open()).ok());
     mine.lose(bad);
     r.in.next = &theirs;
-    r.in.swap_at = at;
+    r.in.lost = bad;
+    r.in.at = at;
     const bool done = r.append(large, "and one more\n").ok();
     if (!r.in.swapped) {
       CHECK(done);

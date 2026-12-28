@@ -357,6 +357,41 @@ TEST_CASE("a card with the program's file is repaired without a question, and th
   }
 }
 
+// The copy says which of the two the card has: FAT32's block 6, or exFAT's block 12, which a FAT32
+// that was made later can have left as it was.
+TEST_CASE("a card without its first block is read, and mended by the name of that call") {
+  constexpr std::uint64_t size = std::uint64_t{1} << 22; // 2 GB, so FAT32
+  const auto card_with = [](auto make) {
+    disk one{.blocks = size};
+    place shop;
+    shop.in.put(one);
+    decltype(make(shop.in)) on = make(shop.in);
+    REQUIRE(shop.run(on.erase_and_format()).ok());
+    REQUIRE(shop.run(on.append("/film", "a part")).ok());
+    return one;
+  };
+  const disk of_fat = card_with([](bay& in) { return vtr::fat::drive<bay>(in); });
+  const disk of_exfat = card_with([](bay& in) { return vtr::exfat::drive<bay>(in); });
+  disk of_both = of_exfat;
+  of_both.put(of_fat, 0);
+  of_both.written[12] = of_exfat.written.at(12); // our own format empties it, and others do not
+  for (const disk& made : {of_fat, of_exfat, of_both}) {
+    disk one = made;
+    rig r(one);
+    r.in.lost = 0;
+    CHECK(r.run(r.on.holds("/film")).value == true);
+    CHECK(r.on.reads_copy());
+    const auto refused = r.append("x");
+    CHECK(refused.is(vtr::fat::error::reads_copy) || refused.is(vtr::exfat::error::reads_copy));
+    CHECK(!r.run(r.on.repair()).ok());
+    CHECK(one == made);
+    REQUIRE(r.run(r.on.repair_from_copies()).ok());
+    CHECK(r.append("x").ok());
+    CHECK(!r.on.reads_copy());
+    CHECK(r.run(r.on.holds("/film")).value == true);
+  }
+}
+
 TEST_CASE("a new volume is of the old one's kind, and on an empty disk of the kind for its size") {
   constexpr std::uint64_t gib = 1u << 21; // blocks
   disk large_fat = fat_disk("/x");
