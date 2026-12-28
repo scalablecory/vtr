@@ -28,14 +28,16 @@ program that has an operating system. [USAGE.md](USAGE.md) shows it in use.
 - Several stacks on several cores sharing one address, a frame steered to its core.
 
 API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`, `tcp_stream`, `tcp_listener`,
-`udp_socket`, `udp6_socket`, `tcp6_stream`, `tcp6_listener`), `vtr/net/stack_config.hpp`
+`tcp6_stream`, `tcp6_listener`; `udp_socket` and `udp6_socket` from
+`vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp`
 (`stack_config`, `stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`,
 `ipv6_config`), `vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`),
 `vtr/net/device.hpp` (`attach_device`, `receive_loop`, `steered_receive_loop`),
 `vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/segmentation.hpp`
 (`segment_tcp_frame`, `complete_checksum`), `vtr/net/host_adapters.hpp`
 (`dhcp_host_adapter`, `dhcp6_host_adapter`, `link_local_host_adapter`),
-`vtr/net/stack_stats.hpp` (`stack_stats`), `vtr/net/legacy.hpp` (`net::legacy`).
+`vtr/net/stack_stats.hpp` (`stack_stats`), `vtr/net/legacy.hpp` (`net::legacy`),
+`vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`: what a connect or write waits on).
 
 Examples: `examples/netstack_first.cpp` (a page served over TCP to a laptop on a
 simulated cable), `examples/netstack_sensor.cpp` (two machines put together by hand, UDP
@@ -52,9 +54,14 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 
 ## Files
 
-- `include/vtr/net/stack.hpp`: `stack` for one interface, the sockets (`tcp_stream`,
-  `tcp_listener`, `udp_socket` and their IPv6 forms) and `protocol_stack`, which takes
-  the run its limits ask for from a page source.
+- `include/vtr/net/stack.hpp`: `stack` for one interface, the TCP sockets (`tcp_stream`,
+  `tcp_listener` and their IPv6 forms) and `protocol_stack`, which takes the run its
+  limits ask for from a page source.
+- `include/vtr/net/udp_sockets.hpp`: `udp_socket` and `udp6_socket`, which `stack.hpp`
+  includes.
+- `include/vtr/net/tcp_waits.hpp`: `tcp_wait`, the `tcp_watch` concept and
+  `watched_awaiter`, which tells a watch what a connect or write waits on (decision 0244
+  amendment A4); `stack.hpp` includes it.
 - `include/vtr/net/stack_config.hpp`: `stack_config`, `tcp_pools`, `stack_limits`,
   `stack_protocols` and `ipv6_config`.
 - `include/vtr/net/tcp_buffer_pools.hpp`: `tcp_buffer_pools<A>`, a stack's receive and
@@ -188,6 +195,19 @@ them. Write options (decision 0027): `flush` sends what Nagle's algorithm holds 
 (`tcp::connection::push`); `flush_and_shutdown_write` queues the FIN before the data goes
 out, so a response and its FIN leave in one segment when the peer's window has room
 (`netstack_test` counts the frames: one, against two for a write then `shutdown_write()`).
+
+### What a connect or write waits on
+
+`stack::tcp_connect(to, token, watch)` and `tcp_stream::write(lease, token, option,
+watch)`, for a `watch` that satisfies `tcp_watch`, tell it once what the operation waits
+on when it suspends (`tcp_wait`): a connect the SYN-ACK, until its SYN's retransmission
+timer; a write that found no room the peer's window when it is 0 and the persist timer is
+armed, until the next zero-window probe, else acknowledgments, until the retransmission
+timer, with the bytes queued and the window. `waited()` follows once, when it resumes; a
+coroutine destroyed while it waits is told none. A write the ring takes at
+once tells nothing. `tcp_stream::send_wait()` gives the same answer to a program that asks
+(a host showing its request's send). The forms without a watch are unchanged, and a
+program that never names one links none of it.
 
 ### Errors
 
@@ -691,7 +711,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (72 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
+- `netstack_test` (75 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
   `netstack_ipv4_test`,
   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
   `netstack_tso_test` and `netstack_steering_test`: simulated hosts on a shared segment

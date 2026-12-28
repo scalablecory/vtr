@@ -25,7 +25,10 @@ API, all in `vtr/dhcp/dhcp.hpp`:
   `link_changed`, `address_lost`, `start_over`, `set_mac`; `config`, `lease_info`,
   `client_stats`, `state`.
 - The concepts it asks for: `dhcp_host` (`net::dhcp_host_adapter` is the native stack's),
-  `broadcast_host`, `lease_store` (`stored_lease`, `no_lease_store`).
+  `broadcast_host`, `lease_store` (`stored_lease`, `no_lease_store`); and the optional
+  ones a host may meet to follow the exchange: `state_host` (each change of state) and
+  `wait_host` (what it waits on, `wait`: an offer, an answer or the conflict check's
+  timer, with the deadline of the timer armed; decision 0244).
 - The codec: `dhcp::parse`, `dhcp::build`, `message`, `request_fields`,
   `max_request_size`.
 
@@ -188,18 +191,20 @@ hostname is sent when an address is asked for or confirmed, and not in a renewal
 `dhcp_test` runs the client against scripted servers on a simulated segment, in five
 files: `tests/dhcp_test.cpp` (53 cases: the codec, binding and renewal, silence, NAK,
 conflicts, expiry, release, INIT-REBOOT, link return, options, buffers and frames),
-`tests/dhcp_refusal_test.cpp` (30 cases: a server that refuses once or always, or is away,
-addresses no host may have, a stored address, stops, reruns and `start_over`),
-`tests/dhcp_sweep_test.cpp` (19 cases: a stop, a link's return, a lost address or an empty
-pool at each quarter of a second, a stop at each 10 ms of a slow link, how long a stop
-waits for an answer, each frame refused, a stranger's replies, a year),
-`tests/dhcp_lease_times_test.cpp` (10 cases: T1, short leases, a host told each state
-change once, a renewal sent again being none, and that the end of a lease ends its
-connections) and `tests/dhcp_readdress_test.cpp` (4 cases: another hardware address).
-`dhcp_frames` checks the frames' sizes in that binary. `dhcp_message_fuzz` fuzzes the
-parser and a build and parse round trip. The examples run each against its expected output:
-`dhcp_first` and `dhcp_watch` with dnsmasq on a TAP device, the others on the simulated
-network. The TAP integration test in `examples/web-app` takes a lease from dnsmasq too. The mutation spec is `tests/mutations.json`.
+`tests/dhcp_refusal_test.cpp` (32 cases: a server that refuses once or always, or is away
+(the DISCOVER's and a stored address's REQUEST's waits), addresses no host may have,
+stops, reruns and `start_over`), `tests/dhcp_sweep_test.cpp` (19 cases: a stop, a link's
+return, a lost address or an empty pool at each quarter of a second, a stop at each 10 ms
+of a slow link, how long a stop waits for an answer, each frame refused, a stranger's
+replies, a year), `tests/dhcp_lease_times_test.cpp` (12 cases: T1, short leases, a host
+told each state change once, a renewal sent again being none, the waits a host is told
+with their deadlines, and that the end of a lease ends its connections) and
+`tests/dhcp_readdress_test.cpp` (4 cases: another hardware address). `dhcp_frames` checks
+the frames' sizes in that binary. `dhcp_message_fuzz` fuzzes the parser and a build and
+parse round trip. The examples run each against its expected output: `dhcp_first` and
+`dhcp_watch` with dnsmasq on a TAP device, the others on the simulated network. The TAP
+integration test in `examples/web-app` takes a lease from dnsmasq too. The mutation spec
+is `tests/mutations.json`.
 
 ## Benchmarks
 

@@ -152,11 +152,13 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
+template <class W>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& last, endpoint server,
                                                                    const name& q,
                                                                    std::uint16_t type,
                                                                    time::duration wait,
-                                                                   io::cancel_token stop)
+                                                                   io::cancel_token stop,
+                                                                   W watch)
     -> vtr::task<attempt> {
   attempt a;
   if (!last.socket || !(last.to == server)) {
@@ -197,6 +199,9 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
   a.asked = asked.status.has_value();
   if (!a.asked) // the lookup has another server to ask meanwhile, or waits
     co_return a;
+  if constexpr (watches<W>) // a lookup that follows its waits (decision 0244 amendment A4)
+    watch->waiting(lookup_wait<endpoint>{
+        .what = lookup_wait<endpoint>::on::answer, .server = server, .until = until});
   while (!stop.requested() && timers_->now() < until) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);

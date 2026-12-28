@@ -31,8 +31,9 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::look_who_is_silen
 // stays is not asked more often for it (RFC 9520 3.1).
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
-vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::resolve(
-    const char* host, std::uint16_t type, io::cancel_token stop) {
+template <class W>
+vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::lookup(
+    const char* host, std::uint16_t type, io::cancel_token stop, W watch) {
   using detail::came;
   using step = detail::next_step::kind;
   result out;
@@ -112,7 +113,9 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
     }
     ++mine.of[at].times;
     const time::duration wait = round == 0 ? cfg_.timeout : later_wait();
-    auto r = co_await ask(last, mine.each[at], wanted, type, wait, stop);
+    auto r = co_await ask(last, mine.each[at], wanted, type, wait, stop, watch);
+    if constexpr (watches<W>)
+      watch->waited();
     if (r.kind == outcome::no_resources) { // answered at once (decision 0124 item 3)
       out.code = status::no_resources;
       co_return out;

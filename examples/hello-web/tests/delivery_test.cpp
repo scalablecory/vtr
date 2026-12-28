@@ -406,3 +406,155 @@ TEST_CASE("hello-web delivery: connections on two stacks are held at once, each 
   ends.closed(a);
   CHECK(second_stack.fn == second_own);
 }
+
+namespace {
+
+// A TCP stream that also says what its send waits on (net::tcp_stream::send_wait's shape).
+struct fake_tcp_waits : fake_tcp {
+  struct wait {
+    std::uint32_t window = 0;
+    time::instant until = time::instant::max();
+  };
+  std::optional<wait> waits_now{};
+  // Every call of send_wait, on any object: one made through a reader left from an earlier
+  // follow() counts too, whatever the object it misreads.
+  static inline int reads = 0;
+  [[nodiscard]] std::optional<wait> send_wait() const noexcept {
+    ++reads;
+    return waits_now;
+  }
+};
+// The events with the send waits deliveries tells (host_events::request_send_waiting).
+struct events_with_waits : events {
+  std::vector<web_host::send_wait> waits;
+  void request_send_waiting(held_request& /*held*/, const web_host::send_wait& wait) noexcept {
+    waits.push_back(wait);
+  }
+};
+
+} // namespace
+
+TEST_CASE("hello-web delivery: a response its transport holds unsent tells what the send waits "
+          "on once, at its sending step, and a reused slot's transport that cannot say tells "
+          "nothing") {
+  fake_stack stack;
+  fake_tcp_waits tcp{{.stack = &stack, .now = {.written = 100, .sent = 100}},
+                     {{.window = 0, .until = time::instant{5'000'000}}}};
+  events_with_waits seen;
+  web_host::deliveries<events_with_waits> ends{seen};
+  connection_watch conn;
+  conn.follow(tcp);
+  conn.responses_told();
+  held_request* held = ends.hold(conn);
+  REQUIRE(held != nullptr);
+  held->status = 200;
+  tcp.now.written = 160;
+  ends.written(conn);
+  tcp.now.sent = 130; // a frame, not the last: the window is closed, a probe due at 5 ms
+  stack.transmit();
+  CHECK(seen.sending == std::vector<std::uint16_t>{200});
+  REQUIRE(seen.waits.size() == 1u);
+  CHECK(seen.waits[0].window_closed);
+  CHECK(seen.waits[0].until == time::instant{5'000'000});
+  tcp.now.sent = 131; // once; a zero-window probe's byte is no end of the wait
+  stack.transmit();
+  CHECK_EQ(seen.waits.size(), 1u);
+  tcp.waits_now = fake_tcp_waits::wait{.window = 4096, .until = time::instant{6'000'000}};
+  tcp.now.sent = 150; // the window open: the wait ends, once, before the response's end
+  stack.transmit();
+  REQUIRE(seen.waits.size() == 2u);
+  CHECK(seen.waits[1].resumed);
+  CHECK(seen.delivered.empty());
+  tcp.now.sent = 155;
+  stack.transmit();
+  CHECK_EQ(seen.waits.size(), 2u);
+  tcp.now.sent = 160;
+  stack.transmit();
+  CHECK(seen.delivered == std::vector<std::uint16_t>{200});
+  CHECK_EQ(seen.waits.size(), 2u);
+  // The window open, no timer armed: the wait for acknowledgments, with no deadline.
+  tcp.waits_now = fake_tcp_waits::wait{.window = 4096};
+  held = ends.hold(conn);
+  REQUIRE(held != nullptr);
+  held->status = 201;
+  tcp.now.written = 260;
+  ends.written(conn);
+  REQUIRE(seen.waits.size() == 3u); // told at the look its written mark makes
+  CHECK(!seen.waits[2].window_closed);
+  CHECK(!seen.waits[2].resumed);
+  CHECK(seen.waits[2].until == time::instant::max());
+  tcp.now.sent = 200; // acknowledgments let more out: that wait ends
+  stack.transmit();
+  REQUIRE(seen.waits.size() == 4u);
+  CHECK(seen.waits[3].resumed);
+  ends.closed(conn);
+  // The slot reused for a stream that cannot say: its sending step alone.
+  fake_tcp plain{.stack = &stack, .now = {.written = 500, .sent = 500}};
+  conn.follow(plain);
+  held = ends.hold(conn);
+  REQUIRE(held != nullptr);
+  held->status = 202;
+  plain.now.written = 560;
+  ends.written(conn);
+  plain.now.sent = 530;
+  stack.transmit();
+  CHECK(seen.sending == (std::vector<std::uint16_t>{200, 201, 202}));
+  CHECK_EQ(seen.waits.size(), 4u);
+  ends.closed(conn);
+}
+
+TEST_CASE("hello-web delivery: a watch that follows a TCP stream, then is forgotten or follows "
+          "a told transport, reads no send wait of the stream it followed") {
+  fake_stack stack;
+  fake_tcp_waits tcp{{.stack = &stack, .now = {.written = 100, .sent = 100}},
+                     {{.window = 0, .until = time::instant{5'000'000}}}};
+  connection_watch conn;
+  conn.follow(tcp);
+  fake_tcp_waits::reads = 0;
+  REQUIRE(conn.waits_on().has_value()); // the control: the stream's reader is there
+  CHECK_EQ(fake_tcp_waits::reads, 1);
+  // Forgotten, then following an HTTP/3 connection (its marks set again, its transport the
+  // watch itself): no reader of the stream is left to misread it.
+  conn.forget();
+  conn.follow_told();
+  CHECK(!conn.waits_on().has_value());
+  CHECK_EQ(fake_tcp_waits::reads, 1);
+  // Following a told transport straight after the stream, with no forget between.
+  conn.follow(tcp);
+  conn.follow_told();
+  CHECK(!conn.waits_on().has_value());
+  CHECK_EQ(fake_tcp_waits::reads, 1);
+  conn.forget();
+}
+
+namespace {
+
+// tls::read_wait's shape, which tls_pump_marks::reading takes as a template.
+struct read_wait {
+  enum class on : std::uint8_t { peer_flight, record_rest, next_record };
+  on what;
+};
+
+void told_into(void* ctx, web_host::tls_pump_marks::read_told what) noexcept {
+  static constexpr const char* names[] = {"flight", "record", "over"};
+  *static_cast<std::string*>(ctx) += std::string(names[static_cast<int>(what)]) + " ";
+}
+
+} // namespace
+
+TEST_CASE("hello-web delivery: the TLS pump's marks tell the handshake's flights once, a record's "
+          "rest once per run of reads inside records, and its end at a record's boundary") {
+  web_host::tls_pump_marks marks;
+  std::string told;
+  using on = read_wait::on;
+  for (const on what : {on::peer_flight, on::record_rest})
+    marks.reading(read_wait{what}); // nobody to tell yet
+  CHECK_EQ(told, "");
+  marks.waits = &told_into;
+  marks.wait_ctx = &told;
+  for (const on what :
+       {on::peer_flight, on::peer_flight, on::next_record, on::record_rest, on::record_rest,
+        on::record_rest, on::next_record, on::next_record, on::record_rest, on::next_record})
+    marks.reading(read_wait{what});
+  CHECK_EQ(told, "flight record over record over ");
+}

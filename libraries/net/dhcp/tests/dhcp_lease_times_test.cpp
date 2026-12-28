@@ -91,13 +91,32 @@ task<void> serve(net::stack& st, timed_server& server) {
   }
 }
 
+// What the client said it waits on (dhcp::wait_host): the wait, when it was told and the
+// time left then; `ended` when a waited() came after it.
+struct seen_wait {
+  dhcp::wait::on what;
+  instant at;
+  duration left;
+  bool ended = false;
+};
+
 // The stack's adapter, counting the leases it is given: one that is taken back in the same
 // step is not seen from outside. It follows the exchange too (dhcp::state_host): each change
-// as "from>to address binds", the binds counted when it came.
+// as "from>to address binds", the binds counted when it came; and its waits.
 struct counting_host : net::dhcp_host_adapter {
   using dhcp_host_adapter::dhcp_host_adapter;
   unsigned binds = 0;
   std::vector<std::string> changes;
+  std::vector<seen_wait> waits;
+  const exec::executor* clock = nullptr; // the client's timers, for the time a wait is told
+  void waiting(const dhcp::wait& w) noexcept {
+    const instant now = clock->now();
+    waits.push_back({w.what, now, w.until - now});
+  }
+  void waited() noexcept {
+    if (!waits.empty())
+      waits.back().ended = true;
+  }
   void bind(const dhcp::lease_info& lease) noexcept {
     ++binds;
     dhcp_host_adapter::bind(lease);
@@ -112,11 +131,13 @@ struct counting_host : net::dhcp_host_adapter {
   }
 };
 static_assert(dhcp::state_host<counting_host>);
+static_assert(dhcp::wait_host<counting_host>);
 
 // The server at 10.0.0.1 and a running client on a host without an address.
 struct lease_world {
   explicit lease_world(lease_times times) {
     server.times = times;
+    host.clock = &network.ex;
     network.ex.spawn(serve(server_host.net, server));
     network.ex.spawn(client.run(stop.token()));
   }
@@ -264,6 +285,59 @@ TEST_CASE("dhcp: a renewal sent again is no state change: the host hears renewin
   }
   CHECK_EQ(renewing, 1u);
   CHECK_EQ(rebinding, 1u);
+}
+
+TEST_CASE("dhcp: a host told what the client waits on gets the offer's, the conflict check's "
+          "and the answer's waits, each ended by the next state") {
+  lease_world world({.lease = 1000, .t1 = {}, .t2 = {}});
+  REQUIRE(world.requests(1, seconds(60)));
+  REQUIRE(world.network.run_until([&] { return world.configured(); }, seconds(30)));
+  const std::vector<seen_wait>& waits = world.host.waits;
+  // An offer (4 s, +/- 1 s), an answer to the REQUEST, three probes and the wait for late
+  // answers to them, in that order, each ended by the state change after it but the probes'.
+  CHECK_EQ(waits.size(), 6u);
+  REQUIRE(waits.size() == 6u);
+  CHECK(waits[0].what == dhcp::wait::on::offer);
+  CHECK(waits[0].left >= seconds(3));
+  CHECK(waits[0].left <= seconds(5));
+  CHECK(waits[0].ended);
+  CHECK(waits[1].what == dhcp::wait::on::answer);
+  CHECK(waits[1].ended);
+  for (std::size_t i = 2; i < 6; ++i) {
+    CHECK(waits[i].what == dhcp::wait::on::check_timer);
+    CHECK_EQ(waits[i].ended, i == 5);
+  }
+  CHECK(waits[2].left <= seconds(1)); // probe_wait
+  CHECK(waits[3].left >= seconds(1)); // probe_min to probe_max
+  CHECK(waits[3].left <= seconds(2));
+  CHECK_EQ(waits[5].left, seconds(2)); // announce_wait
+  // Each probe's wait begins when the one before it ends: its deadline is the timer's.
+  for (std::size_t i = 3; i < 6; ++i)
+    CHECK_EQ(waits[i].at, waits[i - 1].at + waits[i - 1].left);
+}
+
+TEST_CASE("dhcp: a renewal nobody answers is sent again at the deadline the client said it "
+          "waits on") {
+  lease_world world({.lease = 1000, .t1 = {}, .t2 = {}});
+  REQUIRE(world.requests(1, seconds(60)));
+  world.run(seconds(10)); // its ACK and the conflict check
+  world.server.ignores_renewals = true;
+  const std::size_t bound_at = world.server.requests.size();
+  REQUIRE(world.requests(bound_at + 2, seconds(700)));
+  // The first renewal's wait: the last told before the server had that renewal (it is told
+  // as the renewal is sent), and when the second renewal came.
+  const seen_wait* told = nullptr;
+  for (const seen_wait& w : world.host.waits)
+    if (w.at < world.server.requests[bound_at])
+      told = &w;
+  REQUIRE(told != nullptr);
+  CHECK(told->what == dhcp::wait::on::answer);
+  CHECK(told->at > world.server.requests[bound_at] - milliseconds(50));
+  CHECK(told->left >= seconds(60)); // least_renewal_wait
+  CHECK(!told->ended);              // a retransmission is no state change
+  const instant again = world.server.requests[bound_at + 1];
+  CHECK(again >= told->at + told->left);
+  CHECK(again <= told->at + told->left + milliseconds(50));
 }
 
 TEST_CASE("dhcp: an ACK with a lease of zero is no lease: the client asks again with its "

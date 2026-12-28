@@ -119,7 +119,12 @@ no locks for a second one.
 `resolve(host, family)` asks for A or AAAA records. It copies the name at the call and
 takes a limit, a cancel token or both; `timed_out` is the limit's end.
 `resolve(host, type, token)` is the form that `connector` calls: it reads the name at the
-`co_await`.
+`co_await`. `resolve(host, type, token, watch)` is the same, and `watch` (a
+`lookup_watch`) is told what the lookup waits on (decision 0244 amendment A4): each
+server's answer and the deadline armed for it, as a `lookup_wait`, once the query has left
+over UDP, and each wait's end. A host shows them as "answer from 10.0.0.1, 2.0 s left".
+Only a lookup given a watch holds one in its frames, and nothing is stored in the
+resolver.
 
 - An address as the host ("192.0.2.1", "2001:db8::1") is its own answer for its type,
   `max_ttl` long, and no data for the other (RFC 1123 2.1): no server is asked, or needed.
@@ -259,6 +264,11 @@ chosen at compile time) it is Happy Eyeballs (RFC 8305):
   the status is the first failed lookup's (AAAA's before A's), or `name_not_found` when
   each said the name has none (`local_name` for one under `.local`).
 
+Over IPv4, `connector::connect_watched(host, port, token, watch)` is `connect` with
+`watch` given to each attempt's connect, for a stream source that takes one (netstack's
+`tcp_stream_source`, whose `net::tcp_watch` is told the wait for the SYN-ACK and its
+deadline). The dual-stack race takes no watch.
+
 ### Errors
 `resolver::resolve` returns every outcome as a `status` in its `result`, and
 `connector::connect` as a `connect_status`: `connected` (the stream and the peer),
@@ -352,7 +362,8 @@ Count other than one.
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
-contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (12 cases) takes
+contracts, the parser's limits, `named_pool`, and a watched lookup's waits.
+`dns_exhaustion_test` (12 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
 their types. `dns_failures_test` (20 cases) checks what is remembered of a failure, and of
 a "no" that is not sure, and for how long, and the config's ranges. `dns_sweep_test` (9
@@ -366,7 +377,7 @@ asks, `dns_search_test` (13 cases) checks the search line, `ndots` and completed
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 `dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
-(18 cases) connects by name over IPv4, `dns_connect_dual_test` (27 cases) over dual-stack
+(19 cases) connects by name over IPv4, a watched connect's watch told the SYN-ACK's wait, `dns_connect_dual_test` (27 cases) over dual-stack
 streams, with the races over timed lookups and simulated connections, and in each a
 connect's context given to its lookups; `dns_happy_eyeballs_test` (15 cases) checks the
 decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,

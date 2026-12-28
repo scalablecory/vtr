@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `window_wait`: a handler with `window_waiting(stream, wait)` and `window_waited(stream)`
+  is told once each time a response starts to wait for flow-control window under
+  `window_timeout`, with the closed window, its credit, the bytes held and the deadline,
+  and once when a DATA frame of it goes again (decision 0244 amendment A4). A handler
+  without them compiles to the same code.
+- Usage guide unchanged: the guide's handlers set no `window_timeout`.
 - Host is compared with `:authority` by http's `detail::same_authority`, one copy that
   http3 links too, in place of this library's own (no change on the wire).
 - `detail/server_impl.hpp`, at the file-size limit, split along its seams: the stream

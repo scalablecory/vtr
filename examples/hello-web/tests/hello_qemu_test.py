@@ -119,7 +119,8 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           [--rtc DATE]   (QEMU's RTC at DATE, which the clock refuses, and no
                           DHCP server until /now has answered 503 at the link-local address;
                           with --display, the screendump then the grid the console draws,
-                          the 503's line on it and the status line with no address or time;
+                          the 503's line on it and the status line with no address or time,
+                          and the lease's row waiting for an offer with its time left;
                           then dnsmasq, started DHCP_LEAD_S before the client's next
                           DISCOVER, read from tap0 (dhcp_watch.py), pinging the address it
                           offers (the OFFER 3 s late, after the image's 169.254/16 address
@@ -886,6 +887,41 @@ def check_screen_shows(out, tmp, line, status):
     return None
 
 
+# The lease's words on the display while no server answers (decision 0244 amendment A4:
+# canvas's waiting_words): the wait for an offer after its state, or alone, with the time
+# left to the DISCOVER's retransmission, none under a millisecond.
+LEASE_WAIT_WORDS = re.compile(r'^(?:.* · )?offer(?:, (?P<left>\d+(?:\.\d)?) (?P<unit>ms|s) left)?$')
+# The longest wait for an offer: RFC 2131 4.1's 64 s backoff and its second of jitter.
+LEASE_WAIT_MAX_S = 65
+
+
+def check_lease_wait(out, tmp):
+    """The screendump check_screen_shows left in TMP shows the lease as a live row of the
+    Network zone that waits for an offer (LEASE_WAIT_WORDS), its time left within
+    LEASE_WAIT_MAX_S and over 0: why not, or None."""
+    st = qemu_run.screen_text_module()
+    serial = hello_lab.output(out)
+    width, height, rgb = st.read_ppm(os.path.join(tmp, 'screen.ppm'))
+    shape = st.zoned_shape(serial)
+    zones = st.read_zones(rgb, width, height, shape[3], shape[4], code=st.zoned_code(serial))
+    rows = [row for zone in zones for row in zone
+            if row and row['category'] == 'DHCP' and row['state'] == 'live']
+    if len(rows) != 1:
+        return 'not one live DHCP row before the lease: %r' % [
+            (row['state'], row['label'], row['words']) for zone in zones for row in zone
+            if row and row['category'] == 'DHCP']
+    # read_zones ends a live row's words with its activity ring's "…".
+    wait = LEASE_WAIT_WORDS.match(rows[0]['words'].removesuffix('\u2026'))
+    if not wait:
+        return 'the lease\'s row says %r, not its wait for an offer' % rows[0]['words']
+    if wait.group('left'):
+        left = float(wait.group('left')) / (1000 if wait.group('unit') == 'ms' else 1)
+        if not 0 < left <= LEASE_WAIT_MAX_S:
+            return 'the lease waits %r: not within %d s' % (rows[0]['words'], LEASE_WAIT_MAX_S)
+    print('hello_qemu: the lease\'s row before any server: %r' % rows[0]['words'])
+    return None
+
+
 def start_before_discover(watch, start, bound=lambda: True):
     """Once BOUND() (a wait for the image's 169.254/16 address, so that each REQUEST comes
     after it) is true, calls START (dnsmasq's start) DHCP_LEAD_S before the earliest moment
@@ -942,6 +978,9 @@ def check_before_lease(out, date, start_dhcp, tmp=None, watch=None):
         if problem:
             return 'before the lease: ' + problem
         print('hello_qemu: the display shows /now\'s 503 before the lease')
+        problem = check_lease_wait(out, tmp)
+        if problem:
+            return 'before the lease: ' + problem
     started = start_dhcp()
     if isinstance(started, str):
         return started

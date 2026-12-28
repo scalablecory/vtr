@@ -830,6 +830,98 @@ TEST_CASE("dns: silent servers are tried in order, the wait doubling after the f
   CHECK(l0[0].port != l1[0].port);
 }
 
+namespace {
+// A lookup_watch that records each wait it is told, with the clock's time then, and each end.
+struct wait_record {
+  dns::lookup_wait<lab<>::endpoint> wait;
+  instant told;
+  bool ended = false;
+};
+struct recorded_waits {
+  lab<>* world = nullptr; // whose clock tells when a wait was told
+  std::vector<wait_record> waits;
+  unsigned ends = 0; // waited() calls, counted whether or not one was open
+  void waiting(const dns::lookup_wait<lab<>::endpoint>& started) noexcept {
+    waits.push_back({.wait = started, .told = world->n.w.now()});
+  }
+  void waited() noexcept {
+    ++ends;
+    if (!waits.empty())
+      waits.back().ended = true;
+  }
+};
+static_assert(dns::lookup_watch<recorded_waits, lab<>::endpoint>);
+
+task<void> watched_lookup(lab<>::resolver_type& r, const char* name, recorded_waits* watch,
+                          dns::result* out, bool* finished) {
+  *out = co_await r.resolve(name, dns::type_a, {}, *watch);
+  *finished = true;
+}
+// `name` looked up through `r` with `watch`, the network run until the answer comes.
+dns::result watched(lab<>& t, lab<>::resolver_type& r, const char* name, recorded_waits& watch) {
+  dns::result out;
+  bool finished = false;
+  watch.world = &t;
+  t.n.ex.spawn(watched_lookup(r, name, &watch, &out, &finished));
+  VTR_ASSERT(t.n.run_until([&] { return finished; }, seconds(120)));
+  return out;
+}
+} // namespace
+
+TEST_CASE("dns: a watched lookup is told each query's wait, its server and the deadline armed "
+          "for its answer, and each wait's end") {
+  lab t(2);
+  t.scripts[0].silent = t.scripts[1].silent = true;
+  auto r = t.make();
+  recorded_waits watch;
+  auto a = watched(t, r, "www.example", watch);
+  CHECK(a.code == dns::status::timed_out);
+  REQUIRE(watch.waits.size() == 4u);
+  CHECK_EQ(watch.ends, 4u);
+  const lab<>::endpoint first = lab<>::at(addr(1), 53), second = lab<>::at(addr(3), 53);
+  // The servers in order each round, the first round's 2 s, then the second's 4 s, each
+  // from the moment its query left (the server's log has it a link's delay later).
+  const lab<>::endpoint servers[] = {first, second, first, second};
+  const duration waits[] = {seconds(2), seconds(2), seconds(4), seconds(4)};
+  const auto* logs = t.scripts;
+  for (std::size_t i = 0; i < 4; ++i) {
+    const wait_record& w = watch.waits[i];
+    CHECK(w.wait.what == dns::lookup_wait<lab<>::endpoint>::on::answer);
+    CHECK(w.wait.server == servers[i]);
+    CHECK(w.ended);
+    const instant asked = logs[i % 2].log[i / 2].at;
+    CHECK(w.wait.until > asked + waits[i] - milliseconds(10));
+    CHECK(w.wait.until <= asked + waits[i]);
+    CHECK(w.told <= asked); // told once the query left, before it arrived
+    CHECK(w.wait.until - w.told >= waits[i] - milliseconds(10));
+  }
+  // The last wait's deadline is the lookup's end.
+  CHECK(watch.waits[3].wait.until <= t.n.w.now());
+  CHECK(t.n.w.now() - watch.waits[3].wait.until < milliseconds(1));
+}
+
+TEST_CASE("dns: a watched lookup that is answered is told one wait and its end; one from the "
+          "cache or an address as text is told none") {
+  lab t;
+  t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(web)}};
+  auto r = t.make();
+  recorded_waits asked;
+  CHECK(watched(t, r, "www.example", asked).code == dns::status::ok);
+  REQUIRE(asked.waits.size() == 1u);
+  CHECK_EQ(asked.ends, 1u);
+  CHECK(asked.waits[0].wait.server == lab<>::at(addr(1), 53));
+  CHECK(asked.waits[0].wait.until - asked.waits[0].told == seconds(2));
+  recorded_waits cached;
+  CHECK(watched(t, r, "www.example", cached).from_cache);
+  CHECK(cached.waits.empty());
+  CHECK_EQ(cached.ends, 0u);
+  recorded_waits given;
+  CHECK(watched(t, r, "192.0.2.1", given).code == dns::status::ok);
+  CHECK(given.waits.empty());
+  CHECK_EQ(given.ends, 0u);
+  CHECK_EQ(t.scripts[0].queries, 1u);
+}
+
 TEST_CASE("dns: each query's source port is drawn at random, not the one after the last") {
   // RFC 5452 10: a port learned from one query must not give the next away (review P9A-1).
   lab t(2);

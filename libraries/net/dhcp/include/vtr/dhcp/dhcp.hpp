@@ -245,6 +245,25 @@ enum class state : std::uint8_t {
 template <class H>
 concept state_host = requires(H& h, io::ipv4_address a) { h.state_changed(state{}, state{}, a); };
 
+// What the client waits on (decision 0244 amendment A4): a server's answer to the message
+// it sent, until the retransmission is due (`offer` while selecting, `answer` to a REQUEST),
+// or the conflict check's timer (RFC 5227 2.1: the next probe, or the announce wait's end).
+struct wait {
+  // What it waits on (above).
+  enum class on : std::uint8_t { offer, answer, check_timer };
+  on what = on::offer;
+  time::instant until{}; // the deadline of the timer armed, on the client's Timers
+};
+// A host that shows what the client waits on declares `void waiting(const wait&) noexcept`
+// and `void waited() noexcept`: `waiting` once a wait starts (each retransmission and each
+// probe is a wait of its own), `waited` at each state change, which ends any wait (the host
+// ignores one with none open). A host without them costs nothing.
+template <class H>
+concept wait_host = requires(H& h, const wait& w) {
+  h.waiting(w);
+  h.waited();
+};
+
 struct client_stats {
   std::uint64_t discovers = 0, requests = 0, offers = 0, acks = 0, naks = 0, declines = 0,
                 renewals = 0, rebinds = 0, expirations = 0, ignored = 0, reboots = 0, releases = 0,
@@ -339,6 +358,9 @@ private:
   void set_state(state s, io::ipv4_address address) noexcept {
     const state from = state_;
     state_ = s;
+    if constexpr (wait_host<Host>)
+      if (from != s)
+        host_->waited();
     if constexpr (state_host<Host>)
       if (from != s)
         host_->state_changed(from, s, address);

@@ -134,6 +134,12 @@ constexpr bool ends_operation(kind what) noexcept {
   return what == kind::done || what == kind::failed || what == kind::cancelled;
 }
 
+// What a wait record says (operation::wait, decision 0244 amendment A4): `until`, a wait
+// with a deadline, whose record carries the time left at its instant past the message's
+// fields (record::wait_left); `amount`, a wait whose message names what it waits for (the
+// bytes queued); `over`, the end of the operation's wait. `none` in every other site.
+enum class wait_mark : std::uint8_t { none, until, amount, over };
+
 // A call site: its level, category, kind and message template, parsed at compile time
 // (vtr/log/message.hpp makes one static `site` per distinct call). Records point at it.
 struct site {
@@ -146,6 +152,10 @@ struct site {
   // sink leave out, and that the sinks for a reader who asked for every record (the web
   // host's live log, a recording) keep. Only kind::progress sites have it, never with quiet.
   bool aside = false;
+  // A wait (operation::wait, waited): an aside, so the console and text_grid's log sink
+  // leave it out, which a sink that draws a line per operation shows after the line's
+  // state until the wait is over. Only kind::progress sites have it.
+  wait_mark wait = wait_mark::none;
   const category* cat = nullptr;
   std::string_view text;
   std::uint8_t field_count = 0;
@@ -193,6 +203,12 @@ struct record {
   [[nodiscard]] std::uint32_t parent() const noexcept { return values[link_slot].link.parent; }
   [[nodiscard]] time::instant started() const noexcept {
     return time::instant{values[link_slot].link.started_ns};
+  }
+  // A wait with a deadline (where->wait is wait_mark::until): the time left at `at`, so the
+  // deadline is `at` plus it; it may be negative (a deadline already past). Kept past the
+  // message's fields.
+  [[nodiscard]] time::duration wait_left() const noexcept {
+    return time::duration{values[field_count()].ns};
   }
   // Field `index` (below field_count()).
   [[nodiscard]] field_view field(std::size_t index) const noexcept {

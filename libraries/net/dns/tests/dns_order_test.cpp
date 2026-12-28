@@ -541,6 +541,39 @@ TEST_CASE(
   CHECK_EQ(t.queries(), "2 1 0");
 }
 
+namespace {
+// A lookup_watch that writes each wait as "S+T" (the server's last octet, the seconds from
+// the wait's telling to its deadline) and each end as ".".
+struct said_waits {
+  const exec::executor* ex = nullptr;
+  std::string said;
+  void waiting(const dns::lookup_wait<io::ipv4_endpoint>& started) noexcept {
+    said += std::to_string(started.server.address().value & 0xff) + "+" +
+            std::to_string((started.until - ex->now()).ns / 1'000'000'000) + " ";
+  }
+  void waited() noexcept { said += ". "; }
+};
+task<void> watched_look(office& self, const char* host, said_waits* watch,
+                        std::optional<dns::result>* out) {
+  *out = co_await self.asked.resolve(host, dns::type_a, {}, *watch);
+}
+} // namespace
+
+TEST_CASE("dns order: a watched lookup is told the wait for each server it asks, in its order, "
+          "and each wait's end") {
+  office t;
+  t.first_dies(); // from now on the second server first
+  t.scripts[1].mode = reply::silent;
+  said_waits watch;
+  watch.ex = &t.sim.ex;
+  std::optional<dns::result> found;
+  REQUIRE(t.sim.run(watched_look(t, "c.test", &watch, &found), seconds(120)));
+  REQUIRE(found);
+  CHECK(found->code == dns::status::timed_out);
+  // Each round the second, then the first, 2 s each, then 4 s each.
+  CHECK_EQ(watch.said, "3+2 . 2+2 . 3+4 . 2+4 . ");
+}
+
 TEST_CASE("dns order: with no buffer free a lookup ends at once, in this order too") {
   office t;
   std::array<lease, 8> taken;

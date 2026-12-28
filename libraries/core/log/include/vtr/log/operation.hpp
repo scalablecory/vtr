@@ -9,6 +9,12 @@
 //   query.progress<"request sent">();
 //   query.done<"offset {offset}">(offset);    // or query.failed<"no reply">()
 //
+// What it waits on now (decision 0244 amendment A4) is a wait, with a deadline or an amount,
+// and its end:
+//
+//   lookup.wait<"answer from {server}">(retry_at, server);
+//   lookup.waited();
+//
 // The logger's start() returns the token; it is move-only, allocates nothing and lives
 // where the caller keeps it (a coroutine frame, a connection's state). Its destructor ends
 // an operation nothing ended as `cancelled`, so an exception or a stopped coroutine leaves
@@ -114,6 +120,35 @@ public:
   [[gnu::always_inline]] void aside(const A&... args) noexcept {
     write<kind::progress, L, S, false, true>(args...);
   }
+  // A wait (decision 0244 amendment A4): what the operation waits on now, named as its
+  // reader would ("DNS answer from {server}"), until `until` on the logger's clock: the
+  // deadline of the timer actually armed. The record carries the time left at its instant
+  // (record::wait_left), so a sink that draws the line counts down at each paint with no
+  // record more. An aside marked site::wait: the console and text_grid's log sink leave it
+  // out. One per wait, not per stall: a second call names another wait (another server,
+  // the next retransmission's deadline).
+  template <message_text S, field_arg... A>
+  [[gnu::always_inline]] void wait(time::instant until, const A&... args) noexcept {
+    static_assert(site_of<L, C, S, kind::progress, false, true, wait_mark::until>.field_count ==
+                      sizeof...(A),
+                  "one argument per {placeholder} in the message");
+    if (lg_ != nullptr) {
+      const time::instant now = lg_->clock().now();
+      lg_->push(site_of<L, C, S, kind::progress, false, true, wait_mark::until>,
+                op_stamp{id_, parent_, started_, now}, args..., until - now);
+    }
+  }
+  // A wait with no deadline: what it waits for is an amount the message names ("window 0,
+  // {queued} queued").
+  template <message_text S, field_arg... A>
+  [[gnu::always_inline]] void wait(const A&... args) noexcept {
+    write<kind::progress, L, S, false, true, wait_mark::amount>(args...);
+  }
+  // The operation's wait is over: it resumed. A sink that shows the wait drops it then, and
+  // at the operation's next progress or end too.
+  [[gnu::always_inline]] void waited() noexcept {
+    write<kind::progress, L, "resumed", false, true, wait_mark::over>();
+  }
   // The `done` end, at the start's level or at E (a colour, not a filter).
   template <message_text S, field_arg... A>
   [[gnu::always_inline]] void done(const A&... args) noexcept {
@@ -152,12 +187,13 @@ private:
   operation(Logger* lg, std::uint32_t id, std::uint32_t parent, time::instant started) noexcept
       : lg_(lg), started_(started), id_(id), parent_(parent) {}
 
-  template <kind K, level E, message_text S, bool Quiet = false, bool Aside = false, class... A>
+  template <kind K, level E, message_text S, bool Quiet = false, bool Aside = false,
+            wait_mark W = wait_mark::none, class... A>
   void write(const A&... args) noexcept {
-    static_assert(site_of<E, C, S, K, Quiet, Aside>.field_count == sizeof...(A),
+    static_assert(site_of<E, C, S, K, Quiet, Aside, W>.field_count == sizeof...(A),
                   "one argument per {placeholder} in the message");
     if (lg_ != nullptr)
-      lg_->push(site_of<E, C, S, K, Quiet, Aside>,
+      lg_->push(site_of<E, C, S, K, Quiet, Aside, W>,
                 op_stamp{id_, parent_, started_, lg_->clock().now()}, args...);
   }
   template <kind K, level E, message_text S, class... A>
@@ -194,6 +230,19 @@ public:
     static_assert(site_of<L, C, S, kind::progress, false, true>.field_count == sizeof...(A),
                   "one argument per {placeholder} in the message");
   }
+  template <message_text S, field_arg... A>
+  [[gnu::always_inline]] void wait(time::instant /*until*/, const A&... /*args*/) const noexcept {
+    static_assert(site_of<L, C, S, kind::progress, false, true, wait_mark::until>.field_count ==
+                      sizeof...(A),
+                  "one argument per {placeholder} in the message");
+  }
+  template <message_text S, field_arg... A>
+  [[gnu::always_inline]] void wait(const A&... /*args*/) const noexcept {
+    static_assert(site_of<L, C, S, kind::progress, false, true, wait_mark::amount>.field_count ==
+                      sizeof...(A),
+                  "one argument per {placeholder} in the message");
+  }
+  void waited() const noexcept {}
   template <message_text S, field_arg... A>
   [[gnu::always_inline]] void done(const A&... /*args*/) const noexcept {
     static_assert(site_of<L, C, S, kind::done>.field_count == sizeof...(A),

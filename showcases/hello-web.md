@@ -213,7 +213,7 @@ int vtr::platform::app_main() noexcept {
     web::link_local{},
     web::error_page{},
     web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug),
-    web::live_log{},
+    web::live_log{.records = 128},
     web::zoned_display{hello_web::display_look}
   );
 }
@@ -306,7 +306,11 @@ is an operation from its first packet to its close and the parent of its handsha
 requests, a fetch the parent of its DNS lookup; a request on the native stack ends when
 its response's last byte went out (over TLS, the record holding it; over HTTP/3, the
 packet carrying its FIN), and a tick on its lane marks when the client acknowledged that
-byte. A request still streaming or reading its body says so on its line. Its task paints
+byte. A request still streaming or reading its body says so on its line. A line that waits
+on a timer or a peer says what for and how long is left: the lease's "offer, 3.2 s left",
+a probe's "timer, 180 ms left", a lookup's "answer from 10.0.0.1, 1.4 s left". The time is
+the deadline of the timer the library armed, counted down at each paint (decision 0244
+amendment A4). Its task paints
 only the rows that changed, and nothing at all while nothing moves. The colours are
 `hello_web::display_look`, from [colors.hpp](../examples/hello-web/colors.hpp): one theme,
 `vtr::theme`'s, built from a single brand colour and checked when it compiles (text
@@ -316,35 +320,35 @@ dashboard's `/theme.css`, so the screen and the browser match. On the Linux host
 option changes nothing; an image without it keeps text-grid's line log, and one without
 `DISPLAY` neither.
 
-**`web::live_log{}`** streams the event log to the page as it happens (decision 0116
-amendment A2). `web::events<"/log", web::log_stream>` is a server-sent events route: each
-log record becomes one event named for its level (an error line's `err`, amendment A4: an
-event named `error` would also reach the browser's `onerror`), its data the line as the
-console prints it. The page's log panel ([log.js](../examples/hello-web/log.js), at
-`/log.js`) colours each part of a line from the theme's properties in `/theme.css`: the
-time faint, the level and a warning's or error's message in the level's colour, the
-category in its lane's, an operation's mark in the colour of how it ended. The host keeps
-one ring of recent lines, formatted once, and each open stream reads it at its own pace:
-the logger never waits for a stream, and a stream that falls a ring's length behind is
-told how many lines it missed (a `dropped` event) and goes on from the oldest line the
-ring still holds. Each line's event carries its sequence number as its `id`, so a browser
-that reconnects sends the last one it read (`Last-Event-ID`) and the stream resumes after
-it instead of repeating the ring. The page's operations panel
-([waterfall.js](../examples/hello-web/waterfall.js), at `/waterfall.js`) reads the same
-events and draws what the display draws, by its rules: the same four lanes with a bar per
-operation in its category's colour over the last four seconds (whole while live, faint
-once ended, a live one on a sub-row no other bar holds, three sub-rows and "+N"), and
-below it the Web, Network and Time zones ([zones.js](../examples/hello-web/zones.js), at
-`/zones.js`), a row per operation with a ring, a check or a cross. Pointing at a row, or
-clicking it to keep it, marks its chain: the operations it runs under (a request's
-connection) and those it started, by the parent each line names ("in #41"), as the display
-marks the newest request's. The page adds a tag of its own to each request it makes
-(`?you=` and seven letters and digits, which the routes ignore), so its rows say "you",
-and so do the display's for the page that opened the newest stream, even when other
-browsers share its address; the tag is only that mark, and no path on the page or the
-display shows it. The log panel is a text log, so it leaves out what the console leaves
-out (a request's "acked at", the boot's steps), which the operations panel draws. It needs
-nothing more from the image than the console's lines.
+**`web::live_log{.records = 128}`** streams the event log to the page as it happens
+(decision 0116 amendment A2). `web::events<"/log", web::log_stream>` is a server-sent
+events route: each log record becomes one event named for its level (an error line's
+`err`, amendment A4: an event named `error` would also reach the browser's `onerror`), its
+data the line as the console prints it. The page's log panel
+([log.js](../examples/hello-web/log.js), at `/log.js`) colours each part of a line from
+the theme's properties in `/theme.css`: the time faint, the level and a warning's or
+error's message in the level's colour, the category in its lane's, an operation's mark in
+the colour of how it ended. The host keeps one ring of recent lines, formatted once, and
+each open stream reads it at its own pace: the logger never waits for a stream, and a
+stream that falls a ring's length behind is told how many lines it missed (a `dropped`
+event) and goes on from the oldest line the ring still holds. Each line's event carries
+its sequence number as its `id`, so a browser that reconnects sends the last one it read
+(`Last-Event-ID`) and the stream resumes after it instead of repeating the ring. The
+page's operations panel ([waterfall.js](../examples/hello-web/waterfall.js), at
+`/waterfall.js`) reads the same events and draws what the display draws, by its rules: the
+same four lanes with a bar per operation in its category's colour over the last four
+seconds (whole while live, faint once ended, a live one on a sub-row no other bar holds,
+three sub-rows and "+N"), and below it the Web, Network and Time zones
+([zones.js](../examples/hello-web/zones.js), at `/zones.js`), a row per operation with a
+ring, a check or a cross. Pointing at a row, or clicking it to keep it, marks its chain:
+the operations it runs under (a request's connection) and those it started, by the parent
+each line names ("in #41"), as the display marks the newest request's. The page adds a tag
+of its own to each request it makes (`?you=` and seven letters and digits, which the
+routes ignore), so its rows say "you", and so do the display's for the page that opened
+the newest stream, even when other browsers share its address; the tag is only that mark,
+and no path on the page or the display shows it. The log panel is a text log, so it leaves
+out what the console leaves out (a request's "acked at", the boot's steps), which the
+operations panel draws. It needs nothing more from the image than the console's lines.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones with the page's own requests marked "you", and the live event log" width="760">
 
@@ -549,13 +553,13 @@ byte of the file is in one row, and the rows stand in groups with their sums:
 | Ethernet and IP | ARP, IPv4, IPv6 with its address configuration, ICMP, multicast groups, UDP | 93.9 KB |
 | TCP | its connections, listeners, timers and SYN cookies | 56.8 KB |
 | QUIC | the transport under HTTP/3, over UDP | 112.6 KB |
-| **Security** | | **201.5 KB** |
-| TLS | TLS 1.3 server: the handshake and record layer, the stream over TCP | 118.2 KB |
+| **Security** | | **201.7 KB** |
+| TLS | TLS 1.3 server: the handshake and record layer, the stream over TCP | 118.4 KB |
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 20.4 KB |
 | Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 62.9 KB |
-| **HTTP** | | **282.8 KB** |
+| **HTTP** | | **283.1 KB** |
 | HTTP/1.1 | its parser, and its server compiled twice: over TCP and over TLS | 109.3 KB |
-| HTTP/2 | its server, HPACK | 87.5 KB |
+| HTTP/2 | its server, HPACK | 87.9 KB |
 | HTTP/3 | its server, QPACK | 67.2 KB |
 | Shared by all three | requests, responses and their fields, URIs, the Huffman code of HPACK and QPACK | 18.8 KB |
 | **Addresses, names and time** | | **176.0 KB** |
@@ -563,8 +567,8 @@ byte of the file is in one row, and the rows stand in groups with their sums:
 | DNS | the resolver | 20.4 KB |
 | mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 50.7 KB |
 | NTP and the clock | the pool, the clock discipline and its filter, the wall clock, the statistics of its stability | 46.8 KB |
-| **Application** | | **340.2 KB** |
-| Web framework | routing, parameter binding, error pages, the host's services | 187.3 KB |
+| **Application** | | **346.5 KB** |
+| Web framework | routing, parameter binding, error pages, the host's services | 189.5 KB |
 | JSON | the reader and writer, typed binding, problem details | 30.5 KB |
 | Event log | the log, its sinks, and how a line is written | 67.7 KB |
 | Screen | drawing the log's rows and lanes, the text grid; the font is in the read-only data | 54.7 KB |

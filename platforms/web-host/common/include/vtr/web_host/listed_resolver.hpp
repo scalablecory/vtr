@@ -17,6 +17,7 @@
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/web_host/lookup_waits.hpp>
 #include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
@@ -77,10 +78,14 @@ public:
     // answer after.
     auto op = reports_.lookup_started(name, type, parent...);
     dns::result answer;
-    if (count == 0)
+    if (count == 0) {
       answer.code = dns::status::no_servers;
-    else
+    } else if constexpr (reports_waits<Resolver, Reports, decltype(op)>) { // lookup_waits.hpp
+      reported_waits<Reports, decltype(op)> watch{&reports_, &op};
+      answer = co_await resolver_->resolve(name, type, stop, watch);
+    } else {
       answer = co_await resolver_->resolve(name, type, stop);
+    }
     reports_.answered(op, name, type, answer);
     co_return answer;
   }
