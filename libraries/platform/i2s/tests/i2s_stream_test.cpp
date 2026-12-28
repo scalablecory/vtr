@@ -106,6 +106,54 @@ task<bool> throws(task<error> work) {
   co_return false;
 }
 
+// Silence for `ms` milliseconds.
+task<error> silence(bench& b, int ms) {
+  co_return co_await io::within(b.time, milliseconds(ms), [&b](io::cancel_token stop) {
+    return i2s::play(b.port, b.memory, [](i2s::frames) {}, stop);
+  });
+}
+
+// Runs two sounds at once.
+task<std::pair<error, error>> both(task<error> one, task<error> other) {
+  const auto [first, second] = co_await when_all(std::move(one), std::move(other));
+  co_return std::pair(first, second);
+}
+
+// Silence, or a recording that nobody looks at, begun again at once whenever it ends, up to a
+// hundred times or until it is canceled.
+task<error> plays_again(bench& b, int& out_begun) {
+  error end = error::stopped;
+  while (end != error::canceled && ++out_begun < 100)
+    end = co_await i2s::play(b.port, b.memory, [](i2s::frames) {}, b.stop.token());
+  co_return end;
+}
+task<error> records_again(bench& b, int& out_begun) {
+  const std::span<std::byte> memory = std::span(b.bytes).last(twenty_ms);
+  error end = error::stopped;
+  while (end != error::canceled && ++out_begun < 100)
+    end = co_await i2s::record(b.port, memory, [](i2s::heard) {}, b.stop.token());
+  co_return end;
+}
+
+// One frame of the program's own.
+task<error> writes_a_frame(bench& b, std::span<std::byte, 4> memory) {
+  vtr::lease one = vtr::lease::borrow(memory);
+  (void)one.append(4);
+  const i2s::completion done = co_await b.port.write(std::move(one));
+  co_return done.status.error_or(error{});
+}
+
+// Runs `sound` when as many writes wait for the port as it takes, and returns its end.
+task<error> behind_a_full_queue(bench& b, task<error> sound) {
+  static_assert(i2s::sim::controller<>::queue_depth == 8);
+  std::array<std::array<std::byte, 4>, 8> own{};
+  const auto ends = co_await when_all(
+      writes_a_frame(b, own[0]), writes_a_frame(b, own[1]), writes_a_frame(b, own[2]),
+      writes_a_frame(b, own[3]), writes_a_frame(b, own[4]), writes_a_frame(b, own[5]),
+      writes_a_frame(b, own[6]), writes_a_frame(b, own[7]), std::move(sound));
+  co_return std::get<8>(ends);
+}
+
 } // namespace
 
 TEST_CASE("i2s stream: what is played reaches the far end once, in order, in every width") {
@@ -283,12 +331,7 @@ TEST_CASE("i2s stream: it ends with what ended it, and nothing is left in the po
   }
   {
     bench b;
-    const auto limited = [&]() -> task<error> {
-      co_return co_await io::within(b.time, milliseconds(50), [&](io::cancel_token stop) {
-        return i2s::play(b.port, b.memory, silent, stop);
-      });
-    };
-    CHECK_EQ(b.run(limited()), error::timed_out);
+    CHECK_EQ(b.run(silence(b, 50)), error::timed_out);
   }
 }
 
@@ -310,20 +353,13 @@ TEST_CASE("i2s stream: a stopped player leaves the listener on the same port alo
   b.world.after(milliseconds(33), [&b] { b.stop.request_cancel(); });
   io::cancel_source later;
   b.world.after(milliseconds(95), [&later] { later.request_cancel(); });
-  error played{}, heard{};
   int blocks = 0;
-  const auto play = [&]() -> task<void> {
-    played = co_await i2s::play(b.port, b.memory, [](i2s::frames) {}, b.stop.token());
-  };
-  const auto record = [&]() -> task<void> {
-    heard = co_await i2s::record(
-        b.port, std::span(b.bytes).last(twenty_ms), [&](i2s::heard) { ++blocks; }, later.token());
-  };
-  const auto both = [&]() -> task<int> {
-    co_await when_all(play(), record());
-    co_return blocks;
-  };
-  CHECK_EQ(b.run(both()), 9); // of 10 ms each
+  const auto [played, heard] = b.run(both(i2s::play(
+                                              b.port, b.memory, [](i2s::frames) {}, b.stop.token()),
+                                          i2s::record(
+                                              b.port, std::span(b.bytes).last(twenty_ms),
+                                              [&](i2s::heard) { ++blocks; }, later.token())));
+  CHECK_EQ(blocks, 9); // of 10 ms each
   CHECK_EQ(played, error::canceled);
   CHECK_EQ(heard, error::canceled);
 }
@@ -391,25 +427,11 @@ TEST_CASE("i2s stream: a port that is stopped from inside the function calls it 
 
 TEST_CASE("i2s stream: a first block that the port refuses ends the sound") {
   bench b;
-  std::array<std::array<std::byte, 4>, decltype(b.controller)::queue_depth> own{};
-  const auto fill_queue = [&](std::size_t at) -> task<void> {
-    vtr::lease one = vtr::lease::borrow(own[at]);
-    (void)one.append(4);
-    (void)co_await b.port.write(std::move(one));
-  };
   int asked = 0;
-  error end{};
-  const auto play = [&]() -> task<void> {
-    end = co_await i2s::play(b.port, b.memory, [&](i2s::frames) { ++asked; });
-  };
-  const auto all = [&]() -> task<int> {
-    co_await when_all(fill_queue(0), fill_queue(1), fill_queue(2), fill_queue(3), fill_queue(4),
-                      fill_queue(5), fill_queue(6), fill_queue(7), play());
-    co_return asked;
-  };
-  static_assert(decltype(b.controller)::queue_depth == 8);
-  CHECK_EQ(b.run(all()), 1); // the other half does not ask
-  CHECK_EQ(end, error::no_buffer_space);
+  CHECK_EQ(
+      b.run(behind_a_full_queue(b, i2s::play(b.port, b.memory, [&](i2s::frames) { ++asked; }))),
+      error::no_buffer_space);
+  CHECK_EQ(asked, 1); // the other half does not ask
 }
 
 TEST_CASE("i2s stream: a player and a listener that begin again at once do not end each other") {
@@ -417,26 +439,7 @@ TEST_CASE("i2s stream: a player and a listener that begin again at once do not e
   b.world.after(milliseconds(40), [&b] { b.controller.fail_next(error::fault); });
   b.world.after(milliseconds(200), [&b] { b.stop.request_cancel(); });
   int played = 0, heard = 0;
-  const auto play = [&]() -> task<void> {
-    while (++played < 100) {
-      const error end = co_await i2s::play(b.port, b.memory, [](i2s::frames) {}, b.stop.token());
-      if (end == error::canceled)
-        co_return;
-    }
-  };
-  const auto record = [&]() -> task<void> {
-    const std::span<std::byte> memory = std::span(b.bytes).last(twenty_ms);
-    while (++heard < 100) {
-      const error end = co_await i2s::record(b.port, memory, [](i2s::heard) {}, b.stop.token());
-      if (end == error::canceled)
-        co_return;
-    }
-  };
-  const auto both = [&]() -> task<int> {
-    co_await when_all(play(), record());
-    co_return 0;
-  };
-  (void)b.run(both());
+  (void)b.run(both(plays_again(b, played), records_again(b, heard)));
   CHECK_EQ(played, 2);
   CHECK_EQ(heard, 2);
 }
