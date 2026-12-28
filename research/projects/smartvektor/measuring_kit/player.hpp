@@ -30,7 +30,29 @@ inline constexpr const char* player_script = R"js(
     into.append(made);
     return made;
   };
-  let context = null, playing = false, begun = 0, place = 0, now = 0;
+  // `run` is what sounds, and the only thing that does: its sources, one for each version, each
+  // with a gain, and one gain behind all of them, by which it begins and ends. `opening`: the
+  // sound device is, and nothing can be pressed twice.
+  let context = null, run = null, opening = false, place = 0, now = 0;
+  // A gain that never jumps, and knows itself where it is: not every browser says so in a ramp.
+  const RAMP = 0.03;
+  const sliding = (value, into) => {
+    const node = context.createGain(), g = node.gain;
+    let from = value, to = value, since = 0;
+    g.value = value;
+    node.connect(into);
+    const slide = (goal, when = context.currentTime) => {
+      const t = context.currentTime;
+      from += (to - from) * Math.min(1, Math.max(0, (t - since) / RAMP));
+      to = goal;
+      since = when;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(from, t);
+      if (when > t) g.setValueAtTime(from, when);
+      g.linearRampToValueAtTime(goal, when + RAMP);
+    };
+    return {node, slide};
+  };
   const length = () => versions[0].buffer.duration;
   const read = one => {
     const raw = atob(one.letters.textContent.trim()), frames = raw.length >> 2;
@@ -43,69 +65,72 @@ inline constexpr const char* player_script = R"js(
       }
     }
     one.letters.textContent = '';
-    one.gain = context.createGain();
-    one.gain.gain.value = 0;
-    one.gain.connect(context.destination);
   };
-  const where = () => playing
-    ? Math.max(0, context.currentTime - begun) % length() : place;
+  const where = () => run
+    ? Math.max(0, context.currentTime - run.begun) % length() : place;
   const stop = () => {
-    if (!playing) return;
+    if (!run) return;
     place = where();
-    playing = false;
-    versions.forEach(one => one.source.stop());
+    run.all.slide(0);
+    run.sources.forEach(one => one.stop(context.currentTime + RAMP + 0.01));
+    run = null;
   };
+  // When another one still fades out, this one begins after it.
   const start = () => {
-    begun = context.currentTime + 0.05 - place;
-    versions.forEach((one, i) => {
-      one.source = context.createBufferSource();
-      one.source.buffer = one.buffer;
-      one.source.loop = true;
-      one.source.connect(one.gain);
-      one.gain.gain.cancelScheduledValues(0);
-      one.gain.gain.value = i === now ? 1 : 0;
-      one.source.start(begun + place, place);
+    stop();
+    const when = context.currentTime + 0.05, all = sliding(0, context.destination);
+    run = {all, begun: when - place, forms: versions.map((_, i) =>
+      sliding(i === now ? 1 : 0, all.node))};
+    run.sources = versions.map((one, i) => {
+      const source = context.createBufferSource();
+      source.buffer = one.buffer;
+      source.loop = true;
+      source.connect(run.forms[i].node);
+      source.start(when, place);
+      return source;
     });
-    playing = true;
+    all.slide(1, when);
   };
-  // All of them run all the time, so a change is a change of who is heard, within 20 ms.
+  // All of them run all the time, so a change is a change of who is heard.
   const hear = which => {
     now = which;
-    if (context) versions.forEach((one, i) => {
-      const g = one.gain.gain, t = context.currentTime;
-      g.cancelScheduledValues(t);
-      g.setValueAtTime(g.value, t);
-      g.linearRampToValueAtTime(i === which ? 1 : 0, t + 0.02);
-    });
+    if (run) run.forms.forEach((one, i) => one.slide(i === which ? 1 : 0));
     show();
   };
   const play = make('button', make('p', box), 'Play');
   play.id = 'play';
   play.onclick = async () => {
-    if (playing) { stop(); show(); return; }
-    if (!context) {
-      play.disabled = true;
-      play.textContent = 'One moment';
-      await new Promise(done => setTimeout(done, 30));
-      context = new AudioContext({sampleRate: RATE});
-      versions.forEach(read);
-      play.disabled = false;
-    }
-    await context.resume();
-    start();
+    if (opening) return;
+    if (run) { stop(); show(); return; }
+    opening = true;
     show();
+    try {
+      await new Promise(done => setTimeout(done, 30));
+      if (!context) {
+        const made = new AudioContext({sampleRate: RATE});
+        context = made;
+        versions.forEach(read);
+      }
+      await context.resume();
+      start();
+    } catch (error) {
+      said.textContent = 'This browser cannot play it: ' + error.message;
+    } finally {
+      opening = false;
+      show();
+    }
   };
   const seek = make('input', box);
   Object.assign(seek, {type: 'range', min: 0, max: 1000, value: 0});
   seek.setAttribute('aria-label', 'Place in the song');
   seek.oninput = () => {
-    if (!context) { seek.value = 0; return; }
-    const again = playing;
+    if (!context || opening) { seek.value = 0; return; }
+    const again = !!run;
     stop();
     place = seek.value / 1000 * length();
     if (again) start();
   };
-  setInterval(() => { if (playing) seek.value = 1000 * where() / length(); }, 100);
+  setInterval(() => { if (run) seek.value = 1000 * where() / length(); }, 100);
 
   const names = make('p', box);
   names.id = 'names';
@@ -168,7 +193,8 @@ inline constexpr const char* player_script = R"js(
     else hide();
   };
   const show = () => {
-    play.textContent = playing ? 'Stop' : 'Play';
+    play.disabled = opening;
+    play.textContent = opening ? 'One moment' : run ? 'Stop' : 'Play';
     ask.textContent = order ? 'Show the names' : 'Hide the names';
     names.hidden = !!order;
     buttons.forEach((b, i) => b.setAttribute('aria-pressed', i === now));

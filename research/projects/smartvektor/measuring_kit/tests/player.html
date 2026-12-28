@@ -13,12 +13,24 @@ const check = (good, what) => {
   passed &&= good;
 };
 const made = [];
+// Notes its points in time, [seconds, value, whether a ramp leads there], and knows its value at
+// any time, as the real one has it.
 class Gain {
   gain = {
     value: 1,
-    cancelScheduledValues() {},
-    setValueAtTime(v) { this.value = v; },
-    linearRampToValueAtTime(v) { this.value = v; },
+    points: [],
+    cancelScheduledValues(t) { this.points = this.points.filter((p) => p[0] < t); },
+    setValueAtTime(v, t) { this.points.push([t, v, false]); },
+    linearRampToValueAtTime(v, t) { this.points.push([t, v, true]); },
+    at(t) {
+      let last = [-1e9, this.value];
+      for (const p of this.points) {
+        if (p[0] > t)
+          return p[2] ? last[1] + (p[1] - last[1]) * (t - last[0]) / (p[0] - last[0]) : last[1];
+        last = p;
+      }
+      return last[1];
+    },
   };
   connect(to) { this.to = to; }
 }
@@ -34,11 +46,12 @@ class Pretended {
   }
   createGain() { const one = new Gain(); this.gains.push(one); return one; }
   createBufferSource() {
-    const one = { connect(to) { this.to = to; }, start(when, at) { this.when = when; this.at = at; }, stop() { this.stopped = true; } };
+    const one = { connect(to) { this.to = to; }, start(when, at) { this.when = when; this.at = at; }, stop(when = 0) { this.until = when; } };
     this.sources.push(one);
     return one;
   }
-  async resume() {}
+  // As long as a real device may take, so that somebody can press again meanwhile.
+  async resume() { await new Promise((done) => setTimeout(done, 300)); }
 }
 try {
   const text = await (await fetch("/page.html")).text();
@@ -58,15 +71,37 @@ try {
   check(page.documentElement.scrollWidth <= 760, "nothing is wider than the window");
   button(names[1]).click();
   check(made.length === 0, "a name alone opens nothing");
-  button("Play").click();
-  check(await waited(() => made[0]?.sources.length === 5), "Play starts all forms");
+  const play = page.getElementById("play");
+  play.click();
+  let presses = 0;
+  for (; presses < 1000 && !made[0]?.sources.length; ++presses) { // while the sound device opens
+    play.click();
+    play.onclick();
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  check(await waited(() => made[0]?.sources.length >= 5), "Play starts all forms");
+  await new Promise((r) => setTimeout(r, 500));
   const [sound] = made;
+  // What of a source reaches the loudspeaker at a time: nothing before it starts or after it ends.
+  const comes = (s, t) => (t < s.when || t >= (s.until ?? Infinity) ? 0
+    : s.to.gain.at(t) * s.to.to.gain.at(t) * (s.to.to.to === sound.destination ? 1 : NaN));
+  const all_at = (t) => sound.sources.reduce((sum, s) => sum + comes(s, t), 0);
+  // The largest change within a millisecond of all that is heard, from `from` on.
+  const steepest = (from, seconds = 0.2) => {
+    let most = 0;
+    for (let t = from; t < from + seconds; t += 0.001)
+      most = Math.max(most, ...sound.sources.map((s) => Math.abs(comes(s, t + 0.001) - comes(s, t))));
+    return most;
+  };
+  check(presses > 5 && made.length === 1 && sound.sources.length === 5, `many presses are one start: ${sound.sources.length}`);
   check(sound.how.sampleRate === 48000, "at the song's own rate");
   check(sound.sources.every((s) => s.when === sound.sources[0].when && s.at === 0 && s.loop), "at one moment");
-  const heard = () => sound.gains.map((g) => g.gain.value).join("");
+  const heard = () => sound.sources.slice(-5).map((s) => comes(s, sound.currentTime + 0.5).toFixed(0)).join("");
+  check(all_at(10.5) === 1 && steepest(10) < 0.05, `it begins softly: ${steepest(10)}`);
   check(heard() === "01000", "the chosen one alone is heard");
+  sound.currentTime = 11;
   button(names[4]).click();
-  check(heard() === "00001", "another name changes it");
+  check(heard() === "00001" && steepest(11) < 0.05, "another name changes it softly");
   check(sound.sources.length === 5, "without a new start");
   const loudest = sound.sources.map((s) => s.buffer.data.map((d) => d.reduce((a, x) => Math.max(a, Math.abs(x)), 0)));
   check(loudest.flat().every((x) => x > 0.02 && x < 0.9), "every form has sound in both channels, below the end");
@@ -82,7 +117,7 @@ try {
   // Which is which is known from what is heard.
   guesses.forEach((one) => {
     one.querySelector("button").click();
-    one.querySelector("select").value = sound.gains.findIndex((g) => g.gain.value === 1);
+    one.querySelector("select").value = heard().indexOf("1");
   });
   button("Tell me").click();
   const said = page.getElementById("said").textContent;
@@ -92,17 +127,29 @@ try {
   button("Hide the names").click();
   [...page.querySelectorAll(".hidden-one")].forEach((one) => {
     one.querySelector("button").click();
-    one.querySelector("select").value = (sound.gains.findIndex((g) => g.gain.value === 1) + 1) % 5;
+    one.querySelector("select").value = (heard().indexOf("1") + 1) % 5;
   });
   button("Tell me").click();
   check(page.getElementById("said").textContent.includes("In 2 rounds: 5 of 10"), "wrong ones too");
   button("Show the names").click();
-  sound.currentTime += 1;
+  // Another place, twice at once, as somebody who drags the slider does it.
+  sound.currentTime = 12;
+  const seek = page.querySelector("input[type=range]");
+  for (const value of [300, 500]) {
+    seek.value = value;
+    seek.oninput();
+  }
+  check(steepest(12) < 0.05 && sound.sources.length === 15, `seeking is soft: ${steepest(12)}`);
+  const middle = sound.sources[0].buffer.duration / 2;
+  check(Math.abs(sound.sources.at(-1).at - middle) < 0.01, "it goes on at the new place");
+  check(all_at(12.5) === 1, `one start alone is heard: ${all_at(12.5)}`);
+  sound.currentTime = 13;
   button("Stop").click();
-  check(sound.sources.every((s) => s.stopped), "Stop stops all");
+  check(all_at(13.1) === 0 && steepest(13) < 0.05, `Stop stops all, softly: ${steepest(13)}`);
+  check(sound.sources.every((s) => s.until < 13.1), "and no source runs on");
   button("Play").click();
-  check(await waited(() => sound.sources.length === 10), "Play goes on");
-  check(sound.sources[5].at > 0.9 && sound.sources[5].at < 1, "from where it was");
+  check(await waited(() => sound.sources.length === 20), "Play goes on");
+  check(Math.abs(sound.sources.at(-1).at - middle - 0.95) < 0.01, "from where it was");
 } catch (error) {
   check(false, String(error?.stack ?? error));
 }
