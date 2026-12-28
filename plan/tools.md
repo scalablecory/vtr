@@ -2866,6 +2866,18 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N-new.** What tools batch 25 found beside its items (2026-12-27).
+  - [ ] Five names are imported and not used, in three files that `py_lint.py` reads only
+    when they change: `socket` in `examples/web-app/tests/soak_test.py`, `symlib` and
+    `PAS` in `hardware/gpsdo-hat/design/sheet_ocxo.py`, `cos` and `sin` in
+    `libraries/media/color/tests/reference.py`. The three have lines over 100 characters
+    too.
+  - [ ] `hal/barrier/tests/asm_check.py` looks for headers with `recursive=True`, which
+    follows links, also one to a directory above; `py_lint.py` asks for `rglob`.
+  - [ ] GCC 14 ends with an internal error on a copy of
+    `libraries/io/simulation/tests/contracts_test.cpp` that has a `#line` with the
+    source's name before its first line, and compiles the copy without it, so
+    `tools/more_seeds.py` writes none.
 - [ ] **N163.** From the self-review of a test that finds its seed (2026-12-27).
   - [x] A `check.py gate` whose tests passed counts the branch's mutation entries that
     were killed at older code alone, and prints the command for exactly these. An entry
