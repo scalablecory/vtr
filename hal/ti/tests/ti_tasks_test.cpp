@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <vtr/core/bytes.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/i2c/chip.hpp>
@@ -16,6 +15,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/ti/testing/dac8830_model.hpp>
 #include <vtr/ti/testing/tmp117_model.hpp>
+#include <vtr/ti/tmp117.hpp>
 
 using namespace vtr;
 namespace sim = vtr::serial_bus::sim;
@@ -27,7 +27,10 @@ task<i2c::result<double>> temperature(i2c::chip auto& sensor) {
   const auto bytes = co_await i2c::read_register<2>(sensor, 0x00);
   if (!bytes)
     co_return std::unexpected(bytes.error());
-  co_return from_be<std::int16_t>(*bytes) / 128.0;
+  const auto now = ti::tmp117::decode_temperature(*bytes);
+  if (!now)
+    co_return std::unexpected(i2c::error::fault);
+  co_return now->celsius();
 }
 
 // The DAC has no commands: its word is sixteen bits, of which the first eight go as one.

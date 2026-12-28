@@ -16,8 +16,11 @@
 #include <vtr/i2c/chip.hpp>
 #include <vtr/i2c/immediate.hpp>
 #include <vtr/i2c/sim.hpp>
+#include <vtr/i2s/sim.hpp>
+#include <vtr/i2s/stream.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pwm/inverted.hpp>
 #include <vtr/pwm/say.hpp>
 #include <vtr/pwm/sim.hpp>
 #include <vtr/spi/chip.hpp>
@@ -57,6 +60,32 @@ vtr::task<bool> pressed(vtr::exec::executor& time, vtr::gpio::edge_input auto& p
   vtr::gpio::button button(pin, time);
   const auto press = co_await button.pressed();
   co_return press.has_value();
+}
+
+// A sound that is heard and played again, louder.
+vtr::task<bool> louder(vtr::i2s::port auto& port, std::span<std::byte> memory) {
+  std::int32_t loudest = 0;
+  const auto heard = co_await vtr::i2s::record(port, memory, [&](vtr::i2s::heard block) {
+    for (const auto [left, right] : block)
+      loudest = left > loudest ? left : right > loudest ? right : loudest;
+    if (loudest != 0)
+      port.stop();
+  });
+  if (heard != vtr::i2s::error::stopped)
+    co_return false;
+  const auto played = co_await vtr::i2s::play(port, memory, [&](vtr::i2s::frames block) {
+    for (vtr::i2s::stereo& frame : block)
+      frame = {loudest, -loudest};
+    if (block.after_gap())
+      port.stop();
+  });
+  co_return played == vtr::i2s::error::stopped;
+}
+
+// A fan behind a transistor, set once.
+vtr::task<bool> half_speed(vtr::pwm::channel auto& fan) {
+  const auto set = co_await fan.apply(vtr::pwm::duty(25'000, 0.5));
+  co_return set.has_value();
 }
 
 // Whether a reading and the mean of a series are more than half of what there is.
@@ -137,6 +166,20 @@ extern "C" bool vtr_freestanding_adc() {
   static vtr::adc::sim::converter<1> converter;
   auto input = converter.attach(0);
   return input && vtr::exec::run(above_half(*input, memory), converter);
+}
+
+extern "C" bool vtr_freestanding_i2s() {
+  constexpr vtr::i2s::stream_config form{};
+  static std::array<std::byte, vtr::i2s::bytes_for(vtr::time::milliseconds(4), form)> memory;
+  static vtr::i2s::sim::controller<4> sound;
+  auto port = sound.open(form);
+  return port && vtr::exec::run(louder(*port, memory), sound);
+}
+
+extern "C" bool vtr_freestanding_pwm_inverted() {
+  static vtr::pwm::sim::controller<1> timer;
+  auto fan = vtr::pwm::attach_inverted(timer, 0);
+  return fan && vtr::exec::run(half_speed(*fan), timer);
 }
 
 // Rate and part as an application has them, at run time.

@@ -225,7 +225,7 @@ TEST_CASE("gpio: a driver ends a wait with its own error, and the latch stays ar
   CHECK(latch.pending());
 }
 
-TEST_CASE("gpio: an end loses no edge that is latched, and a cancel wins over it") {
+TEST_CASE("gpio: an end loses no edge that is latched, and wins over a cancel") {
   gpio::edge_latch latch;
   latch.arm(edge::rising);
   gpio::result<edge_event> ev{std::unexpected(error::busy)};
@@ -243,7 +243,7 @@ TEST_CASE("gpio: an end loses no edge that is latched, and a cancel wins over it
   latch.end(error::fault);
   stop.request_cancel();
   CHECK(latch.service());
-  CHECK_EQ(canceled.await_resume().error_or(error::busy), error::canceled);
+  CHECK_EQ(canceled.await_resume().error_or(error::busy), error::fault);
 }
 
 TEST_CASE("gpio: an edge latched before the wait completes it without suspending") {
@@ -305,7 +305,7 @@ TEST_CASE("gpio: a pulse gone before the poll does not complete a level wait") {
   CHECK(got.has_value());
 }
 
-TEST_CASE("gpio: giving a pin back ends its level wait with disarmed; a cancel wins") {
+TEST_CASE("gpio: giving a pin back ends its level wait with disarmed, also a canceled one") {
   bank64 b;
   gpio::result<void> got{}, canceled{};
   io::cancel_source src;
@@ -320,7 +320,17 @@ TEST_CASE("gpio: giving a pin back ends its level wait with disarmed; a cancel w
   CHECK(got.has_value()); // reported by the poll, not from the pin's destructor
   CHECK(b.poll());
   CHECK_EQ(got.error_or(error::fault), error::disarmed);
-  CHECK_EQ(canceled.error_or(error::fault), error::canceled);
+  CHECK_EQ(canceled.error_or(error::fault), error::disarmed);
+  {
+    auto third = b.take_input(7, gpio::pull::down);
+    REQUIRE(third.has_value());
+    src.reset();
+    start_detached(level_into(*third, true, canceled, src.token()));
+    b.drive(7, true); // the level comes, and the stop: the level is still there afterwards
+    src.request_cancel();
+    CHECK(b.poll());
+    CHECK_EQ(canceled.error_or(error::fault), error::canceled);
+  }
   // The pin can be waited on again by its next owner: it is at the level, so no poll is
   // needed.
   auto again = b.take_input(6, gpio::pull::up);

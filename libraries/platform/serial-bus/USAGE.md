@@ -20,16 +20,15 @@ register, then read, and the bytes come from there on.
 // Reads the time from a DS3231 clock chip, on a simulated I2C bus with the chip on it.
 #include <array>
 #include <cstdio>
-#include <vtr/serial_bus/serial_bus.hpp>
+#include <vtr/serial_bus/driver.hpp>
 #include <vtr/serial_bus/sim.hpp>
 
 // The program, written from the chip's data sheet. The registers from 0x00 on are seconds,
 // minutes, hours, weekday, day, month and year, two decimal digits to a byte.
 void show_time(vtr::serial_bus::i2c_endpoint auto& chip) {
-  const std::array<std::uint8_t, 1> first_register{0x00};
   std::array<std::uint8_t, 16> r{};
-  if (!chip.write_read(first_register, r)) {
-    std::puts("the clock does not answer");
+  if (const auto done = vtr::serial_bus::read_registers(chip, 0x00, r); !done) {
+    std::printf("no time: %s\n", describe(done.error()));
     return;
   }
   if (r[0x0f] & 0x80) { // it has stood still since somebody set it: a flat battery
@@ -73,14 +72,14 @@ int main() {
 
 <!-- output: examples/serial_bus_clock.out -->
 ```text
-the clock does not answer
+no time: nobody answers at this address: check the wiring and the address pins
 2026-12-24 17:05:42
 2026-12-24 05:05:42 PM
 the clock has to be set
 ```
 
-`i2c_device` is one chip: a bus and an address, the 7-bit one. `write_read` is one
-transaction, with the bytes that go out and the room for those that come back. The chip
+`i2c_device` is one chip: a bus and an address, the 7-bit one. `read_registers` fills `r`
+from register `0x00` on, in one transaction, and says why when it could not. The chip
 answers in packed decimal, where 17:05 is `0x17 0x05`, so printing in hexadecimal prints
 the time. Link `vtr::serial-bus`.
 
@@ -96,40 +95,66 @@ New board, new wires: ask every address first.
 
 <!-- example: examples/serial_bus_scan.cpp#scan -->
 ```cpp
-// Reads one byte at each address. A chip that is there acknowledges the address first.
+// A chip that is there acknowledges its address.
 void scan(sb::i2c_controller auto& bus) {
   int found = 0;
   for (std::uint8_t address = 0x08; address <= 0x77; ++address) {
-    std::array<std::uint8_t, 1> byte{};
-    const auto answer = sb::i2c_device(bus, address).read(byte);
+    const auto answer = sb::probe(bus, address);
     if (answer) {
       std::printf("0x%02x answers\n", address);
       ++found;
-    } else if (answer.error() != sb::bus_error::nak_address) {
+    } else if (answer.error() != sb::device_error::nak_address) {
       std::printf("0x%02x: %s\n", address, describe(answer.error()));
-      if (answer.error() == sb::bus_error::arbitration)
-        return; // and it would be so at every other address
+      if (answer.error() == sb::device_error::arbitration)
+        return; // the bus is held, and would be so at every other address
     }
   }
   std::printf("%d found\n", found);
 }
 ```
 
-Two chips, and then the same bus with a line held low:
+Then ask one of them who it is. Most chips are a table of registers, each with a number.
+Write down the rows that you need, with the type that each holds:
+
+<!-- example: examples/serial_bus_scan.cpp#who -->
+```cpp
+// Registers of a TMP117 thermometer, two bytes each.
+constexpr sb::register_of<std::uint16_t> configuration{0x01}, device_id{0x0f};
+
+// Makes sure that it is one, and then lets it measure four times a second.
+sb::result<void> start_thermometer(sb::i2c_endpoint auto& chip) {
+  const auto id = sb::read_register(chip, device_id);
+  if (!id)
+    return std::unexpected(id.error());
+  if ((*id & 0x0fff) != 0x117)
+    return std::unexpected(sb::device_error::wrong_id);
+  return sb::write_register(chip, configuration, 0x0120);
+}
+```
+
+Where a chip sends the low byte first, the type is
+`sb::register_of<std::uint16_t, std::endian::little>`.
+
+A bus with two chips on it, then a thermometer, another chip at its address, none, and at
+last a scan with a line held low:
 
 <!-- output: examples/serial_bus_scan.out -->
 ```text
 0x57 answers
 0x68 answers
 2 found
-0x57: another controller took the bus, or a line is held low: look for a short, a missing pull-up or a stuck device
+start: ok
+it was told 0x0120
+start: another part answers here, or nothing is connected: check the wiring
+start: nobody answers at this address: check the wiring and the address pins
+0x48: another controller took the bus, or a line is held low: look for a short, a missing pull-up or a stuck device
 ```
 
 `sb` is short for `vtr::serial_bus`. The addresses below `0x08` and above `0x77` are
-reserved. A chip that is busy may refuse its address, and then the scan misses it.
-Reading a byte can also have an effect, such as taking it out of a queue, so scan on the
-bench and not in the product. Many scanners send an empty write instead. The RP2350's
-controller cannot, and answers `fault`.
+reserved. A chip that is busy may refuse its address, and then the scan misses it. `probe`
+reads one byte, because some controllers cannot send an address alone. That can have an
+effect, such as taking the byte out of a queue, so scan on the bench and not in the
+product.
 
 ## Write a driver
 
@@ -146,19 +171,21 @@ public:
   static constexpr std::size_t size = 4096, page = 32;
   at24c32(Bus& bus, Delay& delay) : bus_(bus), delay_(delay) {}
 
+  // After an error the pages before it are stored, and the one under way may hold a part of its
+  // new bytes.
   [[nodiscard]] sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {
     if (address > size || data.size() > size - address)
       return std::unexpected(sb::device_error::out_of_range);
     while (!data.empty()) {
       // Past the end of a page the chip goes on at its start, so stop there.
-      const std::size_t count = std::min(data.size(), page - address % page);
-      std::array<std::uint8_t, 2 + page> out{byte(address >> 8), byte(address)};
-      std::ranges::copy(data.first(count), out.begin() + 2);
-      if (const auto sent = when_ready([&] { return bus_.write(std::span(out).first(2 + count)); });
-          !sent)
-        return sent;
-      address += count;
-      data = data.subspan(count);
+      const auto part = data.first(std::min(data.size(), page - address % page));
+      const auto stored = sb::when_ready(delay_, storing, [&] {
+        return sb::write<page>(bus_, sb::bytes(address >> 8, address), part);
+      });
+      if (!stored)
+        return stored;
+      address += part.size();
+      data = data.subspan(part.size());
     }
     return {};
   }
@@ -166,22 +193,13 @@ public:
   [[nodiscard]] sb::result<void> read(std::size_t address, std::span<std::uint8_t> data) {
     if (address > size || data.size() > size - address)
       return std::unexpected(sb::device_error::out_of_range);
-    const std::array<std::uint8_t, 2> from{byte(address >> 8), byte(address)};
-    return when_ready([&] { return bus_.write_read(from, data); });
+    return sb::when_ready(delay_, storing,
+                          [&] { return bus_.write_read(sb::bytes(address >> 8, address), data); });
   }
 
 private:
-  static std::uint8_t byte(std::size_t v) { return static_cast<std::uint8_t>(v); }
-
-  // While it stores a page the chip refuses its address, for 10 ms at most (t_WR).
-  sb::result<void> when_ready(auto transaction) {
-    for (int ms = 0;; ++ms) {
-      const sb::bus_result<void> done = transaction();
-      if (done || done.error() != sb::bus_error::nak_address || ms == 10)
-        return done.transform_error(sb::to_device_error);
-      delay_.wait_us(1000);
-    }
-  }
+  // While it stores a page the chip refuses its address, for this long at most (t_WR).
+  static constexpr auto storing = vtr::time::milliseconds(10);
 
   Bus& bus_;
   Delay& delay_;
@@ -191,17 +209,26 @@ private:
 What carries over to other chips:
 
 - **One call is one transaction,** from START to STOP. The chip stores at the STOP, so
-  the address and the data go out in one `write`, from one buffer.
+  the address and the data go out in one `sb::write`. It copies both onto the stack, here
+  34 bytes, and `<page>` is the most that it takes.
 - **The wait has an end,** and it comes from the data sheet. `delay` is anything with
   `void wait_us(std::uint32_t) noexcept` that waits at least that long. On a board it
   reads a timer.
-- **A refusal is asked about again, and nothing else is.** Here `nak_address` means "not
-  yet". A missing chip gives the same answer, and so is reported 10 ms later.
+- **A refused address is tried again, and nothing else is.** For `when_ready` it means
+  "not yet". A missing chip gives the same answer, and so you hear "nobody answers" 10 ms
+  later. A write that failed half way is yours to judge: the class says what may be left.
+- **Put `when_ready` around one write or one read,** as `write` does here. In `read` the
+  chip may take the address and refuse the rest, and then gets the address twice, which
+  does no harm. A command that starts something must go out once: write it by itself, and
+  put `when_ready` around the read of its answer.
 
 `sb::result` holds a `device_error`: the bus's own five errors, and what a chip or its
 caller can do wrong, among them `out_of_range`, `not_ready`, `wrong_id`, `verify_failed`
 and `restarted`, for a chip whose power was gone and its settings with it.
-`to_device_error` turns the first kind into the second.
+
+For a chip that says with a bit that it is ready, there is
+`sb::wait_until(delay, limit, every, ask)`, whose `ask` returns a `sb::result<bool>`.
+[The thermometer's driver](../../../hal/ti/include/vtr/ti/tmp117.hpp) waits that way.
 
 ## A chip on SPI
 
@@ -265,72 +292,45 @@ For a flash chip there is a driver already: [spi-nor](../../storage/spi-nor/READ
 with its pins and clocks. Both were tested against models of the registers. Neither has
 run on the chip.
 
-For another chip, a controller is a class with one function. This one needs no SPI block
-at all, only four pins:
+When the SPI block is taken, or its driver is not here yet, four ordinary pins do. This
+asks a flash chip for its maker and part:
 
-<!-- example: examples/serial_bus_pins.cpp#controller -->
+<!-- example: examples/serial_bus_pins.cpp#maker -->
 ```cpp
-// Drives a bus by hand, in mode 0, for one chip. `Pins` is the board's: it sets three pins,
-// reads one, and its `pause` lasts half a period of the clock that the chip can take.
-template <class Pins>
-class pin_spi {
-public:
-  explicit pin_spi(Pins& pins) : pins_(pins) {
-    pins_.select(true); // high: no chip is meant
-    pins_.clock(false);
-  }
-
-  sb::bus_result<void> transfer(const sb::spi_config& chip, std::span<const std::uint8_t> out,
-                                std::span<std::uint8_t> in) noexcept {
-    if (chip.mode != sb::spi_mode::mode0 || chip.chip_select != 0)
-      return std::unexpected(sb::bus_error::fault); // what these pins cannot do
-    pins_.select(false);
-    for (const std::uint8_t byte : out)
-      exchange(byte);
-    for (std::uint8_t& byte : in)
-      byte = exchange(0x00);
-    pins_.pause();
-    pins_.select(true);
-    pins_.pause();
-    return {};
-  }
-
-private:
-  std::uint8_t exchange(std::uint8_t out) noexcept {
-    unsigned in = 0;
-    for (int bit = 7; bit >= 0; --bit) {
-      pins_.data((out >> bit & 1) != 0);
-      pins_.pause();
-      pins_.clock(true); // each side reads its line now
-      in = in << 1 | (pins_.answer() ? 1u : 0u);
-      pins_.pause();
-      pins_.clock(false);
-    }
-    return static_cast<std::uint8_t>(in);
-  }
-  Pins& pins_;
-};
+void show_maker(sb::spi_endpoint auto& flash) {
+  std::array<std::uint8_t, 3> id{};
+  if (const auto done = flash.transfer(sb::bytes(0x9f), id); !done)
+    std::puts(describe(done.error()));
+  else if (id[0] == 0x00 || id[0] == 0xff) // what a line reads that nobody drives
+    std::puts("no chip answers");
+  else
+    std::printf("maker %02x, part %02x%02x\n", id[0], id[1], id[2]);
+}
 ```
 
 <!-- example: examples/serial_bus_pins.cpp#use -->
 ```cpp
-pin_spi bus(pins);
-sb::spi_device flash(bus, {.chip_select = 0, .mode = sb::spi_mode::mode0, .max_hz = 1'000'000});
-const std::array<std::uint8_t, 1> who_are_you{0x9f};
-std::array<std::uint8_t, 3> id{};
-if (flash.transfer(who_are_you, id))
-  std::printf("maker %02x, part %02x%02x\n", id[0], id[1], id[2]);
+sb::pin_spi bus(delay, clock, out, in, select);
+sb::spi_device flash(bus, {.chip_select = 0, .max_hz = 1'000'000});
+show_maker(flash);
 ```
+
+With the chip there, and without it:
 
 <!-- output: examples/serial_bus_pins.out -->
 ```text
 maker ef, part 4018
+no chip answers
 ```
 
-It has met a simulated chip and no real one. `max_hz` means nothing to it: its `pause` is
-what keeps to the chip's speed. An I2C controller is a class with
-`write_read(std::uint8_t address, out, in) noexcept`, with the same two spans and the same
-result. It owes its callers a limit on every wait, since a chip can hold the clock line.
+`clock`, `out`, `in` and `select` are the board's pins, [gpio's](../gpio/README.md) or
+anything with a `write(bool)` or a `read()`. More select pins make room for more chips.
+`delay` counts in microseconds, so the clock runs at 500 kHz at most, and the program does
+nothing else during a transfer. This controller has met a simulated chip and no real one.
+
+For a block of your own, a controller is a class with one function: `transfer` for SPI,
+`write_read(std::uint8_t address, out, in) noexcept` for I2C. It owes its callers a limit
+on every wait, since a chip can hold the clock line.
 
 ## When it goes wrong
 
@@ -416,7 +416,7 @@ keep(memory, 20, "a text that goes on in the next page"); // 20 + 36 > 32
 ```cpp
 // The wire comes off in the second page, after the two address bytes and ten more.
 bus.inject(
-    {.transaction = bus.transactions() + 6, .at_byte = 12, .error = sb::bus_error::timeout});
+    {.transaction = bus.transactions() + 6, .at_byte = 12, .error = sb::device_error::timeout});
 keep(memory, 20, "A TEXT THAT GOES ON IN THE NEXT PAGE");
 
 keep(memory, 4090, "too long");
@@ -452,27 +452,11 @@ driver and the model share a misreading, only the chip will say so.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Drivers of four real chips in this repository are built on it, and tested the way this
-page shows. What most of them write again is missing here: a register read, a wait with a
-limit.
+page shows. A register read, a wait with a limit and an address in front of data are one
+line each. What keeps it from the higher grade is a mistake that the compiler lets pass.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const std::array<std::uint8_t, 1> first_register{0x00};` breaks 1: a register number
-  needs an array of its own. Wanted: `chip.read_registers(0x00, r)`.
-- `return done.transform_error(sb::to_device_error);` breaks 1: every driver turns the
-  bus's error into its own by hand. Wanted: `return done;`.
-- `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: a transaction takes
-  one span, so an address in front of the data costs a copy. Wanted:
-  `bus_.write(address_bytes, data)`.
-- `for (int ms = 0;; ++ms) {` breaks 4: every driver writes its bounded wait by hand.
-  Wanted: `sb::retry_for(delay_, 10ms, transaction)`.
-- `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: a controller
-  may refuse an empty write, and the concept does not say so. Wanted:
-  `bus.probe(address)`.
-- `return; // and it would be so at every other address` breaks 4: a program cannot ask a
-  controller to free the bus. Wanted: `bus.recover()`.
-- `if (const auto done = chip.transfer({}, in); !done) {` breaks 4: what arrives during
-  the write is dropped. Wanted: a third form, `chip.exchange(out, in)`.
-- `pins_.select(true);` breaks 4: a controller on pins is left for each board to write.
-  Wanted: `sb::pin_spi bus(clock, out, in, select);`, on `gpio` pins.
+- `sb::spi_device flash(bus, {.chip_select = 0, .max_hz = 1'000'000});` breaks 2: without
+  `max_hz` it compiles, and is refused when it runs. Wanted: a compiler error.
 - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.

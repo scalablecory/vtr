@@ -58,6 +58,7 @@ enum class error : std::uint8_t {
   stopped,          // stop() ended the stream while the operation was pending
   timeout,          // the controller's bound expired (in the target role: no clock came)
   fault,            // any other controller failure (a DMA error)
+  timed_out,        // the limit of io::within ended it
 };
 // `why` in words for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
@@ -79,6 +80,8 @@ enum class error : std::uint8_t {
     return "the sound does not move on in time: does the other end give a clock?";
   case error::fault:
     return "the sound controller failed";
+  case error::timed_out:
+    return "the time that the program gave it was over";
   }
   return "unknown error";
 }

@@ -71,10 +71,10 @@ a pointer to its `synth`, which must outlive it and stay where it is. Every call
 synchronous, and nothing is left in flight to cancel.
 
 ## Limits and frames
-Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms) /
-`poll_us` + 2 polls, lock at most `lock_max_us` (500 ms) / `poll_us` + 2, the preamble's
-300 ms once in `bring_up`. A bus error ends a wait at once. `dco::open` takes a bound
-below 1e-3. No coroutines.
+Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms), lock at
+most `lock_max_us` (500 ms), each looked for at once, after every `poll_us` and at the end
+of its bound; the preamble's 300 ms once in `bring_up`. A bus error ends a wait at once.
+`dco::open` takes a bound below 1e-3. No coroutines.
 
 ## Known hazards
 - **bring_up blocks for over 300 ms.** The preamble's wait goes through the delay. A

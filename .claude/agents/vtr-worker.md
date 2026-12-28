@@ -377,6 +377,12 @@ On the Windows PC (`uname -r` says `microsoft`):
   loses a user's data or hides a failure is repaired in the batch, however low the reader
   ranked it. For a fast path that may answer before the full one, give the reader the list
   of what may come first, with the test of each.
+- That first look is one for each new piece of code, not one for the batch, and the report
+  says for each file which look was its first. Write the questions for the reader before
+  the code and answer each with a test yourself; the reader gets the list and what is
+  left. For whatever has two halves or shares a port, the list is a table: every way to
+  end against everybody who is still there. For a device: what if it was already so before
+  the program began, stops in the middle, or never stops?
 - A sentence with "never", "none" or "always" in a README or a header is tried in every
   fallback branch, with the ways it can fail listed first. A hazard named in the README is
   no test of it.

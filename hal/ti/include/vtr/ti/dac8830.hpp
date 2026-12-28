@@ -11,10 +11,9 @@
 // composition's power sequence, not this driver's).
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <optional>
-#include <vtr/serial_bus/serial_bus.hpp>
+#include <vtr/serial_bus/driver.hpp>
 
 namespace vtr::ti::dac8830 {
 
@@ -33,18 +32,16 @@ public:
 
   // Loads `code` into the DAC latch: one transfer of two bytes.
   serial_bus::result<void> write(std::uint16_t code) noexcept {
-    const std::array<std::uint8_t, 2> w{static_cast<std::uint8_t>(code >> 8),
-                                        static_cast<std::uint8_t>(code)};
     known_ = false;
-    const auto r = spi_->transfer(w, {});
-    if (!r) {
+    const auto done = spi_->transfer(serial_bus::bytes(code >> 8, code), {});
+    if (!done) {
       ++failures_;
-      return std::unexpected(serial_bus::to_device_error(r.error()));
+      return done;
     }
     code_ = code;
     known_ = true;
     ++writes_;
-    return {};
+    return done;
   }
 
   // The code the output holds, if known: the last code written without an error since

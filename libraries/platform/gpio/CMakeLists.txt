@@ -15,6 +15,8 @@ vtr_example(NAME gpio_first SOURCES examples/gpio_first.cpp DEPS gpio
   OUTPUT examples/gpio_first.out FOOTPRINT gpio)
 vtr_example(NAME gpio_lamp SOURCES examples/gpio_lamp.cpp examples/gpio_lamp.hpp
   DEPS gpio executor simulation OUTPUT examples/gpio_lamp.out)
+vtr_example(NAME gpio_dimmer SOURCES examples/gpio_dimmer.cpp DEPS gpio executor simulation
+  OUTPUT examples/gpio_dimmer.out)
 vtr_example(NAME gpio_ready SOURCES examples/gpio_ready.cpp DEPS gpio executor simulation
   OUTPUT examples/gpio_ready.out)
 # Booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).

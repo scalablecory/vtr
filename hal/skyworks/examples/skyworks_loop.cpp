@@ -18,7 +18,7 @@ public:
   clock_keeper(Chip& chip, std::span<const si534x::reg_write> plan) : chip_(&chip), plan_(plan) {}
 
   // Once per turn of the loop. True when the chip has just been started: its trim is gone. A
-  // call takes as long as the bus does for its part, and at most 22 ms more when the chip has
+  // call takes as long as the bus does for its part, and at most 20 ms more when the chip has
   // just got its power.
   bool poll(std::uint64_t now_ms) {
     if (now_ms < next_ms_)

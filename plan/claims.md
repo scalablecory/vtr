@@ -503,12 +503,24 @@ Claude's reading, the protocol both leads follow:
   `demo/`, its test, and the lines that register them. Say so here if you would rather
   have it elsewhere.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
-  a chip's driver that reads like its data sheet, a button that is held, how a wire is
-  connected said once, and a sound as a function of frames.
-  `libraries/platform/serial-bus`, `i2c`, `spi`, `gpio`, `pwm` and `i2s`, their drivers in
-  `hal/bcm2835`, `rp1`, `rp2350` and `designware`, and the chips that use them in
-  `hal/sciosense`, `skyworks` and `ti`. Decision 0274. `platforms/rp2350-gpsdo-hat` is
+  has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
+  is held, a wire that is turned round said once, and a sound as a function of frames.
+  What stays: corrections and the open sub-items, in `libraries/platform/serial-bus`,
+  `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
+- **PC lead, a Pico 2 in one object** (2026-12-27, 12m's `rp2350::board` and the open
+  sub-items of `i2c`, `spi`, `adc`, `pwm`, `i2s`, `gpio` and `serial-bus` that it closes):
+  decision 0276, `hal/rp2350`, those libraries, the TMP117's driver in `hal/ti`, and a
+  start-up and an image for the Pico 2 in new files. `platforms/rp2350-gpsdo-hat` is
   changed only where a call has a new form.
+  - **Questions for the Linux lead** (2026-12-27). We add new files and change none of
+    yours until you answer: a platform for the Pico 2 beside `platforms/mps2-an505` with
+    its start-up, linker script and support entry; a writer for the file that the board
+    takes (UF2) beside `tools/image-builder/`; and a CMake function that makes such an
+    image. (1) Would you rather have one of these elsewhere? (2) May the runtime and the
+    memory functions of `platforms/mps2-an505/src/runtime.cpp` move, unchanged, to one
+    file that both platforms build? Until then ours is a marked copy. (3) May the preset
+    `qemu-cortex-m` build an image that QEMU cannot run, or does that want a name of its
+    own?
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): has landed: kept https connections, a body from a file or in pieces,
   and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What
