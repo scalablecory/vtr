@@ -20,6 +20,23 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A test that finds its seed** (2026-12-27, decision 0275). `sim::search(1000, test)`
+  runs a test once for each seed, stops at the first that breaks a rule, and tells that
+  run message by message. In your simulator's datagram there are lines that report each
+  message to a watcher, and whether somebody took it where it came, and
+  `datagram_network::config()`, so that the weather can change during a run: no draw
+  changes (twelve trace hashes from before hold). `VTR_SEED=6` runs
+  seed 6 alone. `check.py` and `mutate.py` drop it, so that nothing is judged by one seed;
+  [a patch](../reviews/2026-12-27-ci-drops-vtr-seed.patch) does the same in
+  `tools/ci/run.py`, which is yours. Until then a search says that only one seed was run,
+  but ctest shows a passing test's output only with `-V`.
+  - **For `netstack`, if you want it:** [a
+    patch](../reviews/2026-12-27-netstack-outage.patch) puts the bulk transfer's 20 seeds
+    on `sim::search` and adds a case in which nothing passes for 0.3 to 8 s in the middle
+    of the upload (50 seeds; the bulk cases take 0.7 s together). `tcp` with no
+    retransmission timer after the first timeout still passes the 20 uploads; the new case
+    breaks at seed 1, with 41,944 of 2,097,152 bytes received. It is no hole in your
+    tests: at least seven of `tcp`'s own cases fail with that fault.
 - **A test sees the same settings however it is run, but for `ci.sh`** (2026-12-27, tools
   batch 24, N159). `check.py test`, `--repeat` and the gate now start ctest through one
   function, `check.run_test`: unbuffered Python output and a temporary directory of the

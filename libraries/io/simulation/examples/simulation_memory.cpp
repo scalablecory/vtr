@@ -1,45 +1,37 @@
-// The customer has no memory left, and three seconds later there is some again.
+// The memory goes at some moment of the evening and comes back three seconds later.
 #include "pizza.hpp"
 
-#include <vtr/exec/event_loop.hpp>
-#include <vtr/sim/devices.hpp>
-#include <vtr/sim/memory.hpp>
-#include <vtr/sim/world.hpp>
+#include <vtr/sim/buffers.hpp>
+#include <vtr/sim/search.hpp>
 
-namespace {
+struct kitchen {
+  int empty = 0; // orders with nothing in them
+  void take(std::string_view order) { empty += order.empty(); }
+};
 
-task<void> customer(exec::executor& ex, sim::datagram_socket& radio, auto& papers,
-                    io::ipv4_endpoint shop, io::cancel_source& closing) {
-  if (!co_await order_pizza(ex, radio, papers, shop, "pizza, order 17"))
-    tell(ex, "customer: then I will cook");
-  closing.request_cancel();
-}
-
-} // namespace
-
-int main() {
-  sim::world world;
-  sim::virtual_clock clock(world);
-  sim::io_backend devices(world);
-  sim::datagram_network air(devices);
-
-  const io::ipv4_endpoint shop{io::ipv4_address::from_octets(10, 0, 0, 1), 7000};
-  const io::ipv4_endpoint home{io::ipv4_address::from_octets(10, 0, 0, 2), 7000};
-  auto shop_radio = sim::datagram_socket::bind(air, shop);
-  auto home_radio = sim::datagram_socket::bind(air, home);
-
-  // guide: memory
-  sim::faulty_allocator<> memory(/*seed=*/1);
-  paged_buffer_pool<alloc::allocator_ref<sim::faulty_allocator<>>> papers(100, memory);
-  memory.fail_after = 0; // the pool finds none for its first message
-  world.after(time::milliseconds(2500), [&] { memory.recover(); });
-  // guide: end
-
+// guide: memory
+void evening_without_memory(sim::test_bench& bench) {
+  bench.network().config().latency = time::milliseconds(80);
+  auto shop = bench.socket("shop"), customer = bench.socket("customer");
+  sim::buffers papers(100);
   kitchen oven;
-  io::cancel_source closing;
-  exec::executor ex{time::clock_ref(clock)};
-  if (ex.spawn(run_shop(ex, shop_radio, papers, oven, closing.token()), "shop"))
-    exec::run(ex, customer(ex, home_radio, papers, shop, closing), world);
-  exec::drain(ex, world);
-  std::printf("pizzas: %d, refused: %s\n", oven.pizzas, memory.refusals() > 0 ? "yes" : "no");
+  bool first = false, second = false; // answers
+
+  const auto gone = bench.between(time::seconds(0), time::milliseconds(200));
+  bench.after(gone, "the memory is gone", [&] { papers.out = true; });
+  bench.after(gone + time::seconds(3), "there is some again", [&] { papers.out = false; });
+
+  bench.start("shop", run_shop(bench.loop, shop, papers, oven, bench.closing()));
+  const auto order = [&](std::string_view what, bool& thanked) {
+    return order_pizza(bench.loop, customer, papers, shop.local_endpoint(), what, thanked);
+  };
+  bench.run_first(order("pizza, order 17", first));
+  bench.run(order("pizza, order 18", second));
+
+  bench.must(first && second, "each order has an answer in the end");
+  bench.must(oven.empty == 0, "no order is empty");
+  bench.must(papers.in_use() == 0, "every buffer comes back");
 }
+// guide: end
+
+int main() { return sim::search(1000, evening_without_memory) ? 0 : 1; }

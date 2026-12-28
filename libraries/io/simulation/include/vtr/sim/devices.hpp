@@ -60,6 +60,8 @@ public:
   datagram_network(io_backend& b, datagram_config cfg = {});
   io_backend& backend() noexcept { return *b_; }
   detail::datagram_net* impl() noexcept { return n_; }
+  // The live configuration: a change applies to datagrams sent after it.
+  datagram_config& config() noexcept;
 
 private:
   io_backend* b_;

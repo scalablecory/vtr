@@ -4,7 +4,10 @@
 // volume over an exchanged card is in sd_volume_test.cpp.
 #include "fixture.hpp"
 
+#include <vector>
+#include <vtr/block/read_write.hpp>
 #include <vtr/sd/high_speed.hpp>
+#include <vtr/sim/search.hpp>
 
 using namespace vtr;
 using namespace vtr::sd::tests;
@@ -260,7 +263,74 @@ void failure_after_the_cid() {
   CHECK_EQ(f.card.medium_finds(), 2u);
 }
 
+constexpr int pages = 10, page_blocks = 8;
+
+// Saves ten pages, one after another. One that fails is saved again, a tenth of a second
+// later, until the card is another one.
+template <class Card>
+task<void> save_pages(sim::test_bench& bench, Card& card, int& saved) {
+  std::vector<std::byte> page(page_blocks * 512);
+  while (saved < pages && !card.exchanged()) {
+    bool ok = false;
+    std::ranges::fill(page, std::byte(saved + 1));
+    try {
+      if (!card.ready())
+        (void)co_await card.init({});
+      if (card.ready()) {
+        co_await block::write(card, static_cast<std::uint64_t>(page_blocks * saved), page);
+        ok = true;
+      }
+    } catch (const vtr::failure& e) {
+      bench.note("page {} is not saved: {}", saved, e.what());
+    }
+    if (ok)
+      bench.note("page {} is saved", saved++);
+    else
+      co_await bench.loop.sleep_for(time::milliseconds(100));
+  }
+}
+
+// The card leaves the slot after some block, and it or another one is put in.
+template <class Card>
+void taken_out_at_any_block(sim::test_bench& bench) {
+  sd::testing::sim_card in_slot;
+  sd::testing::sim_host slot(in_slot);
+  Card card(slot, bench.loop);
+  const unsigned at = static_cast<unsigned>(bench.dice().below(pages * page_blocks));
+  const bool another = bench.dice().chance(0.5);
+  const std::uint64_t last = in_slot.o_.blocks - 1; // that nobody writes
+  bench.when([&] { return in_slot.blocks_written >= at && card.ready(); },
+             another ? "another card is put in" : "the card is taken out and put back",
+             [&] {
+               if (another) {
+                 in_slot.o_.serial ^= 1;
+                 for (std::uint64_t lba = 0; lba <= last; ++lba)
+                   std::ranges::fill(in_slot.block(lba), std::byte{others_byte});
+               }
+               in_slot.power_cycle();
+             });
+  int saved = 0;
+  bench.run(save_pages(bench, card, saved), slot);
+  const bool theirs = in_slot.block(last)[0] == std::byte{others_byte};
+  bench.must(saved == pages || theirs, "all pages are saved, or the card is another one: {}",
+             saved);
+  for (int i = 0; i < pages * page_blocks; ++i) {
+    const std::byte want = theirs ? std::byte{others_byte} : std::byte(i / page_blocks + 1);
+    const auto block = in_slot.block(static_cast<std::uint64_t>(i));
+    bench.must(std::ranges::count(block, want) == 512,
+               "the card has what was saved, and another card what it had: block {} of page {} "
+               "ends in {}, not {}",
+               i % page_blocks, i / page_blocks, block[511], want);
+  }
+}
+
 } // namespace
+
+TEST_CASE("sd exchange: a card that leaves at any block of a file loses nothing that was saved") {
+  CHECK(sim::search(500, taken_out_at_any_block<sd::card<sd::testing::sim_host, exec::executor>>));
+  CHECK(sim::search(
+      500, taken_out_at_any_block<sd::high_speed_card<sd::testing::sim_host, exec::executor>>));
+}
 
 TEST_CASE("sd exchange: another card put in while idle is not written, and ends the use") {
   for (bool detected : {false, true}) {
