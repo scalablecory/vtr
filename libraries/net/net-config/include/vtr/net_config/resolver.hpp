@@ -6,10 +6,10 @@
 //   net::resolver names(machine, loop, {.seed = secrets[2]}, four, six);
 //   const auto found = co_await names.resolve("www.example.com", dns::family::ipv4, stop);
 //
-// It takes one address object or several. Each lookup first compares their name servers with
-// those that it has, and new ones empty its memory; it needs no task of its own. So does one
-// whose servers were all silent, and asks new ones. Before there is an address, and after it is
-// gone, a lookup is `no_servers` at once: wait_for_address first.
+// It takes one address object or several. Each lookup first compares their name servers with those
+// that it has, and new ones empty its memory; it needs no task of its own. It looks again before
+// each question: servers that come while the first are silent are asked next. Before there is an
+// address, and after it is gone, a lookup is `no_servers` at once: wait_for_address first.
 //
 // Servers are asked in the order of the address objects, three at most, a silent one last
 // (dns::silent_last), and again over TCP for an answer that was cut short. With an object for
@@ -70,7 +70,8 @@ struct resolver_sockets {
   using tcp = std::conditional_t<Dual, tcp6_stream_source, tcp_stream_source>;
   using sockets = std::conditional_t<Dual, legacy::udp6_socket_source, legacy::udp_socket_source>;
   using streams = std::conditional_t<Dual, legacy::tcp6_stream_source, legacy::tcp_stream_source>;
-  using resolver = dns::machine_resolver<sockets, streams, exec::executor>;
+  using resolver =
+      dns::machine_resolver<sockets, streams, exec::executor, dns::silent_last_renewed>;
 };
 // Whether `state`, which tells of `server`, has an address to ask it from. A router tells of its
 // name servers a second or two before the machine has an IPv6 address; until then only one on the
@@ -105,7 +106,10 @@ public:
            const Addresses&... addresses)
       : base(loop, typename parts::sockets(typename parts::udp{&machine}),
              typename parts::streams(typename parts::tcp{&machine}), config.seed, 2048),
-        addresses_(&addresses...) {}
+        addresses_(&addresses...) {
+    this->look_before_each(
+        [](void* self) noexcept { static_cast<resolver*>(self)->look_at_addresses(); }, this);
+  }
 
 protected: // for net::machine's, which waits for an address before it asks
   using server_list = typename base::server_list;
@@ -131,31 +135,18 @@ protected: // for net::machine's, which waits for an address before it asks
     server_list now{};
     std::size_t count = 0;
     std::apply([&](const auto*... each) { (add_servers(*each, now, count), ...); }, addresses_);
-    const std::span<const endpoint> these = std::span<const endpoint>(now).first(count);
-    if (!std::ranges::equal(these, this->servers()))
-      ++other_servers_;
-    this->take_servers(these);
+    this->take_servers(std::span<const endpoint>(now).first(count));
   }
   task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop) {
     const typename base::counted under_way(*this);
     look_at_addresses();
     if (const auto known = this->known(host, type, {}))
       co_return *known;
-    for (bool again = false;; again = true) {
-      const std::uint32_t asked = other_servers_;
-      const dns::result found = co_await this->ask(host, type, stop);
-      if (again || found.code != dns::status::timed_out || stop.requested())
-        co_return found;
-      // All were silent: once more if the machine has been told of others meanwhile.
-      look_at_addresses();
-      if (other_servers_ == asked)
-        co_return found;
-    }
+    co_return co_await this->ask(host, type, stop);
   }
 
 private:
   std::tuple<const Addresses*...> addresses_;
-  std::uint32_t other_servers_ = 0; // how often others came with the addresses
 };
 
 } // namespace vtr::net

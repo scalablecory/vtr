@@ -20,6 +20,17 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A start in a bad network fails less often, and a wrong "no such name" is not kept**
+  (2026-12-27): `dns` asks each server three times, not two; "no such name" is only
+  remembered when every server before the one that said it has said it too
+  (`dns/detail/next_question.hpp`); a `machine` waits 40 s for a DHCP server, not 30, and
+  asks a router again that says SERVFAIL while its line is not up.
+  - **Your files that changed with it:** two tests and a mutation entry of
+    `examples/hello-web/tests` count the questions; a comment in `web-host`'s
+    `linux_options.hpp` says three rounds; `showcases/hello-web.md` has its new sizes
+    (4.3 KB of code more in the x86-64 image).
+  - **For you:** `plan/reviews/2026-12-27-quic-bad-link.md` with a patch, and the question
+    about UDP sockets under the claim.
 - **A Raspberry Pi Pico 2 as one object** (2026-12-27, decision 0276): `pico2::computer`
   takes the list of what a program uses, and `vtr_pico2_image` makes the file that the
   board takes. Its start-up has run in QEMU on the `mps2-an505` board, nothing on a real

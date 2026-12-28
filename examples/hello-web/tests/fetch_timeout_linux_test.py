@@ -6,12 +6,13 @@ network namespace with its own mounts, /etc/resolv.conf naming a name server on 
 that never answers. Without web::ipv6 the fetch asks A alone.
 
 1. the process, with --dns-timeout-ms TIMEOUT_MS, prints its serving line;
-2. GET /fetch is 502 within ANSWERED_WITHIN_S: the lookup's two rounds wait TIMEOUT_MS
-   and twice it (dns::config's attempts), where the shipped 2 s timeout would take 6 s;
-3. the server saw upstream.test's A question twice, the second a round's wait after the
-   first (within ROUND_SLACK_S of TIMEOUT_MS);
+2. GET /fetch is 502 within ANSWERED_WITHIN_S: the lookup's three rounds wait TIMEOUT_MS
+   and twice it two times (dns::config's attempts), where the shipped 2 s timeout would
+   take 10 s;
+3. the server saw upstream.test's A question three times, the second a round's wait after
+   the first (within ROUND_SLACK_S of TIMEOUT_MS);
 4. SIGTERM: the process exits 0, its event log holding the lookup's end, "W dns  x #N
-   (300 ms) A upstream.test: timed out".
+   (500 ms) A upstream.test: timed out".
 
 usage: fetch_timeout_linux_test.py BINARY
 """
@@ -38,7 +39,7 @@ import run_dir  # noqa: E402
 TYPE_A = 1
 NAME = 'upstream.test'  # events_app.cpp's fetch: change both
 TIMEOUT_MS = 100
-# Three waits of TIMEOUT_MS (0.3 s) and the request; the default's would be 6 s.
+# Five waits of TIMEOUT_MS (0.5 s) and the request; the default's would be 10 s.
 ANSWERED_WITHIN_S = 2.0
 ROUND_SLACK_S = 0.25
 # event_log.hpp's describe of dns::status::timed_out (change both): the lookup's end,
@@ -109,8 +110,8 @@ def check(binary, server):
             return 'GET /fetch: %d after %.2f s, wanted 502 within %.1f s' % (
                 status, took, ANSWERED_WITHIN_S)
         asked = server.questions()
-        if [(q[0], q[1]) for q in asked] != [(NAME, TYPE_A), (NAME, TYPE_A)]:
-            return 'the name server saw %r, wanted %s A twice' % (asked, NAME)
+        if [(q[0], q[1]) for q in asked] != [(NAME, TYPE_A)] * 3:
+            return 'the name server saw %r, wanted %s A three times' % (asked, NAME)
         gap = asked[1][2] - asked[0][2]
         if abs(gap - TIMEOUT_MS / 1000) > ROUND_SLACK_S:
             return 'the second question came %.3f s after the first, wanted %.3f s' % (
@@ -121,8 +122,8 @@ def check(binary, server):
         if code != 0 or len(LOGGED.findall(log_lines.undecorated(logged))) != 1:
             return 'exit %d after SIGTERM, event log %r; wanted 0 and one timed-out line' % (
                 code, logged[-2000:])
-        print('fetch_timeout_linux: GET /fetch 502 after %.2f s; two questions %.3f s apart; '
-              'exit 0' % (took, gap))
+        print('fetch_timeout_linux: GET /fetch 502 after %.2f s; three questions, the second '
+              '%.3f s after the first; exit 0' % (took, gap))
         return None
     finally:
         if proc.poll() is None:

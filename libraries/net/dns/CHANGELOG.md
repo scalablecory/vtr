@@ -4,6 +4,40 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a server is asked three times by default (`config::attempts` is 3, it was 2) and
+  gets 2 s, 4 s and 4 s. So a lone dead server costs a lookup 10 s, not 6, and a network
+  that loses one packet in ten fails one lookup in some 150, not one in 28. With
+  `.attempts = 2` the times are as they were.
+- Fix: a lone server's answer that came after it was asked again was refused, since each
+  packet had a socket and an ID of its own. A server slower than `timeout`, or a first
+  packet that waited for the server's hardware address, made the lookup fail though every
+  question was answered. Asked again before it has replied, a server now gets the same
+  packet from the same socket. A lookup's frames are 48 bytes larger (GCC's Debug build).
+- Changed: servers that all reply with a failure (SERVFAIL, REFUSED) are asked once for a
+  lookup, not once a round: they would say the same again at once. A program that asks ten
+  times a second for an hour of failures sends a server some 125 queries.
+- Fix: "no such name" was remembered, for an hour at most, though the first server had not
+  said it: it had failed, as a router does that was just switched on, was silent, was not
+  asked yet when it came to the list, or had just answered another lookup. Now it is
+  remembered so only when the first server said it, in either order, and a server before
+  the one that said it is asked first unless it failed or is known as silent. Else the no,
+  and "no address of this kind", is held as a failure is: 1 s, doubling to 30 s, until the
+  servers change or one before is heard. A "no" from the memory is counted in
+  `negative_hits`, also one that is held so. A lookup's frames are larger by
+  312 bytes (GCC's Debug build) and 144 (Clang's).
+- Fix: a server that came to the list and answered with a failure ended a lookup in which
+  the first had only missed one question.
+- Changed: with `as_given` too a server that no query can be sent to costs no time, and a
+  lookup sees that the servers changed.
+- `named_pool` asks for its IPv4 addresses with the resolver's `resolve_more`, if it has
+  one, when it has IPv6 ones already: `net::machine`'s does not wait for an address then.
+- `testing::server_script`: `reply::refused`, and `broken`, a name that it cannot say.
+- With `silent_last`, `set_servers` keeps what is known of a silent server that stays;
+  `flush` forgets it, and so does a time without servers. A lookup under way asks a server
+  that `set_servers` brings as its next question, also when a stand-in has said "no such
+  name", and goes on with those that it has when there are none now; with
+  `silent_last_renewed`, `look_before_each` names a function that is called before each.
+  Usage guide unchanged: `net::resolver` alone uses it.
 - Changed: `dns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fix: `resolver` builds for 32-bit boards again.

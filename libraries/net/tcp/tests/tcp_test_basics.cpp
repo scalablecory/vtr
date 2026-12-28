@@ -247,11 +247,12 @@ TEST_CASE("tcp: a lost segment is recovered by fast retransmit") {
 }
 
 TEST_CASE("tcp: random loss and reordering still deliver every byte in order") {
-  // Seeds 7 to 12 with timestamps: PAWS must not take reordered segments (each carries a
+  // Even seeds with timestamps: PAWS must not take reordered segments (each carries a
   // TSval no older than the ones the receiver has acknowledged past) for old duplicates.
-  for (std::uint64_t seed = 1; seed <= (tcp::has_timestamps ? 12u : 6u); ++seed) {
+  for (std::uint64_t seed = 1; seed <= 300; ++seed) {
 #if VTR_TCP_TIMESTAMPS
-    harness h(seed > 6 ? ts_config() : test_config(), seed > 6 ? ts_config() : test_config());
+    const tcp::config cfg = seed % 2 == 0 ? ts_config() : test_config();
+    harness h(cfg, cfg);
 #else
     harness h;
 #endif

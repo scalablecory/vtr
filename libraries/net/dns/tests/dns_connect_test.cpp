@@ -121,8 +121,8 @@ TEST_CASE("dns connect: a server that never answers is resolver_timeout") {
   const instant start = t.sim.ex.now();
   const auto c = t.connect("web.test");
   CHECK(c.status == dns::connect_status::resolver_timeout);
-  CHECK_EQ(t.script.queries, 2u); // two rounds of one server: 2 s, then 4 s
-  CHECK(t.sim.ex.now() - start >= seconds(6));
+  CHECK_EQ(t.script.queries, 3u); // three rounds of one server: 2 s, 4 s and 4 s
+  CHECK(t.sim.ex.now() - start >= seconds(10));
 }
 
 TEST_CASE("dns connect: SERVFAIL or a truncated answer is resolver_failure") {

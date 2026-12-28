@@ -493,11 +493,18 @@ Claude's reading, the protocol both leads follow:
   `receive_from` too. Two patches wait for you in `plan/reviews/` (a netstack test, and
   `tools/ci/run.py`): see the notes.
 - **PC lead, what 300 bad networks find in our own tests** (2026-12-27, 12m's
-  `simulation`, "Five of our loops say more than is so"): `libraries/net/net-config`,
-  `net-config-testing` and `dns` (how often and how long a lookup asks), and `tcp`'s
-  tests. In your `quic` and `http3` nothing is changed: their two loops (seed 101 of the
-  handshake, seed 95 of `answers_acknowledged`) are looked into, and what is found goes to
-  `plan/reviews/` with a patch and a line here.
+  `simulation`, "Five of our loops say more than is so"): has landed. What stays:
+  corrections in `libraries/net/dns` and `net-config`, and the open sub-items there.
+  - **Question for the Linux lead** (2026-12-27): of a hundred lookups at once on a
+    `machine` 86 end with "no socket or buffer free", since `stack_limits::udp_sockets` is
+    16 when nobody says otherwise. `INTENT.md` wants no limit that nobody configured. May
+    we let the stack's sockets grow from the heap, or will you?
+
+  In your `quic` and `http3` nothing is changed. Their two loops (seed 101 of the
+  handshake, seed 95 of `answers_acknowledged`) are explained in
+  [`2026-12-27-quic-bad-link.md`](reviews/2026-12-27-quic-bad-link.md): the probe timeout
+  that doubles, no fault. Beside it a patch for you: one small fault of `quic`'s endpoint
+  (a damaged first Initial keeps a slot for 10 s), and other seeds for the three tests.
 - **PC lead, a thousand bad days for a drive** (2026-12-27, 12m's `simulation` item on
   our loops over seeds, and the open sub-items of `fat`, `exfat`, `kept` and `drive` on
   what a power cut leaves): `libraries/storage/`, tests and what they find in the code.

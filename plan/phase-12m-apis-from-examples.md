@@ -1239,26 +1239,70 @@ Each batch of 12l appends its components' items under its own heading below.
         with their task: a `sim::test_bench` is both.
       - [ ] Five of our loops say more than is so. 19 of them, all over a lossy network,
         ran in a scratch copy with 300 seeds in place of their 2 to 16 (three of
-        `net-config` with 60; 2026-12-27, g++-14); 14 held. No fault of a library is shown
-        by the five, but for the first it is a question:
-        - [ ] "machine: a cable that loses every tenth frame costs time and nothing else"
-          (`net_config_machine.cpp`, 5 seeds): 22 of 300 end with an exception, the first
-          at seed 6. 18 say "no name server answered" (`dns::config` asks in 2 rounds), 4
-          "this machine has no address". Is that enough patience for one frame in ten?
-        - [ ] "tcp: paced transfers under loss and reordering complete, both ways, every
-          seed" (`tcp_test_pacing.cpp`, 6 seeds): 9 of 300 panic, the first at 43, in the
-          test's own `harness::connect()`. The assertion says that no SYN is there; by
-          reading, the SYN was lost and `front()` reads an empty queue.
+        `net-config` with 60; 2026-12-27, g++-14); 14 held. What the five were:
+        - [x] "machine: a cable that loses every tenth frame costs time and nothing else"
+          (`net_config_machine.cpp`, 5 seeds): 22 of 300 ended with an exception. A user
+          meets it: at 5 % loss, an ordinary bad radio, 1 start in 100 failed. The causes:
+          an answer that came after the server was asked again was refused, a lone server
+          was asked twice, and a DHCP server had 30 s. Of 9000 starts now 1 in 75 fails at
+          10 % with IPv4 alone and 1 in 700 at 5 %; with IPv6 beside it 1 in 1100 and 1 in
+          9000 (`net_config_machine_lossy.cpp`, 900 starts at 1 % and 900 at 10 %).
+        - [x] Beside it, by a reader of the repair: "no such name" was remembered though
+          the first name server had not said it. One function decides now
+          (`dns/detail/next_question.hpp`), held against a model over 52,871 small cases
+          (`dns_rule_test`; of the first 35,676 of them 3464 were wrong before). A "no"
+          that is not sure is held as a failure is, 1 s doubling to 30 s
+          (`dns_failures_test.cpp`): with a dead first server a program that asks for a
+          missing name each second waits 2 s 117 times in an hour. Before, it waited once
+          and then had an answer that could be wrong for an hour.
+        - [x] After a power cut a home router gives an address at once and says SERVFAIL
+          or REFUSED until its line is up: a program's first connect failed after 5 s. A
+          `machine` asks again within its `patience`
+          (`net_config_machine_line.cpp`).
+        - [ ] A hundred lookups at once on a `machine`: 14 names are found and 86 lookups
+          end at once with "this machine has no socket or buffer free", with a healthy
+          router too, and as it was before these repairs. Each question has a UDP socket
+          of its own, `stack_limits::udp_sockets` (`net/stack_config.hpp`) is 16 when
+          nobody says otherwise, and the machine keeps two for DHCP. `INTENT.md`,
+          "Limits": "If nobody configures a limit, there is none".
+        - [ ] A router without a line that gives an address of its own for every name:
+          nothing in the answer tells it from a right one, and a machine remembers it for
+          as long as it says. Is there a router that does so, and with what TTL?
+        - [ ] What is left of these: "nobody answers there" in 1 to 3 starts of 1000 at 10
+          %. `dns::connector`'s `attempt_timeout` of 5 s is three SYNs for an address.
+        - [ ] `web::client`'s `within` is 30 s and begins with the call; a machine's first
+          address may take 40 s in a bad network. Should its time begin when there is a
+          network?
+        - [x] "tcp: paced transfers under loss and reordering complete, both ways, every
+          seed" (`tcp_test_pacing.cpp`) holds for 3000 seeds, and runs 300. It was the
+          test's own: its `harness::connect()` took a SYN from the wire that had been
+          lost, where now the client's timer sends the next. "random loss and reordering
+          still deliver every byte in order" (`tcp_test_basics.cpp`) held for 3000 as it
+          was, and runs 300 too. Neither takes `sim::search`: `simulation` links
+          `netstack`, which links `tcp`, and five of `tcp`'s test builds compile their own
+          copy of it.
         - [ ] "quic lossy link" (`connection_test.cpp`, 12 seeds) and "quic tls: lossy
-          links" (`tls_test.cpp`, 6): one handshake in 300, seed 101 in both, does not end
-          within the library's 10 s (`handshake_timeout`). In the first, 10 more runs had
-          no corrupt packet, which the test asks for.
-        - [ ] "http3 server: answers_acknowledged..." (`http3_streams_test.cpp`, 16 seeds,
-          30 % loss): 3 of 300 take longer than the test's 10 s after the GOAWAY. Two end
-          after 13.9 and 13.1 s (seeds 72 and 175); in seed 95 the connection ends by its
-          idle timeout of 30 s, with every answer acknowledged and
-          `answers_acknowledged()` still false. Why nothing was sent for 30 s is not
-          known.
+          links" (`tls_test.cpp`, 6) say more than is so at 10 % loss: in seed 101 the
+          client's first four packets, at 0, 1, 3 and 7 s, all fail, and the handshake
+          ends at the library's 10 s. No fault: 3 of 10,000 at 10 % loss, none at 5 %.
+          Beside it a small fault of the endpoint, QBL-01: a damaged first packet keeps a
+          slot for 10 s and shuts its client out. Both wait as a patch for the Linux lead
+          (`plan/reviews/2026-12-27-quic-bad-link.patch`, the text beside it).
+        - [ ] "http3 server: answers_acknowledged..." (`http3_streams_test.cpp`, 16 seeds)
+          says more than is so at 30 % loss: nine probes in a row found no way there and
+          back, each after twice the time, and the tenth was due after the idle timeout
+          of 30 s (seed 95; 72 and 175 are the same, and end). No fault: it is RFC 9002
+          6.2.1's rule, the client had everything, and none of 3000 runs at 10 % took
+          over 1.7 s. A polite stop is bounded: with the network dead after the last
+          answer, `serve` returned after 5.1 to 7.0 s. The patch gives the test 100 seeds
+          at 10 %.
+        - [x] Three more of our own, in scratch programs with 300 seeds each. Three
+          computers that want one name (`mdns`; 1, 10 and 20 % loss): each time every one
+          ended with a name of its own, after 13.5 s at the most. A list of two printers:
+          one of them was missing in 2, 20 and 38 of 300 at 1, 5 and 10 % loss, and in 1
+          and 12 at 5 and 10 % when the search took 4 s instead of 2; the guide says so
+          and names `within`. 9000 pages over a kept connection (`web::client`): no wrong
+          page; 0, 3 and 13 failures at 1, 5 and 10 %.
       - [ ] A search has no limit in real time: a run that computes for ever ends with the
         test runner's limit, and its seed is not named. 60 s for a run was considered; it
         would be the one answer that depends on the machine.

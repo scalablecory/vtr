@@ -129,7 +129,8 @@ template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, cl
           class Streams, class Order>
 void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
     std::span<const endpoint> servers) noexcept {
-  server_count_ = 0;
+  const auto had = servers_;
+  const std::size_t had_count = std::exchange(server_count_, 0);
   for (const auto& given : servers) {
     const endpoint e = given.port() == 0 ? endpoint{given.address(), server_port} : given;
     // One server named twice would be asked twice as often as RFC 9520 3.1 allows.
@@ -137,92 +138,48 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
     if (server_count_ < max_servers && std::ranges::find(known, e) == known.end())
       servers_[server_count_++] = e;
   }
-  flush();
+  empty_cache();
+  if constexpr (has_order) {
+    const auto before = std::span(had).first(had_count);
+    silent_last::order from;
+    from.fill(static_cast<std::uint8_t>(most_servers));
+    for (std::size_t i = 0; i < server_count_; ++i)
+      if (const auto old = std::ranges::find(before, servers_[i]); old != before.end())
+        from[i] = static_cast<std::uint8_t>(old - before.begin());
+    order_.moved(from);
+  }
 }
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
-vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::resolve(
-    const char* host, std::uint16_t type, io::cancel_token stop) {
-  result out;
-  out.type = type;
-  name wanted;
-  if (!host || !wanted.assign(host) || detail::address_size(type) == 0) {
-    out.code = status::bad_name;
-    co_return out;
-  }
-  if (detail::given_address(host, out)) {
-    out.expires = timers_->now() + time::seconds(cfg_.max_ttl);
-    co_return out;
-  }
-  if (const auto* e = find(wanted, type); e && timers_->now() < e->answer.expires) {
-    out = e->answer;
-    out.from_cache = true;
-    ++(e->held != 0             ? stats_.failure_hits
-       : out.code == status::ok ? stats_.cache_hits
-                                : stats_.negative_hits);
-    co_return out;
-  }
-  if (server_count_ == 0) {
-    out.code = status::no_servers;
-    co_return out;
-  }
-  ++stats_.queries;
-  if constexpr (has_order)
-    co_return co_await ask_in_turn(wanted, type, stop);
-  const std::uint32_t flushes_before = flushes_;
-  bool any_failure = false, asked = false;
-  time::duration wait = cfg_.timeout;
-  for (unsigned round = 0; round < cfg_.attempts && !stop.requested(); ++round) {
-    for (std::size_t i = 0; i < server_count_ && !stop.requested(); ++i) {
-      const std::uint32_t flushes = flushes_;
-      auto r = co_await ask(servers_[i], wanted, type, wait, stop);
-      if (r.kind == outcome::answer) {
-        if (flushes == flushes_)
-          store(wanted, type, r.answer);
-        co_return r.answer;
-      }
-      if (r.kind == outcome::no_resources) { // answered at once (decision 0124 item 3)
-        out.code = status::no_resources;
-        co_return out;
-      }
-      any_failure |= r.kind == outcome::failure;
-      asked |= r.asked;
-    }
-    wait = wait * 2; // saturates
-  }
-  out.code = stop.requested() ? status::canceled
-             : any_failure    ? status::server_failure
-                              : status::timed_out;
-  // Not when no query left this host: no server has failed then, and the host's own link or
-  // address may be back at any moment.
-  if (out.code != status::canceled && (any_failure || asked) && flushes_before == flushes_)
-    remember(wanted, type, out);
-  co_return out;
-}
-
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
-          class Streams, class Order>
-auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint server, const name& q,
+auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& last, endpoint server,
+                                                                   const name& q,
                                                                    std::uint16_t type,
                                                                    time::duration wait,
                                                                    io::cancel_token stop)
     -> vtr::task<attempt> {
   attempt a;
-  auto sock = sockets_->open();
-  if (!sock) {
-    ++stats_.no_socket;
-    a.kind = outcome::no_resources;
-    co_return a;
+  if (!last.socket || !(last.to == server)) {
+    last.socket.reset(); // before the next is taken: a lookup needs one at a time
+    auto opened = sockets_->open();
+    if (!opened) {
+      ++stats_.no_socket;
+      a.kind = outcome::no_resources;
+      co_return a;
+    }
+    last.socket.emplace(std::move(*opened));
+    last.to = server;
+    last.first_sent = timers_->now();
+    last.flushes = flushes_;
+    last.id = static_cast<std::uint16_t>(rng_.next32());
   }
-  const auto id = static_cast<std::uint16_t>(rng_.next32());
   vtr::lease l = pool_->try_acquire();
   if (l.empty()) {
     ++stats_.no_buffer;
     a.kind = outcome::no_resources;
     co_return a;
   }
-  const std::size_t n = build_query(l.spare(), id, q, type);
+  const std::size_t n = build_query(l.spare(), last.id, q, type);
   if (n == 0) {
     a.kind = outcome::failure;
     co_return a;
@@ -230,7 +187,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
   l.commit(static_cast<std::uint32_t>(n));
   const time::instant sent = timers_->now();
   const time::instant until = sent + wait;
-  auto asked = co_await sock->send_to(std::move(l), server, stop);
+  auto asked = co_await last.socket->send_to(std::move(l), server, stop);
   asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
   // Any other failure to send is a query lost on its way: a wait bounds it.
   if (!asked.status && ran_short(asked.status.error())) {
@@ -238,9 +195,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
     co_return a;
   }
   a.asked = asked.status.has_value();
-  if constexpr (has_order)
-    if (!a.asked) // ask_in_turn has another server to ask meanwhile, or waits
-      co_return a;
+  if (!a.asked) // the lookup has another server to ask meanwhile, or waits
+    co_return a;
   while (!stop.requested() && timers_->now() < until) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);
@@ -250,14 +206,16 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
       a.kind = outcome::no_resources;
       co_return a;
     }
-    auto c = co_await sock->receive_from(std::move(rl), src.token());
+    auto c = co_await last.socket->receive_from(std::move(rl), src.token());
     if (!c.status) {
       if (ran_short(c.status.error())) {
         a.kind = outcome::no_resources;
         co_return a;
       }
-      if (c.status.error() != io::error::canceled) // a socket error: wait the attempt out
+      if (c.status.error() != io::error::canceled) { // a socket error: wait the attempt out
+        last.socket.reset();
         co_await wait_out(until, stop);
+      }
       break;
     }
     // From the server we asked, at its port (RFC 5452 9.1).
@@ -265,11 +223,12 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
       ++stats_.ignored;
       continue;
     }
-    auto r = parse_response(c.buffer.bytes(), id, q, type);
+    auto r = parse_response(c.buffer.bytes(), last.id, q, type);
     if (!r) {
       ++stats_.ignored;
       continue;
     }
+    last.socket.reset(); // it has replied: asked again, it gets a new question
     if constexpr (has_order)
       if (const auto known = place_of(server); known < server_count_)
         order_.heard(known);
@@ -284,7 +243,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
       a.kind = outcome::failure; // without TCP: another server may answer in full
       co_return a;
     }
-    co_return judge(*r, type, sent);
+    co_return judge(*r, type, last.first_sent);
   }
   // A lookup that ends early tells of a silent server too, once half the time is over: with a
   // limit under `timeout` no server would ever be found to be silent.
@@ -477,23 +436,43 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::store(const name&
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
-void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::remember(const name& q,
-                                                                        std::uint16_t type,
-                                                                        result& r) noexcept {
+void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::remember(
+    const name& q, std::uint16_t type, result& r, time::instant until,
+    std::uint8_t place) noexcept {
   const time::instant now = timers_->now();
   entry* known = find(q, type);
   if (known && now < known->answer.expires) { // what a lookup beside this one was told
-    if (known->held != 0)
-      r.expires = known->answer.expires;
+    if (known->held != 0) {
+      r.expires = std::min(known->answer.expires, until);
+      if (is_no(r.code)) { // it says more than a failure
+        known->no_from = place;
+        known->answer = r;
+      }
+    }
     return;
   }
   std::uint32_t held = cfg_.failure_ttl;
   if (known && known->held != 0 &&
       now < known->answer.expires + time::seconds(cfg_.max_failure_ttl))
     held = std::min<std::uint32_t>(2u * known->held, cfg_.max_failure_ttl);
-  r.expires = now + time::seconds(held);
+  r.expires = std::min(now + time::seconds(held), until);
   entry& slot = known ? *known : make_room(true);
-  slot = {.q = q, .type = type, .held = static_cast<std::uint16_t>(held), .answer = r};
+  slot = {.q = q,
+          .type = type,
+          .held = static_cast<std::uint16_t>(held),
+          .no_from = place,
+          .answer = r};
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams, class Order>
+void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::doubt_later_ones(
+    const endpoint& server) noexcept {
+  const std::size_t place = place_of(server);
+  const time::instant now = timers_->now();
+  for (entry& each : cache_)
+    if (each.no_from > place && now < each.answer.expires)
+      each.answer.expires = now;
 }
 
 template <class Resolver>
@@ -534,7 +513,17 @@ vtr::task<std::optional<located_set>> named_pool<Resolver>::resolve_all(std::spa
         any = true;
       }
   }
-  const auto four = co_await r_->resolve(host_, type_a, stop);
+  // One that has addresses does not wait until a machine has an address of the other family.
+  constexpr bool may_wait = requires { r_->resolve_more(host_, type_a, stop); };
+  result four;
+  if constexpr (v6 && may_wait) {
+    if (got.count != 0)
+      four = co_await r_->resolve_more(host_, type_a, stop);
+    else
+      four = co_await r_->resolve(host_, type_a, stop);
+  } else {
+    four = co_await r_->resolve(host_, type_a, stop);
+  }
   if (four.code == status::ok)
     for (std::size_t i = 0; i < four.count && got.count < out.size(); ++i) {
       if constexpr (v6)
