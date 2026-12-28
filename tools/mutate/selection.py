@@ -9,11 +9,13 @@ keeps the entries that the branch added and that no run here has seen pass (unpr
 together they select what either does.
 
 An old entry without a run on this machine is not `never-ran`: the record of the runs is as old
-as the machine, and `--unproven` names those."""
+as the machine. The last line counts those that `--near-hunks` leaves out, and `--unproven` names
+them."""
 import collections
 import os
 import re
 
+from . import oracle
 from . import reasons
 from . import since
 from . import spec as specs
@@ -84,13 +86,31 @@ def hunks(rev, path, root):
     `rev` and HEAD. Lines that only went are the two that they stood between. None when git
     cannot say, as of a file that it does not track."""
     base = since.git_lines(['merge-base', rev, 'HEAD'], root)
-    lines = since.git_lines(['diff', '-U0', '--no-ext-diff', '--no-color', base[0] if base else rev,
-                             '--', path], root)
+    return differing(base[0] if base else rev, path, root)
+
+
+def differing(commit, path, root):
+    """hunks() of what differs from the commit itself."""
+    lines = since.git_lines(['diff', '-U0', '--no-ext-diff', '--no-color', commit, '--', path],
+                            root)
     out = []
     for m in filter(None, map(HUNK.match, lines or [])):
         first, count = int(m[1]), int(m[2] or 1)
         out.append((first, first + count - 1) if count else (first, first + 1))
     return out or None
+
+
+def lines_away(text, changed, quoted):
+    """How many lines the nearest of `changed` (hunks' answer) is from the code `quoted` in `text`,
+    0 for one in it or when it is not there; None when nothing changed."""
+    if not changed:
+        return None
+    at = text.find(quoted)
+    if at < 0:
+        return 0
+    first = text.count('\n', 0, at) + 1
+    last = first + quoted.rstrip('\n').count('\n')
+    return min(max(a - last, first - b, 0) for a, b in changed)
 
 
 class Closing:
@@ -99,7 +119,9 @@ class Closing:
     where the runs keep their verdicts, when elsewhere."""
 
     def __init__(self, root, rev, near, never, state=None, save=None):
-        self.root, self.near, self.state = root, near, state
+        self.root, self.near, self.state, self.save = root, near, state, save
+        self.old = []  # the entries that main has too and that are left out
+        self.never = 0  # how many of them no run on this machine is known of; report() counts
         base = since.git_lines(['merge-base', rev, 'HEAD'], root)
         self.base = base[0] if base else rev  # whose specs hold the old entries
         self.verdicts = None
@@ -118,14 +140,7 @@ class Closing:
             text = reasons.reads(os.path.join(self.root, path)) or ''
             self.lines[path] = text, hunks(self.base, path, self.root)
         text, changed = self.lines[path]
-        if not changed:
-            return None
-        at = text.find(m['from'])
-        if at < 0:
-            return 0
-        first = text.count('\n', 0, at) + 1
-        last = first + m['from'].rstrip('\n').count('\n')
-        return min(max(a - last, first - b, 0) for a, b in changed)
+        return lines_away(text, changed, m['from'])
 
     def why_not(self, spec, index, m, fresh):
         """None for an entry that runs, else why it is left out. Counts the ones that run."""
@@ -163,6 +178,7 @@ class Closing:
             why = self.why_not(spec, i, m, id(m) in fresh)
             if why:
                 self.left.setdefault(spec, {}).setdefault(why, []).append(i)
+                self.old += [] if id(m) in fresh else [m]
             else:
                 out.append((i, m))
         return out
@@ -176,6 +192,10 @@ class Closing:
                for spec, whys in sorted(self.left.items()) for why, indices in whys.items()
                ] if whole else []
         said = ', '.join('%d %s' % (n, why) for why, n in self.kept.most_common())
-        return out + ['mutate: %d of %d entries%s; %d left out%s' % (
+        if self.near is not None and self.old:
+            self.never = len(self.old) - len(
+                unproven.on_this_machine(self.old, self.root, self.save))
+        return out + ['mutate: %d of %d entries%s; %d left out%s%s' % (
             sum(self.kept.values()), self.of, ': ' + said if said else '', self.dropped(),
+            oracle.NO_RUN % self.never if self.never else '',
             '' if whole or not self.dropped() else ' (--list names each with its reason)')]

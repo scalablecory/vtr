@@ -523,9 +523,10 @@ Claude's reading, the protocol both leads follow:
   our loops over seeds, and the open sub-items of `fat`, `exfat`, `kept` and `drive` on
   what a power cut leaves): `libraries/storage/`, tests and what they find in the code.
   Not phase 12e's store, and nothing in `hal/`.
-- **PC lead, tools batch 27** (2026-12-28, N167, N168, C60, C61, C67, C69 and what a
-  component's gate says about its users): `tools/check.py` and what it calls,
-  `tools/mutate/`, `tools/commit_checks.py`. Nothing in `tools/ci/`.
+- **PC lead, tools batch 27** (2026-12-28): has landed (N167, N168, C60, C61, C67, C69,
+  A48, A49, most of N170). New for your gates: when a public header changes, the step
+  `users` compiles the sources that include it, two minutes at most
+  (`tools/header_users.py`). What stays: corrections.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
   N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
   `specs.py` and `cli.py` for an unknown preset. What stays: corrections.

@@ -384,6 +384,11 @@ def main():
                     'check` does, of every guide: with one reading of the presets for both')
     ap.add_argument('-v', '--verbose', action='store_true', help='also list passing components')
     a = ap.parse_args()
+    if not (pathlib.Path(a.build) / 'vtr-manifest.json').is_file():
+        name = pathlib.PurePath(a.build).name
+        ap.error('%s is no configured build directory. %s' % (a.build, (
+            'For the component: tools/check.py precheck %s' % name if a.build in (name, name + '/')
+            else 'It is build/PRESET, after cmake --preset PRESET')))
     manifest = json.loads((pathlib.Path(a.build) / 'vtr-manifest.json').read_text())
     ratchet = json.loads(RATCHET.read_text())
     presets = read_presets()

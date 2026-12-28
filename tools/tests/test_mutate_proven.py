@@ -34,6 +34,7 @@ def load(name):
 
 proven = load('proven')
 apply = load('apply')
+unproven = load('unproven')
 
 CMAKE = '''cmake_minimum_required(VERSION 3.25)
 project(t C)
@@ -268,6 +269,7 @@ class Records(unittest.TestCase):
         if after:
             Fake.value = after
         p.save()
+        return p
 
     def is_proven(self, entry=ENTRY, **kw):
         entry = dict(entry)
@@ -329,17 +331,33 @@ class Records(unittest.TestCase):
         self.run_of()  # stopped before its turn
         self.assertTrue(self.is_proven())
 
-    def test_a_file_changed_during_the_run_records_nothing(self):
-        self.run_of('killed', after='b')
-        self.assertFalse(self.is_proven())
-        Fake.value = 'a'
-        self.assertFalse(self.is_proven())
+    def verdict_kept(self):
+        """What a gate finds when the run's own file of verdicts is gone."""
+        return unproven.last_verdicts([dict(ENTRY)], self.tree).get(0)
 
-    def test_what_cannot_be_read_is_not_recorded(self):
+    def test_a_file_changed_during_the_run_is_no_proof_but_the_entry_ran(self):
+        self.assertIsNone(self.verdict_kept())
+        self.assertIsNone(self.run_of('killed').told())
+        p = self.run_of('killed', after='b')
+        self.assertEqual((p.kept(), p.told()[:52]), (
+            0, 'mutate: [note] 1 of 1 verdicts are of no one code: w'))
+        for value in 'ba':
+            Fake.value = value
+            self.assertFalse(self.is_proven())
+        self.assertEqual(self.verdict_kept(), 'killed')
+        self.assertIsNone(self.run_of('survived', after='b').told())
+        self.assertEqual(self.verdict_kept(), 'survived')
+        Fake.value = 'a'
+        self.run_of('killed', unfinished=True, after='b')
+        self.assertIsNone(self.verdict_kept())
+
+    def test_what_cannot_be_read_is_no_proof_but_the_entry_ran(self):
         Fake.value = None
         self.run_of('killed')
+        self.assertFalse(self.is_proven())
         Fake.value = 'a'
         self.assertFalse(self.is_proven())
+        self.assertEqual(self.verdict_kept(), 'killed')
 
     def test_a_damaged_or_older_file_is_no_proof(self):
         self.run_of('killed')

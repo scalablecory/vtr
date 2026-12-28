@@ -216,9 +216,10 @@ class Left(unittest.TestCase):
         self.assertEqual(self.steps(['tcp'], 'a.md'), ['deps', 'tests'])
         self.assertEqual(self.steps(['tcp'], TCP + '/tests/a.cpp'), ['deps', 'tests', 'standalone'])
         self.assertEqual(self.steps(['tcp'], TCP + '/src/a.cpp'),
-                         ['deps', 'tests', 'standalone', 'sizes', 'probe'])
+                         ['deps', 'tests', 'standalone', 'sizes', 'users', 'probe'])
         self.assertEqual(self.steps(['tcp'], TCP + '/include/vtr/testing/new.hpp'),
-                         ['deps', 'tests', 'standalone', 'consumer', 'models', 'sizes', 'probe'])
+                         ['deps', 'tests', 'standalone', 'consumer', 'models', 'sizes', 'users',
+                          'probe'])
         self.assertEqual(self.steps(['tcp'], TCP + '/examples/a.cpp'),
                          ['deps', 'tests', 'standalone', 'careless'])
 

@@ -70,7 +70,8 @@ class Steps(unittest.TestCase):
     def test_every_step_by_default_and_the_named_ones_with_only(self):
         self.assertEqual(gate.gate_steps(None), set(gate.GATE_STEPS))
         self.assertEqual(gate.gate_steps('tests,standalone'), {'tests', 'standalone'})
-        self.assertEqual(gate.gate_steps('early,lint'), {'precheck', 'standalone', 'lint'})
+        self.assertEqual(gate.gate_steps('early,lint'),
+                         {'precheck', 'standalone', 'careless', 'lint'})
 
     def test_an_unknown_step_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'unknown gate step build'):
@@ -207,7 +208,8 @@ class Gate(gate_fakes.Alone):
         self.assertIn('standalone', comp.call_args.args[3])
         self.assertNotIn('tests', comp.call_args.args[3])
         self.assertFalse(comp.call_args.args[4])  # not whatever changed
-        self.assertIn('gate tcp: the steps precheck, standalone passed (only these ran', out)
+        self.assertIn('gate tcp: the steps precheck, standalone, careless passed (only these ran',
+                      out)
         self.assertTrue(self.run_gate(only='early', standalone=True)[4].call_args.args[4])
 
     def test_early_runs_both_whatever_fails_and_what_precheck_did_is_not_done_again(self):
@@ -613,7 +615,8 @@ class Changed(gate_fakes.Alone):
         for path, probed in (('src/a.cpp', True), ('tests/a.cpp', False)):
             with patch.object(gate_checks, 'prechecks', return_value=[]) as prechecks:
                 result, out, ran, _ = self.run_gate({'libraries/net/tcp/' + path}, only='early')
-            self.assertEqual((result, ran), (0, {'tcp': {'precheck', 'standalone'}}), out)
+            self.assertEqual((result, ran), (
+                0, {'tcp': {'precheck', 'standalone', 'careless'}}), out)
             self.assertEqual(prechecks.call_args.args[4], probed, path)
 
     def test_the_components_with_a_changed_file_are_gated(self):
@@ -890,6 +893,40 @@ class Precheck(unittest.TestCase):
             self.assertEqual(ran(*gate.GATE_STEPS), (False, False, False, True))
             self.assertEqual(ran('precheck', 'standalone'), (True, True, True, True))
             self.assertEqual(ran('precheck', 'lint'), (False, True, True, True))
+
+    def test_a_whole_gate_makes_the_checks_of_seconds_first_and_ends_with_one_that_fails(self):
+        def ran(failing, passed=None):
+            """(what failed, whether it ended there, what was made in its order)."""
+            made = []
+
+            def scripts(some):
+                made.append([label for label, _ in some])
+                return lambda: [one for one in failing if one in made[-1]]
+            looked = early_checks.Looked(ends=True)
+            with patch.object(early_checks, 'side_by_side', side_effect=scripts), \
+                    patch.object(check, 'cmd_lint', return_value=int('lint' in failing)), \
+                    patch.object(check, 'changed_files', return_value=[]), \
+                    patch.object(check, 'build', side_effect=lambda preset, _: (
+                        made.append(preset) or preset not in failing)), \
+                    patch.object(gate, 'changed_since_main', return_value=None), \
+                    patch.object(gate.deps_passed, 'passed', return_value=passed), \
+                    patch.object(check, 'configured_here', return_value=False), \
+                    patch.object(check, 'ensure_configured', return_value=True), \
+                    patch.object(check, 'refreshed', return_value=True), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                failed = gate_checks.prechecks(['tcp'], {'tcp': 'libraries/net/tcp'}, 'main',
+                                               True, True, gate.GATE_STEPS, looked)
+            return failed, looked.ended, made
+        failed, ended, made = ran(['boards'])
+        self.assertEqual((failed, ended, len(made)), (['boards'], True, 1))
+        self.assertLessEqual({'docs', 'boards', 'dependencies', 'release and usage guides'},
+                             set(made[0]))
+        self.assertEqual(ran(['lint'])[:2], (['lint'], True))
+        probes, first = list(gate_checks.PROBE_32_BIT), made[0]
+        self.assertEqual(ran([]), ([], False, [first, [], *probes]))
+        failed, ended, made = ran(probes[:1], passed='10:00')
+        self.assertEqual((failed, ended), (['link probe ' + probes[0]], False))
+        self.assertEqual(made[0], ['docs', 'indexes', 'plan', 'decisions', 'release'])
 
     def test_entries_without_a_verdict_are_noted_and_fail_nothing(self):
         status, out, _ = self.precheck(failing=['entries'])

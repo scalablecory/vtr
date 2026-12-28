@@ -159,6 +159,46 @@ class TouchedSpecs(unittest.TestCase):
             self.assertEqual(check.cmd_lint(args), 0)
         return path.read_text(), seen, out.getvalue()
 
+    def guides(self, *files, status=0, reformats=True):
+        """(the status, the names that usage.py was given or None, the output) of `lint --fix` on
+        `files`, which the formatter rewrites."""
+        asked = []
+
+        def run(cmd, log, timeout=None, env=None):
+            if 'tools/usage/usage.py' in cmd:
+                asked.append(cmd[2:])
+                return status, '$ usage\nusage: a: USAGE.md is written\n', 0.1
+            for f in files if reformats else ():
+                Path(self.tmp.name, f).write_text('int a;\n')
+            return 0, '$ clang-format\n', 0.1
+        for f in files:
+            Path(self.tmp.name, f).parent.mkdir(parents=True, exist_ok=True)
+            Path(self.tmp.name, f).write_text('int  a;\n')
+        args = argparse.Namespace(files=list(files), all=False, base=None, fix=True,
+                                  format_only=True)
+        with patch.object(check, 'run', side_effect=run), \
+                patch.object(check, 'lint_source', return_value=True), \
+                patch.object(check, 'check_touched_specs', return_value=True), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            code = check.cmd_lint(args)
+        return code, asked[0] if asked else None, out.getvalue()
+
+    def test_fix_syncs_the_guides_of_the_examples_that_it_reformats(self):
+        Path(self.tmp.name, 'libraries/a').mkdir(parents=True, exist_ok=True)
+        Path(self.tmp.name, 'libraries/a/USAGE.md').write_text('')
+        one, other = 'libraries/a/examples/one.cpp', 'libraries/b/examples/two.cpp'
+        code, asked, out = self.guides(one, other)  # b has no guide
+        self.assertEqual((code, asked), (0, ['sync', 'a']))
+        self.assertIn('    usage: a: USAGE.md is written\n', out)
+        self.assertEqual(self.guides(one, status=1)[0], 1)
+        for files, how in (((one,), {'reformats': False}), (('libraries/a/src/a.cpp',), {}),
+                           ((other,), {})):
+            self.assertEqual(self.guides(*files, **how)[:2], (0, None))
+
+    def test_fix_syncs_all_when_the_root_readme_shows_the_file(self):
+        Path(self.tmp.name, 'README.md').write_text('<!-- example: tests/first/x.cpp -->\n')
+        self.assertEqual(self.guides('tests/first/x.cpp')[:2], (0, ['sync']))
+
     def test_fix_refills_a_long_comment_before_clang_format(self):
         words = ' '.join('word%d' % i for i in range(30))  # 199 characters
         # The second comment, short but unevenly broken, is left as it is.
