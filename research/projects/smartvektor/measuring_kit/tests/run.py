@@ -24,6 +24,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[4]
 KIT, SIMULATE, TRIAL = (ROOT / 'build/probe' / name for name in ('kit', 'simulate', 'trial'))
 JOBS = 4
+SONG = 20  # seconds of it; an evening has 40, and the answers were the same with that
 
 # What must be found, and behind "+" what may be, as it is true too or cannot be told apart.
 PLAIN = 'plain'
@@ -120,7 +121,8 @@ CLASSES = {'cards': CARDS, 'ours': [each for each in OURS if 'poor' not in each]
 
 
 def build(path):
-    subprocess.run([ROOT / 'tools/probe.py', path, '--no-run', '--cxx', 'gcc'], check=True,
+    fast = ['--flags=-O3 -march=x86-64-v3 -ffp-contract=off'] if path.stem == 'simulate' else []
+    subprocess.run([ROOT / 'tools/probe.py', path, '--no-run', '--cxx', 'gcc', *fast], check=True,
                    stdout=subprocess.DEVNULL)
 
 
@@ -288,7 +290,7 @@ def main():
     wanted = [name for word in words[1:] or CLASSES for name in CLASSES.get(word, [word])]
     for name in ('kit.cpp', 'tests/simulate.cpp', 'tests/trial.cpp'):
         build(HERE.parent / name)
-    run(KIT, 'signal', folder / 'test.wav')
+    run(KIT, 'signal', folder / 'test.wav', SONG)
     recorded(folder, 'cable', SIMULATE, ['begin=1.2', 'ppm=50', 'volume=-2', 'seed=2'])
     recorded(folder, 'trial_cable', TRIAL, ['cable', 1.7, 0.9, -18, 5, -2])
     recorded(folder, 'second_cable', TRIAL, ['cable', 2.4, 0.4, 21, 11, -2])

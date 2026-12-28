@@ -1,12 +1,14 @@
 // The measuring kit over files, for its tests and for recordings that are there already:
 //
 //   kit signal TEST.wav [SONG.wav]              the test signal, with 40 s of the song at its end
+//   kit signal TEST.wav SECONDS                 the same, with so much of a made-up song
 //   kit read TEST.wav CABLE.wav                 the sound card alone
 //   kit read TEST.wav CABLE.wav DEVICE.wav OUT [DEVICE.wav OUT]... [PAGE.html]
 //                                               devices: OUT.csv of each, and a page of all
 //
 // It plays and records nothing; measure.cpp does.
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -30,8 +32,12 @@ std::optional<vtr::wav::sound> load(const char* name) {
   return std::nullopt;
 }
 int make(const char* name, const char* song) {
-  kit::stereo music = kit::stand_in(40);
-  if (song) {
+  const int seconds = song ? std::atoi(song) : 40;
+  const bool made_up = !song || std::to_string(seconds) == song;
+  if (made_up && (seconds < 1 || seconds > 40))
+    return fail("a made-up song has 1 to 40 seconds");
+  kit::stereo music = kit::stand_in(made_up ? seconds : 1);
+  if (!made_up) {
     const auto file = vtr::wav::load(song, {.rate = kit::rate});
     if (!file)
       return fail(std::string(song) + ": " + describe(file.error()));
@@ -117,7 +123,7 @@ int main(int count, char** words) {
   if (count >= 3 && std::strcmp(words[1], "signal") == 0)
     return make(words[2], count > 3 ? words[3] : nullptr);
   if (count < 4 || std::strcmp(words[1], "read") != 0)
-    return fail("kit signal TEST.wav [SONG.wav] | "
+    return fail("kit signal TEST.wav [SONG.wav | SECONDS] | "
                 "kit read TEST.wav CABLE.wav [DEVICE.wav OUT]... [PAGE.html]");
   // After the pairs of names, one more is the page's.
   const bool paged = count > 6 && count % 2 != 0;

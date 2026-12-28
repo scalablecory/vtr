@@ -110,10 +110,12 @@ inline alignment align(std::span<const double> x, double fs, const score& what) 
       };
       offsets_at(pace);
       now.skips.clear();
-      for (std::size_t i = 1; i < offsets.size(); ++i)
-        if (std::fabs(offsets[i] - offsets[i - 1]) > 1)
-          now.skips.push_back({what.marks[now.found[i - 1]], what.marks[now.found[i]],
-                               offsets[i] - offsets[i - 1]});
+      // More than a clock that wanders may do: one frame, and one more for 20 s in between.
+      for (std::size_t i = 1; i < offsets.size(); ++i) {
+        const double from = what.marks[now.found[i - 1]], to = what.marks[now.found[i]];
+        if (std::fabs(offsets[i] - offsets[i - 1]) > 1 + 0.05 * (to - from))
+          now.skips.push_back({from, to, offsets[i] - offsets[i - 1]});
+      }
       if (now.skips.empty() && places.size() > 2) { // a straight line through all
         double st = 0, sp = 0, stt = 0, stp = 0;
         const double many = static_cast<double>(places.size());

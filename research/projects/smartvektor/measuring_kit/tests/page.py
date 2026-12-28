@@ -18,7 +18,7 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     for name in ('kit.cpp', 'tests/simulate.cpp'):
         run.build(HERE.parent / name)
-    run.run(run.KIT, 'signal', folder / 'test.wav')
+    run.run(run.KIT, 'signal', folder / 'test.wav', run.SONG)
     cable, _ = run.recorded(folder, 'cable', run.SIMULATE,
                             ['begin=1.2', 'ppm=50', 'volume=-2', 'seed=2'])
     pairs = []

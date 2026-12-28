@@ -314,15 +314,14 @@ int main(int c, char** v) {
     if (i >= lead && i < lead + 4 * n) {
       const long m = long(i - lead) / 4;
       const int h = int((i - lead) % 4);
-      for (int ch = 0; ch < 2; ++ch) {
-        double a = 0;
-        for (int j = -HW; j <= HW; ++j) {
-          const long w = m + j;
-          if (w >= 0 && w < long(n))
-            a += in[ch][size_t(w)] * kk[h][j + HW];
-        }
-        x[ch] = a;
+      const long first = std::max(m - HW, 0L), last = std::min(m + HW, long(n) - 1);
+      double a = 0, b = 0;
+      for (long w = first; w <= last; ++w) {
+        const double by = kk[h][w - m + HW];
+        a += in[0][size_t(w)] * by;
+        b += in[1][size_t(w)] * by;
       }
+      x[0] = a, x[1] = b;
     }
     const double t = double(i) / FS - begin;
     if (!clean)
