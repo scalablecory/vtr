@@ -216,8 +216,8 @@ What a program links, in bytes, over the same program with the device alone (Cla
 
 | the program | code | constants |
 |---|---|---|
-| calls `append()`, for names in every alphabet | 240,128 | 11,208 |
-| the same with `fat::ascii_letters` | 239,552 | 10,480 |
+| calls `append()`, for names in every alphabet | 240,304 | 11,208 |
+| the same with `fat::ascii_letters` | 239,728 | 10,480 |
 | and calls `list()` | +5,792 | +128 |
 | or calls `keep()` | +8,864 | +176 |
 | calls `load()` alone, and so has no code that writes | 115,408 | 8,984 |
