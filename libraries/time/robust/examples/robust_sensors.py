@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
 import example_trouble  # noqa: E402
 
-r =random.Random(7)
+r = random.Random(7)
 if sys.argv[2] == 'freezer':
     lines = []
     for minute in range(1440):

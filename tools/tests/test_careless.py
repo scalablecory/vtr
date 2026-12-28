@@ -96,7 +96,7 @@ class Careless(unittest.TestCase):
         got = self.tries('[ -s "$1" ] || exec sleep 60\necho read', FILES + '"$1" from.txt')
         self.assertEqual(got['an empty from.txt'][0], 'bad')
         self.assertIn('no end', got['an empty from.txt'][1])
-        self.assertEqual(got['no name'][0], 'look') # a server without arguments serves
+        self.assertEqual(got['no name'][0], 'look')  # a server without arguments serves
 
     def test_a_file_that_is_there_already_can_be_the_output(self):
         got = self.tries(USAGE + READ + SAME + COPY,

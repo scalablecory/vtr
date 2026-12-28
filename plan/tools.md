@@ -2896,14 +2896,13 @@ Done:
     with a line that names the file.
   - [ ] `mutate.py --only N -p nosuch` ignores the preset for an entry with a `cmd`.
   - [ ] `check.py test --plan` ignores `--repeat`, `--show` and `--yes`.
-- [ ] **N161.** `py_lint.py` reports an operator with a space on one side only
-  (`lines =[`). An Edit whose strings end in a space loses it: six lines of tools batch 24
-  came out so, and no lint looks at spaces. A scan by `tokenize` of the `=`, `+=`, `-=`
-  and comparison operators with both neighbors on one line finds 10 such lines in 732
-  files, each a fault, and no false alarm. Beside those six they are in
-  `libraries/time/robust/examples/robust_sensors.py`, `tools/winvm/proof.py`,
-  `tools/x509-certs/generate.py` and `research/blue-edge-in-oklch/blue_edge.py`.
-  (Self-review of tools batch 24, 2026-12-27.)
+- [x] **N161.** `py_lint.py` reports an operator with a space on one side only
+  (`lines =[`), a comment one space behind code, and a comma without a space in a file that
+  has them elsewhere. An Edit whose strings end in a space loses it: six lines of tools
+  batch 24 came out so, and no lint looked at spaces. Over all 734 files it found 14 lines,
+  each a fault and now repaired, and gave no false alarm. (Self-review of tools batch 24,
+  2026-12-27.)
+  - [x] A file or a commit that is not there is named, and nothing passes (exit 2).
 - [ ] **N159.** A test sees the same settings however it is run. `check.py test NAME` sets
   `PYTHONUNBUFFERED` for it; `--repeat`, ctest and `ci.sh` do not. `fridge_first_runs`
   failed under the first alone, each time, and passed 4 of 4 with `--repeat`, which
