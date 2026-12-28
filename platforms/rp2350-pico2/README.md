@@ -98,7 +98,7 @@ processor stands still with the lamp dark, until a watchdog ends that.
   voltage, the access rules and two more, which the start-up does not write. Pulling the
   plug ends them; `tests/README.md` has the whole list.
 
-## To try on the first board
+### To try on the first board
 
 No Pico 2 has run this yet. What neither the datasheet nor a model tells, about
 `usb_text`:
