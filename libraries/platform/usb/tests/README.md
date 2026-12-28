@@ -37,6 +37,14 @@ The simulated host keeps each endpoint's data toggle on the device's side: a pac
 the wrong one is lost and counted (`toggle_mismatches`), so a class driver that clears a
 halt without going back to DATA0 fails its test.
 
+## usb_pull_out_test
+
+`tests/usb_pull_out_test.cpp`, one case: 500 seeds of `sim::search`. A network adapter
+sends and reads, becomes busy and is pulled out, and the program detaches the driver, each
+at a moment that the seed chooses. Every transfer ends before `detach()` returns, no buffer
+is lost, each frame that was taken arrives, is counted as an error or was canceled, and the
+adapter works when it is plugged in again. Its mutations are in `pull_out_mutations.json`.
+
 ## usb_hid_test
 
 `tests/hid_test.cpp`: the boot keyboard's interface and endpoint, report parsing, the

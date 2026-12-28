@@ -153,6 +153,7 @@ Footprint gate: `usb_footprint`.
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) and
   `tests/usb_hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
   `tests/sim_bench.hpp` is the simulated bus they share.
+- `tests/usb_pull_out_test.cpp`: an adapter pulled out at any moment, over 500 seeds.
 - `tests/usb_refused_test.cpp`: refused coroutine frames, over
   `vtr/allocators/testing/refused_frames.hpp`, a default pool that a test can empty.
 - `tests/usb_shared_bus_test.cpp`: two hubs, one behind the other, on a `shared_bus`.

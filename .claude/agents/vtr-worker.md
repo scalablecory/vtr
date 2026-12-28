@@ -382,7 +382,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   the code and answer each with a test yourself; the reader gets the list and what is
   left. For whatever has two halves or shares a port, the list is a table: every way to
   end against everybody who is still there. For a device: what if it was already so before
-  the program began, stops in the middle, or never stops?
+  the program began, stops in the middle, or never stops? For what judges (a test helper,
+  a check, a gate): each thing that it can be asked against each way in which it could
+  stay silent, and each sentence that it prints against what else could be so. A finding
+  is repaired as its cell of such a table, not as the reader's case.
 - A sentence with "never", "none" or "always" in a README or a header is tried in every
   fallback branch, with the ways it can fail listed first. A hazard named in the README is
   no test of it.

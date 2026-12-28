@@ -23,13 +23,15 @@ if(WIN32 AND VTR_BUILD_TESTS)
   # A case whose child takes other steps must end the program and say so; a program that went
   # on would report its cases instead.
   foreach(steps IN ITEMS "another call" "another order" "no call" "an early panic"
-      "an early crash")
+      "an early crash" "an inner call")
     string(REPLACE " " "_" name "testing_child_steps_${steps}")
     add_test(NAME ${name} COMMAND testing_child_steps_test ${steps})
     set_tests_properties(${name} PROPERTIES TIMEOUT 60
       PASS_REGULAR_EXPRESSION "panics.hpp.*this test program ends here"
       FAIL_REGULAR_EXPRESSION "test\\(s\\)" LABELS "build-target:testing_child_steps_test")
   endforeach()
+  set_tests_properties(testing_child_steps_an_inner_call PROPERTIES
+    PASS_REGULAR_EXPRESSION "made a child call of its own.*this test program ends here")
   # A test program that an exception ends says which it was.
   function(names_exception name filter says)
     add_test(NAME ${name} COMMAND testing_child_steps_test ${filter})

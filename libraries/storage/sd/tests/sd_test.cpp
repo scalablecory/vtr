@@ -569,38 +569,15 @@ struct injecting_host {
   }
 };
 
-struct inj_fixture {
+struct inj_fixture : sim::test_bench {
   explicit inj_fixture(sd::testing::card_options o = {}) : sc(o) {}
   sim_card sc;
   sim_host host{sc};
   injecting_host ih{sc, host};
-  sim::world w;
-  sim::virtual_clock clock{w};
-  exec::executor ex{time::clock_ref(clock)};
-  sd::card<injecting_host, exec::executor> card{ih, ex};
+  sd::card<injecting_host, exec::executor> card{ih, loop};
   aligned_pool buffers;
 
-  bool run(task<void> t) {
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
-    for (int spins = 0; !hook.done; ++spins) {
-      if (spins > 2'000'000)
-        return false;
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= ih.poll();
-      if (progress)
-        continue;
-      const time::instant d = ex.next_timer();
-      if (d == time::instant::max())
-        return false;
-      w.wait(d);
-    }
-    return true;
-  }
+  bool run(task<void> t) { return try_run(std::move(t), limit, ih) == end::done; }
 };
 
 template <class C>

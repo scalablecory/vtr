@@ -1,4 +1,6 @@
 // run_in_child (panics.hpp) by fork: the child is a copy of the test at the call.
+#include "child.hpp"
+
 #include <vtr/testing/panics.hpp>
 
 #include <csignal>
@@ -31,6 +33,7 @@ child_end run_in_child(void (*call)(void* context), void* context, bool capture)
       ::close(fds[0]);
       ::close(fds[1]);
     }
+    child_begins();
     call(context);
     exit_child(0);
   }

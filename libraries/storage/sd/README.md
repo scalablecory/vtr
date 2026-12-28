@@ -174,16 +174,16 @@ each card kind and each init failure, the block contract suite for SDHC and SDSC
 every error path (timeouts, CRC, status error bits, busy, removal, a controller that never
 completes, cancellation), programming errors, and a card pulled and put back; and in
 `sd_high_speed_test.cpp` the switch, its refusals and failures, the contract at 50 MHz and
-the fall-back; in `sd_exchange_test.cpp` a card exchanged while idle, within a write and
-within the switch. `sd_refused_test`: requests whose coroutine frames are refused;
-`sd_frames`: the frames' sizes. `sd_volume_test`: a FAT volume over either card, through
-`io::legacy_block_device`, one whose card is exchanged within a sync, a `fat::drive` that
-looks for either card by itself and tells the next one that is put in, and a locked card,
-which only a slot that obeys the switch refuses to write. `sdhci_test`
-runs the same card driver behind the SDHCI register model, and `rpi_3b_sd_qemu` against
-QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers. Per-test evidence:
-`tests/README.md`; mutation specs, each killed by the test it names:
-`tests/mutations.json`.
+the fall-back; in `sd_exchange_test.cpp` a card exchanged while idle, within the switch,
+within a write, and at any block of ten pages (500 seeds). `sd_refused_test`: requests
+whose coroutine frames are refused; `sd_frames`: the frames' sizes. `sd_volume_test`: a
+FAT volume over either card, through `io::legacy_block_device`, one whose card is
+exchanged within a sync, a `fat::drive` that looks for either card by itself and tells the
+next one that is put in, and a locked card, which only a slot that obeys the switch
+refuses to write. `sdhci_test` runs the same card driver behind the SDHCI register model,
+and `rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile
+answers. Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it
+names: `tests/mutations.json`.
 
 ## Benchmarks
 
