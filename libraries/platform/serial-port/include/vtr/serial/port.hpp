@@ -44,6 +44,16 @@
 // that lasts loses characters, which is told as `lost`: 16 characters are 1.4 ms at 115,200 baud.
 //
 // One task reads at a time. The port is not for two contexts, and not for an interrupt handler.
+//
+// IT SENDS TOO, over a UART whose driver is a serial::sender (sender.hpp):
+//
+//   co_await port.write(time, label);                                      // a label printer
+//   const auto weight = co_await port.ask(time, "S\r\n", room, seconds(2)); // a scale
+//
+// `time` is the program's exec::executor, or another io::timer_service. The loop goes on meanwhile,
+// and reading does. A write ends when its last character has left the pin, not when it lies in the
+// UART: a UART whose clock is off takes a short question all the same. Whether a device heard it
+// only the device can tell: with an unplugged cable a write ends well.
 #pragma once
 
 #include <array>
@@ -55,9 +65,12 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/serial/receiver.hpp>
+#include <vtr/serial/sender.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::serial {
@@ -126,6 +139,35 @@ public:
   // The same, or nothing once `stop` was requested. No line is lost by that.
   [[nodiscard]] next_line<true> read_line(std::span<char> room, io::cancel_token stop) noexcept;
 
+  // Sends `text` as it is, all of it (the comment above). Its characters stay as they are, and
+  // alive, until the write has ended; a text made in the same `co_await` does. Of several tasks
+  // that write each text goes out whole, one after the other. The write is a coroutine with a frame
+  // of its own.
+  // Throws: `io_failure` (timed_out, write_error::stands_still) when the UART sends nothing for as
+  // long as 128 characters take and line_pause() more; `state_conflict` (closed) when the port is
+  // not started, or is stopped or started anew meanwhile, which is told at the next look. After
+  // both, the device may have a part of the text.
+  template <io::timer_service Time>
+  [[nodiscard]] task<void> write(Time& time, std::string_view text)
+    requires sender<Uart>;
+  // The same, and false once `stop` was requested: the device may have a part of the text, and what
+  // the UART holds still goes out. True: all of it was sent.
+  template <io::timer_service Time>
+  [[nodiscard]] task<bool> write(Time& time, std::string_view text, io::cancel_token stop)
+    requires sender<Uart>;
+
+  // Sends `question` and gives the next line that comes after it, in `room`, or nothing when none
+  // has come `patience` after the question was out. Lines that came before are thrown away, and one
+  // that is on its way is dropped (`cut`). `question` and `room` outlive the call. Right after a
+  // start() it waits for line_pause() first, as an answer would be taken for the rest of a line. AN
+  // ANSWER THAT COMES LATER THAN `patience` IS THE NEXT QUESTION'S, when that one is asked before
+  // it is here: be patient for longer than the device ever takes. Throws: as write(). Panics when
+  // another task waits for a line.
+  template <io::timer_service Time>
+  [[nodiscard]] task<std::optional<std::string_view>>
+  ask(Time& time, std::string_view question, std::span<char> room, time::duration patience)
+    requires sender<Uart>;
+
   // For the loop: takes what has come, and resumes who waits for it. False: nothing was to do. A
   // pause in a line is seen by a call that finds nothing, so by one at next_deadline().
   bool poll() noexcept;
@@ -157,6 +199,11 @@ private:
   std::optional<std::size_t> give(std::span<char> room) noexcept;
   bool resume_waiter() noexcept;
 
+  class turn; // a write's
+  template <bool Stops, io::timer_service Time>
+  auto send_all(Time& time, std::string_view text, io::cancel_token stop)
+      -> task<std::conditional_t<Stops, bool, void>>;
+
   time::clock_ref clock_;
   [[no_unique_address]] Uart uart_;
   waiter* waiter_ = nullptr;
@@ -171,10 +218,13 @@ private:
   bool settling_ = false; // no character has come since start(), and settled_ is not reached
   bool dropping_ = false; // until the next line end
   bool after_cr_ = false; // an LF now belongs to the CR before it
+  bool writing_ = false;  // a write has its turn
+  bool wanted_ = false;   // another has waited for one since the last turn began
   line_stats stats_{};
   std::array<char, Characters> kept_;
 };
 
 } // namespace vtr::serial
 
-#include <vtr/serial/detail/port_impl.hpp> // IWYU pragma: export
+#include <vtr/serial/detail/port_impl.hpp>       // IWYU pragma: export
+#include <vtr/serial/detail/port_write_impl.hpp> // IWYU pragma: export

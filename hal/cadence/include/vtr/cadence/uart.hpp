@@ -28,7 +28,9 @@ struct baudgen : regs::reg<0x18, std::uint32_t, regs::access::rw> {};
 struct rxwm : regs::reg<0x20, std::uint32_t, regs::access::rw> {};
 struct sr : regs::reg<0x2c, std::uint32_t, regs::access::ro> {};
 using rx_empty = regs::field<sr, 1, 1>;
+using tx_empty = regs::field<sr, 3, 1>; // the FIFO; the last character may still be on the wire
 using tx_full = regs::field<sr, 4, 1>;
+using tx_active = regs::field<sr, 11, 1>; // one is on the wire
 struct fifo : regs::reg<0x30, std::uint32_t, regs::access::rw> {};
 struct bauddiv : regs::reg<0x34, std::uint32_t, regs::access::rw> {};
 } // namespace vtr::cadence::uart_regs
@@ -97,6 +99,12 @@ public:
   [[nodiscard]] bool room() noexcept { return !r_.template get<uart_regs::tx_full>(); }
   void send(char byte) noexcept {
     r_.template write<uart_regs::fifo>(static_cast<std::uint8_t>(byte));
+  }
+  // Whether all that was sent has left the pin.
+  [[nodiscard]] bool drained() noexcept {
+    const auto status = r_.template read<uart_regs::sr>();
+    return status.template get<uart_regs::tx_empty>() != 0 &&
+           status.template get<uart_regs::tx_active>() == 0;
   }
   // Waits for room, for each character anew. True if the character went into the FIFO.
   bool put(char c) noexcept {

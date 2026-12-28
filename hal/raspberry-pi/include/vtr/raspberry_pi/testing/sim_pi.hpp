@@ -22,7 +22,8 @@
 // with sd's card, of arm's PL011, and of dwc2, behind one set of registers, and has what one of
 // them does to another:
 //  - the card is reached only while its six pins belong to the controller;
-//  - what serial_sends() sends to pin 10 of the header is received while that pin is the PL011's;
+//  - what serial_sends() sends to pin 10 of the header is received while that pin is the PL011's,
+//    and what the program writes leaves pin 8 at the baud rate, into serial_heard;
 //  - the USB controller's registers read 0, and take nothing, until the firmware has switched it
 //    on;
 //  - the card's clock is the firmware's, and the controller says nothing of it;
@@ -41,7 +42,9 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/arm/testing/pl011_model.hpp>
 #include <vtr/bcm2835/pins.hpp>
@@ -226,6 +229,7 @@ public:
   explicit sim_pi(World& world, const sim_options& how = {})
       : slot(card, how.slot), usb(mappings, how.usb), world_(&world) {
     memory::used = 0;
+    serial.step_on_fr = false; // the world's time moves it
     mailbox.find_words = [](std::uint32_t bus) {
       return memory::words_at(bus - pi3.ram_on_the_bus);
     };
@@ -278,6 +282,12 @@ public:
       });
     }
   }
+  // What the device at the header has heard from pin 8, and what it does with each line of it:
+  //   chip.on_serial_line = [&](std::string_view line) { if (line == "S") chip.serial_sends(...);
+  //   };
+  std::string serial_heard{};
+  std::function<void(std::string_view)> on_serial_line{};
+  bool serial_stands_still = false; // the UART's clock is off, and nothing leaves it
   // The baud rate that the program has set, from the firmware's clock and the PL011's divisor in
   // 64ths (DDI 0183 3.3.6); 115,200 before it has.
   [[nodiscard]] std::uint32_t serial_baud() const {
@@ -384,6 +394,27 @@ private:
     counted_ = ticks;
   }
 
+  // What has left pin 8 since it was last looked at.
+  void send_serial() {
+    const time::instant now = world_->now();
+    const time::duration each = serial::testing::character_time(serial_baud());
+    while (!serial.tx.empty() && !serial_stands_still && now - serial_moved_ >= each) {
+      serial.step();
+      serial_moved_ += each;
+      const char c = static_cast<char>(serial.wire.back());
+      if (!serial_is_wired())
+        continue;
+      serial_heard += c;
+      if (c != '\r' && c != '\n')
+        serial_line_ += c;
+      else if (const std::string line = std::exchange(serial_line_, {});
+               !line.empty() && on_serial_line)
+        on_serial_line(line);
+    }
+    if (serial.tx.empty() || serial_stands_still)
+      serial_moved_ = now;
+  }
+
   template <class T>
   T read(std::uint32_t from, std::uint32_t offset) {
     switch (from) {
@@ -395,6 +426,7 @@ private:
     case block::pins:
       return pins.s.bus().template read<T>(offset);
     case block::serial:
+      send_serial();
       return serial.bus().template read<T>(offset);
     case block::card:
       return slot.bus().template read<T>(offset);
@@ -419,6 +451,7 @@ private:
     case block::pins:
       return pins.s.bus().template write<T>(offset, value);
     case block::serial:
+      send_serial();
       return serial.bus().template write<T>(offset, value);
     case block::card:
       return slot.bus().template write<T>(offset, value);
@@ -434,8 +467,10 @@ private:
   World* world_;
   line_board lines_{};
   time::instant worked_at_{};
-  time::instant serial_free_{}; // when the device at the serial port has sent all of it
-  std::int64_t counted_ = 0;    // the watchdog's ticks of the world's time so far
+  time::instant serial_free_{};  // when the device at the serial port has sent all of it
+  time::instant serial_moved_{}; // when a character last left pin 8, or none was there to leave
+  std::string serial_line_{};    // that is leaving
+  std::int64_t counted_ = 0;     // the watchdog's ticks of the world's time so far
   std::vector<std::byte> picture_{};
 };
 

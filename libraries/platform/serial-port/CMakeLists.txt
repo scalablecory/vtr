@@ -6,6 +6,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # fulfils, and a simulated UART for tests.
 vtr_library(NAME serial-port KIND portable HEADER_ONLY DEPS core coro time async-io)
 vtr_test(NAME serial_port_test SOURCES tests/serial_port_test.cpp DEPS serial-port)
+vtr_test(NAME serial_port_write_test SOURCES tests/serial_port_write_test.cpp
+  DEPS serial-port executor random simulation)
 vtr_fuzz(NAME serial_port_fuzz SOURCES fuzz/serial_port_fuzz.cpp DEPS serial-port
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME serial_port_bench SOURCES benchmarks/serial_port_bench.cpp DEPS serial-port)

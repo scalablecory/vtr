@@ -71,7 +71,13 @@ struct aux_model {
   std::deque<std::uint8_t> received;
   unsigned fifo_room = 8; // bytes the transmit FIFO takes before it reports full
   bool drains = true;     // the FIFO empties as fast as it is written
-  bool overrun = false;   // a character was lost: LSR bit 1, until LSR is read
+  bool on_wire = false;   // a character has left the FIFO and is not out yet
+  // Without `drains`: the time of one character passes on the wire.
+  void passes() {
+    on_wire = fifo_room < 8;
+    fifo_room += on_wire ? 1 : 0;
+  }
+  bool overrun = false; // a character was lost: LSR bit 1, until LSR is read
   // A character from the line: lost when eight are waiting.
   void arrives(char byte);
   aux_model();
