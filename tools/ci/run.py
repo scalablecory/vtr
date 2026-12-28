@@ -574,6 +574,10 @@ def stage_build(preset, dl, dry, log=None, select=None, only=None, named=None):
         return Result('left', 'build unfinished', log)
     if rc:
         return Result('FAIL', 'build', log, excerpt(log))
+    # A build relinks test programs and libraries: the stats cached before it are of the
+    # old files, so a fingerprint computed later in this process would name them and not
+    # what runs (and what a fresh process, as status is, computes).
+    _stat_cache.clear()
     return None
 
 
