@@ -2,7 +2,7 @@
 
 # Raspberry Pi Pico 2 (RP2350): support
 
-**Hardware: 8 modeled, 2 unstarted, 1 not needed.** Libraries: 2 modeled, 20 host-tested.
+**Hardware: 13 modeled, 2 unstarted, 1 not needed.** Libraries: 2 modeled, 16 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 Programs for a Raspberry Pi Pico 2, on one of the RP2350's Cortex-M33 cores. No program has run on a board: QEMU has no RP2350. The start-up was booted on QEMU's `mps2-an505`, another board with the same kind of processor, and the programs run on a simulated Pico 2 made of register models.
@@ -18,10 +18,15 @@ See [the board's README](../../platforms/rp2350-pico2/README.md), [its bring-up 
 | Timer, and sleep until an event | **modeled** | [`pico2`](../../hal/pico2/README.md), [`rp2350`](../../hal/rp2350/README.md) | `pico2_computer_test` | - |
 | GPIO outputs and the board's lamp | **modeled** | [`pico2`](../../hal/pico2/README.md), [`rp2350`](../../hal/rp2350/README.md) | `pico2_computer_test` | - |
 | I2C | **modeled** | [`rp2350`](../../hal/rp2350/README.md), [`designware`](../../hal/designware/README.md) | `rp2350_i2c_test` | - |
+| SPI | **modeled** | [`pico2`](../../hal/pico2/README.md), [`rp2350`](../../hal/rp2350/README.md), [`spi`](../../libraries/platform/spi/README.md) | `pico2_spi_test` | - |
+| Voltages at three pins, and the chip's temperature | **modeled** | [`pico2`](../../hal/pico2/README.md), [`rp2350`](../../hal/rp2350/README.md), [`adc`](../../libraries/platform/adc/README.md) | `pico2_adc_test` | - |
+| PWM | **modeled** | [`pico2`](../../hal/pico2/README.md), [`rp2350`](../../hal/rp2350/README.md), [`pwm`](../../libraries/platform/pwm/README.md) | `pico2_pwm_test` | - |
+| Watchdog | **modeled** | [`pico2`](../../hal/pico2/README.md), [`rp2350`](../../hal/rp2350/README.md) | `pico2_pwm_test`, `rp2350_watchdog_test` | - |
 | Serial port | **modeled** | [`rp2350`](../../hal/rp2350/README.md), [`arm`](../../hal/arm/README.md) | `rp2350_uart_test` | - |
 | DMA | **modeled** | [`rp2350`](../../hal/rp2350/README.md), [`barrier`](../../hal/barrier/README.md) | `rp2350_dma_test` | - |
 | Sound for an I2S amplifier, by PIO and DMA | **modeled** | [`pico2`](../../hal/pico2/README.md), [`rp2350`](../../hal/rp2350/README.md), [`i2s`](../../libraries/platform/i2s/README.md) | `pico2_sound_test` | - |
-| USB | **unstarted** | - | In no plan item | - |
+| USB, as a serial port that a computer sees | **modeled** | [`pico2`](../../hal/pico2/README.md), [`rp2350`](../../hal/rp2350/README.md), [`usb-device`](../../libraries/platform/usb-device/README.md) | `pico2_usb_text_test`, `rp2350_usb_device_test` | - |
+| USB, as a host for devices | **unstarted** | - | In no plan item | - |
 | Second core and the Hazard3 cores | **unstarted** | - | In no plan item | - |
 | Network | **not needed** | - | the board has none | - |
 
@@ -32,4 +37,4 @@ What `pico2_blink` links, by the build files.
 | Level | Component | Evidence |
 |---|---|---|
 | **modeled** | [`coro`](../../libraries/core/coro/README.md), [`executor`](../../libraries/io/executor/README.md) | `rp2350_pico2_examples_test` |
-| **host-tested** | [`adc`](../../libraries/platform/adc/README.md), [`allocators`](../../libraries/core/allocators/README.md), [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`charconv`](../../libraries/core/charconv/README.md), [`core`](../../libraries/core/core/README.md), [`cxxabi`](../../libraries/core/cxxabi/README.md), [`gpio`](../../libraries/platform/gpio/README.md), [`i2c`](../../libraries/platform/i2c/README.md), [`machine`](../../libraries/platform/machine/README.md), [`pools`](../../libraries/core/pools/README.md), [`pwm`](../../libraries/platform/pwm/README.md), [`regs`](../../libraries/platform/regs/README.md), [`serial-bus`](../../libraries/platform/serial-bus/README.md), [`serial-port`](../../libraries/platform/serial-port/README.md), [`spi`](../../libraries/platform/spi/README.md), [`time`](../../libraries/core/time/README.md), [`unwind`](../../libraries/core/unwind/README.md), [`usb`](../../libraries/platform/usb/README.md), [`usb-device`](../../libraries/platform/usb-device/README.md) | its own tests |
+| **host-tested** | [`allocators`](../../libraries/core/allocators/README.md), [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`charconv`](../../libraries/core/charconv/README.md), [`core`](../../libraries/core/core/README.md), [`cxxabi`](../../libraries/core/cxxabi/README.md), [`gpio`](../../libraries/platform/gpio/README.md), [`i2c`](../../libraries/platform/i2c/README.md), [`machine`](../../libraries/platform/machine/README.md), [`pools`](../../libraries/core/pools/README.md), [`regs`](../../libraries/platform/regs/README.md), [`serial-bus`](../../libraries/platform/serial-bus/README.md), [`serial-port`](../../libraries/platform/serial-port/README.md), [`time`](../../libraries/core/time/README.md), [`unwind`](../../libraries/core/unwind/README.md), [`usb`](../../libraries/platform/usb/README.md) | its own tests |

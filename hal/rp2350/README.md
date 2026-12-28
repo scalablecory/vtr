@@ -148,6 +148,10 @@ Footprint gate: `rp2350_footprint`.
   period, so no pulse is cut; a new period or polarity goes through the inactive level.
   The outputs have one period: another one is `unsupported` while the other output is
   enabled. It raises its interrupt only while an apply waits for a wrap.
+- `vtr/rp2350/adc.hpp`: `adc_block`, the converter (12.4) as `adc`'s controller: four
+  inputs and the chip's temperature sensor (bodies in `detail/adc_impl.hpp`). A read holds
+  the core for its conversion; a capture paces itself, and its FIFO raises the interrupt.
+  Requests are served in the order in which they came.
 - `vtr/rp2350/watchdog.hpp`: `watchdog<B>` (12.9), a countdown that starts the whole chip
   anew but for its oscillators. `prepare` sets its tick and stops one that already runs,
   `start` begins the count again, `started_the_chip` says whether it was the cause. Its
@@ -162,17 +166,16 @@ Footprint gate: `rp2350_footprint`.
   has frozen go to the levels that it is given (`pin_levels`); the others are let go.
 - `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's
   own and for a board's twin: `testing/clocks_model.hpp` (its longer bodies in
-  `testing/detail/clocks_model_impl.hpp`), `testing/models.hpp` (the timer
-  and the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp`
-  (bodies in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
-  `testing/i2c_model.hpp`, `testing/dma_model.hpp` (bodies in
-  `testing/detail/dma_model_impl.hpp`), `testing/pwm_model.hpp`,
-  `testing/watchdog_model.hpp`, `testing/i2s_ear.hpp` (what an amplifier hears on the three
-  wires of I2S), `testing/usb_device_model.hpp` (the USB controller at the end of a
-  simulated cable; bodies in `testing/detail/usb_device_model_impl.hpp`),
-  `testing/ticks_model.hpp` (the tick generators, which
-  `pico2`'s simulated board uses), and `testing/model_bus.hpp`, the bus with the atomic
-  aliases under all of the others.
+  `testing/detail/clocks_model_impl.hpp`), `testing/models.hpp` (the timer and the GPIO,
+  with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp` (bodies in
+  `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`, `testing/i2c_model.hpp`,
+  `testing/dma_model.hpp` (bodies in `testing/detail/dma_model_impl.hpp`),
+  `testing/pwm_model.hpp`, `testing/adc_model.hpp`, `testing/watchdog_model.hpp`,
+  `testing/i2s_ear.hpp` (what an amplifier hears on the three wires of I2S),
+  `testing/usb_device_model.hpp` (the USB controller at the end of a simulated cable;
+  bodies in `testing/detail/usb_device_model_impl.hpp`), `testing/ticks_model.hpp` (the
+  tick generators, which `pico2`'s simulated board uses), and `testing/model_bus.hpp`, the
+  bus with the atomic aliases under all of the others.
 - `tests/dma_model.hpp`: only includes the DMA model, for an old path.
 
 ## Ownership, cancellation, allocation
@@ -200,7 +203,9 @@ by the caller, whose deadline ends them (`abort`, `abort_exchange`). `gpio_bank:
 reads one register for each eight pins of which one is waited for, and none otherwise.
 Under `i2c::immediate` and `spi::immediate` a transaction holds the core until it is done.
 An `apply` of `pwm_slice` waits for a wrap without a limit: the counter runs from the
-processor's own clock. A watchdog counts up to 16.7 seconds.
+processor's own clock. A watchdog counts up to 16.7 seconds. The converter's start and
+each conversion have a bound, and a capture waits for the time of 16 samples and `slack`
+until the next one comes; after that the request ends as `timeout`.
 
 ## Known hazards
 - XIN changes while the ROSC runs the chip: `switch_reference`'s `change_xin` runs with
@@ -215,6 +220,11 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
 - The edge capture's count is 32 bits of two-cycle units: it wraps every 2^33 clk_sys
   cycles (57 s at 150 MHz). `resolve` is right while captures are read within that time
   of their edge.
+- An access to the converter while clk_adc stands still ends in a bus fault after 65,535
+  cycles (2.1.4). No driver can turn that into an error: run the clock before `start()`.
+- `adc_block` assumes what the datasheet leaves open: how soon the converter is ready, how
+  long the sensor settles, that switching it off and on revives one that hangs. The table
+  is in the header.
 - A PWM output goes on when the program stands still or has panicked: use the watchdog
   where that does harm.
 - `pwm_slice` assumes that TOP and CC, written while the slice is stopped, are in effect
@@ -261,6 +271,8 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
   than the defaults. In `gpio_bank`: `pin_mux` and `pad_control` (they are `gpio`'s).
 - PWM: phase-correct counting, counting the edges of a pin, the divider's sixteenths,
   slices 8 to 11, PWM's DMA requests and its second interrupt line.
+- ADC: round robin over several inputs, 8-bit samples, DMA, and the four further inputs of
+  the larger package.
 - Watchdog: its scratch registers, a reset of single blocks (RESETS' WDSEL), and a choice
   of what pauses it: a debugger that holds core 0 or uses JTAG does, one at core 1 does
   not.
@@ -289,6 +301,9 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   the two masters under `i2c::immediate` and `spi::immediate`.
 - `rp2350_pwm_test` (17 cases): `pwm`'s contract suite with and without the interrupt,
   each period and duty on the pins, that no pulse is cut, two outputs of one counter.
+- `rp2350_adc_test` (22 cases): `adc`'s contract suite by interrupt and polled, the
+  registers and the formula as the datasheet has them, rates, lost samples, a converter
+  that never gets ready, hangs, or has no clock, and tasks that end while they wait.
 - `rp2350_watchdog_test` (7 cases): the end of the count, what it resets, a tick that does
   not start, one that an earlier program left running.
 - `rp2350_usb_device_test` (27 cases): a host meets the device and reads its text, at each

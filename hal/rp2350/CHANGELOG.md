@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `adc.hpp`: `adc_block`, the analogue-to-digital converter as `adc`'s controller, with
+  the chip's temperature sensor, and its model, `testing/adc_model.hpp`. A new dependency
+  on `adc`. Known hazards: an access while clk_adc stands still, and what the datasheet
+  leaves open about the converter.
+  Usage guide unchanged: `pico2` hands it out as a part, and its guide shows it.
 - `usb_device.hpp`: `usb_controller`, the USB controller as a device for `usb-device`, and
   its model at the end of a simulated cable, `testing/usb_device_model.hpp`. A new
   dependency on `usb-device`. Known hazards: what it assumes of flags, aborts and resets,

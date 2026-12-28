@@ -3355,7 +3355,24 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                   finds the six blocks itself. The GPSDO HAT's firmware is 32 bytes longer
                   by it, in its board's constructor alone; the Pico's images 8 to 16 bytes
                   shorter.
-            - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
+            - [x] The ADC, SPI and the chip's own temperature sensor as parts of the list:
+                  `pico::adc<26>`, `pico::temperature` and `pico::spi<18, 19, 16, 17>`
+                  (`pico2_adc_test`, `rp2350_adc_test`, `pico2_spi_test`), and what a list
+                  must not say is refused by the compiler (`pico2_refused_1` to
+                  `pico2_refused_12`). `pico2_dimmer` is a knob and a lamp. Run on
+                  register models only.
+                  - [ ] An SD card on SPI is not supported. It would take the SPI mode in
+                        `sd` (its own commands and answers, CRC7 for the commands before
+                        CRC is off, tokens around a block); a select that stays low over
+                        several transactions, or transactions of 512 bytes and more, where
+                        `spi` has 64; ones on MOSI while the program reads, where the
+                        driver sends zeros (the byte to send belongs in `serial-bus`'s
+                        interface); and 74 clocks with the select high before the first
+                        command.
+                  - [ ] On the first board: how far the chip's temperature and a known
+                        voltage are off, and how long the first reading after `start()`
+                        is wrong. The header of `hal/rp2350`'s converter lists what the
+                        datasheet leaves open.
             - [x] Text over the USB cable that powers the board (decision 0280):
                   `pico::usb_text` in the list, over the new `usb-device` and a driver of
                   the RP2350's controller. The program never waits for a computer, who
