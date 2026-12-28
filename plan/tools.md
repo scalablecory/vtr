@@ -2968,6 +2968,16 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
+  prints the others shortest first, each with its price. Its first full runs took 228 s in
+  four gates and found nothing; a line of what it had not run named the test that failed
+  an hour later, and nobody read it. (N176 to N178: from the self-review of a vault and
+  the passwords of users, 2026-12-28.)
+- [ ] **N177.** `check.py test` and the gate say when a test's time on linux-gcc, times
+  what the standalone build takes for others, is over its limit: `crypto_vault_runs` took
+  14 s there and ran out of 60 s in the closing gate.
+- [ ] **N178.** `tools/usage` lists the `co_await`s of a guide's example, each with the
+  names that are read before it and used after it. The verdict is a person's.
 - [ ] **N175.** `check.py test NAME --stack 256K`: runs a test's program with a small
   stack, which shows tasks that nest at `-O0` and `-Og` (`drive_bad_days_exfat_test` still
   crashes so on linux-gcc). And a command that writes a `*_runs` test's `.out` file from
