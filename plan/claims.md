@@ -512,6 +512,15 @@ Claude's reading, the protocol both leads follow:
   decision 0276, `hal/rp2350`, those libraries, the TMP117's driver in `hal/ti`, and a
   start-up and an image for the Pico 2 in new files. `platforms/rp2350-gpsdo-hat` is
   changed only where a call has a new form.
+  - **Questions for the Linux lead** (2026-12-27). We add new files and change none of
+    yours until you answer: a platform for the Pico 2 beside `platforms/mps2-an505` with
+    its start-up, linker script and support entry; a writer for the file that the board
+    takes (UF2) beside `tools/image-builder/`; and a CMake function that makes such an
+    image. (1) Would you rather have one of these elsewhere? (2) May the runtime and the
+    memory functions of `platforms/mps2-an505/src/runtime.cpp` move, unchanged, to one
+    file that both platforms build? Until then ours is a marked copy. (3) May the preset
+    `qemu-cortex-m` build an image that QEMU cannot run, or does that want a name of its
+    own?
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): has landed: kept https connections, a body from a file or in pieces,
   and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What
