@@ -469,8 +469,8 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
-  "from": "(contested(c) || unseen_))\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (!looking() && contested(c)) {\n    if (index >= proof_) {",
-  "to": "(contested(c) || unseen_) && false)\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (!looking() && contested(c)) {\n    if (index >= proof_ && false) {",
+  "from": "(contested(c) || unseen_))\n      ++fixed.undecided;\n    return false;\n  }\n  if (!looking() && contested(c)) {\n    if (index >= proof_) {",
+  "to": "(contested(c) || unseen_) && false)\n      ++fixed.undecided;\n    return false;\n  }\n  if (!looking() && contested(c)) {\n    if (index >= proof_ && false) {",
   "test": "exfat_repair_fuzz_replay",
   "why": "the fuzz target sees the files lost when the first set found keeps a contested cluster (both guards go: with either one the repair cuts the other set or refuses)"
  },
@@ -491,8 +491,8 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
-  "from": "    out.proven = out.proven && *used;",
-  "to": "    out.proven = out.proven && (*used || true);",
+  "from": "    out.proven = out.proven && is_used;",
+  "to": "    out.proven = out.proven && (is_used || true);",
   "test": "exfat_check_test",
   "filter": "runs into other files, and keeps them",
   "why": "a set that claims a cluster the bitmap calls free proves none"
@@ -535,7 +535,7 @@
 {"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_torn.hpp", "from": "  return v.finish_set(state) && state.e.hash_ok;", "to": "  return v.finish_set(state);", "test": "exfat_mend_test", "filter": "a wrong checksum and a wrong name or hash is deleted", "why": "a set whose NameHash is wrong too is no torn update"},
 {"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_torn.hpp", "from": "    if (whole && state.e.is_dir() == dirs_)", "to": "    if (whole)", "test": "exfat_mend_test", "filter": "brings a torn directory back, with everything below it", "why": "directories come back before files"},
 {"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_torn.hpp", "from": "  if (!v.l_.valid_cluster(cluster) || marked(cluster))", "to": "  if (!v.l_.valid_cluster(cluster))", "test": "exfat_mend_test", "filter": "first cluster is not its own is deleted", "why": "a recovered file takes no cluster of another"},
-{"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_torn.hpp", "from": "  co_return co_await allocated(cluster);", "to": "  co_return true;", "test": "exfat_mend_test", "filter": "chain ends before a cluster it cannot have", "why": "a recovered file takes no free cluster"},
+{"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_torn.hpp", "from": "  return knows(cluster, out_unowned);", "to": "  out_unowned = true;\n  return true;", "test": "exfat_mend_test", "filter": "chain ends before a cluster it cannot have", "why": "a recovered file takes no free cluster"},
 {"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_torn.hpp", "from": "          kept != entry_type::name)\n", "to": "          kept != entry_type::name && false)\n", "test": "exfat_mend_test", "filter": "a torn directory without a chain ends where its entries do", "why": "a full directory does not take the data behind it"},
 {"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_torn.hpp", "from": "    if (more && *more && set.contiguous && set.is_dir())", "to": "    if (more && *more && set.contiguous && set.is_dir() && false)", "test": "exfat_mend_test", "filter": "a torn directory without a chain ends where its entries do", "why": "a directory without a chain is followed by its entries"},
 {"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_torn.hpp", "from": "set.contiguous ? v.clusters_for(length_found(set))", "to": "set.contiguous ? v.l_.cluster_count", "test": "exfat_mend_test", "filter": "has no more clusters than its length needs", "why": "a file without a chain takes no lost clusters past its length"},

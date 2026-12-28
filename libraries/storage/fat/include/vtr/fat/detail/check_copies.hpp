@@ -160,11 +160,13 @@ task<result<bool>> checker<V, Job>::holds(bool exact)
   if (r.size_mismatches != 0)
     co_return false;
   for (std::uint32_t c = 2; c < geo.cluster_count + 2; ++c) {
-    auto next = co_await v.fat_get(c);
-    if (!next)
-      co_return std::unexpected(next.error());
-    r.free_clusters += *next == 0;
-    if (*next != 0 && *next != geo.bad() && !marked(c))
+    std::uint32_t next = 0;
+    std::uint64_t m = 0;
+    while (!v.fat_peek(c, next, m)) // no coroutine for each cluster: they would nest at -O0
+      if (auto x = co_await v.load(m, kind::fat); !x)
+        co_return std::unexpected(x.error());
+    r.free_clusters += next == 0;
+    if (next != 0 && next != geo.bad() && !marked(c))
       co_return false;
   }
   if (geo.fsinfo_sector == 0 || is_lost(geo.fsinfo_sector))

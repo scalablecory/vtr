@@ -69,6 +69,11 @@ if(VTR_COMPILE_TESTS AND TARGET drive_changed_test)
   set(drive_unusable_flags ${CMAKE_CURRENT_BINARY_DIR}/drive_unusable.flags)
   file(GENERATE OUTPUT ${drive_unusable_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:drive_changed_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  # Never built, and not to be removed: it puts the file in the compile database, where clang-tidy
+  # reads its flags. Without it clang-tidy takes those of the file with the most similar name.
+  add_library(drive_unusable_flags OBJECT EXCLUDE_FROM_ALL tests/drive_unusable.cpp)
+  target_link_libraries(drive_unusable_flags PRIVATE vtr_drive vtr_block vtr_fat vtr_executor)
+  target_compile_definitions(drive_unusable_flags PRIVATE VTR_CASE=0)
   set(drive_unusable_1 "a drive has to know how this device finds a card that was put in")
   set(drive_unusable_2 "this device cannot tell that a card was put in")
   foreach(n RANGE 3)

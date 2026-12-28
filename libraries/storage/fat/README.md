@@ -289,11 +289,12 @@ on a directory of a few thousand slots.
 - Without a cluster size, `format` takes the one that the specification's tables
   (`DskTableFAT16`, `DskTableFAT32`) give for the volume's size, as `mkfs.fat` does, or
   the nearest that fits the type: on a card of 32 GB 16 KiB, two FATs of 8 MB each, and
-  488 KB of bitmap and 49,588 reads to repair it empty. FAT12 gets the smallest that fits.
+  488 KB of bitmap and some 49,600 reads to repair it empty. FAT12 gets the smallest that
+  fits.
 - A repair of a card of 128 GB with 32 KiB clusters, full of files of 4 GB, takes 976 KB
-  of bitmap and 218,083 reads, most of one sector: a minute or more on many cards. When a
-  sector of the FAT is lost, the proof of point 13 takes 98,403 more. A mount does none of
-  this (3 reads).
+  of bitmap and some 218,000 reads, most of one sector: a minute or more on many cards.
+  When a sector of the FAT is lost, the proof of point 13 takes some 98,000 more. A mount
+  does none of this (3 reads).
 - Format takes a power-of-two cluster size up to 128 sectors, a media byte of 0xF0 or
   0xF8 to 0xFF, and a FAT12/16 root of at least one entry (`invalid_argument`).
 - The cache holds at least 4 sectors (`static_assert`), the most a step needs at the same

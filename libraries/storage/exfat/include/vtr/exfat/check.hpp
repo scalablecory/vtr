@@ -172,6 +172,17 @@ struct checker {
   // Whether the bitmap marks `c`. Repairing, a sector of the bitmap that cannot be read counts as
   // all marked, and is written so: what no set has is freed at the end like any lost cluster.
   task<result<bool>> allocated(std::uint32_t c);
+  // The same where the cache has the answer; false: ask allocated(). A loop over clusters asks here
+  // first, and knows_next() before fat_next(), knows_unowned() before unowned(): tasks that end at
+  // once nest on the stack in a build with GCC at -O0.
+  bool knows(std::uint32_t cluster, bool& out_used) noexcept {
+    std::uint64_t miss = 0;
+    return v.bit_peek(cluster, out_used, miss) == step::ok;
+  }
+  bool knows_next(std::uint32_t cluster, std::uint32_t& out_next) noexcept {
+    std::uint64_t miss = 0;
+    return v.fat_peek(cluster, out_next, miss);
+  }
   [[gnu::noinline]] task<result<void>> all_used(std::uint32_t cluster, std::uint64_t lba);
   // repair_from_copies(), whose volume is mounted here.
   template <class D>
@@ -201,7 +212,7 @@ struct checker {
   // Marks one cluster of a file, its `index`-th; false (counted) when it cannot be the
   // file's: out of range, reached already (by another set, whether it starts there or not),
   // or contested and not proven by the set being taken.
-  task<result<bool>> take(std::uint32_t c, std::uint64_t index);
+  bool take(std::uint32_t c, std::uint64_t index) noexcept;
 
   // Marks the `n` clusters of a file or directory from `first`: consecutive, or along the
   // FAT, whose chain must end at the n-th. The count marked (n when all are). Repairing,
@@ -275,6 +286,7 @@ struct checker {
   }
   // Whether the bitmap marks `cluster` and no set has it.
   task<result<bool>> unowned(std::uint32_t cluster);
+  bool knows_unowned(std::uint32_t cluster, bool& out_unowned) noexcept;
   // Whether a directory without a chain goes on from `cluster` into `next`, the one behind it:
   // no end mark in the first, and entries in the second, which can be a file's in it instead.
   task<result<bool>> goes_on(std::uint32_t cluster, std::uint32_t next);

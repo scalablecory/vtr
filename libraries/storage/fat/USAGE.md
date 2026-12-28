@@ -400,8 +400,8 @@ write 64 KiB, sync         3696       2      4       4
 read 64 KiB                2416       3      0       0
 the next name in a list    2640       1      0       0
 remove the file            4336       3      1       1
-repair                     7408      41      0       0
-the volume: 536 bytes, and 4096 for its sectors
+repair                     7536      42      0       0
+the volume: 552 bytes, and 4096 for its sectors
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which
@@ -416,9 +416,9 @@ the volume: 536 bytes, and 4096 for its sectors
   the file another one's place. A card wears with each write, so sync many small lines
   together, as the station does, and accept that the last ones can be lost.
 - **What does a repair need?** Two bits of memory for each cluster of the card, and time:
-  it reads the whole table and every directory. The 41 reads above are for an empty card
-  of 8 MiB. An empty card of 32 GB takes 49,588 and 488 KB of memory, and that is before
-  the first photograph.
+  it reads the whole table and every directory. The 42 reads above are for an empty card
+  of 8 MiB. An empty card of 32 GB takes about 49,600 and 488 KB of memory, and that is
+  before the first photograph.
 - **How large are the clusters?** `format` chooses as other systems do: 16 KB on a card of
   32 GB. Each file takes whole ones, so for many small files choose smaller ones,
   `{.sectors_per_cluster = 8}`, at the price of larger tables.

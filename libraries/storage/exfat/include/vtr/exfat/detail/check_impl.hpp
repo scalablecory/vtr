@@ -150,10 +150,10 @@ task<result<void>> checker<V, Fix>::read_bitmap_back() {
 }
 
 template <class V, bool Fix>
-task<result<bool>> checker<V, Fix>::take(std::uint32_t c, std::uint64_t index) {
+bool checker<V, Fix>::take(std::uint32_t c, std::uint64_t index) noexcept {
   if (!v.l_.valid_cluster(c)) {
     ++r.bad_chains;
-    co_return false;
+    return false;
   }
   if (marked(c)) {
     ++r.cross_links;
@@ -162,23 +162,18 @@ task<result<bool>> checker<V, Fix>::take(std::uint32_t c, std::uint64_t index) {
     // Two sets that prove it (a system file's cluster is not contested any more).
     if (fix && at == pass::judge && index < proof_ && (contested(c) || unseen_))
       ++fixed.undecided;
-    co_return false;
+    return false;
   }
   if (!looking() && contested(c)) {
     if (index >= proof_) {
       ++r.cross_links;
-      co_return false;
+      return false;
     }
     if (system_)
       contest(c, false);
   }
   mark(c);
-  auto a = co_await allocated(c);
-  if (!a)
-    co_return std::unexpected(a.error());
-  if (!*a)
-    ++r.unallocated_in_use; // repair sets the bit once every set was looked at (run())
-  co_return true;
+  return true;
 }
 
 template <class V, bool Fix>
@@ -195,10 +190,7 @@ task<result<std::uint32_t>> checker<V, Fix>::clusters(std::uint32_t first, std::
   for (std::uint64_t i = 0; i < n; ++i) {
     if (contiguous)
       cluster = static_cast<std::uint32_t>(first + i);
-    auto t = co_await take(cluster, i);
-    if (!t)
-      co_return std::unexpected(t.error());
-    if (!*t) {
+    if (!take(cluster, i)) {
       if (acting() && !contiguous && prev != 0) {
         if (auto x = co_await v.fat_put(prev, fat_eoc); !x)
           co_return std::unexpected(x.error());
@@ -206,13 +198,25 @@ task<result<std::uint32_t>> checker<V, Fix>::clusters(std::uint32_t first, std::
       }
       co_return done;
     }
+    bool is_used = false;
+    if (!knows(cluster, is_used)) {
+      auto used = co_await allocated(cluster);
+      if (!used)
+        co_return std::unexpected(used.error());
+      is_used = *used;
+    }
+    if (!is_used)
+      ++r.unallocated_in_use; // repair sets the bit once every set was looked at (run())
     ++done;
     if (contiguous)
       continue;
-    auto link = co_await fat_next(cluster);
-    if (!link)
-      co_return std::unexpected(link.error());
-    const std::uint32_t next = *link;
+    std::uint32_t next = 0;
+    if (!knows_next(cluster, next)) {
+      auto link = co_await fat_next(cluster);
+      if (!link)
+        co_return std::unexpected(link.error());
+      next = *link;
+    }
     if (i + 1 == n) {
       if (next != fat_eoc) {
         if (geo.valid_cluster(next))
@@ -395,18 +399,24 @@ task<result<check_report>> checker<V, Fix>::run() {
       co_return std::unexpected(x.error());
   // The bitmap marks what was reached, and nothing else.
   for (std::uint32_t c = 2; c < geo.cluster_count + 2; ++c) {
-    auto a = co_await allocated(c);
-    if (!a)
-      co_return std::unexpected(a.error());
+    bool is_used = false;
+    if (!knows(c, is_used)) {
+      auto a = co_await allocated(c);
+      if (!a)
+        co_return std::unexpected(a.error());
+      is_used = *a;
+    }
     const bool reached = marked(c);
-    if (fix && *a != reached) {
-      if (auto x = co_await v.bit_put(c, reached); !x)
-        co_return std::unexpected(x.error());
+    if (fix && is_used != reached) {
+      std::uint64_t m = 0;
+      if (v.bit_poke(c, reached, m) != step::ok)
+        if (auto x = co_await v.bit_put(c, reached); !x)
+          co_return std::unexpected(x.error());
       ++(reached ? fixed.bits_set : fixed.clusters_freed);
     }
-    if (reached && (*a || fix)) {
+    if (reached && (is_used || fix)) {
       ++r.used_clusters;
-    } else if (!*a) {
+    } else if (!is_used) {
       ++r.free_clusters;
     } else {
       ++r.lost_clusters;
