@@ -210,7 +210,9 @@ vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop) {
 ```
 
 The pins of a Pi take 3.3 V, and 5 V breaks them. One can light an LED and no more: a
-bulb, a relay or a motor needs a transistor in between. `take_output<17>` has the number
+bulb, a relay or a motor needs a transistor in between. **For a heater or a motor, put a
+resistor on the board that pulls the transistor's input to its safe side**: after power-on
+no program drives the pin yet, and nothing else holds it. `take_output<17>` has the number
 in its type: the compiler refuses a pin that the chip does not have, and a write is one
 store.
 

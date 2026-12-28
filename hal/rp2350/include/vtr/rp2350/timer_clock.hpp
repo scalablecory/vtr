@@ -32,7 +32,8 @@ public:
   [[nodiscard]] time::instant now() noexcept {
     return {static_cast<std::int64_t>(scale_.to_ns(counter_.count()))};
   }
-  // Holds the core for `microseconds` at least.
+  // Holds the core for `microseconds` at least, and for ever when the timer stands still (its
+  // clock has died, or a debugger holds a core): only a watchdog ends that.
   void wait_us(std::uint32_t microseconds) noexcept {
     const time::instant end = now() + time::microseconds(microseconds);
     while (now() < end) {

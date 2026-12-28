@@ -115,6 +115,10 @@ The watchdog takes up to 16.7 seconds.
 - **A program that hangs still decides**: its pins stay as it left them, and a PWM pin
   goes on by itself, so a heater stays as warm as it was set. Put `watchdog` in the list
   and start it in the task whose work matters.
+- **A pin before the program starts**: after power-on nothing drives it but the chip's
+  weak pull-down. A heater or a motor needs a resistor on the board that pulls its input
+  to the safe side. After the watchdog's restart a pin keeps driving its last level until
+  the program's start-up runs, and no resistor changes that.
 - **A crystal that dies while the program runs** takes the program's timer along, and the
   watchdog, which counts by the same crystal: the program sleeps for ever, its pins as it
   left them. What must not go on then needs a guard outside the chip.

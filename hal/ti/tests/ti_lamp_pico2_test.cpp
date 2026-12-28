@@ -73,6 +73,43 @@ TEST_CASE("lamp on a pico 2: when its time stands still the watchdog ends it") {
       20));
 }
 
+// A thermometer whose third answer never comes.
+struct hung_sensor {
+  vtr::exec::executor& time;
+  int left = 2;
+  vtr::task<vtr::serial_bus::result<vtr::ti::tmp117::temperature>> latest(vtr::ti::tmp117::config) {
+    if (left-- == 0)
+      co_await time.sleep_for(vtr::time::seconds(1'000'000));
+    co_return std::unexpected(vtr::serial_bus::device_error::empty);
+  }
+};
+
+TEST_CASE("lamp on a pico 2: a hung watch is noticed although the button's task goes on") {
+  CHECK(vtr::testing::holds_in_child(
+      [] {
+        static sim_pico board;
+        static unsigned slept = 0; // how often the program slept before the press
+        pico::basic_computer computer(board.chip(), heat_lamp::wires);
+        auto [lamp, button, bus, text, dog] = computer.start();
+        hung_sensor sensor{computer.time()};
+        using ext = vtr::rp2350::testing::gpio_model::ext;
+        // The last round began at 2 s.
+        board.at(milliseconds(5000), [] {
+          slept = board.sleeps;
+          board.pins.drive(4, ext::low);
+        });
+        board.at(milliseconds(5100), [] { board.pins.drive(4, ext::high); });
+        board.at(milliseconds(9800), [] {
+          if (board.dog.ended || board.sleeps < slept + 3) // the press was seen, and its end
+            std::_Exit(1);
+        });
+        board.at(milliseconds(10'200), [] { std::_Exit(board.dog.ended ? 0 : 2); });
+        computer.run(guard(computer.time(), sensor, button, lamp, dog, pico::say));
+        return false;
+      },
+      20));
+}
+
 TEST_CASE("lamp on a pico 2: it is lit when the clocks do not start") {
   sim_pico board;
   board.clocks.xin_hz = 0;

@@ -5,9 +5,10 @@
 // So the list is where a program says what is safe: a heater is off, a warning lamp is lit, a fan
 // turns.
 //
-// Two cases are not covered. Before start(), and after a reset, no pin is driven yet: a resistor
-// at the pin decides then. And a program that hangs still counts as deciding, until the
-// `watchdog` of the list resets the board.
+// Three cases are not covered. Between power-on and start() no pin is driven: a resistor on the
+// board decides then, and a heater or a motor needs one. After the watchdog's restart a pin goes
+// on driving its last level until the start-up runs. And a program that hangs still counts as
+// deciding, until the `watchdog` of the list restarts the board.
 #pragma once
 
 #include <bit>

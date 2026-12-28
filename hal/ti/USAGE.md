@@ -170,8 +170,11 @@ program, and [rp2350-pico2](../../platforms/rp2350-pico2/README.md) the file tha
 onto the board. **It has not run on a board yet**: a test runs this program on a simulated
 one, with the sensor, the button and the wire that `say` speaks on. When the clocks or a
 part of the board do not start, or the program panics, the lamp is lit and the board's own
-lamp blinks. One thing leaves it as it was: a crystal that dies while the program runs
-stops the program's time and the watchdog's.
+lamp blinks. The watchdog watches `watch` alone, which starts it anew each second: when
+that task hangs, the board starts again within eight seconds, although the button's task
+goes on. A button's task that hangs is not noticed, and the lamp then goes on with the
+last limit. One thing leaves the lamp as it was: a crystal that dies while the program
+runs stops the program's time and the watchdog's.
 
 It takes 44,930 bytes of flash, where the same lamp written by hand on the chip's drivers,
 without the text and the watchdog, takes 38,628. Memory is 1,416 bytes besides the stack

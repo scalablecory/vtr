@@ -11,9 +11,9 @@
 // Call it in the task whose work matters. Then a task that waits for ever is noticed too, and not
 // only a program that stands still. Nothing else calls it: `computer.run` does not.
 //
-// The board begins again as after its power came on: every pin lets go, and the program starts
-// from its main. A panic is seen for as long as the time that was left, and then the board
-// starts anew as well. So it does after a return from main.
+// The board begins again, and the program starts from its main. Each pin goes on driving its last
+// level until the start-up runs, which lets go of them all. A panic is seen for as long as the time
+// that was left, and then the board starts anew as well. So it does after a return from main.
 //
 // **It does not help when the board's crystal dies**: its count comes from the crystal, as the
 // program's timers do. Then the program sleeps for ever, its pins as it left them.
