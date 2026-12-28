@@ -101,7 +101,7 @@ class Gate(gate_fakes.Alone):
 
     def test_a_careless_fault_fails_the_gate_and_stops_nothing(self):
         status, out = self.careless('careless')
-        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'))
+        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED. Failed: careless'))
         self.assertIn('gate tcp: careless failed (shared by all)', out)
         self.assertEqual(self.ran[-len(self.PROBES):], self.PROBES)
         status, out = self.careless('careless', only='careless')
@@ -121,7 +121,7 @@ class Gate(gate_fakes.Alone):
                          (0, ['lint', 'deps'] + self.TCP + ['consumer'] + self.PROBES))
         self.assertNotIn('[skip] consumer', '\n'.join(out))
         status, out = self.run_gate('consumer')
-        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'))
+        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED. Failed: consumer'))
         self.assertIn('gate tcp: consumer failed (shared by all)', out)
         self.assertEqual(self.run_gate('consumer', only='consumer')[0], 1)
         self.new_headers.return_value = []
@@ -222,7 +222,7 @@ class Gate(gate_fakes.Alone):
         self.prechecks.assert_not_called()
         self.assertIn('[FAIL] 2 entries\n    a command', '\n'.join(out))
         self.assertEqual(out[-1], 'gate tcp: FAILED at mutation entries that did not run; fix it '
-                                  'and run the gate again')
+                                  'and run the gate again. Failed: mutation entries: 2 entries')
         status, out = self.run_gate(keep_going=True)
         self.assertEqual(status, 1)
         self.assertIn('tests p2', self.ran)
@@ -271,7 +271,7 @@ class Gate(gate_fakes.Alone):
                                   'fix it and run the gate again')
         # With --keep-going the rest runs, nothing precheck ran runs again, and the gate fails.
         status, out = self.run_gate(keep_going=True)
-        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'))
+        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED. Failed: precheck'))
         self.assertIn('gate tcp: precheck failed (shared by all)', out)
         self.assertEqual(self.ran, ['lint', 'deps'] + self.TCP + self.PROBES)
 
@@ -293,17 +293,17 @@ class Gate(gate_fakes.Alone):
             self.assertNotIn('build p2', self.ran)
             self.assertIn('NOT RUN: tests p2 tcp, standalone tcp, link', out[-2])
             self.assertEqual(out[-1], 'gate tcp: FAILED at its first failed build (p1 tcp); '
-                                      'fix it and run the gate again')
+                                      'fix it and run the gate again. Failed: tests p1 tcp')
 
     def test_a_failed_test_or_release_check_stops_nothing(self):
         status, out = self.run_gate('tests p1', 'standalone tests tcp')
         self.assertEqual((status, self.ran), (1, ['lint', 'deps'] + self.TCP + self.PROBES))
-        self.assertEqual(out[-1], 'gate tcp: FAILED')
+        self.assertEqual(out[-1], 'gate tcp: FAILED. Failed: p1 a_test; standalone tcp')
         self.assertNotIn('NOT RUN', '\n'.join(out))
         # Named by --only, the release check is a step of the component's own.
         status, out = self.run_gate('release tcp', only='release,standalone')
         self.assertEqual((status, self.ran), (1, ['release tcp'] + self.TCP[4:]))
-        self.assertEqual(out[-1], 'gate tcp: FAILED')
+        self.assertEqual(out[-1], 'gate tcp: FAILED. Failed: release tcp')
 
     def test_a_failed_standalone_build_and_a_failed_probe_stop_it(self):
         for step in ('configure', 'build'):
@@ -322,10 +322,12 @@ class Gate(gate_fakes.Alone):
         self.assertIn('FAILED at', out[-1])
 
     def test_keep_going_runs_every_step_and_fails(self):
-        for one in ('lint', 'deps', 'build p1', 'configure p1', 'standalone build tcp',
-                    'build qemu-aarch64'):
+        for one, named in {
+                'lint': 'lint', 'deps': 'deps', 'build p1': 'tests p1 tcp',
+                'configure p1': 'tests p1 tcp', 'standalone build tcp': 'standalone tcp',
+                'build qemu-aarch64': 'link probe qemu-aarch64'}.items():
             status, out = self.run_gate(one, keep_going=True)
-            self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'), one)
+            self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED. Failed: ' + named))
             self.assertIn('build p2', self.ran)
             self.assertEqual(self.ran[-1], self.PROBES[-1])
         self.assertIn('gate tcp: deps failed (shared by all)',

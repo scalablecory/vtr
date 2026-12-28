@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402  its functions, read when a check runs (it imports gate.py)
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import early_checks  # noqa: E402  what precheck alone does, and what it leaves
+import failures  # noqa: E402  what failed, for a gate's last line
 import footprint_due  # noqa: E402  the images that a change is in, without a diff
 import gate  # noqa: E402  (it imports this module)
 import gate_record  # noqa: E402  the steps that passed on these files
@@ -369,6 +370,10 @@ def prechecks(names, dirs, base, fix, probe, gated=(), looked=None):
     def step(label, ok):
         if not ok:
             failed.append(label)
+            if len(failures.found) == step.noted:  # what failed printed it itself
+                failures.note(label)
+        step.noted = len(failures.found)
+    step.noted = len(failures.found)
     # First, as it may rewrite what the others read.
     step('lint', check.cmd_lint(argparse.Namespace(files=[], all=False, base=base,
                                                    fix=fix, format_only=True)) == 0)

@@ -753,10 +753,10 @@ Done:
   does not hide what the standalone step says. Two of three faults that a batch's closing
   gate found would have shown so. (From the 12m memory-and-the-core self-review,
   2026-12-25.)
-- [ ] **C21.** `check.py gate` ends with one line per failed step naming its first
-  failure, so the summary alone lists every failure: a worker read the last lines of a
-  dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
-  2026-12-24.)
+- [x] **C21.** `check.py gate` ends with every failed step and test and its first failure,
+  on its last line: a worker read the last lines of a dhcp gate, missed a failed
+  `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc, 2026-12-24; with N167,
+  2026-12-28.)
 - [ ] **C22.** `check.py gate A,B,C` runs tidy once over the named components' units: six
   gates in a row tidied the same translation units about ten times over (over 15 min).
   (12g async log, 2026-12-24.)
@@ -783,8 +783,10 @@ Done:
   reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line, and
   its field lines (`Untrusted input:`, `Footprint gate:`) apart. (From the 12m coro-gheap
   and core-defects self-review and the 12m storage series', 2026-12-24.)
-- [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
-  `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
+- [x] **C60.** `check.py lint` takes a file by its absolute path, and fails for one outside
+  of the checkout, a directory and a name that is not there; it ignored them and printed
+  `[ok]`. (From the tools batch 12 self-review, 2026-12-24; landed with N158, `1b50ad040`,
+  and tried again on 2026-12-28.)
 - [ ] **C63.** A gate step says how many things it checked and fails at 0, in one place
   (`step` in `tools/gate.py`): today each script has a rule of its own, and a new step can
   forget it. Input: the count in a script's last line. (From the gate-windows self-review,
@@ -2984,9 +2986,11 @@ Done:
   - [ ] `frames.py list --image` may miss a frame that is elided into a plain function and
     whose resume part is inlined there too: a test, or a sentence in the README.
   - [ ] C23, A48 and A49 look partly done: compare each with the tools and close what is.
-- [ ] **N167.** `check.py test` names every failed test in its last line, with its first
+- [x] **N167.** `check.py test` names every failed test in its last line, with its first
   failure; `gate` too (C21). A run piped into `tail` cut the failure off, and a red test
-  stood for seven hours. (From the self-review of a Pico 2's sound, 2026-12-28.)
+  stood for seven hours. (From the self-review of a Pico 2's sound, 2026-12-28; tools
+  batch 27, 2026-12-28: `tools/failures.py`; of more than ten failures the others are named
+  without their reason.)
 - [x] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
   - [x] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
     break a rule and the first three stories, and stops at 100 of them or where a repeat

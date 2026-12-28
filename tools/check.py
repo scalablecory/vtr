@@ -249,9 +249,14 @@ def run(cmd, log, timeout=None, env=None, cwd=None, contained=False, memory=Fals
     return status, out, time.monotonic() - start
 
 
-def report(ok, what, secs, log, excerpt=()):
+def report(ok, what, secs, log, excerpt=(), noted=True):
+    """Prints a step's line, and why it failed; the last line of `test` and of `gate` repeats that
+    (tools/failures.py), unless the caller notes it itself (`noted` False)."""
     print('[%s] %s (%.1f s)' % ('ok' if ok else 'FAIL', what, secs))
     if not ok:
+        if noted:
+            failures.note(what.removeprefix('test ') if what.startswith('test ') else
+                          failures.shortened(what), failures.first(excerpt))
         for line in excerpt:
             print('    ' + line)
         print('    log: ' + os.path.relpath(log, ROOT))
@@ -1070,6 +1075,16 @@ OF_A_RUN = ('repeat', 'load', 'before', 'show', 'timeout', 'yes', 'jobs', 'keep_
 
 
 def cmd_test(args):
+    """`test`. When something failed, the last line names each failed test with its first failure,
+    also of several presets, for a reader who sees only the end."""
+    failures.start()
+    status = test_as_asked(args)
+    if status in (1, DID_NOT_RUN) and failures.found:  # else the line above says it all
+        print(failures.closing('test'))
+    return status
+
+
+def test_as_asked(args):
     changed = getattr(args, 'changed', False)
     # The two compilers' warnings and frames differ, so a change is tested on both.
     presets = presets_named(args.preset if args.preset is not None else
@@ -1118,9 +1133,13 @@ def test_presets(args, presets):
         if not ensure_configured(preset):
             statuses.append(1)
             continue
-        text, ran = io.StringIO(), []
+        text, ran, noted = io.StringIO(), [], len(failures.found)
         with contextlib.redirect_stdout(text):
             status = test_preset(args, preset, ran)
+        if status in (1, DID_NOT_RUN) and len(failures.found) == noted:
+            # What stopped it is printed, and another preset's lines may follow.
+            failures.note(preset, next((l.partition('] ')[2].rstrip(':') for l in text.getvalue(
+                ).splitlines() if l.startswith(('[FAIL]', '[REFUSED]'))), 'no test ran'))
         found.update(ran)
         lines = text.getvalue().splitlines()
         # With --show a passing test's own line stays too: it says whose lines follow it.
@@ -1145,8 +1164,11 @@ def test_presets(args, presets):
     for name in unknown:
         tell_unknown(presets, name)
     if unknown or not found:
-        print('[FAIL] on none of %s: %s' % (', '.join(presets), ', '.join(unknown or missing) or
-                                            'any test asked for'))
+        none = 'on none of %s: %s' % (', '.join(presets), ', '.join(unknown or missing) or
+                                      'any test asked for')
+        print('[FAIL] ' + none)
+        if failures.found:  # whose line comes after this one
+            failures.note(none)
         return 1
     return worst(statuses)
 
@@ -1196,7 +1218,10 @@ def test_preset(args, preset, several=None):
             print('%d of %d passed, %d not in this preset' % (
                 len(names), len(names) + len(others) + len(unknown), len(others)))
     if unknown:
-        print('[FAIL] not run, no preset has such a test: %s' % ', '.join(unknown))
+        none = 'not run, no preset has such a test: %s' % ', '.join(unknown)
+        print('[FAIL] ' + none)
+        if failures.found:  # whose line comes after this one
+            failures.note(none)
         return worst([status, 1])
     return status
 
@@ -1513,6 +1538,9 @@ def repeat_one_test(args, preset, build_dir, name, command, props):
             '; known on this machine: ' + known if known else ''))
         for line in failed + repeat_test.differing(printed[label]):
             print('    ' + line)
+        if not ok and not known:
+            failures.note('repeat %s %s%s' % (preset, name, ' (%s)' % label if label else ''),
+                          text)
         if label in folders:
             print('    [note] the first failed run left in its temporary directory: %s' %
                   folders[label])
@@ -1618,6 +1646,7 @@ def lint_source(files):
     print('[FAIL] source checks: %d in %d files (%.1f s)' % (
         len(fails), len({f[0] for f in fails}), secs))
     source_lint.report(fails, 15)
+    failures.note('source checks', '%d, the first in %s' % (len(fails), fails[0][0]))
     return False
 
 
@@ -1883,6 +1912,7 @@ import once  # noqa: E402  an option given twice
 import processors  # noqa: E402  how many this may use
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
+import failures  # noqa: E402  the last line of a failed `test` or `gate`
 import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402 a run's peak resident size, kills for memory
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))

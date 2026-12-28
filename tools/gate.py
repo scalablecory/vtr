@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402  its functions, read when a gate runs (it imports this module)
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import ctest_out  # noqa: E402  the tests that ctest lists as failed
+import failures  # noqa: E402  what failed, for the last line
 import gate_checks  # noqa: E402  the checks that need no test, and what Windows has not run
 import gate_examples  # noqa: E402  the short gate where only examples and guides changed
 import gate_price  # noqa: E402  what the gate would cost
@@ -457,6 +458,7 @@ def cmd_gate(args):
     if getattr(args, 'price', False):
         print('gate %s: NOT RUN: --price asks for the time alone' % name)
         return 0
+    failures.start()
     progress.watch = gate_watch.Watch(progress)
     progress.watch.start()
     # What stands in a spec looks proven. Asked before the minutes, as its run comes before them.
@@ -466,6 +468,8 @@ def cmd_gate(args):
         print(line, flush=True)
     if any(line.startswith('[FAIL]') for line in unjudged):
         wrong.append('the mutation entries, named above,')
+        failures.note('mutation entries', next(
+            line for line in unjudged if line.startswith('[FAIL]')).removeprefix('[FAIL] '))
         progress.stop('mutation entries that did not run')
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
@@ -543,8 +547,11 @@ def cmd_gate(args):
             if progress.stopped:
                 break
             progress.start(label)
+            noted = len(failures.found)
             if run():
                 continue
+            if len(failures.found) == noted:  # what failed printed it itself
+                failures.note(label)
             if one.builds:
                 progress.stop('its first failed build (%s on %s)' % (one.builds, label.split()[-1]))
                 untimed.update(other for other, _ in one.runs)
@@ -562,6 +569,10 @@ def cmd_gate(args):
     # On the last line, whatever it is: a gate once left a file uncommitted that way.
     changed = '; its formatter rewrote %s: read and commit them' % gate_reach.list_some(
         rewritten) if rewritten else ''
+    for one in () if failures.found or progress.stopped else wrong:  # it printed it itself
+        failures.note(one)
+    if not ok and verdict == 'FAILED' and failures.found:  # for who reads the end alone
+        changed += '. Failed: ' + failures.told()
     counts = not_tested([n for n in names if not left_out[n]], dirs, own, progress,
                         args.presets is None) \
         if 'tests' in steps and not progress.stopped else {}
@@ -996,6 +1007,7 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
             progress.leave_out(step)
             continue
         progress.start(step)
+        noted = len(failures.found)
         if kind == 'tests':
             passed = gate_tests_on(preset, tests_of, slowest, progress=progress)
         elif kind == 'release':
@@ -1003,6 +1015,8 @@ def gate_component(name, cdir, presets, steps=frozenset(GATE_STEPS), force_stand
         else:
             passed = standalone_build(name, cdir, progress)
         if not passed:
+            if len(failures.found) == noted:  # what failed printed it itself
+                failures.note(step)
             ok = False
             failed.append(step_name(kind, preset, None))
     return ok
@@ -1059,6 +1073,19 @@ def targets_of(tests):
                    for t in declared or ([os.path.basename(exe)] if exe else [])})
 
 
+def note_failed(preset, name, out):
+    """Notes each failed test in the output of `ctest -V`, with its own first failure, for the
+    gate's last line."""
+    said = failures.of_each(out)
+    failed = ctest_out.failed_tests(out)
+    for test, why in failed:
+        first = failures.first(check.test_excerpt(said[test])) if test in said else ''
+        failures.note('%s %s' % (preset, test), first if why == 'Failed' else
+                      ', '.join(filter(None, [why, first])))
+    if not failed:
+        failures.note('tests %s %s' % (preset, name), failures.first(check.test_excerpt(out)))
+
+
 def gate_tests_on(preset, name, slowest=0, progress=None):
     """The gate's tests step on one preset: the component's ctest tests built and run, the
     QUIC interop runner's cases only where gate_reach.interop_left_out has no reason
@@ -1098,7 +1125,11 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     names = ctest_out.failed_line(out)
     check.report(st == 0 and not skipped, what, secs, log,
                  ([names] if names else []) + memory_use.notes(out, False) +
-                 check.test_excerpt(out))
+                 check.test_excerpt(out), noted=False)
+    if st:
+        note_failed(preset, name, out)
+    elif skipped:
+        failures.note('%s %s' % (preset, name), 'skipped, not passed: ' + ', '.join(skipped[:5]))
     if left:
         print('    [note] left in the tests\' temporary directory: ' + left)
     if slowest:
