@@ -3403,12 +3403,21 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                         - What it answers: whether text of a closed port is kept, the echo
                           before a terminal switches it off, `-hupcl`, the empty packet
                           that says who reads, a program that comes back within a second.
-                  - [ ] Second: what somebody types, `read_line(room)` and `read()`. Before
-                        it, the board finds out whether the port echoes, or its own words
-                        come back as commands: once per opening it sends one SOH (0x01)
-                        after the 100 ms, and when that returns it hears nothing until the
-                        port is closed, and says the `stty` line. Typed text before the
-                        first `read_line` is thrown away.
+                  - [x] Second: what somebody types, `text.read_line()` and `text.read()`
+                        (`usb_device::typing`, decision 0280 items 12 to 15). A line is a
+                        value of up to 80 characters, given whole or not at all. The board
+                        asks at each opening whether the port echoes, and once more when
+                        30 lines end within a second (`usb_device_typing_uses_test`,
+                        `usb_device_typing_random_test`, `pico2_typing_test`).
+                        `pico2_answers` is a program with it. Run on simulated hosts only.
+                        - [ ] An echo that another program switches on in an open port
+                              without an opening is noticed after up to about a hundred of
+                              the board's own lines, and one that adds no CR and takes
+                              over 30 ms never. Neither was seen on a real computer.
+                        - [ ] The other uses of the port, a file or a protocol of bytes,
+                              and typing on the serial wire of `text`: not built.
+                        - [ ] `usb-device`'s guide has no example of `typing` for who
+                              writes the part of another board.
                   - [ ] On the first board: the six questions in the README of
                         `platforms/rp2350-pico2`, "To try on the first board".
                   - [ ] The board does not see whether a cable is in (a Pico 2 has a pin

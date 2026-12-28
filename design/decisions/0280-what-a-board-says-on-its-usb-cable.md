@@ -29,6 +29,19 @@ the program can do nothing any more.
 - **A driver that knows CDC**, all in one: DWC2's device mode and CDC-ECM want the same
   requests answered again.
 
+For item 13, the echo. The harm that each cures is rare, and a script that writes lines
+with CR LF is common, so each was tried with one: 60 times the same line, 200 lines at
+once, and 50 lines that wait for their answers.
+
+- **To hear nothing for a time after an opening**: it does not know how late an echo is.
+- **To compare what comes with the board's own words**: 5 of 60 lines were heard, 17 of
+  200, and the 50 answers took 4,951 ms. A script repeats what the board shows of it.
+- **To go by the end of a line**: Linux sends an LF back as CR LF, a terminal's Enter is a
+  CR, and so CR LF would be an echo. A script's line ends so too: 0 of 60 were heard, 4 of
+  200, and the 50 answers took 5,051 ms. What the board said cannot be told from what was
+  typed by any look at the text. Only the question can, which nobody types.
+- **The question alone** (item 13): 60 of 60, 200 of 200, and under 300 ms.
+
 ## Decision
 
 1. **Four layers, each with its user.** `device_controller` is what a driver's writer
@@ -114,18 +127,26 @@ the program can do nothing any more.
     - The part that says and the part that hears are one, `usb_text`, for it is one cable
       and one port, and a list with two parts would let somebody choose the second alone.
       The hearing is called through a pointer that the first read sets, so a program that
-      only says has 312 bytes for it and no reader (`pico2_hello`, GCC 16.1). 96 of them
+      only says has 352 bytes for it and no reader (`pico2_hello`, GCC 16.1). Some of them
       look at the last byte of each packet that is thrown away while nobody listens. It
       tells whether the first line that is read has lost its beginning. Without it,
       everybody who typed before the first read, which everybody does, would have to press
       Enter first. The alternative, a second part `usb_keys` beside `usb_text`, would make
       it all 0, and "why does it not hear me?" the first question of whoever forgot it.
-13. **The port is asked whether it sends back what it gets**, by a program that reads, at
-    each opening: SOH and STX, which no terminal shows and no person types. Linux opens a
-    port with its echo on. The board's own words would come back as commands, and what the
-    board shows of them would go in circles. The other way, to hear nothing for a time
-    after an opening, does not know how late an echo is; and to compare what comes with
-    what was said takes away what somebody types who repeats the board's word.
+13. **The port is asked whether it sends back what it gets**, by a program that reads:
+    SOH and STX, which no terminal shows and no person types. Linux opens a port with its
+    echo on. The board's own words would come back as commands, and what the board shows
+    of them would go in circles.
+    - It is asked each time DTR is set, also in a port that is open: `stty` opens it, and
+      so may have switched the echo on.
+    - It is asked once more when 30 lines have ended within a second, and at most once in
+      a second. That ends a circle. A script that is so fast waits 100 ms and loses
+      nothing.
+    - **What it cannot see: a program that switches the echo on in an open port without
+      opening it anew.** The board hears up to about a hundred of its own lines, then goes
+      deaf and says so. So a word that the board prints should not be a command that does
+      harm; the guide says it too. An echo that adds no CR, which Linux's does, and that
+      takes more than some 30 ms stays below 30 lines a second, and goes on.
 14. **Two rules say what is lost, and nothing else is.**
     - Nothing is heard before the question of this opening is answered, whoever was away
       meanwhile. By an echo: the port is deaf until it is opened again. By 100 ms without
@@ -137,7 +158,9 @@ the program can do nothing any more.
     told. A program computes between two reads, and a computer waits up to 30 s with the
     end of a terminal whose text nobody took (Linux). What is older when the next read
     begins is thrown away then: a program that computes for 20 s without a look at the
-    cable does not obey a command that was forgotten meanwhile.
+    cable does not obey a command that was forgotten meanwhile. The same holds for a read
+    that waits while another task computes. Time in which the processor slept does not
+    count, so the computer tells the part when it woke (`woke()` in `parts.hpp`).
 
 The states of what is typed. The port is *closed*, *asked* (no answer yet), *heard* or
 *deaf* (it sends back). A line is *whole* or *cut* (it has lost something). "Told" is a
@@ -146,8 +169,11 @@ line in the terminal, at the next read.
 | Event | Port | What is thrown away, and what is told |
 | --- | --- | --- |
 | opened, by DTR or by an empty packet that was taken | closed | nothing; the port is asked |
-| DTR set again, no closing | asked, heard | nothing; no new question, and the line goes on |
+| DTR set again, no closing | heard | nothing; the port is asked again, and the line goes on |
+| the same | asked, nothing said before | the same |
+| the same | asked after text | what is on its way, up to a pause of 50 ms, told; the port is asked again |
 | the same | deaf | the port is asked again; all until the answer goes, told if there is none |
+| 30 lines end within a second | heard | nothing; the port is asked again, once in a second |
 | the answer comes (an echo) | asked | all that came; told, with the cure; the port is deaf |
 | no answer | asked | nothing: what waited is given |
 | no answer, the port was deaf | asked again | what came since is told as lost; the line may be cut |
@@ -162,16 +188,16 @@ line in the terminal, at the next read.
 | the first read, port open | - | what came before is gone; told; its line is cut when it had no end |
 | a read ends, another begins within 5 s | any | nothing, also when the first was stopped |
 | 5 s without a read | any | what is here and what comes; told; the line is cut |
-| a read after more than 5 s without a poll | any | the same, up to a pause of 50 ms in what comes |
+| a read, begun or waiting, after more than 5 s without a poll | any | the same, up to a pause of 50 ms in what comes |
 | `read()` in a line that `read_line()` began | heard | that line; told; its Enter ends it |
 | a line of more than 80 | heard | that line, to its Enter; told at once |
 | the program ends or panics | any | all that comes, untold |
 | room again for what is shown | heard | nothing: the computer waited |
 | a halt of the endpoint is cleared | any | nothing |
 
-What stays unseen: an echo that comes after a whole line was typed; an echo that is
-switched on in an open port; and without DTR a program that leaves in the middle of a
-line, which the next one ends.
+What stays unseen: an echo that comes later than 100 ms and after a whole line was typed;
+an echo that is switched on in an open port without an opening (item 13); and without DTR
+a program that leaves in the middle of a line, which the next one ends.
 
 ## Consequences
 
@@ -190,7 +216,8 @@ line, which the next one ends.
   `stty -F /dev/ttyACM0 raw -echo`. The terminal is told so. A script alone that writes a
   line and closes the port is heard: it has gone before the question.
 - The two bytes of the question stand in the text of whoever reads the port with a program
-  of their own, once for each opening, when the board's program reads.
+  of their own, when the board's program reads: at each opening, and once in a second
+  behind 30 lines.
 
 ## Evidence
 
@@ -206,8 +233,9 @@ line, which the next one ends.
   with a part that is broken `pico2_start_faulty_qemu` and `pico2_start_failing_qemu`.
   `pico2_blink_footprint`: a program without it has none.
 - Items 12 to 15: `usb_device_typing_test` and `usb_device_typing_states_test`, the
-  table's rows; `usb_device_typing_random_test`, all events mixed, against a model that
-  knows of each byte who sent it and whether there was a cause to lose it;
-  `pico2_typing_test`, whole programs.
+  table's rows; `usb_device_typing_uses_test`, the scripts of the alternatives and an echo
+  that comes on in an open port; `usb_device_typing_random_test`, all events mixed,
+  against a model that knows of each byte who sent it and whether there was a cause to
+  lose it; `pico2_typing_test`, whole programs.
 - `usb_device_fuzz`: a host that does anything, and each character read or counted.
 - USB 2.0 chapters 5, 8 and 9; USB CDC 1.2; PSTN 1.2.

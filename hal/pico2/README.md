@@ -29,6 +29,7 @@ on its USB cable.
 - A watchdog, which starts the board anew when a task hangs.
 - Text over the USB cable that powers the board: a computer sees a serial port, and any
   terminal shows what the program says, also what it said before the terminal was open.
+- What somebody types there: a line, with `co_await text.read_line()`, or a key.
 - Text on a serial wire. Both also say why a panic came.
 - A start that fails throws, says what failed, stops what had started, and may be tried again.
 - The processor sleeps between events, and no handler has to be written.
@@ -57,10 +58,11 @@ Examples: [`blink.cpp`](../../platforms/rp2350-pico2/examples/blink.cpp), a whol
 [`ti_lamp_pico2.hpp`](../ti/examples/ti_lamp_pico2.hpp), a thermometer, a button and a
 lamp, [`i2s_tea_pico2.hpp`](../../libraries/platform/i2s/examples/i2s_tea_pico2.hpp), a
 timer for tea with a bell, [`pico2_hello.hpp`](examples/pico2_hello.hpp), a first program
-that talks over the cable, [`pico2_warmth.cpp`](examples/pico2_warmth.cpp), one that tells
-how warm its chip is, [`pico2_dimmer.cpp`](examples/pico2_dimmer.cpp), a knob and a lamp,
-and [`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the lights of a crossing, the
-last three on the simulated board.
+that talks over the cable, [`pico2_answers.hpp`](examples/pico2_answers.hpp), one that
+does what is typed, [`pico2_warmth.cpp`](examples/pico2_warmth.cpp), one that tells how
+warm its chip is, [`pico2_dimmer.cpp`](examples/pico2_dimmer.cpp), a knob and a lamp, and
+[`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the lights of a crossing, the last
+three on the simulated board.
 
 Standards: the RP2350 datasheet (resets 7.5, clocks 8.1, ticks 8.5, GPIO 9, PIO 11, UART
 12.1, I2C 12.2, SPI 12.3, ADC 12.4, PWM 12.5, DMA 12.6, USB 12.7, timer 12.8, watchdog
@@ -88,7 +90,8 @@ Footprint gate: `pico2_blink_footprint`, `pico2_hello_footprint` (qemu-cortex-m)
 - `include/vtr/pico2/pwm.hpp`: `pwm`, an output that switches by itself, and `inverted`.
 - `include/vtr/pico2/watchdog.hpp`: `watchdog`, and `watchdog_error`.
 - `include/vtr/pico2/text.hpp`: `text`, a serial port for what the program says.
-- `include/vtr/pico2/usb_text.hpp`: `usb_text`, the same over the USB cable.
+- `include/vtr/pico2/usb_text.hpp`: `usb_text`, the same over the USB cable, and what
+  somebody types there.
 - `include/vtr/pico2/last_words.hpp`: a panic's words, kept over the watchdog's restart.
 - `include/vtr/pico2/text_sink.hpp`: `say`, and `console`, where a program's text goes.
 - `include/vtr/pico2/testing/sim_pico.hpp`: the simulated Pico 2, and
@@ -144,6 +147,11 @@ reads too slowly, `say` holds the core for 2 ms at the most, and for a fifth of 
 over a longer while; then the oldest text goes, and a line says how much. A panic's first
 500 characters outlive the watchdog's restart.
 
+A typed line has up to 80 characters; a longer one is refused, and the terminal is told.
+What is typed waits for 5 seconds after the last read, then it goes, and the next read
+tells that. A program that reads has the reader's 320 bytes of memory; one that only says
+has not.
+
 An SPI bus runs from 10 kHz to 75 MHz, and a transaction has up to 64 bytes. A pin
 measures 0 to 3.3 V, and a series has 733 to 500,000 readings a second.
 
@@ -187,6 +195,10 @@ measures 0 to 3.3 V, and a series has 733 to 500,000 readings a second.
   program waits and at the end of each line it says. A computer waits 50 ms for an answer,
   and gives up after some tries. Start such work a second after `start()`, or let it wait
   now and then.
+- **The board's own words as commands**: a program on the computer may switch the port's
+  echo on while it is open. The board then hears up to about a hundred of its own lines,
+  stops listening, and says so. Give no command that does harm a name that the program
+  also prints as a line.
 - **The number that the computer sees**: `usb_text` shows 1209:0001, a test number that
   anybody may use at a desk. A board that you give away needs a number of its own
   (`usb_text_as`).
@@ -198,7 +210,8 @@ measures 0 to 3.3 V, and a series has 733 to 500,000 readings a second.
 - An SD card on SPI: it wants ones while the program reads, blocks of 512 bytes, and 74
   clocks before its first select, which this bus does not give.
 - Sound in, from a microphone, and a second sound out.
-- What somebody types into the terminal: it is thrown away. Over USB, anything but text.
+- Hiding what is typed, for a password: the board shows each line. What is typed on the
+  serial wire of `text`. Over USB, anything but text.
 
 ### What the first board has to show
 
@@ -244,8 +257,10 @@ Nobody has seen these; each is an assumption of the code or a promise that is no
   beside a sound and a watchdog; a start that fails, and a timer that stops; a panic's
   words, read at once and after the watchdog's restart, of the first of several ends, of
   another build, cut at their limit, and memory that holds noise.
-- `pico2_hello_runs`, `pico2_named_runs`, `pico2_warmth_runs`, `pico2_dimmer_runs` and
-  `pico2_crossing_runs`: what the examples print.
+- `pico2_typing_test` (12 cases): whole programs that read what is typed at the simulated
+  computer; the rules of a line are tested in `usb-device`.
+- `pico2_answers_runs`, `pico2_hello_runs`, `pico2_named_runs`, `pico2_warmth_runs`,
+  `pico2_dimmer_runs` and `pico2_crossing_runs`: what the examples print.
 - `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform, and
   `i2s_pico2_test`, the sound of `i2s`'s guide.
 - The mutations: `tests/mutations.json`.

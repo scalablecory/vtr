@@ -21,6 +21,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   and with `watchdog` a panic's words are said after the restart. The simulated board has a
   computer at its cable. New dependency on `usb-device`. Known hazards: "A long
   computation while the computer meets the board", "The number that the computer sees".
+- `usb_text` reads what somebody types: `read_line()` gives a line of up to 80 characters
+  by value, `read()` a key, both also with a token that stops them. A part may have a
+  `woke()`, which the computer calls after each sleep. Known hazard: "The board's own
+  words as commands".
 - `spi`, a bus with a select for each chip. The simulated board has chips on it. New
   dependency on `spi`. Known hazard: "An SPI chip that is selected before the program
   starts".

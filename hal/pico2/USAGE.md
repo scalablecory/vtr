@@ -191,6 +191,10 @@ too. `text.read()` gives one key at once, and shows nothing.
 A line comes whole or not at all. When the program was busy and a part of it is lost, the
 terminal says so, and nothing is done.
 
+A program on the computer can make the port send the board's own words back to it, and
+some may be obeyed before the board notices. So give no command that does harm a name that
+your program also prints as a line.
+
 ### From a script
 
 A script writes its line to the port, as `printf 'temperature\n' > /dev/ttyACM0` does, and
@@ -199,7 +203,7 @@ reads the port. It gets its own line first and the answer after it, as below
 
 On Linux, run `stty -F /dev/ttyACM0 raw -echo` first, and again whenever the board has
 started anew. Without it Linux sends the board's own words back to it, and a board that
-notices does not listen until the port is closed.
+notices does not listen until the port is opened again.
 
 ## Tell how warm the chip is
 
