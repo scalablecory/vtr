@@ -101,8 +101,8 @@ inline void look_at_tones(findings& out, const ear& run, const ear& card) {
       if (each.overtones > out.most_overtones)
         out.most_overtones = each.overtones, out.overtones_hz = tones[t],
         out.overtones_level = each.level;
-      (each.level < -27 ? worst_soft : worst_loud) =
-          std::max(each.level < -27 ? worst_soft : worst_loud, each.overtones);
+      auto& worst = &each - all.data() < stairs / 2 ? worst_soft : worst_loud;
+      worst = std::max(worst, each.overtones);
       // Against the neighbor that is bent least.
       const auto least = std::ranges::min_element(all, {}, &step::overtones);
       if (const double lost = least->gain - each.gain;
@@ -128,7 +128,6 @@ inline void look_at_tones(findings& out, const ear& run, const ear& card) {
 // The harmonics of all pitches, from the three sweeps; a single pitch may be an accident, so the
 // middle one of five counts.
 inline void look_at_sweeps(findings& out, const ear& run, const ear& card) {
-  constexpr std::array levels{-18., -6., -30.};
   for (std::size_t s = 0; s < 3; ++s)
     for (std::size_t k = 0; k < 2; ++k) {
       const auto &a = run.over[s][k], &b = card.over[s][k];
@@ -141,7 +140,7 @@ inline void look_at_sweeps(findings& out, const ear& run, const ear& card) {
                                          more.begin() + static_cast<std::ptrdiff_t>(i) + 3},
                                         0.5);
             now > 1.5 * out.most_overtones)
-          out.most_overtones = now, out.overtones_hz = a[i].hz, out.overtones_level = levels[s];
+          out.most_overtones = now, out.overtones_hz = a[i].hz, out.overtones_level = run.sweeps[s];
     }
 }
 } // namespace detail

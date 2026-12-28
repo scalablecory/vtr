@@ -112,7 +112,7 @@ inline take receive(const score& what, const stereo& sent, const vtr::wav::sound
   if (most > 0.985)
     stop(trouble::too_loud, "It is too loud for the input, which cuts it off. Turn the input's "
                             "level down by a third (Sound settings, Input), and nothing else.");
-  if (most < from_db(-40 + level_db))
+  if (most < from_db(-40 + level_db + what.by_db))
     stop(trouble::too_soft, say("It is far too soft at the input (%.0f dB). Turn the input's level "
                                 "up (Sound settings, Input), or look at the cables.",
                                 out.peak_db));

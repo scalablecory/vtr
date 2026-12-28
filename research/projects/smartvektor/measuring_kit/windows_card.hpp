@@ -1,7 +1,10 @@
 // The computer's sound card through Windows' own interface (WASAPI), in shared mode and at the rate
-// that Windows runs it at. It reads the volume and changes no setting. The headers of vtr come
-// first: windows.h defines `small`, `near` and `far`.
+// that Windows runs it at. It reads the volume and changes no setting, and asks Windows to remember
+// nothing of it (AUDCLNT_STREAMFLAGS_NOPERSIST). The headers of vtr come first: windows.h defines
+// `small`, `near` and `far`.
 #pragma once
+#include <array>
+
 #include "card.hpp"
 #include "windows_song.hpp"
 
@@ -27,11 +30,11 @@ public:
       CoUninitialize();
   }
 
-  std::expected<chosen, mishap> defaults() override {
-    chosen out;
-    if (!all() || !describe(eRender, out.output))
+  std::expected<devices, mishap> look() override {
+    devices out;
+    if (!all() || !list(eRender, out.outputs))
       return std::unexpected(mishap::no_output);
-    if (!describe(eCapture, out.input))
+    if (!list(eCapture, out.inputs))
       return std::unexpected(mishap::no_input);
     return out;
   }
@@ -56,21 +59,23 @@ public:
     if (SUCCEEDED(got))
       got = record_.client->GetService(__uuidof(IAudioCaptureClient), capture_.any());
     if (SUCCEEDED(got))
+      got = play_.client->GetService(__uuidof(ISimpleAudioVolume), session_.any());
+    if (SUCCEEDED(got))
+      got = play_.client->GetService(__uuidof(IAudioStreamVolume), stream_.any());
+    if (SUCCEEDED(got))
+      got = output->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, volume_.any());
+    if (SUCCEEDED(got))
       got = play_.client->GetBufferSize(&room_);
     if (FAILED(got))
       return std::unexpected(meant(got, mishap::unfit));
     out.play_rate = play_.rate;
     out.record_rate = record_.rate;
     out.record_channels = record_.channels;
-    reference<IAudioEndpointVolume> volume;
-    float level = 0;
-    BOOL muted = FALSE;
-    if (SUCCEEDED(
-            output->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, volume.any())) &&
-        SUCCEEDED(volume->GetMasterVolumeLevel(&level)) && SUCCEEDED(volume->GetMute(&muted))) {
-      out.volume_db = level;
-      out.muted = muted != FALSE;
-    }
+    read_at_ = -1;
+    const auto set = volume();
+    if (!set)
+      return std::unexpected(set.error());
+    out.set = *set;
     return out;
   }
 
@@ -121,6 +126,7 @@ public:
       if (FAILED(got))
         return std::unexpected(meant(got, mishap::gone));
       const std::size_t samples = std::size_t(much) * record_.channels;
+      skipped_ |= (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0;
       if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) {
         to.resize(to.size() + samples);
       } else {
@@ -132,11 +138,49 @@ public:
     }
   }
 
+  // Windows' volume of the output, times that of this program in the mixer. Twenty times a second
+  // is enough.
+  std::expected<loudness, mishap> volume() override {
+    if (read_at_ >= 0 && seconds() - read_at_ < 0.05)
+      return set_;
+    float level = 0, own = 1;
+    BOOL muted = FALSE, own_muted = FALSE;
+    HRESULT got = volume_->GetMasterVolumeLevel(&level);
+    if (SUCCEEDED(got))
+      got = volume_->GetMute(&muted);
+    if (SUCCEEDED(got))
+      got = session_->GetMasterVolume(&own);
+    if (SUCCEEDED(got))
+      got = session_->GetMute(&own_muted);
+    if (FAILED(got))
+      return std::unexpected(meant(got, mishap::gone));
+    read_at_ = seconds();
+    set_ = {.volume_db = level + db(std::max(double(own), 1e-5)),
+            .muted = muted != FALSE || own_muted != FALSE};
+    return set_;
+  }
+  bool skipped() override { return std::exchange(skipped_, false); }
+
   void wait() override { Sleep(10); }
   [[nodiscard]] double seconds() const override {
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
     return static_cast<double>(now.QuadPart) / ticks_;
+  }
+  // The volume of this one stream goes down, which is no setting and ends with it.
+  void hush() noexcept override {
+    if (!play_.client)
+      return;
+    std::array<float, 32> all{};
+    if (stream_ && play_.channels <= all.size()) {
+      for (const float now : {0.7F, 0.45F, 0.25F, 0.12F, 0.05F, 0.F}) {
+        all.fill(now);
+        stream_->SetAllVolumes(play_.channels, all.data());
+        Sleep(10);
+      }
+      Sleep(10);
+    }
+    play_.client->Stop();
   }
   void close() noexcept override {
     if (play_.client)
@@ -145,6 +189,9 @@ public:
       record_.client->Stop();
     render_ = {};
     capture_ = {};
+    session_ = {};
+    stream_ = {};
+    volume_ = {};
     play_ = {};
     record_ = {};
   }
@@ -160,27 +207,77 @@ private:
     return all_ || SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
                                               __uuidof(IMMDeviceEnumerator), all_.any()));
   }
-  bool describe(EDataFlow way, endpoint& out) {
-    reference<IMMDevice> device;
+  static std::string id_of(IMMDevice& device) {
     LPWSTR id = nullptr;
-    if (FAILED(all_->GetDefaultAudioEndpoint(way, eConsole, device.out())) ||
-        FAILED(device->GetId(&id)))
-      return false;
-    out.id = utf8(id);
+    if (FAILED(device.GetId(&id)))
+      return {};
+    auto out = utf8(id);
     CoTaskMemFree(id);
-    // PKEY_Device_FriendlyName, which the SDK only declares.
+    return out;
+  }
+  // Those that are plugged in and switched on. Nothing is opened.
+  bool list(EDataFlow way, std::vector<endpoint>& out) {
+    reference<IMMDeviceCollection> some;
+    UINT many = 0;
+    if (FAILED(all_->EnumAudioEndpoints(way, DEVICE_STATE_ACTIVE, some.out())) ||
+        FAILED(some->GetCount(&many)))
+      return false;
+    std::string usual;
+    if (reference<IMMDevice> first;
+        SUCCEEDED(all_->GetDefaultAudioEndpoint(way, eConsole, first.out())))
+      usual = id_of(*first);
+    for (UINT i = 0; i < many; ++i) {
+      reference<IMMDevice> device;
+      if (FAILED(some->Item(i, device.out())))
+        continue;
+      endpoint one;
+      if (one.id = id_of(*device); one.id.empty())
+        continue;
+      one.usual = one.id == usual;
+      describe(*device, one);
+      out.push_back(std::move(one));
+    }
+    return true;
+  }
+  // PKEY_Device_FriendlyName and PKEY_AudioEndpoint_FormFactor, which the SDK only declares.
+  static void describe(IMMDevice& device, endpoint& out) {
     constexpr PROPERTYKEY its_name{
         {0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
+    constexpr PROPERTYKEY its_form{
+        {0x1da5d803, 0xd492, 0x4edd, {0x8c, 0x23, 0xe0, 0xc0, 0xff, 0xee, 0x7f, 0x0e}}, 0};
+    out.name = "(a device without a name)";
     reference<IPropertyStore> properties;
+    if (FAILED(device.OpenPropertyStore(STGM_READ, properties.out())))
+      return;
     PROPVARIANT value;
     PropVariantInit(&value);
-    if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, properties.out())) &&
-        SUCCEEDED(properties->GetValue(its_name, &value)) && value.vt == VT_LPWSTR)
+    if (SUCCEEDED(properties->GetValue(its_name, &value)) && value.vt == VT_LPWSTR)
       out.name = utf8(value.pwszVal);
-    else
-      out.name = "(a device without a name)";
     PropVariantClear(&value);
-    return true;
+    PropVariantInit(&value);
+    if (SUCCEEDED(properties->GetValue(its_form, &value)) && value.vt == VT_UI4)
+      out.is = form_of(value.ulVal);
+    PropVariantClear(&value);
+  }
+  static form form_of(ULONG factor) {
+    switch (factor) {
+    case LineLevel:
+      return form::line;
+    case Speakers:
+      return form::speakers;
+    case Headphones:
+      return form::headphones;
+    case Microphone:
+    case Headset:
+    case Handset:
+      return form::microphone;
+    case UnknownDigitalPassthrough:
+    case SPDIF:
+    case DigitalAudioDisplayDevice:
+      return form::digital;
+    default:
+      return form::unknown;
+    }
   }
   bool there(const endpoint& which, reference<IMMDevice>& out) {
     DWORD state = 0;
@@ -213,8 +310,8 @@ private:
       out.channels = format->nChannels;
       out.rate = format->nSamplesPerSec;
       constexpr REFERENCE_TIME half_a_second = 5'000'000;
-      got = fits ? out.client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, half_a_second, 0, format,
-                                          nullptr)
+      got = fits ? out.client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_NOPERSIST,
+                                          half_a_second, 0, format, nullptr)
                  : AUDCLNT_E_UNSUPPORTED_FORMAT;
       CoTaskMemFree(format);
       if (SUCCEEDED(got)) {
@@ -244,6 +341,7 @@ private:
     case AUDCLNT_E_EXCLUSIVE_MODE_ONLY:
       return mishap::in_use;
     case AUDCLNT_E_DEVICE_INVALIDATED:
+    case AUDCLNT_E_ENDPOINT_CREATE_FAILED: // unplugged, switched off or changed meanwhile
     case AUDCLNT_E_RESOURCES_INVALIDATED:
     case AUDCLNT_E_SERVICE_NOT_RUNNING:
       return mishap::gone;
@@ -252,12 +350,16 @@ private:
     }
   }
 
-  bool started_ = false;
-  double ticks_ = 1;
+  bool started_ = false, skipped_ = false;
+  double ticks_ = 1, read_at_ = -1; // when `set_` was read; before 0: never
+  loudness set_;
   reference<IMMDeviceEnumerator> all_;
   stream play_, record_;
   reference<IAudioRenderClient> render_;
   reference<IAudioCaptureClient> capture_;
-  UINT32 room_ = 0; // frames in the output's buffer
+  reference<ISimpleAudioVolume> session_;  // only read
+  reference<IAudioEndpointVolume> volume_; // only read
+  reference<IAudioStreamVolume> stream_;   // of this stream alone, for `hush`
+  UINT32 room_ = 0;                        // frames in the output's buffer
 };
 } // namespace kit

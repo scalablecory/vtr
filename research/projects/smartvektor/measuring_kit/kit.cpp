@@ -118,18 +118,21 @@ int main(int count, char** words) {
   const auto test = load(words[2]);
   if (!test || test->channels != 2)
     return 2;
-  const kit::score what(kit::score::song_in(test->frames()));
   kit::stereo sent;
-  for (std::size_t c = 0; c < 2; ++c) {
+  for (std::size_t c = 0; c < 2; ++c)
     for (std::size_t i = 0; i < test->frames(); ++i)
       sent[c].push_back(test->samples[2 * i + c]);
-    sent[c].resize(what.frames());
-  }
+  if (static_cast<double>(sent[0].size()) < kit::score().seconds * kit::rate)
+    return fail(std::string(words[2]) + " is not the test signal");
+  const kit::score what(kit::score::song_in(test->frames()), kit::score::louder_in(sent));
+  for (auto& side : sent)
+    side.resize(what.frames());
   const auto cable_file = load(words[3]);
   if (!cable_file)
     return 2;
   std::printf("The cable\n");
-  const auto cable = kit::receive(what, sent, *cable_file);
+  const auto its = std::make_shared<const kit::take>(kit::receive(what, sent, *cable_file));
+  const kit::take& cable = *its;
   if (print(cable) != 0)
     return 1;
   const auto wrong = kit::about_card(cable);
@@ -161,11 +164,11 @@ int main(int count, char** words) {
       return fail(std::string(words[i + 1]) + ".csv cannot be written");
     std::fflush(stdout);
     if (paged)
-      units.push_back({std::filesystem::path(words[i + 1]).filename().string(), "", all});
+      units.push_back({std::filesystem::path(words[i + 1]).filename().string(), "", all, its});
   }
   if (!paged || units.empty())
     return status;
-  const auto page = kit::page_of(units, cable, kit::versions_of(units, cable, what, sent));
+  const auto page = kit::page_of(units, kit::versions_of(units, what, sent));
   std::ofstream out(words[count - 1], std::ios::binary);
   out << page;
   return out.flush() ? status : fail(std::string(words[count - 1]) + " cannot be written");

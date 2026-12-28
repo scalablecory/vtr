@@ -46,6 +46,7 @@ struct ear {                                                // one channel
   bool rings_on = false;                                    // the filter is longer than its window
   double noise = 0, hum = 0, hum_hz = 0;                    // dB against full scale
   bool noise_heard = false, dead_silence = false;
+  std::array<double, 3> sweeps{};         // how loud each of them was played, dB
   double sweep_level = 0;                 // dB against full scale, of the loud sweep at 1 kHz
   signal marks;                           // the gain at each mark, dB; NaN when it was not heard
   std::vector<std::vector<stair>> stairs; // as `tones`
@@ -139,7 +140,8 @@ inline std::vector<stair> stairs_of(const signal& got, const signal& due, const 
     const auto y = cut(got, from, length), d = cut(due, from, length);
     const complex heard = tone_in(y, 0, p.hz, rate), should = tone_in(d, 0, p.hz, rate);
     const double base = std::abs(heard);
-    stair one{stairs_first + stairs_step * i, db(base / std::abs(should)), 0, {}, db(base)};
+    stair one{
+        p.level + stairs_step * (i + 1 - stairs), db(base / std::abs(should)), 0, {}, db(base)};
     // What the filter makes of the last step's end is no overtone.
     signal rest(y.begin(), y.end());
     const double gain = base / std::abs(should);
@@ -257,6 +259,7 @@ ear listen(const score& what, const stereo& sent, const signal& got, std::size_t
       silence_of(out, got, p);
     if (p.what != part::sweep)
       continue;
+    out.sweeps[sweeps] = p.level;
     if (has(p)) {
       const double length = up_through_all.seconds + tail;
       auto all = unfolded(cut(sent[side], p.start, length), cut(got, p.start, length),

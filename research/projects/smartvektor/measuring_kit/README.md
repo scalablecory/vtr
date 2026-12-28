@@ -16,6 +16,10 @@ splitter so that your headphones stay on the unit while it is measured. Double-c
 nothing before you type `yes`. It changes no setting of the computer. About 15 minutes for
 the cable and the first unit.
 
+The test has loud and deep tones. It plays only after you have typed `off`, for headphones
+that are off your ears. Any key in the window stops a sound; from anywhere else, pull the
+cable out.
+
 It makes a folder beside itself, `evening` with the date. In it are `listen.html`, each
 recording as it came, and beside each a text with what you said of the setting.
 
@@ -44,7 +48,9 @@ build/probe/kit read test.wav "1 cable.wav" "2 blue.wav" blue "3 red.wav" red pa
 |---|---|
 | `measure.cpp` | the program: a window to read and type in |
 | `evening.hpp` | the order of the evening, without Windows |
-| `card.hpp` | what the evening needs of a sound card, and one sound played through it |
+| `person.hpp` | what it needs of the person, and what it tells them of devices and failures |
+| `excerpt.hpp` | the part of the song, and how loud the test may be beside it |
+| `card.hpp`, `pass.hpp` | what it needs of a sound card; and one sound played through it, safely |
 | `windows_card.hpp`, `windows_song.hpp` | the real card (WASAPI), and any song that Windows can read |
 | `score.hpp` | the signal: what comes when |
 | `take.hpp`, `align.hpp` | one recording: is it usable, and on which clock |
@@ -62,6 +68,8 @@ None of them opens a sound device or makes a sound.
   mislead the kit. It takes some ten minutes; `run.py FOLDER NAME...` tries a few.
 - `tests/evening.cpp` is a whole evening with a simulated card and person: a device that
   is unplugged in the middle, other rates, another default device, a refused recording.
+- `tests/safety.cpp` has the ways from quiet to loud: old keys, a loop, a howl, mute, a
+  unit that is off, a song that begins with silence. Both use `tests/pretended.hpp`.
 - `tests/page.py FOLDER` presses the page's buttons in a headless browser whose sound is a
   pretended one.
 - `tests/song.cpp` reads a song through Windows.

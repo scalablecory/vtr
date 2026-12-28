@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@ struct unit { // one device at one setting, as the person calls it
   std::string name;
   std::string how; // the setting in words, or empty
   result of;
+  std::shared_ptr<const take> card;            // the cable alone, with the same two devices
   std::optional<result> softer = std::nullopt; // a short take after it, 18 dB softer
 };
 // How the curve of the softer take differs, in words.
@@ -133,7 +135,8 @@ inline std::string pictures_of(const result& of, const take& card) {
   const auto& dry = card.ears[0];
   const auto& shape = of.shape[0];
   std::vector<line> levels;
-  constexpr std::array names{"middle (-18 dB)", "loud (-6)", "soft (-30)"};
+  const std::array names{say("middle (%.0f dB)", ear.sweeps[0]), say("loud (%.0f)", ear.sweeps[1]),
+                         say("soft (%.0f)", ear.sweeps[2])};
   for (std::size_t s = 0; s < 3; ++s)
     if (!ear.at[s].empty() && !dry.at[s].empty()) {
       line one{shape.hz, {}, names[s], colors[s]};
@@ -158,10 +161,13 @@ inline std::string pictures_of(const result& of, const take& card) {
     }
     steady.push_back(std::move(one)), bent.push_back(std::move(two));
   }
-  const std::vector<double> steps{-48, -42, -36, -30, -24, -18, -12, -6};
+  std::vector<double> steps;
+  for (const auto& each : ear.stairs[0])
+    steps.push_back(std::round(each.level));
+  const double low = ear.stairs[0].front().level, high = ear.stairs[0].back().level;
   out += chart("A steady tone against the curve, by its level: flat for a plain filter", steady,
-               -48, -6, steps, false, "dB", 1);
-  out += chart("Overtones of a steady tone, by its level", bent, -48, -6, steps, false, "%", 0.5);
+               low, high, steps, false, "dB", 1);
+  out += chart("Overtones of a steady tone, by its level", bent, low, high, steps, false, "%", 0.5);
   if (ear.song) {
     std::vector<line> bands;
     double length = 1;
@@ -186,7 +192,8 @@ inline std::string pictures_of(const result& of, const take& card) {
       one.x.push_back(each.hz), one.y.push_back(each.percent);
     overtones.push_back(std::move(one));
   }
-  return out + chart("Overtones of each pitch when it is loud (-6 dB), sound card included",
+  return out + chart(say("Overtones of each pitch when it is loud (%.0f dB), sound card included",
+                         ear.sweeps[1]),
                      overtones, 20, 10000, {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000}, true,
                      "%", 0.5);
 }
@@ -194,8 +201,8 @@ inline std::string pictures_of(const result& of, const take& card) {
 
 // The song plain, through each unit that has played it, and through Contour as near as it comes to
 // each. `sent` is the signal that the units got.
-inline std::vector<version> versions_of(const std::vector<unit>& units, const take& card,
-                                        const score& what, const stereo& sent) {
+inline std::vector<version> versions_of(const std::vector<unit>& units, const score& what,
+                                        const stereo& sent) {
   std::vector<version> out;
   const piece* song = what.first(part::song);
   if (!song)
@@ -209,7 +216,7 @@ inline std::vector<version> versions_of(const std::vector<unit>& units, const ta
   for (const auto& each : units) {
     if (!each.of.run.whole || !each.of.run.ears[0].song || !each.of.run.ears[1].song)
       continue;
-    out.push_back(as_heard(each.name, each.of, card, what));
+    out.push_back(as_heard(each.name, each.of, *each.card, what));
     auto near = through_contour(plain.sound, each.of.like.bass, each.of.like.treble);
     if (std::ranges::none_of(contours, [&](const version& v) { return v.name == near.name; }))
       contours.push_back(std::move(near));
@@ -241,8 +248,7 @@ inline std::string about_loudness(const std::vector<version>& versions) {
 }
 
 // `versions` may be empty; then there is nothing to listen to.
-inline std::string page_of(const std::vector<unit>& units, const take& card,
-                           const std::vector<version>& versions) {
+inline std::string page_of(const std::vector<unit>& units, const std::vector<version>& versions) {
   std::string page =
       "<!doctype html><html lang=en><meta charset=utf-8>"
       "<meta name=viewport content='width=device-width'><title>What it does to your song</title>"
@@ -260,7 +266,7 @@ inline std::string page_of(const std::vector<unit>& units, const take& card,
             " forms, all equally loud at 1 kHz. Change while it plays.</p></section><p>" +
             escaped(about_loudness(versions)) + "</p>";
   for (const auto& each : units) {
-    const auto text = about_device(each.of, card);
+    const auto text = about_device(each.of, *each.card);
     page += "<h2>" + escaped(each.name) + "</h2>";
     if (!each.how.empty())
       page += "<p>" + escaped(each.how) + "</p>";
@@ -295,7 +301,7 @@ inline std::string page_of(const std::vector<unit>& units, const take& card,
                 detail::pitches, true, "dB", 3);
   for (const auto& each : units)
     page += "<details><summary>More of " + escaped(each.name) + "</summary>" +
-            detail::pictures_of(each.of, card) + "</details>";
+            detail::pictures_of(each.of, *each.card) + "</details>";
   for (const auto& each : versions)
     page += "<script type='text/plain' class=version data-name='" + escaped(each.name) + "'>" +
             in_letters(each.sound) + "</script>";

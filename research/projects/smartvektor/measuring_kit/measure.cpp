@@ -15,7 +15,18 @@
 namespace {
 class console : public kit::person {
 public:
-  console() { typed_ = GetConsoleMode(in_, &mode_) != 0; }
+  console() {
+    typed_ = GetConsoleMode(in_, &mode_) != 0;
+    // A click into the window would mark text, and the next key would then only end the marking,
+    // not the sound. It is this window's own mode.
+    if (typed_)
+      SetConsoleMode(in_, (mode_ & ~DWORD(ENABLE_QUICK_EDIT_MODE)) | ENABLE_EXTENDED_FLAGS);
+  }
+  console(const console&) = delete;
+  ~console() override {
+    if (typed_)
+      SetConsoleMode(in_, mode_ | ENABLE_EXTENDED_FLAGS);
+  }
   [[nodiscard]] bool typed() const { return typed_; }
 
   void hear(const std::string& text) override {
@@ -38,11 +49,18 @@ public:
     }
     return kit::utf8(line.c_str());
   }
+  void forget(double seconds) override {
+    FlushConsoleInputBuffer(in_);
+    Sleep(static_cast<DWORD>(1000 * seconds));
+    FlushConsoleInputBuffer(in_);
+    while (_kbhit() != 0) // the second half of a key with two codes
+      (void)_getwch();
+  }
   bool pressed() override {
-    bool enter = false;
-    while (_kbhit() != 0)
-      enter |= _getwch() == L'\r';
-    return enter;
+    bool any = false;
+    for (; _kbhit() != 0; any = true)
+      (void)_getwch();
+    return any;
   }
 
 private:
@@ -76,6 +94,7 @@ int main(int count, char**) {
     window.hear(std::string("It cannot go on: ") + e.what());
   }
   window.hear("Press Enter to close this window.");
+  window.forget(0.5);
   (void)window.answer();
   return status;
 }

@@ -20,9 +20,11 @@ by another author found 9 right headlines, 2 honest ones and 5 wrong ones. So:
 
 ## 1. The evening
 
-The person double-clicks `measure`. It names the output and the input that Windows uses
-now, says what it will do, and asks for one yes. Before that yes it opens no device, and
-it never changes a setting of the computer. Every sound begins softly.
+The person double-clicks `measure`. It says where to look for a loop, asks for the cable,
+and lists the outputs and inputs that are there. It proposes a line input and never a
+microphone. Then it asks for one yes. Before that yes it opens no device, and it never
+changes a setting of the computer. Every sound begins softly. At each question the devices
+can be chosen again, and the evening ended.
 
 1. **The cable alone**, from line out to line in. This is the sound card, and is taken out
    of all that follows. Here the program finds an enhancement of the driver, and says
@@ -63,6 +65,32 @@ interface, and its tests against simulated devices. One is unplugged in the midd
 has another rate, one is refused, and once the default device changes. **Nobody but the
 person starts the program itself**, since even a list of devices is a look at their
 computer.
+
+### From quiet to loud
+
+One slip never puts a loud sound on somebody's ears. These are the ways there, and for
+each two things that stand between and fail apart from each other. The kit's tests
+(safety.cpp, player.html) try each line but the last two.
+
+| The way | One thing | Another |
+|---|---|---|
+| A key too often, and the test starts | old keys are dropped, and those of a question's first half second | the test needs the word `off`, before each playing, also after a failure |
+| `off` typed with the headphones on | it rises by 50 dB in 2.5 s of a tone that can be heard, and any key ends it | its loudest tone is no louder than the bass of the song by which the unit was set; louder only after `louder`, and then `off` says by how much |
+| The song starts while the unit is turned up | the text asks to turn it down first, each time | it rises over 5 s, and only while it can be heard |
+| A song that begins softly, then is loud | the rise waits for loud parts | any key ends it |
+| Windows plays the input again, and the cable makes a loop | the text says how to look, before the cable goes in | 2 s of listening, then a soft tone that must come back once |
+| A howl that begins later | the input is louder than what is played can make it: ended within half a second, and "pull the cable out" comes first | the text before the cable goes in says the same |
+| Windows was muted, and is turned on in the middle | nothing plays while it is muted | a change while it plays ends the sound; it begins softly again |
+| Windows' volume goes up between the song and the test | the test is refused | a change while it plays ends it |
+| The unit is off or unplugged, and comes on in the middle | without the soft tone's return nothing loud is played | the rise |
+| The program stands still, and goes on in the middle | a pause of 0.4 s, or lost sound, ends the take | the next one begins softly |
+| A file with samples beyond full scale, or none that are numbers | cut off when it is read, or refused | cut off once more before the card |
+| Two starts of the song on the page | one owner of all that sounds, and its button is off until it plays | Stop, a new place and a new start fade |
+| The person changes the unit's own volume in the test | the text says to touch nothing | nothing: the program cannot see it before it is heard |
+| Our stopping does not end a howl that Windows makes | the message says to pull the cable out, first | nothing: only the cable ends it |
+
+What Windows remembers of a program's volume is turned off for this one
+([`AUDCLNT_STREAMFLAGS_NOPERSIST`](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audclnt-streamflags-xxx-constants)).
 
 ## 3. The signal: 1:32, then the song
 

@@ -73,11 +73,16 @@ struct score {
   std::vector<piece> pieces;
   std::vector<double> marks; // when each begins
   double seconds = 0, enough = 0;
+  // dB that everything but the song is louder than usual: below 0 for a song with a soft bass, so
+  // that the test is never louder than the bass by which the person has set the unit.
+  double by_db = 0;
 
-  explicit score(double song_seconds = 0) {
+  explicit score(double song_seconds = 0, double louder_db = 0) : by_db(louder_db) {
     double now = 1;
     const auto add = [&](part what, double length, double level = 0, double hz = 0,
                          double other = 0, double after = 0) {
+      if (what != part::song)
+        level += by_db;
       pieces.push_back({what, now, length, level, hz, other});
       now += length + after;
     };
@@ -125,7 +130,10 @@ struct score {
     const double more = static_cast<double>(frames) / rate - score().seconds;
     return more < 2 ? 0 : more - 1 - mark_seconds - 0.4;
   }
+  // The `by_db` of a signal, from its first mark.
+  static double louder_in(const stereo& played);
 };
+inline constexpr double marks_db = -12; // when `by_db` is 0
 
 // A short rising tone, 500 to 8000 Hz. The falling one says left and right.
 inline double chirp(double t, double length, bool falling = false) {
@@ -134,6 +142,15 @@ inline double chirp(double t, double length, bool falling = false) {
   const double from = falling ? 8000 : 500, to = falling ? 500 : 8000;
   return std::sin(2 * pi * (from * t + (to - from) * t * t / (2 * length))) *
          (0.5 - 0.5 * std::cos(2 * pi * t / length));
+}
+inline double score::louder_in(const stereo& played) {
+  const auto from = static_cast<std::size_t>(std::lround(score().marks[0] * rate));
+  double with = 0, own = 0;
+  for (std::size_t i = 0; i < static_cast<std::size_t>(mark_seconds * rate); ++i) {
+    const double due = chirp(static_cast<double>(i) / rate, mark_seconds);
+    with += due * played[0].at(from + i), own += due * due;
+  }
+  return std::round(20 * (db(with / own) - marks_db)) / 20; // a file has 24 bits
 }
 // 0 to 1 within 10 ms around `at`.
 inline double step_at(double t, double at) {
@@ -191,8 +208,9 @@ inline stereo perform(const score& what, const stereo& song = {}) {
         out[c][i] += value(static_cast<double>(i - first) / rate, i - first, c);
   };
   for (const double at : what.marks)
-    put(at, mark_seconds,
-        [](double t, std::size_t, std::size_t) { return from_db(-12) * chirp(t, mark_seconds); });
+    put(at, mark_seconds, [&](double t, std::size_t, std::size_t) {
+      return from_db(marks_db + what.by_db) * chirp(t, mark_seconds);
+    });
   for (const piece& p : what.pieces) {
     const double top = from_db(p.level);
     const auto ends = [&](double t) {
@@ -220,15 +238,14 @@ inline stereo perform(const score& what, const stereo& song = {}) {
           level += (from_db(stairs_first + stairs_step * i) -
                     from_db(stairs_first + stairs_step * (i - 1))) *
                    step_at(t, i * stair_seconds);
-        return ends(t) * level * std::sin(2 * pi * p.hz * t);
+        return ends(t) * from_db(what.by_db) * level * std::sin(2 * pi * p.hz * t);
       });
       break;
     case part::jump:
       alike([&](double t) {
-        const double up = step_at(t, 2) - step_at(t, 4);
-        return ends(t) *
-               ((from_db(soft) + up * (top - from_db(soft))) * std::sin(2 * pi * p.hz * t) +
-                from_db(soft) * std::sin(2 * pi * p.other * t));
+        const double up = step_at(t, 2) - step_at(t, 4), low = from_db(soft + what.by_db);
+        return ends(t) * ((low + up * (top - low)) * std::sin(2 * pi * p.hz * t) +
+                          low * std::sin(2 * pi * p.other * t));
       });
       break;
     case part::many:

@@ -52,7 +52,7 @@ inline std::vector<complaint> about_card(const take& run) {
     for (const auto& one : ear.stairs[t]) {
       if (const double by = one.gain - ear.stairs[t].front().gain; std::fabs(by) > std::fabs(most))
         most = by, most_hz = tones[t];
-      overtones = std::max(overtones, one.level > -20 ? one.distortion : 0);
+      overtones = std::max(overtones, &one - ear.stairs[t].data() > 4 ? one.distortion : 0);
     }
   if (std::fabs(most) > 0.3 && overtones > 0.5)
     out.push_back({trouble::overloaded,
@@ -123,7 +123,7 @@ inline void tell_findings(account& out, const result& it, const take& card) {
     if (std::fabs(f.steady) > 0.1)
       text += say(" A steady %.0f Hz changes by %+.1f dB between soft and loud%s", f.steady_hz,
                   f.steady,
-                  f.begins <= stairs_first + stairs_step
+                  f.begins <= ear.stairs[0][1].level
                       ? ", already among the softest."
                       : say(", and has begun to at %.0f dB.", f.begins).c_str());
     const auto& bands = ear.song->bands;
@@ -239,12 +239,13 @@ inline account about_device(const result& it, const take& card) {
                        near_1k(*ear.many, ear.filter), std::max(-120., f.leak),
                        std::max(-120., f.card_leak)));
   const auto& bass = ear.stairs[0];
-  more.push_back(say("Overtones of 70 Hz: %.3f %% at -48 dB, %.3f %% at -24, %.3f %% at -6 (the "
-                     "sound card alone: %.3f, %.3f, %.3f). At -6 dB the second is at %.0f dB, the "
-                     "third at %.0f.",
-                     bass[0].distortion, bass[4].distortion, bass[7].distortion,
-                     dry.stairs[0][0].distortion, dry.stairs[0][4].distortion,
-                     dry.stairs[0][7].distortion, bass[7].harmonics[0], bass[7].harmonics[1]));
+  more.push_back(
+      say("Overtones of 70 Hz: %.3f %% at %.0f dB, %.3f %% at %.0f, %.3f %% at %.0f (the "
+          "sound card alone: %.3f, %.3f, %.3f). At %.0f dB the second is at %.0f dB, the "
+          "third at %.0f.",
+          bass[0].distortion, bass[0].level, bass[4].distortion, bass[4].level, bass[7].distortion,
+          bass[7].level, dry.stairs[0][0].distortion, dry.stairs[0][4].distortion,
+          dry.stairs[0][7].distortion, bass[7].level, bass[7].harmonics[0], bass[7].harmonics[1]));
   const auto of = [](double each) { return each < -150 ? std::string("none") : say("%.0f", each); };
   const auto& m = *ear.many;
   more.push_back(say("Under 72 tones at once, dB below them, bass, middle, treble: made of the "
