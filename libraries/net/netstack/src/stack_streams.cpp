@@ -172,14 +172,17 @@ std::optional<tcp_stream::marks> tcp_stream::send_marks() const noexcept {
 }
 
 namespace {
-// What a write on connection `k` waits on now (tcp_stream::send_wait): window 0 waits for
-// the window, until the persist timer when it is armed; otherwise (or with data in flight
-// and no probe due) for acknowledgments, until the retransmission timer.
+// What a write on connection `k` waits on now (tcp_stream::send_wait), named by the timer
+// armed: window 0 with the persist timer armed waits for the window, until that timer; window
+// 0 with neither timer armed waits for the window with no deadline; otherwise (data in flight
+// under the retransmission timer, a closed window too) for acknowledgments, until it.
 template <class Connection>
 tcp_wait send_wait_of(const Connection& k) noexcept {
   const std::uint32_t window = k.send_window();
   const bool probing = window == 0 && k.persist_deadline() != time::instant::max();
-  return {.what = window == 0 ? tcp_wait::on::peer_window : tcp_wait::on::acknowledgment,
+  const bool for_window =
+      probing || (window == 0 && k.retransmit_deadline() == time::instant::max());
+  return {.what = for_window ? tcp_wait::on::peer_window : tcp_wait::on::acknowledgment,
           .queued = k.unsent_or_unacked(),
           .window = window,
           .until = probing ? k.persist_deadline() : k.retransmit_deadline()};

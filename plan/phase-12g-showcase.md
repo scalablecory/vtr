@@ -2802,6 +2802,11 @@ line), each part's absence still proven by a footprint gate.
                       large response waits for acknowledgments.
                 - [ ] A dual-stack fetch (`web::fetcher6`) passes no watch to its
                       connect.
+                - [ ] `send_wait_of` (netstack `stack_streams.cpp`) names a wait by the
+                      timer armed. No test reaches a closed window with the
+                      retransmission timer armed (told "acknowledgment") or with neither
+                      timer armed (told "peer's window" with no deadline). Its mutant
+                      proves only the persist case.
             - [x] HTTP/2 flow-control credit. `http2::window_wait` (the stream's or the
                   connection's window, its credit, the bytes held, the deadline) is told
                   through a handler's `window_waiting(stream, wait)` from `arm_windows`,

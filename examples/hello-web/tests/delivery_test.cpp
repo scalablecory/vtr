@@ -416,7 +416,13 @@ struct fake_tcp_waits : fake_tcp {
     time::instant until = time::instant::max();
   };
   std::optional<wait> waits_now{};
-  [[nodiscard]] std::optional<wait> send_wait() const noexcept { return waits_now; }
+  // Every call of send_wait, on any object: one made through a reader left from an earlier
+  // follow() counts too, whatever the object it misreads.
+  static inline int reads = 0;
+  [[nodiscard]] std::optional<wait> send_wait() const noexcept {
+    ++reads;
+    return waits_now;
+  }
 };
 // The events with the send waits deliveries tells (host_events::request_send_waiting).
 struct events_with_waits : events {
@@ -482,6 +488,30 @@ TEST_CASE("hello-web delivery: a response its transport holds unsent tells what 
   CHECK(seen.sending == (std::vector<std::uint16_t>{200, 201, 202}));
   CHECK_EQ(seen.waits.size(), 2u);
   ends.closed(conn);
+}
+
+TEST_CASE("hello-web delivery: a watch that follows a TCP stream, then is forgotten or follows "
+          "a told transport, reads no send wait of the stream it followed") {
+  fake_stack stack;
+  fake_tcp_waits tcp{{.stack = &stack, .now = {.written = 100, .sent = 100}},
+                     {{.window = 0, .until = time::instant{5'000'000}}}};
+  connection_watch conn;
+  conn.follow(tcp);
+  fake_tcp_waits::reads = 0;
+  REQUIRE(conn.waits_on().has_value()); // the control: the stream's reader is there
+  CHECK_EQ(fake_tcp_waits::reads, 1);
+  // Forgotten, then following an HTTP/3 connection (its marks set again, its transport the
+  // watch itself): no reader of the stream is left to misread it.
+  conn.forget();
+  conn.follow_told();
+  CHECK(!conn.waits_on().has_value());
+  CHECK_EQ(fake_tcp_waits::reads, 1);
+  // Following a told transport straight after the stream, with no forget between.
+  conn.follow(tcp);
+  conn.follow_told();
+  CHECK(!conn.waits_on().has_value());
+  CHECK_EQ(fake_tcp_waits::reads, 1);
+  conn.forget();
 }
 
 namespace {

@@ -31,8 +31,10 @@ struct tcp_wait {
   time::instant until = time::instant::max();
 };
 
-// What follows a TCP operation's wait: told once when it starts and once when it ends, on the
-// awaiting coroutine's core. Neither may throw, resume a coroutine or close the stream.
+// What follows a TCP operation's wait: told once when it starts and once when the coroutine
+// resumes, on the awaiting coroutine's core. A coroutine destroyed while it waits is told no
+// `waited`: its frame, which may hold the watch, is going. Neither may throw, resume a
+// coroutine or close the stream.
 template <class W>
 concept tcp_watch = requires(W& watch, const tcp_wait& wait) {
   { watch.waiting(wait) } noexcept;

@@ -201,9 +201,10 @@ out, so a response and its FIN leave in one segment when the peer's window has r
 `stack::tcp_connect(to, token, watch)` and `tcp_stream::write(lease, token, option,
 watch)`, for a `watch` that satisfies `tcp_watch`, tell it once what the operation waits
 on when it suspends (`tcp_wait`): a connect the SYN-ACK, until its SYN's retransmission
-timer; a write that found no room the peer's window when it is 0, until the next
-zero-window probe, else acknowledgments, until the retransmission timer, with the bytes
-queued and the window. `waited()` follows once, when it resumes. A write the ring takes at
+timer; a write that found no room the peer's window when it is 0 and the persist timer is
+armed, until the next zero-window probe, else acknowledgments, until the retransmission
+timer, with the bytes queued and the window. `waited()` follows once, when it resumes; a
+coroutine destroyed while it waits is told none. A write the ring takes at
 once tells nothing. `tcp_stream::send_wait()` gives the same answer to a program that asks
 (a host showing its request's send). The forms without a watch are unchanged, and a
 program that never names one links none of it.

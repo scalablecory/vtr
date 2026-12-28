@@ -276,6 +276,7 @@ public:
   // be forgotten first (forget).
   template <class Transport>
   void follow(Transport& transport) noexcept {
+    send_wait_ = nullptr; // a slot reused for a transport that does not say
     if constexpr (requires(typename std::remove_pointer_t<decltype(transport.owner())>& s) {
                     transport.send_marks();
                     s.swap_transmitter({});
@@ -287,7 +288,6 @@ public:
         return marks_of(static_cast<const Transport*>(t)->send_marks());
       };
       swap_ = &swap_transmitter_of<stack_type>;
-      send_wait_ = nullptr; // a slot reused for a transport that does not say
       if constexpr (requires { transport.send_wait(); })
         send_wait_ = [](const void* t) noexcept -> std::optional<send_wait> {
           const auto now = static_cast<const Transport*>(t)->send_wait();
@@ -308,6 +308,7 @@ public:
       return send_marks{};
     };
     swap_ = nullptr;
+    send_wait_ = nullptr; // `transport_` is this: an earlier follow()'s reader would misread it
   }
   // Follows a TLS stream's transport as follow() does, and the stream's pump (its hook a
   // tls_pump_marks): a response written to the stream counts as written to the transport
