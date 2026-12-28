@@ -121,10 +121,23 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
   l_.sector_size = ss_; // for the first read
   l_.total_sectors = disk.block_count;
   ro_ = true; // nothing is written before the boot sector is checked
-  auto boot = co_await sector(0, kind::boot, access::read);
-  if (!boot)
-    co_return std::unexpected(boot.error());
-  auto parsed = parse_boot_sector({*boot, ss_}, ss_, disk.block_count);
+  from_copy_ = false;
+  // FAT32's backup, when sector 0 cannot be read, a second time neither. One that can be read and
+  // is no FAT's is another system's, whatever an old volume left behind it.
+  result<layout> parsed = std::unexpected(error::io);
+  for (const std::uint32_t at : {0u, 0u, detail::backup_boot_sector}) {
+    auto boot = co_await sector(at, kind::boot, access::read);
+    if (!boot)
+      continue;
+    parsed = parse_boot_sector({*boot, ss_}, ss_, disk.block_count);
+    if (at == 0)
+      break;
+    if (!parsed || parsed->type != fat_type::fat32 || load_le16(*boot + 50) != at ||
+        parsed->reserved <= at)
+      parsed = std::unexpected(error::io); // what is wrong is that sector 0 cannot be read
+    else
+      parsed->from_backup = from_copy_ = true;
+  }
   if (!parsed)
     co_return std::unexpected(parsed.error());
   l_ = *parsed;
@@ -136,11 +149,11 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
   next_free_ = 2;
   if (l_.type == fat_type::fat32 && l_.fsinfo_sector != 0) {
     auto fi = co_await sector(l_.fsinfo_sector, kind::boot, access::read);
-    if (!fi)
-      co_return std::unexpected(fi.error());
-    const std::byte* p = *fi;
-    if (load_le32(p) == 0x41615252 && load_le32(p + 484) == 0x61417272 &&
-        load_le32(p + 508) == 0xaa550000) {
+    const std::byte* p = fi ? *fi : nullptr;
+    if (p == nullptr) {
+      // It is a hint: without it the FAT is searched, and write_fsinfo() makes a new one.
+    } else if (load_le32(p) == detail::fsinfo_lead && load_le32(p + 484) == detail::fsinfo_struct &&
+               load_le32(p + 508) == detail::fsinfo_trail) {
       const std::uint32_t free = load_le32(p + 488), next = load_le32(p + 492);
       if (free <= l_.cluster_count)
         free_count_ = free;
@@ -157,7 +170,9 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
     auto dirty = co_await dirty_flag();
     if (!dirty)
       co_return std::unexpected(dirty.error());
-    was_dirty_ = *dirty;
+    // The second copy is written after the first: when a cut tore the first one's mark, it does
+    // not have it yet.
+    was_dirty_ = *dirty || from_copy_;
   }
   // A power cut may have written FSInfo and lost FAT sectors (one sync group): its count
   // is not trusted on a dirty volume.
@@ -221,21 +236,23 @@ task<result<void>> volume<D, CacheSectors, Letters>::sync() {
     co_return std::unexpected(error::writes_lost);
   ++stats_.syncs;
   // Every write asks for a flush, data evicted between syncs too: the first group's flush
-  // also covers those, so nothing written earlier can land after the FAT that names it.
-  enum class pass : std::uint8_t { data, fats, new_files, directories };
-  for (const pass now : {pass::data, pass::fats, pass::new_files, pass::directories}) {
+  // also covers those, so nothing written earlier can land after the FAT that names it. The
+  // second FAT waits until the first is safe: a cut that tears a sector of one leaves the other's.
+  enum class pass : std::uint8_t { data, fats, copies, new_files, directories };
+  for (const pass now :
+       {pass::data, pass::fats, pass::copies, pass::new_files, pass::directories}) {
     if (now == pass::fats && fsinfo_dirty_ && l_.fsinfo_sector != 0) {
       if (auto r = co_await write_fsinfo(); !r)
         co_return r;
     }
     if (now == pass::new_files && !hide_new_sizes())
       continue; // the directories need one write only
-    const kind k = now == pass::data ? kind::data : now == pass::fats ? kind::fat : kind::dir;
+    const kind k = now == pass::data ? kind::data : now <= pass::copies ? kind::fat : kind::dir;
     result<void> written{};
     for (std::size_t i = 0; i < CacheSectors && written; ++i) {
       const cache_entry& e = cache_[i];
       if (e.valid && e.dirty && group(e) == k)
-        written = co_await write_back(i);
+        written = co_await write_back(i, now == pass::copies);
     }
     if (written && flush_.needed()) {
       ++stats_.flushes;

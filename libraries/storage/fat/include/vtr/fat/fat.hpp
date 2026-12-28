@@ -9,12 +9,16 @@
 // (UTF-16) with a generated 8.3 short name, or as a short name alone when the name is one.
 //
 // Order of writes, and what power loss leaves (FAT has no journal: README "Crash
-// consistency"): dirty sectors are written in three groups, each followed by a device
+// consistency"): dirty sectors are written in four groups, each followed by a device
 // flush: file data and the sectors of clusters allocated since the last sync, then the
-// FATs (every copy) and FSInfo, then directory sectors. A dirty FAT or directory sector
-// evicted from the cache makes a full sync. remove() and a shrinking truncate() make the
-// directory change durable (a sync) before the clusters are freed, so a cluster is never
-// referenced by an old entry and a new file at once.
+// first FAT and FSInfo, then the other copies of the FAT, then directory sectors. A dirty FAT
+// or directory sector evicted from the cache makes a full sync. remove() and a shrinking
+// truncate() make the directory change durable (a sync) before the clusters are freed, so a
+// cluster is never referenced by an old entry and a new file at once.
+//
+// A sector that the device cannot read, as many cannot after a power cut tore it: one of the
+// FAT is read from the next copy, and sector 0 of FAT32 from its backup. The volume then asks
+// for a repair (needs_repair()), which writes such a sector again and reads it back.
 //
 // A torn write can mix a cluster's number from the old and the new one, so a number is only
 // written into an entry that claims nothing: one of size 0, whatever it names, or a deleted
@@ -85,7 +89,8 @@ struct layout {
   std::uint64_t total_sectors = 0;
   std::uint32_t reserved = 0, fat_sectors = 0; // per copy
   std::uint8_t num_fats = 0, active_fat = 0;
-  bool mirrored = true; // FAT32 ExtFlags bit 7 clear: every copy is written
+  bool mirrored = true;     // FAT32 ExtFlags bit 7 clear: every copy is written
+  bool from_backup = false; // FAT32: sector 0 cannot be read, and this is what its copy says
   std::uint32_t root_entries = 0, root_sectors = 0; // FAT12/16 fixed root directory
   std::uint64_t root_start = 0, data_start = 0;
   std::uint32_t cluster_count = 0; // clusters 2 .. cluster_count + 1
@@ -218,6 +223,13 @@ enum class sector_kind : std::uint8_t { data, fat, dir, boot };
 // each across two sectors on FAT12. A directory step needs three at most (such an entry and
 // the directory's sector), the others one entry's. A FAT sector's copies need no slots.
 inline constexpr std::size_t sectors_a_step = 4;
+
+// Where FAT32's copy of the boot sector is. Sector 0 says it too (BPB_BkBootSec), but not when it
+// cannot be read, and the specification recommends no other place.
+inline constexpr std::uint32_t backup_boot_sector = 6;
+// FSInfo's signatures (spec section 5), at bytes 0, 484 and 508.
+inline constexpr std::uint32_t fsinfo_lead = 0x41615252, fsinfo_struct = 0x61417272,
+                               fsinfo_trail = 0xaa550000;
 } // namespace detail
 
 // CacheSectors: sectors the cache holds, at least the most a step needs at the same time;
@@ -442,15 +454,21 @@ private:
   // zeroed for overwrite), or for overwrite a free or clean slot taken; else nullptr.
   std::byte* fast(std::uint64_t lba, kind k, access a) noexcept;
 
-  // Writes the sector in slot `i`: a FAT sector to each copy (copy 0's LBA, then a FAT's size
-  // on), or to the active one alone when mirroring is off (its LBA is already that one's).
-  task<result<void>> write_back(std::size_t i);
+  // Writes the sector in slot `i`. A FAT sector goes to copy 0, or to the active one when mirroring
+  // is off (its LBA is already that one's), and stays dirty while there are other copies: with
+  // `copies` it goes to those, a FAT's size on, once copy 0 is safe.
+  task<result<void>> write_back(std::size_t i, bool copies = false);
 
   // The cache slot for `lba`, read from the device unless `a` is overwrite (zero-filled
   // then); marked dirty for write and overwrite. A sector past the volume (the device may
   // hold more after it: another partition) is corrupt, never read or written. Every LBA
   // the volume computes from a checked layout is inside it; this also refuses one from a
   // caller's handle (file::entry), and stays true if a layout check is ever loosened.
+  //
+  // A sector of the FAT that cannot be read, a second time neither, comes from the first other
+  // copy that can be, and the volume then needs a repair. Once the disk says dirty, the slot is
+  // dirty too, and the next sync writes the sector again. An FSInfo that cannot be read is given
+  // as zeros for a write.
   //
   // `noinline`, here and on other coroutines of the volume and its checker, gives a call a
   // frame of its own while it runs. Clang would otherwise put one into the caller's frame for
@@ -476,6 +494,10 @@ private:
   // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
+  // A sector could not be read, and a repair goes on without it: first the device shows that it is
+  // the sector, and that it still answers from the same medium (drive/detail/window.hpp), by a
+  // read of `lba`, which could be read before.
+  task<result<void>> answers(std::uint64_t lba);
 
   // Takes the answer to a flush: afterwards all that was written is safe, or waits in the
   // cache to be written again (io), or is lost (writes_lost).
@@ -510,6 +532,11 @@ private:
   void require_repair() noexcept {
     needs_repair_ = true;
     set_dirty_flag_ = counted_ = false;
+  }
+  // After a sync: what is read next comes from the device.
+  void empty_cache() noexcept {
+    for (cache_entry& e : cache_)
+      e = {};
   }
 
   static constexpr std::uint32_t fat12_state_byte = 37, fat12_dirty = 0x01;
@@ -726,6 +753,7 @@ private:
   // and flushed since the mount; and, after unmount() began to clear it, perhaps clear.
   bool marked_dirty_ = false, closing_ = false;
   bool fsinfo_dirty_ = false;
+  bool from_copy_ = false; // a sector was taken from its copy since the mount or the last repair
   block::flush_state flush_{};     // of what was written since the last flush that succeeded
   std::uint16_t mount_number_ = 1; // file::mount of this mount's handles; it wraps
   bool claims_set_ = false;        // set_claims() needs a sync, and none since has succeeded

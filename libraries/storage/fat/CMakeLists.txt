@@ -23,6 +23,8 @@ endif()
 vtr_test(NAME fat_rename_test SOURCES tests/fat_rename_test.cpp DEPS fat block)
 vtr_test(NAME fat_step_test SOURCES tests/fat_step_test.cpp DEPS fat block REFUSES_NTH)
 vtr_test(NAME fat_flush_test SOURCES tests/fat_flush_test.cpp DEPS fat block REFUSES_NTH)
+vtr_test(NAME fat_unreadable_test SOURCES tests/fat_unreadable_test.cpp
+  DEPS fat block simulation)
 vtr_test(NAME fat_repair_check_test SOURCES tests/fat_repair_check_test.cpp DEPS fat block)
 # The coroutine frames in fat_test, as linux-gcc and linux-clang build it, against
 # tests/frames.json. Mirrored in libraries/storage/exfat/CMakeLists.txt: change both.

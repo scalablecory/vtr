@@ -26,6 +26,10 @@
 // success the volume takes writes again (volume::needs_repair()). Each step is ordered
 // so a power cut during the repair leaves a volume the next repair finishes.
 //
+// A sector 0 or a sector of the FAT that could only be read from its copy (`unreadable`) is
+// written again from it, and the first FAT and sector 0 are read back at the end: while one of
+// them stays bad repair() fails with io, and the volume can be read and not written.
+//
 // Clusters two entries claim. An entry proves its clusters when its chain ends and has as
 // many as its size needs; a directory, which has no size, when its first cluster begins with
 // a "." and a ".." that name itself and its parent; and either only in a directory that
@@ -62,9 +66,11 @@ struct check_report {
   std::uint32_t bad_chains = 0, cross_links = 0, size_mismatches = 0, bad_dot_entries = 0,
                 orphan_lfns = 0, lost_clusters = 0, fat_copy_mismatches = 0, too_deep = 0;
   bool dirty = false, fsinfo_stale = false;
+  bool unreadable = false; // sector 0 or one of the FAT could not be read, but its copy
   [[nodiscard]] bool clean() const noexcept {
     return bad_chains == 0 && cross_links == 0 && size_mismatches == 0 && bad_dot_entries == 0 &&
-           orphan_lfns == 0 && lost_clusters == 0 && fat_copy_mismatches == 0 && too_deep == 0;
+           orphan_lfns == 0 && lost_clusters == 0 && fat_copy_mismatches == 0 && too_deep == 0 &&
+           !unreadable;
   }
 };
 
@@ -334,6 +340,11 @@ struct checker {
   // One directory's raw slots: long-name sequences, the entries, "." and ".."; its
   // subdirectories go on `stack`.
   task<result<void>> scan(const frame& d, pending& stack);
+
+  // After the repair of a volume that had to read a copy: writes FAT32's sector 0 from its backup
+  // when that is what it was mounted from, and reads it and the first FAT back from the device.
+  [[gnu::noinline]] task<result<void>> read_back()
+    requires fix;
 
   // The volume once: the survey and, unless it found files that give way, the tree, the FAT,
   // its copies and FSInfo.

@@ -113,7 +113,7 @@ TEST_CASE("fat step: a mount broken off is not mounted, and the next one works")
         CHECK(f.put("/after", kept));
         REQUIRE(f.unmount());
       }
-      CHECK(found_dirty <= 2); // the mark is the last thing a mount writes
+      CHECK(found_dirty <= 4); // the mark, in each FAT, is the last thing a mount writes
     }
   }
 }

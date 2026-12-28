@@ -318,6 +318,11 @@ task<result<check_report>> checker<V, Job>::run() {
       co_return std::unexpected(s.error());
     v.marked_dirty_ = true;
   }
+  if (v.from_copy_) {
+    r.unreadable = true;
+    if (fix) // read again now that the disk says dirty, such a sector is also written again
+      v.empty_cache();
+  }
   for (auto& w : bits)
     w = 0;
   if (fix)
@@ -388,11 +393,14 @@ task<result<check_report>> checker<V, Job>::run() {
         const std::byte* s = v.fast(lba, kind::fat, access::read);
         if (s == nullptr) {
           auto x = co_await v.sector(lba, kind::fat, access::read);
-          if (!x)
+          if (x)
+            s = *x;
+          else if (k == 0 || x.error() != error::io) // another copy only differs
             co_return std::unexpected(x.error());
-          s = *x;
+          else if (auto y = co_await v.answers(std::uint64_t{geo.reserved} + i); !y)
+            co_return std::unexpected(y.error());
         }
-        const std::uint64_t h = hash({s, geo.sector_size});
+        const std::uint64_t h = s != nullptr ? hash({s, geo.sector_size}) : ~h0;
         if (k == 0) {
           h0 = h;
         } else if (h != h0) {
@@ -411,21 +419,62 @@ task<result<check_report>> checker<V, Job>::run() {
   // FSInfo as written (the volume stops trusting it once dirty, but other systems read it).
   if (geo.fsinfo_sector != 0) {
     auto s = co_await v.sector(geo.fsinfo_sector, kind::boot, access::read);
-    if (!s)
+    if (!s && s.error() != error::io)
       co_return std::unexpected(s.error());
-    const std::uint32_t hint = load_le32(*s + 488);
-    r.fsinfo_stale = hint != 0xffffffffu && hint != r.free_clusters;
+    const std::uint32_t hint = s ? load_le32(*s + 488) : 0xffffffffu;
+    r.fsinfo_stale = !s || (hint != 0xffffffffu && hint != r.free_clusters);
+    if (!s)
+      if (auto x = co_await v.answers(geo.from_backup ? detail::backup_boot_sector : 0); !x)
+        co_return std::unexpected(x.error());
   } else {
     r.fsinfo_stale = v.free_hint() != 0xffffffffu && v.free_hint() != r.free_clusters;
   }
+  r.unreadable = r.unreadable || v.from_copy_;
   if (fix) {
     v.free_count_ = r.free_clusters;
     v.fsinfo_dirty_ = true;
     if (auto s = co_await v.sync(); !s)
       co_return std::unexpected(s.error());
+    if constexpr (fix)
+      if (v.from_copy_)
+        if (auto s = co_await read_back(); !s)
+          co_return std::unexpected(s.error());
     v.repaired();
   }
   co_return r;
+}
+
+template <class V, check_job Job>
+task<result<void>> checker<V, Job>::read_back()
+  requires fix
+{
+  layout& geo = v.l_;
+  if (geo.from_backup) {
+    auto s = co_await v.sector(detail::backup_boot_sector, kind::boot, access::read);
+    if (!s)
+      co_return std::unexpected(s.error());
+    v.flush_.written();
+    if (!co_await block::transfer(*v.dev_, block::direction::write, 0, 1, {*s, v.ss_}))
+      co_return std::unexpected(error::io);
+    if (auto x = co_await v.sync(); !x)
+      co_return x;
+  }
+  v.empty_cache();
+  v.from_copy_ = false;
+  if (geo.from_backup) {
+    if (auto x = co_await v.load(0, kind::boot); !x) {
+      v.from_copy_ = true;
+      co_return x;
+    }
+    geo.from_backup = false;
+  }
+  for (std::uint32_t i = 0; i < geo.fat_sectors; ++i) {
+    if (auto x = co_await v.load(geo.reserved + i, kind::fat); !x)
+      co_return x;
+    if (v.from_copy_) // written, and still it cannot be read
+      co_return std::unexpected(error::io);
+  }
+  co_return result<void>{};
 }
 
 } // namespace vtr::fat

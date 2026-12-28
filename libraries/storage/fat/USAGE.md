@@ -224,7 +224,7 @@ the power went while something was written, and the card is repaired
 ```
 
 While it is open, a drive holds 8 KB of memory for a card with blocks of 512 bytes. An
-`append` to an open drive is two writes and two flushes, and a `keep` is twelve flushes.
+`append` to an open drive is two writes and two flushes, and a `keep` is fifteen flushes.
 A card takes a moment for each, and wears a little: keep settings when they change, not
 every second.
 
@@ -411,10 +411,10 @@ the volume: 528 bytes, and 4096 for its sectors
   [up to 3.7 KB](examples/fat_cost.clang.out). A repair takes 6 and 9 KB.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
-  one more write for each of the card's two tables, and a flush. The first line of a new
-  file costs a write and a flush on top of that, so that a power cut cannot give the file
-  another one's place. A card wears with each write, so sync many small lines together, as
-  the station does, and accept that the last ones can be lost.
+  one more write for each of the card's two tables, and a flush after each. The first line
+  of a new file costs a write and a flush on top of that, so that a power cut cannot give
+  the file another one's place. A card wears with each write, so sync many small lines
+  together, as the station does, and accept that the last ones can be lost.
 - **What does a repair need?** Two bits of memory for each cluster of the card, and time:
   it reads the whole table and every directory. The 38 reads above are for an empty card
   of 8 MiB. An empty card of 32 GB takes 45,771 and 488 KB of memory, and that is before
@@ -566,9 +566,10 @@ new file now and then: the station does so at each start, and one that runs for 
 should do it every day. For settings, use `keep`.
 
 **Worse is a card that cannot read a sector after a cut,** as disks with a checksum for
-each sector may do. When it is a sector of the directory, the files in it are gone, and no
-file system of this kind can help. Keep what the device needs to start in another place:
-[`kept`](../kept/USAGE.md) keeps one value on a disk like that.
+each sector may do. The table of what is where stands on the card twice, and the repair
+takes the sector from the other one. But a sector of the directory is there once: then the
+files in it are gone, and no file system of this kind can help. Keep what the device needs
+to start in another place: [`kept`](../kept/USAGE.md) keeps one value on a disk like that.
 
 ## When it goes wrong
 

@@ -82,14 +82,15 @@ FAT has no journal; what this library guarantees after a power loss, with a devi
 keeps the decision 0051 contract (flushed and FUA writes survive; unflushed ones may be
 lost, torn or reordered):
 
-1. **Order.** Dirty sectors are written by `sync()` in three groups, each followed by a
+1. **Order.** Dirty sectors are written by `sync()` in four groups, each followed by a
    device flush: file data and the sectors of clusters allocated since the last sync (a
-   new directory's first cluster included), then the FATs (every copy) and FSInfo, then
-   directory sectors. When a file got its first cluster since the last sync, the directory
-   sectors go out twice, the first time with a size of 0 in that file's entry (point 5),
-   and a flush follows each. A dirty FAT or directory sector the cache must evict makes a
-   full `sync()` first. Data that reached the device between syncs (evicted from the
-   cache, or written there directly by `write`) is flushed before the next FAT write.
+   new directory's first cluster included), then the first FAT and FSInfo, then the FAT's
+   other copies, then directory sectors. So no cut can take a sector of both FATs. When a
+   file got its first cluster since the last sync, the directory sectors go out twice, the
+   first time with a size of 0 in that file's entry (point 5), and a flush follows each. A
+   dirty FAT or directory sector the cache must evict makes a full `sync()` first. Data
+   that reached the device between syncs (evicted from the cache, or written there
+   directly by `write`) is flushed before the next FAT write.
 2. **remove and shrinking truncate** make the directory change durable (a `sync()`)
    before any cluster is freed, so a cluster is never named by a durable entry and
    reused at once. `remove` deletes the entry in that sync, and the parts of its long name
@@ -140,7 +141,7 @@ lost, torn or reordered):
    that reuses what they freed) keep it so.
 7. **FSInfo is a hint.** Its free count is not trusted on a dirty volume, and a count of
    zero never refuses an allocation: the FAT is scanned, and `no_space` comes only from
-   a scan that found nothing.
+   a scan that found nothing. One that cannot be read is written anew.
 8. **Repair decides whose a cluster is before it changes anything.** Two entries on one
    cluster come from damage or from another system's writes, and from a power cut under
    this library only as the two names of a renamed file, which say the same, so that a
@@ -190,6 +191,15 @@ lost, torn or reordered):
     are not there,** by the same way. A file that `open` makes can be left under its short
     name (`NOTES~1.TXT`) when a cut tears the sector, or an empty file with a senseless
     name beside it: that saves a `sync()` or two.
+13. **A sector that the disk cannot read any more does not cost the volume where the
+    format has a copy.** Many drives give no torn sector back at all, but fail its reads
+    until it is written again. A read that fails is tried once more. A sector of the first
+    FAT then comes from the second one, that sector alone; the boot sector of FAT32 from
+    its backup (sector 6), but only when sector 0 cannot be read: one that can be and is
+    not FAT's belongs to another system. The volume then asks for a repair
+    (`needs_repair()`), which writes the bad sector again from the copy and reads it back
+    (`check_report::unreadable`). Is it still bad, `repair()` fails with `io`: everything
+    can be read, and nothing is written.
 
 ### Ownership and frames
 
@@ -306,6 +316,17 @@ The table of capitals is linked with `all_letters` only.
   the bytes of appends that were never synced with them: nothing on the volume tells the
   two apart. A size that needs as many clusters as the chain has shows no trace at all.
   `research/fat-torn-sector/torn_sector.cpp` shows it, and how often.
+- **A sector that cannot be read and has no copy is gone** (point 13), with what stood in
+  it: a directory's, with the entries of every file there, also those that a cut write of
+  one of them did not mean to touch; a file's own data; and the boot sector of FAT12 and
+  FAT16. FAT12 keeps its dirty mark there and writes it at each mount and unmount, so a
+  cut in that moment can cost the volume on a drive that does not give a torn sector back.
+  On a drive whose sectors have 4096 bytes, and which reports blocks of 512, a cut write
+  takes its seven neighbours too: the boot sector of FAT12 and FAT16 lies beside the first
+  FAT, and FAT32's beside FSInfo and its own backup.
+- **An old backup boot sector can speak for a disk that is no longer FAT32's**, when
+  sector 0 cannot be read. A mount then shows what it finds and writes nothing; only call
+  `repair()` for a disk that was FAT32.
 - **Other systems may believe an entry of size 0.** After a power cut a new file can stand
   there without a size and name a cluster of another one. This library and a repair take
   no notice of the name; a system that writes to the card without a check first may append
@@ -374,6 +395,8 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
 - `fat_flush_test` (14 cases): points 9 and 10. Each write and flush of nine changes, a
   mount and an unmount fails in turn; what is then called saved survives a power cut, and
   a cut in the next try costs no other file.
+- `fat_unreadable_test` (8 cases): point 13. Cuts on a drive that cannot read what they
+  tore, found by `sim::search`; each sector with a copy bad for a while and for good.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `fat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `fat_repair_check_test`).

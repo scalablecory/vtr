@@ -46,6 +46,9 @@ struct drive_system {
                             std::uint64_t blocks) noexcept {
     return parse_boot_sector(block, block_size, blocks).has_value();
   }
+  // Where a volume keeps a copy of its first block: FAT32 does, and FAT12 and FAT16 have other
+  // things there, which begin no volume.
+  static constexpr std::uint32_t first_block_copy = detail::backup_boot_sector;
   template <class V, class D>
   static task<result<void>> mount(V& volume, D& device, std::span<std::byte> memory,
                                   bool read_only) {
