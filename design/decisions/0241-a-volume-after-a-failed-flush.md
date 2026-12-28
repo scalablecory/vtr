@@ -93,6 +93,14 @@ What others do (read 2026-12-24):
   device would need a count of its failed flushes that each volume compares (Linux's
   `errseq_t`), in every device or in a wrapper that every shared one goes through.
 - **10. A volume mounted read-only** writes and flushes nothing, and has none of this.
+- **11. Who abandons after `io` can still save the metadata.** The volume names the
+  sectors that it sent and that no flush covered (`unsafe_sectors()`), until its next
+  mount. The program reads each, writes the same bytes to it and flushes: from then on the
+  disk holds what it shows, and the next mount and its repair rest on that. `drive` does
+  this before each new try and after a call that threw. It was found by a search over
+  power cuts: a removed file came back, since the second try read that it was gone. The
+  alternative, `sync()` on the old volume, would send sectors from memory to a card that
+  may have been exchanged since; a sector's own bytes harm no card.
 
 ## Consequences
 

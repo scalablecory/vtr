@@ -120,6 +120,8 @@ auto basic_drive<D, System, Clock>::make_volume(typename System::format_options 
   for (int left = tries;;) {
     const auto before = detail::medium_number(window_.device());
     seen_.opened(window_.device());
+    resend_ =
+        nullptr; // it was for the medium that seen_ named, and the new volume is written whole
     task<cause> choosing = (this->*now.choose)(now); // in two steps, as in begin()
     unclear = co_await std::move(choosing);
     if ((unclear && !says_other_contents(unclear)) ||

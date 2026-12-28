@@ -628,12 +628,12 @@ the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
 - **`not_exfat`** is also the answer for a card that something else formatted or
   partitioned since, even when an old exFAT backup is still on it. A mount that used the
   backup there would write into the new contents.
-- **`reads_copy`** for a write, or from `repair`: the start of the card cannot be read,
-  and the card was opened by the copy that exFAT keeps of it. Its files can be read. Mount
-  it again first: a card that was loose for a moment is whole then. If it stays so, copy
-  the files off. A person who knows that nothing else has formatted this card since can
-  have its start written again:
-  `co_await exfat::repair(volume, bits, {.from_copies = true})`.
+- **`reads_copy`** from `mount`: the start of the card cannot be read, as after a power
+  cut while it was written. exFAT keeps a copy of it, which can be of files that somebody
+  has replaced since. Mount it again first: a card that was loose for a moment is whole
+  then. If it stays so, `volume.mount_from_copies` opens it by the copy, to be read only:
+  copy the files off, and look at each. A person who knows that nothing else has formatted
+  this card since can have its start written again, with `exfat::repair_from_copies`.
 - **`io` from `repair`,** again after a second try, means that the card can no longer keep
   what is written to one of its own sectors. Everything on it can still be read: copy the
   files off, and take another card.

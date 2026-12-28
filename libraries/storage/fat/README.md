@@ -88,7 +88,8 @@ lost, torn or reordered):
 1. **Order.** Dirty sectors are written by `sync()` in four groups, each followed by a
    device flush: file data and the sectors of clusters allocated since the last sync (a
    new directory's first cluster included), then the first FAT and FSInfo, then the FAT's
-   other copies, then directory sectors. So no cut can take a sector of both FATs. When a
+   other copies, then directory sectors. So no cut takes a sector of both FATs, nor do two
+   in a row that hit the sector with the mark (point 13). When a
    file got its first cluster since the last sync, the directory sectors go out twice, the
    first time with a size of 0 in that file's entry (point 5), and a flush follows each. A
    dirty FAT or directory sector the cache must evict makes a full `sync()` first. Data
@@ -202,21 +203,28 @@ lost, torn or reordered):
     now, so it is a help to read and no reason to write.
     - *While the volume takes writes*, a read that fails is `io`, and is not tried again:
       the next read could be of another card.
-    - *One that takes none* opens without its boot sector (`geometry().from_backup`) or
-      without a sector of the first FAT (`reads_copy()`). A file whose clusters only the
-      copy knows is not given: `reads_copy`. After a `check()` that finds the whole volume
-      right by the second FAT it is, and with `mount_options::from_copies` it is given as
-      it is, right or not. All other files are read as always. After a lost sector 0 the
-      two FATs have to agree on a file, since only that sector says which one is in use.
+    - *Without its boot sector* `mount()` fails with `reads_copy`. *Without a sector of
+      the first FAT* it succeeds, and a file whose clusters only the second one knows is
+      not given: `reads_copy`. All other files are read as always.
+    - *`mount_from_copies()`* mounts to be read only, by whatever the copies say
+      (`reads_copy()`, `geometry().from_backup`). No option makes such a volume write.
+      After a lost sector 0 the two FATs have to agree on a file, since only that sector
+      says which one is in use.
     - *A repair* reads both FATs before it writes anything, and leaves a lost sector of
       the first one alone unless the second is what a cut of a `sync()` leaves: no more
       sectors differ than one `sync()` writes, no cluster leads to another one than in the
-      first, the volume says that it was in use, and by the second FAT alone every file
-      has its clusters and shares none. Then the sector is written from there and read
-      back. Else, and always for the boot sector, `repair()` fails with `reads_copy` and
-      nothing is written. `repair_options::from_copies` writes the boot sector too, when
-      both FATs are the same. A sector that stays bad is `io`. With `most_proven` a caller
-      that nobody has asked leaves out the proof on a large volume.
+      first, and by the second FAT alone every file has its clusters and shares none. When
+      the volume says that it was put away, no cut explains the loss, and the second FAT
+      has to be exact: no difference, no chain that is too long, no cluster without a
+      file, and FSInfo's count. Then the sector is written from there and read back, and
+      the report names each file that only the second FAT could place. Else `repair()`
+      fails with `reads_copy`, and the volume is as it was. A sector that stays bad is
+      `io`. With `most_proven` a caller that nobody has asked leaves out the proof on a
+      large volume.
+    - *`repair_from_copies()`* writes the boot sector too, when both FATs are the same.
+    - *The mark that the volume is in use* goes into the first sector of both FATs. A
+      mount reads the second one before it writes the first, and one that was lost is
+      written by a repair before anything else, so two cuts in a row do not take both.
 
 ### Ownership and frames
 
@@ -349,9 +357,9 @@ The table of capitals is linked with `all_letters` only.
   whose boot sector lies beside the first FAT. Where the disk reports its blocks as 4096
   bytes, a volume has sectors of that size and its backup is six of them away.
 - **An old backup boot sector can speak for a disk that is no longer FAT32's**, when
-  sector 0 cannot be read. A mount then shows the files of the old volume, as far as both
-  its FATs still agree, and their bytes can be another system's by now. It writes nothing.
-  Only pass `repair_options::from_copies` for a disk that was FAT32 to the last.
+  sector 0 cannot be read. `mount_from_copies()` then shows the files of the old volume,
+  as far as both its FATs still agree, and their bytes can be another system's by now. It
+  writes nothing. Only call `repair_from_copies()` for a disk that was FAT32 to the last.
 - **A second FAT that is old in one sector can pass for the first** (point 13), when that
   very sector of the first FAT is lost, everything else fits, and each file there still
   has a chain of the right length, of clusters that no other file has. It takes another
@@ -374,7 +382,9 @@ The table of capitals is linked with `all_letters` only.
   device is reopened or loses its power: it may go on showing writes that it lost, as
   Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
   that gives up what the volume could still write, and the repair of the next mount
-  believes the directories that the device shows. After `writes_lost` write again from
+  believes the directories that the device shows. Who has to give up asks
+  `unsafe_sectors()`, and before the next mount writes to each of those what the device
+  shows of it, and flushes, as `drive` does. After `writes_lost` write again from
   memory all that came after the last good `sync()`, and do not read to find out what is
   missing (decision 0241). When another volume on the same device had the failure, only
   `other_flush_failed()` tells this one.
@@ -428,8 +438,9 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   a cut in the next try costs no other file.
 - `fat_unreadable_test` (8 cases): point 13. Cuts on a drive that cannot read what they
   tore, found by `sim::search`; each sector with a copy bad for a while and for good.
-- `fat_copies_test` (8 cases): point 13, what a copy must not do: an old one, one that a
-  PC left, one that does not know which FAT is in use, and each sign of the proof missing.
+- `fat_copies_test` (16 cases): point 13, what a copy must not do: an old one, one that a
+  PC left, one that does not know which FAT is in use, and each sign of the proof missing;
+  two cuts in a row.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `fat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `fat_repair_check_test`).

@@ -369,6 +369,96 @@ TEST_CASE("a write or a flush that fails once costs nothing, as the power cut af
   }
 }
 
+namespace {
+
+// The changes of a card whose directory takes several sectors, so that a file's old name, its new
+// one and the one beside it are not written together.
+enum class changing : unsigned { append, keep, remove, count };
+const std::vector<std::byte>& with_many_names() {
+  static const std::vector<std::byte> bytes = [] {
+    card one(prepared());
+    slot in;
+    in.put(one);
+    test_drive on(in, {.ours = ours});
+    for (unsigned number = 0; number < 12; ++number)
+      REQUIRE(
+          run(in, on.append("/a file with a name of its own " + std::to_string(number), "x")).ok());
+    return one.bytes();
+  }();
+  return bytes;
+}
+std::string made(rig& r, changing what) {
+  switch (what) {
+  case changing::append: // into clusters that the file does not have yet
+    return run(r.in, r.on.append(settings, std::string(9000, 'y'))).text;
+  case changing::keep:
+    return run(r.in, r.on.keep(settings, "21 degrees\n")).text;
+  default:
+    return run(r.in, r.on.remove(settings)).text;
+  }
+}
+// The card after a power cut, when the change was made and the drive closed.
+void check_is_safe(card& one, changing what) {
+  one.dev.power_cut(block::lose_every_unflushed_write);
+  one.dev.power_on();
+  const std::string now = loaded(one, settings);
+  CHECK(now == (what == changing::append ? "20 degrees\n" + std::string(9000, 'y')
+                : what == changing::keep ? "21 degrees\n"
+                                         : "(none)"));
+  CHECK(loaded(one, "/other.txt") == "other");
+  bare_volume v(one);
+  REQUIRE(v.mount(true));
+  CHECK_EQ(v.faults(), 0u);
+  CHECK_EQ(v.names().size(), what == changing::remove ? 14u : 15u);
+}
+
+} // namespace
+
+TEST_CASE("what a failed flush lost of a name or a table is written again") {
+  for (unsigned what = 0; what < static_cast<unsigned>(changing::count); ++what)
+    for (const std::uint64_t seed : {1, 2, 3, 4, 5, 6})
+      for (unsigned at = 1;; ++at) {
+        card one(with_many_names(), {.seed = seed});
+        rig r(one);
+        REQUIRE(run(r.in, r.on.open()).ok());
+        r.in.fail_at = at;
+        CHECK(made(r, static_cast<changing>(what)).empty());
+        if (!r.in.failed) {
+          CHECK(at > 4);
+          break;
+        }
+        REQUIRE(run(r.in, r.on.close()).ok());
+        check_is_safe(one, static_cast<changing>(what));
+      }
+}
+
+// The next call finds the card as it shows itself, which is not what it holds.
+TEST_CASE("a change after one that threw does not rest on what the disk has lost") {
+  for (const changing change : {changing::keep, changing::remove})
+    for (const bool looks : {false, true})
+      for (const std::uint64_t seed : {1, 2, 3, 4, 5, 6})
+        for (unsigned at = 1;; ++at) {
+          card one(with_many_names(), {.seed = seed});
+          rig r(one);
+          REQUIRE(run(r.in, r.on.open()).ok());
+          r.in.fail_at = at;
+          r.in.fail_count = 1000;
+          const bool is_made = made(r, change).empty();
+          if (!r.in.failed) {
+            CHECK(at > 4);
+            break;
+          }
+          CHECK(!is_made);
+          r.in.fail_at = 0;
+          std::vector<char> memory(20'000);
+          if (looks)
+            REQUIRE(run(r.in, r.on.load(settings, std::span(memory))).ok());
+          REQUIRE(made(r, change).empty());
+          REQUIRE(run(r.in, r.on.close()).ok());
+          check_is_safe(one, change);
+        }
+}
+
 TEST_CASE("a change that the device never saves is tried five times, and nothing old is lost") {
   for (const bool keeps : {false, true}) {
     card one(prepared());

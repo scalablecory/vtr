@@ -110,8 +110,9 @@ frames.
 
 ### Errors
 
-- `io_failure`: `no_medium`, `was_away`; the device's failures; the volume's `io`,
-  `writes_lost` and `reads_copy` ("A second copy" below).
+- `io_failure`: `no_medium`, `was_away`; `first_block_lost`, `file_table_lost` and
+  `copy_unproven` ("A second copy" below); the device's failures; the volume's `io` and
+  `writes_lost`.
 - `state_conflict`: `nothing_known`, `no_such_partition`, `needs_repair`, `closed`; the
   volume's `not_found`, `exists` and `read_only`.
 - `malformed_data`: `lost_table`, `first_copy_damaged`, `changed`; a damaged table or
@@ -141,24 +142,30 @@ frames.
 **A volume that writes never reads from a copy, and a volume that reads from a copy never
 writes.** A card can lose the block that was being written when the power went: it fails
 each read of it. FAT32 and exFAT have their first block twice, and FAT its table. A copy
-can be old, so it is a help to read and no reason to write.
+can be old, or of a volume that somebody has replaced since, and nothing on the card
+tells.
 
-| cannot be read | `load()`, `list()`, `holds()` | a change |
+| cannot be read | `load()`, `list()`, `holds()` | a change, and `repair()` |
 |---|---|---|
-| FAT32's first block | from the copy | `reads_copy`, until `repair_from_copies()` |
-| exFAT's first blocks, with the `.ours` file | from the copy | the drive repairs it first; with a doubt whose the disk is, `reads_copy` |
-| the same without that file | from the copy | `reads_copy`, until `repair_from_copies()` |
-| a block of FAT's first table | files that need it: `reads_copy`; the others as always | the drive repairs it first, when the second table is what a cut leaves; else `reads_copy` |
+| the first block of FAT32 or exFAT | `first_block_lost` | `first_block_lost` |
+| a block of FAT's first table | files that need it: `file_table_lost`; the others as always | the block is written again when the second table is what a cut leaves; else `copy_unproven` |
 
-- `reads_copy()` says that the last call had to read so: the card is failing.
-- `open()` keeps such a card open, and each change says `reads_copy`.
-- `open({.read_only = true, .from_copies = true})` also gives the files of which only
-  FAT's second table knows the place. **Their bytes can be another file's.**
+- **A program that writes to an exFAT card stops when a cut took the first block,** which
+  exFAT writes each time the card is opened for writing. FAT32 writes its first block only
+  in a format, so there it goes on.
+- `open_from_copies()` is for a person who wants to save what is left: it reads by the
+  copies, whatever they are, and never writes. **A file's bytes can be another's then.**
+- `repair_from_copies()` is for a person who also says that nobody else has used the card
+  since. It writes the first block from its copy, when the whole volume fits the copy and
+  nothing on the disk speaks for another owner; else `copy_unproven`, and nothing was
+  written.
+- `reads_copy()` says that the last call met such a block: the card is failing.
+- `last_repair()` counts and names the files that only FAT's second table could place.
 - To be sure of the second table takes a look at the whole volume. A call does that by
   itself up to 2^20 clusters (a card of 32 GB): some 50,000 reads more. Over that it looks
-  through both tables once, as each repair does, and then a person has to say `repair()`:
-  98,000 reads more on an empty card of 128 GB, with 218,000 for the repair when it is
-  full.
+  through both tables once, as each repair does, and throws `file_table_lost`. Then a
+  person has to say `repair()`: 98,000 reads more on an empty card of 128 GB, with 218,000
+  for the repair when it is full.
 - After five calls whose own repair failed, only one of 16 calls tries it again; the
   others give the last failure at once. `repair()` always tries.
 - One read that fails is made again by the drive, on the same card, when it mounts. The
@@ -166,8 +173,9 @@ can be old, so it is a help to read and no reason to write.
 
 ## Limits and frames
 
-- One change is tried five times: after a failed flush the volume is mounted again and
-  repaired, and the change is made once more.
+- One change is tried five times. A disk can go on showing what a failed flush lost, so
+  the drive writes to each directory and table sector in question what the disk shows of
+  it. Then the volume is mounted again and repaired, and the change is made once more.
 - The path of a file for `keep()` has at most 1011 bytes, and its name at most 242
   characters of UTF-16, since the file beside it has 13 more.
 - More than eight files beside one name are `corrupt`: `keep()` leaves one or two. A
@@ -279,18 +287,18 @@ nothing of the disk, has none of the code that looks whose it is.
   has left no whole copy beside it.
 - **A card that cannot read a sector after a cut.** When that is a sector of the
   directory, the files in it are lost. `kept` holds one value on such a disk. "A second
-  copy" below says what else is read, and when the card takes changes again. FAT12 and
+  copy" above says what else can be read, and when the card takes changes again. FAT12 and
   FAT16, on small cards, have no copy of the first block.
 - **An old copy of a first block can speak for a volume that is gone,** when the block
-  itself cannot be read. The drive then looks for somebody else first: the marks of
+  itself cannot be read. Only `open_from_copies()` and `repair_from_copies()` listen to
+  it. The second one looks for somebody else before it writes: the marks of
   `partition/foreign_marks.hpp` (Linux's file systems, LVM, swap and others), FAT, exFAT,
   NTFS, xfs, APFS and LUKS, at the volume's own beginning and, on a whole disk, where a
-  first partition begins: at the blocks 63, 1056, 2048, 8192 and 32768 of 512 bytes. Also
-  a GPT. When it finds one, every call is the device's failure. What still passes is a
-  disk without a GPT whose partitions all begin elsewhere, or hold a system that is not in
-  that list. Its old files are read then. An exFAT is written to only if besides that the
-  `.ours` file is found by the old tables, and the bitmap has every file's clusters.
-  A volume of the user's own with the image of a disk in just such a place is refused.
+  first partition begins: at the blocks 63, 1056, 2048, 8192, 32768, 65536 and 131072 of
+  512 bytes. Also a GPT. **That is a help to a person who is mistaken, and no proof:** a
+  disk whose partitions all begin elsewhere, or hold a system that is not in that list,
+  passes and loses its table. A volume of the user's own with the image of a disk in just
+  such a place is refused.
 - **After a cut a PC may show only `<name>.1A2B3C4D.new`**, with all of the bytes, until
   the next `keep()` or `append()` to that file.
 - **Somebody who empties the file on a PC**, after such a cut and before the next
@@ -298,6 +306,11 @@ nothing of the disk, has none of the code that looks whose it is.
 - **`open({.read_only = true})` and then a change** throws the volume's `read_only`.
 - **A handle of `volume()` can end during a call.** After a failed flush the volume is
   mounted again. An old `file` then gives `invalid_argument`, and reaches no other file.
+- **After a call that threw because the disk failed**, what the disk shows may not be on
+  it. The same drive object remembers what is in question, and its next call that changes
+  files puts it right, also after a `load()`. Another object, as in a program that was
+  started again while the disk kept its power, believes what it reads: a file that seems
+  to be removed can be back after a power cut.
 - **A device that shut down with a request in flight** may still write to its buffer. The
   drive never uses that memory again, nor gives it back: 8 KB at blocks of 512 bytes, 16
   with exFAT, for each time that the device shuts down, and once more while it stays shut.
@@ -319,7 +332,7 @@ tests are the same cases over exFAT.
 
 - `drive_test`, `drive_open_exfat_test`: which volume is taken and when it is repaired; a
   card that is exchanged, or pulled at any request; `holds`, the memory, and the codes.
-- `drive_files_test` (26 cases): the three calls, a write or flush that fails, a full
+- `drive_files_test` (28 cases): the three calls, a write or flush that fails, a full
   card, and power cuts at each write in two shapes of a torn sector: the file is the old
   one or the new one, with each line of an earlier call. (Too short to show FAT's hazard
   above.)
@@ -338,9 +351,12 @@ tests are the same cases over exFAT.
   beginning is left; blocks that cannot be read.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
-- `drive_unreadable_test` (15 cases): "A second copy", on a drive open and closed.
-  `drive_copies_test` (5 cases): what a copy must not do, on a disk that is another
-  system's now, or with another card in the place; a sector that stays bad.
+- `drive_unreadable_test` (16 cases): "A second copy", on a drive open and closed.
+  `drive_copies_test` (8 cases): what a copy must not do, on a disk that is another
+  system's now, or with another card in the place; the call that each refusal names.
+- `drive_bad_days_test` (3 cases): `sim::search`es over what can happen to a card for some
+  days, held against what the program was told; a card with another owner before; one that
+  is exchanged for a copy of it.
 - `drive_step_test` (8 cases): each call broken off at each frame. `drive_refused_test` (5
   cases): no pages, and none kept.
 - `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write

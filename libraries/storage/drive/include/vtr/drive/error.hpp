@@ -31,6 +31,9 @@ enum class error : std::uint8_t {
   was_away,             // the medium was taken out, or changed, since the drive was opened
   may_hold_files,       // erase_and_format(): something is written there, and nobody knows what
   not_as_shown,         // erase_partition(): not the partition that partition_to_erase() gave
+  first_block_lost,     // the volume's first block is lost, and only an old copy speaks of one here
+  file_table_lost, // a part of FAT's table is, and only the second table says how a file goes on
+  copy_unproven,   // a repair looked at such a copy, and it is not as a power cut leaves it
 };
 
 // What happened, for the person who runs the program.
@@ -87,6 +90,18 @@ enum class error : std::uint8_t {
            "it is the right one before it is erased";
   case error::not_as_shown:
     return "this is not the partition that was shown before: look again at what would be erased";
+  case error::first_block_lost:
+    return "the disk has lost the block that says what is on it, and only an old copy of that is "
+           "left: open_from_copies() reads its files by the copy, to save them elsewhere, and "
+           "repair_from_copies() mends a disk that nobody else has used";
+  case error::file_table_lost:
+    return "the disk has lost a part of the list that says where its files are: repair() mends it "
+           "when the second list is as new, and open_from_copies() reads by that one, to save the "
+           "files elsewhere";
+  case error::copy_unproven:
+    return "the disk has lost a part of what says where its files are, and the copy of it does not "
+           "fit the rest, so nothing was written: open_from_copies() reads the files by the copy, "
+           "to save elsewhere those that are right";
   }
   return "unknown error";
 }
@@ -116,6 +131,10 @@ constexpr errc to_errc(error why) noexcept {
     return errc::closed;
   case error::which_partition:
     return errc::invalid_argument;
+  case error::first_block_lost:
+  case error::file_table_lost:
+  case error::copy_unproven:
+    return errc::io_failure;
   case error::other_partitions:
   case error::empty_table:
   case error::other_fat:

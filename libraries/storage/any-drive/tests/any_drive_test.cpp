@@ -379,11 +379,14 @@ TEST_CASE("a card without its first block is read, and mended by the name of tha
     disk one = made;
     rig r(one);
     r.in.lost = 0;
-    CHECK(r.run(r.on.holds("/film")).value == true);
+    CHECK(r.run(r.on.holds("/film")).is(drive_error::first_block_lost));
     CHECK(r.on.reads_copy());
-    const auto refused = r.append("x");
-    CHECK(refused.is(vtr::fat::error::reads_copy) || refused.is(vtr::exfat::error::reads_copy));
-    CHECK(!r.run(r.on.repair()).ok());
+    CHECK(r.append("x").is(drive_error::first_block_lost));
+    CHECK(r.run(r.on.repair()).is(drive_error::first_block_lost));
+    REQUIRE(r.run(r.on.open_from_copies()).ok());
+    CHECK(r.run(r.on.holds("/film")).value == true);
+    CHECK(!r.append("x").ok());
+    REQUIRE(r.run(r.on.close()).ok());
     CHECK(one == made);
     REQUIRE(r.run(r.on.repair_from_copies()).ok());
     CHECK(r.append("x").ok());
@@ -408,7 +411,9 @@ TEST_CASE("a call does not prove the table of a large card by itself, and repair
   const auto& boot = one.written.at(0);
   rig r(one);
   r.in.lost = std::to_integer<unsigned>(boot[14]) + 256 * std::to_integer<unsigned>(boot[15]);
-  CHECK(r.append("x\n").is(vtr::fat::error::reads_copy));
+  const auto refused = r.append("x\n");
+  CHECK(refused.is(drive_error::file_table_lost));
+  CHECK(refused.text.contains("repair()"));
   const unsigned refusing = r.in.reads;
   CHECK(refusing < 2 * 16'384 + 100); // the blocks of both tables, one at a time in this bay
   CHECK(one == before);

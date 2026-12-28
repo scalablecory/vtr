@@ -347,6 +347,25 @@ public:
     ++mount_number_; // no handle fits any more
   }
 
+  // The sectors of the FATs, FSInfo and directories that were sent to the device while no flush
+  // has succeeded since: how many, and in `out` the first ones. The device may show them and have
+  // lost them, and the next mount and its repair believe what it shows. So who abandons a volume
+  // after a flush that failed reads each of these, writes the same bytes to it again and flushes,
+  // before the next mount of this object, which forgets them. After writes_lost there are none:
+  // nothing that names the lost data was sent.
+  std::size_t unsafe_sectors(std::span<std::uint64_t> out) const noexcept {
+    std::size_t count = 0;
+    for (const cache_entry& e : cache_) {
+      if (!e.valid || !e.unflushed || e.content == kind::data)
+        continue;
+      const unsigned copies = e.content == kind::fat && l_.mirrored ? l_.num_fats : 1;
+      for (unsigned c = 0; c < copies; ++c, ++count)
+        if (count < out.size())
+          out[count] = e.lba + std::uint64_t{c} * l_.fat_sectors;
+    }
+    return count;
+  }
+
   // Writes every dirty sector in three groups, each followed by a device flush: data (and
   // fresh clusters), the FATs and FSInfo, directories, which go out twice when a file has got
   // its first cluster since the last sync.

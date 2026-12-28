@@ -91,6 +91,11 @@ task<void> any_drive<D, Clock>::open(drive::open_options how) {
 }
 
 template <io::block_device D, class Clock>
+task<void> any_drive<D, Clock>::open_from_copies() {
+  return with([](auto& on) { return on.open_from_copies(); });
+}
+
+template <io::block_device D, class Clock>
 task<void> any_drive<D, Clock>::close() {
   co_await turns_.wait();
   const call now(turns_);
@@ -120,7 +125,9 @@ template <class Repair>
 task<void> any_drive<D, Clock>::repair_with(Repair repair) {
   co_await turns_.wait();
   const call now(turns_);
-  auto asking = held(only_reads()); // a drive that only reads refuses, also for the next medium
+  // A drive that open() has opened to be read refuses, also for the next medium.
+  const bool refuses = only_reads() && !fat_.opened_from_copies() && !exfat_.opened_from_copies();
+  auto asking = held(refuses);
   std::optional<kind> on = co_await std::move(asking);
   const bool reopens = !on && is_open();
   if (!on) {
@@ -146,12 +153,13 @@ std::optional<any_repair> any_drive<D, Clock>::last_repair() noexcept {
   any_repair both;
   if (fat) {
     both.files_cut = fat->tails + fat->sizes_cut + fat->first_clusters_cleared;
+    both.files_unsure = fat->files_by_copy;
     both.removed = fat->entries_removed;
     both.clusters_freed = fat->clusters_freed;
   }
   if (exfat) {
     both.files_cut += exfat->chains_cut;
-    both.files_unsure = exfat->notes;
+    both.files_unsure += exfat->notes;
     both.removed += exfat->sets_removed + exfat->broken_removed;
     both.clusters_freed += exfat->clusters_freed;
   }

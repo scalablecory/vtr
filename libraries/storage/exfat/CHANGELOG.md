@@ -6,16 +6,19 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New: `volume::unsafe_sectors()`, what a failed flush may have lost of the bitmap, the
+  FAT and directories, for who abandons the volume then.
+  Usage guide unchanged: a program that calls `sync()` again does not need it.
 - Fixed: a card that was switched off while it saved did not open any more when the drive
-  could not read the sector being written: sector 0, or one of the allocation bitmap. It
-  opens, and `repair()` writes the bitmap's sector again.
-- Fixed: a volume mounted from the backup boot region took writes and did not say on the
-  disk that it was in use, so a cut in that time was never noticed. A backup with two FATs
-  is `unsupported`.
-- New: `error::reads_copy`, `volume::reads_copy()` and `repair_options::from_copies`. A
-  volume that writes never reads from a copy, and a volume that reads from a copy never
-  writes: one mounted from the backup boot region gives its files and takes no write, and
-  the main region is written from the backup only when a repair is asked for it.
+  could not read the sector being written: sector 0, or one of the allocation bitmap.
+  `repair()` writes the bitmap's sector again.
+- Changed: `mount()` fails with the new `error::reads_copy` when only the backup boot
+  region can be used. It mounted such a volume for writing, by a copy that can be of files
+  that are gone, and did not say on the disk that it was in use. A backup with two FATs is
+  `unsupported`.
+- New: `volume::mount_from_copies()`, to be read only, `volume::reads_copy()` and
+  `repair_from_copies()`. A volume that writes never reads from a copy, and a volume that
+  reads from a copy never writes.
 - Fixed: a repair looks whether the disk is the one that was mounted before it writes.
 - New hazard: "An old backup boot region can speak for a disk that is no longer exFAT's".
 - Changed: a mount for writing sets PercentInUse to "not available" (3.1.18), as nobody

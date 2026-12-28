@@ -37,7 +37,7 @@ namespace vtr {
 // line is missing (drive's README, "Known hazards").
 struct any_repair {
   std::uint32_t files_cut = 0;      // files whose end may be missing
-  std::uint32_t files_unsure = 0;   // files that may have bytes that are not theirs at the end
+  std::uint32_t files_unsure = 0;   // files that may have bytes that are not theirs
   std::uint32_t removed = 0;        // files and directories that could not be saved
   std::uint32_t clusters_freed = 0; // pieces of the volume that no file had
 };
@@ -70,6 +70,9 @@ public:
   // --- the medium ---
 
   task<void> open(drive::open_options how = {});
+  // Only for a person who wants to save what is left on a failing card: to be read only, also what
+  // an old copy says. **A file's bytes can be another's then** (drive.hpp).
+  task<void> open_from_copies();
   task<void> close();
   // No call may be running (it panics).
   void forget() noexcept {
@@ -90,10 +93,10 @@ public:
   // Only when a person has said that the card is theirs.
   task<void> repair();
   // And only when they have also said that nobody else has used it: also the first block of a card
-  // that cannot read it any more, from its copy. Until then its files are read, and every change
-  // throws the volume's reads_copy (drive.hpp).
+  // that cannot read it any more, from its copy. Until then every call but open_from_copies()
+  // throws drive::error::first_block_lost (drive.hpp).
   task<void> repair_from_copies();
-  // Whether what the last call gave came by such a copy.
+  // Whether the last call has met a block that is lost and has such a copy.
   [[nodiscard]] bool reads_copy() const noexcept {
     return fat_.reads_copy() || exfat_.reads_copy();
   }

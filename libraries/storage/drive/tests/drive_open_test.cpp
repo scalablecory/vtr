@@ -748,11 +748,10 @@ TEST_CASE("a partition whose first boot region is damaged is taken, and not free
   bytes[2048 * 512 + 110] = std::byte{3}; // the number of FATs
   card one(bytes);
   rig r(&one);
-  // It is read from the second one. To write it wants the first one whole again, which is a repair,
-  // and nothing says that the card is this program's.
-  CHECK(run(r.in, r.on.holds(ours)).ok());
-  CHECK(r.append("1\n").is(kit::error::reads_copy));
-  CHECK(run(r.in, r.on.repair()).is(kit::error::reads_copy));
+  // The second one speaks of the volume, and may be old: only who asks for it by name gets it.
+  CHECK(run(r.in, r.on.holds(ours)).is(drive_error::first_block_lost));
+  CHECK(r.append("1\n").is(drive_error::first_block_lost));
+  CHECK(run(r.in, r.on.repair()).is(drive_error::first_block_lost));
   CHECK(one.bytes() == bytes);
   REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
   REQUIRE(r.append("1\n").ok());

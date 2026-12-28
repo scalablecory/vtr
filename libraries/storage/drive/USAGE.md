@@ -386,12 +386,20 @@ machine. What you may want to tell apart:
   the middle of a call and is back at once is `vtr::drive::error::was_away`: make the call
   again, and it uses the card as it is now
   ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)).
-- **`io_failure` with `e.is(vtr::fat::error::reads_copy)`**, or `vtr::exfat::error`'s: the
-  card is wearing out. It has lost a block that says where its files are, and a second
-  copy of it may be old. `load` still gives your files, and nothing is written. Save them
-  to another card. If the person says that the card was only ever used by your program,
-  `co_await drive.repair_from_copies()` checks all of it and makes it usable again.
-  `drive.reads_copy()` says the same after a call that went well: show it as a warning.
+- **`io_failure` with `e.is(vtr::drive::error::first_block_lost)`**: the card has lost the
+  block that says what is on it, as some do when the power goes while they write it. There
+  is an old copy, which may be of somebody's earlier files, so no call uses it by itself.
+  Ask the person. To save the files, `co_await drive.open_from_copies()` and read them:
+  look at each, since its bytes can be another file's. If nobody else has used the card
+  since, `co_await drive.repair_from_copies()` checks all of it and makes it usable again.
+  Your logger stops here on an exFAT card, whose first block is written each time. On
+  FAT32 it is not, and the logger goes on: take that for a card in a place where the power
+  fails.
+- **`io_failure` with `file_table_lost` or `copy_unproven`**: FAT has lost a part of the
+  list that says where files are, and the second list could not take its place. Files that
+  do not need that part are read as always. `what()` says which call helps.
+- **`drive.reads_copy()`** is true after a call that met such a block, also one that went
+  well: show it as a warning that the card is failing.
 - **`invalid_argument`**: the card holds something that is not for this drive, the file is
   longer than your memory, or a name is one that a file cannot have.
 - **`state_conflict`**: nothing known is on the card, as on a new one, or it needs a repair

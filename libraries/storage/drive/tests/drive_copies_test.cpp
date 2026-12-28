@@ -61,18 +61,19 @@ TEST_CASE("an old copy does not speak for a disk that is another system's now") 
     disk.lose(0);
     const auto before = disk.one.bytes();
     user<slot> r(disk.one);
-    CHECK(r.append(ours, "2\n").code == errc::io_failure);
-    CHECK(r.load(ours) == "I/O failure");
-    CHECK(!run(r.in, r.on.repair()).ok());
-    CHECK(!run(r.in, r.on.repair_from_copies()).ok());
+    CHECK(r.append(ours, "2\n").is(drive_error::first_block_lost));
+    CHECK(run(r.in, r.on.holds(ours)).is(drive_error::first_block_lost));
+    CHECK(run(r.in, r.on.repair()).is(drive_error::first_block_lost));
+    CHECK(run(r.in, r.on.repair_from_copies()).is(drive_error::copy_unproven));
+    CHECK(!r.on.is_open());
     CHECK_EQ(r.in.changes(), 0u);
     CHECK(disk.one.bytes() == before);
   }
 }
 
 // Something on the disk may be another's, and nothing shows whose it is. The program's own file is
-// there, but it was there before the other one came, too.
-TEST_CASE("with a doubt whose the disk is it is read, and written to only by that name") {
+// there, but it was there before the other one came, too. Only the person knows.
+TEST_CASE("with a doubt whose the disk is it is written to only by that name") {
   const std::vector<std::byte> sound = made();
   for (const std::size_t lost : {std::size_t{0}, std::size_t{1}, std::size_t{2048}}) {
     std::vector<std::byte> bytes = sound;
@@ -82,13 +83,67 @@ TEST_CASE("with a doubt whose the disk is it is read, and written to only by tha
     disk.lose(0);
     disk.lose(lost);
     user<slot> r(disk.one);
-    CHECK(r.load(ours) == "1\n");
-    CHECK(r.append(ours, "2\n").is(kit::error::reads_copy));
-    CHECK(run(r.in, r.on.repair()).is(kit::error::reads_copy));
+    CHECK(run(r.in, r.on.holds(ours)).is(drive_error::first_block_lost));
+    CHECK(r.append(ours, "2\n").is(drive_error::first_block_lost));
+    CHECK(run(r.in, r.on.repair()).is(drive_error::first_block_lost));
     CHECK_EQ(r.in.changes(), 0u);
-    if (lost == 1 && !kit::is_exfat) // FSInfo, which FAT32 can do without
-      REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
+    REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
+    CHECK(r.load(large) == long_text());
   }
+}
+
+// What a refusal tells a person to do is done, and then the file is there.
+TEST_CASE("the call that a refusal names gives the file") {
+  const auto says = [](const auto& refused, std::string_view call) {
+    return !refused.ok() && refused.text.contains(call);
+  };
+  for (const bool mends : {false, true}) {
+    worn disk(made());
+    disk.lose(0);
+    user<slot> r(disk.one);
+    for (const auto& refused : {run(r.in, r.on.open()), r.append(ours, "2\n")}) {
+      CHECK(refused.is(drive_error::first_block_lost));
+      CHECK(says(refused, "open_from_copies()"));
+      CHECK(says(refused, "repair_from_copies()"));
+    }
+    REQUIRE(run(r.in, mends ? r.on.repair_from_copies() : r.on.open_from_copies()).ok());
+    CHECK(r.load(large) == long_text());
+    CHECK_EQ(r.append(ours, "2\n").ok(), mends);
+  }
+#if !defined(DRIVE_TESTS_EXFAT) // which has one table
+  card blank(made());
+  bare_volume v(blank);
+  REQUIRE(v.mount(true));
+  const std::size_t first = v.vol.geometry().reserved, both = v.vol.geometry().fat_sectors;
+  for (const bool is_old : {false, true}) {
+    std::vector<std::byte> bytes = made();
+    if (is_old) // the large file ends sooner by it
+      store_le32(bytes.data() + (first + both + 1) * 512 + 4 * 50, 0x0fffffff);
+    worn disk(bytes);
+    disk.lose(first + 1);
+    user<slot> r(disk.one);
+    CHECK(r.load(large).contains("repair()"));
+    const auto repaired = run(r.in, r.on.repair());
+    CHECK_EQ(repaired.ok(), !is_old);
+    if (is_old) {
+      CHECK(repaired.is(drive_error::copy_unproven));
+      CHECK(says(repaired, "open_from_copies()"));
+      CHECK(disk.one.bytes() == bytes);
+      REQUIRE(run(r.in, r.on.open()).ok()); // that changes the card's mark, and no answer
+      CHECK(run(r.in, r.on.repair()).is(drive_error::copy_unproven));
+      CHECK(!r.on.is_open());
+      CHECK(disk.one.bytes() == bytes);
+      REQUIRE(run(r.in, r.on.open_from_copies()).ok());
+      CHECK(r.load(ours) == "1\n");
+      CHECK(r.load(large) != long_text()); // it can be damaged, and the call's comment says so
+    } else {
+      CHECK(r.load(large) == long_text());
+      const auto changed = r.on.last_repair();
+      REQUIRE(changed);
+      CHECK_EQ(changed->files_by_copy, 1u);
+    }
+  }
+#endif
 }
 
 // The card was one volume with this program's file once. Then somebody gave it a partition where a
@@ -168,7 +223,10 @@ TEST_CASE("whichever read fails, no write gets to the card that is there now") {
         r.in.at = at;
         if (first_is_lost)
           r.in.lost = 0;
-        const bool ok = (repairs ? run(r.in, r.on.repair()) : r.append(ours, "2\n")).ok();
+        const bool ok = (!repairs        ? r.append(ours, "2\n")
+                         : first_is_lost ? run(r.in, r.on.repair_from_copies())
+                                         : run(r.in, r.on.repair()))
+                            .ok();
         if (!r.in.swapped)
           break;
         // A call that has written nothing yet may do all of it on the card that it finds.
@@ -184,25 +242,24 @@ TEST_CASE("a first sector that stays bad does not cost every call a look through
   card one(made());
   one.dev.fail_reads(0, 1);
   user<slot> r(one);
-  for (int i = 0; i < 10; ++i) {
-    CHECK(!r.append(ours, "2\n").ok());
-    CHECK(r.load(ours) == "1\n");
-  }
-  const unsigned before = r.in.reads;
-  CHECK(!r.append(ours, "2\n").ok());
-  const unsigned changes = r.in.changes();
-  CHECK(!r.append(ours, "2\n").ok());
-  CHECK(r.in.reads - before < 2 * 300);
-  CHECK_EQ(r.in.changes(), changes);
+  CHECK(r.append(ours, "2\n").is(drive_error::first_block_lost));
+  CHECK(r.in.reads < 20);
+  CHECK_EQ(r.in.changes(), 0u);
 }
 
-#if defined(DRIVE_TESTS_EXFAT) // whose repair writes the first sector by itself
-// It was the plug, and not the sector.
+// It was the plug, and not the sector: FAT's first one of its table, and exFAT's of its map.
 TEST_CASE("a card whose repairs have failed is repaired by a later call, and another one at once") {
   card one(made());
   worn other(made(0, true, 77));
-  other.lose(0);
-  one.dev.fail_reads(0, 1);
+  bare_volume v(one);
+  REQUIRE(v.mount(true));
+#if defined(DRIVE_TESTS_EXFAT)
+  const std::uint64_t bad = v.vol.geometry().cluster_sector(2);
+#else
+  const std::uint64_t bad = v.vol.geometry().reserved;
+#endif
+  other.lose(static_cast<std::size_t>(bad));
+  one.dev.fail_reads(bad, 1);
   user<slot> r(one);
   for (int i = 0; i < 7; ++i)
     CHECK(!r.append(ours, "2\n").ok());
@@ -219,4 +276,3 @@ TEST_CASE("a card whose repairs have failed is repaired by a later call, and ano
     REQUIRE(++calls < 16);
   CHECK(r.load(ours) == "1\n2\n");
 }
-#endif

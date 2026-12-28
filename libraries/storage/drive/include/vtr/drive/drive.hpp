@@ -19,7 +19,8 @@
 // Every failure is thrown. The kinds go with the codes (drive::error, the volume's error, and
 // partition::error, each with a text for a person in what()):
 //  - io_failure: the device failed (io::raise_block_failure), the volume's `io` and
-//    `writes_lost`, no_medium and was_away;
+//    `writes_lost`, no_medium and was_away; first_block_lost, file_table_lost and copy_unproven,
+//    of a card that has lost a block (repair());
 //  - state_conflict: nothing_known, no_such_partition, needs_repair, closed; the volume's
 //    not_found, exists, read_only;
 //  - malformed_data: lost_table, first_copy_damaged, changed; a damaged table or volume;
@@ -87,10 +88,6 @@ struct options {
 // How open() mounts the volume.
 struct open_options {
   bool read_only = false; // writes nothing, not even that the volume is in use
-  // With `read_only`: also files whose place only a copy says that may be old. **Their bytes can be
-  // another file's.** For a person who wants to have back what there is; without it such a file
-  // fails with the volume's reads_copy.
-  bool from_copies = false;
 };
 
 // What list() leaves out.
@@ -174,6 +171,14 @@ public:
   // medium that it finds, whichever it is: nothing can be known of an exchange there.
   task<void> open(open_options how = {});
 
+  // **For a person who wants to save what is left on a failing card.** Opens the drive until
+  // close(), to be read only, and gives also what an old copy says: the volume whose first block is
+  // lost (first_block_lost), and files whose place in FAT's table is (file_table_lost). **Such a
+  // file's bytes can be another's, and nothing tells which.** Nothing else reads by a copy, and
+  // this never writes. An open drive is closed first, as by close(). The next medium that is put in
+  // is opened as by `open({.read_only = true})`.
+  task<void> open_from_copies();
+
   // Unmounts the volume. When it throws, the drive is closed all the same, and what volume()'s
   // user wrote since the last sync() may be lost: was_away says that it is, and only after a use
   // of volume(). Does nothing on a closed drive.
@@ -211,10 +216,11 @@ public:
   // `asks_copy`: what a lost first block's copy names counts. Not for who is about to erase.
   template <class Other>
   task<volumes_there> look(bool may_be_unreadable = false, bool asks_copy = false);
-  // Whether open() was asked for that.
+  // Whether open() was asked for that, or it was open_from_copies(), and which.
   [[nodiscard]] bool only_reads() const noexcept {
     return open_ && volume_.read_only() && !only_to_read_;
   }
+  [[nodiscard]] bool opened_from_copies() const noexcept { return open_ && by_copies_ != nullptr; }
   // Whether the next call would go on with another medium than the one that the drive is open on.
   // That call, with none between, does not ask the device again.
   task<bool> would_go_on();
@@ -232,23 +238,26 @@ public:
 
   // Repairs the volume that is there, whosever it is: **for a person who has said that the card
   // is theirs.** It frees what no file has, cuts a file whose end is broken, and formats nothing.
-  // A drive that is open for reading only throws the volume's read_only.
+  // A drive that open() has opened for reading only throws the volume's read_only.
   //
   // **A volume that writes never reads from a copy, and a volume that reads from a copy never
   // writes.** A card can lose the block that was being written when the power went. The file
   // systems have some blocks twice, and the second one can be old, or of a volume that is no more.
-  // So what only a copy says can be read, and every change throws the volume's reads_copy, until a
-  // repair has made sure of the copy. This one, and the calls that repair by themselves, do that
-  // for FAT's table, when the copy is what a cut leaves, and for exFAT's first blocks on a card
-  // with the options::ours file, when nothing on the disk speaks for another owner. Else they throw
-  // reads_copy too, and have written nothing.
+  // A lost sector of FAT's table is written again from the second table when that is what a cut
+  // leaves: by this call, and by those that repair by themselves (on a volume of up to 1,048,576
+  // clusters, a card of 32 GB; else they throw file_table_lost). last_repair() names the files that
+  // only the second table could place. When the second table is not so, they throw copy_unproven,
+  // no file was changed, and repair() has closed the drive. The first block of a volume none of
+  // them writes: first_block_lost.
   task<void> repair();
-  // The same for a person who has also said that nobody else has used this card: the lost first
-  // block of a FAT32 or an exFAT volume is written from its copy. It looks at the whole volume
-  // first, and throws reads_copy when that is not as the copy says.
+  // The same for a person who has also said that **nobody else has used this card since**: also the
+  // lost first block of a FAT32 or an exFAT volume is written from its copy. It looks first at the
+  // whole volume, and for the marks of another owner; copy_unproven, and nothing was written, when
+  // something does not fit. An open drive is closed first, and stays open for writing afterwards;
+  // when it throws, the drive is closed.
   task<void> repair_from_copies();
-  // Whether what the last call that opened the volume gave came by such a copy, for a program that
-  // wants to tell a person that the card is failing.
+  // Whether the last call that opened the volume, or could not, has met a block that is lost and
+  // has such a copy: for a program that wants to tell a person that the card is failing.
   [[nodiscard]] bool reads_copy() const noexcept {
     return open_ ? volume_.reads_copy() : read_copy_;
   }
@@ -445,10 +454,8 @@ private:
   private:
     basic_drive* of_;
   };
-  // How a volume that needs a repair is taken.
-  enum class repairs : std::uint8_t { ours, any, named }; // named: repair_from_copies()
-  // Whether a disk whose first block is lost shows that it is another's than the copy says.
-  enum class other_owner : std::uint8_t { none, unsure, found };
+  // Which volume that needs a repair is taken: one with the options::ours file, or any.
+  enum class repairs : std::uint8_t { ours, any };
   // The clusters of the largest FAT volume of which a call makes sure by itself that a lost sector
   // of the table may come from the second one: it reads the volume once more. A card of 32 GB.
   static constexpr std::uint32_t most_proven = 1u << 20;
@@ -456,6 +463,8 @@ private:
   // When `tries` calls had a repair that nobody asked for and that failed, only one of so many
   // calls tries it again.
   static constexpr unsigned rests = 16;
+  // The sectors that a volume remembers for send_again(): its cache's, FAT's table twice.
+  static constexpr std::size_t most_unsafe = 16;
   static constexpr int tries = 5;                 // to get one change safe
   static constexpr std::size_t work_bytes = 4096; // after the volume's sectors:
   static constexpr std::size_t name_bytes = 1024; // the path of a file beside, then a buffer
@@ -484,13 +493,21 @@ private:
   static bool ends_mount(cause c) noexcept;
   static bool may_try_again(cause c) noexcept;
   static bool says_other_contents(cause c) noexcept;
+  // Whether it failed because only an unproven second table says how a file goes on.
+  static bool is_unproven(cause c) noexcept {
+    return c == cause(error::file_table_lost) || c == cause(error::copy_unproven);
+  }
   // Each has a frame of its own only while it runs: together they are far larger than what the
   // calls keep during their work.
   //
   // The code that writes is far larger than the code that reads. So a call that only reads does not
   // name it, and a program without a call that writes does not link it: who may need a repair gives
-  // repair_volume() as a `mender`, and open(), the one call that leaves a drive open, sets held_.
+  // repair_volume() as a `mender`, and the two calls that leave a drive open set held_. In the same
+  // way only the calls with "from_copies" in their names know how a volume is mounted by its
+  // copies: they set by_copies_.
   using mender = task<cause> (basic_drive::*)();
+  using copy_mounter = task<std::expected<void, volume_error>> (*)(volume_type&, window_type&,
+                                                                   std::span<std::byte>);
   // begin(): without a mender the call only reads, and ends with end_reading(), else with end().
   // `goes_on` for a call that belongs to the medium that was open, by the calls before it or by a
   // name that may be of it: it is not to go on with another one.
@@ -505,9 +522,16 @@ private:
   [[gnu::noinline]] task<cause> open_volume(bool read_only, mender mends, repairs which);
   [[gnu::noinline]] task<cause> mount(bool read_only);
   [[gnu::noinline]] task<cause> mount_again();
+  // Whether a flush that failed may have lost what the volume wrote, before the volume is mounted
+  // anew. A disk can go on showing that, so mount() first gives it back what it shows.
+  void note_unsafe() noexcept {
+    resend_ = volume_.unsafe_sectors({}) != 0 ? &basic_drive::send_again : nullptr;
+  }
+  [[gnu::noinline]] task<cause> send_again();
   [[gnu::noinline]] task<cause> settle();
-  // `asks_copy`: a volume whose first block cannot be read is taken when its copy says that it is
-  // one. Nobody who chooses what to erase asks a copy: it can be of a volume that is long gone.
+  [[gnu::noinline]] task<cause> put_down();
+  // `asks_copy`: a volume whose first block cannot be read is taken by its copy with by_copies_,
+  // and else is first_block_lost, or counted. Nobody who chooses what to erase asks a copy.
   template <class Other = void>
   [[gnu::noinline]] task<cause> find_volume(volumes_there* out_there = nullptr,
                                             bool asks_copy = false);
@@ -523,10 +547,9 @@ private:
                                               volumes_there& out_there, bool asks_copy);
   [[gnu::noinline]] task<cause> what_is_there();
   [[gnu::noinline]] task<cause> repair_volume();
-  [[gnu::noinline]] task<cause> repair_by_name();
+  [[gnu::noinline]] task<cause> mend_from_copies();
   template <class Repair>
   [[gnu::noinline]] task<cause> run_repair(Repair repair);
-  [[gnu::noinline]] task<void> repair_for_person(mender mends, repairs which);
 
   // copies_impl.hpp
   template <class Of>
@@ -534,7 +557,7 @@ private:
   template <class Other>
   [[gnu::noinline]] task<bool> count_copies(volumes_there& out_there, std::uint64_t first,
                                             std::uint64_t count);
-  [[gnu::noinline]] task<other_owner> find_other_owner();
+  [[gnu::noinline]] task<bool> find_other_owner();
 
   // erase_impl.hpp
   enum class takes : std::uint8_t { volume, partition, disk };
@@ -581,6 +604,8 @@ private:
   [[gnu::noinline]] task<cause> change(Once once);
   [[gnu::noinline]] task<cause> append_once(std::string_view path, std::span<const std::byte> bytes,
                                             std::optional<std::uint64_t>& old_size);
+  [[gnu::noinline]] task<step_result<bool>>
+  goes_on_with(typename System::file& file, std::uint64_t at, std::span<const std::byte> bytes);
   [[gnu::noinline]] task<cause> make_directory_once(std::string_view path);
   [[gnu::noinline]] task<cause> remove_once(std::string_view path, bool& out_there);
   [[gnu::noinline]] task<cause> replace(std::string_view path, std::span<const std::byte> bytes,
@@ -640,10 +665,13 @@ private:
   // stays open, clusters may be lost, or a file have two names, until settle() has run.
   bool broken_off_ = false;
   bool by_person_ = false;    // the call that runs is a repair that a person asked for
-  bool any_bytes_ = false;    // open_options::from_copies
-  bool only_to_read_ = false; // open() found that only a copy names the volume, and opened it so
-  bool read_copy_ = false;    // reads_copy() of the volume that was open last
-  other_owner owner_ = other_owner::none; // of a volume that was mounted by a copy
+  bool only_to_read_ = false; // open() could not repair the volume, and opened it so
+  bool read_copy_ = false;    // reads_copy() of the volume that was open last, or was refused
+  // The call that runs, or that opened the drive, reads by copies: how. drop() ends it.
+  copy_mounter by_copies_ = nullptr;
+  // send_again(), while the volume remembers sectors that this medium may have lost: also over a
+  // call that threw, until the next mount. Only the calls that write name it.
+  mender resend_ = nullptr;
   // How many calls have ended with a repair that nobody asked for and that failed, or was left out,
   // since one that did not (it may wrap), of which volume (System::number_of), and how the last
   // repair failed.

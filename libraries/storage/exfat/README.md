@@ -214,19 +214,18 @@ be lost, torn or reordered):
     unmount. exFAT has a second boot region (sectors 12 to 23) and no copy of anything
     else. What it speaks of can be gone by now, so it is a help to read and no reason to
     write.
-    - *When the main region cannot be used*, the volume is mounted from the backup
-      (`reads_copy()`), if the up-case table there has its checksum and the bitmap marks
-      the volume's own clusters. That one does not know whether the volume was dirty
-      ("implementations shall treat the contents of the VolumeFlags and PercentInUse
-      fields as stale", 3.1), so it counts as dirty. Files are given, every write is
-      `reads_copy`. A read that failed is not tried again: the next could be of another
-      card.
-    - *A repair* of such a volume is `reads_copy` too and writes nothing, unless it is
-      asked for with `repair_options::from_copies`. Then it looks again first: the main
-      region still cannot be used (else mount again), the backup is the one that was
-      mounted, and every file's clusters are marked in the bitmap. It writes the main
-      region from the backup, marked dirty, and reads it back. The backup is never written
-      (3).
+    - *When the main region cannot be used*, `mount()` fails with `reads_copy`, if the
+      up-case table that the backup speaks of has its checksum and the bitmap marks the
+      volume's own clusters. A read that failed is not tried again: the next could be of
+      another card.
+    - *`mount_from_copies()`* mounts it from the backup, to be read only. That one does
+      not know whether the volume was dirty ("implementations shall treat the contents of
+      the VolumeFlags and PercentInUse fields as stale", 3.1), so it counts as dirty. No
+      option makes such a volume write.
+    - *`repair_from_copies()`* takes the volume when it is not mounted, and looks first:
+      the main region cannot be used, and every file's clusters are marked in the bitmap.
+      It writes the main region from the backup, marked dirty, reads it back, and does the
+      rest as `repair()`. The backup is never written (3).
     - *Any repair* reads sector 0 again before its first write, and fails with `io` when
       the disk is not the one that was mounted.
     - A sector of the allocation bitmap that cannot be read is made anew from the entry
@@ -314,7 +313,9 @@ awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
   device is reopened or loses its power: it may go on showing writes that it lost, as
   Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
   that gives up what the volume could still write, and the repair of the next mount
-  believes the directories that the device shows. After `writes_lost` write again from
+  believes the directories that the device shows. Who has to give up asks
+  `unsafe_sectors()`, and before the next mount writes to each of those what the device
+  shows of it, and flushes, as `drive` does. After `writes_lost` write again from
   memory all that came after the last good `sync()`, and do not read to find out what is
   missing (decision 0241). When another volume on the same device had the failure, only
   `other_flush_failed()` tells this one.
@@ -333,11 +334,12 @@ awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
 - **An old backup boot region can speak for a disk that is no longer exFAT's** (point 14),
   when sector 0 cannot be read. A FAT32 that is there now has its own copy in sector 6,
   and the mount fails (`io`), as it does when the bitmap that the backup speaks of does
-  not mark the volume's own clusters. What another system left alone passes: the old files
-  are listed, and those that it has written over give its bytes, since exFAT has no
-  checksum of a file's data. Nothing is written. Set `repair_options::from_copies` only
-  for a disk that was this volume's to the last; the look at the whole disk before the
-  write refuses one whose bitmap or directories were written over, and no other.
+  not mark the volume's own clusters. What another system left alone passes:
+  `mount_from_copies()` lists the old files, and those that it has written over give its
+  bytes, since exFAT has no checksum of a file's data. Nothing is written. Call
+  `repair_from_copies()` only for a disk that was this volume's to the last; the look at
+  the whole disk before the write refuses one whose bitmap or directories were written
+  over, and no other.
 - **A sector that cannot be read and has no copy is gone** (point 14), with what stood in
   it: a directory's, with the sets of every file there; a file's own data; the FAT's, of
   which exFAT has one, with the chains in it. The root directory's chain is in the first

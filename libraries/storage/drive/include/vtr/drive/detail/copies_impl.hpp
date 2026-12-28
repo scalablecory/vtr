@@ -1,6 +1,6 @@
-// What a drive believes of a volume whose first block cannot be read, and which only the copy of
-// that block names: the copy can be of a volume that is long gone. The declarations are in
-// `../drive.hpp`, which includes this file at its end.
+// What a drive asks of a disk whose first block cannot be read, when only the copy of that block
+// names a volume: the copy can be of one that is long gone. The declarations are in `../drive.hpp`,
+// which includes this file at its end.
 #pragma once
 
 #include <algorithm>
@@ -39,7 +39,7 @@ constexpr bool begins_another(std::span<const std::byte> block) noexcept {
 
 // Where the first partition of a disk begins, in blocks of 512 bytes: on old PCs, on boards whose
 // loader lies before it, on all disks since, and on cards from the factory. And the disk itself.
-inline constexpr std::uint32_t usual_starts[] = {0, 63, 1056, 2048, 8192, 32768};
+inline constexpr std::uint32_t usual_starts[] = {0, 63, 1056, 2048, 8192, 32768, 65536, 131072};
 
 } // namespace detail
 
@@ -70,55 +70,39 @@ auto basic_drive<D, System, Clock>::count_copies(volumes_there& out_there, std::
   co_return own || other;
 }
 
-// Whose the blocks may be that find_volume() chose, beside the volume that was mounted by a copy.
-// It writes nothing, and what fails here is no failure of the volume. It reads some 170 blocks of
-// a whole disk, and 30 of a partition.
+// Whether the blocks that find_volume() chose show another owner than the volume that was mounted
+// by a copy. For a repair that a person asked for: no answer is a proof that there is none. It
+// writes nothing, and what fails here is no failure of the volume. It reads some 220 blocks of a
+// whole disk, and 30 of a partition.
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::find_other_owner() -> task<other_owner> {
+auto basic_drive<D, System, Clock>::find_other_owner() -> task<bool> {
   window_type looking(window_.device());
   looking.take_all();
   const std::uint32_t size = window_.geometry().block_size;
   const std::uint64_t first = window_.first(), count = window_.geometry().block_count;
   const std::span<std::byte> block = work().first(size);
-  other_owner answer = other_owner::none;
-  if (window_.has_all())
-    for (const std::uint64_t header : {std::uint64_t{1}, count - 1}) {
-      const auto got = co_await looking.read_blocks(header, 1, vtr::lease::borrow(block));
-      if (!got.status)
-        answer = other_owner::unsure;
-      else if (!detail::begins_gpt(block))
-        continue;
-      else if (header == 1)
-        co_return other_owner::found;
-      else // a format of the whole disk since can have left it
-        answer = other_owner::unsure;
-    }
+  if (window_.has_all()) {
+    const auto got = co_await looking.read_blocks(1, 1, vtr::lease::borrow(block));
+    if (got.status && detail::begins_gpt(block))
+      co_return true;
+  }
   for (const std::uint32_t start : detail::usual_starts) {
     const std::uint64_t at = std::uint64_t{start} * 512 / size;
     if (start != 0 && (!window_.has_all() || at >= count))
       break;
     looking.take(first + at, count - at);
-    // Whether the volume's first block can be read and has its name, but the volume is damaged
-    // behind it. Then a block that is lost there is the volume's.
-    bool is_named = false;
     partition::search_for_mark marks(looking.geometry());
     for (auto wanted = marks.next({}); wanted.count != 0; wanted = marks.next(block)) {
       const auto got = co_await looking.read_blocks(wanted.first, 1, vtr::lease::borrow(block));
-      const bool is_read = got.status.has_value();
-      const bool is_first = wanted.first == 0;
-      if (is_first && start == 0)
-        is_named = is_read && partition::volume_in(block) == System::on_disk;
-      else if (!is_read && !is_named)
-        answer = other_owner::unsure;
-      if (is_first && start != 0 && is_read && detail::begins_another(block))
-        co_return other_owner::found;
-      if (!is_read)
+      if (!got.status)
         std::ranges::fill(block, std::byte{0}); // which is nobody's mark
+      else if (wanted.first == 0 && start != 0 && detail::begins_another(block))
+        co_return true;
     }
     if (marks.found())
-      co_return other_owner::found;
+      co_return true;
   }
-  co_return answer;
+  co_return false;
 }
 
 } // namespace vtr::drive
