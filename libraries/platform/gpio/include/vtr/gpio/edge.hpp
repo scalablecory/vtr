@@ -97,6 +97,12 @@ private:
   edge_awaiter* waiter_ = nullptr;
 };
 
+// Who is called when an edge wait ends, in place of a coroutine: the base of an awaiter that
+// is made of edge waits, as button's is.
+struct edge_callback {
+  void (*told)(edge_callback* self) noexcept;
+};
+
 // The awaiter wait_edge() returns. Not copyable or movable: await it where it is made.
 class edge_awaiter : io::cancel_registration {
 public:
@@ -122,9 +128,14 @@ public:
   }
   void await_suspend(std::coroutine_handle<> h) noexcept {
     waiter_ = h;
-    latch_->waiter_ = this;
-    latch_->ended_ = false;
-    token_.register_callback(*this, &on_cancel);
+    enter();
+  }
+  // In place of await_suspend, after await_ready said no: `who` is called where a task would
+  // be resumed, and takes the result with await_resume. It may destroy this awaiter.
+  void await_call(edge_callback& who) noexcept {
+    callback_ = &who;
+    calls_ = true;
+    enter();
   }
   result<edge_event> await_resume() noexcept {
     unregister();
@@ -137,6 +148,11 @@ private:
     result_ = r;
     return true;
   }
+  void enter() noexcept {
+    latch_->waiter_ = this;
+    latch_->ended_ = false;
+    token_.register_callback(*this, &on_cancel);
+  }
   // Runs inside request_cancel(): only marks; the driver's next service() resumes.
   static void on_cancel(io::cancel_registration* r) noexcept {
     static_cast<edge_awaiter*>(r)->cancel_requested_ = true;
@@ -144,9 +160,13 @@ private:
 
   edge_latch* latch_;
   io::cancel_token token_;
-  std::coroutine_handle<> waiter_{};
+  union {
+    std::coroutine_handle<> waiter_{};
+    edge_callback* callback_; // when calls_
+  };
   result<edge_event> result_{std::unexpected(error::fault)};
   bool cancel_requested_ = false;
+  bool calls_ = false;
 };
 
 inline edge_latch::~edge_latch() {
@@ -191,7 +211,10 @@ inline bool edge_latch::service() noexcept {
   }
   waiter_ = nullptr;
   ended_ = false;
-  w->waiter_.resume();
+  if (w->calls_)
+    w->callback_->told(w->callback_);
+  else
+    w->waiter_.resume();
   return true;
 }
 
@@ -199,13 +222,14 @@ inline bool edge_latch::service() noexcept {
 //  arm(e): latch edges e from now (earlier ones discarded); unsupported when the pin
 //    cannot detect them.
 //  disarm(): stop; a waiter completes with disarmed.
-//  wait_edge(token): the edges since the last completion (see the top of this file);
-//    not_armed on a disarmed pin, busy while another task waits, canceled on the token.
+//  wait_edge(token): an edge_awaiter, which gives the edges since the last completion (see the
+//    top of this file); not_armed on a disarmed pin, busy while another task waits, canceled
+//    on the token.
 template <class P>
 concept edge_input = digital_input<P> && requires(P& p, edge e, io::cancel_token t) {
   { p.arm(e) } noexcept -> std::same_as<result<void>>;
   { p.disarm() } noexcept;
-  { p.wait_edge(t) } -> io::awaiter_of<result<edge_event>>;
+  { p.wait_edge(t) } -> std::same_as<edge_awaiter>;
 };
 
 } // namespace vtr::gpio

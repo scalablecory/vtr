@@ -7,6 +7,7 @@
 #include <vtr/exec/run.hpp>
 #include <vtr/gpio/button.hpp>
 #include <vtr/gpio/sim.hpp>
+#include <vtr/io/within.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -178,6 +179,133 @@ TEST_CASE("button: the pin's edges are on from the first call to the button's en
     CHECK_EQ(b.pins.state(4).hw_armed, gpio::edge::both);
   }
   CHECK_EQ(b.pins.state(4).hw_armed, gpio::edge::none);
+}
+
+namespace {
+
+// How each press was: let go within 300 ms, or held; and when the button came up.
+struct way {
+  bool held;
+  int known_ms, up_ms;
+  bool operator==(const way&) const = default;
+};
+task<std::vector<way>> ways(bench& b, button_type& button) {
+  std::vector<way> out;
+  while (co_await button.pressed(b.stop.token())) {
+    const auto brief =
+        co_await io::within(b.time, milliseconds(300), b.stop.token(),
+                            [&](io::cancel_token stop) { return button.released(stop); });
+    out.push_back({!brief && brief.error() == error::timed_out, b.now_ms(), 0});
+    if (!co_await button.released(b.stop.token()))
+      break;
+    out.back().up_ms = b.now_ms();
+  }
+  co_return out;
+}
+// Waits for the button to be up, and says when it was.
+task<int> up_at(bench& b, button_type& button) {
+  const auto up = co_await button.released(b.stop.token());
+  co_return up ? b.now_ms() : -static_cast<int>(up.error());
+}
+task<void> elsewhere(bench& b, int ms) {
+  (void)co_await b.time.sleep_until(b.time.now() + milliseconds(ms));
+}
+} // namespace
+
+TEST_CASE("button: a short press, a long one and a double one are told apart by released()") {
+  bench b;
+  button_type button(b.pin, b.time);
+  b.at(100, false);
+  b.at(200, true);
+  b.at(203, false); // it bounces while it is let go
+  b.at(207, true);
+  b.at(1000, false); // long
+  b.at(2000, true);
+  b.at(3000, false); // twice
+  b.at(3060, true);
+  b.at(3120, false);
+  b.at(3180, true);
+  b.stop_at(5000);
+  CHECK(b.run(ways(b, button)) ==
+        std::vector<way>(
+            {{false, 227, 227}, {true, 1320, 2020}, {false, 3080, 3080}, {false, 3200, 3200}}));
+}
+
+TEST_CASE("button: released() returns at once when the button is up, and at its first call too") {
+  bench b;
+  {
+    button_type button(b.pin, b.time);
+    CHECK_EQ(b.run(up_at(b, button)), 0);
+    CHECK_EQ(b.run(up_at(b, button)), 0);
+    CHECK_EQ(b.pins.state(4).hw_armed, gpio::edge::both);
+  }
+  b.pins.drive(4, false); // and one that is down at its first call is waited for
+  button_type button(b.pin, b.time);
+  b.at(50, true);
+  CHECK_EQ(b.run(up_at(b, button)), 70);
+}
+
+TEST_CASE("button: a press that nobody waited for is seen by released(), and is still a press") {
+  bench b;
+  button_type button(b.pin, b.time);
+  CHECK_EQ(b.run(up_at(b, button)), 0);
+  b.at(10, false);
+  b.run(elsewhere(b, 100));
+  b.at(100, true); // at 200
+  CHECK_EQ(b.run(up_at(b, button)), 220);
+  b.at(100, false);
+  b.run(elsewhere(b, 200)); // at 420
+  REQUIRE(b.run(one_press(button)).has_value());
+  CHECK_EQ(b.now_ms(), 440);
+}
+
+TEST_CASE("button: released() waits for the rest of a bounce that a stop cut short") {
+  bench b;
+  button_type button(b.pin, b.time);
+  b.at(100, false);
+  b.at(200, true);
+  REQUIRE(b.run(one_press(button)).has_value());
+  b.stop_at(90); // at 210, 10 ms after it came up
+  CHECK_EQ(b.run(up_at(b, button)), -static_cast<int>(error::canceled));
+  CHECK_EQ(b.now_ms(), 210);
+  b.stop.reset();
+  CHECK_EQ(b.run(up_at(b, button)), 230);
+}
+
+TEST_CASE("button: released() has the errors of pressed()") {
+  bench b;
+  b.pins.no_edges(4);
+  button_type button(b.pin, b.time);
+  CHECK_EQ(b.run(up_at(b, button)), -static_cast<int>(error::unsupported));
+}
+
+TEST_CASE("button: a wait that is destroyed leaves neither a timer nor a waiter behind") {
+  for (const bool moving : {false, true}) {
+    bench b;
+    button_type button(b.pin, b.time);
+    {
+      auto wait = button.pressed(b.stop.token());
+      REQUIRE(!wait.await_ready());
+      REQUIRE(wait.await_suspend(std::noop_coroutine()));
+      if (moving) {
+        b.pins.drive(4, false);
+        b.pins.poll();
+      }
+      CHECK_EQ(b.time.armed_timers(), moving ? 1u : 0u);
+      auto second = button.pressed();
+      REQUIRE(!second.await_ready());
+      CHECK(!second.await_suspend(std::noop_coroutine()));
+      CHECK_EQ(second.await_resume().error_or(error::fault), error::busy);
+    }
+    CHECK_EQ(b.time.armed_timers(), 0u);
+    {
+      auto next = button.pressed();
+      REQUIRE(!next.await_ready());
+      CHECK(next.await_suspend(std::noop_coroutine())); // the pin is free
+    }
+    b.stop.request_cancel(); // calls nobody
+    b.pins.poll();
+  }
 }
 
 TEST_CASE("button: a wait for a press that nobody will make panics in a simulation") {

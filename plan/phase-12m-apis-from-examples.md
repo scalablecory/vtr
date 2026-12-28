@@ -3237,10 +3237,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       `gpio::button button(pin, time);` and `co_await button.pressed()` (decision 0243;
       `vtr/gpio/button.hpp`), and a wait with a limit is one line with `io::within`. The
       guide's programs are written with them and with `exec::run`.
-      - [ ] A long press, a double press and a repeat while a button is held: wanted
-            `co_await button.released(stop)`, from which a program makes all three.
-      - [ ] `pressed()` is a coroutine, with a frame from the heap for each press.
+      - [x] A long press, a double press and a repeat while a button is held are made of
+            `co_await button.released(stop)` (decision 0274; `examples/gpio_dimmer.cpp`).
+      - [x] `pressed()` and `released()` are awaiters, without a frame of their own.
       - [x] Its errors have a text each.
+      - [ ] `pi::gpio_bank<registers, true> pins(registers(0x3f20'0000)); // true: with edges`
+            breaks 1: a bare `true`. Wanted: a bank whose pins have edges when a program
+            waits for one, as `rp2350`'s do.
+      - Holds 2: a wait says how it ended, and each error has a text.
+      - Holds 4: a button, a long press and a wait with a limit are calls.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
       - Holds 5: an edge between two waits is kept.

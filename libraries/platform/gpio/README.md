@@ -1,6 +1,6 @@
 # gpio
 
-Status: experimental (0.1.0). Decisions 0088, 0243.
+Status: experimental (0.1.0). Decisions 0088, 0243, 0274.
 
 Names: target `vtr::gpio`, include `<vtr/gpio/...>`, namespace `vtr::gpio`.
 
@@ -21,7 +21,8 @@ concepts, with this library's register arithmetic and contract suite.
   BCM2835's, the RP2350's SIO); a static one's write is one store of a constant.
 - `edge_input`, `edge_latch`, `edge_awaiter`: armed edges latched, awaited, coalesced.
 - `level_input`, `level_awaiter`, `level_waiters`: a one-shot wait for a level.
-- `button`: a push button whose contacts bounce, on any pin that has edges.
+- `button`: a push button whose contacts bounce, on any pin that has edges: waits for the
+  next press, and for the button to be up.
 - `describe(error)`: an error in words, for the person who runs the program.
 - `sim::bank<Count>`: a simulated bank with test-driven inputs and faults.
 - `testing::run_case`: the contract suite every implementation passes.
@@ -33,7 +34,8 @@ Footprint gate: `gpio_footprint`.
 - `include/vtr/gpio/gpio.hpp`: errors, pin indexes, `bank_bit`, `claims`, the digital,
   mux and pad concepts, `pad_config`, `mmio_pin`.
 - `include/vtr/gpio/edge.hpp`: `edge`, `edge_event`, `edge_latch`, `edge_awaiter`, the
-  `edge_input` concept.
+  `edge_input` concept, and `edge_callback`, which an awaiter made of edge waits has
+  called in place of a coroutine.
 - `include/vtr/gpio/level.hpp`: the `level_input` concept, and the awaiter and waiter list
   a driver implements it with.
 - `include/vtr/gpio/button.hpp`: `button`, and `pressed_is`, its level when pressed.
@@ -72,8 +74,9 @@ once with `unsupported`. The contract and a driver's part are in the comment at 
 `vtr/gpio/level.hpp`.
 
 ## Ownership, cancellation, allocation
-Nothing is allocated but the frame of `button::pressed`, a coroutine, which lives until
-the press. A button's pin and timer service must outlive it. A pin handle holds its bank
+Nothing is allocated. A button's pin and timer service must outlive it, and the button
+each wait for it; a wait that is destroyed lets go of the pin, the timer and the cancel
+token. A pin handle holds its bank
 (and its index when dynamic) and must not outlive the bank. A level awaiter is in its
 bank's list, and must be destroyed before the bank; destroyed while waiting, it turns its
 interrupt off. The edge awaiter is an intrusive registration in its pin's latch and in the
@@ -85,9 +88,9 @@ callback only marks the waiter; the next `service()` resumes it.
 ## Limits and frames
 `claims<Count>`: `(Count + 31) / 32` words. `edge_latch`: 16 bytes and a pointer; its
 count saturates at `UINT32_MAX`. `level_waiters`: a pointer; finding a pin's waiter walks
-the tasks that wait. `sim::bank<Count>`: fixed arrays of pins and latches. `wait_edge` and
-`wait_level` are awaiters in the caller's frame; `button::pressed` has one frame of its
-own a call.
+the tasks that wait. `sim::bank<Count>`: fixed arrays of pins and latches. `wait_edge`,
+`wait_level`, `button::pressed` and `button::released` are awaiters in the caller's frame,
+and have none of their own.
 
 ## Known hazards
 - **A press is lost while nobody waits.** `button::pressed` does not report one that came
@@ -101,7 +104,9 @@ own a call.
 - A level interrupt that stays on between waits.
 - Open-drain emulation, glitch filters (a driver or caller's job). `button` debounces,
   with a rest of 20 ms that is not adjustable.
-- Of a button: a long press, a double press, or a repeat while it is held.
+- Of a button: calls of their own for a long press, a double press, or a repeat while it
+  is held. A program makes them of `released`, `pressed` and `io::within`, with its own
+  times.
 - More than one task waiting on one pin's edges, or on its level.
 - A Linux GPIO character device implementation. The no-OS ones are the banks of
   `hal/bcm2835`, `hal/rp1` and `hal/rp2350` (decision 0088), which pass
@@ -122,7 +127,9 @@ own a call.
 - `gpio_asm_check`: the code generated for static and run-time pins.
 - `gpio_button_test`: `button` on the simulated bank and virtual time: when a press is
   reported and how often; one too short, one with a gap, one held at the start, one that
-  nobody waited for; a stop at rest and in a bounce; each error; the pin's edges after it.
+  nobody waited for; short, long and double presses told apart by `released`, which
+  returns at once at rest and not in a bounce; a stop at rest and in a bounce; each error;
+  a wait destroyed while it waits; the pin's edges after it.
 - The mutation specs, killed by the two tests, are in `tests/mutations.json`.
 - The examples of the usage guide run as tests; `kernel_guides_raspi3b_qemu`
   (`platforms/aarch64-kernel`) boots `examples/gpio_pi.cpp` up to its wait for a button.
