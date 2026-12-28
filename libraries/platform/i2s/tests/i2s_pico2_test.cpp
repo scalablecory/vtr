@@ -219,15 +219,15 @@ TEST_CASE("i2s tea: a double press silences the bell, and begins no new tea") {
         [apart] {
           static kitchen at;
           at.press_at(seconds(1));
-          at.press_at(milliseconds(5'300));
-          at.press_at(milliseconds(5'300 + apart));
-          for (int ms = 6'000; ms < 7'000; ms += 100)
+          at.press_at(milliseconds(4'300)); // the bell has begun at 4.02 s
+          at.press_at(milliseconds(4'300 + apart));
+          for (int ms = 5'000; ms < 6'000; ms += 100)
             at.board.at(milliseconds(ms), [] {
               MUST(!at.lamp());
               MUST(!at.board.sound.pio.active());
             });
-          at.press_at(seconds(7)); // a later one does
-          at.board.at(milliseconds(7'200), [] {
+          at.press_at(seconds(6)); // a later one does
+          at.board.at(milliseconds(6'200), [] {
             MUST(at.lamp());
             std::_Exit(0);
           });
