@@ -3256,6 +3256,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] `say(describe(vtr::exec::run(play_a440(*port, memory, gaps), controller)));`
             breaks 4: the Pi's controller has to be served about every millisecond. Wanted:
             one that takes the samples from memory by itself (DMA).
+      - [ ] A second sound on a port that went on has `after_gap()` once although no call
+            was late: it tells of the pause before it. `port.stop()` in the function's
+            first call stops nothing, and later on the port starts again for the block in
+            hand. Both are said in `stream.hpp`; a port that tells whether it runs would
+            settle them.
+      - [ ] On the BCM2835's register model, with halves of 16 frames and a clock that
+            goes away, a player that begins again at once is ended once more with
+            `stopped` by the recording's failure, which comes later in the same pass. Not
+            seen with halves of 480 frames.
       - Holds 2: what ended a sound is returned, with a text for each.
       - [x] The guide's programs are run by `exec::run` (decision 0243), and need no loop
             of their own.
@@ -3287,6 +3296,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             (decision 0274; `vtr/pwm/inverted.hpp`).
       - [ ] `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the
             addresses of the chip's blocks. Wanted: a board that knows its own.
+      - [ ] The guide's fan reads a TMP117 by its register numbers, since
+            `ti::tmp117::sensor` is for a synchronous bus. So it does not ask for the
+            chip's identity, and writes its settings to whatever answers at 0x48. Wanted:
+            that driver on `i2c` too.
       - [x] Its errors have a text each.
       - Holds 2: a waveform is said in hertz and parts, or as a pulse.
       - Holds 4: what a servo, a lamp and a fan need is there; the rest is in "Not
