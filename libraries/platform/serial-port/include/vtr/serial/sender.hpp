@@ -9,6 +9,11 @@
 //
 // None of them waits, and none needs an interrupt: the port knows from baud() when to look again.
 //
+// THE PORT IS THE UART'S ONLY USER: nobody else sends over it while the port is there, a log
+// neither. Between the port's texts a stranger's characters would lie in the middle of a line, and
+// a write waits for them too. What the UART held before the port came may still be in it: a UART
+// that holds more than 128 characters is taken for one that stands still while it sends them.
+//
 // drained() is not "the UART's memory is empty": the last character is on the wire then, and a
 // program that sets the baud rate anew, or switches the power off, would cut it. Each may be asked
 // while characters come in, and what it learns of those that were lost is told by take().

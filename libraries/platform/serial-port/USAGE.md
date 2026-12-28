@@ -150,7 +150,10 @@ parcel 19: no label, the serial port sends nothing
 
 - **`ask` gives you the line that answers, or nothing.** Lines from before the question
   are thrown away, so yesterday's weight is no answer. Be patient for longer than the
-  device ever takes: an answer that comes later is taken for the next question's.
+  device ever takes: an answer that comes later is taken for the next question's. Two
+  tasks may ask: each waits until the other has its answer.
+- **Do not `ask` a scale that also sends by itself.** Any line that comes behind the
+  question is taken for the answer. Read such a scale with `read_line`.
 - **`write` sends all of the text, and your loop goes on meanwhile.** At 9600 baud a
   character takes a millisecond. It ends when the last one has left the pin. Two tasks may
   write: each text goes out whole, one after the other.

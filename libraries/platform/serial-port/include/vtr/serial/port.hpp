@@ -159,12 +159,17 @@ public:
     requires sender<Uart>;
 
   // Sends `question` and gives the next line that comes after it, in `room`, or nothing when none
-  // has come `patience` after the question was out. Lines that came before are thrown away, and one
-  // that is on its way is dropped (`cut`). `question` and `room` outlive the call. Right after a
-  // start() it waits for line_pause() first, as an answer would be taken for the rest of a line. AN
-  // ANSWER THAT COMES LATER THAN `patience` IS THE NEXT QUESTION'S, when that one is asked before
-  // it is here: be patient for longer than the device ever takes. Throws: as write(). Panics when
-  // another task waits for a line.
+  // has come `patience` after the question was out. `question` and `room` outlive the call. Several
+  // tasks may ask, and others write: each has its turn, and a question's ends with its answer or
+  // its patience. So nothing goes out between a question and its answer, and a write() may wait for
+  // that long. Lines that came before its turn are thrown away, and one that is on its way then is
+  // dropped (`cut`). Right after a start() it waits for line_pause() first, as an answer would be
+  // taken for the rest of a line. A DEVICE THAT ALSO SENDS UNASKED CANNOT BE ASKED SAFELY: a line
+  // of its own that comes behind the question is taken for the answer. Read such a device with
+  // read_line(). AN ANSWER THAT COMES LATER THAN `patience` IS THE NEXT QUESTION'S, when that one
+  // is asked before it is here: be patient for longer than the device ever takes. Throws: as
+  // write(). Panics when another task is in read_line(), and that one does when an ask() waits for
+  // its answer: a line has no name on it, and one of the two would get the other's.
   template <io::timer_service Time>
   [[nodiscard]] task<std::optional<std::string_view>>
   ask(Time& time, std::string_view question, std::span<char> room, time::duration patience)
@@ -201,32 +206,40 @@ private:
   std::optional<std::size_t> give(std::span<char> room) noexcept;
   bool resume_waiter() noexcept;
 
-  class caller; // of write() and ask()
-  class turn;   // a write's
-  template <bool Stops, io::timer_service Time>
-  auto send_all(Time& time, std::string_view text, io::cancel_token stop)
-      -> task<std::conditional_t<Stops, bool, void>>;
+  // A task in write() or ask(). They are in a list in the order in which they came, and the first
+  // has its turn: it alone sends, and an ask() is the first until it has its answer.
+  struct place {
+    place* next = nullptr;
+    bool closed = false; // the port was stopped since, or not started
+  };
+  class turn; // a place that its task holds
+  // What ask() wants beside its question, and what a write() has in its place.
+  struct answer {
+    std::span<char> room;
+    time::duration patience;
+  };
+  struct no_answer {};
+  // The body of the three. `Result` is void, bool for a write with a token, or ask()'s.
+  template <class Result, class Reply, io::timer_service Time>
+  task<Result> exchange(Time& time, std::string_view text, io::cancel_token stop, Reply reply);
+
+  // While settling_: when a silent line shows that no line was cut.
+  [[nodiscard]] time::instant settled() const noexcept { return last_ + line_pause(uart_.baud()); }
 
   time::clock_ref clock_;
   [[no_unique_address]] Uart uart_;
   waiter* waiter_ = nullptr;
-  time::duration pause_{};  // the longest in a line, from start() on
-  time::instant settled_{}; // while settling_: when a silent line shows that no line was cut
-  time::instant last_{};    // of the last look that found a character or a flaw, or start()
+  place* first_ = nullptr;
+  time::duration pause_{}; // the longest in a line, from start() on
+  time::instant last_{};   // of the last look that found a character or a flaw, or start()
   // Whole lines, each with a '\n' behind it, then the one that is coming. These count up and wrap:
   // from head_ to whole_ are lines to give, to line_ are lines whose batch may still turn out bad
   // (a batch is what was taken since the UART last had nothing), and to tail_ is the one coming.
   std::uint32_t head_ = 0, whole_ = 0, line_ = 0, tail_ = 0;
   bool listening_ = false;
-  bool settling_ = false;    // no character has come since start(), and settled_ is not reached
-  bool dropping_ = false;    // until the next line end
-  bool after_cr_ = false;    // an LF now belongs to the CR before it
-  bool writing_ = false;     // a write has its turn
-  bool wanted_ = false;      // another has waited for one since the last turn began
-  std::uint8_t callers_ = 0; // the write() and ask() that have begun and not ended
-  // How often start() began anew: a write belongs to one. It wraps, and a write looks each few
-  // characters: 256 starts between two looks are not seen.
-  std::uint8_t starts_ = 0;
+  bool settling_ = false; // no good character has come since start(), and settled() is not reached
+  bool dropping_ = false; // until the next line end
+  bool after_cr_ = false; // an LF now belongs to the CR before it
   line_stats stats_{};
   std::array<char, Characters> kept_;
 };

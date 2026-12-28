@@ -116,7 +116,11 @@ than whether it works: what does the person see when it does not?
 - **14. `ask()` is one call**, since each part of it can go wrong in a program: old lines
   are thrown away before the question, the wait begins when the question is out, and it
   has an end. That a device is silent is an outcome, and no failure. An answer that comes
-  too late is taken for the next question's, which only the device could tell.
+  too late is taken for the next question's, which only the device could tell; so is a
+  line that the device sends unasked behind the question. Tasks that ask or write take
+  turns in the order in which they came, and a question's turn ends with its answer or its
+  patience: two tasks that ask one scale is what a person writes. A `read_line()` beside
+  an `ask()` panics, since a line does not say for whom it is.
 
 ### What each costs
 
@@ -128,7 +132,7 @@ Sizes are of 64 bits (GCC, on the simulated Pi).
 | a question to the firmware | 64 in the frame that asks, no frame of its own | nothing |
 | `pi::screen` | 256 | nothing; the picture is the firmware's memory |
 | `pi::text_screen<640, 360>` | 4,032, with its cells | nothing |
-| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (248 bytes with Clang, 528 with GCC) and each `ask()` (592, and 616 beside the write's) |
+| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (272 bytes with Clang, 552 with GCC) and each `ask()` (416 and 1,032) |
 | `usb::any_scanner` | 1,328 | frames for the sockets, each scanner and each hub, two for each line read; buffers of 2 KB |
 | `usb::any_keyboard` | 4,840 | as the scanner |
 | `pi::watchdog` | 24 | nothing |
@@ -185,4 +189,7 @@ number 1; the BCM2835 manual does not describe the mailbox); how the firmware fi
 360 to a display; how fast its memory takes a picture; the power supply's bits under load;
 a slow scanner behind the 3B's own hub, whether that hub gives a report in two parts, and
 what the controller then says (decision 0277); the PL011 at the header while the firmware
-gave it to the radio; the watchdog, which QEMU's Pi answers by starting again at once.
+gave it to the radio; whether a UART says that it is at rest (PL011, mini UART, Cadence)
+only when the last stop bit is out, and never for a moment between its memory and its
+shift register, where a `write()` would end one character too soon; the watchdog, which
+QEMU's Pi answers by starting again at once.

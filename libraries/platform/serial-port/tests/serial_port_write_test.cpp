@@ -394,6 +394,115 @@ TEST_CASE("serial port ask: the answer is the line that comes after the question
   }(on));
 }
 
+TEST_CASE("serial port ask: a line that comes while the question waits for its turn is no answer") {
+  bench on;
+  const std::string label = long_text(100); // 104 ms
+  on.run([](bench& at, std::string_view what) -> task<void> {
+    at.wire.on_line = [&at](std::string_view line) {
+      if (line.ends_with("S"))
+        at.world.after(milliseconds(30), [&at] { at.wire.sends(at.world, "S S  12.50 kg\r\n"); });
+    };
+    std::array<char, 32> room;
+    std::vector<end> ends;
+    co_await at.sleep(seconds(1));
+    at.time.spawn(at.note(what, ends));
+    co_await at.time.yield(); // it has its turn
+    at.world.after(milliseconds(20), [&at] { at.wire.sends(at.world, "S S  99.99 kg\r\n"); });
+    const auto weight = co_await at.port.ask(at.time, "S\r\n", room, seconds(1));
+    REQUIRE(weight.has_value());
+    CHECK_EQ(*weight, "S S  12.50 kg");
+    CHECK((ends == std::vector<end>{end::whole}));
+  }(on, label));
+}
+
+TEST_CASE("serial port ask: questions of several tasks take turns, each until its answer") {
+  bench on;
+  on.run([](bench& at) -> task<void> {
+    at.wire.on_line = [&at](std::string_view line) { // "B" has no answer
+      if (line.ends_with("A") || line.ends_with("C"))
+        at.world.after(milliseconds(30), [&at, name = line.back()] {
+          at.wire.sends(at.world, std::string("it is ") + name + "\r\n");
+        });
+    };
+    co_await at.sleep(seconds(1));
+    std::string order;
+    const auto asks = [](bench& of, std::string question, std::string& out) -> task<void> {
+      std::array<char, 32> room;
+      const char name = question[0];
+      const auto got = co_await of.port.ask(of.time, question, room, milliseconds(200));
+      out += got ? std::string(*got) + ";" : std::string("none for ") + name + ";";
+    };
+    std::vector<end> ends;
+    const instant began = at.world.now();
+    at.time.spawn(asks(at, "A\r\n", order));
+    at.time.spawn(asks(at, "B\r\n", order));
+    at.time.spawn(at.note("[label]\r\n", ends));
+    at.time.spawn(asks(at, "C\r\n", order));
+    co_await at.sleep(milliseconds(150));
+    CHECK_EQ(at.wire.heard, "A\r\nB\r\n"); // the rest waits for B's patience
+    co_await at.sleep(milliseconds(350));
+    CHECK_EQ(order, "it is A;none for B;it is C;");
+    CHECK_EQ(at.wire.heard, "A\r\nB\r\n[label]\r\nC\r\n");
+    CHECK((ends == std::vector<end>{end::whole}));
+    CHECK(at.world.now() <= began + milliseconds(501));
+  }(on));
+}
+
+TEST_CASE("serial port ask: a stop ends the one that waits for its answer and those behind it") {
+  for (const bool starts : {false, true}) {
+    bench on;
+    on.run([](bench& at, bool again) -> task<void> {
+      const auto asks = [](bench& of, int& closed) -> task<void> {
+        std::array<char, 32> room;
+        try {
+          (void)co_await of.port.ask(of.time, "S\r\n", room, seconds(2));
+        } catch (const vtr::state_conflict& why) {
+          closed += why.code() == vtr::errc::closed;
+        }
+      };
+      int closed = 0;
+      co_await at.sleep(seconds(1));
+      at.time.spawn(asks(at, closed));
+      at.time.spawn(asks(at, closed));
+      co_await at.sleep(milliseconds(100));
+      CHECK_EQ(at.wire.heard, "S\r\n");
+      at.port.stop();
+      if (again)
+        at.port.start();
+      CHECK_EQ(closed, 1); // at once
+      co_await at.sleep(milliseconds(10));
+      CHECK_EQ(closed, 2);
+      CHECK_EQ(at.wire.heard, "S\r\n");
+    }(on, starts));
+  }
+}
+
+TEST_CASE("serial port ask: beside a task that reads lines it panics, and that task beside it") {
+  for (const bool reads_first : {false, true}) {
+    const auto [panicked, message] = vtr::testing::panics_with([&] {
+      bench on;
+      on.run([](bench& at, bool first) -> task<void> {
+        const auto reads = [](bench& of) -> task<void> {
+          std::array<char, 32> room;
+          (void)co_await of.port.read_line(room);
+        };
+        co_await at.sleep(seconds(1));
+        if (first)
+          at.time.spawn(reads(at));
+        else
+          at.world.after(milliseconds(50), [&] { at.time.spawn(reads(at)); });
+        co_await at.sleep(milliseconds(1));
+        std::array<char, 32> room;
+        (void)co_await at.port.ask(at.time, "S\r\n", room, milliseconds(200));
+        std::_Exit(0);
+      }(on, reads_first));
+    });
+    CHECK(panicked);
+    CHECK(message.contains(reads_first ? "ask() while another task waits for a line"
+                                       : "two tasks wait for a line"));
+  }
+}
+
 TEST_CASE("serial port ask: a device that says nothing is given up after the patience") {
   bench on;
   on.run([](bench& at) -> task<void> {
