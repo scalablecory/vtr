@@ -2751,11 +2751,14 @@ line), each part's absence still proven by a footprint gate.
               the starts `+5`, `+5`, `~08:12:13`, `~08:12:22`, `~08:12:23`, in order
               (29.3 s). Cases: canvas_scan_test's 800-wide case, test_screen_text's
               short-start row. The pictures (1280 by 800) do not change: no retake.
-      - [ ] What a live operation waits on ("timer, 180 ms left"), the lead's proposal
-            (j5): partial. Landed: the hook's shape (decision 0244 amendment A4,
-            proposed), and the waits of the DHCP lease, the mDNS claim and DNS lookups.
-            Each library defines a `wait` and an optional concept (`dhcp::wait_host`,
-            mdns's observer, `dns::lookup_watch`), called under `if constexpr`.
+      - [x] What a live operation waits on ("timer, 180 ms left"), the lead's proposal
+            (j5): the hook's shape (decision 0244 amendment A4, proposed) and the waits
+            of the DHCP lease, the mDNS claim, DNS lookups, TCP's connect and send,
+            HTTP/2's flow-control credit and TLS's reads. Each library defines a `wait`
+            and an optional concept (`dhcp::wait_host`, mdns's observer,
+            `dns::lookup_watch`, `net::tcp_watch`, `tls::read_wait_hook`), called under
+            `if constexpr`, and an HTTP/2 handler's `window_waiting` and `window_waited`.
+            The gaps are the unticked sub-items below.
             - The log writes `op.wait<S>(until)` as an aside marked `site::wait`.
             - The display (canvas's zoned_sink) and `/log`'s dashboard (zones.js) show
               "probe 1 of 3 · timer, 180 ms left", counting down at each paint. The time
