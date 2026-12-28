@@ -1007,6 +1007,10 @@ Done:
   gate, over an hour after they were written; that gate's tidy step took 7 s for the 59
   files of seven components, on a built tree. (From the self-review of a chip on a wire,
   2026-12-27.)
+- [ ] **C81.** `check.py precheck NAME` also runs the `*_frames` tests of NAME whose
+  program is built (about 2 s each). A new coroutine in `usb::sockets` had no budget: that
+  was told by the closing gate, over three hours after its commit, and the gate had to run
+  again. (From the self-review of a Pi in a screenful, 2026-12-27.)
 
 ## D. footprint.py and image sizes
 
@@ -2298,6 +2302,11 @@ Done:
 - [x] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed, and
   `--fix --whole` refuses a file under `plan/`: on a whole file it had rewrapped other
   sessions' paragraphs, 1,760 lines of 12m's file among them. (12l usage6, 2026-12-25.)
+- [ ] **G75.** `usage.py check`, which `commit_checks.py` runs, also tells of a changed
+  guide what `check_release.py` finds in its shape and its grade: a first section that
+  does not open with a whole example, a gap that the README does not state. The commits of
+  two guides passed it, and the gate's release step refused both. (From the self-review of
+  a Pi in a screenful, 2026-12-27.)
 
 ## H. Perf, bench and the lock
 
@@ -2852,6 +2861,23 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N163.** From the self-review of a test that finds its seed (2026-12-27).
+  - [ ] `check.py gate` passes when each mutation entry of the branch has a verdict, also
+    one of older code, and does not say how many are of older code; a line in its summary
+    with `mutate.py --skip-proven` would.
+  - [ ] `tools/traces.py --base REV`: builds the simulated tests at REV and here, runs
+    both with `VTR_TRACE_OUT`, and prints "N worlds in M programs, K programs differ",
+    each with how many of its worlds. A program that differs from itself from one start to
+    the next is named as that. It was a scratch script of 40 lines and 18 minutes with 8
+    jobs; it is the proof for any change to the simulator, the executor or a clock.
+  - [ ] `tools/more_seeds.py FILE:LINE --seeds 300`: runs a test's loop over seeds in a
+    changed copy, each seed in a process of its own, and lists the seeds that fail with
+    the first line of each. By hand it took three tries: a loop without braces, a build
+    that failed and old programs that ran in its place. 5 of 19 loops failed. Once a loop
+    is a `sim::search` it needs only the number.
+  - [ ] `check.py gate testing` says that there is no such component, and not what does
+    test `tools/testing`: its tests' names, on windows-clang too, and
+    `affected-tests` of its headers.
 - [ ] **N162.** From the self-review of tools batch 24 (2026-12-27).
   - [ ] `check.py gate NAME --price` says what the gate would take, and runs nothing.
   - [ ] `tools/gate.py`'s steps are a table, before another step is added: each is now

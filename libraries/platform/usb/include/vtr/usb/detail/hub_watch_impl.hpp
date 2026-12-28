@@ -188,6 +188,13 @@ task<io::result<void>> hub_watcher<Hub, Sink>::look(std::uint8_t port, io::cance
   if (!now->powered() && !now->over_current())
     if (auto r = co_await hub_->port_feature(port, hub_feature::port_power, true, stop); !r)
       co_return r;
+  if (!now->connected() && now->connection_changed()) {
+    // Somebody may have plugged something in while the sink let go: the change that told so may be
+    // among those that were cleared.
+    now = co_await hub_->port_status(port, stop);
+    if (!now)
+      co_return std::unexpected(now.error());
+  }
   if (!now->connected() || (seen_ & bit) != 0)
     co_return io::result<void>{};
   auto& timers = hub_->timers();

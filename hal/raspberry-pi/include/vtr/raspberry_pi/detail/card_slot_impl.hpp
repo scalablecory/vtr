@@ -24,8 +24,10 @@ void card_slot<Board>::start() {
   // The controller's capabilities read 0, and nothing is wired to its card detect.
   const auto started = this->init(board_->at(block::card), board_->clock(),
                                   {.base_clock_hz = *clock_hz, .card_detect_broken = true});
-  if (started)
+  if (started) {
+    detail::take_seat(*board_, seat_, *this, card_interrupt);
     return;
+  }
   if (started.error() == sdhci::init_error::reset_timeout)
     vtr::raise<vtr::io_failure>(started.error());
   vtr::raise<vtr::invalid_argument>(started.error());

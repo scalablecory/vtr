@@ -1,5 +1,10 @@
- 0.00 s  customer: a pizza, please
- 1.00 s  customer: a pizza, please
- 1.08 s  shop:     it is on its way
- 1.16 s  customer: thank you
-pizzas: 1
+seed 2 breaks the rule "never two pizzas for one order"
+    0.000 s  customer -> shop  "pizza, order 17"  LOST
+    1.000 s  customer -> shop  "pizza, order 17"  arrives TWICE, at 1.155 s and 1.632 s
+    1.155 s  shop -> customer  "pizza, order 17"  LOST
+    1.632 s  shop -> customer  "pizza, order 17"  arrives TWICE, at 2.304 s and 2.309 s
+    2.000 s  customer -> shop  "pizza, order 17"  arrives at 2.300 s
+    2.300 s  shop -> customer  "pizza, order 17"  arrives at 2.815 s
+    2.815 s  closing() is told
+    2.815 s  the rule is broken
+Again: VTR_SEED=2

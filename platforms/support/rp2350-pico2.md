@@ -2,7 +2,7 @@
 
 # Raspberry Pi Pico 2 (RP2350): support
 
-**Hardware: 7 modeled, 2 unstarted, 1 not needed.** Libraries: 2 modeled, 17 host-tested.
+**Hardware: 7 modeled, 2 unstarted, 1 not needed.** Libraries: 2 modeled, 18 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 Programs for a Raspberry Pi Pico 2, on one of the RP2350's Cortex-M33 cores. No program has run on a board: QEMU has no RP2350. The start-up was booted on QEMU's `mps2-an505`, another board with the same kind of processor, and the programs run on a simulated Pico 2 made of register models.
@@ -31,4 +31,4 @@ What `pico2_blink` links, by the build files.
 | Level | Component | Evidence |
 |---|---|---|
 | **modeled** | [`coro`](../../libraries/core/coro/README.md), [`executor`](../../libraries/io/executor/README.md) | `rp2350_pico2_examples_test` |
-| **host-tested** | [`allocators`](../../libraries/core/allocators/README.md), [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`charconv`](../../libraries/core/charconv/README.md), [`core`](../../libraries/core/core/README.md), [`cxxabi`](../../libraries/core/cxxabi/README.md), [`gpio`](../../libraries/platform/gpio/README.md), [`i2c`](../../libraries/platform/i2c/README.md), [`i2s`](../../libraries/platform/i2s/README.md), [`machine`](../../libraries/platform/machine/README.md), [`pools`](../../libraries/core/pools/README.md), [`pwm`](../../libraries/platform/pwm/README.md), [`regs`](../../libraries/platform/regs/README.md), [`serial-bus`](../../libraries/platform/serial-bus/README.md), [`spi`](../../libraries/platform/spi/README.md), [`time`](../../libraries/core/time/README.md), [`unwind`](../../libraries/core/unwind/README.md) | its own tests |
+| **host-tested** | [`allocators`](../../libraries/core/allocators/README.md), [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`charconv`](../../libraries/core/charconv/README.md), [`core`](../../libraries/core/core/README.md), [`cxxabi`](../../libraries/core/cxxabi/README.md), [`gpio`](../../libraries/platform/gpio/README.md), [`i2c`](../../libraries/platform/i2c/README.md), [`i2s`](../../libraries/platform/i2s/README.md), [`machine`](../../libraries/platform/machine/README.md), [`pools`](../../libraries/core/pools/README.md), [`pwm`](../../libraries/platform/pwm/README.md), [`regs`](../../libraries/platform/regs/README.md), [`serial-bus`](../../libraries/platform/serial-bus/README.md), [`serial-port`](../../libraries/platform/serial-port/README.md), [`spi`](../../libraries/platform/spi/README.md), [`time`](../../libraries/core/time/README.md), [`unwind`](../../libraries/core/unwind/README.md) | its own tests |

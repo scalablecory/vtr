@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <vtr/regs/regs.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::bcm2835 {
 
@@ -29,22 +30,23 @@ inline constexpr std::uint32_t wdog_mask = 0xfffffu;
 // bits: 16.0 s at most.
 inline constexpr std::uint32_t watchdog_ticks_per_s = 65'536;
 inline constexpr std::uint32_t watchdog_max_ticks = pm_regs::wdog_mask;
-// The longest time watchdog_start takes, in milliseconds.
-inline constexpr std::uint32_t watchdog_max_ms =
-    std::uint64_t{watchdog_max_ticks} * 1000 / watchdog_ticks_per_s;
+// The longest time watchdog_start takes: a tick less than 16 seconds.
+inline constexpr time::duration watchdog_max =
+    time::nanoseconds(std::int64_t{watchdog_max_ticks} * 1'000'000'000 / watchdog_ticks_per_s);
 
 template <regs::bus B>
 class pm {
 public:
   explicit pm(B bus) noexcept : r_(bus) {}
 
-  // Starts (or restarts: the same call is the keep-alive) the watchdog: a full reset
-  // `ms` milliseconds from now unless called again. False above watchdog_max_ms: nothing is
-  // written, so a watchdog that runs keeps its count.
-  [[nodiscard]] bool watchdog_start(std::uint32_t ms) noexcept {
-    if (ms > watchdog_max_ms)
+  // Starts (or restarts: the same call is the keep-alive) the watchdog: a full reset when `after`
+  // is over, and less than a tick later, unless called again. False for no time at all and above
+  // watchdog_max: nothing is written, so a watchdog that runs keeps its count.
+  [[nodiscard]] bool watchdog_start(time::duration after) noexcept {
+    if (after <= time::duration{} || after > watchdog_max)
       return false;
-    const std::uint64_t ticks = std::uint64_t{ms} * watchdog_ticks_per_s / 1000;
+    const std::int64_t ticks =
+        (after.ns * watchdog_ticks_per_s + (1'000'000'000 - 1)) / 1'000'000'000;
     r_.template write<pm_regs::wdog>(pm_regs::password | static_cast<std::uint32_t>(ticks));
     const std::uint32_t c = r_.template read<pm_regs::rstc>().raw() & ~pm_regs::wrcfg_mask;
     r_.template write<pm_regs::rstc>(pm_regs::password | (c & 0x00ffffffu) |
@@ -55,14 +57,14 @@ public:
   void watchdog_stop() noexcept {
     r_.template write<pm_regs::rstc>(pm_regs::password | pm_regs::reset);
   }
-  // Milliseconds left before the reset (0 when stopped or expired). Stopping leaves WDOG's
-  // count as it is, so RSTC says whether it runs.
-  [[nodiscard]] std::uint32_t watchdog_left_ms() noexcept {
+  // The time left before the reset (0 when stopped or expired). Stopping leaves WDOG's count as it
+  // is, so RSTC says whether it runs.
+  [[nodiscard]] time::duration watchdog_left() noexcept {
     if ((r_.template read<pm_regs::rstc>().raw() & pm_regs::wrcfg_mask) !=
         pm_regs::wrcfg_full_reset)
-      return 0;
-    const std::uint32_t t = r_.template read<pm_regs::wdog>().raw() & pm_regs::wdog_mask;
-    return t * 1000 / watchdog_ticks_per_s; // under 2^30
+      return {};
+    const std::int64_t ticks = r_.template read<pm_regs::wdog>().raw() & pm_regs::wdog_mask;
+    return time::nanoseconds(ticks * 1'000'000'000 / watchdog_ticks_per_s);
   }
   // Resets the SoC: the watchdog fires after 10 ticks. Booting partition 0.
   void reset() noexcept { fire(0); }

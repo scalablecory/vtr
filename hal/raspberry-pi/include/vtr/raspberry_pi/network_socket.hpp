@@ -7,8 +7,7 @@
 //   static usb::sockets sockets(usb, time, buffers, network, keys);
 //   usb.start();
 //   network.start();                              // asks the firmware for the Pi's own address
-//   ... beside sockets.run(stop):
-//   co_await network.run(stop);
+//   co_await sockets.run(stop);                   // which runs the network socket as well
 //
 // Behind the socket is a USB device, the LAN9514's Ethernet (vtr/lan95xx), on the hub that the
 // Pi's other sockets are on: so this is a taker for usb::sockets, and keyboards and sticks are
@@ -113,8 +112,9 @@ public:
   // `invalid_argument` (unsupported).
   void start();
 
-  // Keeps the chip running until `stop`. One at a time; it may run again. The chip goes on as it
-  // is when it has ended: receives end by their own tokens, or with the usb_port's shutdown().
+  // Keeps the chip running until `stop`. usb::sockets awaits it, so a program does not: a second
+  // one at a time panics. It may run again. The chip goes on as it is when it has ended: receives
+  // end by their own tokens, or with the usb_port's shutdown().
   // Throws: nothing of its own; `out_of_space` for a refused frame of its first two tasks.
   task<void> run(io::cancel_token stop);
 
@@ -161,6 +161,7 @@ public:
 
   // --- a taker of usb::sockets ---
   static constexpr bool may_wish_reset = true;
+  static constexpr bool runs_in_sockets = true;
   bool connected(usb::socket at, const usb::device& found,
                  std::span<const std::byte> configuration) noexcept;
   task<void> disconnected(usb::socket at);
@@ -187,6 +188,7 @@ private:
   bool has_ = false;                            // connected() took a device: dev_ and at_
   bool leaving_ = false;                        // it is gone, and disconnected() lets go of it
   bool stranger_ = false;                       // attempt()'s: it is no device for this driver
+  bool kept_up_ = false;                        // run() runs
   std::uint8_t in_a_row_ = 0;                   // starts that failed
   time::instant retry_at_{};                    // no start before this
   usb::wish wish_ = usb::wish::none;

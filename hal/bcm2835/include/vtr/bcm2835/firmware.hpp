@@ -159,6 +159,17 @@ public:
     return {};
   }
   [[nodiscard]] const property_buffer& buffer() const noexcept { return buf_; }
+  // Takes another buffer, as the constructor's, for the next requests, and gives back the one that
+  // it had: for a request that is longer than that. Refused (abandoned) like begin(), and then it
+  // keeps the one that it has, which the VideoCore may still write.
+  std::expected<std::span<std::uint32_t>, firmware_error>
+  use(std::span<std::uint32_t> buffer) noexcept {
+    if (!mb_.reclaim())
+      return std::unexpected(firmware_error::of(mailbox_error::abandoned));
+    const std::span<std::uint32_t> before = buf_.storage();
+    buf_ = property_buffer(buffer);
+    return before;
+  }
 
   // --- one tag --------------------------------------------------------------------------
   // Its request words and room for `response_words`; the response's value.

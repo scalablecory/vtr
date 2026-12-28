@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <vtr/core/failure.hpp>
 #include <vtr/raspberry_pi/board.hpp>
+#include <vtr/raspberry_pi/seat.hpp>
 #include <vtr/sd/sd.hpp>
 #include <vtr/sdhci/sdhci.hpp>
 #include <vtr/time/time.hpp>
@@ -51,13 +52,17 @@ public:
 
   // Gives the slot its pins and starts its controller, whole or not at all. One that runs is shut
   // down first, and the card in it is to be met anew.
-  // Throws: as board::check(); `invalid_argument` (unsupported) without a clock, or for a
-  // controller that cannot supply 3.3 V; `io_failure` (timed_out) for one that does not come out
+  // Throws: as board::check(); `invalid_argument` (unsupported) without a clock, for a controller
+  // that cannot supply 3.3 V, and where a pi::computer's start-up cannot bind the slot's
+  // interrupt; `io_failure` (timed_out) for one that does not come out
   // of its reset.
   void start();
 
   // Every request ends with closed, and the card's clock stops. So does the destructor.
-  void shutdown() noexcept { host_type::shutdown(); }
+  void shutdown() noexcept {
+    host_type::shutdown();
+    detail::stand_up(seat_);
+  }
 
   // Whether it was started and has not been shut down.
   using host_type::ready;
@@ -83,6 +88,7 @@ public:
 
 private:
   Board* board_;
+  [[no_unique_address]] seat_of<Board> seat_{}; // in the loop of a pi::computer
 };
 
 } // namespace vtr::raspberry_pi

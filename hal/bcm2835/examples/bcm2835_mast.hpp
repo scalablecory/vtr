@@ -42,7 +42,7 @@ std::expected<health, pi::firmware_error> ask(auto& firmware) {
 // Works round by round until `work` says that it is done. If a round takes longer than ten
 // seconds, or `work` hangs, the chip restarts the board. After a crash it stays off.
 void work_guarded(auto& power, auto&& work) {
-  while (power.watchdog_start(10'000)) // milliseconds; each call begins again
+  while (power.watchdog_start(vtr::time::seconds(10))) // each call begins again
     if (!work())
       break;
   power.watchdog_stop();

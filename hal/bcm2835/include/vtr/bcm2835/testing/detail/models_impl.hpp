@@ -270,6 +270,7 @@ inline mailbox_model::mailbox_model() {
         return m.to_arm.empty() && !m.never_empty ? mailbox_regs::empty : 0;
       },
       nullptr, this);
+  s.add<r::config0>();
   s.add<r::status1>(
       0,
       [](void* c, space::slot&) noexcept -> std::uint64_t {
@@ -278,7 +279,7 @@ inline mailbox_model::mailbox_model() {
           --m.busy_reads;
           return mailbox_regs::full;
         }
-        return 0;
+        return m.unread.size() == mailbox_model::places ? mailbox_regs::full : 0;
       },
       nullptr, this);
   s.add<r::write1>(
@@ -290,6 +291,8 @@ inline mailbox_model::mailbox_model() {
 }
 
 inline std::span<std::uint32_t> mailbox_model::words_at(std::uint32_t bus_addr) {
+  if (find_words)
+    return find_words(bus_addr);
   if (bus_addr < ram_bus || bus_addr - ram_bus + 8 > ram_size)
     return {};
   return {reinterpret_cast<std::uint32_t*>(ram + (bus_addr - ram_bus)),
@@ -301,18 +304,49 @@ inline void mailbox_model::message(std::uint32_t msg) {
   last = msg;
   for (auto f : foreign_before)
     to_arm.push_back(f);
-  if (!answer)
-    return;
+  if (stopped) {
+    if (unread.size() < places)
+      unread.push_back(msg);
+  } else if (late)
+    held.push_back(msg);
+  else if (answer)
+    answer_to(msg);
+}
+
+inline void mailbox_model::answer_held(std::size_t most) {
+  for (; most != 0 && !held.empty(); --most) {
+    answer_to(held.front());
+    held.pop_front();
+  }
+}
+
+inline void mailbox_model::go_on() {
+  stopped = false;
+  for (; !unread.empty(); unread.pop_front())
+    answer_to(unread.front());
+}
+
+inline bool mailbox_model::interrupts() const {
+  return (s.peek(mailbox_regs::config0::offset) & mailbox_regs::interrupt_on_message) != 0 &&
+         !to_arm.empty();
+}
+
+inline void mailbox_model::answer_to(std::uint32_t msg) {
   if ((msg & 0xf) == property_channel) {
     const std::span<std::uint32_t> words = words_at(msg & ~0xfu);
     if (!words.empty() && words[0] / 4 <= words.size()) {
-      if (firmware)
+      if (refuse)
+        words[1] = 0x80000001u;
+      else if (firmware)
         firmware(words.data(), words[0] / 4);
       else
         process(words.data(), words[0] / 4);
     }
   }
-  to_arm.push_back(msg);
+  if (lose_messages != 0)
+    --lose_messages;
+  else
+    to_arm.push_back(msg);
 }
 
 inline void mailbox_model::process(std::uint32_t* out_words, std::uint32_t count) {

@@ -238,6 +238,31 @@ TEST_CASE("bcm2835 firmware: temperature, its limit, and the throttling state") 
   CHECK(fw.temperature().error() == prop(property_error::short_value));
 }
 
+TEST_CASE("bcm2835 firmware: a longer buffer for one request, and none while one is unanswered") {
+  rig r;
+  firmware<m::bus, m::test_memory> fw(r.hw.s.bus(), r.buffer.first(16), 0xc0000000);
+  constexpr fb_window anywhere{.arm_memory_end = 0x3c000000, .peripherals = 0x3f000000};
+  const fb_request small{.width = 640, .height = 480};
+  CHECK(allocate_framebuffer(fw, small, anywhere).error().firmware ==
+        prop(property_error::no_room));
+  const auto before = fw.use(r.buffer.subspan(16, 48));
+  REQUIRE(before.has_value());
+  CHECK(before->data() == r.buffer.data());
+  CHECK_EQ(before->size(), 16u);
+  CHECK(allocate_framebuffer(fw, small, anywhere).has_value());
+  CHECK_EQ(r.hw.last, 0xc0001040u | property_channel);
+  REQUIRE(fw.use(*before).has_value());
+  CHECK(fw.temperature().has_value());
+  CHECK_EQ(r.hw.last, 0xc0001000u | property_channel);
+
+  r.hw.late = true;
+  CHECK(!fw.temperature());
+  CHECK(fw.use(r.buffer.subspan(16, 48)).error() == firmware_error::of(mailbox_error::abandoned));
+  CHECK(fw.buffer().answer().data() == r.buffer.data());
+  r.hw.answer_held();
+  CHECK(fw.use(r.buffer.subspan(16, 48)).has_value());
+}
+
 // --- the framebuffer ------------------------------------------------------------------------
 
 namespace {

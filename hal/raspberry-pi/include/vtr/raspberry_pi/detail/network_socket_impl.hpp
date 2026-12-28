@@ -3,6 +3,7 @@
 #pragma once
 
 #include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/raspberry_pi/network_socket.hpp>
 
 namespace vtr::raspberry_pi {
@@ -52,6 +53,15 @@ task<void> network_socket<Port, Board, T, Adapter>::disconnected(usb::socket at)
 
 template <class Port, class Board, io::timer_service T, class Adapter>
 task<void> network_socket<Port, Board, T, Adapter>::run(io::cancel_token stop) {
+  if (kept_up_)
+    vtr::panic("pi::network_socket: run() while it runs: usb::sockets does it for the program");
+  struct running {
+    bool* it;
+    explicit running(bool& of) noexcept : it(&of) { of = true; }
+    running(const running&) = delete;
+    running& operator=(const running&) = delete;
+    ~running() { *it = false; }
+  } const now(kept_up_);
   co_await when_all(follow(stop), keep_up(stop));
 }
 
