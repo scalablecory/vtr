@@ -218,32 +218,30 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     else
       last.id = static_cast<std::uint16_t>(rng_.next32());
   }
+  vtr::lease l = pool_->try_acquire();
+  if (l.empty()) {
+    ++stats_.no_buffer;
+    a.kind = outcome::no_resources;
+    co_return a;
+  }
+  const std::size_t n = build_query(l.spare(), last.id, q, type);
+  if (n == 0) {
+    a.kind = outcome::failure;
+    co_return a;
+  }
+  l.commit(static_cast<std::uint32_t>(n));
   const time::instant sent = timers_->now();
   const time::instant until = sent + wait;
-  if (!answer_is_here(last)) {
-    vtr::lease l = pool_->try_acquire();
-    if (l.empty()) {
-      ++stats_.no_buffer;
-      a.kind = outcome::no_resources;
-      co_return a;
-    }
-    const std::size_t n = build_query(l.spare(), last.id, q, type);
-    if (n == 0) {
-      a.kind = outcome::failure;
-      co_return a;
-    }
-    l.commit(static_cast<std::uint32_t>(n));
-    auto asked = co_await last.socket->send_to(std::move(l), server, stop);
-    asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
-    // Any other failure to send is a query lost on its way: a wait bounds it.
-    if (!asked.status && ran_short(asked.status.error())) {
-      a.kind = outcome::no_resources;
-      co_return a;
-    }
-    a.asked = asked.status.has_value();
-    if (!a.asked) // the lookup has another server to ask meanwhile, or waits
-      co_return a;
+  auto asked = co_await last.socket->send_to(std::move(l), server, stop);
+  asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
+  // Any other failure to send is a query lost on its way: a wait bounds it.
+  if (!asked.status && ran_short(asked.status.error())) {
+    a.kind = outcome::no_resources;
+    co_return a;
   }
+  a.asked = asked.status.has_value();
+  if (!a.asked) // the lookup has another server to ask meanwhile, or waits
+    co_return a;
   if constexpr (watches<W>) // a lookup that follows its waits (decision 0244 amendment A4)
     watch->waiting(lookup_wait<endpoint>{
         .what = lookup_wait<endpoint>::on::answer, .server = server, .until = until});

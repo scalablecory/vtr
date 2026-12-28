@@ -333,8 +333,34 @@ public:
   receive_awaiter receive_from(vtr::lease buffer, io::cancel_token stop = {}) {
     return {*this, std::move(buffer), stop};
   }
-  auto send_to(vtr::lease buffer, endpoint to, io::cancel_token stop = {}) {
-    return on_->socket.send_to(std::move(buffer), to, stop);
+  // Sends the question. When its answer is here already nothing leaves, and it counts as sent.
+  class send_awaiter {
+    using plain_send = decltype(std::declval<plain_socket&>().send_to(
+        vtr::lease(), std::declval<endpoint>(), io::cancel_token()));
+
+  public:
+    send_awaiter(place& at, vtr::lease buffer, endpoint to, io::cancel_token stop)
+        : needless_(at.has_answer()),
+          send_([&] { return at.on_->socket.send_to(std::move(buffer), to, stop); }) {}
+    send_awaiter(const send_awaiter&) = delete;
+    send_awaiter& operator=(const send_awaiter&) = delete;
+    bool await_ready() noexcept { return needless_ || send_.wait.await_ready(); }
+    template <class Promise>
+    auto await_suspend(std::coroutine_handle<Promise> who) noexcept {
+      return send_.wait.await_suspend(who);
+    }
+    awaited<plain_send> await_resume() {
+      if (needless_)
+        return {0, vtr::lease()};
+      return send_.wait.await_resume();
+    }
+
+  private:
+    bool needless_;
+    awaited_op<plain_send> send_;
+  };
+  send_awaiter send_to(vtr::lease buffer, endpoint to, io::cancel_token stop = {}) {
+    return {*this, std::move(buffer), to, stop};
   }
   [[nodiscard]] endpoint local_endpoint() const noexcept { return on_->socket.local_endpoint(); }
 

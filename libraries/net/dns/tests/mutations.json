@@ -137,8 +137,8 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "      a.kind = outcome::no_resources;\n      co_return a;\n    }\n    const std::size_t n = build_query(",
-  "to": "      a.kind = outcome::no_resources;\n      co_await wait_out(timers_->now() + wait, stop);\n      co_return a;\n    }\n    const std::size_t n = build_query(",
+  "from": "    a.kind = outcome::no_resources;\n    co_return a;\n  }\n  const std::size_t n = build_query(",
+  "to": "    a.kind = outcome::no_resources;\n    co_await wait_out(timers_->now() + wait, stop);\n    co_return a;\n  }\n  const std::size_t n = build_query(",
   "test": "dns_exhaustion_test",
   "why": "a query with no buffer free ends at once, not after its attempt's time"
  },
