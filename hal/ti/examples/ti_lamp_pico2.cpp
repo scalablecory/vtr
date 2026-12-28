@@ -3,6 +3,7 @@
 #include "ti_lamp_pico2.hpp"
 
 #include <vtr/pico2/computer.hpp>
+#include <vtr/ti/tmp117_thermometer.hpp>
 
 void lamp_on_pico2();
 

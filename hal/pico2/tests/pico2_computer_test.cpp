@@ -137,8 +137,8 @@ TEST_CASE("pico computer: a start that fails says at what, and may be tried agai
             [](sim_pico& b) { b.stuck_in_reset = rp::reset_bit(rp::block_reset::timer0); },
             [](sim_pico& b) { b.stuck_in_reset = 0; }},
       trial{pico::start_error::timer, "the timer does not count",
-            [](sim_pico& b) { b.tick_is_dead = true; },
-            [](sim_pico& b) { b.tick_is_dead = false; }}};
+            [](sim_pico& b) { b.ticks.timer0.dead = true; },
+            [](sim_pico& b) { b.ticks.timer0.dead = false; }}};
   unsigned number = 2;
   for (const trial& t : trials) {
     sim_pico board;

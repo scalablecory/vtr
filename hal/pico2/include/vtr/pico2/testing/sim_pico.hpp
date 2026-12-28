@@ -35,9 +35,13 @@
 #include <vtr/pico2/testing/sim_wires.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/gpio.hpp>
+#include <vtr/rp2350/pwm.hpp>
 #include <vtr/rp2350/rp2350.hpp>
 #include <vtr/rp2350/testing/clocks_model.hpp>
 #include <vtr/rp2350/testing/models.hpp>
+#include <vtr/rp2350/testing/pwm_model.hpp>
+#include <vtr/rp2350/testing/ticks_model.hpp>
+#include <vtr/rp2350/testing/watchdog_model.hpp>
 #include <vtr/rp2350/timer.hpp>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/time/time.hpp>
@@ -96,6 +100,20 @@ public:
   rp2350::testing::timer_model timer;
   std::array<sim_i2c, 2> i2c;
   std::array<sim_uart, 2> uart{sim_uart(0), sim_uart(1)};
+  rp2350::testing::pwm_model pwm;
+  // When it ends the chip would start anew. The board only notes that, and counts it as a fault.
+  rp2350::testing::watchdog_model dog;
+
+  // How much of the time a pin is high now, from 0 to 1. A pin that PWM drives is seen here, and
+  // not in `pins.level`.
+  [[nodiscard]] double high_share(unsigned pin) const noexcept {
+    if (!detail::has_function(pins, pin, rp2350::function::pwm) ||
+        (pins.pad(pin) & (rp2350::gpio_regs::pad_iso | rp2350::gpio_regs::pad_od)) != 0)
+      return pins.level[pin] ? 1 : 0;
+    const unsigned slice = rp2350::pwm_slice_of(pin);
+    return static_cast<double>(pwm.high(slice, rp2350::pwm_output_of(pin))) /
+           static_cast<double>(pwm.period(slice));
+  }
 
   // The board's time for the models of the chips on its wires, in microseconds.
   serial_bus::sim::clock chips_time;
@@ -113,8 +131,8 @@ public:
 
   // --- faults to plant ---------------------------------------------------------------------
   // The crystal is `clocks.xin_hz = 0`, a clock that does not settle `clocks.pll_never_locks`.
-  std::uint32_t stuck_in_reset = 0; // blocks that never come out, as bits of RESETS
-  bool tick_is_dead = false;        // the timer's tick generator does not start
+  std::uint32_t stuck_in_reset = 0;   // blocks that never come out, as bits of RESETS
+  rp2350::testing::ticks_model ticks; // `ticks.timer0.dead`: the timer's does not start
 
   // --- what was seen -----------------------------------------------------------------------
   unsigned in_reset = 0;     // accesses to a block that was in its reset
@@ -127,11 +145,12 @@ public:
 
   // Everything that a correct program never causes. 0, or how many.
   [[nodiscard]] unsigned faults() const noexcept {
-    return in_reset + unknown + taken + clocks.glitches() + clocks.clocks.faults() +
+    return in_reset + unknown + ticks.unknown + taken + clocks.glitches() + clocks.clocks.faults() +
            clocks.xosc.faults() + clocks.pll_sys.faults() + clocks.pll_usb.faults() +
            clocks.resets.faults() + pins.io.faults() + pins.pads.faults() + pins.sio.faults() +
            pins.contention + timer.s.faults() + i2c[0].faults() + i2c[1].faults() +
-           uart[0].faults() + uart[1].faults();
+           uart[0].faults() + uart[1].faults() + pwm.registers.faults() + pwm.cut + pwm.unmodelled +
+           dog.registers.faults() + dog.psm.faults() + (dog.ended ? 1 : 0);
   }
   // The interrupt lines that the program has enabled.
   [[nodiscard]] std::uint64_t enabled() const noexcept { return enabled_; }
@@ -171,6 +190,12 @@ private:
       i2c[n].before(now_ns_, clocks.sys_hz(), pins);
       return act(i2c[n].model.s.bus(), bit(block_reset::i2c0) + n);
     }
+    case at::pwm:
+      return act(pwm.registers.bus(), bit(block_reset::pwm));
+    case at::watchdog:
+      return act(dog.registers.bus(), no_reset);
+    case at::psm:
+      return act(dog.psm.bus(), no_reset);
     case at::uart0:
       return act(uart[0].model.bus(), bit(block_reset::uart0));
     case at::uart1:
@@ -186,7 +211,7 @@ private:
   std::uint32_t read(std::uintptr_t block, std::uint32_t offset) noexcept {
     pass(access_ns);
     if (block == rp2350::base::ticks)
-      return read_tick(offset);
+      return ticks.read(offset);
     if (block == nvic::base)
       return 0; // the driver reads none
     std::uint32_t value = 0;
@@ -206,7 +231,7 @@ private:
   void write(std::uintptr_t block, std::uint32_t offset, std::uint32_t value) noexcept {
     pass(access_ns);
     if (block == rp2350::base::ticks)
-      return write_tick(offset, value);
+      return ticks.write(offset, value);
     if (block == nvic::base)
       return write_nvic(offset, value);
     with(block, [&](auto bus, unsigned bit) {
@@ -221,11 +246,13 @@ private:
       for (unsigned n = 0; n < i2c.size(); ++n)
         if (held(static_cast<unsigned>(rp2350::block_reset::i2c0) + n))
           i2c[n].reset();
+      if (held(static_cast<unsigned>(rp2350::block_reset::pwm)))
+        pwm.reset();
     }
     look();
   }
-  // TIMER0's state goes in its reset, and the I2C blocks'. The other blocks keep theirs, which
-  // the chip's do not.
+  // TIMER0's state goes in its reset, and the I2C blocks' and the PWM's. The other blocks keep
+  // theirs, which the chip's do not.
   void forget_timer() noexcept {
     namespace t = rp2350::timer_regs;
     auto bus = timer.s.bus();
@@ -241,24 +268,6 @@ private:
            bit == static_cast<unsigned>(rp2350::block_reset::pll_usb);
   }
 
-  // The tick generator of TIMER0 (datasheet 8.5); the others are not here.
-  std::uint32_t read_tick(std::uint32_t offset) noexcept {
-    namespace t = rp2350::ticks_regs;
-    if (offset != t::timer0 + t::ctrl) {
-      ++unknown;
-      return 0;
-    }
-    return tick_on_ ? t::ctrl_enable | (tick_is_dead ? 0 : t::ctrl_running) : 0;
-  }
-  void write_tick(std::uint32_t offset, std::uint32_t value) noexcept {
-    namespace t = rp2350::ticks_regs;
-    if (offset == t::timer0 + t::ctrl)
-      tick_on_ = (value & t::ctrl_enable) != 0;
-    else if (offset == t::timer0 + t::cycles)
-      tick_cycles_ = value;
-    else
-      ++unknown;
-  }
   void write_nvic(std::uint32_t offset, std::uint32_t value) noexcept {
     const std::uint64_t bits = std::uint64_t{value} << ((offset & 4) * 8);
     switch (offset & ~std::uint32_t{4}) {
@@ -285,6 +294,8 @@ private:
     for (std::uint32_t bank = 0; bank < 6; ++bank)
       if (pins.io.bus().read<std::uint32_t>(rp2350::gpio_regs::proc0_ints0 + 4 * bank) != 0)
         up |= std::uint64_t{1} << io_bank0_line;
+    if (pwm.interrupt())
+      up |= std::uint64_t{1} << rp2350::pwm_interrupt_line;
     return up;
   }
   void look() noexcept {
@@ -299,7 +310,7 @@ private:
       return 0;
     if ((timer.s.peek(rp2350::timer_regs::source::offset) & 1u) != 0)
       return clocks.sys_hz();
-    return tick_on_ && !tick_is_dead && tick_cycles_ != 0 ? clocks.ref_hz() / tick_cycles_ : 0;
+    return ticks.timer0.hz(clocks.ref_hz());
   }
   // Time passes, with what happens in it. An event may be due in the middle.
   void pass(std::int64_t ns) noexcept {
@@ -314,11 +325,16 @@ private:
     look();
   }
   void move_to(std::int64_t ns) noexcept {
-    const std::uint64_t hz = counts_hz();
-    part_ += static_cast<wide>(ns - now_ns_) * hz;
+    const auto counted = [passed = ns - now_ns_](wide& part, std::uint64_t hz) {
+      part += static_cast<wide>(passed) * hz;
+      const auto whole = static_cast<std::uint64_t>(part / 1'000'000'000);
+      part %= 1'000'000'000;
+      return whole;
+    };
+    timer.advance(counted(part_, counts_hz()));
+    pwm.advance(counted(pwm_part_, clocks.sys_hz()));
+    dog.tick(counted(dog_part_, ticks.watchdog.hz(clocks.ref_hz())));
     now_ns_ = ns;
-    timer.advance(static_cast<std::uint64_t>(part_ / 1'000'000'000));
-    part_ %= 1'000'000'000;
     chips_time.advance(static_cast<std::uint64_t>(ns / 1000) - chips_time.now_us());
     for (sim_uart& u : uart)
       u.pass(ns, clocks.peri_hz(), pins);
@@ -339,12 +355,22 @@ private:
     }
     return least;
   }
+  // How long until a PWM counter raises its interrupt, or -1.
+  [[nodiscard]] std::int64_t until_pwm() const noexcept {
+    const std::uint64_t cycles = pwm.until_interrupt(), hz = clocks.sys_hz();
+    if (cycles == 0 || hz == 0)
+      return -1;
+    return static_cast<std::int64_t>(
+        (static_cast<wide>(cycles) * 1'000'000'000 - pwm_part_ + hz - 1) / hz);
+  }
   void sleep() noexcept {
     ++sleeps;
     const std::int64_t from = now_ns_;
     look();
     while ((pending_ & enabled_) == 0) {
       std::int64_t next = until_alarm();
+      if (const std::int64_t wrap = until_pwm(); wrap >= 0 && (next < 0 || wrap < next))
+        next = wrap;
       if (!events_.empty()) {
         const std::int64_t event = events_.begin()->first - now_ns_;
         next = next < 0 || event < next ? (event < 0 ? 0 : event) : next;
@@ -359,10 +385,9 @@ private:
   static constexpr unsigned io_bank0_line = 21;
 
   std::int64_t now_ns_ = 0;
-  wide part_ = 0; // of a count of the timer, in billionths
+  // Parts of a count, in billionths: of the timer, of the PWM's clock and of the watchdog.
+  wide part_ = 0, pwm_part_ = 0, dog_part_ = 0;
   std::multimap<std::int64_t, std::function<void()>> events_;
-  bool tick_on_ = false;
-  std::uint32_t tick_cycles_ = 0;
   std::uint64_t enabled_ = 0, pending_ = 0;
 };
 

@@ -130,12 +130,22 @@ Footprint gate: `rp2350_footprint`.
   and RX requests, the chip select held across it; an aborted exchange resets the SSP so
   nothing queued goes out later. `open` during an exchange is refused (false) and touches
   nothing.
-- `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's own
-  and for a board's twin: `testing/clocks_model.hpp`, `testing/models.hpp` (the timer and
-  the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp` (bodies
-  in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
-  `testing/i2c_model.hpp`, `testing/dma_model.hpp`, and `testing/model_bus.hpp`, the bus
-  with the atomic aliases under all of them.
+- `vtr/rp2350/pwm.hpp`: `pwm_slice<B>`, one counter of the PWM block (12.5) as `pwm`'s
+  controller with two outputs, whose waveforms a task awaits. A new duty begins with a
+  period, so no pulse is cut; a new period or polarity goes through the inactive level.
+  The outputs have one period: another one is `unsupported` while the other output is
+  enabled. It raises its interrupt only while an apply waits for a wrap.
+- `vtr/rp2350/watchdog.hpp`: `watchdog<B>` (12.9), a countdown that starts the whole chip
+  anew but for its oscillators. `prepare` sets its tick and stops one that already runs,
+  `start` begins the count again, `started_the_chip` says whether it was the cause.
+- `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's
+  own and for a board's twin: `testing/clocks_model.hpp`, `testing/models.hpp` (the timer
+  and the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp`
+  (bodies in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
+  `testing/i2c_model.hpp`, `testing/dma_model.hpp`, `testing/pwm_model.hpp`,
+  `testing/watchdog_model.hpp`, `testing/ticks_model.hpp` (the tick generators, which
+  `pico2`'s simulated board uses), and `testing/model_bus.hpp`, the bus with the atomic
+  aliases under all of the others.
 - `tests/dma_model.hpp`: only includes the DMA model, for an old path.
 
 ## Ownership, cancellation, allocation
@@ -158,7 +168,9 @@ at each step and clocks at most nine pulses. A DMA abort and an error clear poll
 `max_polls` times; a running DMA channel and an SPI exchange are polled by the caller,
 whose deadline ends them (`abort`, `abort_exchange`). `gpio_bank::poll()` reads one
 register for each eight pins of which one is waited for, and none otherwise. Under
-`i2c::immediate` and `spi::immediate` a transaction holds the core until it is done.
+`i2c::immediate` and `spi::immediate` a transaction holds the core until it is done. An
+`apply` of `pwm_slice` waits for a wrap without a limit: the counter runs from the
+processor's own clock. A watchdog counts up to 16.7 seconds.
 
 ## Known hazards
 - XIN changes while the ROSC runs the chip: `switch_reference`'s `change_xin` runs with
@@ -173,6 +185,11 @@ register for each eight pins of which one is waited for, and none otherwise. Und
 - The edge capture's count is 32 bits of two-cycle units: it wraps every 2^33 clk_sys
   cycles (57 s at 150 MHz). `resolve` is right while captures are read within that time
   of their edge.
+- A PWM output goes on when the program stands still or has panicked: use the watchdog
+  where that does harm.
+- `pwm_slice` assumes that TOP and CC, written while the slice is stopped, are in effect
+  when it starts. The datasheet does not say so. If a chip kept the old values, the first
+  period after a stop would be the one of before.
 - A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
   `take_flags(sm).rx_stall` reports it.
 
@@ -193,8 +210,12 @@ register for each eight pins of which one is waited for, and none otherwise. Und
   resus, dormant and sleep; clock dividers other than 1; GPIN inputs.
 - GPIO: the QSPI bank, the processor 1 and dormant-wake interrupt sets, overrides other
   than the defaults. In `gpio_bank`: `pin_mux` and `pad_control` (they are `gpio`'s).
-- An object for a board: a program names the addresses, the reset bits and the clocks
-  itself.
+- PWM: phase-correct counting, counting the edges of a pin, the divider's sixteenths,
+  slices 8 to 11, PWM's DMA requests and its second interrupt line.
+- Watchdog: its scratch registers, a reset of single blocks (RESETS' WDSEL), pausing it
+  for a debugger other than as the chip's reset leaves it.
+- An object for a board, which is [pico2](../pico2/README.md)'s: a program names the
+  addresses, the reset bits and the clocks itself.
 
 ## Verification
 Nothing has run on the chip (QEMU has no RP2350): each block is tested against a register
@@ -211,6 +232,10 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   the edge-capture ring.
 - `rp2350_tasks_test`: `gpio_bank` through the `gpio` contract suite, `timer_clock`, and
   the two masters under `i2c::immediate` and `spi::immediate`.
+- `rp2350_pwm_test` (16 cases): `pwm`'s contract suite with and without the interrupt,
+  each period and duty on the pins, that no pulse is cut, two outputs of one counter.
+- `rp2350_watchdog_test` (7 cases): the end of the count, what it resets, a tick that does
+  not start, one that an earlier program left running.
 - `rp2350_target_probe` compiles every block for the Cortex-M33 over the real addresses.
 The models and cases are in `tests/README.md`; the mutation specs in `tests/mutations.json`.
 

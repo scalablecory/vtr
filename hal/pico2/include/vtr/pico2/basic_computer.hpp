@@ -40,6 +40,19 @@ template <class Chip, class... W>
 struct leaves : leaf<Chip, W>... {
   explicit leaves(const Chip& chip) noexcept : leaf<Chip, W>(chip)... {}
 };
+// What parts have in common, one of each type.
+template <class Chip, class Set>
+struct commons;
+template <class Chip, class... T>
+struct commons<Chip, type_set<T...>> : T... {
+  explicit commons([[maybe_unused]] const Chip& chip) noexcept : T(chip)... {}
+  bool poll() noexcept {
+    bool any = false;
+    ((any = T::poll() || any), ...);
+    return any;
+  }
+  void stop() noexcept { (T::stop(), ...); }
+};
 struct made {}; // the constructor that the two public ones share
 } // namespace detail
 
@@ -118,7 +131,7 @@ public:
   bool poll() noexcept {
     bool any = false;
     ((any = part<Wires>().poll() || any), ...);
-    return any;
+    return commons_.poll() || any;
   }
   // Sleeps until `until`, or until a part has something, whichever is first; it may return
   // sooner. Interrupts stay masked throughout. So one that comes after the last poll() and
@@ -126,7 +139,15 @@ public:
   // handler runs.
   void wait(time::instant until) noexcept;
 
+  // For parts only (parts.hpp): what they have in common.
+  template <class T>
+  T& common() noexcept {
+    return static_cast<T&>(commons_);
+  }
+
 private:
+  using commons_type =
+      detail::commons<Chip, detail::set_of<typename Wires::template common<Chip>...>>;
   static constexpr unsigned alarm = 0; // of TIMER0, whose interrupts are lines 0 to 3
   static constexpr std::uint64_t lines = ((std::uint64_t{1} << alarm) | ... | Wires::interrupts);
   static constexpr std::uint32_t blocks =
@@ -143,7 +164,7 @@ private:
 
   basic_computer(detail::made, const Chip& chip) noexcept
       : chip_(chip), clock_(rp2350::timer<registers>(chip.at(rp2350::base::timer0)), 1'000'000),
-        time_(time::clock_ref(clock_)), parts_(chip) {}
+        time_(time::clock_ref(clock_)), commons_(chip), parts_(chip) {}
 
   template <class W>
   auto& part() noexcept {
@@ -163,6 +184,7 @@ private:
   void stop() noexcept {
     to_nvic(nvic::disable);
     (part<Wires>().stop(), ...);
+    commons_.stop();
     started_ = false;
   }
   void begin_chip();
@@ -170,6 +192,7 @@ private:
   [[no_unique_address]] Chip chip_;
   rp2350::timer_clock<registers> clock_;
   exec::executor time_;
+  [[no_unique_address]] commons_type commons_; // before the parts, which point at it
   detail::leaves<Chip, Wires...> parts_;
   bool started_ = false;
 };

@@ -10,4 +10,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - `input`, a pin that a task waits for; `i2c`, a bus with chips on it; `text`, a serial
   port for what the program says (`say`). The simulated board has chips on its I2C buses,
   and hears what is said.
-- Known hazards: "Two names swapped", "An unmasked interrupt", "A wait that holds the core".
+- `pwm`, a pin that switches by itself, straight or `inverted`, and `watchdog`. A part of
+  the list may name what it has in `common` with others.
+- Known hazards: "Two names swapped", "An unmasked interrupt", "A PWM pin goes on by
+  itself", "A wait that holds the core".

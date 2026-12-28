@@ -111,6 +111,25 @@ under `i2c::immediate` and `spi::immediate`: a register read and written, a comm
 that is not open, a clock that the chip or the block cannot do, nobody at the address, SDA
 held low, a stuck shifter.
 
+## rp2350_pwm_test
+
+`pwm_model.hpp` counts every slice in clk_sys cycles: TOP and CC taken over at a wrap, or
+at once in a stopped slice (an assumption, see the README's Known hazards), the integer
+divider, the outputs' levels and inversion, the wrap's interrupt. It counts a pulse that
+was cut (`cut`) and a mode that it does not have (`unmodelled`).
+
+`pwm_test.cpp` runs `pwm`'s contract suite twice, woken by the interrupt and looked at now
+and then, and covers the period and duty on the pins, a servo's slow period, a duty that
+begins with a period, a period or polarity that goes through the inactive level, an output
+switched off, two outputs with one period, both changed at one wrap, `stop()`, a channel
+that was moved from, the rounding of periods against its bound, and the pins' table.
+
+## rp2350_watchdog_test
+
+`watchdog_model.hpp` counts down in ticks, and notes the end and what would be reset
+(PSM's WDSEL). `watchdog_test.cpp` covers each call, times out of range, a tick that does
+not start, and a watchdog that already runs.
+
 ## Equivalent mutants
 
 - EN cleared at a DMA abort: CHAIN_TO pointed at itself already stops RP2350-E5's chain;

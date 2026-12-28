@@ -16,6 +16,7 @@ namespace vtr::rp2350 {
 // Block base addresses (datasheet 2.2.4 APB registers, 2.2.5 AHB registers, 2.2.6 SIO).
 namespace base {
 inline constexpr std::uintptr_t clocks = 0x40010000;
+inline constexpr std::uintptr_t psm = 0x40018000;
 inline constexpr std::uintptr_t resets = 0x40020000;
 inline constexpr std::uintptr_t io_bank0 = 0x40028000;
 inline constexpr std::uintptr_t pads_bank0 = 0x40038000;
@@ -28,8 +29,10 @@ inline constexpr std::uintptr_t spi0 = 0x40080000;
 inline constexpr std::uintptr_t spi1 = 0x40088000;
 inline constexpr std::uintptr_t i2c0 = 0x40090000;
 inline constexpr std::uintptr_t i2c1 = 0x40098000;
+inline constexpr std::uintptr_t pwm = 0x400a8000;
 inline constexpr std::uintptr_t timer0 = 0x400b0000;
 inline constexpr std::uintptr_t timer1 = 0x400b8000;
+inline constexpr std::uintptr_t watchdog = 0x400d8000;
 inline constexpr std::uintptr_t ticks = 0x40108000;
 inline constexpr std::uintptr_t dma = 0x50000000;
 inline constexpr std::uintptr_t pio0 = 0x50200000;

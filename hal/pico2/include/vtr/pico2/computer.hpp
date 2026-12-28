@@ -8,6 +8,8 @@
 //   led, output<17>, output<17, high>     pins.hpp    a pin that the program drives
 //   input<4>, input<4, pull::none>        input.hpp   one that it looks at or waits for
 //   i2c<2, 3>, i2c<2, 3, 100'000>         i2c.hpp     a bus with SDA and SCL, for chips
+//   pwm<16>, pwm<16, inverted>            pwm.hpp     a pin that switches by itself: speed, light
+//   watchdog                              watchdog.hpp  starts the board anew when a task hangs
 //   text<0>                               text.hpp    where `say` and `print` go
 //
 // The names come in the order of the list. A pin that is in the list twice, or that cannot do
@@ -32,7 +34,9 @@
 #include <vtr/pico2/input.hpp>
 #include <vtr/pico2/parts.hpp>
 #include <vtr/pico2/pins.hpp>
+#include <vtr/pico2/pwm.hpp>
 #include <vtr/pico2/text.hpp>
+#include <vtr/pico2/watchdog.hpp>
 #include <vtr/regs/regs.hpp>
 
 namespace vtr::pico2 {

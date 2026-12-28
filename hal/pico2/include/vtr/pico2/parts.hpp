@@ -19,9 +19,15 @@
 //   stop() noexcept       the end, also when start() of this part or of another one threw, so it
 //                         may come without a start(). After it the chip uses none of the part's
 //                         memory
+//
+// What several parts have in common (the counter behind two PWM pins) is a type that each of
+// them names as `common`, made of the same Chip, with a poll() and a stop() of its own. The
+// computer has one of each type, polls it after the parts and stops it after them. A part takes
+// it in its start(), as `computer.template common<T>()`.
 #pragma once
 
 #include <cstdint>
+#include <type_traits>
 
 namespace vtr::pico2 {
 
@@ -42,9 +48,24 @@ struct wiring {
   static constexpr std::uint64_t interrupts = 0; // the lines that end the processor's sleep
   // It is started before the others, so that it can say why one of them does not start.
   static constexpr bool speaks = false;
+  template <class Chip>
+  using common = void; // nothing in common with another part
 };
 
 namespace detail {
+// Types, each of them once and none of them void.
+template <class... T>
+struct type_set {};
+template <class... T, class Next>
+consteval auto operator+(type_set<T...>, std::type_identity<Next>) {
+  if constexpr (std::is_void_v<Next> || (std::is_same_v<Next, T> || ...))
+    return type_set<T...>{};
+  else
+    return type_set<T..., Next>{};
+}
+template <class... T>
+using set_of = decltype((type_set<>{} + ... + std::type_identity<T>{}));
+
 template <class... Mask>
 consteval bool apart(Mask... masks) {
   [[maybe_unused]] std::uint64_t all = 0;
@@ -59,6 +80,7 @@ consteval bool check_apart() {
                 "two parts of the list need the same block of the chip: other pins have another");
   static_assert(apart(W::channels...),
                 "two PWM pins of the list are the same output of the chip: take another pin");
+  static_assert(std::is_same_v<set_of<W...>, type_set<W...>>, "a part is in the list twice");
   return true;
 }
 } // namespace detail
