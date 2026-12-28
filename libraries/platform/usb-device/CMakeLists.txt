@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # The device's end of a USB cable (decision 0280): chapter 9 over any controller, text as a serial
 # port, and for tests a cable, a plain controller and a host that is moved by hand.
-vtr_library(NAME usb-device KIND portable HEADER_ONLY DEPS core time usb)
+vtr_library(NAME usb-device KIND portable HEADER_ONLY DEPS core coro time usb)
 vtr_test(NAME usb_device_wire_test SOURCES tests/usb_device_wire_test.cpp DEPS usb-device)
 vtr_test(NAME usb_device_test SOURCES tests/usb_device_test.cpp DEPS usb-device)
 vtr_test(NAME usb_device_serial_test SOURCES tests/usb_device_serial_test.cpp DEPS usb-device)

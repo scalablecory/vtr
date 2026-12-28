@@ -100,6 +100,7 @@ private:
     if (note == std::string::npos) {
       counted_ += packet.size();
     } else {
+      noted_ = true;
       counted_ += std::stoul(packet.substr(note + 1));
       // After a lost ACK the device does not know what the computer has.
       if (!spoiled_ && !strayed_ && !read_.empty() &&
@@ -216,6 +217,11 @@ private:
     if (counted_ < said_ || (counted_ != said_ && !spoiled_))
       wrong("said " + std::to_string(said_) + " characters, read or noted " +
             std::to_string(counted_));
+    // One that came twice hides another that did not come, so without a note each line is looked
+    // for.
+    for (unsigned n = 1; !noted_ && n <= out_.lines; ++n)
+      if (!("\n" + read_).contains("\n" + std::to_string(n) + "\r\n"))
+        wrong("line " + std::to_string(n) + " was not read");
   }
   void wrong(const std::string& what) { out_.wrong += what + "; "; }
 
@@ -233,6 +239,7 @@ private:
   std::size_t said_ = 0, counted_ = 0; // characters; the second, read or told of in a note
   bool strayed_ = false;               // the host may have lost its place: toggles, address
   bool spoiled_ = false;
+  bool noted_ = false; // the reader was told that something is missing
 };
 
 inline verdict check(std::span<const std::uint8_t> input, bool drops = false) {

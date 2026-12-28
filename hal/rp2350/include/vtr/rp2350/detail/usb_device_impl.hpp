@@ -25,8 +25,10 @@ template <regs::bus R, regs::bus M>
 void usb_controller<R, M>::connect(bool on) noexcept {
   using namespace usb_regs;
   put<sie_ctrl>(sie_tell_ep0 | (on ? sie_pull_up : 0));
-  if (!on)
-    begin_anew();
+  if (on)
+    return;
+  begin_anew();
+  put<sie_status>(status_setup | status_reset); // of the host that is gone
 }
 
 template <regs::bus R, regs::bus M>
@@ -67,6 +69,7 @@ template <regs::bus R, regs::bus M>
 bool usb_controller<R, M>::take_back(unsigned index) noexcept {
   using namespace usb_regs;
   if ((stalled_ & bit(index)) == 0) {
+    put<ep_abort_done>(bit(index)); // of an earlier one whose end nobody waited for
     set_bits<ep_abort>(r_, bit(index));
     for (unsigned n = 0; n < abort_polls && (get<ep_abort_done>() & bit(index)) == 0; ++n) {
     }
@@ -75,7 +78,6 @@ bool usb_controller<R, M>::take_back(unsigned index) noexcept {
   const bool unused = (was & (buffer_available | buffer_stall)) != 0;
   put_control(index, was & (buffer_full | buffer_length));
   clear_bits<ep_abort>(r_, bit(index));
-  put<ep_abort_done>(bit(index));
   if (unused) // the next packet has its toggle
     data1_ ^= bit(index);
   return unused;
@@ -292,6 +294,10 @@ usb_device::event usb_controller<R, M>::take_setup() noexcept {
 template <regs::bus R, regs::bus M>
 usb_device::event usb_controller<R, M>::finished(unsigned index) noexcept {
   using namespace usb_regs;
+  // The flag comes before the chip writes the buffer's control, with the length of what came
+  // (12.7.3.8.2, steps 3 and 4). Nothing may be written there before that.
+  for (unsigned n = 0; n < settle_polls && (control(index) & buffer_available) != 0; ++n) {
+  }
   put<buff_status>(bit(index));
   out_ &= ~bit(index);
   if (index == 0 && address_waits_) {

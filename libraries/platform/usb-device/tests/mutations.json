@@ -14,9 +14,9 @@
     "why": "the union names an interface that is not there"
   },
   {
-    "file": "libraries/platform/usb-device/include/vtr/usb_device/serial.hpp",
-    "from": "{ return dtr_ || !uses_dtr_; }",
-    "to": "{ return dtr_ || !uses_dtr_ || true; }",
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
+    "from": "port_closed_ && now - sent_at_ < opening",
+    "to": "port_closed_ && now - sent_at_ < opening && false",
     "test": "usb_device_serial_test",
     "filter": "reads that are still queued when a port closes are no reader",
     "why": "reads that end after DTR fell count as a reader"
@@ -39,8 +39,8 @@
   },
   {
     "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
-    "from": "    if (dtr_)\n      reader_came(cable);",
-    "to": "    if (dtr_ && reader_ != reader::away)\n      (void)0;\n    else if (dtr_)\n      reader_came(cable);",
+    "from": "      uses_dtr_ = true;\n      reader_came(cable);",
+    "to": "      uses_dtr_ = true;\n      if (reader_ == reader::away)\n        reader_came(cable);",
     "test": "usb_device_serial_test",
     "filter": "each request that sets DTR begins the pause",
     "why": "DTR that is set again begins no pause"
@@ -107,5 +107,11 @@
     "to": "    stage_ = setup_.value == 0 ? stage::met : stage::addressed;\n    finish();\n    cable_->set_address(static_cast<std::uint8_t>(setup_.value));",
     "test": "usb_device_test",
     "why": "the address is told after its status packet"
-  }
+  },
+ {"file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp", "from": "    empty_first_ = true; //", "to": "    empty_first_ = false; //", "test": "usb_device_serial_test", "filter": "a lost ACK before text was taken back", "why": "text after a lost ACK and a take-back goes out with the toggle of the packet before"},
+ {"file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp", "from": "    empty_first_ = true; //", "to": "    empty_first_ = false; //", "test": "usb_device_fuzz_check_test", "why": "the fuzz check does not see text that a lost ACK swallowed"},
+ {"file": "libraries/platform/usb-device/include/vtr/usb_device/serial.hpp", "from": "early_ < early_packets", "to": "early_ < early_packets * 2", "test": "usb_device_serial_test", "filter": "a computer that reads on after DTR fell", "why": "a computer that reads all the time gets empty packets for longer"},
+ {"file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp", "from": "std::min<std::size_t>(flying_size_, first_.size())", "to": "std::min<std::size_t>(flying_size_ * 0 + 1u, first_.size())", "test": "usb_device_serial_test", "filter": "words that come first are told as gone", "why": "words that come first are sent again and again"},
+ {"file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp", "from": "  reader_ = reader::opening;\n  port_closed_ = false;", "to": "  reader_ = reader::opening;", "test": "usb_device_serial_test", "why": "a port that was opened again still counts as closed"},
+ {"file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp", "from": "    lay_at_ = now + opening;", "to": "    lay_at_ = now;", "test": "usb_device_serial_test", "filter": "a program without DTR is served", "why": "the next empty packet lies ready at once for the reads that are queued"}
 ]

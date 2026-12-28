@@ -39,14 +39,19 @@ the program can do nothing any more.
    Each request that sets DTR is a reader who comes, also when it was set already, since a
    port may be closed without clearing it. DTR that falls ends it at once. For a computer
    that has not used DTR, an empty packet lies ready while nobody reads; when it is taken,
-   a program there has opened the port. Once DTR was used, a packet taken while it is down
-   is nobody's: Linux clears DTR first, and ends the reads that it has queued after that.
-   So a program that never sets DTR hears nothing after one that did, until the cable was
-   out.
+   a program there has opened the port. Once DTR was used and fell, an empty packet that
+   is taken soon says nothing: Linux clears DTR first, and ends the reads that it has
+   queued after that. One that lay untaken for 100 ms and then went is a reader, since
+   queued reads take what lies there at once. After one that went sooner the next is laid
+   100 ms later, and after ten in a row none, until DTR rises or the bus is reset: that
+   computer reads all the time, with or without a program. This needs no knowledge of any
+   system.
 4. **100 ms pass between a reader and the first text.** Linux opens a port with its echo
    on, and would send the text back until the terminal has switched that off. Text that a
    reader does not take within 50 ms is taken back, and an empty packet lies in its place,
-   so that the next reader has the pause too. One who comes when nothing was said since
+   so that the next reader has the pause too. That packet has a second use: when the
+   acknowledgement of what was taken back was lost, the computer drops the next packet as
+   a repeat, and it is this one and no text. One who comes when nothing was said since
    the last left, and who does not set DTR, cannot be seen, and gets no pause.
 5. **A request that cannot be trusted is refused.** When a new setup packet comes and a
    packet of the request before it was still out, the driver takes that back. When it went
@@ -78,6 +83,8 @@ the program can do nothing any more.
 - A packet whose acknowledgement was lost, and that the computer did not ask for again,
   comes twice: after a reset of the bus, or when it was taken back. The other answer,
   never twice, could lose one, and a lost line is worse in a log than a double one.
+- A lost acknowledgement may cost a computer one more request, or a second meeting. A
+  program that is late then may answer a request with 0 bytes or with an old answer.
 
 ## Evidence
 
@@ -85,6 +92,6 @@ the program can do nothing any more.
 - `usb_device_test`: items 1, 5 and 8. `usb_device_serial_test`: items 2 to 4 and 8, with
   a simulated host that does what Linux is documented to do. No real computer has met it.
 - `rp2350_usb_device_test`: item 5 at each cycle of a setup packet's arrival, on a model
-  of the controller.
+  of the controller; and a host that goes on while the program is inside a call.
 - `usb_device_fuzz`: a host that does anything, and each character read or counted.
 - USB 2.0 chapters 5, 8 and 9; USB CDC 1.2; PSTN 1.2.

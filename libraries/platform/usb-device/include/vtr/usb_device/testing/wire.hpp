@@ -107,6 +107,21 @@ public:
   wire& operator=(const wire&) = delete;
 
   [[nodiscard]] std::uint64_t now() const noexcept { return now_; }
+
+  // Somebody whose program goes on with the wire's time (running_host.hpp).
+  class rider {
+  public:
+    // The time for which it waits; `never` while it waits for no time.
+    [[nodiscard]] virtual std::uint64_t wakes_at() const noexcept = 0;
+    // Called whenever something happened, or that time has come.
+    virtual void go_on_if_due() noexcept = 0;
+
+  protected:
+    ~rider() = default;
+  };
+  // One at most, or null. It outlives the wire's use, or takes itself away.
+  void carry(rider* who) noexcept { rider_ = who; }
+
   // A cable that is pulled ends what runs, and nothing passes until it is put back.
   void plug(bool in) noexcept {
     plugged_ = in;
@@ -138,6 +153,15 @@ public:
   }
   [[nodiscard]] bool busy() const noexcept { return step_ != step::idle; }
   [[nodiscard]] const outcome& last() const noexcept { return last_; }
+  // When something happens next by itself, for who passes over the time in which nothing does.
+  // Frames alone do not count: `never`, when nobody waits for anything else.
+  static constexpr std::uint64_t never = ~std::uint64_t{0};
+  [[nodiscard]] std::uint64_t next_at() const noexcept {
+    std::uint64_t at = busy() ? due_ : never;
+    if (rider_ != nullptr)
+      at = std::min(at, std::max(rider_->wakes_at(), now_));
+    return at != never && frames_ && !held_ ? std::min(at, std::max(next_frame_, now_)) : at;
+  }
 
   void pass(std::uint64_t ticks) noexcept {
     const std::uint64_t end = now_ + ticks;
@@ -147,6 +171,8 @@ public:
         next = std::min(next, due_);
       else if (frames_ && !held_)
         next = std::min(next, std::max(next_frame_, now_));
+      if (rider_ != nullptr)
+        next = std::min(next, std::max(rider_->wakes_at(), now_));
       const std::uint64_t passed = next - now_;
       now_ = next;
       device_->pass(passed);
@@ -159,6 +185,8 @@ public:
         if (plugged_)
           device_->frame(number_);
       }
+      if (rider_ != nullptr)
+        rider_->go_on_if_due();
     }
   }
 
@@ -232,6 +260,7 @@ private:
   }
 
   port* device_;
+  rider* rider_ = nullptr;
   std::uint64_t now_ = 0, due_ = 0, next_frame_ = 0;
   step step_ = step::idle;
   transaction current_{};

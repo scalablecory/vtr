@@ -1,6 +1,7 @@
 // The USB controller as a device. First the model, driven by a program that is written here with
 // the data sheet's numbers, and the faults that it has to tell of; then the driver on that model,
 // with a host that the test moves, at each moment and with each knob.
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -8,13 +9,17 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+#include <vtr/coro/task.hpp>
+#include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/testing/usb_device_model.hpp>
 #include <vtr/rp2350/usb_device.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb_device/device.hpp>
 #include <vtr/usb_device/serial.hpp>
 #include <vtr/usb_device/testing/hand_host.hpp>
+#include <vtr/usb_device/testing/running_host.hpp>
 #include <vtr/usb_device/testing/wire.hpp>
 
 namespace {
@@ -168,6 +173,11 @@ TEST_CASE("rp2350 usb model: it tells of what a program must not do") {
              c.store(0x88, 0);
            }),
            "a buffer control written while the controller has the buffer; ");
+  CHECK_EQ(told([&](chip& c) {
+             armed(c);
+             c.store(0x08, 0);
+           }),
+           "an endpoint closed while the controller has its buffer; ");
   CHECK_EQ(told([&](chip& c) { // EP_ABORT, and its bit in EP_ABORT_DONE, make it right
              armed(c);
              c.put(0x60, 0x4);
@@ -297,6 +307,7 @@ TEST_CASE("rp2350 usb: at each moment of the program, and with each open point o
     b.late = late;
     b.model.read_cycles = 2 + late % 3;
     b.model.flag_ticks = late % 7;
+    b.model.control_ticks = late % 4;
     b.model.setup_ticks = late % 5;
     b.model.reset_clears_address = late % 2 != 0;
     b.model.suspend_sticks = late % 4 >= 2;
@@ -316,14 +327,152 @@ TEST_CASE("rp2350 usb: each packet lost once, in each way") {
       b.host.spoil_at = at;
       b.host.spoil_with = how;
       const std::string wrong = b.whole_life();
-      // Two lost ACKs of the first requests cost a second meeting, and nothing else does: that of
-      // the empty packet after the first descriptor, which the chip does not acknowledge twice,
+      // A lost ACK of a request's end in the meeting costs a second one, and nothing else does:
+      // that of the empty packet after a descriptor, which the chip does not acknowledge twice,
       // and that after SET_ADDRESS, where the host is at the new address and the device is not.
-      const bool may = how == mishap::handshake_lost && (at == 2 || at == 4);
+      const bool may =
+          how == mishap::handshake_lost && (at == 2 || at == 4 || at == 7 || at == 10 || at == 14);
       if (!wrong.empty() || b.met_again != (may ? 1u : 0u))
         failed += std::to_string(static_cast<int>(how)) + " at " + std::to_string(at) + ": " +
                   std::to_string(b.met_again) + ", " + wrong + "\n";
     }
+  CHECK_EQ(failed, "");
+}
+
+// A bus whose program is sometimes interrupted after an access, for up to 200 us.
+template <class Bus>
+struct interrupted_bus {
+  template <vtr::regs::word T>
+  T read(std::uint32_t offset) noexcept {
+    const T value = bus.template read<T>(offset);
+    interrupt();
+    return value;
+  }
+  template <vtr::regs::word T>
+  void write(std::uint32_t offset, T value) noexcept {
+    bus.write(offset, value);
+    interrupt();
+  }
+  void interrupt() noexcept {
+    std::uint32_t& dice = *seed;
+    dice = dice * 1664525 + 1013904223;
+    if (dice != 0 && (dice >> 16) % 300 == 0)
+      of->compute((dice >> 8) % 30'000);
+  }
+  Bus bus;
+  usb_device_model* of;
+  std::uint32_t* seed;
+};
+
+// The program sleeps until the interrupt line is up, and the host goes on by itself, also while
+// the program is in the middle of a call. The host's script is a life of the device.
+struct own_ways : chip {
+  explicit own_ways(std::uint32_t seed) : dice(seed) {}
+  std::uint32_t dice;
+  using driver_type = vtr::rp2350::usb_controller<interrupted_bus<usb_device_model::register_bus>,
+                                                  interrupted_bus<usb_device_model::memory_bus>>;
+  driver_type usb_block{{model.registers(), &model, &dice}, {model.memory(), &model, &dice}};
+  wire_clock clock{cable};
+  vtr::usb_device::serial<256> text{
+      {.vendor = 0x1209, .product = 0x0001, .maker = "vtr", .name = "a device for tests"}, clock};
+  vtr::usb_device::device<driver_type, vtr::usb_device::serial<256>> device{usb_block, text};
+  running_host host{cable};
+  std::string failed{}, seen{};
+
+  void expect(bool good, const char* what) {
+    if (!good)
+      failed += std::string(what) + "; ";
+  }
+  static constexpr usb::setup_packet set_line{0x21, 0x20, 0, 0, 7}, get_line{0xa1, 0x21, 0, 0, 7},
+      dtr_on{0x21, 0x22, 1, 0, 0}, halt{0x02, 3, 0, 0x82, 0}, go_on{0x02, 1, 0, 0x82, 0};
+
+  vtr::task<void> read_text(std::uint64_t ticks) {
+    const std::uint64_t end = cable.now() + ticks;
+    while (cable.now() < end) {
+      const outcome got = co_await host.in(2);
+      for (const std::byte b : got.data.view())
+        seen.push_back(static_cast<char>(b));
+      co_await host.idle(50 * ticks_per_us);
+    }
+  }
+  vtr::task<bool> asks(usb::setup_packet request) {
+    const control_result got = co_await host.control(request);
+    co_return got.end == ending::done;
+  }
+  vtr::task<void> life() {
+    static constexpr std::array<std::byte, 7> line{
+        std::byte{0x11}, std::byte{0x22}, std::byte{0x33}, std::byte{0x44},
+        std::byte{0x55}, std::byte{0x66}, std::byte{0x77}};
+    static constexpr std::array<std::byte, 64> typed{std::byte{'?'}, std::byte{'?'}};
+    for (unsigned round = 0; round < 2; ++round) { // the second finds a device that was in use
+      const bool met = co_await host.meet();
+      expect(met, "not met");
+      if (!met)
+        co_return;
+      if (round == 0) {
+        const control_result set = co_await host.control(set_line, line);
+        expect(set.end == ending::done, "SET_LINE_CODING");
+      }
+      const control_result got = co_await host.control(get_line);
+      expect(std::ranges::equal(got.data, line), "GET_LINE_CODING");
+      const bool open = co_await asks(dtr_on);
+      expect(open, "DTR");
+      co_await read_text(103 * ticks_per_ms);
+      text.add(round == 0 ? "one\n" : "two\n");
+      wakes = true;
+      co_await host.idle(2 * ticks_per_ms); // it lies ready
+      const bool halted = co_await asks(halt);
+      expect(halted, "SET_FEATURE");
+      const outcome refused = co_await host.in(2);
+      expect(refused.what == answer::stall, "no STALL");
+      const bool on = co_await asks(go_on);
+      expect(on, "CLEAR_FEATURE");
+      host.forget_toggle(0x82);
+      for (unsigned n = 0; n < 3; ++n) { // back to back: two events at once for the program
+        const answer said = co_await host.out(2, typed);
+        expect(said == answer::ack || said == answer::nak, "typed");
+        if (n == 0)
+          co_await read_text(ticks_per_us);
+      }
+      co_await read_text(3 * ticks_per_ms);
+      text.add("left\n"); // lies in the controller when the bus is reset
+      wakes = true;
+      co_await host.idle(ticks_per_ms);
+    }
+    (void)co_await asks(dtr_on);
+    co_await read_text(110 * ticks_per_ms);
+  }
+  bool wakes = false; // the program has something to say
+
+  std::string run() {
+    usb_block.start();
+    device.connect();
+    host.begin(life());
+    const std::uint64_t end = cable.now() + 1'000 * ticks_per_ms;
+    while (!host.ended() && cable.now() < end) {
+      if (model.interrupts() || std::exchange(wakes, false))
+        device.poll();
+      model.compute(50);
+    }
+    expect(host.ended(), "the host waits for ever");
+    expect(seen == "one\r\nleft\r\ntwo\r\nleft\r\n", seen.c_str());
+    // Endpoint 1 IN is an interrupt endpoint, 2 a bulk one: bits 27:26 (table 1304).
+    expect((model.peek_memory(0x08) >> 26 & 3) == 3, "the type of endpoint 1");
+    expect((model.peek_memory(0x10) >> 26 & 3) == 2, "the type of endpoint 2");
+    return failed + joined(host.faults) + joined(model.complaints);
+  }
+};
+
+TEST_CASE("rp2350 usb: two meetings and all between, with a host that waits for no call") {
+  std::string failed;
+  for (std::uint32_t seed = 0; seed < 60; ++seed) { // 0: nothing interrupts the program
+    own_ways b(seed * 0x9e3779b9u);
+    b.model.flag_ticks = seed % 7;
+    b.model.control_ticks = seed % 4;
+    b.model.reset_clears_address = seed % 2 != 0;
+    if (const std::string wrong = b.run(); !wrong.empty())
+      failed += std::to_string(seed) + ": " + wrong + "\n";
+  }
   CHECK_EQ(failed, "");
 }
 
@@ -539,6 +688,34 @@ TEST_CASE("rp2350 usb: a packet that the host had before a bus reset is told bef
   CHECK(b.next().what == happened::none);
 }
 
+TEST_CASE("rp2350 usb: two packets that ended before the program looked are told one by one") {
+  bare b;
+  b.usb_block.open(0x82, usb::transfer_type::bulk);
+  b.usb_block.open(0x02, usb::transfer_type::bulk);
+  b.usb_block.receive(0x02);
+  b.send(0x82, "text");
+  CHECK(b.run(token::in, 2).what == answer::data);
+  CHECK(b.run(token::out, 2, "typed").what == answer::ack);
+  const event first = b.next();
+  CHECK(first.what == happened::sent);
+  CHECK(first.endpoint == 0x82);
+  const event second = b.next();
+  CHECK(second.what == happened::received);
+  CHECK(second.endpoint == 0x02);
+  CHECK_EQ(+second.size, 5);
+  CHECK(b.next().what == happened::none);
+}
+
+TEST_CASE("rp2350 usb: a bus reset wakes the program by itself") {
+  bare b;
+  CHECK(b.next().what == happened::none);
+  CHECK(!b.model.interrupts());
+  b.cable.reset(true);
+  b.cable.pass(ticks_per_ms); // the bus counts as asleep only after 3
+  CHECK(b.model.interrupts());
+  CHECK(b.next().what == happened::reset);
+}
+
 TEST_CASE("rp2350 usb: an endpoint's packet is told before the setup packet that came after it") {
   bare b;
   b.usb_block.open(0x82, usb::transfer_type::bulk);
@@ -654,6 +831,60 @@ TEST_CASE("rp2350 usb: a packet is taken back, or was sent, at each moment and n
       failed += std::to_string(cycles) + " (the next) ";
   }
   CHECK_EQ(failed, "");
+}
+
+TEST_CASE("rp2350 usb: a packet's length and the next buffer wait for the chip's last write") {
+  // The flag comes before the buffer's control is written back (12.7.3.8.2, steps 3 and 4).
+  std::string failed;
+  for (unsigned ticks = 0; ticks <= 3; ++ticks)
+    for (std::uint64_t cycles = 0; cycles < 40; ++cycles) {
+      bare b;
+      b.model.control_ticks = ticks;
+      b.usb_block.open(0x02, usb::transfer_type::bulk);
+      for (const std::string_view typed : {"abc", "defgh"}) {
+        b.usb_block.receive(0x02);
+        b.begin(token::out, 2, typed, typed.size() == 5);
+        b.model.compute(cycles); // the program looks at another moment of the flag each time
+        event got = b.next();
+        for (unsigned n = 0; n < 1'000 && got.what == happened::none; ++n)
+          got = b.next();
+        b.finish();
+        if (got.what != happened::received || got.size != typed.size())
+          failed += std::to_string(ticks) + "/" + std::to_string(cycles) + " ";
+      }
+      failed += joined(b.model.complaints);
+    }
+  CHECK_EQ(failed, "");
+}
+
+TEST_CASE("rp2350 usb: the end of an abort that was given up is not taken for the next one's") {
+  std::string failed;
+  for (std::uint64_t cycles = 0; cycles < 1'200; cycles += 7) {
+    bare b;
+    b.model.abort_done_stays = true;
+    b.model.abort_ticks = 2 * ticks_per_ms;
+    b.usb_block.open(0x82, usb::transfer_type::bulk);
+    b.send(0x82, "one");
+    (void)b.usb_block.revoke(0x82);
+    b.cable.pass(2 * ticks_per_ms);
+    b.model.abort_ticks = 2;
+    b.model.complaints.clear(); // a buffer under a controller that does not let go
+    b.send(0x82, "two");
+    b.begin(token::in, 2);
+    b.model.compute(cycles);
+    const bool back = b.usb_block.revoke(0x82);
+    b.finish();
+    if (back == (b.cable.last().what == answer::data) || !b.model.complaints.empty())
+      failed += std::to_string(cycles) + " ";
+  }
+  CHECK_EQ(failed, "");
+}
+
+TEST_CASE("rp2350 usb: a device that left the cable tells of no request from before") {
+  bare b;
+  (void)b.run(token::setup, 0, asks_for_18);
+  b.usb_block.connect(false);
+  CHECK(b.next().what == happened::none);
 }
 
 TEST_CASE("rp2350 usb: an abort that never ends holds the program for a bounded time") {

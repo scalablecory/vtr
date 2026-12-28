@@ -291,10 +291,11 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   each period and duty on the pins, that no pulse is cut, two outputs of one counter.
 - `rp2350_watchdog_test` (7 cases): the end of the count, what it resets, a tick that does
   not start, one that an earlier program left running.
-- `rp2350_usb_device_test` (21 cases): a host meets the device and reads its text, at each
+- `rp2350_usb_device_test` (27 cases): a host meets the device and reads its text, at each
   moment of the program, with each packet lost, and with each open point of the datasheet
-  both ways; a second request, one that arrives during a call for the first, a halt and a
-  packet taken back, cycle by cycle.
+  both ways; a host that goes on while the program is inside a call; a second request, one
+  that arrives during a call for the first, a halt and a packet taken back, cycle by
+  cycle.
 - `rp2350_usb_host_test` (1 case): `usb`'s host enumerates the device and reads its text.
 - `rp2350_target_probe` compiles every block for the Cortex-M33 over the real addresses.
 The models and cases are in `tests/README.md`; the mutation specs in `tests/mutations.json`.

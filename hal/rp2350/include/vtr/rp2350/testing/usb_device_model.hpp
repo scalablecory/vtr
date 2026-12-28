@@ -36,7 +36,11 @@ public:
   // Ticks of 48 MHz: from the end of a packet until its flag is seen; from one word of a setup
   // packet to the next in memory, and to its flag; from an abort until it is safe.
   std::uint64_t flag_ticks = 2, setup_ticks = 1, abort_ticks = 2;
+  // From a buffer's flag until its control is written back: 12.7.3.8.2 gives the order alone.
+  std::uint64_t control_ticks = 1;
   bool abort_never_ends = false;
+  // Whether EP_ABORT_DONE is set also for an abort that the program has given up meanwhile.
+  bool abort_done_stays = false;
   // Whether an abort in the middle of an OUT transaction refuses its data (NAK) or lets them in.
   bool abort_stops_data = true;
   // Whether a repeated OUT packet, whose toggle is the last one's, is acknowledged as USB 2.0
@@ -90,6 +94,11 @@ public:
   void on(usb_device::testing::wire& cable) noexcept { cable_ = &cable; }
   // The program computes for so many cycles.
   void compute(std::uint64_t cycles);
+  // The same, where a whole board gives the wire its time (read_cycles and write_cycles are 0).
+  void computed(std::uint64_t cycles) noexcept {
+    cycles_ += cycles;
+    passed_ = cycles_ * 48 / 150;
+  }
   // The block's reset (RESETS): held, and released. The registers have their values of the data
   // sheet then, and the memory has noise.
   void hold_in_reset(bool held);
@@ -117,7 +126,14 @@ private:
 
   // What the hardware does a little later.
   struct later {
-    enum class kind : std::uint8_t { setup_word, setup_flag, buffer_flag, reset_flag, abort_done };
+    enum class kind : std::uint8_t {
+      setup_word,
+      setup_flag,
+      buffer_flag,
+      buffer_control,
+      reset_flag,
+      abort_done
+    };
     kind what;
     std::uint64_t due; // in ticks
     std::uint32_t at, value;

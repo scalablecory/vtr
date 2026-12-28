@@ -183,10 +183,16 @@ inline void usb_device_model::write_memory(std::uint32_t offset, std::size_t siz
   for (unsigned index = 0; index < 32; ++index)
     if (offset >= 0x100 && index != 1 && enabled(index) &&
         (half(control_of(index)) & usb_bits::available) != 0 && offset - buffer_of(index) < 64 &&
-        (abort_done_ >> index & 1) == 0)
+        ((abort_ & abort_done_) >> index & 1) == 0)
       complain("a buffer written while the controller has it");
+  const unsigned closes = word / 4; // the endpoint control of buffer 2 is at 0x8
+  const bool had = offset >= 0x8 && offset < 0x80 && enabled(closes) &&
+                   (half(control_of(closes)) & usb_bits::available) != 0 &&
+                   ((abort_ & abort_done_) >> closes & 1) == 0;
   for (std::size_t n = 0; n < size; ++n)
     memory_[offset + n] = static_cast<std::uint8_t>(value >> (8 * n));
+  if (had && !enabled(closes))
+    complain("an endpoint closed while the controller has its buffer");
   if (offset >= 0x80 && offset < 0x100)
     check_buffer_control(word, before, peek_memory(word));
 }
@@ -197,7 +203,7 @@ inline void usb_device_model::check_buffer_control(std::uint32_t word, std::uint
   const unsigned index = (word - 0x80) / 4;
   const std::uint32_t risen = after & ~before & (available | stall);
   constexpr std::uint64_t one_tick = 4; // 150 / 48, rounded up
-  if (enabled(index) && (before & available) != 0 && (abort_done_ >> index & 1) == 0)
+  if (enabled(index) && (before & available) != 0 && ((abort_ & abort_done_) >> index & 1) == 0)
     complain("a buffer control written while the controller has the buffer");
   if (risen != 0 && ((before ^ after) & ~(available | stall)) != 0)
     complain("the available or stall bit in one write with the rest");
@@ -242,8 +248,15 @@ inline void usb_device_model::happen(const later& one) {
     if (reset_clears_address)
       address_ = 0;
     return;
+  case later::kind::buffer_control:
+    set_half(control_of(one.at), one.value);
+    return;
   case later::kind::abort_done:
-    if ((abort_ >> one.at & 1) != 0)
+    // "Set once an endpoint is idle" (table 1318): not before its buffer's control is written.
+    for (const later& other : pending_)
+      if (other.what == later::kind::buffer_control && other.at == one.at)
+        return schedule(one.what, other.due - now_, one.at, 0);
+    if (abort_done_stays || (abort_ >> one.at & 1) != 0)
       abort_done_ |= 1u << one.at;
     return;
   }
@@ -380,13 +393,14 @@ inline void usb_device_model::answered(bool acknowledged) noexcept {
   ended();
 }
 
-// The status phase (12.7.3.8.2): the buffer control is written back, and its flag comes.
+// The status phase (12.7.3.8.2): the flag comes (step 3), and then the buffer's control is written
+// back (step 4).
 inline void usb_device_model::finish(unsigned index, std::uint32_t control) noexcept {
-  set_half(control_of(index), control);
   const bool told = index < 2 ? (sie_ >> 29 & 1) != 0 // EP0_INT_1BUF
                               : (peek_memory(0x8 + 4 * (index - 2)) >> 29 & 1) != 0;
   if (told)
     schedule(later::kind::buffer_flag, flag_ticks, index, 0);
+  schedule(later::kind::buffer_control, flag_ticks + control_ticks, index, control);
 }
 
 } // namespace vtr::rp2350::testing

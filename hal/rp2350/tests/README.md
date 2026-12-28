@@ -40,11 +40,14 @@ about what the data sheet forbids: the available bit in one write with the rest 
 after it, a buffer changed while the controller has it, an alias of the memory.
 
 `rp2350_usb_device_test.cpp` first drives the model by hand with the data sheet's numbers,
-and plants the faults. Then the driver, with the portable device and its text, meets a host
-that the test moves: at 200 moments of the program with the open points below changed, with
-each packet lost once in three ways, and with a program that sleeps until the interrupt line
-is up. The driver alone is swept over 1,200 single cycles around a second setup packet, a
-halt, the end of a halt, and a packet that is taken back.
+and plants the faults. Then the driver, with the portable device and its text, meets a
+host that the test moves: at 200 moments of the program with the open points below
+changed, with each packet lost once in three ways, and with a program that sleeps until
+the interrupt line is up. One case has a host that goes on by itself, also while the
+program is in the middle of a call that an interrupt handler holds up: two meetings, the
+settings of the line read back, a halt, typed text, and a reset of the bus over a packet
+that lies ready, with 60 seeds. The driver alone is swept over 1,200 single cycles around
+a second setup packet, a halt, the end of a halt, and a packet that is taken back.
 
 No chip has run this driver. What it assumes, since the data sheet (12.7, release 9) does not
 say it or says two things:
@@ -52,10 +55,12 @@ say it or says two things:
 | Point | What the driver does | If it is otherwise | Knob of the model |
 |---|---|---|---|
 | When a flag comes after its buffer or packet | waits for it, bounded, before it drops it | an old event would be told for a new packet | `flag_ticks`, `setup_ticks` |
+| How long after a buffer's flag its control is written back: 12.7.3.8.2 gives the order alone | looks until the chip has written it, `settle_polls` times at most | a wrong length, or the next packet's control overwritten | `control_ticks` |
 | A setup packet that comes while the last one is read | clears the flag, reads twice, looks again | a request mixed from two | `setup_ticks` |
 | Whether a bus reset clears `ADDR_ENDP` | writes 0 itself | no answer at address 0 | `reset_clears_address` |
 | Whether a write clears `SUSPENDED`'s interrupt: the text says so, the table says read only | tries it once, and switches that interrupt off when it stays | the processor would never sleep | `suspend_sticks` |
 | How long an abort takes, and whether it ends | `abort_polls` looks at most | a buffer changed under the controller | `abort_ticks`, `abort_never_ends` |
+| Whether `EP_ABORT_DONE` comes for an abort that was given up | clears it before each abort | the next abort would seem done at once | `abort_done_stays` |
 | Whether an abort stops an OUT packet that is arriving | reads the buffer's control afterwards | data lost or taken twice | `abort_stops_data` |
 | Whether a repeated OUT packet is acknowledged while a buffer is out | relies on it | after a lost ACK the host gives the packet up | `acknowledges_repeats` |
 | That the pins are quiet until `MAIN_CTRL` ends their isolation | writes it last | a host sees a device for a moment | none: seen on a board alone |

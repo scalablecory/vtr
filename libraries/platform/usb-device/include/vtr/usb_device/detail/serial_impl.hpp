@@ -66,7 +66,7 @@ template <std::size_t Kept>
 void serial<Kept>::close() noexcept {
   came_back();
   reader_ = reader::away;
-  asleep_ = dtr_ = uses_dtr_ = watching_ = false;
+  asleep_ = uses_dtr_ = port_closed_ = empty_first_ = watching_ = false;
 }
 
 template <std::size_t Kept>
@@ -104,12 +104,15 @@ reply serial<Kept>::request(auto& cable, const usb::setup_packet& what) noexcept
       return {};
     // Also when it was set already: a port that is closed may leave it so, and this is another
     // program.
-    dtr_ = (what.value & 1) != 0;
-    uses_dtr_ = uses_dtr_ || dtr_;
-    if (dtr_)
+    if ((what.value & 1) != 0) {
+      uses_dtr_ = true;
       reader_came(cable);
-    else if (uses_dtr_)
+    } else if (uses_dtr_) {
       reader_left(cable);
+      port_closed_ = true;
+      early_ = 0;
+      lay_at_ = clock_.now();
+    }
     return {.what = reply::kind::done};
   }
   default:
@@ -123,6 +126,7 @@ void serial<Kept>::reader_came(auto& cable) noexcept {
   take_back(cable);
   ready_at_ = clock_.now() + opening;
   reader_ = reader::opening;
+  port_closed_ = false;
 }
 
 template <std::size_t Kept>
@@ -134,8 +138,22 @@ void serial<Kept>::reader_left(auto& cable) noexcept {
 // Nothing lies ready for a computer any more. A packet that has gone tells so with `sent`.
 template <std::size_t Kept>
 void serial<Kept>::take_back(auto& cable) noexcept {
-  if (flying_ != packet::none && cable.revoke(detail::serial_in))
+  if (flying_ != packet::none && cable.revoke(detail::serial_in)) {
+    empty_first_ = true; // the computer may have it all the same, when its ACK was lost
     came_back();
+  }
+}
+
+// The empty packet, while nobody was there.
+template <std::size_t Kept>
+void serial<Kept>::taken(auto& cable) noexcept {
+  const time::instant now = clock_.now();
+  if (port_closed_ && now - sent_at_ < opening) { // by a read that the closed port left behind
+    ++early_;
+    lay_at_ = now + opening;
+    return;
+  }
+  reader_came(cable);
 }
 
 template <std::size_t Kept>
@@ -145,13 +163,15 @@ void serial<Kept>::sent(auto& cable, std::uint8_t endpoint) noexcept {
   const packet what = flying_;
   flying_ = packet::none;
   if (what == packet::knock) {
-    if (reader_ == reader::away && may_read())
-      reader_came(cable);
+    if (reader_ == reader::away)
+      taken(cable);
     return;
   }
   if (what == packet::none)
     return;
   in_a_line_ = flying_in_a_line_;
+  if (what == packet::first) // unless they were taken back meanwhile
+    first_.remove_prefix(std::min<std::size_t>(flying_size_, first_.size()));
   if (what == packet::text && !dropped_)
     head_ += flying_size_;
 }
@@ -173,9 +193,11 @@ void serial<Kept>::go_on(auto& cable) noexcept {
     reader_left(cable);
   if (flying_ == packet::none)
     send_next(cable);
-  // Each millisecond while time matters: for the pause, and for a packet that nobody takes.
-  const bool watch =
-      reader_ == reader::opening || (reader_ == reader::there && flying_ != packet::none);
+  // Each millisecond while time matters: for the pause, for a packet that nobody takes, and for
+  // the next empty one.
+  const bool watch = reader_ == reader::opening ||
+                     (reader_ == reader::there && flying_ != packet::none) ||
+                     (reader_ == reader::away && flying_ == packet::none && may_come());
   if (watch != watching_)
     cable.watch_frames(watch);
   watching_ = watch;
@@ -183,11 +205,16 @@ void serial<Kept>::go_on(auto& cable) noexcept {
 
 template <std::size_t Kept>
 void serial<Kept>::send_next(auto& cable) noexcept {
-  if (reader_ == reader::opening || (reader_ == reader::away && !may_read()))
+  if (reader_ == reader::opening)
     return;
-  if (reader_ == reader::away) {
+  if (reader_ == reader::away && (!may_come() || (port_closed_ && clock_.now() < lay_at_)))
+    return;
+  if (reader_ == reader::away || empty_first_) {
+    empty_first_ = false;
     flying_ = packet::knock;
     cable.send(detail::serial_in, {});
+  } else if (!first_.empty()) {
+    send_first(cable);
   } else if (missing_ != 0) {
     send_note(cable);
   } else if (head_ != tail_) {
@@ -218,6 +245,15 @@ void serial<Kept>::send_note(auto& cable) noexcept {
   missing_ = 0;
   flying_ = packet::note;
   cable.send(detail::serial_in, std::as_bytes(std::span(line).first(at)));
+}
+
+template <std::size_t Kept>
+void serial<Kept>::send_first(auto& cable) noexcept {
+  const std::string_view piece = first_.substr(0, packet_bytes - 1);
+  flying_size_ = static_cast<std::uint8_t>(piece.size());
+  flying_in_a_line_ = piece.back() != '\n';
+  flying_ = packet::first;
+  cable.send(detail::serial_in, std::as_bytes(std::span(piece)));
 }
 
 // One byte less than a packet has room for: a computer gives its program what has come when a

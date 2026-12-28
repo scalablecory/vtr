@@ -18,14 +18,27 @@
 // for the host had gone and the empty packet that ends such a request had not come, or when data
 // had come where that empty packet belongs. What it cannot tell: the empty packet of a request
 // without data that was gone at the first look. That is how each such request ends when the
-// program is a little late, so it is no doubt.
+// program is a little late, so it is no doubt. So a host that broke a request off, or missed its
+// last ACK, and asks anew while the program is away, may get an answer of 0 bytes, or the whole one
+// of the request before. A computer looks at the length and at the kind of what came.
 //
-// **SET_ADDRESS.** The new address has to hold 2 ms after the empty packet (USB 2.0, 9.2.6.3). So
-// send() waits for that packet to go, `address_polls` looks at most, some 1 ms.
+// **How long a call may hold the program.** Each wait counts looks at a register, and a look takes
+// 3 to 8 cycles, by what else uses the bus. The longest waits, at 150 MHz:
+//
+//                                               3 cycles   8 cycles
+//   send() of SET_ADDRESS's end, no host left    0.8 ms     2.1 ms
+//   the same calls when an abort never ends:
+//     revoke(), stall(), unstall()               0.4 ms     1.1 ms
+//     close(), connect(false), a setup packet    0.8 ms     2.1 ms
+//     next_event() with a reset of the bus       1.6 ms     4.3 ms
+//
+// An abort that ends as it should takes less than a packet does, 50 us. SET_ADDRESS waits since the
+// new address has to hold 2 ms after the empty packet (USB 2.0, 9.2.6.3).
 //
 // **A lost ACK.** The controller refuses (NAK) an OUT packet that the host repeats when no buffer
-// is out. So a host that missed the ACK of a control transfer's last OUT packet gives that request
-// up after its own time, and the next one goes well.
+// is out. So a host that missed the ACK of a control transfer's last packet gives that request up
+// after its own time, and the next one goes well. While a computer meets the device that may be any
+// of its requests, and it may then begin the meeting again.
 //
 // What the data sheet does not say, and what this driver does about it, is a table in the
 // component's tests/README.md.
@@ -91,6 +104,8 @@ public:
   // Looks at a register: until an abort is done (a packet takes 50 us at most), and until the
   // status packet of SET_ADDRESS has gone.
   static constexpr unsigned abort_polls = 20'000, address_polls = 20'000;
+  // Until the chip has written a buffer's control after its flag, a few cycles.
+  static constexpr unsigned settle_polls = 64;
   // And for a setup packet that came during a call for the request before it.
   static constexpr unsigned overtaken_looks = 16;
 

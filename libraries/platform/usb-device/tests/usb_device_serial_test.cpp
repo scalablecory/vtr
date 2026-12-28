@@ -157,7 +157,8 @@ TEST_CASE("usb-device serial: reads that are still queued when a port closes are
   CHECK_EQ(b.open_and_read(150), "");
   CHECK(b.dtr(false) == ending::done);
   for (unsigned n = 0; n < 16; ++n) {
-    CHECK(b.host.in(2).what == answer::nak);
+    const outcome one = b.host.in(2);
+    CHECK((one.what == answer::nak || one.data.size == 0));
     b.host.idle(20 * ticks_per_us);
   }
   b.host.idle(300 * ticks_per_ms);
@@ -166,6 +167,70 @@ TEST_CASE("usb-device serial: reads that are still queued when a port closes are
   CHECK_EQ(b.open_and_read(95), "");
   CHECK_EQ(b.read(15), "one\r\n");
   CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: a program without DTR is served after one that used it") {
+  for (const unsigned queued : {0u, 1u, 5u, 16u}) {
+    bench b;
+    REQUIRE(b.plug_in());
+    CHECK_EQ(b.open_and_read(150), "");
+    CHECK(b.dtr(false) == ending::done);
+    for (unsigned n = 0; n < queued; ++n) {
+      (void)b.host.in(2);
+      b.host.idle(50 * ticks_per_us);
+    }
+    b.host.idle(2000 * ticks_per_ms);
+    b.text.add("one\n");
+    CHECK(!b.text.heard());
+    CHECK_EQ(b.read(95), "");
+    CHECK_EQ(b.read(15), "one\r\n");
+    CHECK_EQ(b.wrong(), "");
+  }
+}
+
+TEST_CASE("usb-device serial: a computer that reads on after DTR fell takes no text") {
+  bench b;
+  REQUIRE(b.plug_in());
+  CHECK_EQ(b.open_and_read(150), "");
+  CHECK(b.dtr(false) == ending::done);
+  b.text.add("one\n");
+  unsigned empty_packets = 0;
+  const std::uint64_t end = b.cable.now() + 3000 * ticks_per_ms;
+  while (b.cable.now() < end) {
+    const outcome one = b.host.in(2);
+    CHECK_EQ(one.data.size, 0u);
+    empty_packets += one.what == answer::data ? 1 : 0;
+    b.host.idle(50 * ticks_per_us);
+  }
+  CHECK_EQ(empty_packets, 10u);
+  CHECK(!b.text.heard());
+  CHECK(!b.chip.watching()); // it has given up, and the program sleeps
+  CHECK_EQ(b.open_and_read(150), "one\r\n");
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: a lost ACK before text was taken back costs no text after it") {
+  // The computer drops the next packet with that toggle as a repeat.
+  enum class way : std::uint8_t { falls, again, waits };
+  for (const way how : {way::falls, way::again, way::waits}) {
+    bench b;
+    REQUIRE(b.plug_in());
+    CHECK_EQ(b.open_and_read(150), "");
+    b.text.add("one\n");
+    b.host.idle(100 * ticks_per_us);
+    b.host.spoil_with = mishap::handshake_lost;
+    b.host.spoil_at = b.host.transactions;
+    CHECK_EQ(b.take_one(), "one\r\n");
+    if (how == way::falls)
+      CHECK(b.dtr(false) == ending::done);
+    if (how == way::waits)
+      b.host.idle(60 * ticks_per_ms);
+    b.text.add("two\n");
+    const std::string got = how == way::waits ? b.read(150) : b.open_and_read(150);
+    CHECK_EQ(got, "one\r\ntwo\r\n"); // the first comes twice: the device cannot know
+    CHECK(b.text.empty());
+    CHECK_EQ(b.wrong(), "");
+  }
 }
 
 TEST_CASE("usb-device serial: each request that sets DTR begins the pause, a repeated one too") {
@@ -183,6 +248,8 @@ TEST_CASE("usb-device serial: each request that sets DTR begins the pause, a rep
 TEST_CASE("usb-device serial: a reader that stops for a while gets all that was said") {
   bench b;
   REQUIRE(b.plug_in());
+  CHECK_EQ(b.open_and_read(150), "");
+  CHECK(b.dtr(false) == ending::done); // an earlier program, whose end says nothing of this one
   CHECK_EQ(b.open_and_read(150), "");
   std::string all, got;
   for (unsigned n = 0; n < 20; ++n) {
@@ -212,6 +279,49 @@ TEST_CASE("usb-device serial: a program that is away while a packet is taken and
   b.text.add("next\n");
   CHECK_EQ(b.open_and_read(150), "next\r\n");
   CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: words that come first are told as gone when the computer has them") {
+  bench b;
+  std::string words = "[before:]\r\n" + std::string(100, 'x') + "\r\n";
+  b.text.say_first(words);
+  b.text.add(std::string(3000, 'y') + "\nlast\n"); // it drops what it kept, but never these
+  REQUIRE(b.plug_in());
+  CHECK(b.text.says_first());
+  CHECK(!b.text.empty());
+  std::string got = b.open_and_read(100);
+  while (got.size() < words.size() && b.text.says_first())
+    got += b.take_one();
+  CHECK_EQ(got, words);
+  b.host.idle(20 * ticks_per_us);
+  CHECK(!b.text.says_first());
+  words.assign(words.size(), '!'); // nobody looks there any more
+  got = b.read(10);
+  CHECK(got.starts_with("[") && got.find("characters are missing here]\r\n") != std::string::npos);
+  CHECK(got.ends_with("\r\nlast\r\n"));
+  CHECK(got.find('!') == std::string::npos);
+  CHECK(b.text.empty());
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: words that come first can be taken back at each moment") {
+  std::string failed;
+  for (unsigned at = 0; at < 300; ++at) {
+    bench b;
+    REQUIRE(b.plug_in());
+    b.text.say_first("the words that came first, in more than one packet of 63 characters: ab\r\n");
+    b.text.add("after\n");
+    CHECK_EQ(b.open_and_read(99), "");
+    const std::uint64_t end = b.cable.now() + 900 * ticks_per_us + at * ticks_per_us;
+    std::string got;
+    while (b.cable.now() < end)
+      got += b.take_one();
+    b.text.say_first({});
+    got += b.read(5);
+    if (b.text.says_first() || !got.ends_with("after\r\n") || !b.wrong().empty())
+      failed += " " + std::to_string(at);
+  }
+  CHECK_EQ(failed, "");
 }
 
 TEST_CASE("usb-device serial: what the computer sends is taken for ever") {

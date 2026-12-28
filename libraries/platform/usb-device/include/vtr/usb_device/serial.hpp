@@ -13,19 +13,26 @@
 //
 // **Who reads.** A program that opens the port may set the signal DTR, and each time that it does,
 // the text goes a moment later (`opening`): a terminal sets up its port first. DTR that falls is
-// the end of a reader at once. Some programs never set it. So for a computer that has not used it,
-// an empty packet lies ready while nobody reads, and who takes that is a reader too. Text that is
-// not taken within `taken_within` is taken back, and the empty packet lies in its place.
+// the end of a reader at once. Some programs never set it. So an empty packet lies ready while
+// nobody reads, and who takes that is a reader too. Text that is not taken within `taken_within` is
+// taken back, and the empty packet lies in its place.
+//
+// A port that closes may leave reads behind, which take a packet when no program is there any more.
+// So after DTR fell, who takes the empty packet at once is no reader: only one that has lain for
+// `opening` counts. A taken one is laid again after as long, `early_packets` times. A computer that
+// goes on reading all that time reads by itself, and gets nothing more until DTR rises or the bus
+// is reset.
 //
 // What this cannot see: a computer that takes packets with no program at its port and never sets
-// DTR, where what was said meanwhile is lost; a program without DTR on a computer where another one
-// has used it, which gets nothing until the cable was out; and a second reader without DTR while
-// nothing was said since the first one, which gets no pause.
+// DTR, where what was said meanwhile is lost; a program without DTR that opens the port of a
+// computer which reads by itself; and a second reader without DTR while nothing was said since the
+// first one, which gets no pause.
 //
 // A character is given up here when the computer has acknowledged its packet. A reader that leaves
 // may have packets in the computer that it did not read. A packet whose acknowledgement was lost,
 // and that the computer did not ask for again, comes twice: after a reset of the bus, or when it
-// was taken back.
+// was taken back. So an empty packet goes after one that was taken back: the computer may drop it
+// for a repeated one, and the text after it arrives.
 #pragma once
 
 #include <array>
@@ -79,6 +86,8 @@ public:
   // A computer that has a reader takes a packet within this. A slower one gets the pause again,
   // and loses nothing.
   static constexpr time::duration taken_within = time::milliseconds(50);
+  // Empty packets that are taken too soon after DTR fell, until no more is laid.
+  static constexpr unsigned early_packets = 10;
 
   // The clock outlives it, and so do the texts of `who`.
   serial(const identity& who, time::clock_ref clock) noexcept
@@ -91,9 +100,14 @@ public:
   // Keeps `text` for the reader; it goes out in device::poll(). A line end becomes the carriage
   // return and line feed that a terminal wants.
   void add(std::string_view text) noexcept;
+  // Words that the next reader gets before all that is kept, as they are: they are not copied, and
+  // stay where they are until says_first() is false, when a computer has them. None takes them
+  // back. For the last words of a program that ended before this one began.
+  void say_first(std::string_view words) noexcept { first_ = words; }
+  [[nodiscard]] bool says_first() const noexcept { return !first_.empty(); }
   // Whether nothing waits here for the computer.
   [[nodiscard]] bool empty() const noexcept {
-    return head_ == tail_ && missing_ == 0 && flying_ != packet::text;
+    return head_ == tail_ && missing_ == 0 && flying_ != packet::text && first_.empty();
   }
   // Characters for which there is room now.
   [[nodiscard]] std::size_t room() const noexcept { return Kept - size(); }
@@ -120,12 +134,12 @@ public:
 
 private:
   enum class reader : std::uint8_t {
-    away,    // the empty packet lies ready
-    opening, // it was taken; nothing is sent until `ready_at_`
+    away,    // the empty packet lies ready, or will at `lay_at_`
+    opening, // it was taken, or DTR rose; nothing is sent until `ready_at_`
     there,
   };
-  // What the controller has for the computer.
-  enum class packet : std::uint8_t { none, knock, note, text };
+  // What the controller has for the computer. `knock` is the empty one.
+  enum class packet : std::uint8_t { none, knock, first, note, text };
   using count = std::uint16_t; // positions in the ring; they count up and wrap
 
   [[nodiscard]] std::size_t size() const noexcept { return static_cast<count>(tail_ - head_); }
@@ -135,17 +149,20 @@ private:
   void reader_came(auto& cable) noexcept;
   void reader_left(auto& cable) noexcept;
   void take_back(auto& cable) noexcept;
-  // Whether a computer that takes the empty packet has a program there. One that uses DTR says so
-  // with it, and its reads that end after a port was closed are nobody's.
-  [[nodiscard]] bool may_read() const noexcept { return dtr_ || !uses_dtr_; }
+  void taken(auto& cable) noexcept;
+  // Whether the empty packet still has to be laid for one who may come.
+  [[nodiscard]] bool may_come() const noexcept { return !port_closed_ || early_ < early_packets; }
   void send_next(auto& cable) noexcept;
   void send_note(auto& cable) noexcept;
+  void send_first(auto& cable) noexcept;
   void send_text(auto& cable) noexcept;
 
   identity who_;
   std::array<std::byte, usb::device_descriptor_size> about_;
   time::clock_ref clock_;
+  std::string_view first_{};  // of say_first(), what no computer has
   time::instant ready_at_{};  // while opening
+  time::instant lay_at_{};    // while port_closed_: when the next empty packet may lie ready
   time::instant sent_at_{};   // of the packet that is flying
   std::uint32_t missing_ = 0; // characters that went from before head_, and nobody was told
   std::uint32_t noted_ = 0;   // those that the flying note tells of
@@ -159,9 +176,11 @@ private:
   reader reader_ = reader::away;
   packet flying_ = packet::none;
   bool asleep_ = false;
-  bool dtr_ = false;
-  bool uses_dtr_ = false; // the computer has set it since it chose the configuration
-  bool watching_ = false; // the frames
+  bool uses_dtr_ = false;    // the computer has set DTR since it chose the configuration
+  bool port_closed_ = false; // DTR fell, and nobody was seen to read since
+  std::uint8_t early_ = 0;   // then: the empty packets that were taken at once
+  bool empty_first_ = false; // a packet was taken back, and none was sent since
+  bool watching_ = false;    // the frames
   // The rate and so on that the computer has set (PSTN 1.2, table 17): 115,200 baud, 8 bits. It
   // means nothing on this cable, and a computer reads back what it wrote. A new one arrives in
   // the second.
