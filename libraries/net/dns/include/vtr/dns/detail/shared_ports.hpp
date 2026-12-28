@@ -107,7 +107,9 @@ public:
     const auto apart = static_cast<std::uint32_t>(each < 2 ? 1 : each - 1);
     constexpr auto drain_ms = static_cast<std::uint32_t>(drain.count_ms());
     constexpr auto shortest_ms = static_cast<std::uint32_t>(shortest_youth.count_ms());
-    youth_ms_ = std::max(shortest_ms, (drain_ms + apart - 1) / apart); // rounded up
+    static_assert(drain_ms <= 65535 && shortest_ms <= 65535);
+    youth_ms_ = static_cast<std::uint16_t>(
+        std::max(shortest_ms, (drain_ms + apart - 1) / apart)); // rounded up
   }
 
   // A place for one question to `server`. The failure is the source's, when there is no port to
@@ -194,7 +196,7 @@ private:
   Timers* timers_;
   std::uint16_t most_;         // ports open at once
   std::uint16_t free_ = 0;     // of them, for whoever comes
-  std::uint32_t youth_ms_ = 0; // so long a port takes questions
+  std::uint16_t youth_ms_ = 0; // so long a port takes questions
   bool wanted_ = false;        // no socket is left for another port: an old one is to close
   intrusive_list<port> ports_;
   pace<Pace> line_;
