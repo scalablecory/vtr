@@ -23,10 +23,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       ${VTR_ROOT}/hal/ti/examples/ti_lamp_pico2.cpp DEPS ti gpio async-io)
     vtr_pico2_image(NAME pico2_cooler SOURCES examples/cooler.cpp
       ${VTR_ROOT}/libraries/platform/pwm/examples/pwm_pico2.cpp DEPS ti pwm async-io)
+    vtr_pico2_image(NAME pico2_tea_timer SOURCES examples/tea_timer.cpp
+      ${VTR_ROOT}/libraries/platform/i2s/examples/i2s_tea_pico2.cpp DEPS i2s gpio async-io)
   endif()
 
   if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES)
-    foreach(image pico2_blink pico2_heat_lamp pico2_cooler)
+    foreach(image pico2_blink pico2_heat_lamp pico2_cooler pico2_tea_timer)
       add_test(NAME ${image}_file COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/image-builder/elf2uf2_test.py $<TARGET_FILE:${image}>
         $<TARGET_FILE_DIR:${image}>/${image}.uf2)
@@ -102,6 +104,14 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       --require "vtr::ti::")
     set_tests_properties(pico2_cooler_footprint PROPERTIES
       LABELS "footprint;build-target:pico2_cooler")
+    add_test(NAME pico2_tea_timer_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:pico2_tea_timer>
+      --forbid "vtr::cortex_m::" --forbid "vtr::rp2350::spi" --forbid "vtr::pico2::text_t"
+      --forbid "vtr::pico2::i2c_t" --forbid "vtr::pico2::pwm_t" --forbid "::testing::"
+      --forbid "malloc" --require "vtr::rp2350::i2s_transmitter" --require "vtr::i2s::"
+      --require "vtr::rp2350::dma" --require "vtr::rp2350::pio")
+    set_tests_properties(pico2_tea_timer_footprint PROPERTIES
+      LABELS "footprint;build-target:pico2_tea_timer")
   endif()
 else()
   vtr_library(NAME rp2350-pico2 KIND platform HEADER_ONLY DEPS pico2)

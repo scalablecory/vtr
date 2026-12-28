@@ -51,12 +51,16 @@ def plan(names, dirs, presets, steps, probes):
 
 def one(preset, names, probe):
     """Builds the tests of `names` on `preset`, and the probes with `probe`; whether all did."""
-    ok = True
+    ok, before = True, gate_record.load(check.ROOT, BUILT).get(preset, ())
     for n in names:
         covered = registry.header_set(n)  # its tests are another component's
+        start = time.monotonic()
         tests, built = gate.build_tests(preset, covered[1] if covered else n,
                                         gate_progress.Progress(keep_going=True))
-        ok = tests is not None and built and ok
+        if tests is None or not built:
+            ok = False
+        elif n not in before:  # else it is no build from nothing
+            gate_record.warmed(check.ROOT, preset, n, time.monotonic() - start)
     return (not probe or check.build(preset, list(gate_checks.PROBES))) and ok
 
 
@@ -131,16 +135,20 @@ def options(args):
 
 def note(times, each, more=''):
     """What a gate says beside its estimate when two presets or more test one of its components
-    here for the first time, so that they may have to be built. `each`: {component: its steps};
-    `more`: the gate's own `options`."""
-    first, built = {}, gate_record.load(check.ROOT, BUILT)
+    here for the first time, so that they may have to be built, and how much of the estimate that
+    is. `each`: {component: its steps}; `more`: the gate's own `options`."""
+    first, seconds, built = {}, 0, gate_record.load(check.ROOT, BUILT)
     for name, steps in each.items():
         for step in steps:
             words = step.split()
             if words[0] == 'tests' and not times.own.get(step) and \
                     name not in built.get(words[1], ()):
                 first[words[1]] = True
+                seconds += times.likely([step])
     if len(first) < 2:
         return None
-    return '[note] %s may still have to be built, one after another: side by side with ' \
-           'tools/check.py warm %s%s' % (', '.join(first), ','.join(each), more)
+    return '[note] %s may still have to be built, one after another, %s: side by side with ' \
+           'tools/check.py warm %s%s' % (
+               ', '.join(first), 'likely %s of the estimate with their first tests' %
+               gate_progress.seconds(seconds) if seconds else
+               'which nobody timed and the estimate does not have', ','.join(each), more)

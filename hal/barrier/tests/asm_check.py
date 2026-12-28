@@ -16,6 +16,7 @@ Prints one line per check.
 """
 import glob
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -126,7 +127,7 @@ def main():
         bad += 1
     for d in drivers:
         hits, calls = [], 0
-        for path in glob.glob(os.path.join(d, 'include', '**', '*.hpp'), recursive=True):
+        for path in sorted(pathlib.Path(d, 'include').rglob('*.hpp')):
             for i, line in enumerate(open(path, errors='replace'), 1):
                 code = line.split('//', 1)[0]
                 if FORBIDDEN.search(code):

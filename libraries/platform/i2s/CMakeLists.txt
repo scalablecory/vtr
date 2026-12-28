@@ -33,3 +33,9 @@ vtr_example(NAME i2s_meter SOURCES examples/i2s_meter.cpp DEPS i2s executor simu
   OUTPUT examples/i2s_meter.out)
 vtr_example(NAME i2s_pi SOURCES examples/i2s_pi.cpp DEPS i2s executor bcm2835
   BOARD aarch64)
+vtr_example(NAME i2s_tone_pico2 SOURCES examples/i2s_tone_pico2.cpp examples/i2s_tone.hpp
+  DEPS i2s executor pico2 BOARD arm)
+vtr_example(NAME i2s_tea_pico2 SOURCES examples/i2s_tea_pico2.cpp examples/i2s_tea_pico2.hpp
+  examples/i2s_tea.hpp DEPS i2s executor gpio pico2 BOARD arm)
+vtr_test(NAME i2s_pico2_test SOURCES tests/i2s_pico2_test.cpp
+  DEPS i2s executor gpio pico2 async-io core coro)

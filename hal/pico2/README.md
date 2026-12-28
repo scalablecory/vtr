@@ -1,6 +1,6 @@
 # pico2
 
-Status: experimental (0.1.0). Decision 0276.
+Status: experimental (0.1.0). Decisions 0276, 0278.
 
 Names: target `vtr::pico2`, include `<vtr/pico2/...>`, namespace `vtr::pico2`.
 
@@ -20,6 +20,8 @@ the chip's datasheet, and its sleep on QEMU's Cortex-M33.
 - An input that a task waits for: a button, a sensor's signal.
 - An I2C bus that hands out chips for the drivers that take an `i2c::chip`.
 - A pin that switches by itself, for a fan, a lamp's brightness or a servo.
+- Sound for an I2S amplifier, which the chip sends by itself: a program that is late is
+  heard as silence and told so.
 - A watchdog, which starts the board anew when a task hangs.
 - Text on a serial wire, which also says why a panic came.
 - A start that fails throws, says what failed, stops what had started, and may be tried again.
@@ -29,9 +31,9 @@ the chip's datasheet, and its sleep on QEMU's Cortex-M33.
 
 API: `vtr/pico2/computer.hpp` (`computer`), `vtr/pico2/pins.hpp` (`led`, `output`),
 `vtr/pico2/input.hpp` (`input`), `vtr/pico2/i2c.hpp` (`i2c`, `i2c_error`),
-`vtr/pico2/pwm.hpp` (`pwm`), `vtr/pico2/watchdog.hpp` (`watchdog`, `watchdog_error`),
-`vtr/pico2/text.hpp` (`text`), `vtr/pico2/text_sink.hpp` (`say`),
-`vtr/pico2/start_error.hpp` (`start_error`), `vtr/pico2/testing/sim_pico.hpp`
+`vtr/pico2/i2s.hpp` (`i2s_out`), `vtr/pico2/pwm.hpp` (`pwm`), `vtr/pico2/watchdog.hpp`
+(`watchdog`, `watchdog_error`), `vtr/pico2/text.hpp` (`text`), `vtr/pico2/text_sink.hpp`
+(`say`), `vtr/pico2/start_error.hpp` (`start_error`), `vtr/pico2/testing/sim_pico.hpp`
 (`sim_pico`).
 
 ```cpp
@@ -45,11 +47,12 @@ int vtr::platform::app_main() noexcept {
 
 Examples: [`blink.cpp`](../../platforms/rp2350-pico2/examples/blink.cpp), a whole program,
 [`ti_lamp_pico2.hpp`](../ti/examples/ti_lamp_pico2.hpp), a thermometer, a button and a
-lamp, and [`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the lights of a crossing on
-the simulated board.
+lamp, [`i2s_tea_pico2.hpp`](../../libraries/platform/i2s/examples/i2s_tea_pico2.hpp), a
+timer for tea with a bell, and [`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the
+lights of a crossing on the simulated board.
 
-Standards: the RP2350 datasheet (resets 7.5, clocks 8.1, ticks 8.5, GPIO 9, UART 12.1, I2C
-12.2, PWM 12.5, timer 12.8, watchdog 12.9).
+Standards: the RP2350 datasheet (resets 7.5, clocks 8.1, ticks 8.5, GPIO 9, PIO 11, UART
+12.1, I2C 12.2, PWM 12.5, DMA 12.6, timer 12.8, watchdog 12.9).
 
 Untrusted input: none
 Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
@@ -66,12 +69,15 @@ Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
 - `include/vtr/pico2/panic_lamp.hpp`: what the lamp shows after a panic.
 - `include/vtr/pico2/input.hpp`: `input`, with edges and levels to wait for.
 - `include/vtr/pico2/i2c.hpp`: `i2c`, a bus, and `i2c_error`.
+- `include/vtr/pico2/i2s.hpp`: `i2s_out`, sound for an amplifier or a converter.
 - `include/vtr/pico2/pwm.hpp`: `pwm`, an output that switches by itself, and `inverted`.
 - `include/vtr/pico2/watchdog.hpp`: `watchdog`, and `watchdog_error`.
 - `include/vtr/pico2/text.hpp`: `text`, a serial port for what the program says.
 - `include/vtr/pico2/text_sink.hpp`: `say`, and `console`, where a program's text goes.
 - `include/vtr/pico2/testing/sim_pico.hpp`: the simulated Pico 2, and
-  `testing/sim_wires.hpp`, the chips on its I2C buses and who hears its text.
+  `testing/sim_wires.hpp`, the chips on its I2C buses and who hears its text;
+  `testing/sim_sound.hpp`, the amplifier, and the chip's PIO and DMA with their time.
+  `include/vtr/pico2/testing/detail/sim_pico_blocks.hpp`: which model is at which address.
 
 ## Ownership, interrupts, allocation
 
@@ -79,6 +85,10 @@ The computer is static, and holds its parts; what `start()` gives are references
 `i2c` takes the buffers of its transactions, 64 bytes each, from pages of memory when they
 are first wanted; nothing else here allocates. The tasks of the program do: their frames
 come from the default pool.
+
+`i2s_out` reads the memory that the program gives to `play` until `stop()` or the
+computer's end returns. After a panic it reads on for what was queued, at most that
+memory, and ends.
 
 `computer.run` masks nothing and unmasks nothing: `start()` masks all interrupts, and they
 stay so. The lines of the timer and of the parts are enabled in the interrupt controller, and
@@ -104,7 +114,8 @@ the `text` of the list, which starts first.
 GPIO 0 to 29. One core. The timer's alarm reaches 35 minutes; a longer sleep is taken in
 pieces. `run` has one frame of its own. A PWM period has 27 nanoseconds to 111
 milliseconds, and the two outputs of one counter (GPIO 16 and 17, 18 and 19) share theirs.
-The watchdog takes up to 16.7 seconds.
+The watchdog takes up to 16.7 seconds. A list has one `i2s_out`, which takes PIO0 and DMA
+channels 0 and 1; 48,000 frames a second are exact, and 44,100 are 0.004 % slow.
 
 ## Known hazards
 
@@ -131,13 +142,17 @@ The watchdog takes up to 16.7 seconds.
 - **A wait that holds the core**: `clock().wait_us` and a long computation keep every
   other task waiting. So does each I2C transaction, although it is awaited: 0.12 ms for a
   register of two bytes at 400 kHz. A `say` holds it while its text is longer than the 32
-  characters that the port keeps, 87 microseconds for each more.
+  characters that the port keeps, 87 microseconds for each more: beside a sound with 20 ms
+  of memory, a line of 140 characters is in time and one of 155 is a gap.
+- **A sound that is cut off clicks**: `stop()`, the program's end and a panic are silence
+  at once, wherever the sound is. Let it fade before; `i2s`'s guide shows a bell that
+  does.
 
 ## Not supported
 
 - The Pico 2 W's lamp, which its radio chip switches. Its panics show nothing.
 - The second core, the RISC-V cores, and the chip's deep sleep.
-- ADC, SPI and USB.
+- ADC, SPI and USB. Sound in, from a microphone, and a second sound out.
 
 ## Verification
 
@@ -158,8 +173,14 @@ The watchdog takes up to 16.7 seconds.
   core, a timer that stands still, a start that is tried again, and one that is missing;
   what a debugger's restart leaves running, clocks that were switched off or lost their
   source, a second core that does not stop, and a pin that a reset has frozen.
+- `pico2_sound_test` (12 cases): an amplifier takes the samples from the pins bit by bit,
+  and they are compared with those that the program made, over random lateness; a line of
+  text beside a sound; `stop()`, the computer's end, a panic, the watchdog's and a
+  debugger's restart and a later part that fails, each in the middle of a sound; other
+  pins, rates and widths; what a list refuses.
 - `pico2_crossing_runs`: the example's lights, second by second.
-- `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform.
+- `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform, and
+  `i2s_pico2_test`, the sound of `i2s`'s guide.
 - The mutations: `tests/mutations.json`.
 
 ## Benchmarks

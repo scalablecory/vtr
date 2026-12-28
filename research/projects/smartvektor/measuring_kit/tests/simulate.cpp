@@ -160,7 +160,7 @@ int main(int count, char** words) {
       is("windows") && how["windows"] != "gate" ? follow("0.6,-30,30,400") : follower{};
   const double volume = from_db(number("volume", 0)), top = from_db(number("clip", 300));
   const double bend = number("bend", 0), card_top = from_db(number("card_clip", 0));
-  std::mt19937_64 random(number("seed", 1));
+  std::mt19937_64 random(static_cast<std::uint64_t>(number("seed", 1)));
   std::normal_distribution<double> hiss;
   const double noise =
       is("noise") ? from_db(number("noise", 0)) / std::sqrt(2) * std::sqrt(inside / 40000) : 0;

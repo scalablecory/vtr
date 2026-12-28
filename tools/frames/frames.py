@@ -15,7 +15,12 @@ usage:
       several;
       --nested the tree of callee frames elided into it (`+bytes name`, `xN` when one
       callee is nested N times, a frame per call site); --depth N its first N levels: 1
-      says what the frame itself is made of.
+      says what the frame itself is made of. No frame at all is exit 1.
+  frames.py list --image PRESET TARGET [REGEX] [the same options]
+      the same of an image, or of another program that is built without debug information: its
+      sources and its libraries' that have a coroutine are compiled again with -g in
+      build/frames/, and those that the linker kept are listed (image.py). The preset's build
+      stays as it is.
   frames.py elided BINARY [REGEX]
       each coroutine (REGEX matching its demangled name) whose frame was elided into a
       caller's (Clang's HALO), the number of callers and their names, then a count.
@@ -350,7 +355,31 @@ def demangle(names):
                           check=True).stdout.splitlines()
 
 
+def structs_of_image(args):
+    """(the structures of the program that `list --image PRESET TARGET` asks for, the other words of
+    `args`), or (None, the exit status) after saying why there are none."""
+    i = args.index('--image')
+    preset, rest = args[i + 1:i + 2], args[:i] + args[i + 2:]
+    if not preset or preset[0].startswith('-') or '--image' in rest:
+        print('frames list: --image takes one preset: list --image PRESET TARGET [REGEX]',
+              file=sys.stderr)
+        return None, 2
+    target = next((a for a in rest if not a.startswith('-')), None)
+    if target is None:
+        print('frames list: --image %s: name the image\'s target' % preset[0], file=sys.stderr)
+        return None, 2
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import image  # here, as `try` below
+    try:
+        structs = image.structs_of(preset[0], target, read_binary)
+    except (image.try_copy.Bad, image.linked.Unknown) as why:
+        print(f'[FAIL] frames list: {why}', file=sys.stderr)
+        return None, 1
+    return (None, 1) if structs is None else (structs, rest)
+
+
 def cmd_list(args):
+    structs, of_image = None, '--image' in args
     counts = {'--members': 0, '--depth': 0}
     for option in counts:
         if option in args:
@@ -360,6 +389,10 @@ def cmd_list(args):
                 return 2
             counts[option] = int(args[i + 1])
             del args[i:i + 2]
+    if of_image:
+        structs, args = structs_of_image(args)
+        if structs is None:
+            return args
     count, deepest = counts.values()
     flags = {a for a in args if a in ('--instances', '--nested')} | (
         {'--nested'} if deepest else set())
@@ -368,8 +401,15 @@ def cmd_list(args):
         print(__doc__, file=sys.stderr)
         return 2
     pattern = args[1] if len(args) > 1 else None
-    structs = read_binary(args[0])
+    if not of_image:
+        structs = read_binary(args[0])
     found = frames(structs, demangle, pattern)
+    if not found:
+        print(f'[FAIL] frames list: no coroutine frame{" matches " + pattern if pattern else ""} '
+              f'in {args[0]}' + ('' if structs or of_image else ', which has no debug '
+                                 'information (then: list --image PRESET TARGET) or no coroutine'),
+              file=sys.stderr)
+        return 1
     if flags:
         by_name, demangled = index(structs, demangle)
         every = instances(structs, demangle, pattern)

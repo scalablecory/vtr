@@ -72,6 +72,40 @@ struct fixture {
 static_assert(i2s::controller<ctl8>);
 static_assert(i2s::port<ctl8::port>);
 
+// The simulated controller with the wires of a loudspeaker alone: its port has no read.
+class speaker {
+public:
+  class port_type {
+  public:
+    explicit port_type(ctl8::port&& of) noexcept : of_(std::move(of)) {}
+    auto write(lease buffer, io::cancel_token stop = {}) noexcept {
+      return of_.write(std::move(buffer), stop);
+    }
+    [[nodiscard]] const i2s::stream_config& config() const noexcept { return of_.config(); }
+    [[nodiscard]] std::uint32_t frame_rate() const noexcept { return of_.frame_rate(); }
+    void stop() noexcept { of_.stop(); }
+
+  private:
+    ctl8::port of_;
+  };
+  explicit speaker(ctl8& of) noexcept : of_(&of) {}
+  i2s::result<port_type> open(const i2s::stream_config& form) noexcept {
+    auto port = of_->open(form);
+    if (!port)
+      return std::unexpected(port.error());
+    return port_type(std::move(*port));
+  }
+  bool poll() noexcept { return of_->poll(); }
+
+private:
+  ctl8* of_;
+};
+struct speaker_fixture : fixture {
+  using controller_type = speaker;
+  speaker loud{ctl};
+  speaker& controller() { return loud; }
+};
+
 template <class F>
 void contract(F& f, const char* name) {
   const auto r = i2s::testing::run_case(f, name);
@@ -106,6 +140,17 @@ task<void> write(P& p, lease l, i2s::completion& out, io::cancel_token t = {}) {
 TEST_CASE("i2s: the simulated controller passes the contract") {
   for (const char* name : i2s::testing::case_names) {
     fixture f;
+    contract(f, name);
+  }
+}
+
+TEST_CASE("i2s: a controller that only plays is one, and passes the contract") {
+  CHECK(i2s::controller<speaker>);
+  CHECK(i2s::output<speaker::port_type>);
+  CHECK(!i2s::input<speaker::port_type>);
+  CHECK(!i2s::port<speaker::port_type>);
+  for (const char* name : i2s::testing::case_names) {
+    speaker_fixture f;
     contract(f, name);
   }
 }

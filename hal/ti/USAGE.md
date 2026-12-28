@@ -184,7 +184,7 @@ last limit.
 power, or the board's crystal has died, which stops the program's time and the watchdog's
 too. And nobody hears a lamp: this is no smoke detector.
 
-It takes 45,426 bytes of flash, where the same lamp written by hand on the chip's drivers,
+It takes 45,418 bytes of flash, where the same lamp written by hand on the chip's drivers,
 without the text and the watchdog, takes about 38,700. Memory is 1,400 bytes besides the
 stack and 1,256 bytes of coroutine frames, of which `latest` has 368. An awaited
 transaction on this bus holds the processor until it is done, 0.12 ms for a register: the

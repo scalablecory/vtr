@@ -79,7 +79,7 @@ struct step {
 };
 inline std::vector<step> steps_of(const ear& run, const ear& card, std::size_t tone) {
   std::vector<step> out;
-  for (std::size_t i = 0; i < static_cast<std::size_t>(stairs); ++i) {
+  for (std::size_t i = 0; i < static_cast<std::size_t>(stair_count); ++i) {
     const stair &a = run.stairs[tone][i], &b = card.stairs[tone][i];
     // Of a hiss, a tone's window of 0.5 s takes in 3 Hz out of 24,000, and half of that is in its
     // phase.
@@ -120,7 +120,7 @@ inline void look_at_tones(findings& out, const ear& run, const ear& card) {
     }
     double worst_soft = 0, worst_loud = 0;
     for (const auto& each : all) {
-      auto& worst = &each - all.data() < stairs / 2 ? worst_soft : worst_loud;
+      auto& worst = &each - all.data() < stair_count / 2 ? worst_soft : worst_loud;
       worst = std::max(worst, each.overtones);
       // Against the neighbor that is bent least.
       const auto least = std::ranges::min_element(all, {}, &step::overtones);
@@ -284,8 +284,8 @@ inline findings judge(const take& run, const take& card, std::size_t side = 0) {
   // sweep against another, or of what is very soft; a tone that takes its time; or a song of which
   // clearly less is left over when the gain may move.
   detail::look_at_levels(out, ear, dry);
-  const auto& soft = ear.many->soft;
-  out.quiet = soft.gain - dry.many->soft.gain;
+  const auto& softly = ear.many->soft;
+  out.quiet = softly.gain - dry.many->soft.gain;
   // The sweeps have one sound in both channels, these tones only one's own. When the channels are
   // mixed, or the gain changes with time, the same tones played loud tell what is due instead.
   const bool beside_loud = out.mixes || out.drifts;
@@ -293,10 +293,10 @@ inline findings judge(const take& run, const take& card, std::size_t side = 0) {
     out.quiet -= ear.many->loud.gain - dry.many->loud.gain;
   // Noise lies on the tones' own places too, 36 of the 13,600 up to 20 kHz.
   double hiss = 0;
-  for (const double each : soft.noise)
+  for (const double each : softly.noise)
     hiss += std::pow(10, each / 10);
   const double unsure = 8.7 * std::sqrt(hiss * 36 / 13600 / 2);
-  double made = from_db(*std::ranges::max_element(soft.made));
+  double made = from_db(*std::ranges::max_element(softly.made));
   if (beside_loud)
     made += from_db(*std::ranges::max_element(ear.many->loud.made));
   const bool quiet_moves = std::fabs(out.quiet) > 0.1 + 4 * unsure + detail::loss_for(100 * made);
@@ -331,16 +331,16 @@ inline findings judge(const take& run, const take& card, std::size_t side = 0) {
   const auto& cards = *dry.many;
   out.noise_loud = out.noise_soft = -200;
   for (std::size_t r = 0; r < ranges; ++r) {
-    const auto look = [&](const under_many::one_level& its, const under_many::one_level& other,
+    const auto look = [&](const under_many::one_level& level, const under_many::one_level& other,
                           double& to) {
-      const double here = its.noise[r] + its.tones_db;
+      const double here = level.noise[r] + level.tones_db;
       // What the card adds under its tones, beyond its silence, it adds here too.
       const double more =
           without(other.noise[r] + other.tones_db, cards.silence[r]) - other.tones_db;
-      const double usual = added(many.silence[r], more + its.tones_db);
+      const double usual = added(many.silence[r], more + level.tones_db);
       // The bass has a hundred places alone, so its noise is uncertain by a decibel.
       if (here > usual + (r == 0 ? 4 : 2)) {
-        to = std::max(to, its.noise[r]);
+        to = std::max(to, level.noise[r]);
         out.noise_more = std::max(out.noise_more, here - many.silence[r]);
       }
     };

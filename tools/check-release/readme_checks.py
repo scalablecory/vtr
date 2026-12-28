@@ -180,7 +180,7 @@ class Tree:
         self.files = files
         self.probed = probe_checks.Probed(ROOT, files)
         self.top = {f.split('/')[0] for f in files}
-        self.words = set()
+        found = set()  # taken apart below, each once: a word is in the tree a hundred times
         for f in files:
             # Not ratchet.json: its "known" names would resolve themselves.
             if f.split('/')[0] in ('research', 'plan', 'design') or \
@@ -191,9 +191,8 @@ class Tree:
                 text = (ROOT / f).read_text(errors='ignore')
             except OSError:
                 continue
-            for w in re.findall(r'[A-Za-z_~][\w.-]*\w|[A-Za-z_]', text):
-                self.words.add(w)
-                self.words.update(re.split(r'[.-]', w))
+            found.update(re.findall(r'[A-Za-z_~][\w.-]*\w|[A-Za-z_]', text))
+        self.words = found.union(*(re.split(r'[.-]', w) for w in found))
 
     def has_test(self, s):
         return s in self.tests or s + '_1' in self.tests or s + '_replay' in self.tests

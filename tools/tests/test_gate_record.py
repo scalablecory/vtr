@@ -478,11 +478,58 @@ class Estimate(unittest.TestCase):
                                    ['deps', *(s for n in names for s in own[n])],
                                    {n: own[n] for n in names})
         self.assertIsNone(over('a', 'c'))  # 1200 s are not over 20 minutes
-        why, part, rest = over('a', 'b', 'c')
-        self.assertEqual((part, rest), (['a', 'c'], ['b']))
+        why, parts, alone = over('a', 'b', 'c')
+        # Not a with c, which are as long as the limit: the load changes until somebody starts it.
+        self.assertEqual((parts, alone), ([['a'], ['b', 'c']], []))
         self.assertEqual(why, 'likely over the 20 minutes for the end of a batch; the longest '
                               'steps: tests p a 11 min 40 s, tests p b 8 min 20 s, tests p c '
                               '6 min 40 s')
+        # What fits alone, but for the room, is a part; what does not, is none.
+        self.took(('tests p d', 1100), ('tests p e', 1101))
+        own.update({n: ['tests p ' + n] for n in 'de'})
+        self.assertEqual(over('d', 'e', 'c')[1:], ([['d'], ['c']], ['e']))
+
+    def test_a_part_of_a_gate_is_one_that_starts(self):
+        # Of the whole gate most steps ran here, so the likely time counts; of b and c none did.
+        self.took(('deps', 100), *[('tests %s a' % p, 250) for p in 'pqrst'])
+        self.took(('tests p b', 450), ('tests p c', 450), root=self.others[0])
+        each = {'a': ['tests %s a' % p for p in 'pqrst'], 'b': ['tests p b'], 'c': ['tests p c']}
+
+        def over(*names):
+            return gate_price.over(gate_price.Times(self.root, self.others), [
+                *(s for n in names for s in each[n])], {n: each[n] for n in names})
+        _, parts, alone = over('a', 'b', 'c')
+        self.assertIsNotNone(over('b', 'c'))
+        self.assertEqual((parts, alone), ([['b'], ['c']], ['a']))
+        for part in parts:
+            self.assertIsNone(over(*part))
+
+    def test_what_warm_built_elsewhere_is_no_price_of_a_build(self):
+        other, third = self.others[:2]
+        gate_record.save(other, 'warm.json', {'p': ['a']})
+        self.took(('tests p a', 85), root=other)
+        self.assertEqual(self.sum('tests p a'), (85, 85, 85, []))  # all that is known
+        self.took(('tests q a', 226), root=third)
+        self.assertEqual(self.sum('tests p a'), (226, 226, 226, []))  # that preset was built
+        self.took(('tests q a', 20), root=other)
+        self.took(('tests p a', 300), root=third)
+        self.assertEqual(self.sum('tests p a'), (300, 300, 300, []))
+        # With what the build took there, it is a price like the third's.
+        gate_record.warmed(other, 'p', 'a', 200)
+        self.assertEqual(self.sum('tests p a'), (285, 300, 292.5, []))
+        # Built here by warm too, it takes what it took there.
+        gate_record.save(self.root, 'warm.json', {'p': ['a']})
+        self.assertEqual(self.sum('tests p a'), (85, 85, 85, []))
+
+    def test_a_build_that_warm_made_is_priced_by_its_jobs_and_the_tests_after_it_are_not(self):
+        self.same_machine.side_effect = FACTOR
+        other, env = self.others[0], {'CMAKE_BUILD_PARALLEL_LEVEL': '4'}
+        with patch.object(os, 'sched_getaffinity', return_value=range(8)), \
+                patch.object(gate_price.os, 'getloadavg', return_value=(0, 0, 0)):
+            gate_record.warmed(other, 'p', 'a', 200, env)
+        gate_record.save(other, 'warm.json', {'p': ['a']})
+        gate_record.took(other, [('tests p a', 85)], {}, env)
+        self.assertEqual(gate_price.Times(self.root, [other], (0, 2)).likely(['tests p a']), 485)
 
     def test_a_gate_most_of_whose_steps_never_ran_here_goes_by_the_upper_estimate(self):
         self.took(('deps', 100))
@@ -501,7 +548,7 @@ class Estimate(unittest.TestCase):
         self.assertEqual(over, (
             'most of its steps never ran here, so perhaps over the 20 minutes for the end of a '
             'batch; the longest steps: tests p a 10 min 00 s, tests p b 10 min 00 s, tests p c '
-            '10 min 00 s', ['a'], ['b', 'c']))
+            '10 min 00 s', [['a'], ['b'], ['c']], []))
         # Two built by `check.py warm`: no longer most.
         gate_record.save(self.root, 'warm.json', {'p': ['a', 'b'], 'q': ['c']})
         line, over, _ = asked()
@@ -653,6 +700,7 @@ class Gate(gate_fakes.Alone):
                 status, out = self.gate(same=[[]], component='a', **asked)
                 self.assertEqual((status, self.tested), (0, ['a']) if runs else (2, []))
                 self.assertNotIn('or a part', ''.join(out))
+                self.assertNotIn('which alone', ''.join(out))
             gate_record.took(gate.ROOT, dear)
             ci.return_value = True
             self.assertEqual(self.gate(same=[[]])[0], 0)
@@ -669,13 +717,20 @@ class Gate(gate_fakes.Alone):
             self.assertIn('estimate: 11 min 45 s for ', '\n'.join(out))
             gate_record.took(gate.ROOT, [('tests p a', 700), *[('tests p b', 1500)] * 9])
             status, out = self.gate(same=[[]], price=True)
+            # Priced by another checkout's first time: `warm` makes it shorter.
+            with patch.object(gate_price.Times, 'new', return_value={'tests p b'}):
+                _, cold = self.gate(same=[[]], price=True, presets='p')
         self.assertEqual((status, self.tested, out[-1]), (0, [], last))
         self.prechecks.assert_not_called()
         self.assertIn('[note] without --yes this gate would refuse to run: likely over the 20 '
                       'minutes', '\n'.join(out))
         self.assertEqual(out[-5:-1], [
             '  or a part that fits:', '    tools/check.py gate --presets p a',
-            '  and then:', '    tools/check.py gate --presets p b'])
+            '  and b, which alone may take over 20 minutes:',
+            '    tools/check.py gate --presets p b --yes'])
+        self.assertEqual(cold[-3:-1], [
+            '  b is priced with builds from nothing; build it first, side by side:',
+            '    tools/check.py warm b --presets p'])
         status, out = self.gate(same=[[]], price=True, yes=True)
         self.assertEqual((status, out), (check.DID_NOT_RUN, [
             '[FAIL] gate: nothing ran: --price runs nothing, which --yes cannot change']))

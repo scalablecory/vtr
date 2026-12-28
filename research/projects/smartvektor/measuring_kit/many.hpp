@@ -65,7 +65,7 @@ struct under_many {
 // `heard` and `due` are the whole recording and what the filter alone makes of the signal;
 // `silence` is two periods long.
 inline under_many many_of(const signal& heard, const signal& due, const stereo& sent,
-                          std::size_t side, const piece& loud, const piece& soft,
+                          std::size_t side, const piece& loudly, const piece& softly,
                           std::span<const double> silence) {
   static const many_tones what;
   constexpr std::size_t n = many_tones::period;
@@ -79,11 +79,11 @@ inline under_many many_of(const signal& heard, const signal& due, const stereo& 
         taken[i] = true;
   // Under a window, so that what still settles after the last sound stays at its own pitches.
   const auto windowed = [&](std::span<const double> x) {
-    signal out(n);
+    signal in(n);
     for (std::size_t i = 0; i < n; ++i)
-      out[i] = x[i] * (1 - std::cos(2 * pi * static_cast<double>(i) / static_cast<double>(n))) /
-               std::sqrt(1.5); // the power of a noise is as before
-    return transformed(out, n);
+      in[i] = x[i] * (1 - std::cos(2 * pi * static_cast<double>(i) / static_cast<double>(n))) /
+              std::sqrt(1.5); // the power of a noise is as before
+    return transformed(in, n);
   };
   // In dB, the powers in each range that repeat (first) and that do not.
   const auto split = [&](std::span<const double> x) {
@@ -137,13 +137,14 @@ inline under_many many_of(const signal& heard, const signal& due, const stereo& 
       one.noise[r] = in_db(sums[1][r] / all);
     return one;
   };
-  out.loud = at_level(loud);
-  out.soft = at_level(soft);
+  out.loud = at_level(loudly);
+  out.soft = at_level(softly);
   const auto quiet = split(silence);
   for (std::size_t r = 0; r < ranges; ++r)
     out.silence[r] = in_db(quiet[1][r] + std::max(0., quiet[0][r]));
 
-  const auto from = static_cast<std::size_t>(std::lround((loud.start + many_tones::before) * rate));
+  const auto from =
+      static_cast<std::size_t>(std::lround((loudly.start + many_tones::before) * rate));
   const auto spectrum_of = [&](const signal& x) {
     return transformed(std::span(x).subspan(from, n), n);
   };

@@ -26,7 +26,7 @@
 // virtual destructor, as an object deletes itself.
 #pragma clang diagnostic ignored "-Wlanguage-extension-token"
 #pragma clang diagnostic ignored "-Wnon-virtual-dtor"
-// The kit has no CMake target, so the sources name the libraries of Windows themselves.
+// The sources name the libraries of Windows themselves, so that tools/probe.py builds them too.
 #pragma comment(lib, "ole32")
 #pragma comment(lib, "mfplat")
 #pragma comment(lib, "mfreadwrite")
@@ -63,16 +63,16 @@ private:
 };
 
 inline std::string utf8(const wchar_t* text) {
-  const int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-  std::string out(static_cast<std::size_t>(std::max(size, 1)), '\0');
-  WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), size, nullptr, nullptr);
+  const int length = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+  std::string out(static_cast<std::size_t>(std::max(length, 1)), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), length, nullptr, nullptr);
   out.pop_back();
   return out;
 }
 inline std::wstring wide(const std::string& text) {
-  const int size = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-  std::wstring out(static_cast<std::size_t>(std::max(size, 1)), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), size);
+  const int length = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+  std::wstring out(static_cast<std::size_t>(std::max(length, 1)), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), length);
   out.pop_back();
   return out;
 }
@@ -122,11 +122,11 @@ inline std::expected<stereo, std::string> song_from(const std::string& path) {
     if (sample) {
       reference<IMFMediaBuffer> buffer;
       BYTE* bytes = nullptr;
-      DWORD size = 0;
+      DWORD length = 0; // in bytes
       if (FAILED(sample->ConvertToContiguousBuffer(buffer.out())) ||
-          FAILED(buffer->Lock(&bytes, nullptr, &size)))
+          FAILED(buffer->Lock(&bytes, nullptr, &length)))
         return std::unexpected("Windows gives no memory for it.");
-      const std::span from(reinterpret_cast<const float*>(bytes), size / sizeof(float));
+      const std::span from(reinterpret_cast<const float*>(bytes), length / sizeof(float));
       for (std::size_t i = 0; i + channels <= from.size(); i += channels)
         both.push_back(from[i]), both.push_back(from[i + (channels > 1 ? 1 : 0)]);
       buffer->Unlock();

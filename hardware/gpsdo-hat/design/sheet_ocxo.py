@@ -8,8 +8,7 @@ downloaded and read with `pdftotext -layout`; each symbol cites its source table
 
 from __future__ import annotations
 
-import symbols as symlib
-from symbols import IN, OUT, BIDI, PIN, PAS, NC as NCT, Pin, SymbolSpec
+from symbols import IN, OUT, BIDI, PIN, NC as NCT, Pin, SymbolSpec
 
 from design.common import C, NC, R, FB, TP, footprint, kicad_symbol, own_footprint
 
@@ -148,7 +147,8 @@ def _ocxo_symbol(d):
     # "Bliley / CTI 10 MHz OCXO Board" rev. A, May 2023, and DL6GL's copy:
     # https://dl6gl.de/media/files/ocxo-cti-osc5a2b02-datasheet.pdf). Pin 3 "Vref" is
     # the frequency-control input (0 to 4 V, >= 100 kohm, positive slope).
-    spec = SymbolSpec("OSC5A2B02", reference="Y", description="CTI 10 MHz OCXO, 5 V, HCMOS, EFC 0-4 V",
+    spec = SymbolSpec("OSC5A2B02", reference="Y",
+                      description="CTI 10 MHz OCXO, 5 V, HCMOS, EFC 0-4 V",
                       datasheet="https://dl6gl.de/media/files/ocxo-cti-osc5a2b02-datasheet.pdf",
                       pins=[Pin("3", "EFC(Vref)", IN, "L"), Pin("4", "NC", NCT, "L"),
                             Pin("5", "VCC", PIN, "T"), Pin("2", "GND", PIN, "B"),
@@ -165,8 +165,9 @@ def _lmk1c1108_symbol(d):
             Pin("4", "GND", PIN, "B"), Pin("7", "GND", PIN, "B"), Pin("12", "GND", PIN, "B")]
     for y, n in [(0, 3), (1, 16), (2, 13), (3, 15), (4, 6), (5, 11), (6, 8), (7, 9)]:
         pins.append(Pin(str(n), f"Y{y}", OUT, "R"))
-    return d.drawn_symbol(SymbolSpec("LMK1C1108", pins, datasheet=ti("lmk1c1108"),
-                                     description="1:8 LVCMOS clock buffer, synchronous output enable"))
+    return d.drawn_symbol(SymbolSpec(
+        "LMK1C1108", pins, datasheet=ti("lmk1c1108"),
+        description="1:8 LVCMOS clock buffer, synchronous output enable"))
 
 
 def _ref70_symbol(d):

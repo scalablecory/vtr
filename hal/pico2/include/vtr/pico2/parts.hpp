@@ -51,6 +51,7 @@ struct wiring {
   static constexpr std::uint64_t interrupts = 0; // the lines that end the processor's sleep
   // It is started before the others, so that it can say why one of them does not start.
   static constexpr bool speaks = false;
+  static constexpr bool sounds = false; // it has PIO0 and DMA channels 0 and 1 (i2s.hpp)
   template <class Chip>
   using common = void; // nothing in common with another part
 };
@@ -82,8 +83,14 @@ consteval bool one_speaks() {
   return (0 + ... + (W::speaks ? 1 : 0)) <= 1;
 }
 template <class... W>
+consteval bool one_sounds() {
+  return (0 + ... + (W::sounds ? 1 : 0)) <= 1;
+}
+template <class... W>
 consteval bool check_apart() {
   static_assert(one_speaks<W...>(), "a list has one text at the most: `say` goes to one pin");
+  static_assert(one_sounds<W...>(),
+                "a list has one i2s_out at the most: it takes PIO0 and DMA channels 0 and 1");
   static_assert(apart(W::pins...), "a pin is in the list twice");
   static_assert(apart(W::blocks...),
                 "two parts of the list need the same block of the chip: other pins have another");

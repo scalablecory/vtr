@@ -11,7 +11,8 @@
 //                  buffer, and the buffer
 //   transmitter    write(lease, token): queue frames to play
 //   receiver       read(lease, frames, token): capture the next frames
-//   port           both, with config(), frame_rate() and stop()
+//   output, input  a transmitter or a receiver with config(), frame_rate() and stop()
+//   port           both
 //   controller     open(config) -> its port
 //
 // Buffers hold whole frames: `channels` samples a frame, each sample_bytes() bytes
@@ -187,22 +188,36 @@ concept receiver = requires(P& p, vtr::lease l, std::uint32_t frames, io::cancel
   { p.read(std::move(l), frames, t) } -> io::awaiter_of<completion>;
 };
 
-// An open stream. frame_rate() is the rate the clocks really run at (the controller's
-// dividers may not reach the configured one exactly). Move-only; destroying it stops the
-// stream and closes the port (operations in flight still complete).
+namespace detail {
 template <class P>
-concept port = std::movable<P> && transmitter<P> && receiver<P> && requires(P& p, const P& cp) {
+concept stream = requires(P& p, const P& cp) {
   { cp.config() } noexcept -> std::same_as<const stream_config&>;
   { cp.frame_rate() } noexcept -> std::same_as<std::uint32_t>;
   { p.stop() } noexcept;
 };
+} // namespace detail
+
+// What a program plays on. frame_rate() is the rate the clocks really run at (the controller's
+// dividers may not reach the configured one exactly).
+template <class P>
+concept output = transmitter<P> && detail::stream<P>;
+// What it captures from, with the same frame_rate().
+template <class P>
+concept input = receiver<P> && detail::stream<P>;
+
+// An open stream of both directions. Move-only; destroying it stops the stream and closes the
+// port (operations in flight still complete).
+template <class P>
+concept port = std::movable<P> && output<P> && input<P>;
 
 // A controller: open(config) checks the configuration (invalid_argument), its own limits
-// (unsupported) and that its port is free (in_use), and opens the port.
+// (unsupported) and that its port is free (in_use), and opens the port. One that has the wires
+// of one direction only has a port that is an output or an input.
 template <class C>
 concept controller = io::event_source<C> && requires(C& c, const stream_config& cfg) {
   typename C::port_type;
-  requires port<typename C::port_type>;
+  requires std::movable<typename C::port_type>;
+  requires output<typename C::port_type> || input<typename C::port_type>;
   { c.open(cfg) } noexcept -> std::same_as<result<typename C::port_type>>;
 };
 

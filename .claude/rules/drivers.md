@@ -92,3 +92,13 @@ as a coroutine's local or by-value parameter.
   a watchdog's) has a table of all state that the weakest reset leaves, written with its
   design: what does the program use later, and what does the start-up use on its way? A
   row "written by us" names its test (`platforms/rp2350-pico2/tests/README.md`).
+- A driver written without its chip has a table of assumptions before any code: what it
+  needs and the data sheet does not say, the source (somebody's measurement, searched
+  for), what breaks if it is wrong, how the driver would notice. The model has a knob for
+  each row.
+- A constant of the data sheet that driver and model share stands as a literal in the
+  test: otherwise both are wrong together.
+- Around each hand-over between processor and device the tests sweep every single cycle
+  over about a hundred, not big steps over a long time.
+- What judges a driver (an ear, a host) is tried first on wires that the test moves by
+  hand, with faults planted. And a whole program is run with each part failing for good.

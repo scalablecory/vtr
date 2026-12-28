@@ -259,9 +259,7 @@ vtr::task<void> keep(vtr::task<freezer::reading> work, std::optional<freezer::re
 // Shows the temperature every minute. Returns false if the chip does not start.
 bool watch_freezer(void (*show)(freezer::reading)) {
   const registers resets(rp::base::resets);
-  rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
-                                registers(rp::base::pll_sys), registers(rp::base::pll_usb), resets,
-                                registers(rp::base::rosc)});
+  rp::clocks clocks(rp::mapped_chip{});
   if (!clocks.start(rp::plan_12mhz) || // from the board's 12 MHz crystal
       !rp::resets<registers>(resets).release(
           rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0) |

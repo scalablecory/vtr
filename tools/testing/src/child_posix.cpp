@@ -7,11 +7,29 @@
 #if defined(__linux__)
 #include <sys/prctl.h>
 #endif
+#include <string_view>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 namespace vtr::testing {
+namespace {
+// QEMU user mode (the emulated presets, such as linux-aarch64) prints this on the stderr of
+// an emulated process that dies from an uncaught signal: its core dumper returns success
+// when the process's limits forbid a core (the child below sets both), so QEMU reports a
+// core dumped that it never wrote. The line is the emulator's, not the child's text.
+void drop_emulator_line(std::string& text) {
+  constexpr std::string_view prefix = "qemu: uncaught target signal ";
+  constexpr std::string_view suffix = " - core dumped\n";
+  if (!text.ends_with('\n'))
+    return;
+  const std::size_t nl = text.size() >= 2 ? text.rfind('\n', text.size() - 2) : std::string::npos;
+  const std::size_t at = nl == std::string::npos ? 0 : nl + 1;
+  const std::string_view line = std::string_view(text).substr(at);
+  if (line.starts_with(prefix) && line.ends_with(suffix))
+    text.erase(at);
+}
+} // namespace
 
 child_end run_in_child(void (*call)(void* context), void* context, bool capture) {
   child_end end;
@@ -53,6 +71,8 @@ child_end run_in_child(void (*call)(void* context), void* context, bool capture)
   } else if (WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT) {
     end.how = child_end::kind::aborted;
   }
+  if (capture && end.how == child_end::kind::aborted)
+    drop_emulator_line(end.text);
   return end;
 }
 
