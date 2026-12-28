@@ -12,8 +12,8 @@
 //
 // While it plays, any of these ends it at once: a key; Windows' volume or mute, when somebody
 // changes it; an input louder than what is played can make it; a chirp that comes back louder than
-// the first of its kind, as when somebody turns the unit up; lost sound. No sample leaves that is
-// beyond full scale or no number.
+// the first of its kind, as when somebody turns the unit up, or a first one that is louder than the
+// soft sweep promised; lost sound. No sample leaves that is beyond full scale or no number.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -313,31 +313,40 @@ private:
     return how_.announced_db > -100 ? detail::announced_seconds : 0;
   }
 
-  // Each chirp that has come back against the first: 6 dB are more than a unit does by itself to
-  // one that is always as loud, and less than a hand at its volume that does harm.
-  void compare_marks() {
-    const double fs = out_.recorded.rate, around = 0.05;
-    while (marked_ < how_.marks.size()) {
-      const double from = began_sounding_ + before_it() + how_.marks[marked_] + late_ - around;
-      const double to = from + mark_seconds + 2 * around;
-      if (to > seconds_recorded())
-        return;
-      ++marked_;
-      const std::size_t many = out_.recorded.channels;
-      double most = 0;
-      for (std::size_t c = 0; c < many; ++c) {
-        double sum = 0, power = 0, count = 0;
-        for (auto i = static_cast<std::size_t>(from * fs); i < static_cast<std::size_t>(to * fs);
-             ++i) {
-          const double x = out_.recorded.samples[i * many + c];
-          sum += x, power += x * x, ++count;
-        }
-        most = std::max(most, power / count - std::pow(sum / count, 2));
+  // The louder channel of `x` from here to there, seconds, dB.
+  static double level_between(std::span<const float> x, std::size_t many, double fs, double from,
+                              double to) {
+    double most = 0;
+    for (std::size_t c = 0; c < many; ++c) {
+      double sum = 0, power = 0, count = 0;
+      const auto end = std::min(static_cast<std::size_t>(to * fs), x.size() / many);
+      for (auto i = static_cast<std::size_t>(from * fs); i < end; ++i) {
+        const double value = x[i * many + c];
+        sum += value, power += value * value, ++count;
       }
-      const double level = 10 * std::log10(most + 1e-20);
-      if (marked_ == 1)
+      if (count > 0)
+        most = std::max(most, power / count - std::pow(sum / count, 2));
+    }
+    return 10 * std::log10(most + 1e-20);
+  }
+
+  // Each chirp that has come back against the first: 6 dB are more than a unit does by itself to
+  // one that is always as loud, and less than a hand at its volume that does harm. The first is
+  // compared with what the soft sweep promised, for a hand between the two.
+  void compare_marks() {
+    const double around = 0.05;
+    while (marked_ < how_.marks.size()) {
+      const double from = before_it() + how_.marks[marked_] - around;
+      const double to = from + mark_seconds + 2 * around, came = began_sounding_ + late_;
+      if (came + to > seconds_recorded())
+        return;
+      const double level = level_between(out_.recorded.samples, out_.recorded.channels,
+                                         out_.recorded.rate, came + from, came + to);
+      const double promised = level_between(ready_, 2, out_.how.play_rate, from, to) + input_db_;
+      if (++marked_ == 1)
         first_mark_db_ = level;
-      else if (level > std::max(first_mark_db_, -60.) + 6)
+      if (level > std::max(first_mark_db_, -60.) + 6 ||
+          (marked_ == 1 && level > std::max(promised, -60.) + how_.more_at_most))
         end(ending::howl, level);
     }
   }

@@ -82,9 +82,10 @@ private:
   int over() {
     if (page_written_)
       who_.hear("The page to listen to is " + in_words(plan_.folder / "listen.html") +
-                ". Double-click it. Put your headphones straight into the computer's output for "
-                "it, and leave the unit out: what the unit does is in the recording already. It "
-                "makes no sound before you press Play.");
+                ". Double-click it. " + before_the_page +
+                " They go straight into the computer's output for it, and not into the unit: what "
+                "the unit does is in the recording already. It makes no sound before you press "
+                "Play.");
     else if (!units_.empty() && plan_.analyse)
       who_.hear("There is no page, but the recordings are in " + in_words(plan_.folder) + ".");
     return units_.empty() || gone_ ? 1 : 0;
@@ -336,7 +337,8 @@ private:
   // Asks for the word without which no test is played, however often it is played.
   wish headphones_off(double seconds, bool can_skip) {
     std::string text =
-        "TAKE THE HEADPHONES OFF YOUR EARS, and their plug out of the unit. " +
+        "TAKE THE HEADPHONES OFF YOUR EARS, and their plug out of the unit. No splitter: only the "
+        "cable is in the unit. " +
         about_the_test(what_.over_song) +
         say(" It ends by itself after %s; until then touch nothing. Any key in this window stops "
             "it, and so does pulling the cable out%s. When they are off, type off.",

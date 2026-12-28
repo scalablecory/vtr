@@ -132,9 +132,10 @@ TEST_CASE("a howl that grows slowly in the test is stopped before it is loud") {
 }
 
 TEST_CASE("a unit that is turned up at any time of the test ends it") {
-  // Seconds since the opening: in the tone before the test, in the silence, just before the first
-  // sweep, in its bass, in its treble, in the next silence, in the loud sweep, and later.
-  for (const double when : {5.5, 8., 14., 17., 23., 27., 34., 60.})
+  // Seconds since the opening: in the tone before the test, three times between it and the first
+  // chirp, in the silence, just before the first sweep, in its bass, in its treble, in the next
+  // silence, in the loud sweep, and later.
+  for (const double when : {5.5, 6.5, 7., 7.5, 8., 14., 17., 23., 27., 34., 60.})
     for (const double by : {12., 24.}) {
       if (by == 24 && when != 8 && when != 14 && when != 17)
         continue; // easier than 12, but where the unit's own gain is still being learned

@@ -56,8 +56,9 @@ Which units they are the program does not know; it takes any name.
 **The page.** One song, in stereo, in several forms: each unit, Contour at the nearest
 setting, and plain. One button for each, and a change is heard at once, at the same place
 of the song. All are equally loud at 1 kHz. A second row hides the names, asks which is
-which, and counts. Nothing sounds before "play". The recording is freed of the sound
-card's curve and lies on the original's clock.
+which, and counts. Nothing sounds before "play", and that begins 30 dB down, with a slider
+for more. The recording is freed of the sound card's curve and lies on the original's
+clock.
 
 **What is kept:** each recording as it came, and beside it a file with the unit, step,
 gain, volume, load, battery and date. All of it stays in the person's folder.
@@ -88,12 +89,13 @@ each two things that stand between and fail apart from each other. The kit's tes
 | `off` typed with the headphones on | their plug has made room for the cable to the input, and without that cable nothing loud is played | it rises by 50 dB in 2.5 s of a tone that can be heard, and any key ends it. The question for `off` says how much louder than the song the test is in the bass, the middle and the treble |
 | Windows plays the input again, and the cable makes a loop in the test | the text says how to look, before the cable goes in | 2 s of listening, then a soft chirp that must come back once: a copy is found from 0.4 ms on |
 | A howl that begins later in the test, fast or slowly | the input is louder than what is played can make it: ended, and "pull the cable out" comes first | nobody wears headphones: see the first line about `off` |
-| The unit is turned up in the test | the input may be 10 dB louder than the soft chirp promised, or 6 dB more than what the unit's own bass needed in the first sweep; and each chirp may be 6 dB louder than the first, so that a unit turned up before or in that sweep is found too. Beyond, it ends | nobody wears headphones |
+| The unit is turned up in the test | the input may be 10 dB louder than the soft chirp promised, or 6 dB more than what the unit's own bass needed in the first sweep; and each chirp may be 6 dB louder than the first, and the first 10 dB louder than the soft chirp promised, so that a unit turned up before or in that sweep is found too. Beyond, it ends | nobody wears headphones |
 | Windows was muted, and is turned on in the middle | nothing plays while it is muted | a change while it plays ends the sound; it begins softly again |
 | Windows' volume goes up after the cable was measured | the unit's test is refused | a change while it plays ends it |
 | The unit is off in the test, and comes on in the middle | without the soft chirp's return nothing loud is played | nobody wears headphones |
 | The program stands still, and goes on in the middle | a pause of 0.4 s, or lost sound, ends the take | the next one begins softly |
 | A file with samples beyond full scale, or none that are numbers | cut off when it is read, or refused | cut off once more before the card |
+| Play, with Windows' volume at its end, since the unit's own knob did the work before | the page begins 30 dB below the song's own level each time it is opened, and nothing but its slider changes that | the program's last sentence and the page say, before the headphones go in: Windows' volume down to a tenth, Play, then up. Every rise takes 1.5 s |
 | Two starts of the song on the page | one owner of all that sounds, and its button is off until it plays | Stop, a new place and a new start fade |
 | Our stopping does not end a howl that Windows makes | the message says to pull the cable out, first | nothing: only the cable ends it |
 
