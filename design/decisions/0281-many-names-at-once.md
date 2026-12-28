@@ -33,12 +33,15 @@ descriptors end somewhere too.
    moved: of 6,000 names in 4 s, from a server that takes 7 s, 5,228 were found, with 8 of
    the 12 ports open. Now all are, also of 20,000. To wait until somebody had asked for a
    socket in vain was tried too: under 24,000 names in 16 s, of a server that says
-   nothing, a port then took questions for 4.65 s, and with this rule 2.0 s.) Each of `s`
-   servers has `r` ports in reserve, and a port of the reserve is opened only when its
-   server has no young one. So they begin `t` apart, and with `t` = 10 s / (`r` - 1) the
-   first has closed when the last grows old. The ports beyond `s` times `r` are for
-   whoever comes, one for each question; after those a question joins the young port with
-   the fewest.
+   nothing, a port then took questions for 4.65 s, and with this rule 2.0 s.) A question
+   stays too while its port is the youngest, since it would only come back to it; and a
+   port that takes a question when it is old stays open for that question's 10 s. Without
+   these two, one name a second from a server that takes 5 s was found 15 times of 120
+   when there was one port, and now each time. Each of `s` servers has `r` ports in
+   reserve, and a port of the reserve is opened only when its server has no young one. So
+   they begin `t` apart, and with `t` = 10 s / (`r` - 1) the first has closed when the
+   last grows old. The ports beyond `s` times `r` are for whoever comes, one for each
+   question; after those a question joins the young port with the fewest.
 
    | ports, servers | for whoever comes | reserve of each | a port takes questions for |
    |---|---|---|---|
@@ -167,17 +170,17 @@ that has waited longest throws; for the others it is asked anew, at once, so wit
 memory at all each of them throws in the same moment.
 
 **What an image pays.** `fridge_uefi` (`kvm-x86_64`) looks up one name now and then. It
-grows by 16.2 KB of code (506,626 to 522,786 bytes; `qemu-aarch64` 14.5 KB) and 0.5 KB of
+grows by 16.5 KB of code (506,626 to 523,138 bytes; `qemu-aarch64` 14.5 KB) and 0.5 KB of
 constants, and by nothing in `.data` and `.bss`. By function:
 
 | part | bytes | used with one lookup at a time |
 |---|---|---|
 | one question for one name (`put`, `ask`, `same_questions`) | 5,500 | yes, but for `threw` (195) |
-| places on ports, the turn to read (`shared_ports`) | 3,646 | yes; the handing on finds nobody |
-| the places, the turns and the pace in `resolver::ask` | 3,621 | in part |
+| places on ports, the turn to read (`shared_ports`) | 3,880 | yes; the handing on finds nobody |
+| the places, the turns and the pace in `resolver::ask` | 3,722 | in part |
 | listening in the pace's line (`listen_in_line`, `keep`) | 2,320 | **no** |
 | a turn in that line (`turn::leave`, its end) | 231 | leaves at once |
-| constructors, the number of ports, `take_servers`, the rest | 662 | yes |
+| constructors, the number of ports, `take_servers`, the rest | 680 | yes |
 
 Of the search for services nothing is in it. So 2.3 KB are linked and never run unless
 more than 64 questions leave at once: whether a program will do that is not known when it
