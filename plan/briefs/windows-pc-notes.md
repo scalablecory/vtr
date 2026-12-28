@@ -31,6 +31,10 @@ Since a596484f9:
     (4.3 KB of code more in the x86-64 image).
   - **For you:** `plan/reviews/2026-12-27-quic-bad-link.md` with a patch, and the question
     about UDP sockets under the claim.
+- **`hello_web_memory` was red on linux-clang since eaba8cb56** (`VTR_ASYNC_FRAMES`): the
+  arena peak of `GET /fail` is 248 bytes, not 208, as the headers of two frames grew. We
+  took it as meant and corrected the test's number and the showcase's row (2026-12-28).
+  Change it back if you had wanted the frames smaller.
 - **A Raspberry Pi Pico 2 as one object** (2026-12-27, decision 0276): `pico2::computer`
   takes the list of what a program uses, and `vtr_pico2_image` makes the file that the
   board takes. Its start-up has run in QEMU on the `mps2-an505` board, nothing on a real
