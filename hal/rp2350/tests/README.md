@@ -128,8 +128,8 @@ the pins' table.
 ## rp2350_watchdog_test
 
 `watchdog_model.hpp` counts down in ticks, and notes the end and what would be reset
-(PSM's WDSEL). `watchdog_test.cpp` covers each call, times out of range, a tick that does
-not start, and a watchdog that already runs.
+(PSM's WDSEL). `rp2350_watchdog_test.cpp` covers each call, times out of range, a tick
+that does not start, and a watchdog that already runs.
 
 ## Equivalent mutants
 

@@ -3256,7 +3256,23 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             - [x] Inputs, I2C and text on a serial port as parts of the list
                   (`pico2_wires_test`), and the lamp of `ti`'s guide as a whole program,
                   `pico2_heat_lamp` (`ti_lamp_pico2_test`). Not on a board.
-            - [ ] PWM, the watchdog and sound as parts of the list.
+            - [x] PWM and the watchdog as parts of the list (`pico2_pwm_test`), and the
+                  fan of `pwm`'s guide as a whole program, `pico2_cooler`
+                  (`pwm_pico2_test`). Not on a board.
+            - [ ] Sound as a part of the list, a batch of its own:
+                  `pico::i2s_out<20, 18>`, so that `play_a440` of `i2s`'s guide runs as it
+                  is. `hal/rp2350` has the PIO and DMA drivers and no I2S. Known from the
+                  design:
+                  - DMA does not wind a read address back. So a channel is chained to the
+                    next half only once that half is filled, or a late program plays what
+                    lies behind the buffer. A half is 10 ms.
+                  - A part lets go of what it took in its destructor, when a later part's
+                    start throws, and in the panic path: a DMA channel and a state machine
+                    too, which go on by themselves. To be tested before the rest.
+                  - The compiler does not count state machines and DMA channels: `start()`
+                    refuses a second taker by name.
+                  - `say` holds the core 87 microseconds for each character that the port
+                    has no room for: 10 ms are 115 of them.
             - [ ] The GPSDO HAT's start-up leaves an earlier program's DMA, second core
                   and pins running after a debugger's restart.
                   `rp2350::end_earlier_program`, which the Pico 2's start-up calls, is
