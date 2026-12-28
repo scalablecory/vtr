@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -77,6 +78,7 @@ struct record_life {
   bool leaving = false; // it said goodbye, or another took its place: its last second
 
   [[nodiscard]] bool alive(time::instant now) const noexcept { return now < until; }
+  [[nodiscard]] bool stays(time::instant now) const noexcept { return alive(now) && !leaving; }
 
   // Heard with this time to live. The next question is the caller's to plan.
   void believe(std::uint32_t seconds, time::instant now) noexcept {
@@ -121,6 +123,12 @@ struct record_life {
   }
 };
 
+// Whether the data of a TXT record are what a service without a text sends: a single zero byte
+// (RFC 6763 6.1), or, against that, none.
+constexpr bool says_nothing(std::span<const std::byte> text) noexcept {
+  return std::ranges::all_of(text, [](std::byte each) { return each == std::byte{0}; });
+}
+
 inline std::span<const std::uint8_t> bytes_of(const dns::name& name) noexcept {
   return {name.bytes, name.size};
 }
@@ -141,43 +149,65 @@ struct sender : hash_node {
 struct by_time : time::timer_node {};
 struct by_order : time::timer_node {};
 
+// The questions for one part that a service or a host lacks. Each part has pauses of its own, so
+// that a word of the owner about one does not hold up the other.
+struct missing_part {
+  static constexpr time::duration first_wait = time::seconds(1), longest_wait = time::seconds(3600);
+
+  time::instant ask = time::instant::max(); // the next question; max(): it is not lacked
+  time::instant none_until{}; // its owner said that it is not there: no question before then
+  time::duration wait{};      // the pause after that question
+
+  [[nodiscard]] bool lacked() const noexcept { return ask != time::instant::max(); }
+  // When the question is due; max(): never.
+  [[nodiscard]] time::instant due() const noexcept {
+    return lacked() ? std::max(ask, none_until) : ask;
+  }
+  // It was asked for already, since it is lacked.
+  [[nodiscard]] bool repeats() const noexcept { return wait != first_wait; }
+  // What its owner said is not so any more. asked() still sees how long that held a question up.
+  void may_be_there(time::instant now) noexcept { none_until = std::min(none_until, now); }
+  void asked(time::instant now) noexcept {
+    // Each pause is twice the last one at least (5.2), also after one that its owner's word made
+    // longer. The question before this one went out half of `wait` before `ask`.
+    if (repeats() && none_until > ask)
+      wait = std::min((now - ask) * 2 + wait, longest_wait);
+    ask = now + wait;
+    wait = std::min(wait * 2, longest_wait);
+  }
+};
+
 // What questions are about: a service or a host.
 struct subject : hash_node, by_time, by_order {
   // The orders of questions: records that end soon, the first ones, the repeated ones.
   static constexpr std::int64_t first_ones = std::int64_t{1} << 61, repeated = first_ones * 2;
 
   sender* from = nullptr;
-  time::instant ask_missing = time::instant::max(); // for the parts that it lacks; max(): never
-  time::instant none_until{};    // its owner said that what it lacks is not there: not before then
-  time::duration missing_wait{}; // the pause after that question
-  std::int64_t turn = 0;         // of its first question among the others; 0: none given yet
+  // Of a service its place (SRV) and its text, of a host its IPv4 and its IPv6 addresses.
+  std::array<missing_part, 2> parts{};
+  std::int64_t turn = 0; // of its first question among the others; 0: none given yet
   bool is_host = false;
-  bool repeats = false; // what it lacks was asked for already
 
-  // When the question about what it lacks is due; max(): never.
+  // When the next question about what it lacks is due; max(): never.
   [[nodiscard]] time::instant missing_due() const noexcept {
-    return ask_missing == time::instant::max() ? ask_missing : std::max(ask_missing, none_until);
+    return std::min(parts[0].due(), parts[1].due());
+  }
+  // Whether what is due now has a part that was not asked for yet.
+  [[nodiscard]] bool asks_first(time::instant now) const noexcept {
+    return std::ranges::any_of(
+        parts, [&](const missing_part& part) { return part.due() <= now && !part.repeats(); });
   }
   // It lacks a part, or (not `lacks`) no more: when that is asked for.
-  void lack(bool lacks, time::instant ask) noexcept {
+  void lack(std::size_t which, bool lacks, time::instant ask) noexcept {
+    missing_part& part = parts[which];
     if (!lacks) {
-      ask_missing = time::instant::max();
-    } else if (ask_missing == time::instant::max()) {
-      ask_missing = ask;
-      missing_wait = time::seconds(1);
-      repeats = false;
-      turn = 0;
+      part.ask = time::instant::max();
+    } else if (!part.lacked()) {
+      part.ask = ask;
+      part.wait = missing_part::first_wait;
+      if (const missing_part& other = parts[1 - which]; !other.lacked() || other.repeats())
+        turn = 0;
     }
-  }
-  void asked_missing(time::instant now) noexcept {
-    // Each pause is twice the last one at least (5.2), also after one that its owner's word made
-    // longer. The question before this one went out half of missing_wait before ask_missing.
-    if (repeats && none_until > ask_missing)
-      missing_wait =
-          std::min((now - ask_missing) * 2 + missing_wait, time::duration(time::seconds(3600)));
-    ask_missing = now + missing_wait;
-    missing_wait = std::min(missing_wait * 2, time::seconds(3600)); // (5.2)
-    repeats = true;
   }
 };
 

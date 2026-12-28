@@ -340,7 +340,7 @@ void browse_table<Memory, Note>::doubt(time::instant now, time::duration rest) n
     service* const next = s->after;
     if (host* const h = s->at; h != nullptr && &h->services.front() == s) { // each host once
       h->ask_at = {never, never};
-      h->no_address = {};
+      h->parts[0].none_until = h->parts[1].none_until = {};
       h->rest_asked = 0;
       for (host_address* a = h->addresses; a != nullptr; a = a->next) {
         a->life.doubt(now, rest, never);
@@ -348,7 +348,7 @@ void browse_table<Memory, Note>::doubt(time::instant now, time::duration rest) n
       }
       arrange(*h, now);
     }
-    s->none_until = {};
+    s->parts[0].none_until = s->parts[1].none_until = {};
     s->ptr.doubt(now, rest, never);
     s->srv.doubt(now, rest, s->port == 0 ? never : ask);
     s->said.doubt(now, rest, s->port == 0 ? never : ask);

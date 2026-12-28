@@ -210,7 +210,7 @@ public:
       store_be32(out_.data() + pos_, v), pos_ += 4;
   }
   void bytes(std::span<const std::byte> b) noexcept {
-    if (room(b.size())) {
+    if (!b.empty() && room(b.size())) { // an empty one may have no address, which memcpy wants
       std::memcpy(out_.data() + pos_, b.data(), b.size());
       pos_ += b.size();
     }

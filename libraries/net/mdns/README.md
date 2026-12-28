@@ -180,10 +180,15 @@ what to send, what is new and when to look again. A responder's observer with
   several of these, once. A part that is missing is asked for after a second, then after
   twice the pause each time, up to an hour.
 - What its owner says that it has not, in an NSEC record (6.1), is not asked for: an
-  address of a kind, a place, or a text, without which the service is told of at once
-  then. That is believed for as long as the record says, for two minutes at the most, and
-  never against a record that is known and alive; an NSEC of another form than the one
-  that the standard asks everybody to read is passed over.
+  address of a kind, a place, or a text. So a service without a text is told of at once,
+  not after 1.3 s, and a host without an address costs the network no questions; the
+  search for a printer that sends its address with its name is no sooner for it. That is
+  believed for as long as the record says, for two minutes at the most, for each of these
+  by itself, and never against a record that is known and alive. Then the part is asked
+  for again, a text twice: anybody in the network can send such a record. An NSEC of
+  another form than the one that the standard asks everybody to read is passed over.
+- A text that nobody sends is asked for twice, and then counts as empty for good, until
+  one comes: a device that has none is not asked all day.
 - A host is asked for once, however many services are there. One that said only an address
   which it gave itself (169.254.x.x, `fe80::`) is asked twice whether it has others.
 - A service is told of once it is whole: name, host, port and an address. A goodbye counts
@@ -201,8 +206,8 @@ what to send, what is new and when to look again. A responder's observer with
 - After `doubt()` (the computer slept, the cable was out) what is known ends within the
   time given unless it is heard again, and is not sent as a known answer meanwhile, so
   that who has it answers (10.4).
-- Each service takes one block of 440 bytes from `Memory`, the frame pool unless the
-  program names another, and one for its text; each host one of 520, and one for each
+- Each service takes one block of 464 bytes from `Memory`, the frame pool unless the
+  program names another, and one for its text; each host one of 528, and one for each
   address; all go back with the table. Their number has no bound but the memory, unless
   the program sets `browse_config::most`; then one source address may have more than half
   of them only until another needs one. When all are taken, the one that has been
@@ -340,7 +345,7 @@ constructor and `set_services` do not throw.
   (`tests/mdns_browse_hosts_test.cpp`); `addresses_in`; the entries of a text
   (`tests/mdns_text_test.cpp`); who gets a place or memory that is free again, and what
   many addresses cost (`tests/mdns_browse_places_test.cpp`); what an owner says that it
-  has not (`tests/mdns_browse_none_test.cpp`) (104 cases).
+  has not (`tests/mdns_browse_none_test.cpp`) (110 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that

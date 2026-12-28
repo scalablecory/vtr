@@ -351,8 +351,6 @@ private:
     std::uint32_t wanted = 0; // services that are there but for its addresses
     // When its addresses are asked for again: the IPv4 ones, and those of IPv6.
     std::array<time::instant, 2> ask_at{time::instant::max(), time::instant::max()};
-    // For so long it has none of a kind, as it said itself, and none was heard since.
-    std::array<time::instant, 2> no_address{};
     std::uint8_t rest_asked = 0; // how often, with an address, for those it might have besides
     bool changed = false;        // while a message is read: its services are to hear of it
     [[nodiscard]] bool located(time::instant now) const noexcept {
@@ -361,10 +359,10 @@ private:
           return true;
       return false;
     }
-    // Whether it has an address of this kind: 0, IPv4; 1, IPv6.
+    // Whether it has an address of this kind, 0 IPv4 and 1 IPv6, that has not said goodbye.
     [[nodiscard]] bool has_kind(std::size_t kind, time::instant now) const noexcept {
       for (const host_address* a = addresses; a != nullptr; a = a->next)
-        if (a->address.is_v4_mapped() == (kind == 0) && a->life.alive(now))
+        if (a->address.is_v4_mapped() == (kind == 0) && a->life.stays(now))
           return true;
       return false;
     }
@@ -379,7 +377,8 @@ private:
     std::uint16_t text_size = 0;
     std::uint16_t port = 0; // 0 once `srv` was heard: a name that is only kept (RFC 6763 8)
     std::uint8_t type = 0;
-    std::uint8_t text_asked = 0;   // how often, before it was first heard
+    std::uint8_t text_asked = 0;   // how often, before it was first heard or since text_denied
+    bool text_denied = false;      // its owner said that it has none: asked for after that time
     time::instant text_by{};       // from then on the service is whole without one; past once heard
     time::instant lacking_since{}; // while incomplete
     host_addresses told_at{};
@@ -494,10 +493,14 @@ private:
   // The type's question was asked, by this host or by another: whatever was due `by` then is not
   // asked for again before its next time.
   [[gnu::cold]] void type_asked(std::size_t type, time::instant now, time::instant by) noexcept;
-  // Whether its text is still to be asked for: it never came, or its time ran out.
+  // Whether its text is still to be asked for: it never came, or its time ran out, or its owner
+  // said that there is none, which is believed for a time only.
   [[nodiscard]] bool lacks_text(const service& s, time::instant now) const noexcept {
-    return texts_ && !s.said.alive(now) && (s.said.ttl != 0 || s.text_by == time::instant::max());
+    return texts_ && !s.said.alive(now) &&
+           (s.said.ttl != 0 || s.text_denied || s.text_by == time::instant::max());
   }
+  // Which parts it lacks now: those that it did not lack are asked for soon.
+  [[gnu::cold]] void lack(subject& what, bool first, bool second, time::instant now) noexcept;
   // Reports the service when it became whole or ceased to be, or when it is and `changed`.
   void look_whole(service& s, bool changed, time::instant now) noexcept;
   // The host's addresses changed.

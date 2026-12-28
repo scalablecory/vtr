@@ -183,8 +183,141 @@ TEST_CASE("mdns-browse-none: a text whose time ran out, and that is no more, is 
   CHECK_EQ(f.blocks, blocks - 1);
   REQUIRE(f.news.size() == news + 1);
   CHECK(f.news.back().what == service_change::moved);
-  f.run(seconds(600));
+  f.run(milliseconds(119'990));
   CHECK_EQ(how_often(f, service, dns::type_txt, heard), 0u);
+}
+
+TEST_CASE("mdns-browse-none: that a service has no text is believed for two minutes at the most, "
+          "and then asked twice; nobody can take a text away for good") {
+  enum class way : std::uint8_t { waits, lists_it, takes_it_back };
+  for (const std::uint32_t ttl : {1u, 120u, 86400u})
+    for (const way how : {way::waits, way::lists_it, way::takes_it_back}) {
+      follower f(with({.texts = true}));
+      f.hear(half()
+                 .ptr(service, 86400)
+                 .srv(service, host, 631, 86400)
+                 .a(host, laser, 86400)
+                 .txt(service, "\x01x", 86400));
+      f.run(seconds(5));
+      // From anybody: the text says goodbye, and then there is none.
+      f.hear(message().txt(service, "\x01x", 0), 66);
+      f.run(milliseconds(1010));
+      f.hear(message().has_only(service, {dns::type_srv}, ttl), 66);
+      CHECK_EQ(text_of(f), "");
+      std::int64_t first = std::min(ttl, 120u) * 1000;
+      const instant heard = f.now;
+      if (how != way::waits) {
+        f.run(milliseconds(500));
+        f.hear(how == way::lists_it
+                   ? message().has_only(service, {dns::type_srv, dns::type_txt}, 120)
+                   : message().has_only(service, {}, 0));
+        first = 500;
+      }
+      f.run(seconds(200));
+      const auto times = f.times(service, dns::type_txt, heard);
+      REQUIRE(times.size() == 2); // who does not answer the second has none
+      CHECK(times[0] >= first && times[0] <= first + 120);
+      CHECK(times[1] >= times[0] + 999 && times[1] <= times[0] + 1200);
+      f.hear(message().txt(service, "\x01x"));
+      CHECK_EQ(text_of(f), "\x01x");
+    }
+}
+
+TEST_CASE("mdns-browse-none: a text that says nothing, in either form, and none at all are the "
+          "same to who follows the service") {
+  using namespace std::string_view_literals;
+  for (const auto nothing : {""sv, "\0"sv}) {
+    follower f(with({.texts = true}));
+    f.hear(half()
+               .ptr(service, 86400)
+               .srv(service, host, 631, 86400)
+               .a(host, laser, 86400)
+               .txt(service, nothing, 60));
+    CHECK_EQ(f.news.size(), 1u);
+    f.run(seconds(70)); // its time is over
+    f.hear(message().has_only(service, {dns::type_srv}));
+    f.hear(message().txt(service, "\0"sv, 60));
+    f.hear(message().txt(service, ""sv, 60).a(host, laser, 86400));
+    f.run(seconds(5));
+    CHECK_EQ(f.news.size(), 1u);
+    f.run(seconds(2));
+    f.hear(message().txt(service, "\x01x", 60));
+    REQUIRE(f.news.size() == 2);
+    CHECK(f.news.back().what == service_change::moved);
+  }
+}
+
+TEST_CASE("mdns-browse-none: one kind of address that is denied is asked for when that time is "
+          "over, and the other in its own time") {
+  for (const std::uint16_t denied : {dns::type_a, dns::type_aaaa}) {
+    const std::uint16_t other_kind = denied == dns::type_a ? dns::type_aaaa : dns::type_a;
+    follower f(with({.ipv6 = true})), plain(with({.ipv6 = true}));
+    for (follower* one : {&f, &plain}) {
+      one->hear(half().ptr(service, 86400).srv(service, host, 631, 86400));
+      one->run(seconds(2040)); // the questions are half an hour apart by now
+    }
+    const instant heard = f.now;
+    f.hear(message().has_only(host_name, {other_kind}), 66);
+    for (follower* one : {&f, &plain})
+      one->run(seconds(8000));
+    const auto usual = plain.times(host_name, denied, heard);
+    REQUIRE(usual.size() >= 2 && usual[0] < 120'000);
+    CHECK(f.times(host_name, other_kind, heard) == plain.times(host_name, other_kind, heard));
+    const auto times = f.times(host_name, denied, heard);
+    REQUIRE(times.size() >= 2);
+    CHECK_EQ(times[0], 120'000);
+  }
+}
+
+TEST_CASE("mdns-browse-none: whoever says, unsays and repeats what a name has not brings no "
+          "question sooner than twice the last pause (RFC 6762 5.2)") {
+  std::mt19937_64 dice(3);
+  const auto roll = [&](unsigned n) { return static_cast<unsigned>(dice() % n); };
+  std::size_t asked = 0;
+  for (int run = 0; run < 300; ++run) {
+    follower f(with({.ipv6 = true, .texts = true}));
+    // One service whose host has no address, and one that has no place.
+    const dns::name lost = instance("Lost");
+    f.hear(half().ptr(service, 86400).srv(service, host, 631, 86400).ptr(lost, 86400));
+    const instant heard = f.now;
+    while (f.now < heard + seconds(6000)) {
+      const std::uint32_t ttl = std::array<std::uint32_t, 5>{0, 1, 5, 60, 120}[roll(5)];
+      message m;
+      if (roll(2) == 0)
+        m.has_only(host_name,
+                   {roll(2) == 0 ? dns::type_a : dns::type_txt,
+                    roll(2) == 0 ? dns::type_aaaa : dns::type_txt},
+                   ttl);
+      else
+        m.has_only(lost, {roll(2) == 0 ? dns::type_srv : dns::type_a}, ttl);
+      f.hear(m, 1 + roll(3));
+      f.run(milliseconds(roll(3) == 0 ? roll(300'000) : roll(3000)));
+    }
+    for (const auto& [name, type] :
+         {std::pair(host_name, dns::type_a), std::pair(host_name, dns::type_aaaa),
+          std::pair(lost, dns::type_srv), std::pair(lost, dns::type_txt)}) {
+      const auto times = f.times(name, type, heard);
+      asked += times.size();
+      for (std::size_t i = 2; i < times.size(); ++i) // the times are cut to a millisecond
+        REQUIRE(times[i] - times[i - 1] + 2 >=
+                std::min(2 * (times[i - 1] - times[i - 2]), std::int64_t{3600'000}));
+    }
+  }
+  CHECK(asked > 300u * 3 * 5);
+}
+
+TEST_CASE("mdns-browse-none: an address that says goodbye in the message that denies it is not "
+          "asked for meanwhile") {
+  follower f(with({}));
+  f.hear(half().ptr(service, 86400).srv(service, host, 631, 86400).a(host, laser, 86400));
+  f.run(seconds(5));
+  f.hear(message().a(host, laser, 0).has_only(host_name, {}));
+  const instant heard = f.now;
+  f.run(milliseconds(119'990));
+  CHECK_EQ(f.news.size(), 2u);
+  CHECK_EQ(how_often(f, host_name, dns::type_a, heard), 0u);
+  f.run(seconds(1));
+  CHECK_EQ(how_often(f, host_name, dns::type_a, heard), 1u);
 }
 
 TEST_CASE("mdns-browse-none: a pointer whose name has no place is left alone, and complete as soon "
@@ -199,12 +332,12 @@ TEST_CASE("mdns-browse-none: a pointer whose name has no place is left alone, an
     const instant heard = f.now;
     f.run(seconds(100));
     CHECK_EQ(how_often(f, service, dns::type_srv, heard), says_so ? 0u : 7u);
+    // The text, which it has, is asked for all the same: twice.
+    CHECK_EQ(how_often(f, service, dns::type_txt, heard), 2u);
     f.hear(message().srv(service, host, 631));
     const instant placed = f.now;
     f.run(milliseconds(1500));
     CHECK(how_often(f, host_name, dns::type_a, placed) >= 1u);
-    if (says_so) // the pause was for the place: the text is asked for now
-      CHECK(how_often(f, service, dns::type_txt, placed) >= 1u);
     f.hear(message().a(host, laser).txt(service, "\x01x"));
     REQUIRE(f.news.size() == 1);
   }
@@ -255,6 +388,19 @@ TEST_CASE("mdns-browse-none: it is taken back by a goodbye, by a record that is 
     f.run(seconds(2));
     CHECK(how_often(f, host_name, dns::type_a, since) >= 1u);
     CHECK(how_often(f, host_name, dns::type_aaaa, since) >= 1u);
+  }
+}
+
+TEST_CASE("mdns-browse-none: a place too is asked for once its denial says goodbye") {
+  for (const bool goodbye : {false, true}) {
+    follower f(with({}));
+    f.hear(message().ptr(service, 86400).has_only(service, {}));
+    f.run(seconds(5));
+    const instant since = f.now;
+    if (goodbye)
+      f.hear(message().has_only(service, {}, 0));
+    f.run(seconds(2));
+    CHECK_EQ(how_often(f, service, dns::type_srv, since), goodbye ? 2u : 0u);
   }
 }
 

@@ -166,7 +166,7 @@ void browse_table<Memory, Note>::on_service(std::span<const std::byte> message,
     s->port = offered_at;
   }
   if (!detail::is_goodbye(rr.ttl))
-    s->none_until = {};
+    s->parts[0].none_until = {};
   heard_again(*s, s->srv, rr.ttl, !same, now);
 }
 
@@ -204,12 +204,15 @@ bool browse_table<Memory, Note>::keep_text(service& of, std::span<const std::byt
     }
     std::memcpy(data, text.data(), text.size());
   }
+  // One without a text says so in either of two ways: from one to the other nothing changes.
+  if (!detail::says_nothing(text) || !detail::says_nothing({of.text_data, of.text_size}))
+    of.text_new = true;
   if (of.text_data != nullptr)
     detail::give_block(memory_, of.text_data, of.text_size, 1);
   of.text_data = data;
   of.text_size = static_cast<std::uint16_t>(text.size());
   of.text_by = {};
-  of.text_new = true;
+  of.text_denied = false;
   return true;
 }
 
@@ -230,7 +233,9 @@ void browse_table<Memory, Note>::on_text(const dns::reader::record& rr,
       return;
     }
   }
-  heard_again(*s, s->said, rr.ttl, !same, now);
+  if (!detail::is_goodbye(rr.ttl))
+    s->parts[1].none_until = {};
+  heard_again(*s, s->said, rr.ttl, !same && s->text_new, now);
 }
 
 template <alloc::allocator Memory, class Note>
@@ -274,7 +279,7 @@ void browse_table<Memory, Note>::on_address(const dns::reader::record& rr,
     h->changed = true;
   }
   if (!detail::is_goodbye(rr.ttl))
-    h->no_address[address.is_v4_mapped() ? 0 : 1] = {};
+    h->parts[address.is_v4_mapped() ? 0 : 1].none_until = {};
   record_life& life = a->life;
   const bool left = life.leaving;
   life.believe(rr.ttl, now);
@@ -321,26 +326,35 @@ void browse_table<Memory, Note>::on_types_there(std::span<const std::byte> messa
   const auto there = detail::types_there::read(message, rr.rdata);
   if (!there)
     return;
-  const time::instant until = detail::is_goodbye(rr.ttl)
-                                  ? now
-                                  : now + time::seconds(std::min(rr.ttl, detail::longest_none));
+  const bool goodbye = detail::is_goodbye(rr.ttl);
+  // Whether a part is believed not to be there; `known`: there is one, whatever this says.
+  const auto believe_none = [&](detail::missing_part& part, std::uint16_t type, bool known) {
+    const bool none = !goodbye && !there->has(type) && !known;
+    if (none)
+      part.none_until = now + time::seconds(std::min(rr.ttl, detail::longest_none));
+    else
+      part.may_be_there(now);
+    return none;
+  };
   if (host* const h = find_host(rr.rname)) {
-    for (const std::size_t kind : {0, 1})
-      h->no_address[kind] =
-          there->has(kind == 0 ? dns::type_a : dns::type_aaaa) || h->has_kind(kind, now)
-              ? time::instant{}
-              : until;
+    believe_none(h->parts[0], dns::type_a, h->has_kind(0, now));
+    believe_none(h->parts[1], dns::type_aaaa, h->has_kind(1, now));
     arrange(*h, now);
   }
   service* const s = find(rr.rname);
-  if (s == nullptr || detail::is_goodbye(rr.ttl))
+  if (s == nullptr)
     return;
-  s->none_until = there->has(dns::type_srv) || s->srv.alive(now) ? time::instant{} : until;
+  believe_none(s->parts[0], dns::type_srv, s->srv.stays(now));
   bool another = false;
-  if (!there->has(dns::type_txt) && lacks_text(*s, now)) {
-    another = s->text_size != 0; // the last one, whose time ran out
-    (void)keep_text(*s, {});     // that takes no memory
+  if (believe_none(s->parts[1], dns::type_txt, s->said.stays(now)) &&
+      (s->said.leaving || lacks_text(*s, now))) {
+    another = !detail::says_nothing({s->text_data, s->text_size}); // the last one
+    if (another)
+      (void)keep_text(*s, {}); // that takes no memory
     s->said = {};
+    s->text_by = {};
+    s->text_denied = true;
+    s->text_asked = 0;
   }
   if (arrange(*s, now))
     look_whole(*s, another, now);
