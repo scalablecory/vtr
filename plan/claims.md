@@ -507,6 +507,11 @@ Claude's reading, the protocol both leads follow:
   is held, a wire that is turned round said once, and a sound as a function of frames.
   What stays: corrections and the open sub-items, in `libraries/platform/serial-bus`,
   `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
+- **PC lead, a Pico 2 in one object** (2026-12-27, 12m's `rp2350::board` and the open
+  sub-items of `i2c`, `spi`, `adc`, `pwm`, `i2s`, `gpio` and `serial-bus` that it closes):
+  decision 0276, `hal/rp2350`, those libraries, the TMP117's driver in `hal/ti`, and a
+  start-up and an image for the Pico 2 in new files. `platforms/rp2350-gpsdo-hat` is
+  changed only where a call has a new form.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): has landed: kept https connections, a body from a file or in pieces,
   and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What
