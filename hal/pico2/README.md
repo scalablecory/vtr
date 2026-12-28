@@ -114,11 +114,17 @@ The watchdog takes up to 16.7 seconds.
 - **An unmasked interrupt**: a program that unmasks interrupts panics with the first one.
 - **A program that hangs still decides**: its pins stay as it left them, and a PWM pin
   goes on by itself, so a heater stays as warm as it was set. Put `watchdog` in the list
-  and start it in the task whose work matters.
+  and start it in the task whose work matters. Two tasks that both start it hide each
+  other's hang. A program that hangs before the first `start`, as in a constructor, is not
+  restarted; its pins have their levels of the list then.
 - **A pin before the program starts**: after power-on nothing drives it but the chip's
   weak pull-down. A heater or a motor needs a resistor on the board that pulls its input
-  to the safe side. After the watchdog's restart a pin keeps driving its last level until
-  the program's start-up runs, and no resistor changes that.
+  to the safe side.
+- **A pin while the watchdog restarts the board** goes on driving the level that it had at
+  that instant, and no resistor changes that. One that PWM switches may stand high,
+  however short its pulses were. The program's start-up ends it: before any constructor it
+  puts each pin at its level of the list. When a program has computers of two different
+  lists, it pulls the pins down instead, until `start()`.
 - **A crystal that dies while the program runs** takes the program's timer along, and the
   watchdog, which counts by the same crystal: the program sleeps for ever, its pins as it
   left them. What must not go on then needs a guard outside the chip.
@@ -147,10 +153,11 @@ The watchdog takes up to 16.7 seconds.
 - `pico2_pwm_test` (13 cases): a pin's duty before, after and at the end, inverted ones
   and ones that rest high, two pins of one counter, a change that sleeps until its period
   begins; the watchdog in time, late, and with a time that it cannot count.
-- `pico2_ends_test` (9 cases): the pins after a panic and after the end; a debugger that
-  holds the other core, a timer that stands still, a start that is tried again, and one
-  that is missing; what a debugger's restart leaves running, a second core that does not
-  stop, and a pin that a reset has frozen.
+- `pico2_ends_test` (12 cases): the pins after a panic, after the end, and after the
+  watchdog's restart at forty instants of a PWM signal; a debugger that holds the other
+  core, a timer that stands still, a start that is tried again, and one that is missing;
+  what a debugger's restart leaves running, clocks that were switched off for the sleep, a
+  second core that does not stop, and a pin that a reset has frozen.
 - `pico2_crossing_runs`: the example's lights, second by second.
 - `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform.
 - The mutations: `tests/mutations.json`.

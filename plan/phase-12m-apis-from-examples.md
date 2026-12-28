@@ -3357,10 +3357,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             (decision 0274; `vtr/pwm/inverted.hpp`).
       - [ ] `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the
             addresses of the chip's blocks. Wanted: a board that knows its own.
-      - [ ] The guide's fan reads a TMP117 by its register numbers, since
-            `ti::tmp117::sensor` is for a synchronous bus. So it does not ask for the
-            chip's identity, and writes its settings to whatever answers at 0x48. Wanted:
-            that driver on `i2c` too.
+      - [x] The guide's fan reads its TMP117 with `ti::tmp117::thermometer`, which asks for
+            the chip's identity before it writes to it. It is a program for a Pico 2 too
+            (`pico2_cooler`, `pwm_pico2_test`).
       - [x] Its errors have a text each.
       - Holds 2: a waveform is said in hertz and parts, or as a pulse.
       - Holds 4: what a servo, a lamp and a fan need is there; the rest is in "Not

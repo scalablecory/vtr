@@ -2,7 +2,8 @@
    2.2.3; Pico 2 datasheet for its size), where the boot ROM finds the vector table and the
    IMAGE_DEF block, data in the chip's striped SRAM (512 KB). .data is loaded with the code and
    copied at reset. The two 4 KB banks after the striped SRAM are left alone.
-   Mirrored in platforms/mps2-an505/link.ld but for the addresses and .image_def: change both. */
+   Mirrored in platforms/mps2-an505/link.ld but for the addresses, .image_def and .pico2_lists:
+   change both. */
 /* The boot ROM reads the reset vector from the table. The ELF's entry is for a debugger that
    starts a program there. */
 ENTRY(vtr_pico2_reset)
@@ -17,6 +18,13 @@ SECTIONS
   .vectors : ALIGN(1024) { KEEP(*(.vectors)) } > CODE
   .image_def : ALIGN(4) { __image_def = .; KEEP(*(.image_def)) } > CODE
   .text : { *(.text .text.*) } > CODE
+  /* The levels that the program's list gives its pins, for the start-up (src/board.cpp): each
+     vtr::pico2::detail::listed_levels<...> of hal/pico2's rest.hpp that start() refers to. */
+  .pico2_lists : ALIGN(4) {
+    __pico2_lists_start = .;
+    *(.rodata._ZN3vtr5pico26detail13listed_levelsI*)
+    __pico2_lists_end = .;
+  } > CODE
   /* Its bounds tell libraries/core/cxxabi's stdexcept.cpp which texts are the image's own. */
   .rodata : ALIGN(4) { __rodata_start = .; *(.rodata .rodata.*) __rodata_end = .; } > CODE
   /* The build id (decision 0107 item 10), as in tools/image-builder/uefi.ld. */

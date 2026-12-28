@@ -86,6 +86,13 @@ struct usb_ctrl : regs::reg<0x060, std::uint32_t, regs::access::rw> {};
 struct usb_div : regs::reg<0x064, std::uint32_t, regs::access::rw> {};
 struct adc_ctrl : regs::reg<0x06c, std::uint32_t, regs::access::rw> {};
 struct adc_div : regs::reg<0x070, std::uint32_t, regs::access::rw> {};
+// Which clocks run while a processor is awake, and while both sleep (6.5.1, 6.5.2, Tables 619 to
+// 622): a bit per clock, all of them set after power-on.
+inline constexpr std::uint32_t wake_en0 = 0x0ac, wake_en1 = 0x0b0, sleep_en0 = 0x0b4,
+                               sleep_en1 = 0x0b8;
+// CLK_SYS_RESUS_CTRL (Table 609): moves clk_sys to clk_ref when it stands still, and leaves it
+// there until CLEAR.
+inline constexpr std::uint32_t resus_ctrl = 0x084, resus_clear = 1u << 16;
 inline constexpr std::uint32_t ctrl_enabled = 1u << 28, ctrl_enable = 1u << 11,
                                ctrl_kill = 1u << 10, ctrl_auxsrc_shift = 5,
                                ctrl_auxsrc_mask = 7u << 5, div_int_shift = 16;

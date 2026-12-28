@@ -3,7 +3,8 @@
 // Time is told by tick(); the ticks themselves come from the TICKS block, which is not here.
 //
 // Not modelled: a trigger by the program and the pause for a debugger, whose bits are kept, and
-// the scratch registers: an access to one is a fault of `registers`.
+// the scratch registers but SCRATCH4, which is kept: an access to another is a fault of
+// `registers`.
 #pragma once
 
 #include <cstdint>
@@ -18,7 +19,8 @@ class watchdog_model {
 public:
   using sp = space<4>;
   sp registers;
-  sp psm; // the power-on state machine's registers
+  sp psm;    // the power-on state machine's registers
+  sp powman; // the power manager's BOOT0, the other place where the boot ROM looks
 
   // Whether the count reached its end. The chip would have started anew then; the model stands.
   bool ended = false;
@@ -31,6 +33,8 @@ public:
     registers.add(dog::ctrl::offset, 4, regs::access::rw, 7u << 24, &on_ctrl, nullptr, this);
     registers.add(dog::load::offset, 4, regs::access::wo, 0, nullptr, &on_load, this);
     registers.add<dog::reason>();
+    registers.add(dog::scratch4, 4, regs::access::rw, 0);
+    powman.add(dog::powman_boot0, 4, regs::access::rw, 0);
     psm.add<psm_regs::wdsel>();
     psm.add(psm_regs::frce_off::offset, 4, regs::access::rw, 0, nullptr, &on_force, this);
     psm.add(psm_regs::done::offset, 4, regs::access::ro, 0, &on_done, nullptr, this);
@@ -52,6 +56,13 @@ public:
     }
     left_ = 0;
     ended = true;
+  }
+  // What the chip's new start finds after its end: stopped, and the reason noted.
+  void begin_anew() noexcept {
+    registers.poke(watchdog_regs::ctrl::offset, 7u << 24);
+    registers.poke(watchdog_regs::reason::offset, watchdog_regs::reason_timer);
+    ended = core1_runs = false;
+    left_ = 0;
   }
   // Whether its end starts the whole chip anew, as the oscillators run on.
   [[nodiscard]] bool resets_all() const noexcept {

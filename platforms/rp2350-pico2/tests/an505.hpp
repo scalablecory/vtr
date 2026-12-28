@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vtr/cortex_m/cortex_m.hpp>
+#include <vtr/pico2/rest.hpp>
 #include <vtr/pico2/text_sink.hpp>
 
 namespace an505 {
@@ -78,9 +79,17 @@ extern "C" void vtr_pico2_begin() noexcept {
   for (volatile std::uint32_t* word = __bss_start; word < __bss_end; word = word + 1)
     *word = 0xdeadbeef;
   *const_cast<volatile std::uint32_t*>(__stack_bottom) = an505::begun_mark;
+#if defined(VTR_CASE_early)
+  asm volatile("udf #0"); // a fault while every variable is wrong
+#endif
 }
 // This one is said instead.
 extern "C" void vtr_pico2_rest() noexcept {
+#if defined(VTR_CASE_early)
+  // What the real one and the text after it read has its first value.
+  vtr::cortex_m::semihosting_exit(
+      vtr::pico2::console == nullptr && vtr::pico2::detail::resting == nullptr ? 33 : 35);
+#endif
   an505::to_uart("pins at rest\n", 13);
   if (an505::end_is_good)
     vtr::cortex_m::semihosting_exit(33);

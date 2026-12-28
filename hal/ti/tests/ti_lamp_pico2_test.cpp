@@ -61,8 +61,8 @@ TEST_CASE("lamp on a pico 2: when its time stands still the watchdog ends it") {
         part.celsius = 25;
         pico::basic_computer computer(board.chip(), heat_lamp::wires);
         board.at(milliseconds(20'500), [] { // for 20 seconds all was well
-          if (board.dog.ended || board.pins.level[17])
-            std::_Exit(1);
+          if (board.dog.ended || board.pins.level[17] || board.pins.transitions(17) < 38)
+            std::_Exit(1); // it was dark, and blinked once a second
           board.ticks.timer0.dead = true;
         });
         // Nothing wakes the program any more. The chip would start anew, and the lamp be lit.
@@ -100,7 +100,8 @@ TEST_CASE("lamp on a pico 2: a hung watch is noticed although the button's task 
         });
         board.at(milliseconds(5100), [] { board.pins.drive(4, ext::high); });
         board.at(milliseconds(9800), [] {
-          if (board.dog.ended || board.sleeps < slept + 3) // the press was seen, and its end
+          if (board.dog.ended || board.sleeps < slept + 3 || // the press was seen, and its end
+              !board.pins.level[17])                         // it hangs with the lamp lit
             std::_Exit(1);
         });
         board.at(milliseconds(10'200), [] { std::_Exit(board.dog.ended ? 0 : 2); });

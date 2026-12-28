@@ -9,7 +9,8 @@
 //   }
 //
 // At its end the whole chip goes through its start-up but for the two oscillators (7.3, 7.4):
-// the pins lose what the program set, and the boot ROM loads the program again.
+// the boot ROM begins the program again. **A pin keeps the level that it has at that instant**, and
+// drives it on (9.7), until software opens its pad: one that PWM switches stays high or low.
 //
 // What it does not see: its ticks come from the crystal, through the reference clock (8.5). **When
 // the crystal dies the count stops too.** A debugger that holds core 0, which runs the program,
@@ -30,6 +31,9 @@ namespace watchdog_regs {
 struct ctrl : regs::reg<0x00, std::uint32_t, regs::access::rw> {};
 struct load : regs::reg<0x04, std::uint32_t, regs::access::wo> {};
 struct reason : regs::reg<0x08, std::uint32_t, regs::access::ro> {};
+// The boot ROM looks here after a reset that was not power-on, and in the power manager's BOOT0: a
+// magic number in either has it begin another program than the flash's (5.2.4 and before it).
+inline constexpr std::uint32_t scratch4 = 0x1c, powman_boot0 = 0xd0;
 inline constexpr std::uint32_t ctrl_enable = 1u << 30;
 inline constexpr std::uint32_t ctrl_pause_dbg1 = 1u << 26; // core 1 held by a debugger stops it
 inline constexpr std::uint32_t load_most = 0xffffff;

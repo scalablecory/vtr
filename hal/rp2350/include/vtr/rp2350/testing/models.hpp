@@ -66,6 +66,15 @@ public:
       }
     count += counts;
   }
+  // As after a reset of the block.
+  void reset() noexcept {
+    namespace t = timer_regs;
+    s.poke(t::dbgpause::offset, 6);
+    for (const std::uint32_t cleared :
+         {t::armed::offset, t::inte::offset, t::intr::offset, t::intf::offset, t::source::offset})
+      s.poke(cleared, 0);
+    count = 0;
+  }
 
 private:
   static timer_model& self(void* c) noexcept { return *static_cast<timer_model*>(c); }
@@ -172,6 +181,13 @@ public:
       io.poke(gpio_regs::proc0_inte0 + 4 * bank, 0);
       io.poke(gpio_regs::proc0_intf0 + 4 * bank, 0);
     }
+    update();
+  }
+  // SIO goes with the processors' part of the chip, which the watchdog resets: no output, all low.
+  void reset_sio() noexcept {
+    using namespace gpio_regs;
+    for (const std::uint32_t bank : {sio_out, sio_hi_out, sio_oe, sio_hi_oe})
+      sio.poke(bank, 0);
     update();
   }
   [[nodiscard]] std::uint32_t ctrl(unsigned pin) const noexcept {

@@ -110,11 +110,17 @@ TEST_CASE("pico ends: an I2C transaction ends also when the timer stands still")
 }
 
 // As the start-up of an image does it (platforms/rp2350-pico2/src/board.cpp).
-static void end_earlier(sim_pico& board) {
+static void end_earlier(sim_pico& board, rp::pin_levels list = {}) {
   const auto chip = board.chip();
-  rp::end_earlier_program(chip.at(rp::base::resets), chip.at(rp::base::psm),
-                          chip.at(rp::base::watchdog), chip.at(rp::base::sio),
-                          chip.at(rp::base::pads_bank0));
+  rp::end_earlier_program<sim_pico::registers>(
+      {.resets = chip.at(rp::base::resets),
+       .psm = chip.at(rp::base::psm),
+       .watchdog = chip.at(rp::base::watchdog),
+       .powman = chip.at(rp::base::powman),
+       .clocks = chip.at(rp::base::clocks),
+       .pins = {chip.at(rp::base::io_bank0), chip.at(rp::base::pads_bank0),
+                chip.at(rp::base::sio)}},
+      list);
 }
 
 TEST_CASE("pico ends: what an earlier program left running ends when a debugger starts a new one") {
@@ -171,6 +177,79 @@ TEST_CASE("pico ends: a pin that a reset has frozen is let go") {
   end_earlier(board);
   CHECK(!board.pins.driven(12) && !board.pins.driven(40));
   CHECK(!board.pins.level[12] && !board.pins.level[40]); // pulled down
+}
+
+// A lamp that rests lit and a heater on PWM, over the watchdog's restart and the next start.
+TEST_CASE("pico ends: after the watchdog's restart the start-up puts each pin at rest") {
+  constexpr pico::parts list(pico::output<17, pico::high>, pico::pwm<4>, pico::watchdog);
+  constexpr rp::pin_levels levels{1u << 17 | 1u << 4, 1u << 17};
+  unsigned stood_high = 0, stood_low = 0;
+  for (int instant = 0; instant < 40; ++instant) {
+    sim_pico board;
+    {
+      pico::basic_computer hangs(board.chip(), list);
+      auto [lamp, heater, dog] = hangs.start();
+      lamp.write(false);
+      (void)hangs.run(set(heater, pwm::duty(1'000, 0.3)));
+      hangs.clock().wait_us(static_cast<std::uint32_t>(1'000 + 25 * instant));
+      board.restart_by_watchdog();
+      // Nobody decides: the lamp is dark, and the heater stands at what it had just then.
+      CHECK(!board.pins.level[17] && board.pins.driven(17) && board.pins.driven(4));
+      (board.pins.level[4] ? stood_high : stood_low) += 1;
+
+      const unsigned lamp_moved = board.pins.transitions(17);
+      end_earlier(board, levels);
+      CHECK(board.pins.level[17] && board.pins.driven(17));
+      CHECK(!board.pins.level[4] && board.pins.driven(4));
+      CHECK_EQ(board.pins.transitions(17), lamp_moved + 1);
+      const unsigned moved = board.pins.transitions(17) + board.pins.transitions(4);
+      pico::basic_computer computer(board.chip(), list);
+      auto [lit, cold, next] = computer.start();
+      CHECK(next.started_the_board());
+      CHECK(board.pins.level[17] && !board.pins.level[4]);
+      CHECK_EQ(board.pins.transitions(17) + board.pins.transitions(4), moved); // not once between
+    }
+    CHECK_EQ(board.in_reset + board.unknown, 0u);
+  }
+  CHECK(stood_high >= 8 && stood_high <= 16); // about 0.3 of them
+  CHECK_EQ(stood_high + stood_low, 40u);
+}
+
+TEST_CASE("pico ends: clocks that an earlier program switched off for the sleep run again") {
+  for (const bool ended : {false, true}) {
+    sim_pico board;
+    // It let only the bus and the memory run while it slept (datasheet 6.5.2).
+    auto tree = board.chip().at(rp::base::clocks);
+    tree.write<std::uint32_t>(rp::clocks_regs::sleep_en0, 1u << 6);
+    tree.write<std::uint32_t>(rp::clocks_regs::sleep_en1, 0x3ff << 4);
+    if (ended)
+      end_earlier(board);
+    pico::basic_computer computer(board.chip(), pico::watchdog);
+    auto [dog] = computer.start();
+    CHECK(!dog.started_the_board());
+    bool late = false;
+    vtr::io::cancel_source stop;
+    board.at(seconds(3), [&] {
+      late = true;
+      board.chip().at(rp::base::clocks).write<std::uint32_t>(rp::clocks_regs::sleep_en1, ~0u);
+    });
+    computer.run(pause(computer.time(), seconds(1)));
+    CHECK_EQ(late, !ended);
+  }
+}
+
+TEST_CASE("pico ends: no earlier program is begun by the next reset, or keeps the clock slow") {
+  sim_pico board;
+  board.clocks.resused = true;
+  board.chip().at(rp::base::watchdog).write<std::uint32_t>(rp::watchdog_regs::scratch4, 1);
+  board.chip().at(rp::base::powman).write<std::uint32_t>(rp::watchdog_regs::powman_boot0, 1);
+  end_earlier(board);
+  CHECK_EQ(board.dog.registers.peek(rp::watchdog_regs::scratch4), 0u);
+  CHECK_EQ(board.dog.powman.peek(rp::watchdog_regs::powman_boot0), 0u);
+  CHECK_EQ(board.clocks.clocks.peek(rp::clocks_regs::resus_ctrl), 0u);
+  pico::basic_computer computer(board.chip(), pico::led);
+  (void)computer.start();
+  CHECK_EQ(board.clocks.sys_hz(), std::uint64_t{pico::processor_hz});
 }
 
 TEST_CASE("pico ends: a second core that does not stop holds nobody up") {

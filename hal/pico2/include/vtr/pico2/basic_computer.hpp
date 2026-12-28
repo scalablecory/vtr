@@ -99,7 +99,7 @@ public:
     begun.of = nullptr;
     to_nvic(nvic::enable);
     started_ = true;
-    detail::resting = rest; // from here on the program can write to its pins
+    detail::resting = &rest; // from here on the program can write to its pins
     detail::blinks = 0;
     return std::tie(part<Wires>()...);
   }
@@ -163,8 +163,8 @@ private:
   static constexpr std::uint64_t lines = ((std::uint64_t{1} << alarm) | ... | Wires::interrupts);
   static constexpr std::uint32_t blocks =
       (rp2350::reset_bit(rp2350::block_reset::timer0) | ... | (Wires::blocks | Wires::shared));
-  static constexpr detail::rest_levels rest{(0u | ... | Wires::drives),
-                                            (0u | ... | Wires::rests_high)};
+  static constexpr const rp2350::pin_levels& rest =
+      detail::listed_levels<(0u | ... | Wires::drives), (0u | ... | Wires::rests_high)>;
 
   // The parts that started, when a later one threw.
   struct unfinished {
@@ -197,7 +197,7 @@ private:
   // The pins first: they are the program's own then, and what drove them can stop.
   void stop() noexcept {
     detail::to_rest(chip_, rest);
-    detail::resting = {};
+    detail::resting = nullptr;
     to_nvic(nvic::disable);
     (part<Wires>().stop(), ...);
     commons_.stop();

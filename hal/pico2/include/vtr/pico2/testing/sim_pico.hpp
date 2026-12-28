@@ -103,6 +103,15 @@ public:
   rp2350::testing::pwm_model pwm;
   // When it ends the chip would start anew. The board only notes that, and counts it as a fault.
   rp2350::testing::watchdog_model dog;
+  // What the end of the watchdog does to the chip, now: every block goes into its reset, and each
+  // pin keeps the level of this instant, one that PWM switches too. The clocks run on.
+  void restart_by_watchdog() noexcept {
+    write(rp2350::base::resets, rp2350::resets_regs::reset::offset, 0x1fff'3fff); // no PLL
+    pins.reset_sio();
+    dog.begin_anew();
+    enabled_ = pending_ = 0;
+    masked = false;
+  }
 
   // How much of the time a pin is high now, from 0 to 1. A pin that PWM drives is seen here, and
   // not in `pins.level`.
@@ -196,6 +205,8 @@ private:
       return act(dog.registers.bus(), no_reset);
     case at::psm:
       return act(dog.psm.bus(), no_reset);
+    case at::powman:
+      return act(dog.powman.bus(), no_reset);
     case at::uart0:
       return act(uart[0].model.bus(), bit(block_reset::uart0));
     case at::uart1:
@@ -236,6 +247,9 @@ private:
       return ticks.write(offset, value);
     if (block == nvic::base)
       return write_nvic(offset, value);
+    const bool may_close = block == rp2350::base::resets || block == rp2350::base::pads_bank0;
+    if (may_close) // a pad that closes keeps what PWM gives it now
+      detail::give_levels(pwm, pins);
     with(block, [&](auto bus, unsigned bit) {
       if (held(bit) && !is_pll(bit))
         ++in_reset;
@@ -244,6 +258,8 @@ private:
     });
     if (block == rp2350::base::resets)
       forget();
+    if (may_close)
+      pins.peripheral_out.fill(-1);
     look();
   }
   // What is in its reset has lost its state. Only the PLLs keep theirs, which the chip's do not.
@@ -253,28 +269,19 @@ private:
     const auto lost = [&](block_reset block, unsigned n = 0) {
       return held(static_cast<unsigned>(block) + n);
     };
-    if (lost(block_reset::timer0))
-      forget_timer();
+    if (lost(block_reset::timer0)) {
+      timer.reset();
+      part_ = 0;
+    }
     for (unsigned n = 0; n < 2; ++n) {
       if (lost(block_reset::i2c0, n))
         i2c[n].reset();
       if (lost(block_reset::uart0, n))
         uart[n].reset();
     }
+    pins.reset(lost(block_reset::io_bank0), lost(block_reset::pads_bank0));
     if (lost(block_reset::pwm))
       pwm.reset();
-    pins.reset(lost(block_reset::io_bank0), lost(block_reset::pads_bank0));
-  }
-  void forget_timer() noexcept {
-    namespace t = rp2350::timer_regs;
-    auto bus = timer.s.bus();
-    timer.s.poke(t::dbgpause::offset, 6);
-    bus.write<std::uint32_t>(t::armed::offset, 0xf);
-    bus.write<std::uint32_t>(t::inte::offset, 0);
-    bus.write<std::uint32_t>(t::intr::offset, 0xf);
-    bus.write<std::uint32_t>(t::source::offset, 0);
-    timer.count = 0;
-    part_ = 0;
   }
   static constexpr bool is_pll(unsigned bit) noexcept {
     return bit == static_cast<unsigned>(rp2350::block_reset::pll_sys) ||
@@ -319,12 +326,19 @@ private:
 
   // The timer's counts in one second.
   [[nodiscard]] std::uint64_t counts_hz() const noexcept {
-    if (held(static_cast<unsigned>(rp2350::block_reset::timer0)))
+    if (held(static_cast<unsigned>(rp2350::block_reset::timer0)) || !runs(1u << 19))
       return 0;
     if ((timer.s.peek(rp2350::timer_regs::source::offset) & 1u) != 0)
       return clocks.sys_hz();
-    return ticks.timer0.hz(clocks.ref_hz());
+    return runs(3u << 17) ? ticks.timer0.hz(clocks.ref_hz()) : 0;
   }
+  // Whether the gates let these clocks run now, as bits of WAKE_EN1 and SLEEP_EN1 (datasheet
+  // 6.5.2): 19 is the timer's, 18 and 17 are the tick generators'. The others are not looked at.
+  [[nodiscard]] bool runs(std::uint32_t those) const noexcept {
+    namespace c = rp2350::clocks_regs;
+    return (~clocks.clocks.peek(asleep_ ? c::sleep_en1 : c::wake_en1) & those) == 0;
+  }
+  bool asleep_ = false; // the other core always is
   // Time passes, with what happens in it. An event may be due in the middle.
   void pass(std::int64_t ns) noexcept {
     const std::int64_t end = now_ns_ + ns;
@@ -346,7 +360,7 @@ private:
     };
     timer.advance(counted(part_, counts_hz()));
     pwm.advance(counted(pwm_part_, clocks.sys_hz()));
-    dog.tick(counted(dog_part_, ticks.watchdog.hz(clocks.ref_hz())));
+    dog.tick(counted(dog_part_, runs(3u << 17) ? ticks.watchdog.hz(clocks.ref_hz()) : 0));
     now_ns_ = ns;
     chips_time.advance(static_cast<std::uint64_t>(ns / 1000) - chips_time.now_us());
     for (sim_uart& u : uart)
@@ -380,6 +394,7 @@ private:
     ++sleeps;
     const std::int64_t from = now_ns_;
     look();
+    asleep_ = true;
     while ((pending_ & enabled_) == 0) {
       std::int64_t next = until_alarm();
       if (const std::int64_t wrap = until_pwm(); wrap >= 0 && (next < 0 || wrap < next))
@@ -392,6 +407,7 @@ private:
         vtr::panic("sim_pico: the program sleeps for ever: no interrupt that it enabled can come");
       pass(next);
     }
+    asleep_ = false;
     slept_ns += now_ns_ - from;
   }
 

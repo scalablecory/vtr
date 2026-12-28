@@ -141,7 +141,8 @@ Footprint gate: `rp2350_footprint`.
   count comes from the crystal, and stops with it.
 - `vtr/rp2350/earlier_program.hpp`: `end_earlier_program`, for a start-up. A debugger's
   restart resets the processor alone, so it stops the second core, the watchdog and every
-  block but the flash's and the clocks', and lets go of pins that a reset has frozen.
+  block but the flash's and the clocks', and lets every clock run again. Pins that a reset
+  has frozen go to the levels that it is given (`pin_levels`); the others are let go.
 - `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's
   own and for a board's twin: `testing/clocks_model.hpp`, `testing/models.hpp` (the timer
   and the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp`

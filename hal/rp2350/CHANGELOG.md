@@ -10,7 +10,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   stopped slice takes over.
   Usage guide unchanged: it is about PIO programs and tasks, and `pico2` hands both out.
 - `earlier_program.hpp`: `end_earlier_program`, for a start-up after a debugger's restart
-  or a watchdog's.
+  or a watchdog's. It gives pins the levels of the new program, and lets clocks run that
+  were switched off.
   Usage guide unchanged: a start-up calls it, no program does.
 - `testing/models.hpp`: the pins' model has a reset of its blocks, after which a pad keeps
   what it was given last, as on the chip.

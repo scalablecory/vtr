@@ -12,11 +12,14 @@
 #include <vector>
 #include <vtr/arm/pl011.hpp>
 #include <vtr/arm/testing/pl011_model.hpp>
+#include <vtr/pico2/parts.hpp>
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/i2c.hpp>
+#include <vtr/rp2350/pwm.hpp>
 #include <vtr/rp2350/rp2350.hpp>
 #include <vtr/rp2350/testing/i2c_model.hpp>
 #include <vtr/rp2350/testing/models.hpp>
+#include <vtr/rp2350/testing/pwm_model.hpp>
 #include <vtr/serial_bus/sim.hpp>
 
 namespace vtr::pico2::testing {
@@ -26,6 +29,13 @@ namespace detail {
                                        rp2350::function wanted) noexcept {
   return (pins.ctrl(pin) & rp2350::gpio_regs::ctrl_funcsel_mask) ==
          static_cast<std::uint32_t>(wanted);
+}
+// Each pin that is a PWM output is given the level that it has at this instant.
+inline void give_levels(const rp2350::testing::pwm_model& pwm,
+                        rp2350::testing::gpio_model& pins) noexcept {
+  for (unsigned pin = 0; pin < pin_count; ++pin)
+    if (has_function(pins, pin, rp2350::function::pwm))
+      pins.peripheral_out[pin] = pwm.level(rp2350::pwm_slice_of(pin), rp2350::pwm_output_of(pin));
 }
 } // namespace detail
 

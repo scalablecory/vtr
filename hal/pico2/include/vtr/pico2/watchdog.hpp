@@ -8,12 +8,15 @@
 //     co_await ...
 //   }
 //
-// Call it in the task whose work matters. Then a task that waits for ever is noticed too, and not
-// only a program that stands still. Nothing else calls it: `computer.run` does not.
+// Call it in the task whose work matters, and in that one alone. Then a task that waits for ever
+// is noticed too, and not only a program that stands still. **Two tasks that both start it hide
+// each other's hang**: one of them is enough to keep the board going. Nothing else calls it:
+// `computer.run` does not. Before the first call nothing is watched.
 //
-// The board begins again, and the program starts from its main. Each pin goes on driving its last
-// level until the start-up runs, which lets go of them all. A panic is seen for as long as the time
-// that was left, and then the board starts anew as well. So it does after a return from main.
+// The board begins again, and the program starts from its main. Until its start-up runs each pin
+// goes on driving the level that it had at that instant; then it has the one of the list
+// (rest.hpp). A panic is seen for as long as the time that was left, and then the board starts
+// anew as well. So it does after a return from main.
 //
 // **It does not help when the board's crystal dies**: its count comes from the crystal, as the
 // program's timers do. Then the program sleeps for ever, its pins as it left them.
@@ -61,6 +64,9 @@ struct watchdog_t : wiring {
     }
     // It does nothing until the next start(). The computer's end does this too.
     void stop() noexcept { dog_.stop(); }
+    // Whether the program runs because the watchdog started the board anew, for one that says so
+    // or that begins more carefully then.
+    [[nodiscard]] bool started_the_board() noexcept { return dog_.started_the_chip(); }
 
     // For the computer only (parts.hpp).
     static void first() noexcept {}

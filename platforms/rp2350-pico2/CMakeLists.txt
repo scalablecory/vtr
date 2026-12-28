@@ -21,10 +21,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     vtr_pico2_image(NAME pico2_blink SOURCES examples/blink.cpp)
     vtr_pico2_image(NAME pico2_heat_lamp SOURCES examples/heat_lamp.cpp
       ${VTR_ROOT}/hal/ti/examples/ti_lamp_pico2.cpp DEPS ti gpio async-io)
+    vtr_pico2_image(NAME pico2_cooler SOURCES examples/cooler.cpp
+      ${VTR_ROOT}/libraries/platform/pwm/examples/pwm_pico2.cpp DEPS ti pwm async-io)
   endif()
 
   if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES)
-    foreach(image pico2_blink pico2_heat_lamp)
+    foreach(image pico2_blink pico2_heat_lamp pico2_cooler)
       add_test(NAME ${image}_file COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/image-builder/elf2uf2_test.py $<TARGET_FILE:${image}>
         $<TARGET_FILE_DIR:${image}>/${image}.uf2)
@@ -33,7 +35,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     # The start-up on a Cortex-M33 that QEMU has, and each way in which a program ends
     # (tests/rp2350_pico2_start.cpp): the vector table, the variables, the sleep with interrupts
     # masked, and what a panic says.
-    foreach(case ok uncaught overflow fault unmasked failed ended)
+    foreach(case ok again early uncaught overflow fault unmasked failed ended)
       vtr_mcu_image(NAME pico2_start_${case} SOURCES tests/rp2350_pico2_start.cpp
         DEPS rp2350-pico2 cortex_m LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)
       target_compile_definitions(pico2_start_${case} PRIVATE VTR_CASE_${case})
@@ -42,8 +44,15 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     vtr_qemu_test(NAME pico2_start_ok_qemu IMAGE pico2_start_ok TIMEOUT 20
       ARGS --forbid WRONG
       EXPECT "earlier program was ended: ok" "first values after it: ok"
-      "before the sleep ends it: ok" "comes in the sleep ends it: ok"
+      "finds the list's levels: ok" "before the sleep ends it: ok" "comes in the sleep ends it: ok"
       "is pending again: ok" "cause is gone: ok" "end it for good: ok" "start-up ok")
+    # The entry without a reset, as a debugger may start it, and a fault before the variables have
+    # their first values.
+    vtr_qemu_test(NAME pico2_start_again_qemu IMAGE pico2_start_again TIMEOUT 20
+      ARGS --forbid WRONG
+      EXPECT "has the main stack: ok" "the first's timer: ok" "to end a sleep: ok"
+      "comes in the sleep ends it: ok")
+    vtr_qemu_test(NAME pico2_start_early_qemu IMAGE pico2_start_early TIMEOUT 20)
     # Each end puts the pins at rest first, and says why after it.
     vtr_qemu_test(NAME pico2_start_uncaught_qemu IMAGE pico2_start_uncaught TIMEOUT 20
       ARGS --expect-status 35 EXPECT "vtr panic: std::terminate"
@@ -85,6 +94,14 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       --require "vtr::pico2::i2c_t" --require "vtr::pico2::text_t" --require "vtr::ti::")
     set_tests_properties(pico2_heat_lamp_footprint PROPERTIES
       LABELS "footprint;build-target:pico2_heat_lamp")
+    add_test(NAME pico2_cooler_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:pico2_cooler>
+      --forbid "vtr::cortex_m::" --forbid "vtr::rp2350::pio" --forbid "vtr::rp2350::dma"
+      --forbid "vtr::rp2350::spi" --forbid "vtr::pico2::input_t" --forbid "::testing::"
+      --forbid "malloc" --require "vtr::pico2::pwm_t" --require "vtr::pico2::watchdog_t"
+      --require "vtr::ti::")
+    set_tests_properties(pico2_cooler_footprint PROPERTIES
+      LABELS "footprint;build-target:pico2_cooler")
   endif()
 else()
   vtr_library(NAME rp2350-pico2 KIND platform HEADER_ONLY DEPS pico2)

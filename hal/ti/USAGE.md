@@ -89,9 +89,10 @@ limit ends at 40, so that a wet button cannot switch the warning off.
 ```cpp
 constexpr double first_limit = 30, highest_limit = 40; // degrees
 
-// Once a second: the lamp goes dark only for a new temperature that is not over `limit`. However
-// this ends, by `stop` or by an exception, the lamp is lit then. `dog` starts everything anew when
-// a round takes too long.
+// Once a second: the lamp blinks, and stays dark only for a new temperature that is not over
+// `limit`. So one that does not blink tells that nothing works here. However this ends, by `stop`
+// or by an exception, the lamp is lit then. `dog` starts everything anew when a round takes too
+// long.
 vtr::task<void> watch(auto& time, auto& sensor, auto& lamp, const double& limit, auto& dog,
                       void (*say)(const char*), vtr::io::cancel_token stop) {
   struct lit_at_the_end {
@@ -100,6 +101,8 @@ vtr::task<void> watch(auto& time, auto& sensor, auto& lamp, const double& limit,
   } last{lamp};
   while (!stop.requested()) {
     dog.start(vtr::time::seconds(8));
+    lamp.write(true);
+    co_await vtr::io::pause_until(time, time.now() + vtr::time::milliseconds(20), stop);
     const auto now = co_await sensor.latest({.cycle = 2}); // four measurements a second
     lamp.write(!now || now->celsius() > limit);
     if (!now)
@@ -139,10 +142,12 @@ vtr::task<void> guard(auto& time, auto& sensor, vtr::gpio::edge_input auto& pin,
 ```
 
 `latest` sets the sensor up when it has to, so a sensor that is plugged in later is found
-by the same line that reads it. While there is no new temperature, the lamp is lit. A new
-temperature or a new limit shows at the next look, up to a second later. It is
-`exec::when_all` and not `vtr::when_all`, since `set_limit` runs until it is told to stop:
-an exception in `watch` could not come out before.
+by the same line that reads it. While there is no new temperature, the lamp is lit. Each
+look begins with a blink of a fiftieth of a second: so a dark lamp shows that it works,
+and a look that never ends leaves it lit. A new temperature or a new limit shows at the
+next look, up to a second later. It is `exec::when_all` and not `vtr::when_all`, since
+`set_limit` runs until it is told to stop: an exception in `watch` could not come out
+before.
 
 The board is a Raspberry Pi Pico 2 with no operating system. The program names what it
 uses of it, and starts it:
@@ -173,12 +178,15 @@ part of the board do not start, or the program panics, the lamp is lit and the b
 lamp blinks. The watchdog watches `watch` alone, which starts it anew each second: when
 that task hangs, the board starts again within eight seconds, although the button's task
 goes on. A button's task that hangs is not noticed, and the lamp then goes on with the
-last limit. One thing leaves the lamp as it was: a crystal that dies while the program
-runs stops the program's time and the watchdog's.
+last limit.
 
-It takes 44,930 bytes of flash, where the same lamp written by hand on the chip's drivers,
-without the text and the watchdog, takes 38,628. Memory is 1,416 bytes besides the stack
-and 1,220 bytes of coroutine frames, of which `latest` has 368. An awaited transaction on
+**A dark lamp that does not blink tells you nothing.** It may be burnt out, or without
+power, or the board's crystal has died, which stops the program's time and the watchdog's
+too. And nobody hears a lamp: this is no smoke detector.
+
+It takes 45,386 bytes of flash, where the same lamp written by hand on the chip's drivers,
+without the text and the watchdog, takes 38,628. Memory is 1,400 bytes besides the stack
+and 1,256 bytes of coroutine frames, of which `latest` has 368. An awaited transaction on
 this bus holds the processor until it is done, 0.12 ms for a register: the button waits as
 long.
 

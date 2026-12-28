@@ -36,7 +36,11 @@ on a board: QEMU has no RP2350.
    one rule for outputs and PWM pins, so the list is where a program says what is safe: a
    lamp that means "still hot" is lit, a heater is off, a fan turns. The alternative, that
    a pin keeps what was last written, left a dark lamp dark for ever after a panic. A
-   program that hangs still decides, until the watchdog of item 11 ends it.
+   program that hangs still decides, until the watchdog of item 11 ends it. That reset
+   freezes every pin at its level of the instant, so the start-up sets the levels of the
+   list, before any constructor: they are a constant in the flash, which the linker script
+   gathers. Of two different lists in one program it takes neither, and pulls the pins
+   down.
 4. **Interrupts stay masked in the whole program** and there is no handler. The lines of the
    parts in the list are enabled, so that one that is pending ends the sleep, also when it
    came before the sleep began. Every wake looks at all parts. A handler for each part, as
@@ -57,7 +61,10 @@ on a board: QEMU has no RP2350.
    marked copy of parts of `platforms/mps2-an505`. Its fault report goes on below the
    program's stack, so no second stack is kept back. Before it copies a variable it ends
    what an earlier program left running (`rp2350::end_earlier_program`): a debugger's
-   restart resets the processor alone, and a DMA channel would go on writing.
+   restart resets the processor alone, and a DMA channel would go on writing. It writes
+   whatever else outlives such a restart and matters to the program: the clocks' gates,
+   the rescue of a clock that stood still, and the two places where the boot ROM looks for
+   another program to begin.
 8. **The start-up is tested on `mps2-an505`**, which has the same processor and finds its
    vector table at the same address: a linker symbol moves the memory. That shows the
    start, the panics, the stack's limit and the sleep. It shows nothing of the chip's own

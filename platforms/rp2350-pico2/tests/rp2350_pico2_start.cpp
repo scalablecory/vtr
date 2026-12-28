@@ -12,6 +12,8 @@
 
 #include "an505.hpp"
 
+extern "C" const vtr::rp2350::pin_levels __pico2_lists_start[], __pico2_lists_end[]; // link.ld
+
 namespace {
 
 namespace pico = vtr::pico2;
@@ -87,13 +89,64 @@ volatile std::uint32_t cleared;             // .bss
 }
 [[maybe_unused]] vtr::task<int> twice(int n) { co_return 2 * n; }
 
+// The levels of a list, as src/board.cpp reads them before a constructor has run. The computer is
+// never started here: this board has no such chip.
+volatile bool a_pico_2 = false;
+[[maybe_unused]] void lists() noexcept {
+  if (a_pico_2) {
+    static pico::computer computer(pico::output<17, pico::high>, pico::output<18>);
+    (void)computer.start();
+  }
+  expect(__pico2_lists_end - __pico2_lists_start == 1 && __pico2_lists_start[0].pins == 3u << 17 &&
+             __pico2_lists_start[0].high == 1u << 17,
+         "the start-up finds the list's levels");
+}
+
+// What a debugger leaves that goes to the entry without a reset: the processor as the program
+// before had it, on another stack, with a timer and an interrupt that would end every sleep.
+constexpr std::uintptr_t systick = 0xe000e010, icsr = 0xe000ed04, scr = 0xe000ed10,
+                         cfsr = 0xe000ed28, mpu = 0xe000ed94;
+[[maybe_unused]] void again() noexcept {
+  volatile std::uint32_t* const been_here = __stack_bottom + 1; // nothing clears it
+  if (*been_here != begun_mark) {
+    *been_here = begun_mark;
+    at(systick + 4) = 100;
+    at(systick) = 7;
+    at(scr) = 4 | 2;
+    at(mpu) = 5;
+    nvic(pico::nvic::enable, other_line);
+    nvic(set_pending, other_line);
+    static std::uint32_t other_stack[64];
+    asm volatile("msr psp, %0\n\t"
+                 "msr control, %1\n\t"
+                 "isb\n\t"
+                 "b vtr_pico2_reset" ::"r"(other_stack + 64),
+                 "r"(2));
+  }
+  std::uint32_t control, limit;
+  asm volatile("mrs %0, control\n\tmrs %1, msplim" : "=r"(control), "=r"(limit));
+  const auto here = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+  expect(control == 0 && limit == reinterpret_cast<std::uintptr_t>(__stack_bottom) &&
+             here > limit && here < limit + 16 * 1024,
+         "a second start has the main stack");
+  expect((at(systick) & 3) == 0 && at(scr) == 0 && at(mpu) == 0, "and none of the first's timer");
+  expect((at(icsr) & 1u << 26) == 0 && !is_pending(other_line), "nothing pends to end a sleep");
+}
+
 } // namespace
 
 int vtr::platform::app_main() noexcept {
   expect(begun(), "an earlier program was ended");
   expect(loaded == 0x1234abcd && cleared == 0, "the variables have their first values after it");
   expect(frame_pool_bytes() > 400 * 1024, "the rest of the memory can be allocated");
-#if defined(VTR_CASE_ok)
+#if defined(VTR_CASE_again)
+  again();
+  sleeps();
+  vtr::cortex_m::semihosting_exit(good ? 33 : 35);
+#elif defined(VTR_CASE_early)
+  return 0; // it has ended before
+#elif defined(VTR_CASE_ok)
+  lists();
   sleeps();
   {
     auto work = twice(4);

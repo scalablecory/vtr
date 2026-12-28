@@ -33,6 +33,7 @@ inline constexpr std::uintptr_t pwm = 0x400a8000;
 inline constexpr std::uintptr_t timer0 = 0x400b0000;
 inline constexpr std::uintptr_t timer1 = 0x400b8000;
 inline constexpr std::uintptr_t watchdog = 0x400d8000;
+inline constexpr std::uintptr_t powman = 0x40100000;
 inline constexpr std::uintptr_t ticks = 0x40108000;
 inline constexpr std::uintptr_t dma = 0x50000000;
 inline constexpr std::uintptr_t pio0 = 0x50200000;

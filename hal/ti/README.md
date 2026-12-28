@@ -149,8 +149,8 @@ first. Its frame takes 368 bytes on a Pico 2 (GCC 16.1, `-Os`).
   and close for ever, and is lit when its program ends, also by an exception.
 - `ti_lamp_pico2_test`: its program for a Pico 2 on the simulated board, for thirteen
   seconds with a button, a sensor that comes off and the text on the wire; with a crystal
-  that does not start; and with a timer that stops, or a task that hangs alone, which the
-  watchdog ends.
+  that does not start; and with a timer that stops, or a task that hangs alone with the
+  lamp lit, which the watchdog ends.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by the test
   that it names.
 

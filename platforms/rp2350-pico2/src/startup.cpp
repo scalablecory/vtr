@@ -3,9 +3,12 @@
 // first 4 KiB of flash, sees no ENTRY_POINT or VECTOR_TABLE item in it, and enters through the
 // vector table at the image's start: the stack pointer at +0, reset at +4 (RP2350 datasheet
 // 5.9.5). Written from the datasheet; it has not run on a board.
-// The table, the block and the copying in vtr_pico2_reset() are mirrored in
+// The table, the block and the copying in vtr_pico2_first() are mirrored in
 // platforms/rp2350-gpsdo-hat/src/startup.cpp: change both.
 #include <cstdint>
+#include <vtr/pico2/rest.hpp>
+#include <vtr/pico2/start_error.hpp>
+#include <vtr/pico2/text_sink.hpp>
 #include <vtr/platform/platform.hpp>
 
 extern "C" {
@@ -17,6 +20,7 @@ extern void (*__init_array_end[])();
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept;
 void vtr_pico2_fault() noexcept;
 [[noreturn]] void vtr_pico2_reset() noexcept; // the ELF's entry too (link.ld)
+[[noreturn]] void vtr_pico2_first() noexcept; // what it goes on with
 // board.cpp: what ends an earlier program, and what the pins do when this one ends.
 void vtr_pico2_begin() noexcept;
 void vtr_pico2_rest() noexcept;
@@ -33,10 +37,24 @@ namespace {
 
 constexpr unsigned external_irqs = 52; // the RP2350's NVIC lines (datasheet 3.2)
 // The processor's own registers (datasheet 3.7.5).
-constexpr std::uintptr_t scb_vtor = 0xe000ed08, scb_cfsr = 0xe000ed28, scb_hfsr = 0xe000ed2c;
+constexpr std::uintptr_t scb_vtor = 0xe000ed08, scb_cfsr = 0xe000ed28, scb_hfsr = 0xe000ed2c,
+                         scb_icsr = 0xe000ed04, scb_scr = 0xe000ed10, mpu_ctrl = 0xe000ed94,
+                         systick_ctrl = 0xe000e010, nvic_disable = 0xe000e180,
+                         nvic_clear_pending = 0xe000e280;
 
 [[nodiscard]] std::uint32_t load(std::uintptr_t at) noexcept {
   return *reinterpret_cast<const volatile std::uint32_t*>(at);
+}
+void store(std::uintptr_t at, std::uint32_t value) noexcept {
+  *reinterpret_cast<volatile std::uint32_t*>(at) = value;
+}
+
+// Whether the variables have their first values. Before that they hold anything, so no variable
+// can say it: a register of the processor does that has no other use while interrupts are masked.
+[[nodiscard]] bool variables_are_set() noexcept {
+  std::uint32_t basepri;
+  asm volatile("mrs %0, basepri" : "=r"(basepri));
+  return basepri == 0;
 }
 
 // A pico2::computer polls and has no handler, so interrupts stay masked in the whole program.
@@ -78,6 +96,11 @@ extern "C"
 // `frame`: what the processor stacked: r0 to r3, r12, lr, pc, xPSR.
 extern "C" [[noreturn, gnu::used]] void
 vtr_pico2_fault_report(const std::uint32_t* frame) noexcept {
+  if (!variables_are_set()) { // what the report reads has its first value now
+    vtr::pico2::detail::resting = nullptr;
+    vtr::pico2::detail::blinks = 0;
+    vtr::pico2::console = nullptr;
+  }
   vtr_pico2_rest(); // before the text, which takes milliseconds
   using vtr::platform::detail::say;
   using vtr::platform::detail::say_hex;
@@ -110,14 +133,47 @@ extern "C" [[gnu::naked]] void vtr_pico2_fault() noexcept {
                "b vtr_pico2_fault_report");
 }
 
-extern "C" [[noreturn]] void vtr_pico2_reset() noexcept {
-  asm volatile("cpsid i" ::: "memory");
-  // The stack's limit: an overflow faults instead of overwriting what lies below.
-  asm volatile("msr msplim, %0" ::"r"(__stack_bottom));
+// A debugger may jump here without a reset, from a program that stopped anywhere. So this is no
+// C++: the stack is first the main one, then at its top, and only then has it its limit, below
+// which an overflow faults. BASEPRI is not zero from here until the variables have their first
+// values (variables_are_set).
+extern "C" [[gnu::naked, noreturn]] void vtr_pico2_reset() noexcept {
+  asm volatile("cpsid i\n\t"
+               "movs r0, #0\n\t"
+               "msr msplim, r0\n\t"
+               "msr control, r0\n\t"
+               "isb\n\t"
+               "ldr r0, =__stack_top\n\t"
+               "msr msp, r0\n\t"
+               "ldr r0, =__stack_bottom\n\t"
+               "msr msplim, r0\n\t"
+               "movs r0, #0x80\n\t"
+               "msr basepri, r0\n\t"
+               "b vtr_pico2_first\n\t"
+               ".ltorg");
+}
+
+// What a reset of the processor clears, for a start without one: it would end every sleep at
+// once, or have a later fault told as another one.
+static void clear_processor() noexcept {
+  store(systick_ctrl, 0);
+  store(scb_icsr, 1u << 27 | 1u << 25); // PendSV and SysTick pend no more
+  store(scb_scr, 0);                    // WFI is the light sleep, and returns
+  store(mpu_ctrl, 0);
+  for (std::uintptr_t word = 0; word < 8; word += 4) {
+    store(nvic_disable + word, ~std::uint32_t{0});
+    store(nvic_clear_pending + word, ~std::uint32_t{0});
+  }
+  store(scb_cfsr, ~std::uint32_t{0}); // write one to clear, as the next
+  store(scb_hfsr, ~std::uint32_t{0});
+}
+
+extern "C" [[noreturn, gnu::used]] void vtr_pico2_first() noexcept {
   // The datasheet does not say that the boot ROM leaves the table's address here; its own reset
   // value is 0, the boot ROM's table.
   *reinterpret_cast<volatile std::uint32_t*>(scb_vtor) =
       reinterpret_cast<std::uintptr_t>(&vtr_vectors);
+  clear_processor();
   // Before the variables have their first values: a DMA channel of an earlier program may still
   // write to them.
   vtr_pico2_begin();
@@ -127,6 +183,7 @@ extern "C" [[noreturn]] void vtr_pico2_reset() noexcept {
     *d++ = *s++;
   for (std::uint32_t* d = __bss_start; d < __bss_end;)
     *d++ = 0;
+  asm volatile("msr basepri, %0" ::"r"(0) : "memory");
   vtr::platform::detail::setup_pages();
   for (auto* f = __init_array_start; f < __init_array_end; ++f)
     (*f)();

@@ -30,7 +30,7 @@ class clocks_model {
 public:
   // The index into `glitch`, as the header comment explains each.
   enum glitch_kind : unsigned { aux_live, dirty_source, pll_live, xin_live, kinds };
-  using sp = space<16>;
+  using sp = space<20>;
   static constexpr std::uint64_t rosc_hz = 11'000'000;
 
   // The blocks' registers.
@@ -40,6 +40,9 @@ public:
   std::uint32_t xin_hz = 12'000'000; // 0: nothing on XIN
   bool pll_never_locks = false;
   unsigned xin_changes = 0;
+  // clk_sys stood still once and was moved to clk_ref (CLK_SYS_RESUS_CTRL), until CLEAR. A test
+  // sets it: the model does not find it out.
+  bool resused = false;
 
   [[nodiscard]] unsigned glitches() const noexcept {
     unsigned n = 0;
@@ -64,6 +67,10 @@ public:
     clocks.add<c::usb_div>(1u << 16);
     clocks.add<c::adc_ctrl>(0, &r_gen_ctrl, &w_gen_ctrl, this);
     clocks.add<c::adc_div>(1u << 16);
+    // Kept only: sim_pico stops what a gate stops.
+    for (const std::uint32_t gates : {c::wake_en0, c::wake_en1, c::sleep_en0, c::sleep_en1})
+      clocks.add(gates, 4, regs::access::rw, 0xffff'ffff);
+    clocks.add(c::resus_ctrl, 4, regs::access::rw, 0, nullptr, &w_resus, this);
     namespace x = xosc_regs;
     xosc.add<x::ctrl>(0, nullptr, &w_xosc_ctrl, this);
     xosc.add<x::status>(0, &r_xosc_status, nullptr, this);
@@ -116,7 +123,7 @@ public:
     return src / (div ? div : 256);
   }
   [[nodiscard]] std::uint64_t sys_hz() const noexcept {
-    if (sys_src() == 0)
+    if (sys_src() == 0 || resused)
       return ref_hz();
     switch (sys_aux()) {
     case 0:
@@ -235,6 +242,10 @@ private:
 
   static clocks_model& self(void* c) noexcept { return *static_cast<clocks_model*>(c); }
 
+  static void w_resus(void* c, sp::slot& s, std::uint64_t) noexcept {
+    if ((s.value & clocks_regs::resus_clear) != 0)
+      self(c).resused = false;
+  }
   static void w_ref_ctrl(void* c, sp::slot& s, std::uint64_t) noexcept {
     auto& m = self(c);
     const auto now = static_cast<std::uint32_t>(s.value);
