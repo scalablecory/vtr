@@ -6,6 +6,13 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New (decision 0282): `keep_password` makes the line that a program keeps for a user's
+  password, in the form that Argon2's reference implementation writes, and
+  `check_password` answers at a login: yes, no, or yes and kept at a lower cost than
+  today's. A name that nobody has costs what a wrong password costs. `password_making` and
+  `password_checking` are the same for a program that does the slow part in steps, with
+  `argon2id_start` and `argon2id_run`; the library `passwords` does that on a loop.
+- Known hazard (README): "The time of a "no" is only nearly the same."
 - New: `passphrase_box` locks a file with words that a person knows, and opens it on any
   computer. `make` refuses a cost with which words are soon tried, unless it is given as a
   `weak_cost`; a stranger's file costs no more than the caller allows; a file that stays

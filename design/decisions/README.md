@@ -221,6 +221,7 @@ record needs only its file; the record holds the full status.
 | [0278](0278-sound-that-a-late-program-cannot-spoil.md) | Sound that a late program cannot spoil | auto-accepted |
 | [0279](0279-a-secret-that-a-program-keeps.md) | A secret that a program keeps | auto-accepted |
 | [0280](0280-what-a-board-says-on-its-usb-cable.md) | What a board says on its USB cable | auto-accepted |
+| [0282](0282-the-passwords-of-a-servers-users.md) | The passwords of a server's users | auto-accepted |
 
 Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md).
 <!-- end generated -->

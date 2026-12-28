@@ -14,7 +14,8 @@ Each public header opens with its contract and standard; `## Files` says which h
 what. The entry points:
 
 - For programs: `box` (content locked under a key and a name, with its nonce inside),
-  `passphrase_box` (the same under words that a person knows),
+  `passphrase_box` (the same under words that a person knows), `keep_password` and
+  `check_password` (the line that a server keeps for a user, and the check at a login),
   `hmac<H>::verify`, the private keys `box::key`, `ed25519::key`,
   `ecdsa_p256_sha256::key` and `ecdsa_p384_sha384::key`, `hex` and `from_hex`. They take
   text or bytes, and their randomness from a `random::entropy_source`.
@@ -40,7 +41,7 @@ with 128-bit products where the compiler has `unsigned __int128`, 32-bit limbs e
 (`detail/rsa.hpp`) are templates over it; each algorithm is its own translation unit, so a
 composition links only what it names (`crypto_footprint_tls_minimal`).
 
-Untrusted input: AEAD records and their associated data (from the wire, through TLS), a `box` from a disk and hexadecimal digits, fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips); signatures, public keys, key shares and RSA moduli and exponents (from certificates and handshakes), fuzzed by `crypto_verify_fuzz` (no forgery under fixed keys, round trips, anything without a crash under keys from the input); a file locked with a passphrase, and the cost that it asks for, fuzzed by `crypto_passphrase_fuzz` (nothing opens, nothing over the bound is tried, round trips)
+Untrusted input: AEAD records and their associated data (from the wire, through TLS), a `box` from a disk and hexadecimal digits, fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips); signatures, public keys, key shares and RSA moduli and exponents (from certificates and handshakes), fuzzed by `crypto_verify_fuzz` (no forgery under fixed keys, round trips, anything without a crash under keys from the input); a file locked with a passphrase, and the cost that it asks for, fuzzed by `crypto_passphrase_fuzz` (nothing opens, nothing over the bound is tried, round trips); the line kept for a user's password, fuzzed by `crypto_password_fuzz` (refused, or exactly the line of its cost, salt and result)
 Footprint gate: `crypto_footprint`
 
 ## Files
@@ -50,6 +51,9 @@ Public headers (`include/vtr/crypto/`):
 - `include/vtr/crypto/box.hpp`: `box`, content locked under a key and a name.
 - `include/vtr/crypto/passphrase_box.hpp`: `passphrase_box`, a file locked with a
   passphrase, and `passphrase_refusal`, why one stays shut.
+- `include/vtr/crypto/password.hpp`: `keep_password`, the line that is kept for a user's
+  password, `check_password`, and both without their slow part (`password_making`,
+  `password_checking`).
 - `include/vtr/crypto/key.hpp`: `basic_key`, a private key that is never empty, under each
   scheme's `key`.
 - `include/vtr/crypto/input.hpp`: `input`, text or bytes as a parameter, and `as_text`.
@@ -69,7 +73,8 @@ Public headers (`include/vtr/crypto/`):
 - `include/vtr/crypto/blake2b.hpp`: `blake2b<N>`, a hash of 1 to 64 bytes, and a MAC when
   it is made with a key.
 - `include/vtr/crypto/argon2.hpp`: `argon2id`, a key from a passphrase in the caller's
-  memory, and `argon2_cost`, what one costs, with three named ones.
+  memory; `argon2id_start` and `argon2id_run`, the same in steps; and `argon2_cost`, what
+  one costs, with three named ones.
 - `include/vtr/crypto/hmac.hpp`: `hmac<H>` over any hash with its `verify`, `hkdf_extract`
   and `hkdf_expand`.
 - `include/vtr/crypto/hmac_drbg.hpp`: `hmac_drbg` (SHA-256, SP 800-90A) and its config,
@@ -136,19 +141,21 @@ names):
 - `src/box.cpp`: the forms of `box` that work in the caller's buffer.
 - `src/passphrase_box.cpp`: the header of a locked file, its key, and `lock` in the
   caller's buffer.
+- `src/password.cpp`: the line of a kept password, written, read and compared.
 
 ## Ownership, cancellation, allocation
 
 Nothing blocks, except a source of chance that does. Nothing allocates but the forms of
 `box` and `passphrase_box` that return a `std::vector`, one allocation each, and
-Argon2id's memory in the forms of `passphrase_box` that are given none: as much as the
-cost says, for that one call, wiped and given back. The others work in the caller's
-buffer. A `box` refers to its source, which must outlive it. Hash and HMAC objects hold
-their state inline (SHA-256 112 bytes, SHA-512 216 bytes, an HMAC twice its hash) and wipe
-it in their destructors; the compression functions wipe their message schedules. Digests
-are returned by value as `std::array`; a caller that treats one as a secret (an HKDF PRK)
-wipes it. An AES-GCM key object is 1,232 bytes on x86-64 (the round keys in both byte and
-bitsliced form, and H); it wipes them in its destructor.
+Argon2id's memory in the forms of `passphrase_box`, `keep_password` and `check_password`
+that are given none: as much as the cost says, for that one call, wiped and given back.
+The others work in the caller's buffer. A `box` refers to its source, which must outlive
+it. Hash and HMAC objects hold their state inline (SHA-256 112 bytes, SHA-512 216 bytes,
+an HMAC twice its hash) and wipe it in their destructors; the compression functions wipe
+their message schedules. Digests are returned by value as `std::array`; a caller that
+treats one as a secret (an HKDF PRK) wipes it. An AES-GCM key object is 1,232 bytes on
+x86-64 (the round keys in both byte and bitsliced form, and H); it wipes them in its
+destructor.
 
 Private keys and shared secrets are `secret<N>` (wiped on destruction); key-share and
 signer objects own theirs. Public-key operations work on the stack: a P-384 scalar
@@ -176,6 +183,10 @@ What throws is new with decision 0242, and only what makes a key or draws from a
   in a buffer: `out_of_space` and `invalid_argument` as `box::open`, before its work. The
   forms without a buffer let std::bad_alloc through; the cost is never made smaller for
   it. Why a file does not open is a value, `passphrase_refusal`.
+- `keep_password`: as `passphrase_box::make`. `check_password`: `malformed_data` for a
+  text that is no kept password (`error::not_a_kept_password`) or asks for too much
+  (`error::kept_too_costly`), `invalid_argument` for a cost, `out_of_space` or
+  std::bad_alloc for the memory, all before its work. A wrong password is a value.
 
 After a throw nothing was made: the buffer is as it was, and the object can be used again.
 Whether something is genuine is a value, `false` or nothing, because a stranger decides
@@ -205,6 +216,10 @@ failures as `std::expected`. All others are `noexcept`.
 - `passphrase_box::open` allows what `argon2_cost::few_seconds()` asks for, in up to 64
   lanes, unless it is told another bound: 1 GiB, and 4 GiB gone through in all. `make`
   takes less than 7 MiB, or than 35 MiB gone through, only as a `weak_cost`.
+- A kept password is a line of up to 118 characters (`kept_password::most_size`), with 16
+  bytes of salt and 32 of result. `check_password` reads others' lines too: Argon2id
+  version 19, 8 to 64 bytes of salt, 16 to 64 of result in steps of 8, and the bounds of
+  `passphrase_box::open`.
 - No coroutines.
 
 ## Known hazards
@@ -271,7 +286,11 @@ failures as `std::expected`. All others are `noexcept`.
   verifier.
 - The generic Montgomery field is slower than specialized curve code (decision 0045
   expects two to three times for X25519); the numbers are pending, as below.
-
+- **The time of a "no" is only nearly the same.** `check_password` does the same work for
+  a wrong password, for a name that nobody has and for a line of a lower cost than
+  today's. Small memory is a little faster than the same work in large, and a line that
+  was kept at a higher cost than today's takes longer: do not lower a cost while such
+  lines are there.
 - Argon2id's places in memory depend on the passphrase and the salt after the first half
   of its first pass, as RFC 9106 has it: a program on the same processor may learn
   something of them. `crypto_ct_test` checks every other step.
@@ -283,13 +302,12 @@ AES-192; AES decryption and modes other than GCM; GCM nonces other than 96 bits 
 shorter than 128 bits (TLS 1.3 uses neither). X448, Ed448, Ed25519ctx and Ed25519ph; P-521
 and other curves; compressed points; ECDSA with other hash pairings except through
 `verify_digest`; RSA signing, encryption and decryption, moduli below 2048 or above 4096
-bits, PSS with an MGF1 hash other than the signature's; Hash_DRBG and CTR_DRBG.
-Argon2d and Argon2i, scrypt, PBKDF2; Argon2id's lanes side by side; a stored form of a
-user's password with its check at a login. BLAKE2s, and BLAKE2b with a salt, a personal
-text or a tree. An AEAD over a message in pieces: the whole message is
-in memory at once. A nonce of 192 bits (XChaCha20). A build for macOS's own source of
-random bytes. RFC 7748's 1,000,000-iteration X25519 value is not run (about a minute in a
-debug build); the 1,000-iteration one is.
+bits, PSS with an MGF1 hash other than the signature's; Hash_DRBG and CTR_DRBG. Argon2d
+and Argon2i, scrypt, bcrypt, PBKDF2; Argon2id's lanes side by side. BLAKE2s, and BLAKE2b
+with a salt, a personal text or a tree. An AEAD over a message in pieces: the whole
+message is in memory at once. A nonce of 192 bits (XChaCha20). A build for macOS's own
+source of random bytes. RFC 7748's 1,000,000-iteration X25519 value is not run (about a
+minute in a debug build); the 1,000-iteration one is.
 
 ## Verification
 
@@ -306,13 +324,15 @@ debug build); the 1,000-iteration one is.
   a content and its name in each other's place do not compile.
 - `crypto_argon2_test`, `crypto_passphrase_test` and `crypto_passphrase_memory_test`: a
   file locked with a passphrase, down to a machine without the memory.
+- `crypto_password_test`: the lines of Argon2's reference implementation, what is no line,
+  and that each "no" costs the same.
 - `crypto_signing_test`: every entry of the generator's table and edge, patterned and
   random scalars against the general multiplication; the stack searched for secrets.
 - `crypto_ct_test`: decision 0045's constant-time check under valgrind, with the
   `crypto_ct_planted` control.
-- `crypto_aead_fuzz`, `crypto_verify_fuzz` and `crypto_passphrase_fuzz`;
-  `crypto_footprint_tls_minimal`; `crypto_dropped_*`, a dropped answer draws a warning;
-  `crypto_predictable_*`.
+- `crypto_aead_fuzz`, `crypto_verify_fuzz`, `crypto_passphrase_fuzz`,
+  `crypto_password_fuzz`; `crypto_footprint_tls_minimal`; `crypto_dropped_*`, a dropped
+  answer draws a warning; `crypto_predictable_*`.
 
 Per-test evidence is in `tests/README.md`. Mutations are in `tests/mutations.json`, those
 of signing, SHA-2's schedule and the wipes in `tests/signing_mutations.json`; the older

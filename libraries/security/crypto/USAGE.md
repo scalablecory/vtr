@@ -5,8 +5,8 @@ commit. A door lock is offered a new program. Each time somebody could be lying,
 lines can settle it, if the arithmetic under them is right.
 
 **To protect something that matters, take [libsodium](https://doc.libsodium.org/) today.**
-It does all that this page does. It also hashes passwords and locks a file in pieces,
-which this library cannot, and [an outside expert examined it in
+It does all that this page does. It also locks a file in pieces, which this library
+cannot, and [an outside expert examined it in
 2017](https://www.privateinternetaccess.com/blog/libsodium-audit-results/). For a small
 board there is [Monocypher](https://monocypher.org/), which a [security
 firm](https://monocypher.org/quality-assurance/audit) examined in 2020. For TLS and for
@@ -398,7 +398,7 @@ with an instruction for it.
 | Nobody else may read it | `box` |
 | The same, with a passphrase that a person knows in the place of a key | `passphrase_box` |
 | Talk to somebody over a network | not this: TLS |
-| Keep the passwords of users | not this: libsodium's `crypto_pwhash_str` |
+| Keep the passwords of users | [`passwords`](../passwords/USAGE.md) in a server; `keep_password` and `check_password` in a program that does nothing else meanwhile |
 
 `chacha20_poly1305`, `x25519`, `hkdf_expand`, ECDSA and RSA are here because TLS and
 certificates are made of them. A protocol of your own from these parts is easily one that
@@ -459,15 +459,13 @@ the same way.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The mistakes that ruin everything, a nonce that comes twice and a key that is none, are no
-longer left to you. What is missing is what the first person with a password or a film
-asks for, and a reader who did not help to write it.
+longer left to you. What is missing is what the first person with a film asks for, and a
+reader who did not help to write it.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - "Not independently reviewed" breaks 4: nobody should trust it with something that
   matters. Wanted: a review by people who do this for a living.
-- "a stored form of a user's password with its check at a login" breaks 4: a server with
-  users needs it, and nobody should have to build it from `argon2id`.
 - "An AEAD over a message in pieces" breaks 4: a film does not fit into the memory of a
   small machine. Wanted: a box that is written and read in pieces, which notices a missing
   end.

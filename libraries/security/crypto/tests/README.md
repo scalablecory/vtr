@@ -34,7 +34,18 @@ seven lanes, segments of more than 128 blocks and results of 4 to 128 bytes. The
 zero afterwards and no block behind it is touched; every refusal, with the result
 unchanged; every part of the question changes the key. The stack is searched behind one
 hash for the message, the compression's words and the half of the result that is not given
-out, and behind one `argon2id` for the words, H_0 and the key.
+out, and behind one `argon2id` for the words, H_0 and the key. In steps of any size the
+result is the same; the memory is zeros after wiping in steps and after a run that was
+left in the middle; H_0 is gone when its object is.
+
+## crypto_password_test
+
+Lines from the test of Argon2's reference implementation; salts and results of every size
+that is read, and one more on each side; the password itself, other forms, a line cut at
+each place and one changed in each part, all refused; costs over the bound. The KiB gone
+through for a name that nobody has, a wrong password and eight lines of a lower cost; when
+an answer is `outdated()`; the caller's memory one block short; the typed password
+searched for on the stack.
 
 ## crypto_passphrase_test
 
@@ -56,8 +67,9 @@ in turn, and what Argon2 gives back to the heap is zeros, whether the file opene
 
 `lock` with content and name in the wrong order, without their names, or with one of them
 left out does not compile, for `box` and `passphrase_box`; nor does a `to_lock` that was
-kept, or a weak cost that is only one more pair of braces (`crypto_lock_names.cpp`, 14
-wrong calls, and case 0 with the right ones).
+kept, or a weak cost that is only one more pair of braces. `check_password` does not
+either without the names of its two texts, with a `login` that was kept, or as the value
+of a `bool` (`crypto_lock_names.cpp`, 21 wrong calls, and case 0 with the right ones).
 
 ## crypto_aead_test
 
