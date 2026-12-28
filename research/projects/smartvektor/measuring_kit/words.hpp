@@ -13,15 +13,14 @@ namespace kit {
 // Everything that is known of one device at one setting.
 struct result {
   take run;
-  findings found;             // in the left channel
-  std::string right;          // the names of what is found in the right one
+  findings found, right;      // in the left channel, and in the right one
   std::array<curve, 2> shape; // of each channel
   nearest like;               // to the left one
 };
 inline result result_of(take run, const take& card) {
   result out;
   out.found = judge(run, card);
-  out.right = judge(run, card, 1).names();
+  out.right = judge(run, card, 1);
   for (std::size_t side = 0; side < 2; ++side)
     out.shape[side] = compare(run.ears[side].filter, card.ears[side].filter);
   out.like = contour_like(out.shape[0]);
@@ -78,11 +77,15 @@ struct account {
 };
 
 namespace detail {
-// "in 80 ms", from the traces of the 1 kHz tones, which show the shortest times.
-inline std::string times_of(const ear& run) {
+// Whether a tone was given back what a jump took from it, within the 3 s that are heard.
+inline bool came_back(const reaction& r) {
+  return std::fabs(r.returned) > std::max(0.1, 0.5 * std::fabs(r.moved));
+}
+// "in 80 ms", from the two traces of a pitch, the one that moved more.
+inline std::string times_of(const ear& run, bool bass) {
   const reaction* best = nullptr;
   for (const auto& r : run.jumps)
-    if (r.hz > 100 && std::fabs(r.moved) > 0.1 &&
+    if ((r.hz < 100) == bass && std::fabs(r.moved) > 0.15 &&
         (!best || std::fabs(r.moved) > std::fabs(best->moved)))
       best = &r;
   if (!best)
@@ -91,10 +94,11 @@ inline std::string times_of(const ear& run) {
     return ms < best->least_ms ? say("in less than %.0f ms", best->least_ms)
                                : say("most of it in %.0f ms", ms);
   };
-  std::string out = say(" When a sound gets 24 dB louder at once, 1 kHz goes %+.1f dB, %s",
-                        best->moved, time(best->down_ms).c_str());
-  if (std::fabs(best->returned) <= 0.1)
-    return out + ", and is not back 3 s after the end.";
+  std::string out = say(" When a sound gets 24 dB louder at once, %s goes %+.1f dB, %s",
+                        bass ? "70 Hz" : "1 kHz", best->moved, time(best->down_ms).c_str());
+  if (!came_back(*best))
+    return out + say(", and is not back 3 s after the end (%.1f dB of it are).",
+                     std::fabs(best->returned));
   // A gain that falls back evenly has begun after a sixth of its time.
   if (best->waits_ms > 30 && best->waits_ms > 0.5 * best->back_ms)
     out += say(", and afterwards waits for %.0f ms before it comes back, most of it by %.0f ms",
@@ -106,10 +110,10 @@ inline std::string times_of(const ear& run) {
   return out + ".";
 }
 
-inline void tell_findings(account& out, const result& it, const take& card) {
-  const auto& f = it.found;
-  const auto &ear = it.run.ears[0], &dry = card.ears[0];
-  auto& say_so = out.answers;
+inline void tell_findings(account& out, const result& it, const take& card, std::size_t side) {
+  const auto& f = side == 0 ? it.found : it.right;
+  const auto &ear = it.run.ears[side], &dry = card.ears[side];
+  std::vector<std::string> say_so;
   if (f.rings)
     say_so.push_back("IT RINGS LONGER THAN THIS CAN HEAR: some pitch goes on for seconds. The "
                      "curve below is only near there, and nothing else can be said.");
@@ -120,18 +124,27 @@ inline void tell_findings(account& out, const result& it, const take& card) {
                          f.left_over, f.expected));
   if (f.follows) {
     std::string text = "IT FOLLOWS THE LEVEL.";
-    if (std::fabs(f.steady) > 0.1)
+    if (f.beyond > 0.1)
       text += say(" A steady %.0f Hz changes by %+.1f dB between soft and loud%s", f.steady_hz,
                   f.steady,
-                  f.begins <= ear.stairs[0][1].level
-                      ? ", already among the softest."
+                  f.begins <= ear.stairs[0][1].level ? ", already among the softest."
+                  : f.begins >= ear.stairs[0][5].level
+                      ? say(", only when loud: at %.0f dB and above.", f.begins).c_str()
                       : say(", and has begun to at %.0f dB.", f.begins).c_str());
+    if (f.apart_beyond > 0.1 && !f.apart_unclear && std::fabs(f.apart) > std::fabs(f.steady) + 0.1)
+      text += say(" At %.0f Hz the curve is another when it is loud: %+.1f dB between the sweep at "
+                  "%.0f dB and the one at %.0f.",
+                  f.apart_hz, f.apart, f.apart_soft, f.apart_loud);
+    if (f.quiet != 0)
+      text += say(" Very soft sounds, below about -48 dB, come out %.1f dB %s than the same sounds "
+                  "when louder.",
+                  std::fabs(f.quiet), f.quiet < 0 ? "softer" : "louder");
     const auto& bands = ear.song->bands;
     text += say(" In the song the bass moves by %.1f dB, the middle by %.1f and the treble by "
                 "%.1f.",
                 bands[0].high - bands[0].low, bands[1].high - bands[1].low,
                 bands[2].high - bands[2].low);
-    say_so.push_back(text + detail::times_of(ear));
+    say_so.push_back(text + times_of(ear, true) + times_of(ear, false));
     say_so.push_back(say("Of the song the curve alone leaves a rest at %.0f dB, a gain that moves "
                          "in three bands one at %.0f, and the sound card alone %.0f.",
                          ear.song->left_over, ear.song->left_after_moving, dry.song->left_over));
@@ -140,7 +153,8 @@ inline void tell_findings(account& out, const result& it, const take& card) {
     say_so.push_back(
         f.soft_end
             ? say("IT BENDS SOFT SOUNDS: a %.0f Hz at %.0f dB has %.1f %% overtones and comes out "
-                  "%.1f dB softer than a loud one.",
+                  "%.1f dB softer than a loud one. If that is heard at all, then as something "
+                  "rough on quiet tones and on the ends of notes, which goes when it gets louder.",
                   f.bent_hz, f.bent_level, f.bent_percent, f.bent)
             : say("IT IS OVERLOADED BY LOUD SOUNDS at this setting: a %.0f Hz at %.0f dB comes out "
                   "%.1f dB softer than its curve and has %.1f %% overtones. Both come at once: the "
@@ -176,15 +190,34 @@ inline void tell_findings(account& out, const result& it, const take& card) {
                          f.drift));
   if (f.unexplained)
     say_so.push_back(say("SOMETHING IS LEFT UNEXPLAINED: a rest at %.0f dB of the song, where the "
-                         "sound card and the noise alone leave one at %.0f.",
+                         "sound card and the noise alone leave one at %.0f. So it is no plain "
+                         "filter, and this cannot tell what else it does.",
                          f.left_over, f.expected));
+  if (f.apart_beyond > (f.bends ? 0.5 : 0.1) && f.apart_unclear)
+    say_so.push_back(
+        say("THE TREBLE DEPENDS ON THE LEVEL: %+.1f dB at %.0f Hz between the sweep at "
+            "%.0f dB and the one at %.0f. Whether it is turned down or its wave is "
+            "bent cannot be told%s: overtones of such a pitch are too high to be heard.",
+            f.apart, f.apart_hz, f.apart_soft, f.apart_loud,
+            f.bends ? " from this alone, though the bending above would do it" : ""));
+  for (auto& each : say_so)
+    out.answers.push_back((side == 0 ? "" : "In the right channel: ") + std::move(each));
 }
 } // namespace detail
 
 inline account about_device(const result& it, const take& card) {
   account out;
-  detail::tell_findings(out, it, card);
   const auto& f = it.found;
+  // Never better than the worse channel, and that one is told first when the left is plain.
+  const bool apart = it.right.names() != f.names();
+  if (apart && f.plain && !it.right.names().empty()) {
+    detail::tell_findings(out, it, card, 1);
+    out.answers.push_back("The left channel alone is a plain filter, as far as this can see.");
+  } else {
+    detail::tell_findings(out, it, card, 0);
+    if (apart && !it.right.plain)
+      detail::tell_findings(out, it, card, 1);
+  }
   const auto &ear = it.run.ears[0], &dry = card.ears[0];
   const auto &left = it.shape[0], &right = it.shape[1];
   auto& more = out.details;
@@ -210,9 +243,8 @@ inline account about_device(const result& it, const take& card) {
                            "pitches come later, and are not louder for it.",
                            turn, turn_at));
   more.push_back(say("Left and right have the same curve within %.1f dB.", sides));
-  if (it.right != f.names())
-    more.push_back("All this is of the left channel. The right one alone gives other signs: " +
-                   (it.right.empty() ? "none" : it.right) + ".");
+  if (apart)
+    more.push_back("The two channels give different signs. What follows is of the left one.");
   if (!ear.many || !dry.many) {
     if (!ear.at[1].empty() && !dry.at[1].empty()) {
       double moved = 0, where = 0;
@@ -276,6 +308,42 @@ inline std::string table_of(const result& of) {
   return out;
 }
 
+namespace detail {
+// Which of two that both follow the level takes longer, at each pitch and in each direction where
+// both moved far enough for a time.
+inline void tell_slower(std::vector<std::string>& out, const result& a, const std::string& name_a,
+                        const result& b, const std::string& name_b) {
+  constexpr double never = 1e9;
+  for (const bool bass : {true, false})
+    for (const bool back : {false, true}) {
+      double most = 0, slow = 0, quick = 0;
+      bool a_slower = false;
+      for (std::size_t j = 0; j < a.run.ears[0].jumps.size(); ++j) {
+        const auto &x = a.run.ears[0].jumps[j], &y = b.run.ears[0].jumps[j];
+        const double least = std::min(std::fabs(x.moved), std::fabs(y.moved));
+        if ((x.hz < 100) != bass || least < 0.3 || x.moved * y.moved < 0 || least < most)
+          continue;
+        const auto ms = [&](const reaction& r) {
+          return !back          ? std::max(r.down_ms, r.least_ms)
+                 : came_back(r) ? std::max(r.back_ms, r.least_ms)
+                                : never;
+        };
+        most = least, a_slower = ms(x) > ms(y);
+        slow = std::max(ms(x), ms(y)), quick = std::min(ms(x), ms(y));
+        if (slow - quick < x.least_ms / 2)
+          slow = quick;
+      }
+      if (slow <= 1.4 * quick)
+        continue;
+      out.push_back(say("%s is slower than %s: %s %s takes %s, and with the other %.0f ms.",
+                        (a_slower ? name_a : name_b).c_str(), (a_slower ? name_b : name_a).c_str(),
+                        back ? "after a loud sound" : "when a sound gets loud",
+                        bass ? "70 Hz" : "1 kHz",
+                        slow == never ? "over 3 s" : say("%.0f ms", slow).c_str(), quick));
+    }
+}
+} // namespace detail
+
 // What `a` does that `b` does not, in the order of how much there is of it.
 inline std::vector<std::string> between_two(const result& a, const std::string& name_a,
                                             const result& b, const std::string& name_b) {
@@ -329,6 +397,8 @@ inline std::vector<std::string> between_two(const result& a, const std::string& 
   };
   only(a, name_a, b, name_b);
   only(b, name_b, a, name_a);
+  if (a.found.follows && b.found.follows)
+    detail::tell_slower(out, a, name_a, b, name_b);
   if (out.size() == about_curves)
     out.push_back("Beside the curves, this finds nothing that one does and the other does not.");
   return out;

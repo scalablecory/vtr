@@ -20,6 +20,7 @@ inline constexpr std::array<double, ranges + 1> range_ends{30, 300, 3000, 20000}
 struct under_many {
   struct one_level {
     double tones_db = 0; // all of this channel's tones together, dB against a full-scale tone
+    double gain = 0;     // of them all, dB against the filter
     // dB against those tones; -200 for nothing
     std::array<double, ranges> made{}, noise{};
   };
@@ -114,11 +115,14 @@ inline under_many many_of(const signal& heard, const signal& due, const stereo& 
     signal rest(2 * n);
     for (std::size_t i = 0; i < 2 * n; ++i)
       rest[i] = heard[from + i] - due[from + i];
-    const auto whole = transformed(std::span(heard).subspan(from, n), n);
-    double all = 0;
-    for (const std::size_t at : mine)
+    const auto whole = transformed(std::span(heard).subspan(from, n), n),
+               should = transformed(std::span(due).subspan(from, n), n);
+    double all = 0, both = 0, own = 0;
+    for (const std::size_t at : mine) {
       all += 4 * std::norm(whole[at]) / (double(n) * double(n));
-    under_many::one_level one{.tones_db = in_db(all)};
+      both += (whole[at] * std::conj(should[at])).real(), own += std::norm(should[at]);
+    }
+    under_many::one_level one{.tones_db = in_db(all), .gain = db(std::max(1e-9, both / own))};
     const auto sums = split(rest);
     for (std::size_t r = 0; r < ranges; ++r)
       // Less than a tenth of the noise is not told from it.

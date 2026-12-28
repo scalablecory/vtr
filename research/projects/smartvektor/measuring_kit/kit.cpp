@@ -76,6 +76,10 @@ void numbers(const kit::take& run, const kit::take& card) {
               "expected %.0f\n",
               f.noise_loud, f.noise_soft, f.noise_more, f.leak, f.leak_hz, f.card_leak, f.drift,
               f.left_over, f.expected);
+  std::printf("  apart %.2f dB at %.0f Hz, beyond %.2f, %.0f against %.0f%s; quiet %.2f; right: "
+              "%s\n",
+              f.apart, f.apart_hz, f.apart_beyond, f.apart_loud, f.apart_soft,
+              f.apart_unclear ? " unclear" : "", f.quiet, kit::judge(run, card, 1).names().c_str());
   const auto& ear = run.ears[0];
   if (!ear.song)
     return;
@@ -163,9 +167,13 @@ int main(int count, char** words) {
     if (!table(std::string(words[i + 1]) + ".csv", all))
       return fail(std::string(words[i + 1]) + ".csv cannot be written");
     std::fflush(stdout);
-    if (paged)
+    if (paged || count == 8)
       units.push_back({std::filesystem::path(words[i + 1]).filename().string(), "", all, its});
   }
+  if (units.size() == 2)
+    for (const auto& each :
+         kit::between_two(units[0].of, units[0].name, units[1].of, units[1].name))
+      std::printf("BETWEEN: %s\n", each.c_str());
   if (!paged || units.empty())
     return status;
   const auto page = kit::page_of(units, kit::versions_of(units, what, sent));

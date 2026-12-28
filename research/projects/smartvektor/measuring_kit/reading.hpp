@@ -42,6 +42,8 @@ struct overtone { // of a pitch in a sweep
 struct ear {                                                // one channel
   response filter;                                          // from the softest sweep
   std::array<response, 3> at;                               // sweeps at -18, -6 and -30 dB
+  response nothing;                                         // what silence alone gives there,
+  double nothing_level = 0;                                 // for a sweep of this level
   std::array<std::array<std::vector<overtone>, 2>, 3> over; // of each, 2nd and 3rd
   bool rings_on = false;                                    // the filter is longer than its window
   double noise = 0, hum = 0, hum_hz = 0;                    // dB against full scale
@@ -75,22 +77,41 @@ inline response whole_response(const signal& all) {
   }
   return {std::move(low), rate};
 }
-// Whether two sweeps say the same but for noise: within 0.05 dB over a third of an octave.
-inline bool alike(const response& a, const response& b) {
+// Whether two sweeps say the same but for noise: within 0.05 dB over a third of an octave, and
+// what `noise` times `nothing` adds to the softer one, `b`.
+inline bool alike(const response& a, const response& b, const response& nothing, double noise) {
   for (double hz = 25; hz < 16000; hz *= std::exp2(1. / 3)) {
-    double sum = 0;
+    double sum = 0, power = 0;
     for (int i = -4; i <= 4; ++i) {
       const double at = hz * std::exp2(i / 24.);
       sum += db(a.at(at) / b.at(at)) / 9;
+      power += std::pow(noise * nothing.at(at) / b.at(at), 2) / 9;
     }
-    if (std::fabs(sum) > 0.05)
+    if (std::fabs(sum) > 0.05 + 4.3 * std::sqrt(power))
       return false;
   }
   return true;
 }
-// Whether the response is still heard where its window begins to close: above the noise, and less
-// than 60 dB under its loudest.
-inline bool is_longer(const signal& all) {
+// A silence as long as a sweep and what still belongs to it, out of the recorded one, again and
+// again.
+inline signal still_of(const signal& got, const piece& quiet) {
+  const auto some = cut(got, quiet.start + 0.3, quiet.seconds - 0.4);
+  const auto soft = static_cast<std::size_t>(0.05 * rate), much = some.size() - soft;
+  signal out(static_cast<std::size_t>(std::lround((up_through_all.seconds + tail) * rate)));
+  for (std::size_t from = 0; from < out.size(); from += much)
+    for (std::size_t i = 0; i < some.size() && from + i < out.size(); ++i) {
+      const auto end = std::min(i, some.size() - 1 - i);
+      const double w = end < soft ? static_cast<double>(end) / static_cast<double>(soft) : 1;
+      out[from + i] += std::sqrt(w) * some[i];
+    }
+  return out;
+}
+// How a response goes on where its window begins to close, in the bass and in the rest.
+struct fading {
+  double top, late,
+      nothing; // its loudest; there; and what is there before it begins, or without it
+};
+inline std::array<fading, 2> fading_of(const signal& all) {
   const auto places = transformed(all, all.size());
   const auto loud = [&](const signal& x, double from, double to) {
     const auto n = static_cast<std::ptrdiff_t>(x.size());
@@ -101,33 +122,66 @@ inline bool is_longer(const signal& all) {
       sum += std::pow(x[static_cast<std::size_t>((i + n) % n)], 2);
     return std::sqrt(sum / static_cast<double>(b - a));
   };
-  const auto longer = [&](double from, double to, double window) {
+  const auto end_of = [&](double from, double to, double window) {
     const auto band = band_of(places, from, to, rate);
     double top = 0;
     for (double t = 0; t < 0.5; t += 0.05)
       top = std::max(top, loud(band, t, t + 0.05));
-    const double end = loud(band, 0.6 * window, 0.7 * window), nothing = loud(band, -7.5, -6.5);
-    return end > 3 * nothing && end > 1e-3 * top;
+    return fading{top, loud(band, 0.6 * window, 0.7 * window), loud(band, -7.5, -6.5)};
   };
-  return longer(8, 150, bass_rings) || longer(300, 20000, rest_rings);
+  return {end_of(8, 150, bass_rings), end_of(300, 20000, rest_rings)};
+}
+inline response order_of(const signal& all, double order) {
+  return {around(all, up_through_all.harmonic_at(order), 0.1, 0.12, size / 4, rate), rate};
+}
+// What silence alone gives in the place of a sweep of one level. All sweeps are the same but for
+// their level, so for another it is `factor` times as much.
+struct stillness {
+  double level;
+  response whole;
+  std::vector<response> overtones;
+  std::array<fading, 2> ends;
+  stillness(const signal& all, double its_level)
+      : level(its_level), whole(whole_response(all)), ends(fading_of(all)) {
+    for (const double order : {1.6, 2., 2.45, 3., 3.6})
+      overtones.push_back(order_of(all, order));
+  }
+  [[nodiscard]] double factor(double other_level) const { return from_db(level - other_level); }
+};
+// Whether it rings on longer than its window: heard in the louder sweeps there, above the noise
+// and less than 60 dB under its loudest, and in no sweep missing where it had to be heard. What
+// one sweep alone has is not the filter's.
+inline bool rings_on(std::span<const std::array<fading, 2>> sweeps) {
+  for (std::size_t band = 0; band < 2; ++band) {
+    const auto& [top, late, nothing] = sweeps[std::min<std::size_t>(1, sweeps.size() - 1)][band];
+    if (late < 3 * nothing || late < 1e-3 * top)
+      continue;
+    if (std::ranges::none_of(sweeps, [&](const auto& other) {
+          const double due = 0.5 * late / top * other[band].top;
+          return other[band].late < due && 3 * other[band].nothing < due;
+        }))
+      return true;
+  }
+  return false;
 }
 // The second and third harmonic of every pitch. What lies half way between two harmonics' places
-// is noise.
-inline std::array<std::vector<overtone>, 2> overtones_of(const signal& all, const response& own) {
+// is noise, and so is what silence alone gives.
+inline std::array<std::vector<overtone>, 2> overtones_of(const signal& all, const stillness& still,
+                                                         double level, const response& own) {
   std::array<std::vector<overtone>, 2> out;
-  const auto look = [&](double order) {
-    return response(around(all, up_through_all.harmonic_at(order), 0.1, 0.12, size / 4, rate),
-                    rate);
-  };
-  const response nothing = look(2.45);
+  const response nothing = order_of(all, 2.45);
   for (std::size_t k = 0; k < 2; ++k) {
     const double order = static_cast<double>(k + 2);
-    const response its = look(order);
+    const response its = order_of(all, order);
     for (double hz = 20; hz * order < 20000; hz *= std::exp2(1. / 12)) {
+      double usual = 0;
+      for (const auto& each : still.overtones)
+        usual += std::pow(still.factor(level) * each.at(hz * order), 2) /
+                 static_cast<double>(still.overtones.size());
       const double tone = own.at(hz), found = its.at(hz * order) / tone,
-                   noise = nothing.at(hz * order) / tone;
+                   noise = std::max(nothing.at(hz * order), std::sqrt(usual)) / tone;
       out[k].push_back(
-          {hz, db(found), found > 2 * noise ? 100 * std::sqrt(found * found - noise * noise) : 0});
+          {hz, db(found), found > 3 * noise ? 100 * std::sqrt(found * found - noise * noise) : 0});
     }
   }
   return out;
@@ -169,8 +223,10 @@ inline std::vector<stair> stairs_of(const signal& got, const signal& due, const 
 }
 
 // How the gain of one tone goes while the loud one jumps up at 2 s and down at 4 s.
+// Beside a loud bass the 1 kHz is read over two whole waves of that bass: a tip that is cut takes
+// a part of it away within each wave, and no detector did that.
 inline reaction reaction_of(const signal& got, const signal& due, const piece& p, double hz) {
-  const double window = hz < 100 ? 0.0667 : 0.01, hop = 0.001;
+  const double window = hz < 100 ? 0.0667 : p.hz < 100 ? 2 / p.hz : 0.01, hop = 0.001;
   std::vector<double> gains;
   for (double t = 0; t + window < p.seconds; t += hop)
     gains.push_back(
@@ -253,7 +309,8 @@ ear listen(const score& what, const stereo& sent, const signal& got, std::size_t
   using namespace detail;
   ear out;
   std::size_t sweeps = 0;
-  signal of_the_loudest;
+  std::vector<std::array<fading, 2>> ends;
+  std::optional<stillness> still;
   for (const auto& p : what.pieces) {
     if (p.what == part::quiet && has(p))
       silence_of(out, got, p);
@@ -262,14 +319,19 @@ ear listen(const score& what, const stereo& sent, const signal& got, std::size_t
     out.sweeps[sweeps] = p.level;
     if (has(p)) {
       const double length = up_through_all.seconds + tail;
-      auto all = unfolded(cut(sent[side], p.start, length), cut(got, p.start, length),
-                          up_through_all, rate);
+      const auto of = cut(sent[side], p.start, length);
+      if (!still)
+        still.emplace(unfolded(of, still_of(got, *what.first(part::quiet)), up_through_all, rate),
+                      p.level);
+      const auto all = unfolded(of, cut(got, p.start, length), up_through_all, rate);
       out.at[sweeps] = whole_response(all);
-      out.over[sweeps] = overtones_of(all, out.at[sweeps]);
+      out.over[sweeps] = overtones_of(all, *still, p.level, out.at[sweeps]);
       if (sweeps == 1)
         out.sweep_level = p.level + db(out.at[1].at(1000));
-      if (sweeps < 2)
-        of_the_loudest = std::move(all);
+      ends.push_back(fading_of(all));
+      for (std::size_t band = 0; band < 2; ++band)
+        ends.back()[band].nothing =
+            std::max(ends.back()[band].nothing, still->factor(p.level) * still->ends[band].late);
     }
     ++sweeps;
   }
@@ -280,9 +342,12 @@ ear listen(const score& what, const stereo& sent, const signal& got, std::size_t
   const std::size_t softest = out.at[2].empty() ? 0 : 2;
   out.filter = out.at[softest];
   for (const std::size_t louder : {0, 1})
-    if (louder != softest && !out.at[louder].empty() && alike(out.at[louder], out.at[softest]))
+    if (louder != softest && !out.at[louder].empty() &&
+        alike(out.at[louder], out.at[softest], still->whole, still->factor(out.sweeps[softest])))
       out.filter = out.at[louder];
-  out.rings_on = is_longer(of_the_loudest);
+  out.rings_on = detail::rings_on(ends);
+  out.nothing_level = still->level;
+  out.nothing = std::move(still->whole);
 
   // What the filter alone makes of the whole signal, in the pitches that a sweep reaches.
   auto through = audible_part();

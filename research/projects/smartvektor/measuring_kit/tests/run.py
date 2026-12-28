@@ -2,10 +2,12 @@
 """Tries the measuring kit on simulated devices whose answer is known, and fails when it says
 something else (plan/adhoc/scratch-measuring-kit.md).
 
-    run.py FOLDER [CASE...] [-v]     every case, or those named; -v prints what the kit said
+    run.py FOLDER [CASE|CLASS...] [-v]     every case, or those named; -v prints what the kit said
 
-No sound is played or recorded: everything is files. The recordings stay in FOLDER, and are made
-again only when the signal or a simulator changed. Three cases run at a time.
+The classes: cards, ours, poor (through a poor card), first and second (the trials by another
+author), pairs (two units, what one does that the other does not). No sound is played or recorded:
+everything is files. The recordings stay in FOLDER, and are made again only when the signal or a
+simulator changed. Four cases run at a time.
 """
 import concurrent.futures
 import csv
@@ -19,6 +21,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[4]
 KIT, SIMULATE, TRIAL = (ROOT / 'build/probe' / name for name in ('kit', 'simulate', 'trial'))
+JOBS = 4
 
 # What must be found, and behind "+" what may be, as it is true too or cannot be told apart.
 PLAIN = 'plain'
@@ -81,6 +84,37 @@ BLIND = {  # trial.cpp's devices, by another author; and the level at which the 
     'near_lift': (-5.5, 'drifts overtones | drifts bends'),
     'knee': (-6.5, 'bends'), 'slew': (-6.5, 'overtones'),
 }
+SECOND = {  # the same author's next trial, trial_second.hpp
+    'ring45': ('auto', PLAIN), 'steep': (-39, PLAIN), 'hums': (-9, PLAIN),
+    'notchy': ('auto', PLAIN),
+    'jitter': (-9, 'noise'), 'capleak': (-9, 'mixes'), 'feedback': (-9, 'overtones | bends'),
+    'slewing': (-9, 'overtones | bends'), 'slowlift': (-9, 'follows | drifts'),
+    'ceramic': (-9, 'overtones | bends'), 'gate': (-9, 'follows + noise'),
+    'heat': (-9, 'follows | drifts'), 'deesser': (-9, 'follows + overtones'),
+    'bassducks': (-9, 'follows + overtones'), 'oneside': (-9, 'bends | overtones'),
+    'grid': (-9, 'overtones | noise + overtones'), 'hunting': (-9, 'follows + overtones'),
+    'ringfollow': ('auto', 'follows + overtones'),
+    'a1': (-9, 'bends noise | overtones noise'), 'c2': (-9, 'follows + overtones bends'),
+}
+SECOND |= {name + '_poor': SECOND[name]
+           for name in ('ring45', 'hums', 'notchy', 'slewing', 'capleak')}
+SECOND['slewing_poor'] = (-9, 'overtones | bends | unexplained')
+# Two units with one cable: the words that must be there, and those that must not.
+CURVES, SAME = 'Their curves are up to', 'finds nothing that one does'
+PAIRS = {
+    'a1+a2': (['a1 (adds|bends)', 'a1 has noise that comes'], ['a2 (adds|bends|has|turns)']),
+    'b1+b2': ([CURVES, SAME], ['turns the sound', 'rings']),
+    'c1+c2': (['c2 turns the sound up and down'], ['c1 (adds|bends|has|turns)']),
+    'd1+d2': (['d2 .*slower'], [SAME, 'd1 .*slower']),
+    'd1+d1_again': ([SAME], [CURVES]),
+    'f1+f2': ([CURVES, 'In silence f1 has'], ['turns', 'adds', 'bends']),
+    'a1_poor+a2_poor': (['a1_poor (adds|bends)'], ['a2_poor (adds|bends|has|turns)']),
+    'd1_poor+d1_again_poor': ([SAME], [CURVES]),
+}
+CLASSES = {'cards': CARDS, 'ours': [each for each in OURS if 'poor' not in each],
+           'poor': [each for each in (*OURS, *SECOND) if 'poor' in each],
+           'first': BLIND, 'second': [each for each in SECOND if 'poor' not in each],
+           'pairs': PAIRS}
 
 
 def build(path):
@@ -145,11 +179,29 @@ def against(measured, truth):
     return (*gain, *turn)
 
 
+Second = re.compile('(%s)(_again)?(_poor)?' % '|'.join(
+    [*(each for each in SECOND if 'poor' not in each), 'a2', 'b1', 'b2', 'c1', 'd1', 'd2', 'f1',
+     'f2']))
+
+
 def make(folder, name):
     """The recordings of a case, the cable's and the device's, and the simulator's words."""
     cable = folder / 'cable.wav'
     truth = folder / (name + '.truth')
-    if name in BLIND:
+    if name in SECOND or Second.fullmatch(name):
+        what, again, poor = Second.fullmatch(name).groups()
+        at = int(hashlib.sha256(name.encode()).hexdigest()[:4], 16)
+        words = []
+        if poor:
+            words += ['noise=3.8', 'bend=2e-4', 'wander=0.3']
+        if again:  # the same unit on another day
+            words = [each for each in words if 'noise' not in each] + \
+                ['gain=0.3', 'treble=-0.05', 'noise=4.25' if poor else 'noise=1.12']
+        out, said = recorded(folder, name, TRIAL,
+                             [what, 1 + at % 400 / 100, 0.1 + at % 60 / 100, at % 90 - 40, at,
+                              SECOND.get(what, (-9,))[0], *words])
+        cable = folder / ('second_cable%s.wav' % (poor or ''))
+    elif name in BLIND:
         at = list(BLIND).index(name)
         gain, wanted = BLIND[name]
         out, said = recorded(folder, name, TRIAL,
@@ -168,7 +220,7 @@ def make(folder, name):
 
 def judge(folder, name, said):
     """What the kit said, and what is wrong with it."""
-    wanted = (CARDS.get(name) or OURS.get(name) or BLIND[name])[1]
+    wanted = (CARDS.get(name) or OURS.get(name) or BLIND.get(name) or SECOND[name])[1]
     wrong = found_wrong(wanted, said)
     if (name in OURS and 'moving' not in name and 'AGAIN' not in wanted and not wrong and
             (folder / (name + '.csv')).exists()):
@@ -190,10 +242,26 @@ def read_all(folder, cable, some):
             for name, out, said in some]
 
 
+def compare(folder, name):
+    """The answer to two units with one cable."""
+    pairs = []
+    for each in name.split('+'):
+        cable, out, _ = make(folder, each)
+        pairs += [out, folder / each]
+    said = run(KIT, 'read', folder / 'test.wav', cable, *pairs)
+    between = '\n'.join(re.findall('^BETWEEN: (.*)', said, re.M))
+    must, must_not = PAIRS[name]
+    wrong = ['does not say "%s"' % each for each in must if not re.search(each, between)]
+    wrong += ['says "%s"' % each for each in must_not if re.search(each, between)]
+    return [(name, said, ', '.join(wrong) if between else 'no comparison')]
+
+
 def groups(folder, wanted, pool):
     """Each a function without arguments that gives some answers; the kit reads a cable once for
     all in a group."""
     of_cable = {}
+    yield from (functools.partial(compare, folder, name) for name in wanted if name in PAIRS)
+    wanted = [each for each in wanted if each not in PAIRS]
     for name, (cable, out, said) in zip(wanted, pool.map(lambda each: make(folder, each), wanted)):
         if name in CARDS:
             yield lambda name=name, out=out, said=said: [
@@ -201,7 +269,7 @@ def groups(folder, wanted, pool):
         else:
             of_cable.setdefault(cable, []).append((name, out, said))
     for cable, all_of_it in of_cable.items():
-        many = max(1, -(-len(all_of_it) // 3))
+        many = max(1, -(-len(all_of_it) // JOBS))
         for i in range(0, len(all_of_it), many):
             yield functools.partial(read_all, folder, cable, all_of_it[i:i + many])
 
@@ -211,14 +279,17 @@ def main():
     loud = '-v' in sys.argv
     folder = pathlib.Path(words[0])
     folder.mkdir(parents=True, exist_ok=True)
-    wanted = words[1:] or [*CARDS, *OURS, *BLIND]
+    wanted = [name for word in words[1:] or CLASSES for name in CLASSES.get(word, [word])]
     for name in ('kit.cpp', 'tests/simulate.cpp', 'tests/trial.cpp'):
         build(HERE.parent / name)
     run(KIT, 'signal', folder / 'test.wav')
     recorded(folder, 'cable', SIMULATE, ['begin=1.2', 'ppm=50', 'volume=-2', 'seed=2'])
     recorded(folder, 'trial_cable', TRIAL, ['cable', 1.7, 0.9, -18, 5, -2])
+    recorded(folder, 'second_cable', TRIAL, ['cable', 2.4, 0.4, 21, 11, -2])
+    recorded(folder, 'second_cable_poor', TRIAL, ['cable', 1.9, 0.3, -31, 12, -2, 'noise=3.8',
+                                                  'bend=2e-4', 'wander=0.3'])
     failed = 0
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         for some in pool.map(lambda each: each(), list(groups(folder, wanted, pool))):
             for name, said, wrong in some:
                 print('[%s] %s%s' % ('FAIL' if wrong else 'ok', name,
