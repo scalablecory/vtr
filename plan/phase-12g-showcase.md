@@ -2760,13 +2760,23 @@ line), each part's absence still proven by a footprint gate.
             - The display (canvas's zoned_sink) and `/log`'s dashboard (zones.js) show
               "probe 1 of 3 · timer, 180 ms left", counting down at each paint. The time
               shown is the armed timer's deadline, and none is shown under a millisecond.
-            - The console and the text log leave waits out. A wait writes no end record:
-              the operation's next record takes it away.
+            - The console and the text log leave waits out. The operation's next record
+              takes a wait away. A wait that ends while its operation goes on (a TCP send
+              wait, an HTTP/2 window wait, a TLS record's rest) also writes its end
+              (`op.waited()`, "resumed"), which the display reads at once and `/log`'s
+              feed skips at intake (`log_feed_sink`), so it takes no slot of the ring.
             - Tests: `log_wait_test` and `canvas_wait_test`; dhcp's and mdns's cases;
               `dns_test`'s and `dns_order_test`'s watched lookups; the twins' claim rounds
-              and the NTP lookups' waits; `hello_web_dashboard_waits`;
-              `hello_web_qemu_no_rtc` reading the lease's "offer, 5.0 s left" from the
-              screen.
+              and the NTP lookups' waits, and the NTP lookups' rounds on a link losing
+              20 % (`hello_web_twin`, six seeds: each round's wait once, 2.0 s then
+              4.0 s); `hello_web_dashboard_waits`; `hello_web_qemu_no_rtc` reading the
+              lease's "offer, 5.0 s left" from the screen. It reads the "offer" wait
+              because a normal boot shows no wait reliably: each passes before a paint can
+              catch it.
+            - [ ] `zoned_sink` grows 40 bytes a line for the wait, whether a program's log
+                  writes waits or not. The alternative, as for the corner pointer: a
+                  `[[no_unique_address]]` member chosen by the feature, which would need
+                  the sink to be a template over it.
             - hello.cpp asks for `web::live_log{.records = 128}`, 64 lines more at 320
               bytes, 20 KB of page heap in hello-web alone. The default ring was near full
               by the lease on kvm-x86_64: about 53 lines before "address". The boot's
@@ -2785,12 +2795,20 @@ line), each part's absence still proven by a footprint gate.
                   its connect's watch (`fetch_hook::connect_waiting`). The host writes
                   "SYN-ACK, 1.0 s left" on a fetch's operation. It writes "peer's window"
                   or "acknowledgment" with its timer's deadline on a request whose
-                  response the transport holds unsent, once, after its "sending" step.
+                  response the transport holds unsent, once, after its "sending" step, and
+                  that wait's end once, at the first look after it ends: a wait for the
+                  peer's window when the transport no longer says it is closed (a
+                  zero-window probe's byte is no end), one for acknowledgments when the
+                  sent mark moves. A send that ends the response ends the wait with it.
                   Tests: `netstack_watch_test` (3 cases), `dns_connect_test`'s watched
-                  connect, `web_fetch_test`'s, `hello_web_delivery`'s, and two
-                  `hello_web_events_twin` cases. Measured under the lock on kvm-x86_64,
-                  base and branch interleaved twice (60 s idle, then 60 s of keep-alive
-                  GET /dashboard.js; load 0.72 to 1.52):
+                  connect, `web_fetch_test`'s, `hello_web_delivery`'s, and four
+                  `hello_web_events_twin` cases: on a clean link; on one losing 20 %
+                  (eight seeds; the deadline told is the timer a retransmission armed, not
+                  the clean link's 200 ms, on some); and a client pausing its reads over a
+                  sweep of 34 runs, clean and losing 5 %, each wait and its end once.
+                  Measured under the lock on kvm-x86_64, base and branch interleaved twice
+                  (60 s idle, then 60 s of keep-alive GET /dashboard.js; load 0.72 to
+                  1.52):
                   - busy share 0 to 1 % idle on both; under the bulk, base 39–43 and
                     37–42 %, branch 37–45 and 36–44 %;
                   - 3.00 records per request on all four runs, 13,081.7 and 13,370.4
@@ -2798,8 +2816,10 @@ line), each part's absence still proven by a footprint gate.
                     over the lab's tap was held unsent, so this load wrote no wait.
                 - [ ] A response sent through TLS tells no TCP send wait: the sealing
                       path passes no connection to `say_sending`.
-                - [ ] "peer's window" is tested in `hello_web_delivery` alone; the twin's
-                      large response waits for acknowledgments.
+                - [ ] "peer's window" and its end are tested in `hello_web_delivery`
+                      alone. In the twin the server's last write finds the window open
+                      on every run of the paused-reader sweep, so its wait is for
+                      acknowledgments.
                 - [ ] A dual-stack fetch (`web::fetcher6`) passes no watch to its
                       connect.
                 - [ ] `send_wait_of` (netstack `stack_streams.cpp`) names a wait by the
@@ -2810,19 +2830,28 @@ line), each part's absence still proven by a footprint gate.
             - [x] HTTP/2 flow-control credit. `http2::window_wait` (the stream's or the
                   connection's window, its credit, the bytes held, the deadline) is told
                   through a handler's `window_waiting(stream, wait)` from `arm_windows`,
-                  once each time a response starts to wait under `window_timeout`.
-                  `logged_handler` passes it on, and the host writes "stream's window" or
-                  "connection's window" with the reset's deadline on the held request.
-                  hello.cpp's handler on TCP 443 is the Alt-Svc wrapper over web::metrics'
-                  counter, and each passes the wait on. Tests: two `http2_window_test`
-                  cases, one `hello_web_events_h2_twin` case ("stream's window, 30.0 s
-                  left", nothing for /) and one `hello_web_h3_twin` case through both
-                  wrappers. Footprint against 6cecdd276: `http2_hello`, without the hook,
-                  +0 on linux-gcc and linux-clang; hello_minimal and web_app_uefi +0 on
-                  kvm-x86_64 and qemu-aarch64. hello_web's .text grew 7,056 bytes for
-                  every wait of the batch on kvm-x86_64 (+6,576 before HTTP/2's) and 8,192
-                  on qemu-aarch64 (unchanged by HTTP/2's). Of those, `h2_window_waiting`
-                  is 329 and `arm_windows` 131 more on kvm-x86_64.
+                  once each time a response starts to wait under `window_timeout`, and its
+                  end through `window_waited(stream)` from `fill_output` when a DATA frame
+                  of it goes again (none for a stream reset while it waits).
+                  `logged_handler` passes both on, and the host writes "stream's window"
+                  or "connection's window" with the reset's deadline on the held request,
+                  then "resumed". hello.cpp's handler on TCP 443 is the Alt-Svc wrapper
+                  over web::metrics' counter, and each passes them on. Tests: three
+                  `http2_window_test` cases, two `hello_web_events_h2_twin` cases
+                  ("stream's window, 30.0 s left", nothing for /; and a client that
+                  reopens the window: "resumed" a round trip on, no reset) and two
+                  `hello_web_h3_twin` cases through both wrappers. Footprint against
+                  6cecdd276: `http2_hello`, without the hook, +0 on linux-gcc and
+                  linux-clang; hello_minimal and web_app_uefi +0 on kvm-x86_64 and
+                  qemu-aarch64. hello_web's .text grew 7,056 bytes for every wait of the
+                  batch on kvm-x86_64 (+6,576 before HTTP/2's) and 8,192 on qemu-aarch64
+                  (unchanged by HTTP/2's). Of those, `h2_window_waiting` is 329 and
+                  `arm_windows` 131 more on kvm-x86_64. With the waits' ends (TCP and
+                  HTTP/2), against 90a8ece77: `http2_hello` +0 on linux-gcc and
+                  linux-clang; hello_minimal and web_app_uefi +0 on both image presets;
+                  hello_web .text +7,504, .rodata +1,392, .data +960 on kvm-x86_64, and
+                  .text +8,192, .rodata +1,424, .data +960 on qemu-aarch64, for every wait
+                  of the batch.
             - [ ] HTTP/3 flow-control credit: partial, not built. The route, agreed with
                   the lead:
                   - a quic accessor for a stream's send credit, stream versus connection

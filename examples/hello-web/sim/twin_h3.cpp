@@ -392,6 +392,29 @@ TEST_CASE("hello-web h3 twin: an HTTP/2 response its client's window holds back 
   CHECK_EQ(waits[0], "I http = stream's window, 30.0 s left"); // the host's write_timeout
 }
 
+TEST_CASE("hello-web h3 twin: an HTTP/2 response its client's window holds back on TCP 443 "
+          "and then reopens tells its wait's end, through the Alt-Svc handler") {
+  // As above, but the client returns 4 KiB to the stream once it has spent its 8 bytes: the
+  // wait's end passes through the same two handlers, and the response ends unreset.
+  h3_twin host;
+  using tls_side_type = hello_tls::client_tls<pinned, web_host::uptime_clock<exec::executor>>;
+  tls_side_type tls_side(host.sim.ex, pinned{});
+  tls_side.auth.pin = std::string(host.env.identity->pin());
+  hello_tls::h2_seen seen;
+  REQUIRE(host.sim.run(hello_tls::h2_frames(host.sim.hosts[2]->net, tls_side,
+                                            io::ipv4_endpoint{addr(2), 443}, {{"vtr.local", "/"}},
+                                            {}, 1, &seen, 8, 4096),
+                       seconds(120)));
+  REQUIRE(seen.h2);
+  CHECK(seen.first(http2::frame_type::rst_stream, 1) == seen.frames.size()); // never reset
+  std::vector<std::string> waits;
+  for (std::string& line : host.logged())
+    if (line.starts_with("I http = "))
+      waits.push_back(std::move(line));
+  CHECK(waits ==
+        (std::vector<std::string>{"I http = stream's window, 30.0 s left", "I http = resumed"}));
+}
+
 TEST_CASE("hello-web h3 twin: with web::ipv6 one dual-stack socket answers HTTP/3 at the SLAAC "
           "address") {
   h3_twin host;

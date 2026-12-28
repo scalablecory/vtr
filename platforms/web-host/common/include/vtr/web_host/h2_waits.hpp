@@ -30,5 +30,17 @@ void h2_window_waiting(Events& events, const connection_watch& conn, std::uint32
     op.template wait<"stream's window">(wait.until);
   held->op = Events::parts_of(std::move(op));
 }
+// The wait's end, when a DATA frame of the stream goes again: the display drops the wait at
+// once (log's `waited`); /log's feed keeps no line of it (log_feed_sink).
+template <class Events>
+void h2_window_waiting(Events& events, const connection_watch& conn, std::uint32_t stream,
+                       wait_resumed /*end*/) noexcept {
+  held_request* const held = events.deliveries().holding(conn, stream);
+  if (held == nullptr)
+    return;
+  auto op = events.template resumed<log::cat::http>(held->op);
+  op.waited();
+  held->op = Events::parts_of(std::move(op));
+}
 
 } // namespace vtr::web_host

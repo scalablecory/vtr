@@ -173,15 +173,19 @@ TEST_CASE("hello-web events twin: two fetches at once each have their own lookup
 namespace {
 // The records of the last of `times` requests for `path`, one after another on one host, on
 // a link of 40 ms each way: its start, its "sending" step (null without one), what its send
-// then waits on (the wait aside after it) and its end.
+// then waits on (the wait aside after it), that wait's end (log's `waited`: "resumed") and
+// its end, with how many waits and ends it wrote.
 struct sent_request {
-  hello_twin::logged_op request, sending, send_wait, answered, acked;
+  hello_twin::logged_op request, sending, send_wait, send_resumed, answered, acked;
   bool waited = false, was_acked = false, send_waits = false;
+  int wait_count = 0, resumed_count = 0;
 };
 constexpr duration one_way = milliseconds(40);
 // With `acks`, the host's receive loop gives its event log the acknowledgments (twin's).
-sent_request request_over_slow_link(std::string path, int times = 1, bool acks = false) {
-  twin t(1, sim::link_config{.latency = one_way}, acks);
+// `loss`: the link's loss, both ways, on seed `seed`.
+sent_request request_over_slow_link(std::string path, int times = 1, bool acks = false,
+                                    double loss = 0, std::uint64_t seed = 1) {
+  twin t(seed, sim::link_config{.latency = one_way, .loss = loss}, acks);
   for (int i = 0; i < times; ++i) {
     const auto got = t.request(path);
     CHECK_EQ(got.code, 200);
@@ -203,9 +207,14 @@ sent_request request_over_slow_link(std::string path, int times = 1, bool acks =
       out.acked = op;
       out.was_acked = true;
     } else if (id != 0 && op.id == id && op.what == log::kind::progress &&
+               op.line == "I http = resumed") {
+      out.send_resumed = op;
+      ++out.resumed_count;
+    } else if (id != 0 && op.id == id && op.what == log::kind::progress &&
                op.line.starts_with("I http = ")) {
       out.send_wait = op;
       out.send_waits = true;
+      ++out.wait_count;
     } else if (id != 0 && op.id == id && op.what == log::kind::progress) {
       out.sending = op;
       out.waited = true;
@@ -285,8 +294,124 @@ TEST_CASE("hello-web events twin: a response the transport holds unsent tells wh
   CHECK_EQ(large.send_wait.line, "I http = acknowledgment, 200 ms left");
   CHECK(large.send_wait.aside);
   CHECK(large.sending.elapsed <= large.send_wait.elapsed);
+  CHECK_EQ(large.wait_count, 1);
+  // The rest goes in the round its acknowledgments let out, and that send ends the response:
+  // its end is the wait's (no "resumed" of its own).
+  CHECK_EQ(large.resumed_count, 0);
   const sent_request small = request_over_slow_link("/");
   CHECK(!small.send_waits);
+  CHECK_EQ(small.resumed_count, 0);
+}
+
+TEST_CASE("hello-web events twin: on a link that loses frames a held response still tells its "
+          "send wait once, its deadline the retransmission timer armed") {
+  // 20 % loss both ways, eight fixed seeds. A loss makes the wait one for the timer that a
+  // retransmission armed (a backed-off RTO, or one already running): the deadline told is
+  // that timer's, not the clean link's 200 ms, never unset; the wait is told once, and ends
+  // at most once, before the response's end.
+  int lost_round = 0;
+  for (const std::uint64_t seed : {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u}) {
+    const sent_request large = request_over_slow_link("/big", 1, false, 0.2, seed);
+    REQUIRE(large.send_waits);
+    CHECK_EQ(large.wait_count, 1);
+    CHECK(large.resumed_count <= 1);
+    CHECK(large.send_wait.line.starts_with("I http = acknowledgment, "));
+    CHECK(large.send_wait.line.ends_with(" left")); // a timer is armed: its time is shown
+    CHECK(large.sending.elapsed <= large.send_wait.elapsed);
+    if (large.resumed_count == 1) {
+      CHECK(large.send_wait.elapsed < large.send_resumed.elapsed);
+      CHECK(large.send_resumed.elapsed <= large.answered.elapsed);
+    }
+    if (large.send_wait.line != "I http = acknowledgment, 200 ms left")
+      ++lost_round;
+  }
+  CHECK(lost_round > 0); // the control: a loss changed some wait's timer
+}
+
+namespace {
+// One GET of `path` on port 80 whose client reads `first` bytes or more, then none for
+// `pause`, then the rest until the server's close; the bytes it got in `out_got`.
+task<void> read_with_pause(net::stack& client, buffer_pool& pool, exec::executor& ex,
+                           std::string path, std::size_t first, duration pause,
+                           std::size_t* out_got) {
+  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
+  auto s = co_await streams.connect({addr(2), 80}, {});
+  if (!s)
+    co_return;
+  if (!(co_await io::write_all(*s, hello_tls::request_of(pool, path), {}, io::write_option::flush))
+           .status)
+    co_return;
+  std::array<std::byte, 256> buffer{}; // small reads, so the pause starts within 256 bytes
+  bool paused = false;
+  for (;;) {
+    if (!paused && *out_got >= first) {
+      paused = true;
+      (void)co_await ex.sleep_for(pause);
+    }
+    auto c = co_await s->read(vtr::lease::borrow(std::span(buffer)), {});
+    if (!c.status || *c.status == 0)
+      co_return;
+    *out_got += *c.status;
+  }
+}
+} // namespace
+
+TEST_CASE("hello-web events twin: a held response whose client pauses tells its send wait once "
+          "and that wait's end at most once, when more of it goes, before the response's end") {
+  // /big is 32 KiB; the client's receive ring and the server's send ring hold 8 KiB each. The
+  // client reads `first` bytes, then none for two seconds, then the rest: over a sweep of
+  // `first`, on a clean link and one losing 5 % both ways. The server's last write finds the
+  // window open on every one (the wait is for acknowledgments); a wait for the peer's window
+  // is delivery_test's, over a transport whose window opens.
+  int resumed_early = 0;
+  for (const double loss : {0.0, 0.05}) {
+    for (std::size_t first = 15000; first <= 19000; first += 250) {
+      twin t(1, sim::link_config{.latency = one_way, .loss = loss});
+      std::size_t got = 0;
+      REQUIRE(t.sim.run(read_with_pause(t.sim.hosts[3]->net, t.client_pool, t.sim.ex, "/big", first,
+                                        seconds(2), &got),
+                        seconds(120)));
+      CHECK(got > 32768u);
+      (void)t.logged();
+      const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+      std::uint32_t id = 0;
+      std::vector<hello_twin::logged_op> waits, ends;
+      hello_twin::logged_op done;
+      for (const hello_twin::logged_op& op : ops) {
+        if (op.what == log::kind::start && op.line.starts_with("I http > 10.0.0.4 GET /big "))
+          id = op.id;
+        else if (id == 0 || op.id != id)
+          continue;
+        else if (op.what == log::kind::progress && op.line == "I http = resumed")
+          ends.push_back(op);
+        else if (op.what == log::kind::progress && op.line.starts_with("I http = "))
+          waits.push_back(op);
+        else if (op.what == log::kind::done)
+          done = op;
+      }
+      REQUIRE(id != 0);
+      CHECK(done.line.starts_with("I http 10.0.0.4 GET /big HTTP/1.1 200 "));
+      CHECK(waits.size() <= 1u);
+      CHECK(ends.size() <= waits.size());
+      if (waits.empty())
+        continue;
+      CHECK(waits[0].line.ends_with(" left")); // a timer is armed: the persist or the RTO
+      if (!ends.empty()) {
+        CHECK(ends[0].aside);
+        CHECK(waits[0].elapsed < ends[0].elapsed);
+        CHECK(ends[0].elapsed <= done.elapsed); // the end's record comes after it
+        if (ends[0].elapsed < done.elapsed)
+          ++resumed_early;
+      }
+      if (waits[0].line.starts_with("I http = peer's window, ")) {
+        // It ends when the client reads again, after its two seconds' pause, not before:
+        // the persist timer's probes leave the window shut.
+        REQUIRE(ends.size() == 1u);
+        CHECK(ends[0].elapsed >= waits[0].elapsed + seconds(1));
+      }
+    }
+  }
+  CHECK(resumed_early > 0); // the control: some `first` makes a wait end before its response
 }
 
 TEST_CASE("hello-web events twin: a second response that waits for the window on the same "

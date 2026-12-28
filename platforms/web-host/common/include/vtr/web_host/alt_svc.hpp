@@ -191,6 +191,11 @@ public:
   {
     inner().window_waiting(stream, wait);
   }
+  void window_waited(std::uint32_t stream) noexcept
+    requires requires(Handler& h) { h.window_waited(stream); }
+  {
+    inner().window_waited(stream);
+  }
 
 private:
   using held_type = std::conditional_t<follows, Handler, Handler*>;

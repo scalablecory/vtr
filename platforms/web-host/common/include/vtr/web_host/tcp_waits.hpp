@@ -25,12 +25,15 @@ void fetch_connect_waiting(Events& events, Trace& trace, time::instant until) no
 }
 
 // `held`'s response waits in its transport as `wait` says. A wait with no timer armed (the
-// window open, nothing in flight yet) says what it waits for alone.
+// window open, nothing in flight yet) says what it waits for alone. `wait.resumed` is its end
+// (log's `waited`), which the display reads and /log's feed keeps no line of.
 template <class Events>
 void send_waiting(Events& events, held_request& held, const send_wait& wait) noexcept {
   auto op = events.template resumed<log::cat::http>(held.op);
   const bool timed = wait.until != time::instant::max();
-  if (wait.window_closed && timed)
+  if (wait.resumed) // its end: the transport sent more of it
+    op.waited();
+  else if (wait.window_closed && timed)
     op.template wait<"peer's window">(wait.until);
   else if (wait.window_closed)
     op.template wait<"peer's window">();

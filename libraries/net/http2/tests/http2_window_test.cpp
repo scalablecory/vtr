@@ -259,14 +259,40 @@ TEST_CASE("h2 window: a response whose window the client keeps closed is reset a
 }
 
 namespace {
-// buffered_h, told each response that starts to wait for window (http2::window_wait).
+// buffered_h, told each response that starts to wait for window (http2::window_wait), and
+// each such wait's end.
 struct window_told_h : buffered_h {
   std::vector<std::pair<std::uint32_t, http2::window_wait>> told;
+  std::vector<std::uint32_t> resumed; // the stream of each wait's end, in order
   void window_waiting(std::uint32_t stream, const http2::window_wait& wait) noexcept {
     told.emplace_back(stream, wait);
   }
+  void window_waited(std::uint32_t stream) noexcept { resumed.push_back(stream); }
 };
 } // namespace
+
+TEST_CASE("h2 window: a response whose window reopens is told its wait's end once each time, "
+          "before its next DATA, and none when its stream is reset") {
+  window_fixture<window_told_h> f(windows(4000)); // /big: 10000 bytes, three windows
+  seen& big = get(f.st, "/big");
+  REQUIRE(f.until([&] { return big.got == 4000 && f.h.told.size() == 1; }, seconds(1)));
+  CHECK(f.h.resumed.empty()); // waiting: nothing sent since
+  reopen(f.st);
+  REQUIRE(f.until([&] { return big.got == 8000 && f.h.told.size() == 2; }, seconds(1)));
+  CHECK(f.h.resumed == std::vector<std::uint32_t>{big.id}); // once, as the DATA went again
+  reopen(f.st);
+  REQUIRE(f.until([&] { return big.ended; }, seconds(1)));
+  CHECK_EQ(big.got, 10000u);
+  CHECK(f.h.resumed == (std::vector<std::uint32_t>{big.id, big.id}));
+  CHECK_EQ(f.h.told.size(), 2u); // the last window took the rest: no third wait
+  // A response that waits until its reset is told no end.
+  window_fixture<window_told_h> held(windows(0));
+  seen& reset = get(held.st, "/big");
+  REQUIRE(held.until([&] { return reset.reset || reset.ended; }, seconds(10)));
+  CHECK(reset.reset);
+  CHECK_EQ(held.h.told.size(), 1u);
+  CHECK(held.h.resumed.empty());
+}
 
 TEST_CASE("h2 window: a response that starts to wait for the stream's window is told once, with "
           "the bytes it holds and the deadline at which it is reset") {

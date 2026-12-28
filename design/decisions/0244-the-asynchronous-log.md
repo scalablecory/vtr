@@ -357,10 +357,14 @@ What the first builds fixed:
 - **The call is a statement of its own** under `if constexpr`. A helper that returned the
   deadline, used inside a `co_await`, grew `dhcp_cost`'s GCC frame by 16 bytes for a host
   without the hook.
-- **The hosts write no record at `waited`.** The operation's next record (its progress,
-  its end or another wait) takes the wait away on the display and the dashboard. A
-  "resumed" line per wait filled `/log`'s ring with lines no later reader needs. The
-  log's `op.waited()` stays for an operation whose next record may be long in coming.
+- **A wait whose operation goes on writes its end, which `/log` does not keep.** The
+  operation's next record (its progress, its end or another wait) takes a wait away on the
+  display and the dashboard. Where that record can be long in coming after the wait ends
+  (a held response sending again: TCP's send wait, HTTP/2's window wait, a TLS record's
+  rest), the host writes `op.waited()` at the resume, and the display drops the wait at
+  once. `/log`'s feed skips it at intake (`log_feed_sink`): a "resumed" line per wait
+  would fill its ring with lines no later reader needs and push out the boot's. The
+  dashboard, a reader of `/log`, keeps such a wait until the operation's next record.
 - **A wait is told once its cause has happened**: mDNS's after the probe's send, DNS's
   after the query has left. A wait told before the send was taken away at once by the
   probe's own progress.

@@ -915,6 +915,47 @@ TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it f
   CHECK(t.logged_line("E http ").empty());
 }
 
+TEST_CASE("hello-web twin: on a link that loses frames each lookup's waits are its rounds', "
+          "each told once with its own round's deadline, and the lookup then ends") {
+  // 20 % loss both ways, fixed seeds. A lost query or answer ends its round at the
+  // resolver's deadline, and the next round waits twice as long (dns::config::timeout,
+  // doubled; two rounds): "2.0 s left", then "4.0 s left", never a third, and each wait once.
+  const std::string first = "I dns = answer from 10.0.0.1, 2.0 s left";
+  const std::string second = "I dns = answer from 10.0.0.1, 4.0 s left";
+  int retried = 0;
+  for (const std::uint64_t seed : {1u, 2u, 3u, 4u, 5u, 6u}) {
+    twin t(seed, sim::link_config{.loss = 0.2}, four);
+    (void)t.sim.run_until([] { return false; }, seconds(30));
+    (void)t.logged();
+    const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+    for (const hello_twin::logged_op& start : ops) {
+      if (start.what != log::kind::start || !start.line.starts_with("I dns > "))
+        continue;
+      std::vector<std::string> waits;
+      bool ended = false;
+      for (const hello_twin::logged_op& op : ops) {
+        if (op.id != start.id || &op == &start)
+          continue;
+        if (op.what == log::kind::progress && op.line.starts_with("I dns = ")) {
+          CHECK(!ended); // no wait after the lookup's end
+          waits.push_back(op.line);
+        } else if (op.what == log::kind::done || op.what == log::kind::failed) {
+          ended = true;
+        }
+      }
+      CHECK(ended);
+      REQUIRE(!waits.empty());
+      CHECK(waits.size() <= 2u);
+      CHECK_EQ(waits[0], first);
+      if (waits.size() == 2u) {
+        CHECK_EQ(waits[1], second);
+        ++retried;
+      }
+    }
+  }
+  CHECK(retried > 0); // the control: the loss made some lookup take its second round
+}
+
 TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answer") {
   twin t; // no NTP servers: "pool.ntp.org" is NXDOMAIN
   CHECK_EQ(t.request("/now").code, 503);

@@ -83,7 +83,10 @@ struct send_marks {
 struct send_wait {
   bool window_closed = false;
   time::instant until = time::instant::max();
+  bool resumed = false; // the wait's end: the transport sent more of the response
 };
+// The end of a wait told before (an HTTP/2 window's, h2_waits.hpp).
+struct wait_resumed {};
 
 // Whether mark `now` is at or past `target` (RFC 1982's serial comparison, as TCP's sequence
 // numbers compare).
@@ -173,6 +176,9 @@ struct held_request {
   bool armed = false;             // `target` taken (deliveries::written)
   bool sealing = false;           // written to TLS, its last byte not yet sealed
   bool waited = false;            // its "sending" step logged (not sent when written)
+  bool send_waiting = false;      // its send wait told, its end not yet (deliveries::resumes)
+  bool wait_window = false;       // that wait is for the peer's window (else acknowledgments)
+  std::uint32_t wait_sent = 0;    // the sent mark when that wait was told
   std::uint8_t method_size = 0;
   std::uint8_t version_size = 0;
   std::uint8_t target_size = 0;
@@ -661,7 +667,7 @@ private:
         continue;
       }
       if (record.armed)
-        say_sending(record, &conn);
+        say_sending(record, &conn, now);
       link = &record.next;
     }
   }
@@ -680,18 +686,46 @@ private:
     record.target = now.written + static_cast<std::uint32_t>(pump.last_place - pump.taken);
   }
   // `record`'s "sending" step, once, and then what its send waits on, where the events write
-  // it and the transport of `holder` says (connection_watch::waits_on). `holder`: the
-  // connection whose transport holds the response's unsent bytes; null when they wait
+  // it and the transport of `holder` says (connection_watch::waits_on); that wait ends, once,
+  // at the first later look that `resumes` says ends it (`now`: `holder`'s marks). `holder`:
+  // the connection whose transport holds the response's unsent bytes; null when they wait
   // elsewhere (a TLS pump yet to seal them).
-  void say_sending(held_request& record, const connection_watch* holder) noexcept {
+  void say_sending(held_request& record, const connection_watch* holder,
+                   const send_marks& now = {}) noexcept {
+    if constexpr (requires(const send_wait& wait) {
+                    events_->request_send_waiting(record, wait);
+                  }) {
+      if (record.send_waiting && resumes(record, holder, now)) {
+        record.send_waiting = false;
+        events_->request_send_waiting(record, send_wait{.resumed = true});
+      }
+    }
     if (record.waited)
       return;
     record.waited = true;
     events_->request_sending(record);
     if constexpr (requires(const send_wait& wait) { events_->request_send_waiting(record, wait); })
       if (holder != nullptr)
-        if (const std::optional<send_wait> wait = holder->waits_on())
+        if (const std::optional<send_wait> wait = holder->waits_on()) {
           events_->request_send_waiting(record, *wait);
+          record.send_waiting = true;
+          record.wait_window = wait->window_closed;
+          record.wait_sent = now.sent;
+        }
+  }
+  // Whether `record`'s told send wait is over at this look: a wait for the peer's window when
+  // the transport no longer says the window is closed (a zero-window probe moves the sent
+  // mark by a byte while the window stays shut); a wait for acknowledgments once the sent
+  // mark has moved past where it was told (the acknowledgments let more out).
+  static bool resumes(const held_request& record, const connection_watch* holder,
+                      const send_marks& now) noexcept {
+    if (holder == nullptr)
+      return false;
+    if (record.wait_window) {
+      const std::optional<send_wait> wait = holder->waits_on();
+      return !wait || !wait->window_closed;
+    }
+    return now.sent != record.wait_sent;
   }
   // Its connection closed: every held end ends, none waiting for an acknowledgment.
   void end_all(connection_watch& conn) noexcept {

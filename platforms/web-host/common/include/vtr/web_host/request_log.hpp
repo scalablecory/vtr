@@ -346,6 +346,15 @@ public:
     if (conn_ != nullptr)
       events_->window_waiting(*conn_, stream, wait);
   }
+  // That wait's end (the server's window_waited), passed on as a wait_resumed.
+  void window_waited(std::uint32_t stream) noexcept
+    requires requires(Events& e, connection_watch& c) {
+      e.window_waiting(c, stream, wait_resumed{});
+    }
+  {
+    if (conn_ != nullptr)
+      events_->window_waiting(*conn_, stream, wait_resumed{});
+  }
   // For an HTTP/3 server's calls (h3_handshakes.hpp's h3_told): the connection the next call
   // serves (null: one the events do not follow) and its stream's held-end key.
   void told_stream(connection_watch* conn, std::uint32_t stream) noexcept {

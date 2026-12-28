@@ -456,12 +456,22 @@ TEST_CASE("hello-web delivery: a response its transport holds unsent tells what 
   REQUIRE(seen.waits.size() == 1u);
   CHECK(seen.waits[0].window_closed);
   CHECK(seen.waits[0].until == time::instant{5'000'000});
-  tcp.now.sent = 140; // once
+  tcp.now.sent = 131; // once; a zero-window probe's byte is no end of the wait
   stack.transmit();
   CHECK_EQ(seen.waits.size(), 1u);
+  tcp.waits_now = fake_tcp_waits::wait{.window = 4096, .until = time::instant{6'000'000}};
+  tcp.now.sent = 150; // the window open: the wait ends, once, before the response's end
+  stack.transmit();
+  REQUIRE(seen.waits.size() == 2u);
+  CHECK(seen.waits[1].resumed);
+  CHECK(seen.delivered.empty());
+  tcp.now.sent = 155;
+  stack.transmit();
+  CHECK_EQ(seen.waits.size(), 2u);
   tcp.now.sent = 160;
   stack.transmit();
   CHECK(seen.delivered == std::vector<std::uint16_t>{200});
+  CHECK_EQ(seen.waits.size(), 2u);
   // The window open, no timer armed: the wait for acknowledgments, with no deadline.
   tcp.waits_now = fake_tcp_waits::wait{.window = 4096};
   held = ends.hold(conn);
@@ -469,11 +479,14 @@ TEST_CASE("hello-web delivery: a response its transport holds unsent tells what 
   held->status = 201;
   tcp.now.written = 260;
   ends.written(conn);
-  tcp.now.sent = 200;
+  REQUIRE(seen.waits.size() == 3u); // told at the look its written mark makes
+  CHECK(!seen.waits[2].window_closed);
+  CHECK(!seen.waits[2].resumed);
+  CHECK(seen.waits[2].until == time::instant::max());
+  tcp.now.sent = 200; // acknowledgments let more out: that wait ends
   stack.transmit();
-  REQUIRE(seen.waits.size() == 2u);
-  CHECK(!seen.waits[1].window_closed);
-  CHECK(seen.waits[1].until == time::instant::max());
+  REQUIRE(seen.waits.size() == 4u);
+  CHECK(seen.waits[3].resumed);
   ends.closed(conn);
   // The slot reused for a stream that cannot say: its sending step alone.
   fake_tcp plain{.stack = &stack, .now = {.written = 500, .sent = 500}};
@@ -486,7 +499,7 @@ TEST_CASE("hello-web delivery: a response its transport holds unsent tells what 
   plain.now.sent = 530;
   stack.transmit();
   CHECK(seen.sending == (std::vector<std::uint16_t>{200, 201, 202}));
-  CHECK_EQ(seen.waits.size(), 2u);
+  CHECK_EQ(seen.waits.size(), 4u);
   ends.closed(conn);
 }
 
