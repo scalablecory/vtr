@@ -3253,6 +3253,39 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
             a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
             waited for, and the Pico's never does.
+            - [x] `pico2::computer` (`hal/pico2`, decision 0276): one object that is given
+                  the list of what a program uses, with outputs, the timer and the sleep,
+                  and a simulated Pico 2 (`pico2_computer_test`).
+            - [x] The start-up and the file for the board (`platforms/rp2350-pico2`,
+                  `vtr_pico2_image`): `pico2_blink.uf2`, and the start-up on QEMU's
+                  `mps2-an505` (`pico2_start_ok_qemu`). Nothing has run on a board.
+            - [x] Inputs, I2C and text on a serial port as parts of the list
+                  (`pico2_wires_test`), and the lamp of `ti`'s guide as a whole program,
+                  `pico2_heat_lamp` (`ti_lamp_pico2_test`). Not on a board.
+            - [x] PWM and the watchdog as parts of the list (`pico2_pwm_test`), and the
+                  fan of `pwm`'s guide as a whole program, `pico2_cooler`
+                  (`pwm_pico2_test`). Not on a board.
+            - [ ] Sound as a part of the list, a batch of its own:
+                  `pico::i2s_out<20, 18>`, so that `play_a440` of `i2s`'s guide runs as it
+                  is. `hal/rp2350` has the PIO and DMA drivers and no I2S. Known from the
+                  design:
+                  - DMA does not wind a read address back. So a channel is chained to the
+                    next half only once that half is filled, or a late program plays what
+                    lies behind the buffer. A half is 10 ms.
+                  - A part lets go of what it took in its destructor, when a later part's
+                    start throws, and in the panic path: a DMA channel and a state machine
+                    too, which go on by themselves. To be tested before the rest.
+                  - The compiler does not count state machines and DMA channels: `start()`
+                    refuses a second taker by name.
+                  - `say` holds the core 87 microseconds for each character that the port
+                    has no room for: 10 ms are 115 of them.
+            - [ ] The GPSDO HAT's start-up leaves an earlier program's DMA, second core
+                  and pins running after a debugger's restart.
+                  `rp2350::end_earlier_program`, which the Pico 2's start-up calls, is
+                  written for both.
+            - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
+            - [ ] Text over the USB cable that powers the board: the tree has no USB
+                  device stack, so a program's text needs a USB-to-serial adapter.
       - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
             while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
             survived there.
@@ -3346,10 +3379,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             (decision 0274; `vtr/pwm/inverted.hpp`).
       - [ ] `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the
             addresses of the chip's blocks. Wanted: a board that knows its own.
-      - [ ] The guide's fan reads a TMP117 by its register numbers, since
-            `ti::tmp117::sensor` is for a synchronous bus. So it does not ask for the
-            chip's identity, and writes its settings to whatever answers at 0x48. Wanted:
-            that driver on `i2c` too.
+      - [x] The guide's fan reads its TMP117 with `ti::tmp117::thermometer`, which asks for
+            the chip's identity before it writes to it. It is a program for a Pico 2 too
+            (`pico2_cooler`, `pwm_pico2_test`).
       - [x] Its errors have a text each.
       - Holds 2: a waveform is said in hertz and parts, or as a pulse.
       - Holds 4: what a servo, a lamp and a fan need is there; the rest is in "Not

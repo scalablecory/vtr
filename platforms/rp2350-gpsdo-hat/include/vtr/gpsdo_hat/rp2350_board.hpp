@@ -136,7 +136,7 @@ public:
   explicit rp2350_board(const firmware_config& c) noexcept
       : cfg_(c), clocks_({Buses::at(rp2350::base::clocks), Buses::at(rp2350::base::xosc),
                           Buses::at(rp2350::base::pll_sys), Buses::at(rp2350::base::pll_usb),
-                          Buses::at(rp2350::base::resets)}),
+                          Buses::at(rp2350::base::resets), Buses::at(rp2350::base::rosc)}),
         resets_(Buses::at(rp2350::base::resets)), timer_(Buses::at(rp2350::base::timer0)),
         gpio_({Buses::at(rp2350::base::io_bank0), Buses::at(rp2350::base::pads_bank0),
                Buses::at(rp2350::base::sio)}),

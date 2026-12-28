@@ -1,0 +1,138 @@
+# rp2350-pico2
+
+Status: experimental (0.1.0). Decision 0276.
+How far each function of the board has come:
+[its support page](../support/rp2350-pico2.md).
+
+Names: target `vtr::rp2350-pico2`, include `<vtr/platform/platform.hpp>`, namespace
+`vtr::platform`.
+
+Programs for a Raspberry Pi Pico 2: the start-up, the C++ runtime, and the file for the
+board. What the program does with the board is [pico2](../../hal/pico2/README.md)'s.
+
+**No program made with it has run on a board yet.** QEMU has no RP2350. The start-up was run
+on QEMU's `mps2-an505`, which has the same kind of processor and none of the chip's parts.
+
+A program is a directory with two files. `blink.cpp` is [the example](examples/blink.cpp)
+with [its header](examples/blink.hpp), or
+[the lamp of `ti`'s guide](../../hal/ti/USAGE.md#put-it-on-a-board), or
+[the fan of `pwm`'s](../../libraries/platform/pwm/USAGE.md#put-it-on-a-board), and:
+
+```cmake
+cmake_minimum_required(VERSION 3.28)
+project(blink CXX)
+include(/path/to/vtr/cmake/vtr.cmake)
+vtr_require(rp2350-pico2)
+vtr_pico2_image(NAME blink SOURCES blink.cpp)
+```
+
+```sh
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel \
+  --toolchain /path/to/vtr/cmake/toolchains/cortex-m33-freestanding.cmake
+cmake --build build        # makes build/blink.uf2
+```
+
+To put it on the board (these steps are the datasheet's, 5.5; nobody has done them with such
+a file yet): hold BOOTSEL while you plug the board in, and copy `blink.uf2` onto the drive
+`RP2350` that appears. By the datasheet the board then starts the program by itself, and
+again each time it has power.
+
+If the board's lamp blinks in groups with a pause between them, `start()` failed: 3
+crystal, 4 clocks, 5 a part of the chip, 6 timer, 7 an I2C block, 8 the watchdog. A fast
+blink without a pause is any other panic. With `text<0>` in the program's list, 7, 8 and
+every later panic are also said in words, on GPIO 0 at 115,200 baud. 3 to 6 come before
+the port works.
+
+Untrusted input: none
+Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
+
+## Files
+
+- `include/vtr/platform/platform.hpp`: `app_main`, `print`, `write`, `finish`.
+- `src/startup.cpp`: the vector table, the boot ROM's block, reset, the report of a fault.
+- `src/runtime.cpp`: memory functions, panic, the memory for tasks. Mirrored in
+  `platforms/mps2-an505/src/runtime.cpp`.
+- `src/board.cpp`: what both do with the board's own blocks.
+- `link.ld`: 4 MB of flash, 512 KB of memory with a stack of 16 KB at its end.
+- `cmake/vtr-pico2.cmake`: `vtr_pico2_image`.
+- `tools/image-builder/elf2uf2.py`: writes the `.uf2` file.
+- `tests/rp2350_pico2_start.cpp`: what the start-up does, on `mps2-an505`; `tests/an505.hpp`:
+  that board's serial port and timer.
+
+## Ownership, interrupts, allocation
+
+Everything between the static objects and the stack is one region that tasks and stored
+exceptions are allocated from, some 495 KB. When it is full, the call of a task throws
+`out_of_space`. There is no general heap: `new` does not link.
+
+Interrupts are masked at reset and stay so. A stack that runs over is stopped by the
+processor's limit register and is a panic, not overwritten memory.
+
+### Errors
+
+`app_main` is `noexcept`. An exception that leaves it is a panic that prints its text.
+After a panic, a fault, a full stack and a return from `app_main`, every pin has the level
+that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
+
+## Limits and frames
+
+16 KB of stack. The two banks of 4 KB behind the 512 KB are not used.
+
+## Known hazards
+
+- **Another board with the same chip**: every RP2350 takes the file, and nothing on a board
+  says which it is. GPIO 25 is a lamp on a Pico 2, and may be anything elsewhere. A first
+  Pico (RP2040) refuses the file by its family.
+- **What an earlier program can leave after a debugger's restart**: the regulator's
+  voltage, the access rules and two more, which the start-up does not write. Pulling the
+  plug ends them; `tests/README.md` has the whole list.
+
+## Not supported
+
+- The chip's RISC-V cores, and a second core.
+- Writing the flash from a program, and signed images.
+
+## Verification
+
+- `rp2350_pico2_examples_test` (1 case): `pico2_blink`'s program on the simulated Pico 2.
+  `pico2_heat_lamp`'s is run by `ti_lamp_pico2_test`, `pico2_cooler`'s by
+  `pwm_pico2_test`.
+- `pico2_blink_file`, `pico2_heat_lamp_file` and `pico2_cooler_file`: the `.uf2` file read
+  back and compared with the program, its vectors, and the boot ROM's block within the
+  first 4 KB.
+- `pico2_start_ok_qemu`: variables, constructors, tasks and the sleep, on `mps2-an505`;
+  and that an earlier program is ended before the variables have their first values. What
+  ends it is tried on the simulated Pico 2 (`pico2_ends_test`).
+  `pico2_start_uncaught_qemu`, `pico2_start_overflow_qemu`, `pico2_start_fault_qemu`,
+  `pico2_start_unmasked_qemu` and `pico2_start_failed_qemu`: what each panic says, and
+  that the pins are at rest before it; `pico2_start_ended_qemu`: that they are after a
+  return. `pico2_start_early_qemu`: a fault before the variables have their first values.
+  `pico2_start_again_qemu`: a second start without a reset, as a debugger may do. QEMU
+  does not have the chip's NMI_MASK registers, so no test sees that the start-up clears
+  them.
+- `pico2_runtime_bench_qemu`: what the runtime costs, below.
+- `elf2uf2_test`: the writer of the file.
+- `pico2_blink_footprint`: a blinking lamp has no I2C, PIO, DMA or serial port in it.
+  `pico2_heat_lamp_footprint` and `pico2_cooler_footprint`: no PIO, DMA or SPI in the
+  others.
+- The mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,750 bytes of flash and 1,192 of
+memory besides the stack. Most of it is what every program has: exceptions, the allocator
+and the clocks. `pico2_heat_lamp`, with inputs, I2C, text and the watchdog, takes 45,426
+and 1,400; `pico2_cooler`, with PWM in place of the inputs, 45,018 and 1,608.
+
+`pico2_runtime_bench`, in instructions, which QEMU counts on its `mps2-an505`
+(`tools/check.py test -p qemu-cortex-m pico2_runtime_bench_qemu` runs it). The chip's flash and
+its cache add time that is not in them.
+
+| Operation | Instructions |
+|---|---|
+| a task called and ended | 292 |
+| a failure thrown and caught | 18,863 |
+| `memcpy` of 256 bytes (byte by byte) | 1,292 |
+
+At 150 MHz a failure would be some tenths of a millisecond: for what goes wrong, not for what
+happens in every round.

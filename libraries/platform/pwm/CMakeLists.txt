@@ -17,4 +17,8 @@ vtr_example(NAME pwm_fan SOURCES examples/pwm_fan.cpp DEPS pwm executor
 vtr_example(NAME pwm_cooler SOURCES examples/pwm_cooler.cpp examples/pwm_cooler.hpp
   DEPS pwm executor i2c pools simulation ti OUTPUT examples/pwm_cooler.out)
 vtr_example(NAME pwm_pi SOURCES examples/pwm_pi.cpp
-  DEPS pwm executor bcm2835 i2c pools ti BOARD aarch64)
+  DEPS pwm executor bcm2835 i2c pools ti time BOARD aarch64)
+vtr_example(NAME pwm_pico2 SOURCES examples/pwm_pico2.cpp examples/pwm_pico2.hpp
+  examples/pwm_cooler.hpp DEPS pwm executor pico2 ti BOARD arm)
+vtr_test(NAME pwm_pico2_test SOURCES tests/pwm_pico2_test.cpp
+  DEPS pwm executor pico2 ti async-io core)

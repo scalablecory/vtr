@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A Raspberry Pi Pico 2 as one object** (2026-12-27, decision 0276): `pico2::computer`
+  takes the list of what a program uses, and `vtr_pico2_image` makes the file that the
+  board takes. Its start-up has run in QEMU on the `mps2-an505` board, nothing on a real
+  Pico 2. Four questions for you are under its claim.
+  - **A field more in `rp2350::clocks::buses`:** `rosc`. A branch of yours that builds one
+    has to name it. The HAT's board has it.
+  - The TMP117 is read by one awaited `latest()` now (`hal/ti`'s CHANGELOG).
 - **`check.py precheck` tells in seconds what a closing gate told after hours**
   (2026-12-27, tools batch 25): clang-tidy on the changed sources, the budgets of the
   coroutine frames, a guide's shape and grade, and the checks of the tree in `ci.sh deps`

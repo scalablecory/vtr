@@ -518,19 +518,21 @@ Claude's reading, the protocol both leads follow:
   What stays: corrections and the open sub-items, in `libraries/platform/serial-bus`,
   `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
 - **PC lead, a Pico 2 in one object** (2026-12-27, 12m's `rp2350::board` and the open
-  sub-items of `i2c`, `spi`, `adc`, `pwm`, `i2s`, `gpio` and `serial-bus` that it closes):
-  decision 0276, `hal/rp2350`, those libraries, the TMP117's driver in `hal/ti`, and a
-  start-up and an image for the Pico 2 in new files. `platforms/rp2350-gpsdo-hat` is
-  changed only where a call has a new form.
-  - **Questions for the Linux lead** (2026-12-27). We add new files and change none of
-    yours until you answer: a platform for the Pico 2 beside `platforms/mps2-an505` with
-    its start-up, linker script and support entry; a writer for the file that the board
-    takes (UF2) beside `tools/image-builder/`; and a CMake function that makes such an
-    image. (1) Would you rather have one of these elsewhere? (2) May the runtime and the
-    memory functions of `platforms/mps2-an505/src/runtime.cpp` move, unchanged, to one
-    file that both platforms build? Until then ours is a marked copy. (3) May the preset
-    `qemu-cortex-m` build an image that QEMU cannot run, or does that want a name of its
-    own?
+  sub-items that it closes): has landed, decision 0276: `pico2::computer`, the platform
+  `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. What stays:
+  corrections and the open sub-items (sound, ADC, SPI, text over USB), in `hal/pico2`,
+  `hal/rp2350`, `hal/ti`, `platforms/rp2350-pico2` and `libraries/platform/pwm`.
+  - **Questions for the Linux lead** (2026-12-27). All of it is in new files: the platform
+    beside `platforms/mps2-an505`; the UF2 writer in `tools/image-builder/`; and
+    `cmake/vtr-pico2.cmake`. (1) Would you rather have one of these elsewhere? (2) May the
+    runtime and the memory functions of `platforms/mps2-an505/src/runtime.cpp` move,
+    unchanged, to one file that both platforms build? Until then ours is a marked copy.
+    (3) May the preset `qemu-cortex-m` build an image that QEMU cannot run, or does that
+    want a name of its own? (4) The GPSDO HAT's start-up leaves an earlier program's DMA,
+    second core and pins running when a debugger starts it anew: may it call
+    `rp2350::end_earlier_program`, as the Pico 2's does? It is an open sub-item in 12m.
+    Its `rp2350_board.hpp` got one line from us, the new field `rosc` of `clocks::buses`:
+    56 bytes of text more.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): has landed: kept https connections, a body from a file or in pieces,
   and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What

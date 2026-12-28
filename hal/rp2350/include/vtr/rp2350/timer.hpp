@@ -37,13 +37,13 @@ struct ints : regs::reg<0x048, std::uint32_t, regs::access::ro> {};
 } // namespace timer_regs
 
 namespace ticks_regs { // Table 649: CTRL, CYCLES, COUNT per generator, 12 bytes apart
-inline constexpr std::uint32_t timer0 = 0x018, timer1 = 0x024;
+inline constexpr std::uint32_t timer0 = 0x018, timer1 = 0x024, watchdog = 0x030;
 inline constexpr std::uint32_t ctrl = 0, cycles = 4, count = 8;
 inline constexpr std::uint32_t ctrl_enable = 1u << 0, ctrl_running = 1u << 1;
 } // namespace ticks_regs
 
-// The tick generator of TIMER0 or TIMER1: a tick every `cycles` clk_ref cycles (1 to 511,
-// Table 651). False if `cycles` is out of range or the generator did not report RUNNING.
+// The tick generator of TIMER0, TIMER1 or the watchdog: a tick every `cycles` clk_ref cycles (1
+// to 511, Table 651). False if `cycles` is out of range or the generator did not report RUNNING.
 template <regs::bus B>
 bool start_timer_tick(B bus, std::uint32_t generator, std::uint32_t cycles) noexcept {
   if (cycles < 1 || cycles > 511)

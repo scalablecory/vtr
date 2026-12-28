@@ -67,9 +67,9 @@ itself.
    alike. A wait with a limit is stopped often, and would otherwise not hear that its pin
    is gone. A level that comes together with the stop is reported as the stop: it is still
    there afterwards.
-10. **`tmp117::latest()` is start and look in one call**, since a sensor that is plugged
-    in later, or lost its power, needs the same steps as one that is new. It keeps a value
-    that the bus failed to bring, and gives each measurement once.
+10. **The TMP117's `latest()` is start and look in one call**, since a sensor that is
+    plugged in later, or lost its power, needs the same steps as one that is new. It keeps
+    a value that the bus failed to bring, and gives each measurement once.
 11. **How a wire is connected is a channel of its own**, `pwm::attach_inverted`. As an
     argument of `attach` it would be a field in every channel and a change of every
     controller. It is refused at the start by a timer that cannot invert.
