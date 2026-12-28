@@ -791,6 +791,110 @@ TEST_CASE("mdns6: a probe whose send fails is not told to the observer; its roun
   CHECK_EQ(log.counted, (std::vector<std::uint64_t>{1, 2, 3, 4}));
 }
 
+namespace {
+// What an observer with waiting and waited saw, in order: "probing", "probe R/N" when a
+// probe is told, "wait +T ms" (the deadline less the time it was told), "waited" and
+// "announcing"; and each wait's deadline beside the time its waited() came.
+struct wait_log {
+  std::vector<std::string> seen;
+  std::vector<instant> deadlines, ended;
+  const exec::executor* clock = nullptr;
+};
+struct wait_observer {
+  wait_log* log;
+  void state_changed(mdns::state s, const char*) noexcept {
+    if (s == mdns::state::probing || s == mdns::state::announcing)
+      log->seen.emplace_back(s == mdns::state::probing ? "probing" : "announcing");
+  }
+  void probe_sent(unsigned round, unsigned rounds, const char*) noexcept {
+    log->seen.push_back("probe " + std::to_string(round) + "/" + std::to_string(rounds));
+  }
+  void waiting(const mdns::wait& w) noexcept {
+    CHECK(w.what == mdns::wait::on::probe_timer);
+    log->seen.push_back("wait +" + std::to_string((w.until - log->clock->now()).ns / 1'000'000) +
+                        " ms");
+    log->deadlines.push_back(w.until);
+  }
+  void waited() noexcept {
+    if (log->deadlines.size() > log->ended.size()) { // one is open
+      log->seen.emplace_back("waited");
+      log->ended.push_back(log->clock->now());
+    }
+  }
+};
+using waited6 = mdns::responder<net::legacy::udp6_socket, exec::executor, wait_observer>;
+task<void> run_waited(waited6& r, io::cancel_token t) { co_await r.run(t); }
+} // namespace
+
+TEST_CASE("mdns6: an observer with waiting is told the probe interval after each probe, with "
+          "the deadline at which the next step comes") {
+  network segment;
+  host_type& h = segment.add_host(1);
+  REQUIRE(h.net.join_group(mdns::group));
+  REQUIRE(h.net.join_group6(mdns::group6));
+  auto sock = net::legacy::udp6_bind(h.net, mdns::port);
+  REQUIRE(sock.has_value());
+  fixed_buffer_pool<2048, 16> pool;
+  wait_log log;
+  log.clock = &segment.ex;
+  mdns::config c{.seed = random::key{0x6d64, 9}};
+  c.hostname = "box";
+  c.probes = 3;
+  c.probe_interval = milliseconds(180); // not the default, so the wait is the config's
+  waited6 r(
+      *sock, segment.ex, pool, [](void*) noexcept { return addr(1); }, mdns::ipv6_options{},
+      nullptr, c, wait_observer{&log});
+  io::cancel_source stop;
+  segment.ex.spawn(run_waited(r, stop.token()));
+  (void)segment.run_until([] { return false; }, seconds(10));
+  stop.request_cancel();
+  (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
+  const std::vector<std::string> want = {
+      "probing", "probe 1/3", "wait +180 ms", "waited", "probe 2/3", "wait +180 ms",
+      "waited",  "probe 3/3", "wait +180 ms", "waited", "announcing"};
+  CHECK_EQ(log.seen, want);
+  // Each wait ends at its deadline: the timer the responder armed for its next step.
+  REQUIRE(log.ended.size() == log.deadlines.size());
+  CHECK_EQ(log.ended, log.deadlines);
+}
+
+TEST_CASE("mdns6: a probe whose send fails waits the probe interval too, and the observer is "
+          "told that wait") {
+  network segment;
+  host_type& h = segment.add_host(1);
+  REQUIRE(h.net.join_group(mdns::group));
+  REQUIRE(h.net.join_group6(mdns::group6));
+  auto sock = net::legacy::udp6_bind(h.net, mdns::port);
+  REQUIRE(sock.has_value());
+  fixed_buffer_pool<2048, 2> pool;
+  // One buffer held: the run takes the other for its receives, so the first probe finds
+  // the pool empty and is not sent.
+  std::vector<vtr::lease> held;
+  held.push_back(pool.try_acquire());
+  wait_log log;
+  log.clock = &segment.ex;
+  mdns::config c{.seed = random::key{0x6d64, 9}};
+  c.hostname = "box";
+  c.probes = 2;
+  c.probe_interval = milliseconds(180);
+  waited6 r(
+      *sock, segment.ex, pool, [](void*) noexcept { return addr(1); }, mdns::ipv6_options{},
+      nullptr, c, wait_observer{&log});
+  io::cancel_source stop;
+  segment.ex.spawn(run_waited(r, stop.token()));
+  REQUIRE(segment.run_until([&] { return r.stats().send_failures != 0; }, seconds(2)));
+  held.clear();
+  (void)segment.run_until([] { return false; }, seconds(10));
+  stop.request_cancel();
+  (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
+  const std::vector<std::string> want = {
+      "probing", "wait +180 ms", "waited",       "probe 1/2", "wait +180 ms",
+      "waited",  "probe 2/2",    "wait +180 ms", "waited",    "announcing"};
+  CHECK_EQ(log.seen, want);
+  REQUIRE(log.ended.size() == log.deadlines.size());
+  CHECK_EQ(log.ended, log.deadlines);
+}
+
 // --- unicast sources ------------------------------------------------------------------------
 
 TEST_CASE("mdns6: a legacy unicast query from a link-local source is answered with its ID; one "

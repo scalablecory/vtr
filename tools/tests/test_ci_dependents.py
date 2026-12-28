@@ -544,6 +544,81 @@ class Share(unittest.TestCase):
         self.assertIn('1 stages failed: linux-asan', last)
         self.assertIn('linux-asan 1 (libraries/net/http)', last)
 
+    def label_tcp_contract(self):
+        listing = json.loads(json.dumps(self.listing))
+        for t in listing['tests']:
+            if t['name'] == 'tcp_test':
+                t['properties'][0]['value'].append('compiler-contract:/probe.cpp')
+        self.listing = listing
+
+    def test_other_presets_do_not_take_a_contract_round(self):
+        # tidy reads linux-clang's ledger alone (tidy_contracts.ast_sources): linux-asan
+        # keeps the predicted rounds.
+        self.label_tcp_contract()
+        status, last = self.last_line(1000)
+        self.assertEqual(status, 0)
+        self.assertEqual([r[0] for r in self.rounds], [['core_test', 'dns_test', 'tcp_test']])
+        self.assertIn('3 of 4 groups tested in 1 rounds in a 600 s share', self.out)
+
+    def test_linux_clang_runs_its_compiler_contract_tests_first_in_a_round_of_their_own(self):
+        # tidy needs every compiler-contract test passed on linux-clang's ledger: those
+        # tests run before the rest, alone, even when all would fit at once, and a group
+        # whose other tests did not run comes back for them.
+        # tcp_test compiles a source outside the compile database; core_test's labelled
+        # source is in it, so only tcp_test is tidy's prerequisite.
+        source = os.path.join(self.root, 'libraries/net/tcp/tests/tcp_test.cpp')
+        compiled = os.path.join(self.root, 'libraries/media/theme/tests/theme_refused.cpp')
+        for t in self.listing['tests']:
+            if t['name'] == 'tcp_test':
+                t['command'] = ['/usr/bin/clang++-20', '-c', source]
+                t['properties'][0]['value'].append('compiler-contract:' + source)
+            elif t['name'] == 'core_test':
+                t['command'] = ['/usr/bin/clang++-20', '-c', compiled]
+                t['properties'][0]['value'].append('compiler-contract:' + compiled)
+        self.listing['tests'].append(
+            {'name': 'tcp_more_test', 'backtrace': self.listing['tests'][3]['backtrace'],
+             'command': [], 'properties': [{'name': 'LABELS', 'value': ['build-target:tcp_more']}]})
+        clang = os.path.join(self.root, 'build', 'linux-clang')
+        os.makedirs(clang, exist_ok=True)
+        Path(clang, 'build.ninja').write_text('')
+        Path(clang, 'compile_commands.json').write_text(json.dumps(
+            [{'directory': self.root, 'file': compiled, 'command': 'clang++ -c'}]))
+        Path(clang, 'vtr-manifest.json').write_text(
+            Path(self.root, 'build', 'linux-asan', 'vtr-manifest.json').read_text())
+        preset = self.preset
+
+        def clang_preset(name, select, dl, dry, only=None, tag=None):
+            self.assertEqual((dry, tag), (False, name))
+            self.assertIn(name, ('linux-asan', 'linux-clang'))
+            if name != 'linux-clang':
+                return preset(name, select, dl, dry, only, tag)
+            ledger = run.Ledger('test-linux-clang')
+            fps = dict(run.test_units('linux-clang', [], only))
+            pending = [n for n in sorted(only) if not ledger.done(n, fps[n])]
+            self.rounds.append((pending, round(dl.left())))
+            run.RUN = 'fixture-run'
+            for n in pending:
+                self.dirty.pop(n, None)
+                ledger.record(n, 'built')
+            ledger.save()
+            runs = run.load_runs()
+            runs.setdefault('completed', []).append('fixture-run')
+            os.makedirs(os.path.dirname(run.runs_path()), exist_ok=True)
+            Path(run.runs_path()).write_text(json.dumps(runs))
+            return run.Result('ok', 'ran')
+
+        with patch.multiple(run, TIERS={'last-line': (['linux-clang', 'tidy'], 3600)},
+                            stage_preset=clang_preset,
+                            tidy_sources=lambda: ['libraries/net/tcp/tests/tcp_test.cpp',
+                                                  'libraries/media/theme/tests/theme_refused.cpp'],
+                            tidy_groups=lambda srcs: {'linux-clang': list(srcs)}):
+            status, last = self.last_line(1000)
+        self.assertEqual(status, 0)
+        self.assertEqual([r[0] for r in self.rounds],
+                         [['tcp_test'], ['core_test', 'dns_test', 'tcp_more_test']])
+        self.assertIn('3 of 4 groups tested in 2 rounds in a 500 s share', self.out)
+        self.assertIn('not reached in their shares: linux-clang 1 (libraries/net/http)', last)
+
     def test_a_round_stopped_at_its_share_is_not_reached_not_over_budget(self):
         self.state = 'left'
         status, last = self.last_line(1000)

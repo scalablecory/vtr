@@ -24,9 +24,11 @@
                                                      (lint, deps and the link probe once); one
                                                      that likely takes over 20 minutes needs
                                                      --yes, or fewer components
+  tools/check.py gate  --price COMPONENT[,COMPONENT...]
+                                                     what it would take, and nothing runs
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
-  tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
+  tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: what takes seconds of it
   tools/check.py warm [-j N] [--only STEP[,STEP]] COMPONENT[,COMPONENT...]
                                                      builds what their gate (with the same --only)
                                                      needs, presets side by side (tools/warm.py)
@@ -126,7 +128,7 @@ tools/usage/careless_known.json lists. With `--presets` a component that has no 
 out, with a line, when another has some: its verdict is `NOT TESTED`. `gate --changed` finds the
 components itself and also leaves out the tests and the link probe where the changed files cannot
 reach them, each named with its reason (tools/gate_reach.py): it is for a batch that is still open,
-a finished item needs `gate NAME`. `precheck` runs what a gate fails late or often on and no test.
+a finished item needs `gate NAME`. `precheck` runs what takes seconds of a gate and names the rest.
 `--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, consumer, models,
 sizes, careless and probe (naming standalone runs it whatever changed), to rerun what failed; its
 last line names the steps that ran, never "all steps passed".
@@ -1048,11 +1050,20 @@ def presets_named(text):
     return list(dict.fromkeys(presets))
 
 
+# The options of `test` that say how it builds and runs.
+OF_A_RUN = ('repeat', 'load', 'before', 'show', 'timeout', 'yes', 'jobs', 'keep_going')
+
+
 def cmd_test(args):
     changed = getattr(args, 'changed', False)
     # The two compilers' warnings and frames differ, so a change is tested on both.
     presets = presets_named(args.preset if args.preset is not None else
                             'linux-gcc,linux-clang' if changed else 'linux-gcc')
+    idle = ['--' + name.replace('_', '-') for name in OF_A_RUN if getattr(args, name, None)] \
+        if getattr(args, 'plan', False) else []
+    if idle:
+        print('[FAIL] --plan builds and runs nothing, so it does not go with %s' % ', '.join(idle))
+        return DID_NOT_RUN
     if changed:
         names = gate.changed_components()
         if names is None:
@@ -1813,6 +1824,9 @@ def lint_tidy(files):
         products = embedded(preset, units)
         if products and not build(preset, products):
             return False
+        if not shutil.which('clang-tidy-20'):
+            print('[FAIL] tidy: clang-tidy-20 is not installed')
+            return False
         log = log_path('lint-tidy' if preset == 'linux-clang' else 'lint-tidy-' + preset)
         st, out, secs = run_parallel(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] +
                                      gcc_cross_tidy_args(preset), units, log)
@@ -2140,8 +2154,11 @@ def main():
                    help='run the tests of a component even when they passed on these same files')
     g.add_argument('--yes', action='store_true',
                    help='run also when the estimate is over the 20 minutes for the end of a batch')
-    pre = sub.add_parser('precheck', help='before a gate, in about a minute: the checks '
-                         'that need no test')
+    g.add_argument('--price', action='store_true',
+                   help='say what the gate would take and which steps it would leave out, and run '
+                        'nothing')
+    pre = sub.add_parser('precheck', help='before a gate, in about a minute: what takes seconds '
+                         'of what it checks, and the commands for the rest')
     pre.add_argument('component', help='directory name; several separated by commas')
     wa = sub.add_parser('warm', help='build what a gate of these components needs, the presets '
                         'side by side')
@@ -2156,7 +2173,7 @@ def main():
                          '$CMAKE_BUILD_PARALLEL_LEVEL, else the processors)')
     wa.add_argument('--one', help=argparse.SUPPRESS)  # what warm starts for each preset
     wa.add_argument('--probe', action='store_true', help=argparse.SUPPRESS)
-    for name, text in (('includers','the units that include a header, and their targets'),
+    for name, text in (('includers', 'the units that include a header, and their targets'),
                        ('affected-tests', 'the tests that are built from a header')):
         r = sub.add_parser(name, help=text + '; builds nothing')
         r.add_argument('header', metavar='HEADER[,HEADER]',

@@ -53,8 +53,15 @@ using router_t = web::router<api, store, web::tls_identity, web::wall_clock, web
 
 // Whether this build elides coroutine frames as the image's compiler does (Clang,
 // optimized): then the connection's frame counts are exact, else only bounded.
+// AddressSanitizer keeps the frames of the awaited tasks.
 #if defined(__clang__) && defined(__OPTIMIZE__)
+#if defined(__SANITIZE_ADDRESS__)
+constexpr bool elides = false;
+#elif defined(__has_feature)
+constexpr bool elides = !__has_feature(address_sanitizer);
+#else
 constexpr bool elides = true;
+#endif
 #else
 constexpr bool elides = false;
 #endif
@@ -309,8 +316,9 @@ TEST_CASE("hello-web memory: a coroutine handler's frame is in its arena, not fr
   if (elides) {
     CHECK_EQ(coro.other, plain.other);
     CHECK_EQ(coro.frames, plain.frames);
-    // The showcase's figure: fail's frame, with ship's elided into it.
-    CHECK_EQ(coro.peak, 208u);
+    // The showcase's figure: fail's frame, with ship's elided into it. 40 of its bytes are what
+    // VTR_ASYNC_FRAMES keeps, so that a failure names who awaited whom.
+    CHECK_EQ(coro.peak, 248u);
   } else {
     CHECK(coro.other <= plain.other + 1);
   }

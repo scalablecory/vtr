@@ -129,6 +129,14 @@ struct address_change {
   address_list now, added, lost;
 };
 
+// What the responder waits on, for an observer with `waiting` (below).
+struct wait {
+  // The timer between a probe and the next step (config::probe_interval).
+  enum class on : std::uint8_t { probe_timer };
+  on what = on::probe_timer;
+  time::instant until{}; // the step's deadline, on the responder's Timers
+};
+
 // Told of every state change, with the current hostname: the composition's boot milestones
 // come from here rather than from polling. The default observer compiles away. An observer
 // may also have `void addresses_changed(const address_change&, const char* hostname)
@@ -174,6 +182,13 @@ struct address_change {
 // before it says anything. If the computer slept meanwhile it calls link_changed(true): then the
 // name is asked for again (8), and a question that came first is not answered. It calls that too
 // when the computer wakes and no message comes.
+//
+// An observer with `void waiting(const wait&) noexcept` and `void waited() noexcept` is told what
+// the responder waits on (decision 0244 amendment A4): after each probe of the hostname (after its
+// probe_sent), the probe interval's timer until the next probe or the announcement, with the
+// deadline of that step (also when the probe's send fails: the step sends its round again); and
+// `waited` as each step falls due, before it acts (also with no wait told: the observer ignores
+// that). A state change ends a wait too.
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -525,6 +540,18 @@ private:
   // An observer with `probe_sent(round, rounds, hostname)` is told of each probe sent.
   static constexpr bool observes_probes =
       requires(Observer& o) { o.probe_sent(0u, 0u, static_cast<const char*>(nullptr)); };
+  // An observer with `waiting(wait)` and `waited()` is told what the responder waits on.
+  static constexpr bool observes_waits = requires(Observer& o, const wait& w) {
+    o.waiting(w);
+    o.waited();
+  };
+  // For run() with observes_waits, after a step's send: a step that leaves the responder
+  // probing was a probe (act), which waits for the next at `next`, whether its send went out
+  // (after probe_sent) or failed (then the next step sends its round again).
+  void tell_probe_wait(time::instant next) noexcept {
+    if (state_ == state::probing && !guest())
+      observer_.waiting({.what = wait::on::probe_timer, .until = next});
+  }
 
   // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local. With an
   // invalid hostname both stay empty, and run() refuses to start.

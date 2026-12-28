@@ -8,6 +8,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -21,9 +22,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check-release'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
+import early_checks  # noqa: E402
 import gate  # noqa: E402
 import gate_checks  # noqa: E402
 import gate_fakes  # noqa: E402
+import listing  # noqa: E402
 import probe_checks  # noqa: E402  what the release check reads as evidence
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
@@ -422,6 +425,51 @@ class HeaderSet(gate_fakes.Alone):
             args.component = 'nothing'
             self.assertEqual(gate.cmd_gate(args), 1)
         self.assertIn("no component 'nothing'", out.getvalue())
+        self.assertNotIn('is a tool', out.getvalue())
+
+    def test_a_tool_s_name_is_refused_with_what_tests_the_tool(self):
+        tree = tempfile.TemporaryDirectory()
+        self.addCleanup(tree.cleanup)
+        root = os.path.realpath(tree.name)
+        for path in ('tools/kit/CMakeLists.txt', 'tools/kit/include/vtr/kit/a.hpp',
+                     'tools/kit/include/vtr/kit/b.hpp', 'tools/tests/test_plain_one.py',
+                     'tools/plain/x.py', 'tools/bare/x.py'):
+            os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+            with open(os.path.join(root, path), 'w', encoding='utf-8') as f:
+                f.write(path)
+        subprocess.run(['git', 'init', '-q', root], check=True)
+        dirs = {'linux-gcc': {'kit_test': 'tools/kit', 'x_test': 'tools/kitchen'},
+                'windows-clang': {'kit_test': 'tools/kit', 'kit_win': 'tools/kit'}}
+
+        def refused(name, changed=()):
+            out = io.StringIO()
+            with patch.object(gate, 'ROOT', root), \
+                    patch.object(listing, 'dirs_of_tests', side_effect=dirs.get), \
+                    patch.object(check, 'absent_here', side_effect='windows-clang'.__eq__), \
+                    patch.object(gate, 'changed_since_main', return_value=set(changed)), \
+                    contextlib.redirect_stdout(out):
+                status = gate_checks.cmd_precheck(argparse.Namespace(component=name))
+            self.assertEqual(status, check.DID_NOT_RUN)
+            return out.getvalue().splitlines()[1:]
+        self.assertEqual(refused('kit'), [
+            '  tools/kit is a tool, without a gate. What tests it, and what its headers reach:',
+            '    tools/check.py test -p linux-gcc,linux-clang kit_test',
+            '    tools/check.py test -p windows-clang kit_test,kit_win (its toolchain is not '
+            'installed here)',
+            '    tools/check.py affected-tests --names vtr/kit/a.hpp,vtr/kit/b.hpp'])
+        self.assertTrue(refused('kit', ['tools/kit/include/vtr/kit/b.hpp'])[-1].endswith(
+            '--names vtr/kit/b.hpp'))
+        self.assertEqual(refused('plain'), [
+            '  tools/plain is a tool, without a gate. What tests it:',
+            '    python3 -m unittest tools/tests/test_plain_one.py'])
+        self.assertEqual(refused('bare'), [
+            '  tools/bare is a tool, without a gate, and no test has its name'])
+        self.assertEqual(refused(''), [])
+        # The gate says it too.
+        with patch.object(gate, 'tool_tests', return_value=['  that line']), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(gate.cmd_gate(argparse.Namespace(component='nosuch')), 1)
+        self.assertIn('\n  that line\n', out.getvalue())
 
     def test_its_tests_are_the_covering_components_on_the_hosted_presets(self):
         out = io.StringIO()
@@ -710,9 +758,18 @@ class Precheck(unittest.TestCase):
         """(status, output, the labels of what ran)."""
         ran = []
 
-        def script(label, cmd, timeout=3600):
-            ran.append(label)
-            return label not in failing
+        def scripts(some):
+            ran.extend('precheck ' + label for label, _ in some)
+            self.scripts = dict(some)
+            return lambda: [label for label, _ in some if 'precheck ' + label in failing]
+
+        def tidy(units, others, looked):
+            ran.append(('tidy', others))
+            return 'tidy' not in failing
+
+        def frames(names, dirs, looked):
+            ran.append(('frames', *names))
+            return 'frames' not in failing
 
         def build(preset, targets):
             self.assertEqual(targets, ['vtr_freestanding_probe', 'freestanding_link_probe'])
@@ -730,7 +787,18 @@ class Precheck(unittest.TestCase):
             return 'coverage' not in failing
         out = io.StringIO()
         dirs = {'tcp': 'libraries/net/tcp', 'app': 'examples/app', 'uring': 'hal/linux/uring'}
-        with patch.object(gate, 'gate_script', side_effect=script), \
+        with patch.object(early_checks, 'side_by_side', side_effect=scripts), \
+                patch.object(early_checks, 'tidy', side_effect=tidy), \
+                patch.object(early_checks, 'frames', side_effect=frames), \
+                patch.object(early_checks, 'left_lines', return_value=['x: y']), \
+                patch.object(gate, 'unjudged_entries', side_effect=lambda mark: [
+                    mark + ' entries'] if 'entries' in failing else []), \
+                patch.object(check, 'tidy_units', side_effect=lambda files: [
+                    f for f in files if f.endswith('.cpp')] + ['t.cpp'] * any(
+                        f.endswith('.hpp') for f in files)), \
+                patch.object(check, 'configured_here', return_value=True), \
+                patch.object(check, 'refreshed', side_effect=lambda preset: (
+                    'refresh ' + preset) not in failing), \
                 patch.object(check, 'component_dir', side_effect=dirs.get), \
                 patch.object(check, 'build', side_effect=build), \
                 patch.object(check, 'cmd_lint', side_effect=lint), \
@@ -744,16 +812,59 @@ class Precheck(unittest.TestCase):
             status = gate_checks.cmd_precheck(argparse.Namespace(component=component))
         return status, out.getvalue(), ran
 
-    ALL = ['precheck docs', 'precheck indexes', 'precheck plan', 'precheck decisions', 'lint',
-           ['libraries/net/tcp/src/a.cpp'], 'precheck release', 'qemu-cortex-m',
+    ALL = ['lint', 'precheck docs', 'precheck indexes', 'precheck plan', 'precheck decisions',
+           'precheck release', [], ('tidy', 0), ('frames', 'tcp'), 'qemu-cortex-m',
            'qemu-riscv32']
 
-    def test_every_check_runs_and_no_test(self):
-        status, out, ran = self.precheck(changed=['libraries/net/tcp/src/a.cpp',
-                                                  'libraries/net/ip/src/a.cpp', 'a.md'])
-        self.assertEqual((status, ran), (0, self.ALL))
-        self.assertIn('precheck tcp: passed (no test ran: the gate is `check.py gate`; nor '
-                      'clang-tidy: `check.py lint`)\n', out)
+    def test_every_check_runs(self):
+        status, out, ran = self.precheck(changed=[
+            'libraries/net/tcp/src/a.cpp', 'libraries/net/ip/src/a.cpp', 'a.md'])
+        of_deps = ['precheck ' + one for one in (
+            'boards', 'test cases that matrices quote', 'whole-tree source checks', 'dependencies')]
+        self.assertEqual((status, ran), (0, [
+            *self.ALL[:5], *of_deps, 'precheck release', ['libraries/net/tcp/src/a.cpp'],
+            *self.ALL[7:]]))
+        self.assertEqual(self.scripts['release'][-2:], ['--only', 'tcp'])
+        self.assertIn('[skip] nothing to look at: usage guides (no file that it reads changed); ',
+                      out)
+        self.assertIn('; headers alone (no changed public header)\nnot looked at here, and a gate '
+                      'does:\n    x: y\nprecheck tcp: passed what it looked at, which is no gate: '
+                      'see the lines above\n', out)
+
+    def test_a_name_given_twice_is_looked_at_once(self):
+        _, out, ran = self.precheck('tcp,tcp')
+        self.assertEqual((ran, self.scripts['release'][-2:]), (self.ALL, ['--only', 'tcp']))
+        self.assertIn('\nprecheck tcp: passed', out)
+
+    def test_what_the_gate_makes_itself_is_left_to_it(self):
+        with patch.object(early_checks, 'side_by_side', return_value=list) as scripts, \
+                patch.object(early_checks, 'tidy') as tidy, \
+                patch.object(early_checks, 'frames') as frames, \
+                patch.object(check, 'cmd_lint', return_value=0), \
+                patch.object(check, 'changed_files', return_value=[]), \
+                patch.object(gate, 'changed_since_main', return_value=None), \
+                patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'refreshed', return_value=True):
+            def ran(*gated):
+                for one in (tidy, frames):
+                    one.reset_mock()
+                gate_checks.prechecks(['tcp'], {'tcp': 'libraries/net/tcp'}, 'main', True, False,
+                                      gated)
+                labels = [label for label, _ in scripts.call_args.args[0]]
+                return tidy.called, frames.called, 'dependencies' in labels, 'docs' in labels
+            self.assertEqual(ran(*gate.GATE_STEPS), (False, False, False, True))
+            self.assertEqual(ran('precheck', 'standalone'), (True, True, True, True))
+            self.assertEqual(ran('precheck', 'lint'), (False, True, True, True))
+
+    def test_entries_without_a_verdict_are_noted_and_fail_nothing(self):
+        status, out, _ = self.precheck(failing=['entries'])
+        self.assertEqual((status, '[note] entries\n' in out), (0, True))
+
+    def test_no_check_reads_the_manifest_of_a_failed_configure(self):
+        for preset, there in (('linux-gcc', False), ('linux-clang', True), ('qemu-riscv32', True)):
+            status, out, ran = self.precheck(failing=['refresh ' + preset])
+            self.assertEqual((status, 'precheck release' in ran), (1, there))
+            self.assertIn('FAILED (the configure of %s)' % preset, out)
 
     def test_it_names_the_other_components_that_the_branch_changed(self):
         changed = ['libraries/net/tcp/src/a.cpp', 'tools/check.py', 'hal/linux/uring/README.md',
@@ -770,7 +881,7 @@ class Precheck(unittest.TestCase):
             status, out, _ = self.precheck(changed=['libraries/net/tcp/src/a.cpp'])
         self.assertEqual((status, due.call_args.args[1:]), (
             0, ('x', {'libraries/net/tcp/src/a.cpp'})))
-        self.assertIn('[note] x\nprecheck tcp: passed', out)
+        self.assertIn('[note] x\n', out)
 
     def test_every_probe_that_the_release_check_takes_as_evidence_is_built(self):
         cited = re.findall(r'(\w+_probe)\b', probe_checks.PROBES.pattern)
@@ -780,6 +891,7 @@ class Precheck(unittest.TestCase):
     def test_each_failure_fails_it_and_the_rest_still_runs(self):
         for one, label in (('precheck docs', 'docs'), ('lint', 'lint'),
                            ('coverage', 'tidy coverage'), ('precheck release', 'release'),
+                           ('tidy', 'tidy'), ('frames', 'frames'),
                            ('qemu-riscv32', 'link probe qemu-riscv32')):
             status, out, ran = self.precheck(failing=[one])
             self.assertEqual((status, len(ran)), (1, len(self.ALL)), one)
@@ -798,9 +910,9 @@ class Precheck(unittest.TestCase):
                 with patch.object(gate_checks.sweep, 'alone', return_value=answer) as alone:
                     got, out, ran = self.precheck(changed=changed)
                 # and the names in the detail namespaces of all components are compared
-                self.assertEqual((got, sorted(map(str, ran))), (
-                    status, sorted(map(str, [*self.ALL[:-4], [], 'precheck detail names',
-                                             *self.ALL[-3:]]))))
+                self.assertEqual((got, 'precheck detail names' in ran, ('tidy', 1) in ran), (
+                    status, True, True))
+                self.assertNotIn('headers alone (no changed', out)
                 self.assertEqual(alone.call_args.args[0], [changed[0]])
                 self.assertEqual('FAILED (headers alone)' in out, status == 1)
             with patch.object(gate_checks.sweep, 'alone', return_value=0):
@@ -844,7 +956,8 @@ class Precheck(unittest.TestCase):
 
     def test_the_probe_and_the_release_check_are_for_components_that_have_them(self):
         ran = self.precheck('uring')[2]
-        self.assertEqual(ran[-1], 'precheck release')
+        self.assertIn('precheck release', ran)
+        self.assertNotIn('qemu-riscv32', ran)
         self.assertNotIn('[skip] release', self.precheck('uring')[1])
         _, out, ran = self.precheck('app')
         self.assertNotIn('precheck release', ran)

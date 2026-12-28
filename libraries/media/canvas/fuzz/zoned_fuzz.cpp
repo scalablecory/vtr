@@ -1,6 +1,7 @@
 // The zoned display (zoned_sink.hpp) and text drawing (text.hpp) under any input: bytes
-// choose a sequence of operations on a small screen (start, progress, the three ends, an
-// event, a drop warning, a paint at a later instant) with texts cut from the input, so
+// choose a sequence of operations on a small screen (start, progress, a wait and its end,
+// the three ends, an event, a drop warning, a paint at a later instant) with texts cut from
+// the input, so
 // peers' names and paths of any bytes, ends of unknown operations and slots run out all
 // reach the drawing. Checks: nothing crashes, the framebuffer's padding past each line and
 // a guard after it stay untouched, and the counts stay consistent.
@@ -68,8 +69,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         slot.emplace(lg.start<log::cat::http, "{t}">(text));
       break;
     case 1:
-      if (slot)
-        slot->progress<"{t}">(text);
+      if (slot) {
+        // A wait (decision 0244 A4), with a deadline behind or ahead, or its end.
+        if ((op & 0xc0) == 0x40)
+          slot->wait<"{t}">(clock.at + time::milliseconds(static_cast<int>(op) - 160), text);
+        else if ((op & 0xc0) == 0x80)
+          slot->waited();
+        else
+          slot->progress<"{t}">(text);
+      }
       lg.info<log::cat::ntp, "{t}">(text);
       break;
     case 2:

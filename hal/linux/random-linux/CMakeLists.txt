@@ -13,7 +13,8 @@ if(TARGET random_linux_test AND VTR_COMPILE_TESTS)
     add_test(NAME random_linux_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/random_linux_dropped.cpp)
-    set_tests_properties(random_linux_dropped_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(random_linux_dropped_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/random_linux_dropped.cpp")
   endforeach()
   set_tests_properties(random_linux_dropped_1 PROPERTIES PASS_REGULAR_EXPRESSION "nodiscard")
 endif()

@@ -86,6 +86,9 @@ inline bool sim_dwc2::step() {
   s.poke(dwc2::reg::hfnum::offset, ++microframe & bits::hfnum_mask);
   s.raise(dwc2::reg::gintsts::offset, bits::gintsts_sof);
   bool any = (s.peek(dwc2::reg::gintmsk::offset) & bits::gintsts_sof) != 0;
+  for (auto& held : tt.frames)
+    if (microframe - held.second.started > 4)
+      drop(held.second);
   unsigned on = 0;
   for (unsigned c = 0; c < channels; ++c)
     on += enabled(c);
@@ -221,6 +224,7 @@ inline void sim_dwc2::write_port(std::uint64_t w) {
                                                       : 1u}
          << bits::hprt0_spd_shift);
     toggles_.clear();
+    again_.clear();
     control_.clear();
   }
   if (w & bits::hprt0_rst)
@@ -283,18 +287,53 @@ inline bool sim_dwc2::refuse_whole(unsigned c) {
   return true;
 }
 
-inline usb::testing::reply sim_dwc2::lose_in(const tt_model::packet& k, std::size_t max) {
-  usb::testing::bytes data;
-  usb::testing::function* f = f_ != nullptr ? f_->find(k.address) : nullptr;
-  const auto r = f != nullptr ? f->in(k.endpoint, max, data) : usb::testing::reply::error;
-  if (r == usb::testing::reply::ack) {
-    bool& toggle = toggles_[endpoint_key{k.address, k.endpoint, true}];
+inline usb::testing::reply sim_dwc2::take_in(usb::testing::function& f, const endpoint_key& from,
+                                             std::size_t max, usb::testing::bytes& data) {
+  auto r = usb::testing::reply::ack;
+  if (const auto held = again_.find(from); held != again_.end()) {
+    data = std::move(held->second);
+    again_.erase(held);
+  } else {
+    r = f.in(from.endpoint, max, data);
+  }
+  if (r != usb::testing::reply::ack)
+    return r;
+  if (miss_acks > 0) {
+    --miss_acks;
+    again_[from] = data;
+  } else {
+    bool& toggle = toggles_[from];
     toggle = !toggle;
   }
   return r;
 }
 
+inline usb::testing::reply sim_dwc2::lose_in(const tt_model::packet& k, std::size_t max) {
+  usb::testing::bytes data;
+  usb::testing::function* f = f_ != nullptr ? f_->find(k.address) : nullptr;
+  return f != nullptr ? take_in(*f, {k.address, k.endpoint, true}, max, data)
+                      : usb::testing::reply::error;
+}
+
+inline void sim_dwc2::drop(tt_model::packet& k) {
+  if (k.dropped)
+    return;
+  k.dropped = true;
+  ++tt.expired;
+  if (k.in)
+    lose_in(k, k.room);
+}
+
 inline void sim_dwc2::split_packet(unsigned c, const tt_model::packet& k) {
+  // The TT itself sends a bulk or control packet again after an error, three times in all, and then
+  // answers STALL (11.17.1).
+  const auto type = static_cast<usb::transfer_type>((hcchar_[c] >> bits::hcchar_eptype_shift) & 3);
+  if (type != usb::transfer_type::interrupt) {
+    const unsigned failed = std::min(xacterr_next, 3u);
+    xacterr_next -= failed;
+    if (failed == 3)
+      return halt(c, bits::hcint_stall);
+  }
   control_state& cs = control_[k.address];
   const bool data_stage = !cs.data_done;
   const std::size_t before = cs.sent;
@@ -363,10 +402,8 @@ inline void sim_dwc2::start_split(unsigned c, tt_model::packet k, std::uint8_t h
   if (periodic) {
     if ((microframe & 7) > 3)
       violations.push_back("an interrupt start split whose frame ends before its answer");
-    if (tt.frames.contains(place) && k.in) {
-      ++tt.expired;
-      lose_in(k, hcchar_[c] & 0x7ff);
-    }
+    if (const auto old = tt.frames.find(place); old != tt.frames.end())
+      drop(old->second); // the device is asked anew
   } else if (const auto held = tt.buffer.find(hub);
              tt.refuse_starts > 0 || (held != tt.buffer.end() && !(held->second == k))) {
     tt.refuse_starts -= tt.refuse_starts > 0;
@@ -388,7 +425,8 @@ inline void sim_dwc2::start_split(unsigned c, tt_model::packet k, std::uint8_t h
     s.poke(at(c, dwc2::reg::hcdma), dma);
   }
   if (periodic) {
-    tt.run_periodic(k, hub, (hcchar_[c] & bits::hcchar_lspddev) != 0, hcchar_[c] & 0x7ff);
+    k.room = hcchar_[c] & 0x7ff;
+    tt.run_periodic(k, hub, (hcchar_[c] & bits::hcchar_lspddev) != 0, k.room);
     tt.frames[place] = k;
   } else {
     tt.buffer[hub] = k;
@@ -399,7 +437,9 @@ inline void sim_dwc2::start_split(unsigned c, tt_model::packet k, std::uint8_t h
 inline void sim_dwc2::acknowledge_start(unsigned c) {
   const bool lost = tt.lose_acks > 0;
   tt.lose_acks -= lost;
-  halt(c, lost ? bits::hcint_xacterr : bits::hcint_ack);
+  const bool overran = !lost && tt.overrun_acks > 0;
+  tt.overrun_acks -= overran;
+  halt(c, lost ? bits::hcint_xacterr : overran ? bits::hcint_frmovrun : bits::hcint_ack);
 }
 
 inline void sim_dwc2::complete_split(unsigned c, const tt_model::packet& k, std::uint8_t hub,
@@ -407,12 +447,14 @@ inline void sim_dwc2::complete_split(unsigned c, const tt_model::packet& k, std:
   ++tt.completes;
   if (!k.in && (tsiz & bits::hctsiz_xfersize_mask) != 0)
     violations.push_back("a complete split of an OUT with data");
+  const std::pair place{k.address, k.endpoint};
   if (tt.lose_completes > 0) {
     --tt.lose_completes;
+    if (const auto told = tt.frames.find(place); periodic && k.in && told != tt.frames.end())
+      drop(told->second); // the hub has answered, and forgets it
     halt(c, bits::hcint_xacterr);
     return;
   }
-  const std::pair place{k.address, k.endpoint};
   const auto held = tt.buffer.find(hub);
   const bool there =
       periodic ? tt.frames.contains(place) : held != tt.buffer.end() && held->second == k;
@@ -430,12 +472,9 @@ inline void sim_dwc2::complete_split(unsigned c, const tt_model::packet& k, std:
     halt(c, bits::hcint_nyet);
     return;
   }
-  if (periodic && apart > 4) {
-    ++tt.expired;
+  if (mine.dropped) {
     ++tt.nyets;
     tt.frames.erase(place);
-    if (k.in)
-      lose_in(k, hcchar_[c] & 0x7ff);
     halt(c, bits::hcint_nyet);
     return;
   }
@@ -499,12 +538,29 @@ inline bool sim_dwc2::refuse_stage(unsigned c, usb::testing::reply answer) {
 }
 
 inline void sim_dwc2::apply_request(std::uint8_t addr, const usb::setup_packet& request) {
-  // CLEAR_FEATURE(ENDPOINT_HALT) restarts the endpoint at DATA0 (9.4.5).
+  // CLEAR_FEATURE(ENDPOINT_HALT) restarts the endpoint at DATA0 (9.4.5), SET_CONFIGURATION all of
+  // them (9.1.1.5).
   if (request.request == usb::request::clear_feature &&
       request.request_type == usb::request_type::to_endpoint &&
-      request.value == usb::feature_endpoint_halt)
+      request.value == usb::feature_endpoint_halt && !keeps_toggles)
     toggles_[endpoint_key{addr, static_cast<std::uint8_t>(request.index & 0xf),
                           (request.index & 0x80) != 0}] = false;
+  const auto forget = [this](auto gone) {
+    std::erase_if(again_, [&](const auto& kept) { return gone(kept.first.address); });
+    if (!keeps_toggles)
+      std::erase_if(toggles_, [&](const auto& kept) { return gone(kept.first.address); });
+  };
+  if (request.request == usb::request::set_configuration &&
+      request.request_type == usb::request_type::to_device)
+    forget([&](std::uint8_t address) { return address == addr; });
+  // A hub resets the device on a port, with all that is behind it: nobody has their addresses now.
+  if (request.request == usb::request::set_feature &&
+      request.request_type == (usb::request_type::class_ | usb::request_type::to_other) &&
+      request.value == usb::hub_feature::port_reset) {
+    const auto absent = [&](std::uint8_t address) { return f_->find(address) == nullptr; };
+    forget(absent);
+    std::erase_if(tt.frames, [&](const auto& held) { return absent(held.first.first); });
+  }
   if (request.request == usb::request_clear_tt_buffer &&
       request.request_type == (usb::request_type::class_ | usb::request_type::to_other))
     tt.clear(addr, request.value);
@@ -514,6 +570,15 @@ inline void sim_dwc2::store(std::byte* to, const std::byte* from, std::size_t n)
   if (o_.bcm2835_bus && (s.peek(dwc2::reg::gahbcfg::offset) & bits::gahbcfg_bcm2835_wait) == 0)
     return;
   std::memcpy(to, from, n);
+}
+
+inline bool sim_dwc2::refuse_repeat(unsigned c, usb::testing::function& f, const endpoint_key& from,
+                                    std::size_t max) {
+  usb::testing::bytes data;
+  (void)take_in(f, from, max, data);
+  ++repeats;
+  halt(c, bits::hcint_datatglerr);
+  return true;
 }
 
 inline bool sim_dwc2::step_channel(unsigned c) {
@@ -530,11 +595,9 @@ inline bool sim_dwc2::step_channel(unsigned c) {
   const std::uint32_t pid = (tsiz >> bits::hctsiz_pid_shift) & 3;
   const bool port_on = (hprt_ & bits::hprt0_ena) != 0;
   usb::testing::function* f = port_on && f_ != nullptr ? f_->find(addr) : nullptr;
-  if (mps == 0 || pkts == 0) { // enabled so (recorded then), or parked while it ran
-    halt(c, bits::hcint_xacterr);
-    return true;
-  }
-  if (f == nullptr) { // no answer: a transaction error after the core's retries
+  // Enabled without a packet (recorded then), or parked while it ran; or nobody answers, which is
+  // a transaction error after the core's retries.
+  if (mps == 0 || pkts == 0 || f == nullptr) {
     halt(c, bits::hcint_xacterr);
     return true;
   }
@@ -657,13 +720,16 @@ inline bool sim_dwc2::step_channel(unsigned c) {
     return true;
   }
   // Bulk and interrupt: the device checks the PID against its toggle.
-  bool& toggle = toggles_[endpoint_key{addr, ep, in}];
+  const endpoint_key key{addr, ep, in};
+  bool& toggle = toggles_[key];
   const std::uint32_t want = toggle ? bits::pid_data1 : bits::pid_data0;
+  usb::testing::bytes data;
+  if (pid != want && in && again_.contains(key))
+    return refuse_repeat(c, *f, key, mps);
   if (pid != want)
     ++toggle_mismatches;
   if (in) {
-    usb::testing::bytes data;
-    const auto r = f->in(ep, mps, data);
+    const auto r = take_in(*f, key, mps, data);
     if (r == usb::testing::reply::nak) {
       ++naks;
       if (type == usb::transfer_type::interrupt) {
@@ -687,7 +753,6 @@ inline bool sim_dwc2::step_channel(unsigned c) {
     }
     if (!data.empty())
       store(mem, data.data(), data.size());
-    toggle = !toggle;
     advance(static_cast<std::uint32_t>(data.size()), true);
     if (data.size() < mps || size == 0 || pkts == 0)
       halt(c, bits::hcint_xfercompl);

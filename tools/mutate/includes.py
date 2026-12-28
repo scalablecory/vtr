@@ -7,7 +7,7 @@ import re
 
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*[<"]([^">]+)[">]', re.M)
 BY_MACRO = re.compile(r'^[ \t]*#[ \t]*include[ \t]+([A-Za-z_]\w*)', re.M)
-SOURCES = ('.cpp', '.cc','.c', '.S')
+SOURCES = ('.cpp', '.cc', '.c', '.S')
 HEADERS = ('.hpp', '.h', '.ipp', '.inc')
 
 

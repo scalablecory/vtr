@@ -134,10 +134,8 @@ public:
   static constexpr std::uint64_t second_offset = sys_hz / 10 * 6; // end_second 0.6 s after
 
   explicit rp2350_board(const firmware_config& c) noexcept
-      : cfg_(c), clocks_({Buses::at(rp2350::base::clocks), Buses::at(rp2350::base::xosc),
-                          Buses::at(rp2350::base::pll_sys), Buses::at(rp2350::base::pll_usb),
-                          Buses::at(rp2350::base::resets)}),
-        resets_(Buses::at(rp2350::base::resets)), timer_(Buses::at(rp2350::base::timer0)),
+      : cfg_(c), clocks_(Buses{}), resets_(Buses::at(rp2350::base::resets)),
+        timer_(Buses::at(rp2350::base::timer0)),
         gpio_({Buses::at(rp2350::base::io_bank0), Buses::at(rp2350::base::pads_bank0),
                Buses::at(rp2350::base::sio)}),
         spi1_(Buses::at(rp2350::base::spi1), Buses::at(rp2350::base::resets),

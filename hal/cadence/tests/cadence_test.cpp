@@ -22,6 +22,12 @@ struct model {
   std::deque<char> received;
   unsigned room = 64; // transmit FIFO space
   bool drains = true;
+  bool on_wire = false; // a character has left the FIFO and is not out yet
+  // Without `drains`: the time of one character passes on the wire.
+  void passes() {
+    on_wire = room < depth;
+    room += on_wire ? 1 : 0;
+  }
   unsigned reset_reads = 3;  // a reset is over after this many reads of the control register
   unsigned resetting = 0;    // reads left of a reset under way
   bool lost_enables = false; // an enable written during a reset
@@ -116,8 +122,12 @@ struct model {
               m.arrive_after_empty.pop_front();
             }
           }
+          if (m.room == depth)
+            v |= 1u << 3;
           if (m.room == 0)
             v |= 1u << 4;
+          if (m.on_wire)
+            v |= 1u << 11;
           return v;
         },
         nullptr, this);
@@ -171,13 +181,25 @@ struct receiver_rig {
     hw.latched |= 1u << 6; // FRAME
   }
   bool raised() { return hw.irq(); }
+  void passes() { hw.passes(); }
+  std::string out() {
+    return hw.sent.substr(0, hw.sent.size() - (depth - hw.room) - (hw.on_wire ? 1 : 0));
+  }
 };
 static_assert(serial::receiver<uart_receiver<space::bus_type>>);
+static_assert(serial::sender<uart_receiver<space::bus_type>>);
+struct sending_rig : receiver_rig<true> {
+  sending_rig() { hw.drains = false; }
+};
 } // namespace
 
 TEST_CASE("cadence uart receiver: it keeps what a serial receiver promises") {
   CHECK_EQ(serial::testing::broken_promise<receiver_rig<true>>(), "");
   CHECK_EQ(serial::testing::broken_promise<receiver_rig<false>>(), "");
+}
+
+TEST_CASE("cadence uart receiver: it keeps what a serial sender promises") {
+  CHECK_EQ(serial::testing::broken_sender_promise<sending_rig>(), "");
 }
 
 TEST_CASE("cadence uart receiver: a wrong parity is damage, and a loss beside it is told as one") {

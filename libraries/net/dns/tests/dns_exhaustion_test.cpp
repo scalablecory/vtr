@@ -34,6 +34,7 @@ struct shortage {
   // The answer comes in the socket's own buffer, as concepts.hpp allows, and somebody takes
   // the pool's.
   unsigned pool_empty_at_answer = 0;
+  unsigned broken = 0; // no shortage: every receive on this socket fails
 };
 
 // The native stack's sockets, with a shortage.
@@ -68,6 +69,8 @@ struct short_sockets {
     task<received_type> receive(vtr::lease buffer, io::cancel_token stop) {
       if (query == owner->when.receive_refused)
         co_return received_type{std::unexpected(io::error::no_buffer_space), std::move(buffer)};
+      if (query == owner->when.broken)
+        co_return received_type{std::unexpected(io::error::network_unreachable), std::move(buffer)};
       auto done = co_await inner.receive_from(std::move(buffer), stop);
       if (query == owner->when.pool_empty_at_answer) {
         auto mine = owner->own.try_acquire();
@@ -225,6 +228,18 @@ TEST_CASE("dns exhaustion: a server that failed before does not hide a shortage"
   t.scripts[0].mode = server_script::reply::server_failure;
   t.sockets.when.pool_empty_after = 2;
   CHECK(t.resolve().code == dns::status::no_resources);
+}
+
+TEST_CASE("dns exhaustion: a lone server is asked again from another socket when the first one "
+          "broke, and not before its time") {
+  lab t;
+  const io::ipv4_endpoint first{addr(2), 0};
+  t.resolver.set_servers({&first, 1});
+  t.sockets.when.broken = 1;
+  CHECK(t.resolve().code == dns::status::ok);
+  CHECK(t.took >= seconds(2));
+  CHECK(t.took < milliseconds(2010));
+  CHECK_EQ(t.sockets.opened, 2u);
 }
 
 TEST_CASE("dns exhaustion: a stack with no buffer for the query ends the lookup at once") {

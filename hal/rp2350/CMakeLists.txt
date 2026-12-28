@@ -7,7 +7,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # no RP2350, so nothing here boots yet; the composition root is platforms/rp2350-gpsdo-hat
 # (item F3).
 vtr_library(NAME rp2350 KIND driver HEADER_ONLY
-  DEPS core regs serial-bus arm designware time gpio async-io)
+  DEPS core regs serial-bus arm designware time gpio pwm async-io i2s buffer barrier)
 vtr_test(NAME rp2350_clocks_test SOURCES tests/clocks_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_timer_gpio_test SOURCES tests/timer_gpio_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_tasks_test SOURCES tests/rp2350_tasks_test.cpp
@@ -17,6 +17,13 @@ vtr_test(NAME rp2350_spi_test SOURCES tests/spi_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_i2c_test SOURCES tests/i2c_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_uart_test SOURCES tests/uart_test.cpp DEPS rp2350 regs arm)
 vtr_test(NAME rp2350_dma_test SOURCES tests/dma_test.cpp DEPS rp2350 regs)
+vtr_test(NAME rp2350_pwm_test SOURCES tests/rp2350_pwm_test.cpp DEPS rp2350 regs coro pwm)
+vtr_test(NAME rp2350_watchdog_test SOURCES tests/rp2350_watchdog_test.cpp DEPS rp2350 regs)
+vtr_test(NAME rp2350_i2s_test SOURCES tests/rp2350_i2s_test.cpp
+  DEPS rp2350 regs i2s barrier buffer coro pools random)
+if(TARGET rp2350_i2s_test)
+  target_compile_definitions(rp2350_i2s_test PRIVATE VTR_BARRIER_TRACE)
+endif()
 vtr_benchmark(NAME rp2350_bench SOURCES benchmarks/rp2350_bench.cpp DEPS rp2350)
 vtr_example(NAME rp2350_example SOURCES examples/rp2350_example.cpp DEPS rp2350 regs
   OUTPUT examples/rp2350_example.out FOOTPRINT rp2350)

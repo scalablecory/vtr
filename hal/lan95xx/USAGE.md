@@ -209,56 +209,42 @@ library.
 
 ## On the real board
 
-<!-- example: examples/lan95xx_pi.cpp#pi -->
+A `pi::computer` is the whole Pi: it has the interrupts, the timers and the loop.
+
+<!-- example: examples/wake_pi.hpp#pi -->
 ```cpp
-namespace hw = vtr::aarch64;
 namespace pi = vtr::raspberry_pi;
 
-struct board_lines { // your start-up's: opens a line that its interrupt handler shut
-  static void open(unsigned line) noexcept;
-};
-using interrupt_source = vtr::exec::basic_interrupt_source<board_lines>;
-
-vtr::task<void> morning(auto& network, vtr::buffer_pool& buffers, vtr::exec::executor& time,
+vtr::task<void> morning(auto& computer, auto& network, vtr::buffer_pool& buffers,
                         vtr::io::mac_address who, bool& awake) {
-  awake = co_await wake(network, buffers, time, who);
+  awake = co_await wake(network, buffers, computer.time(), who);
 }
 
-// The start-up has bound pi::usb_interrupt to line 0 of `interrupts`.
-bool wake_from_pi(vtr::exec::executor& time, hw::idle_source& idle, interrupt_source& interrupts,
-                  vtr::io::mac_address who) {
-  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
-  static pi::usb_port usb(board);
+// `computer` is the program's pi::computer. Throws vtr::failure when the network cannot start.
+bool wake_from_pi(auto& computer, vtr::io::mac_address who) {
+  static pi::usb_port usb(computer);
   static vtr::paged_buffer_pool<> buffers{2048};
-  static pi::network_socket network(usb, board, time, buffers);
-  try {
-    usb.start();     // the firmware switches it on
-    network.start(); // and knows the Pi's own address
-  } catch (const vtr::failure& e) {
-    hw::print("the Pi: %s\n", e.what());
-    return false;
-  }
-  vtr::exec::on_line usb_line(interrupts, 0, usb);
+  static pi::network_socket network(usb, computer, computer.time(), buffers);
+  usb.start();     // the firmware switches it on
+  network.start(); // and knows the Pi's own address
   bool awake = false;
-  vtr::exec::run(
-      time, with_network(usb, network, time, buffers, morning(network, buffers, time, who, awake)),
-      idle, interrupts, usb_line);
+  computer.run(with_network(usb, network, computer.time(), buffers,
+                            morning(computer, network, buffers, who, awake)));
   usb.shutdown(); // or it goes on writing into the buffers
   return awake;
 }
 ```
 
-This compiles, and has run nowhere: QEMU's Pi has no such chip. The same objects run on
-QEMU with a USB adapter in its place, `pi::ecm_adapter`, which shows nothing about this
-driver: see [`raspberry-pi`'s guide](../raspberry-pi/USAGE.md#get-on-the-network). That
-guide also says [what your start-up has to do
-before](../raspberry-pi/USAGE.md#put-it-on-the-pi).
+[`lan95xx_pi.cpp`](examples/lan95xx_pi.cpp) runs it on the simulated Pi, and no real one
+has run it. QEMU's Pi has no such chip. The same objects run there with a USB adapter in
+its place, `pi::ecm_adapter`, which shows nothing about this driver: see [`raspberry-pi`'s
+guide](../raspberry-pi/USAGE.md#get-on-the-network). That guide also says [how a program
+gets onto the Pi](../raspberry-pi/USAGE.md#put-it-on-the-pi).
 
 - **`network.start()` asks the Pi's firmware for the address.** Every Pi has another. On a
   3B it normally begins with `b8:27:eb`, but do not test for that.
 - **The other sockets are on the same hub.** For a keyboard or a stick, give its part to
   `vtr::usb::sockets` beside `network`, as that guide does.
-- Link `vtr::aarch64` too.
 
 For addresses and sockets, `net::attach_device` and `net::receive_loop` take `network`:
 that guide's program has an address by DHCP, and asks a web server.
@@ -366,6 +352,6 @@ computes every checksum. The first frame from a real Pi 3B is what is missing mo
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-  breaks 1: this program has a loop of its own, and binds the numbers. `pi::computer` does
-  both. Wanted: this example on it.
+- "nothing independent has run the driver" breaks 3. Wanted: a PC woken by a real Pi 3B.
+- `static vtr::paged_buffer_pool<> buffers{2048};` breaks 2: the program knows how much
+  room a frame needs. Wanted: a network socket that brings its own buffers.

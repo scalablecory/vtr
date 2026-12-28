@@ -136,13 +136,16 @@ def start_dnsmasq(options, port=67):
     return program
 
 
-def hear(program):
-    """Shows the next line that a program of start() says, and returns it."""
-    said = program.stdout.readline().decode()
-    if not said:
-        sys.exit('ended without a word: ' + ' '.join(program.args))
-    print(said, end='', flush=True)
-    return said
+def hear(program, but=None):
+    """Shows the next line that a program of start() says, and returns it. One that has the text
+    `but` is passed over: what the program may say or not, by the moment at which it looked."""
+    while True:
+        said = program.stdout.readline().decode()
+        if not said:
+            sys.exit('ended without a word: ' + ' '.join(program.args))
+        if but is None or but not in said:
+            print(said, end='', flush=True)
+            return said
 
 
 def end(program, status=0):

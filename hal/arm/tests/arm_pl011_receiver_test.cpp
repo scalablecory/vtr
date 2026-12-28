@@ -31,6 +31,8 @@ struct rig {
 
   rig() {
     hw.edge_rx = Qemu;
+    hw.shifts = true;
+    hw.step_on_fr = false; // what is sent leaves by passes() alone
     set_up();
   }
   void set_up() {
@@ -51,7 +53,10 @@ struct rig {
   }
   void arrives_break() { hw.receive(pl011::dr_be | pl011::dr_fe); } // both flags, as 3.3.1 says
   bool raised() { return (hw.raw_status() & hw.reg(0x038)) != 0; }
+  void passes() { hw.step(); }
+  std::string out() { return {hw.wire.begin(), hw.wire.end() - (hw.shifting ? 1 : 0)}; }
 };
+static_assert(vtr::serial::sender<receiver>);
 
 struct still_clock {
   vtr::time::instant at{};
@@ -74,6 +79,11 @@ TEST_CASE("pl011 receiver: it keeps what a serial receiver promises, on the TRM'
 
 TEST_CASE("pl011 receiver: it keeps what a serial receiver promises, on QEMU's UART") {
   CHECK_EQ(vtr::serial::testing::broken_promise<rig<true>>(), "");
+}
+
+TEST_CASE("pl011 receiver: it keeps what a serial sender promises, on both") {
+  CHECK_EQ(vtr::serial::testing::broken_sender_promise<rig<false>>(), "");
+  CHECK_EQ(vtr::serial::testing::broken_sender_promise<rig<true>>(), "");
 }
 
 TEST_CASE("pl011 receiver: a character with a wrong parity is damaged too") {

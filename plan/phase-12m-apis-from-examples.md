@@ -1239,26 +1239,73 @@ Each batch of 12l appends its components' items under its own heading below.
         with their task: a `sim::test_bench` is both.
       - [ ] Five of our loops say more than is so. 19 of them, all over a lossy network,
         ran in a scratch copy with 300 seeds in place of their 2 to 16 (three of
-        `net-config` with 60; 2026-12-27, g++-14); 14 held. No fault of a library is shown
-        by the five, but for the first it is a question:
-        - [ ] "machine: a cable that loses every tenth frame costs time and nothing else"
-          (`net_config_machine.cpp`, 5 seeds): 22 of 300 end with an exception, the first
-          at seed 6. 18 say "no name server answered" (`dns::config` asks in 2 rounds), 4
-          "this machine has no address". Is that enough patience for one frame in ten?
-        - [ ] "tcp: paced transfers under loss and reordering complete, both ways, every
-          seed" (`tcp_test_pacing.cpp`, 6 seeds): 9 of 300 panic, the first at 43, in the
-          test's own `harness::connect()`. The assertion says that no SYN is there; by
-          reading, the SYN was lost and `front()` reads an empty queue.
+        `net-config` with 60; 2026-12-27, g++-14); 14 held. What the five were:
+        - [x] "machine: a cable that loses every tenth frame costs time and nothing else"
+          (`net_config_machine.cpp`, 5 seeds): 22 of 300 ended with an exception. A user
+          meets it: at 5 % loss, an ordinary bad radio, 1 start in 100 failed. The causes:
+          an answer that came after the server was asked again was refused, a lone server
+          was asked twice, and a DHCP server had 30 s. Of 9000 starts now 1 in 75 fails at
+          10 % with IPv4 alone and 1 in 700 at 5 %; with IPv6 beside it 1 in 1100 and 1 in
+          9000 (`net_config_machine_lossy.cpp`, 900 starts at 1 % and 900 at 10 %).
+        - [x] Beside it, by a reader of the repair: "no such name" was remembered though
+          the first name server had not said it. One function decides now
+          (`dns/detail/next_question.hpp`), held against a model over 52,871 small cases
+          (`dns_rule_test`; of the first 35,676 of them 3464 were wrong before). A "no"
+          that is not sure is held as a failure is, 1 s doubling to 30 s
+          (`dns_failures_test.cpp`): with a dead first server a program that asks for a
+          missing name each second waits 2 s 117 times in an hour. Before, it waited once
+          and then had an answer that could be wrong for an hour.
+        - [x] After a power cut a home router gives an address at once and says SERVFAIL
+          or REFUSED until its line is up: a program's first connect failed after 5 s. A
+          `machine` asks again within its `patience`
+          (`net_config_machine_line.cpp`).
+        - [ ] A hundred lookups at once on a `machine`: 14 names are found and 86 lookups
+          end at once with "this machine has no socket or buffer free", with a healthy
+          router too, and as it was before these repairs. Each question has a UDP socket
+          of its own, `stack_limits::udp_sockets` (`net/stack_config.hpp`) is 16 when
+          nobody says otherwise, and the machine keeps two for DHCP. `INTENT.md`,
+          "Limits": "If nobody configures a limit, there is none".
+        - [ ] A router without a line that gives an address of its own for every name:
+          nothing in the answer tells it from a right one, and a machine remembers it for
+          as long as it says. Is there a router that does so, and with what TTL?
+        - [ ] What is left of these: "nobody answers there" in 1 to 3 starts of 1000 at 10
+          %. `dns::connector`'s `attempt_timeout` of 5 s is three SYNs for an address.
+        - [ ] `web::client`'s `within` is 30 s and begins with the call; a machine's first
+          address may take 40 s in a bad network. Should its time begin when there is a
+          network?
+        - [x] "tcp: paced transfers under loss and reordering complete, both ways, every
+          seed" (`tcp_test_pacing.cpp`) holds for 3000 seeds, and runs 300. It was the
+          test's own: its `harness::connect()` took a SYN from the wire that had been
+          lost, where now the client's timer sends the next. "random loss and reordering
+          still deliver every byte in order" (`tcp_test_basics.cpp`) held for 3000 as it
+          was, and runs 300 too. Neither takes `sim::search`: `simulation` links
+          `netstack`, which links `tcp`, and five of `tcp`'s test builds compile their own
+          copy of it.
         - [ ] "quic lossy link" (`connection_test.cpp`, 12 seeds) and "quic tls: lossy
-          links" (`tls_test.cpp`, 6): one handshake in 300, seed 101 in both, does not end
-          within the library's 10 s (`handshake_timeout`). In the first, 10 more runs had
-          no corrupt packet, which the test asks for.
-        - [ ] "http3 server: answers_acknowledged..." (`http3_streams_test.cpp`, 16 seeds,
-          30 % loss): 3 of 300 take longer than the test's 10 s after the GOAWAY. Two end
-          after 13.9 and 13.1 s (seeds 72 and 175); in seed 95 the connection ends by its
-          idle timeout of 30 s, with every answer acknowledged and
-          `answers_acknowledged()` still false. Why nothing was sent for 30 s is not
-          known.
+          links" (`tls_test.cpp`, 6) say more than is so at 10 % loss: in seed 101 the
+          client's first four packets, at 0, 1, 3 and 7 s, all fail, and the handshake
+          ends at the library's 10 s. No fault: 3 of 10,000 at 10 % loss, none at 5 %.
+          Beside it a small fault of the endpoint, QBL-01: a damaged first packet keeps a
+          slot for 10 s and shuts its client out. Both wait as a patch for the Linux lead
+          (`plan/reviews/2026-12-27-quic-bad-link.patch`, the text beside it).
+        - [ ] "http3 server: answers_acknowledged..." (`http3_streams_test.cpp`, 16 seeds)
+          says more than is so at 30 % loss: nine probes in a row found no way there and
+          back, each after twice the time, and the tenth was due after the idle timeout
+          of 30 s (seed 95; 72 and 175 are the same, and end). No fault: it is RFC 9002
+          6.2.1's rule, the client had everything, and none of 3000 runs at 10 % took
+          over 1.7 s. A polite stop is bounded: with the network dead after the last
+          answer, `serve` returned after 5.1 to 7.0 s. The patch gives the test 100 seeds
+          at 10 %.
+        - [x] Three more of our own, in scratch programs with 300 seeds each. Three
+          computers that want one name (`mdns`; 1, 10 and 20 % loss): each time every one
+          ended with a name of its own, after 13.5 s at the most. A list of two printers:
+          one of them was missing in 2, 20 and 38 of 300 at 1, 5 and 10 % loss, and in 1
+          and 12 at 5 and 10 % when the search took 4 s instead of 2; the guide says so
+          and names `within`. 9000 pages over a kept connection (`web::client`): no wrong
+          page; 0, 3 and 13 failures at 1, 5 and 10 %.
+        - [ ] The name servers of the simulated office (`net-config-testing`) share one
+          script, so no run there can try servers that disagree. Wanted: a script and a
+          delay for each.
       - [ ] A search has no limit in real time: a run that computes for ever ends with the
         test runner's limit, and its seed is not named. 60 s for a run was considered; it
         would be the one answer that depends on the machine.
@@ -2181,6 +2228,12 @@ and is not changed, so nothing that is new here is used by an image yet.
         | 6 s | 3 s | 3.01 s | 0.01 s |
 
         Wanted: ask for each neighbor again when the cable is back.
+      - [ ] Linux turns a device off a moment before it deletes it. A program that looks
+        between the two says "tap0 is down. Turn it on: ...", which cures nothing, and
+        right after it "there is no tap0. Make it: ...". Seen once, on a busy machine
+        (2026-12-27); `plant_pot_first.py` passes over that line. Wanted: `down` is told
+        when a second look, some 100 ms later, finds it so still (`network_card` has no
+        timer of its own).
       - [ ] A device that is another user's (`not_allowed`) has met no real second user: a
         namespace here has one.
       - [ ] The guide's lines with `sudo`, outside a namespace, and a browser there, have
@@ -3291,6 +3344,45 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
             a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
             waited for, and the Pico's never does.
+            - [x] `pico2::computer` (`hal/pico2`, decision 0276): one object that is given
+                  the list of what a program uses, with outputs, the timer and the sleep,
+                  and a simulated Pico 2 (`pico2_computer_test`).
+            - [x] The start-up and the file for the board (`platforms/rp2350-pico2`,
+                  `vtr_pico2_image`): `pico2_blink.uf2`, and the start-up on QEMU's
+                  `mps2-an505` (`pico2_start_ok_qemu`). Nothing has run on a board.
+            - [x] Inputs, I2C and text on a serial port as parts of the list
+                  (`pico2_wires_test`), and the lamp of `ti`'s guide as a whole program,
+                  `pico2_heat_lamp` (`ti_lamp_pico2_test`). Not on a board.
+            - [x] PWM and the watchdog as parts of the list (`pico2_pwm_test`), and the
+                  fan of `pwm`'s guide as a whole program, `pico2_cooler`
+                  (`pwm_pico2_test`). Not on a board.
+            - [x] Sound as a part of the list, `pico::i2s_out<20, 18>` (decision 0278):
+                  `play_a440` of `i2s`'s guide runs on it as it is, and its timer for tea,
+                  `pico2_tea_timer`, is a whole program (`pico2_sound_test`,
+                  `rp2350_i2s_test`, `i2s_pico2_test`). A late program is heard as
+                  silence and told; the record has each way to leave with its test. Not on
+                  a board.
+                  - [ ] Whether a DMA channel started after an abort counts a FIFO's
+                        requests anew, and whether its READ_ADDR counts what has arrived,
+                        only the chip can say. If not, samples are lost or heard twice
+                        after a cancel, and the driver tells it (`rp2350_i2s_test`).
+                  - [ ] Sound in, from a microphone with I2S: the PIO has no program for
+                    it.
+                  - [ ] A second `i2s_out` in one list, on PIO1. Nobody has asked for it.
+            - [ ] The GPSDO HAT's start-up leaves an earlier program's DMA, second core
+                  and pins running after a debugger's restart.
+                  `rp2350::end_earlier_program`, which the Pico 2's start-up calls, is
+                  written for both.
+            - [x] `sim_space::add` of `regs` panics when its slots are full (`regs_test`): a
+                  model can no longer lack a register without a word. No model in the tree
+                  did.
+            - [x] `rp2350::clocks` is made from the chip, `clocks(mapped_chip{})`, which
+                  finds the six blocks itself. The GPSDO HAT's firmware is 32 bytes longer
+                  by it, in its board's constructor alone; the Pico's images 8 to 16 bytes
+                  shorter.
+            - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
+            - [ ] Text over the USB cable that powers the board: the tree has no USB
+                  device stack, so a program's text needs a USB-to-serial adapter.
       - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
             while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
             survived there.
@@ -3384,10 +3476,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             (decision 0274; `vtr/pwm/inverted.hpp`).
       - [ ] `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the
             addresses of the chip's blocks. Wanted: a board that knows its own.
-      - [ ] The guide's fan reads a TMP117 by its register numbers, since
-            `ti::tmp117::sensor` is for a synchronous bus. So it does not ask for the
-            chip's identity, and writes its settings to whatever answers at 0x48. Wanted:
-            that driver on `i2c` too.
+      - [x] The guide's fan reads its TMP117 with `ti::tmp117::thermometer`, which asks for
+            the chip's identity before it writes to it. It is a program for a Pico 2 too
+            (`pico2_cooler`, `pwm_pico2_test`).
       - [x] Its errors have a text each.
       - Holds 2: a waveform is said in hertz and parts, or as a pulse.
       - Holds 4: what a servo, a lamp and a fan need is there; the rest is in "Not
@@ -4648,15 +4739,14 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
-      - [ ] `dwc2_root_watch_test` takes 19 to 75 s on linux-gcc and 93 to over 120 s in
-            the unoptimized standalone build, whose limit is 120 s: a gate failed by it
-            once and passed the next time, with main's build of the test as slow as the
-            branch's. `dwc2_next_port_test` takes 63 s there. Each of its two cases makes
-            566 beds of 3.9 simulated seconds, with a look every 125 µs: 17.7 million
-            looks. More than half of that time is the end of a bed: `~watch_case()` always
-            lets 2 s go by. In a changed copy that stops when each `run()` has ended it was
-            8.6 million, and the contract still held. Wanted: that, after a look at what
-            an early end no longer sees (a watcher that acts after its `run()`).
+      - [x] `dwc2_root_watch_test` takes 1.5 s on linux-gcc, not 18.2, and 4.8 s at `-O0`
+            (the standalone build took 93 to over 120 s); `dwc2_next_port_test` 1.0 s, not
+            8.3, and 4.4 s. A bed ends with its `run()`s. While nothing moves a turn is up
+            to a millisecond, not a microframe, as on the other controllers' beds; that
+            was the larger part. The time without frames now begins at every turn, not at
+            every seventh. What an early end does not see, a watcher that acts after its
+            `run()`, has a case of its own ("after a run that ended"), which the old end
+            did not check: it let the time go by and looked at nothing.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
@@ -4688,8 +4778,21 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             over the receivers of the PL011, the mini UART and the Cadence UART (decision
             0273, items 7 to 10; `serial_port_test`, `serial_port_fuzz`, `cadence_test`,
             `kernel_scale_display_qemu` on the PL011).
-        - [ ] Sending holds the loop while the UART is full, a millisecond for each
-              character at 9600 baud. Wanted `co_await port.write("S\r\n");`.
+        - [x] `co_await port.write("S\r\n")` does not hold the loop, and `ask()` gives the
+              line that answers, over the PL011, the mini UART and the Cadence UART
+              (decision 0273, items 13 and 14; `serial_port_write_test`,
+              `serial_port_ask_test`, `raspberry_pi_serial_port_test`, the example
+              `parcel_scale`).
+          - [ ] A device that sends something behind each line's end (an ETX, a prompt)
+                and then pauses gives `read_line()` one line and none after it. Wanted a
+                field of `line_rules` that names the character; a guess would take the
+                rest of a cut line for a line.
+          - [ ] A device that says "wait" (XON and XOFF, RTS and CTS) is not heard.
+          - [ ] No image boots `parcel_scale`, and no real UART has sent with it. Wanted
+                a test on QEMU's Pi whose peer answers an `S`.
+          - [ ] The Pi's header has one port. Wanted a second one, for a scale and a
+                label printer at one Pi: a USB serial adapter as a `serial::receiver` and
+                `serial::sender`.
         - [ ] A loop that stands still while a cable goes out and comes back in a line
               does not see the pause, and gives a line without its middle.
         - [ ] No real UART has been read with it, and the Cadence one in no image.
@@ -4707,8 +4810,8 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
               (`kernel_guides_library_qemu`), which says nothing about `lan95xx`.
         - [ ] It asks a `pi::board` for the address, so an adapter with a LAN9500 on another
               board still needs the driver, a path and a keeper of its own.
-      - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: `pi::computer` does both (decision 0273). Wanted: this example on it.
+      - [x] The example for a board is on `pi::computer` (decision 0273), and runs on the
+            simulated Pi (`lan95xx_pi_runs`), where it was only compiled.
       - [x] `usb::sockets` runs the network socket, so a program awaits `sockets.run()`
             alone (`runs_in_sockets`, decision 0273, item 5;
             `raspberry_pi_network_socket_test`).
@@ -4754,9 +4857,24 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
         - [ ] After a crash the Pi switches off and the screen stays dark. Wanted: the
               restart designed under `aarch64`.
         - [ ] The images of the desk and of the library's desk, and the Pi examples of
-              `dwc2`, `sdhci`, `lan95xx` and `usb`, still have a loop of their own and
-              `board_lines`. Wanted: `pi::computer`, where the example is not about the
-              driver itself.
+              `dwc2`, `sdhci` and `usb`, still have a loop of their own and `board_lines`.
+              Wanted: `pi::computer`, where the example is not about the driver itself.
+              It is one change with `platforms/aarch64-kernel`: each example is a function
+              that takes the executor, the idle source and the interrupt source, and an
+              `app_main` in `demo/` makes those, binds the lines and calls it.
+          - To change there: `demo/guides_desk_demo.cpp` (`pi_at_desk`),
+            `guides_library_demo.cpp` (`pi_in_library`), `guides_usb_demo.cpp`
+            (`list_usb_of_pi`), `guides_pi_demo.cpp` (`usb_pi.cpp`),
+            `guides_note_demo.cpp` (`usb_note_pi.cpp`), `guides_card_log_demo.cpp`
+            (`sdhci_log_pi.cpp`) and `guides_sd_demo.cpp` (`sdhci_pi.cpp`), which then
+            call the example with a `pi::computer`. Those of the note and of the card's
+            log write to the medium before that, through `guide_board`, and need the
+            computer there too. Then the SOURCES and DEPS of these images in
+            `CMakeLists.txt`; and in `tools/tidy_profiles.py` the files that become an
+            `app_main` themselves, as `parcel_counter_pi.cpp` is.
+          - What stays: `demo/guides_board.hpp`, which `guides_cadence_demo.cpp` uses, the
+            tests and what each expects, and the platform's headers and start-up.
+            `sdhci_pi.cpp` shows the driver itself and may stay on a `pi::board`.
       - [ ] A paint can cost a scan. A slow scanner behind the 3B's hub is read by split
             transactions, whose second half may come 250 µs late at most; after that the
             report is lost, and the scan is asked for again. The loop that serves them
@@ -4770,19 +4888,27 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
           each painted at up to 600 µs a row, lost none on the simulated Pi. Not measured:
           a paint that a clock or the network starts, since the model wakes a program only
           where a frame begins.
-        - A poll that is lost while nobody scans makes the next scan within ten seconds be
-          asked for again, although nothing of it was lost. The data PID of the packet
-          after it would tell the two apart, in `dwc2`.
-        - The cheapest cure is that: a read whose second half came late is in doubt, and
-          the next packet's data PID settles it. About 30 lines in `splits_impl.hpp` and
-          one bit beside `toggle` in `usb::pipe`, since each poll may be a transfer of its
-          own, with the sweep of `dwc2_split_test` once more (an estimate, from reading
-          the code). It takes away the scans asked for again without need, not those of
-          which a part was lost.
-        - After a scan whose Enter was lost the first one after it is refused as well,
-          since it may be the rest of that one: the person scans three times. A scanner's
-          own speed would tell the two apart (its keys come within milliseconds), but a
-          person at a number pad is slow, and half a number must not pass for a whole one.
+        - [x] A read whose second half came late is in doubt, and the next packet's data PID
+              settles it (`usb::pipe::in_doubt`, decision 0277; `dwc2_doubt_test`,
+              `raspberry_pi_parcels_test`). A poll that is lost while nobody scans costs no
+              scan any more.
+          - [ ] Two reads in doubt with no report between them cannot be settled so, and
+                count as a loss: the scan after them, within ten seconds, is asked for
+                again although it may be whole. So does one before a scanner's very first
+                report. With one split in 2,000 harmed, 183 questions for 2,400 scans
+                (455 before; `raspberry_pi_random_scans_test` keeps the bound).
+          - [ ] A hub may give a report in two parts (PID MDATA) when it crosses a
+                microframe's end. Linux's and FreeBSD's drivers do not look for it, and no
+                public text says what the core reports. A part that comes alone is a short
+                report: the scan is asked for again, and is never wrong. Wanted: a look on
+                a real Pi (decision 0273's list), and the second part fetched if it needs
+                it.
+        - [x] After a scan whose Enter was lost, the same code scanned once more is taken:
+              two readings that agree (decision 0277, item 7; `usb_any_scanner_test`,
+              `raspberry_pi_parcels_test`). A scanner's speed does not do: one that pauses
+              in a code would pass half a number.
+          - [ ] Another parcel scanned first, and a code of five characters or fewer, are
+                still refused once after it.
         - Dearer: the splits served in the interrupt handler, which ends both. A paint in
           slices does not do alone: the smallest, one line of text, is near the limit.
       - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.
@@ -4999,3 +5125,7 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             deadline, and those for a machine wait for an interrupt.
       - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous
         transfers.
+- From phase 12g, the theme's lanes under protan vision:
+  - [ ] The lanes against the status colours stay remarks under protan vision:
+        0.0200 (light, lane 1 and info) and 0.0211 (dark, lane 3 and info),
+        below 0.05; `clear_of` at 0.03 or 0.04 does not compile.

@@ -605,6 +605,8 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
     f.secs = secs; // a REQUEST's is the DISCOVER's, so relays forward it alike (3.1)
     const bool sent = co_await send(f, {io::ipv4_address::broadcast(), server_port});
     const time::instant until = timers_->now() + backoff(attempt);
+    if constexpr (wait_host<Host>)
+      host_->waiting({.what = selecting ? wait::on::offer : wait::on::answer, .until = until});
     if (!selecting)
       expect_answer(sent, xid);
     while (!stop.requested()) {
@@ -663,6 +665,8 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_probe(std::alloc
   bool conflict = false;
   time::duration wait = random_between(time::duration{}, cfg_.probe_wait);
   for (unsigned i = 0; i < cfg_.probe_num && !conflict; ++i) {
+    if constexpr (wait_host<Host>)
+      host_->waiting({.what = dhcp::wait::on::check_timer, .until = timers_->now() + wait});
     co_await wait_out(timers_->now() + wait, stop);
     if (stop.requested()) {
       host_->probe_done();
@@ -675,6 +679,8 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_probe(std::alloc
                                   : cfg_.announce_wait;
   }
   if (!conflict) {
+    if constexpr (wait_host<Host>) // announce_wait's
+      host_->waiting({.what = dhcp::wait::on::check_timer, .until = timers_->now() + wait});
     co_await wait_out(timers_->now() + wait, stop);
     if (stop.requested()) {
       host_->probe_done();
@@ -735,6 +741,8 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_reboot(std::allo
     const bool sent = co_await send(f, {io::ipv4_address::broadcast(), server_port});
     expect_answer(sent, xid);
     const time::instant until = timers_->now() + backoff(attempt);
+    if constexpr (wait_host<Host>)
+      host_->waiting({.what = wait::on::answer, .until = until});
     while (!stop.requested()) {
       auto m = co_await receive(xid, until, stop);
       if (!m)
@@ -803,6 +811,8 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_bound(std::alloc
     if (wait < least_renewal_wait)
       wait = std::min<time::duration>(least_renewal_wait, limit - now);
     const time::instant until = now + wait;
+    if constexpr (wait_host<Host>) // a renewal's or a rebind's
+      host_->waiting({.what = dhcp::wait::on::answer, .until = until});
     while (!stop.requested()) {
       auto m = co_await receive(xid, until, stop);
       if (!m)

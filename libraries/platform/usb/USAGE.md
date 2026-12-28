@@ -249,8 +249,9 @@ Please scan again: a part of one was lost.
 - **They may be asked without need,** or have scanned that one already. A program that
   counts keeps the numbers that it has, as the [parcel
   counter](../../../hal/raspberry-pi/USAGE.md#a-first-program) does.
-- **After an Enter that was lost** the next scan is refused too, since it may be the rest
-  of the first.
+- **After an Enter that was lost, scan the same code again,** and you have it. Another
+  code is refused first, since it may be the rest of the one before; so is the same one,
+  if it has five characters or fewer.
 - **What nobody sees is counted:** `scanner.stats().faults`. If it grows for days, look at
   the cable.
 - **`forget()`** throws away what was scanned while your program was busy.

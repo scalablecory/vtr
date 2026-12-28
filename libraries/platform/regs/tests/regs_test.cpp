@@ -7,6 +7,7 @@
 #include <vtr/regs/regs.hpp>
 #include <vtr/regs/sim.hpp>
 #include <vtr/testing/error_texts.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::regs;
@@ -197,7 +198,11 @@ TEST_CASE("regs: the simulated space faults what hardware would refuse") {
   space full;
   for (std::uint32_t i = 0; i < 16; ++i)
     REQUIRE(full.add(i * 4, 4, access::rw));
-  CHECK(!full.add(0x100, 4, access::rw)); // no room
+  CHECK(!full.add(0, 4, access::rw)); // the offset is taken, which is said first
+  const auto [ended, why] =
+      vtr::testing::panics_with([&full] { (void)full.add(0x100, 4, access::rw); });
+  CHECK(ended);
+  CHECK(why.contains("no slot is left"));
   space twice;
   REQUIRE(twice.add<ctrl>());
   CHECK(!twice.add<ctrl>()); // offset taken

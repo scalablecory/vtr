@@ -54,6 +54,16 @@ public:
 
   // `cycles` system clock cycles.
   void run(std::uint64_t cycles);
+  // The block goes through its reset: programs, FIFOs and pins are lost. `cycle` goes on.
+  void reset() noexcept;
+  // Whether a state machine runs.
+  [[nodiscard]] bool active() const noexcept {
+    return sm_[0].enabled || sm_[1].enabled || sm_[2].enabled || sm_[3].enabled;
+  }
+  // Whether the line PIOx_IRQ_0 is up.
+  [[nodiscard]] bool interrupt() noexcept {
+    return s.bus().read<std::uint32_t>(pio::regs_::irq0_inte + 8) != 0;
+  }
   // The pin's level now (the block's drive, or the outside's).
   [[nodiscard]] bool level(unsigned pin) const noexcept { return (levels() >> pin) & 1u; }
   [[nodiscard]] std::uint32_t levels() const noexcept;
@@ -80,6 +90,9 @@ private:
     std::uint32_t div_acc = 0;
     std::uint32_t joins = 0;
     std::deque<std::uint32_t> tx, rx;
+    // What its registers and CTRL hold, kept beside them: each cycle asks for it.
+    std::array<std::uint32_t, pio::regs_::sm_stride / 4> config{};
+    bool enabled = false;
   };
   struct writes {
     std::uint32_t lvl_mask = 0, lvl = 0, dir_mask = 0, dir = 0;
@@ -92,7 +105,8 @@ private:
 
   [[nodiscard]] std::uint32_t reg(std::uint32_t off) const noexcept;
   [[nodiscard]] std::uint32_t smreg(unsigned i, std::uint32_t r) const noexcept;
-  [[nodiscard]] bool enabled(unsigned i) const noexcept;
+  [[nodiscard]] std::uint64_t quiet_for(std::uint64_t most) const noexcept;
+  [[nodiscard]] static std::uint32_t divider(const sm_state& m) noexcept;
   [[nodiscard]] unsigned tx_depth(unsigned i) const noexcept;
   [[nodiscard]] unsigned rx_depth(unsigned i) const noexcept;
   [[nodiscard]] static unsigned thresh(std::uint32_t v) noexcept { return v ? v : 32; }
@@ -134,6 +148,7 @@ private:
   static void w_imem(void* c, sp::slot& sl, std::uint64_t v) noexcept;
   static unsigned sm_of(std::uint32_t off) noexcept;
   static std::uint64_t r_execctrl(void* c, sp::slot& sl) noexcept;
+  static void w_config(void* c, sp::slot& sl, std::uint64_t) noexcept;
   static void w_shiftctrl(void* c, sp::slot& sl, std::uint64_t) noexcept;
   static std::uint64_t r_addr(void* c, sp::slot& sl) noexcept;
   static std::uint64_t r_instr(void* c, sp::slot& sl) noexcept;

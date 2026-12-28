@@ -16,6 +16,7 @@
 // they are constants, and at run time (pll_output_hz) otherwise.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <expected>
 #include <vtr/regs/regs.hpp>
@@ -46,6 +47,18 @@ inline constexpr std::uint32_t enable_code = 0xfab, disable_code = 0xd1e;
 inline constexpr std::uint32_t range_1_15mhz = 0xaa0, range_10_30mhz = 0xaa1,
                                range_25_60mhz = 0xaa2, range_40_100mhz = 0xaa3;
 } // namespace xosc_regs
+
+// --- ROSC, the ring oscillator (8.3, Tables 638 and 645) ---------------------------------
+namespace rosc_regs {
+struct ctrl : regs::reg<0x000, std::uint32_t, regs::access::rw> {};
+using ctrl_enable = regs::field<ctrl, 12, 12>; // the XOSC's codes; FREQ_RANGE is below it
+// Whether it runs steadily.
+struct status : regs::reg<0x01c, std::uint32_t, regs::access::rw> {
+  using stable = regs::field<status, 31, 1, regs::access::ro>;
+  using badwrite = regs::field<status, 24, 1, regs::access::w1c>;
+  using fields = regs::field_list<stable, badwrite>;
+};
+} // namespace rosc_regs
 
 // --- PLL (8.6.5, Tables 668 to 672) ------------------------------------------------------
 namespace pll_regs {
@@ -86,6 +99,13 @@ struct usb_ctrl : regs::reg<0x060, std::uint32_t, regs::access::rw> {};
 struct usb_div : regs::reg<0x064, std::uint32_t, regs::access::rw> {};
 struct adc_ctrl : regs::reg<0x06c, std::uint32_t, regs::access::rw> {};
 struct adc_div : regs::reg<0x070, std::uint32_t, regs::access::rw> {};
+// Which clocks run while a processor is awake, and while both sleep (6.5.1, 6.5.2, Tables 619 to
+// 622): a bit per clock, all of them set after power-on.
+inline constexpr std::uint32_t wake_en0 = 0x0ac, wake_en1 = 0x0b0, sleep_en0 = 0x0b4,
+                               sleep_en1 = 0x0b8;
+// CLK_SYS_RESUS_CTRL (8.1.5, Table 609): when it is enabled and clk_sys stands still, clk_sys runs
+// from clk_ref until CLEAR, whatever its own registers say.
+inline constexpr std::uint32_t resus_ctrl = 0x084, resus_clear = 1u << 16, resus_enable = 1u << 8;
 inline constexpr std::uint32_t ctrl_enabled = 1u << 28, ctrl_enable = 1u << 11,
                                ctrl_kill = 1u << 10, ctrl_auxsrc_shift = 5,
                                ctrl_auxsrc_mask = 7u << 5, div_int_shift = 16;
@@ -220,6 +240,7 @@ enum class clock_error : std::uint8_t {
   mux_stuck,       // a glitchless mux did not report the new source
   generator_stuck, // a generator did not stop when disabled
   bad_plan,        // the plan is outside the limits (checked before anything is touched)
+  rosc_not_stable, // the ring oscillator did not report STABLE: the clocks stay as they were
 };
 
 // What happened and what to look at, in words for the person who runs the program.
@@ -241,6 +262,8 @@ enum class clock_error : std::uint8_t {
     return "one of the chip's clocks did not stop in time to be changed";
   case clock_error::bad_plan:
     return "the clocks asked for are out of the chip's range";
+  case clock_error::rosc_not_stable:
+    return "the chip's own oscillator does not start";
   }
   return "unknown error";
 }
@@ -248,16 +271,21 @@ enum class clock_error : std::uint8_t {
 template <regs::bus B>
 class clocks {
 public:
-  struct buses {
-    B clocks, xosc, pll_sys, pll_usb, resets;
-  };
-  explicit clocks(buses b) noexcept
-      : c_(b.clocks), x_(b.xosc), ps_(b.pll_sys), pu_(b.pll_usb), rs_(b.resets) {}
+  // `chip.at(address)` gives the registers of the block at that address: `mapped_chip{}` on the
+  // chip itself. It is asked here only, and not kept.
+  template <class Chip>
+    requires requires(Chip& chip, std::uintptr_t block) {
+      { chip.at(block) } -> std::convertible_to<B>;
+    }
+  explicit clocks(Chip&& chip) noexcept
+      : c_(chip.at(base::clocks)), x_(chip.at(base::xosc)), ps_(chip.at(base::pll_sys)),
+        pu_(chip.at(base::pll_usb)), rs_(chip.at(base::resets)), ro_(chip.at(base::rosc)) {}
 
-  // From whatever the boot ROM left (clk_sys on the ring oscillator or on clk_ref) to
-  // `plan`: the XOSC started on XIN, both PLLs locked, clk_ref on the XOSC, clk_sys on
-  // pll_sys, clk_peri on clk_sys, clk_usb and clk_adc on pll_usb. On an error the clocks
-  // are left on the ring oscillator (on_rosc()).
+  // From whatever the boot ROM or an earlier program left to `plan`: the XOSC started on XIN, both
+  // PLLs locked, clk_ref on the XOSC, clk_sys on pll_sys, clk_peri on clk_sys, clk_usb and clk_adc
+  // on pll_usb. On an error the clocks are left on the ring oscillator (on_rosc()), or as they were
+  // for rosc_not_stable, or half way there for mux_stuck. The ring oscillator is started when it
+  // stood still, and keeps the speed that it was given.
   std::expected<void, clock_error> start(const clock_plan& plan) noexcept {
     if (!valid(plan))
       return std::unexpected(clock_error::bad_plan);
@@ -322,24 +350,36 @@ private:
     return false;
   }
 
-  // Every clock off the XOSC and the PLLs: clk_sys to clk_ref, clk_ref to the ROSC (both
+  // Every clock off the XOSC and the PLLs: clk_ref to the ROSC, clk_sys to clk_ref (both
   // glitchless, 8.1.3.2), clk_usb and clk_adc stopped (their aux muxes would glitch).
-  // clk_peri stays on clk_sys, which is now the ROSC.
+  // clk_peri stays on clk_sys, which is now the ROSC. Each clock goes only to one that runs,
+  // since an earlier program may have stopped any that it did not use.
   std::expected<void, clock_error> park() noexcept {
     using namespace clocks_regs;
+    ro_.template set<rosc_regs::ctrl_enable>(xosc_regs::enable_code);
+    if (!poll([&] {
+          return ro_.template read<rosc_regs::status>().template get<rosc_regs::status::stable>() !=
+                 0;
+        }))
+      return std::unexpected(clock_error::rosc_not_stable);
     plan_ = nullptr_plan();
-    c_.template set<sys_src>(0);
-    if (!poll([&] { return c_.template read<sys_selected>().raw() == 1u; }))
-      return std::unexpected(clock_error::mux_stuck);
     c_.template set<ref_src>(ref_src_rosc);
     if (!poll([&] { return c_.template read<ref_selected>().raw() == 1u << ref_src_rosc; }))
       return std::unexpected(clock_error::mux_stuck);
+    c_.template set<sys_src>(0);
+    if (!poll([&] { return c_.template read<sys_selected>().raw() == 1u; }))
+      return std::unexpected(clock_error::mux_stuck);
+    // A rescue that has happened ends here and not before: 8.1.5 has clk_sys repaired first. It
+    // is off from now on.
+    c_.bus().template write<std::uint32_t>(resus_ctrl, resus_clear);
+    c_.bus().template write<std::uint32_t>(resus_ctrl, 0);
     if (!stop_generator<usb_ctrl>() || !stop_generator<adc_ctrl>())
       return std::unexpected(clock_error::generator_stuck);
-    // clk_peri on clk_sys and running (it is off after reset): switching its aux mux
-    // while it runs would glitch, so it stops first when it is elsewhere.
-    if ((c_.template read<peri_ctrl>().raw() & ctrl_auxsrc_mask) != peri_aux_clk_sys
-                                                                        << ctrl_auxsrc_shift) {
+    // clk_peri on clk_sys, undivided and running (it is off after reset): switching its aux mux
+    // while it runs would glitch, so it stops first when it is otherwise.
+    if ((c_.template read<peri_ctrl>().raw() & (ctrl_auxsrc_mask | ctrl_kill)) !=
+            peri_aux_clk_sys << ctrl_auxsrc_shift ||
+        c_.template read<peri_div>().raw() != 1u << div_int_shift) {
       if (!stop_generator<peri_ctrl>())
         return std::unexpected(clock_error::generator_stuck);
       c_.template write<peri_ctrl>(peri_aux_clk_sys << ctrl_auxsrc_shift);
@@ -418,8 +458,10 @@ private:
     return {};
   }
 
-  regs::block<B> c_, x_, ps_, pu_, rs_;
+  regs::block<B> c_, x_, ps_, pu_, rs_, ro_;
   clock_plan plan_{};
 };
+template <class Chip>
+clocks(Chip&& chip) -> clocks<decltype(chip.at(base::clocks))>;
 
 } // namespace vtr::rp2350

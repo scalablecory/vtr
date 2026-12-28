@@ -10,7 +10,9 @@
 //   dirty_source  a running clock moved onto a source not yet usable (a PLL not locked or
 //                 with its post dividers off, the XOSC not stable);
 //   pll_live      a PLL reprogrammed, powered down or reset while a running clock used it;
-//   xin_live      the clock on XIN changed while a running clock used the XOSC or a PLL.
+//   xin_live      the clock on XIN changed while a running clock used the XOSC or a PLL;
+//   sys_stopped   clk_sys has no clock, so the chip stands still for good. When the rescue of
+//                 8.1.5 is enabled and clk_ref runs, clk_sys goes there instead (`rescued`).
 // The glitchless muxes take `switch_reads` reads of SELECTED to switch (it reads 0 in
 // between, as the note under 8.1.3.2 says it may); a PLL locks `lock_reads` reads of CS
 // after its VCO is powered, if its VCO is in range for the XIN clock; the XOSC counter
@@ -19,33 +21,41 @@
 
 #include <array>
 #include <cstdint>
+#include <vtr/core/panic.hpp>
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/testing/model_bus.hpp>
 
 namespace vtr::rp2350::testing {
 
-// The clock tree: hand the five blocks' buses (`clocks.bus()` and so on) to clocks<bus>, then
-// ask what each clock runs at.
+// The clock tree: hand the model to rp2350::clocks as its chip, then ask what each clock runs
+// at.
 class clocks_model {
 public:
   // The index into `glitch`, as the header comment explains each.
-  enum glitch_kind : unsigned { aux_live, dirty_source, pll_live, xin_live, kinds };
-  using sp = space<16>;
+  enum glitch_kind : unsigned { aux_live, dirty_source, pll_live, xin_live, sys_stopped, kinds };
+  using sp = space<20>;
   static constexpr std::uint64_t rosc_hz = 11'000'000;
 
   // The blocks' registers.
-  sp clocks, xosc, pll_sys, pll_usb, resets;
+  sp clocks, xosc, pll_sys, pll_usb, resets, rosc;
   std::array<unsigned, kinds> glitch{};
   unsigned switch_reads = 2, lock_reads = 3, count_reads = 4, stable_reads = 2;
   std::uint32_t xin_hz = 12'000'000; // 0: nothing on XIN
   bool pll_never_locks = false;
   unsigned xin_changes = 0;
+  bool rescued = false;           // clk_sys runs from clk_ref until CLEAR
+  bool rosc_never_stable = false; // the ring oscillator does not start once it was stopped
 
   [[nodiscard]] unsigned glitches() const noexcept {
     unsigned n = 0;
     for (unsigned g : glitch)
       n += g;
     return n;
+  }
+  // The glitches, and the accesses that the registers refuse.
+  [[nodiscard]] unsigned faults() const noexcept {
+    return glitches() + clocks.faults() + xosc.faults() + pll_sys.faults() + pll_usb.faults() +
+           resets.faults() + rosc.faults();
   }
 
   clocks_model() {
@@ -64,6 +74,12 @@ public:
     clocks.add<c::usb_div>(1u << 16);
     clocks.add<c::adc_ctrl>(0, &r_gen_ctrl, &w_gen_ctrl, this);
     clocks.add<c::adc_div>(1u << 16);
+    // Kept only: sim_pico stops what a gate stops.
+    for (const std::uint32_t gates : {c::wake_en0, c::wake_en1, c::sleep_en0, c::sleep_en1})
+      clocks.add(gates, 4, regs::access::rw, 0xffff'ffff);
+    clocks.add(c::resus_ctrl, 4, regs::access::rw, 0, nullptr, &w_rescue, this);
+    rosc.add<rosc_regs::ctrl>(0xfabfa4, nullptr, &w_rosc_ctrl, this);
+    rosc.add<rosc_regs::status>(0, &r_rosc_status, nullptr, this);
     namespace x = xosc_regs;
     xosc.add<x::ctrl>(0, nullptr, &w_xosc_ctrl, this);
     xosc.add<x::status>(0, &r_xosc_status, nullptr, this);
@@ -84,6 +100,26 @@ public:
   }
   clocks_model(const clocks_model&) = delete;
 
+  // The registers of the block at `address` of rp2350::base. Panics for a block that the model
+  // does not have.
+  [[nodiscard]] sp::bus_type at(std::uintptr_t address) noexcept {
+    switch (address) {
+    case base::clocks:
+      return clocks.bus();
+    case base::xosc:
+      return xosc.bus();
+    case base::pll_sys:
+      return pll_sys.bus();
+    case base::pll_usb:
+      return pll_usb.bus();
+    case base::resets:
+      return resets.bus();
+    case base::rosc:
+      return rosc.bus();
+    }
+    vtr::panic("clocks_model: a block that is not of the clock tree");
+  }
+
   // The board switches the clock on XIN (the mux's select line).
   void set_xin(std::uint32_t hz) noexcept {
     ++xin_changes;
@@ -91,6 +127,7 @@ public:
       ++glitch[xin_live];
     xin_hz = hz;
     sys_.reads_locked = usb_.reads_locked = 0; // both PLLs lose lock on a new reference
+    look_at_sys();
   }
 
   // --- the tree as it runs ---------------------------------------------------------------
@@ -104,6 +141,11 @@ public:
   [[nodiscard]] bool xosc_stable() const noexcept {
     return xosc_on() && xin_hz != 0 && stable_seen_ >= stable_reads;
   }
+  // Any code but DISABLE enables it (Table 638).
+  [[nodiscard]] bool rosc_on() const noexcept { return ((reg(rosc, 0) >> 12) & 0xfff) != 0xd1e; }
+  [[nodiscard]] bool rosc_stable() const noexcept {
+    return rosc_on() && rosc_seen_ >= stable_reads;
+  }
   [[nodiscard]] bool gen_running(std::uint32_t off) const noexcept {
     return (reg(clocks, off) & clocks_regs::ctrl_enabled) != 0;
   }
@@ -112,11 +154,13 @@ public:
   }
   [[nodiscard]] std::uint64_t ref_hz() const noexcept {
     const std::uint64_t div = (reg(clocks, 0x034) >> 16) & 0xff;
-    const std::uint64_t src = ref_src() == 2 ? xin_hz : rosc_hz;
+    const std::uint64_t src = ref_src() == 2 ? xosc_hz() : rosc_now_hz();
     return src / (div ? div : 256);
   }
+  [[nodiscard]] std::uint64_t xosc_hz() const noexcept { return xosc_on() ? xin_hz : 0; }
+  [[nodiscard]] std::uint64_t rosc_now_hz() const noexcept { return rosc_stable() ? rosc_hz : 0; }
   [[nodiscard]] std::uint64_t sys_hz() const noexcept {
-    if (sys_src() == 0)
+    if (sys_src() == 0 || rescued)
       return ref_hz();
     switch (sys_aux()) {
     case 0:
@@ -124,9 +168,9 @@ public:
     case 1:
       return usb_.out_hz();
     case 2:
-      return rosc_hz;
+      return rosc_now_hz();
     case 3:
-      return xin_hz;
+      return xosc_hz();
     default:
       return 0;
     }
@@ -138,7 +182,9 @@ public:
     return gen_running(0x06c) && gen_aux(0x06c) == 0 ? usb_.out_hz() : 0;
   }
   [[nodiscard]] std::uint64_t peri_hz() const noexcept {
-    return gen_running(0x048) && gen_aux(0x048) == 0 ? sys_hz() : 0;
+    const std::uint32_t div = (reg(clocks, clocks_regs::peri_div::offset) >> 16) & 3;
+    const bool killed = (reg(clocks, 0x048) & clocks_regs::ctrl_kill) != 0;
+    return gen_running(0x048) && gen_aux(0x048) == 0 && !killed ? sys_hz() / (div ? div : 4) : 0;
   }
   [[nodiscard]] bool pll_sys_locked() const noexcept { return sys_.locked(); }
   [[nodiscard]] bool pll_usb_locked() const noexcept { return usb_.locked(); }
@@ -186,6 +232,7 @@ private:
   };
   pll sys_, usb_;
   unsigned ref_pending_ = 0, sys_pending_ = 0, stable_seen_ = 0, count_left_ = 0;
+  unsigned rosc_seen_ = ~0u; // it runs from power-on
 
   // Who runs from what. A clock "uses" a source when the source reaches a running clock.
   [[nodiscard]] bool sys_uses_aux() const noexcept { return sys_src() == 1; }
@@ -217,7 +264,7 @@ private:
     case 1:
       return usb_.output_ok();
     case 2:
-      return true;
+      return rosc_stable();
     case 3:
       return xosc_stable();
     default:
@@ -235,6 +282,34 @@ private:
 
   static clocks_model& self(void* c) noexcept { return *static_cast<clocks_model*>(c); }
 
+  // After each change of what clk_sys may come from.
+  void look_at_sys() noexcept {
+    if (sys_hz() != 0)
+      return;
+    if (!rescued && (reg(clocks, clocks_regs::resus_ctrl) & clocks_regs::resus_enable) != 0 &&
+        ref_hz() != 0)
+      rescued = true;
+    else
+      ++glitch[sys_stopped];
+  }
+  static void w_rescue(void* c, sp::slot& s, std::uint64_t) noexcept {
+    auto& m = self(c);
+    if ((s.value & clocks_regs::resus_clear) != 0)
+      m.rescued = false;
+    m.look_at_sys();
+  }
+  static void w_rosc_ctrl(void* c, sp::slot&, std::uint64_t) noexcept {
+    auto& m = self(c);
+    if (!m.rosc_on())
+      m.rosc_seen_ = 0;
+    m.look_at_sys();
+  }
+  static std::uint64_t r_rosc_status(void* c, sp::slot&) noexcept {
+    auto& m = self(c);
+    if (m.rosc_on() && !m.rosc_never_stable && m.rosc_seen_ < m.stable_reads)
+      ++m.rosc_seen_;
+    return m.rosc_stable() ? 1u << 31 : 0;
+  }
   static void w_ref_ctrl(void* c, sp::slot& s, std::uint64_t) noexcept {
     auto& m = self(c);
     const auto now = static_cast<std::uint32_t>(s.value);
@@ -243,10 +318,11 @@ private:
     if (((now ^ old) >> 5 & 3) && (old & 3) == 1)
       ++m.glitch[aux_live];
     if ((now & 3) != (old & 3)) {
-      if ((now & 3) == 2 && !m.xosc_stable())
+      if (((now & 3) == 2 && !m.xosc_stable()) || ((now & 3) == 0 && !m.rosc_stable()))
         ++m.glitch[dirty_source];
       m.ref_pending_ = m.switch_reads;
     }
+    m.look_at_sys();
   }
   static std::uint64_t r_ref_selected(void* c, sp::slot&) noexcept {
     auto& m = self(c);
@@ -268,6 +344,7 @@ private:
         ++m.glitch[dirty_source];
       m.sys_pending_ = m.switch_reads;
     }
+    m.look_at_sys();
   }
   static std::uint64_t r_sys_selected(void* c, sp::slot&) noexcept {
     auto& m = self(c);
@@ -284,41 +361,12 @@ private:
               ((v & clocks_regs::ctrl_enable) ? clocks_regs::ctrl_enabled : 0);
     return v;
   }
-  static void w_gen_ctrl(void* c, sp::slot& s, std::uint64_t written) noexcept {
-    auto& m = self(c);
-    const std::uint64_t old = m.gen_old(s.offset);
-    const bool running = old & clocks_regs::ctrl_enabled;
-    if (running && ((written ^ old) & clocks_regs::ctrl_auxsrc_mask))
-      ++m.glitch[aux_live];
-    if ((written & clocks_regs::ctrl_enable) && !(old & clocks_regs::ctrl_enabled) &&
-        !m.gen_aux_ok(s.offset, static_cast<unsigned>((written >> 5) & 7)))
-      ++m.glitch[dirty_source];
-    // The written value replaces the control bits; ENABLED is the generator's own.
-    s.value =
-        (written & ~std::uint64_t{clocks_regs::ctrl_enabled}) | (old & clocks_regs::ctrl_enabled);
-    m.gen_old(s.offset) = s.value;
-  }
+  static void w_gen_ctrl(void* c, sp::slot& s, std::uint64_t written) noexcept;
   std::uint64_t& gen_old(std::uint32_t off) noexcept {
     return gen_old_[off == 0x048 ? 0 : off == 0x060 ? 1 : 2];
   }
 
-  static void w_xosc_ctrl(void* c, sp::slot& s, std::uint64_t) noexcept {
-    auto& m = self(c);
-    // An invalid code keeps the previous value (Table 631).
-    const auto v = static_cast<std::uint32_t>(s.value);
-    const std::uint32_t en = (v >> 12) & 0xfff, range = v & 0xfff;
-    std::uint32_t keep = m.xosc_ctrl_old_;
-    if (en == 0xfab || en == 0xd1e)
-      keep = (keep & 0xfff) | (en << 12);
-    if (range >= 0xaa0 && range <= 0xaa3)
-      keep = (keep & ~0xfffu) | range;
-    if (en == 0xd1e && m.xosc_in_use())
-      ++m.glitch[xin_live];
-    s.value = keep;
-    m.xosc_ctrl_old_ = keep;
-    if (!m.xosc_on())
-      m.stable_seen_ = 0;
-  }
+  static void w_xosc_ctrl(void* c, sp::slot& s, std::uint64_t) noexcept;
   static std::uint64_t r_xosc_status(void* c, sp::slot&) noexcept {
     auto& m = self(c);
     if (m.xosc_on() && m.xin_hz != 0 && m.stable_seen_ < m.stable_reads)
@@ -347,50 +395,8 @@ private:
     }
     return (s.value & ~(std::uint64_t{1} << 31)) | (p.locked() ? std::uint64_t{1} << 31 : 0);
   }
-  static void w_pll(void* c, sp::slot& s, std::uint64_t) noexcept {
-    auto& p = *static_cast<pll*>(c);
-    clocks_model& m = *p.m;
-    const std::uint64_t old = s.offset == 0   ? p.cs_old
-                              : s.offset == 4 ? p.pwr_old
-                              : s.offset == 8 ? p.fb_old
-                                              : p.prim_old;
-    if (s.value != old && m.pll_in_use(&p))
-      ++m.glitch[pll_live];
-    (s.offset == 0   ? p.cs_old
-     : s.offset == 4 ? p.pwr_old
-     : s.offset == 8 ? p.fb_old
-                     : p.prim_old) = s.value;
-    // A new reference divider, feedback divider or VCO power: the VCO relocks. The post
-    // dividers and their power are after the VCO and do not disturb it.
-    const std::uint64_t vco_bits = s.offset == 0   ? 0x3f
-                                   : s.offset == 4 ? (pll_regs::pwr_pd | pll_regs::pwr_vcopd)
-                                   : s.offset == 8 ? 0xfff
-                                                   : 0;
-    if ((s.value ^ old) & vco_bits)
-      p.reads_locked = 0;
-  }
-
-  static void w_reset(void* c, sp::slot& s, std::uint64_t) noexcept {
-    auto& m = self(c);
-    for (pll* p : {&m.sys_, &m.usb_}) {
-      const unsigned bit = p == &m.sys_ ? 14 : 15;
-      if ((s.value >> bit) & 1u) {
-        if (m.pll_in_use(p))
-          ++m.glitch[pll_live];
-        // In reset: the registers return to their reset values.
-        sp& r = p == &m.sys_ ? m.pll_sys : m.pll_usb;
-        r.poke(0, 1);
-        r.poke(4, 0x2d);
-        r.poke(8, 0);
-        r.poke(12, 0x77000);
-        p->cs_old = 1;
-        p->pwr_old = 0x2d;
-        p->fb_old = 0;
-        p->prim_old = 0x77000;
-        p->reads_locked = 0;
-      }
-    }
-  }
+  static void w_pll(void* c, sp::slot& s, std::uint64_t) noexcept;
+  static void w_reset(void* c, sp::slot& s, std::uint64_t) noexcept;
   static std::uint64_t r_reset_done(void* c, sp::slot&) noexcept {
     return ~self(c).reg(self(c).resets, 0) & 0x1fffffff;
   }
@@ -400,3 +406,5 @@ private:
 };
 
 } // namespace vtr::rp2350::testing
+
+#include <vtr/rp2350/testing/detail/clocks_model_impl.hpp>

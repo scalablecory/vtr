@@ -31,12 +31,12 @@ the lead's messages are lost with it. This file stays.
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
   commit does not say that a case is covered); reruns of older entries, footprints and
   repeats run once, at the end. So does the gate: one call that names all components,
-  since each call repeats the deps step (100 s and more). When the upper estimate that it
-  prints first is over 15 minutes, stop it there and gate each group as it is finished
-  with `--only lint,tests,release`, a library that nothing changes any more first, while
-  you go on with the rest; in the closing call whatever changed since. A component in
-  which only tests changed that nothing else includes: `--only lint,release`, and its
-  tests on one compiler. One in which only examples and guides changed:
+  since each call repeats the deps step (100 s and more). When the upper estimate
+  (`check.py gate NAMES --price`, which runs nothing) is over 15 minutes, gate each group
+  as it is finished with `--only lint,tests,release`, a library that nothing changes any
+  more first, while you go on with the rest; in the closing call whatever changed since. A
+  component in which only tests changed that nothing else includes: `--only lint,release`,
+  and its tests on one compiler. One in which only examples and guides changed:
   `--only lint,release,careless,examples`, which refuses any other. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
@@ -106,9 +106,9 @@ the lead's messages are lost with it. This file stays.
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
   outside that the record names. Without either, the few lines go into the guide.
-- **Early checks:** `check.py precheck NAME`, which runs no clang-tidy, and
-  `check.py gate NAME --only standalone,lint,release` after a component's first code
-  commit and after its last. In the commit that changes a public template: its `_frames`
+- **Early checks:** `check.py precheck NAME` after each commit of code, and the commands
+  that its last lines name (what it did not look at), `check.py gate NAME --only
+  standalone,lint` first, after a component's first code commit and after its last. In the commit that changes a public template: its `_frames`
   test, and `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit
   preset. For `coro` and `core`, which everybody uses: every `*_frames` and `*_cost_runs`
   test on linux-clang.
@@ -351,6 +351,10 @@ On the Windows PC (`uname -r` says `microsoft`):
 - When main has moved, merge it before the first full two-compiler run, not after. The merge
   is a call of its own: look at its result before you start jobs on the tree.
 - Splitting a file is a commit of its own, before the change that needed it.
+- While a reader reads, run `check.py warm` for the closing gates: cold presets took 8 of
+  a gate's 20 minutes, and its price does not count them.
+- The tests that a commit's message speaks of and the commit are two calls, or joined by
+  `&&` without a filter between them.
 - Read the brief again before the closing checks, not only before the report.
 - What can still change a header comes before the mutation run: both compilers, the header
   compiled alone, the 32-bit images, `ci.sh deps`. So does a reading of the README's
@@ -360,7 +364,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   code) has that way as its first commit, with random inputs through both; the core comes
   after it. A model that has to be made milder to pass says what it now forgives, and a
   test bounds that. What keeps the sayings of many others and tells their sum has such a
-  model before its first reader, who gets it too.
+  model before its first reader, who gets it too; so has a changed core, at the latest
+  when two findings need the same sentence. The model also adds up seconds and messages: a
+  right answer can have a price that nobody would pay.
 - After a merge of main, build the users of each interface that your branch changed
   (`check.py list --users`): main may hold a new one.
 - A new enumerator changes every `switch` over its type. A line that it forces in a
@@ -384,7 +390,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   end against everybody who is still there. For a device: what if it was already so before
   the program began, stops in the middle, or never stops? For a promise about what comes
   over a wire: what can come, when, who looks when, and what nobody can see; the reader
-  gets that table before there is code. For what judges (a test helper,
+  gets that table before there is code. For a promise about what a person sees ("the lamp
+  is lit unless ..."): every way to leave the program, the next start among them, and each
+  part that acts, not only each sensor, failing for good. For what judges (a test helper,
   a check, a gate): each thing that it can be asked against each way in which it could
   stay silent, and each sentence that it prints against what else could be so. A finding
   is repaired as its cell of such a table, not as the reader's case.

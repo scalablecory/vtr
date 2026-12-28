@@ -1,0 +1,32 @@
+{
+ "name": "Raspberry Pi Pico 2 (RP2350)",
+ "about": "Programs for a Raspberry Pi Pico 2, on one of the RP2350's Cortex-M33 cores. No program has run on a board: QEMU has no RP2350. The start-up was booted on QEMU's `mps2-an505`, another board with the same kind of processor, and the programs run on a simulated Pico 2 made of register models.",
+ "directory": "platforms/rp2350-pico2",
+ "phase": "12m",
+ "preset": "qemu-cortex-m",
+ "images": ["pico2_blink"],
+ "hardware": [
+  {"function": "Start, vector table and flash image", "component": ["rp2350-pico2", "cortex_m"],
+   "note": "The start-up on another board's Cortex-M33; the file for the boot ROM is checked against the datasheet"},
+  {"function": "Clocks from the 12 MHz crystal", "component": ["pico2", "rp2350"]},
+  {"function": "Timer, and sleep until an event", "component": ["pico2", "rp2350"]},
+  {"function": "GPIO outputs and the board's lamp", "component": ["pico2", "rp2350"]},
+  {"function": "I2C", "component": ["rp2350", "designware"]},
+  {"function": "Serial port", "component": ["rp2350", "arm"]},
+  {"function": "DMA", "component": ["rp2350", "barrier"]},
+  {"function": "Sound for an I2S amplifier, by PIO and DMA", "component": ["pico2", "rp2350", "i2s"]},
+  {"function": "USB", "note": "In no plan item"},
+  {"function": "Second core and the Hazard3 cores", "note": "In no plan item"},
+  {"function": "Network", "not_needed": "the board has none"}
+ ],
+ "exercises": {
+  "pico2_computer_test": ["Clocks from the 12 MHz crystal", "Timer, and sleep until an event",
+   "GPIO outputs and the board's lamp"],
+  "rp2350_i2c_test": ["I2C"],
+  "rp2350_uart_test": ["Serial port"],
+  "rp2350_dma_test": ["DMA"],
+  "pico2_sound_test": ["Sound for an I2S amplifier, by PIO and DMA"],
+  "rp2350_pico2_examples_test":["coro", "executor"],
+  "elf2uf2_test": ["Start, vector table and flash image"]
+ }
+}

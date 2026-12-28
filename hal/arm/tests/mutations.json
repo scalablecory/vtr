@@ -239,5 +239,6 @@
  {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "(got & (dr_fe | dr_pe)) != 0", "to": "(got & dr_fe) != 0", "test": "arm_pl011_receiver_test", "filter": "wrong parity", "why": "a wrong parity is damage"},
  {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "(got & (dr_fe | dr_pe)) != 0", "to": "(got & dr_pe) != 0", "test": "arm_pl011_receiver_test", "filter": "on the TRM", "why": "a wrong stop bit is damage"},
  {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "    baud_ = baud;", "to": "    baud_ = 0 * baud;", "test": "arm_pl011_receiver_test", "why": "the port has to know the rate"},
- {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "(r_.template read<ris>().raw() & int_oe) != 0;", "to": "false;", "test": "arm_pl011_receiver_test", "why": "an overrun before the set-up is told"}
+ {"file": "hal/arm/include/vtr/arm/pl011_receiver.hpp", "from": "(r_.template read<ris>().raw() & int_oe) != 0;", "to": "false;", "test": "arm_pl011_receiver_test", "why": "an overrun before the set-up is told"},
+ {"file": "hal/arm/include/vtr/arm/pl011.hpp", "from": "    return r_.template get<txfe>() && !r_.template get<busy>();", "to": "    return r_.template get<txfe>();", "test": "arm_pl011_receiver_test", "filter": "a serial sender promises", "why": "the last character is on the wire while the UART is busy"}
 ]

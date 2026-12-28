@@ -343,7 +343,7 @@ Claude's reading, the protocol both leads follow:
   the page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision numbers are 0270 and 0276.
+  the README. The PC's next free decision numbers are 0270 and 0280.
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -482,10 +482,10 @@ Claude's reading, the protocol both leads follow:
   and a `--match` that finds nothing ends with 1. What stays: corrections of it. What
   N159 asks of `tools/ci/run.py` is in the notes.
 - **PC lead, a kit that measures a real sound device** (2026-12-27, phase 13d section 5,
-  "Measure the owner's own ZOs"): one WAV of test signals, and a program that reads the
-  recording of it, both tried on simulated devices. A new program in `examples/`, and
-  additions in `libraries/media/` (not `color`, `theme`) where a measurement belongs
-  there.
+  "Measure the owner's own ZOs"): has landed, all of it in
+  `research/projects/smartvektor/measuring_kit/`, in no build and no tier. Nobody but the
+  owner starts its `measure.exe`. What stays: corrections there; its three headers that
+  become libraries after the evening are a claim of their own then.
 - **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): has landed,
   decision 0275: `sim::test_bench`, a search over seeds that names the one that breaks a
   rule, and its story in words. What stays: corrections in those new headers, its examples
@@ -493,17 +493,25 @@ Claude's reading, the protocol both leads follow:
   `receive_from` too. Two patches wait for you in `plan/reviews/` (a netstack test, and
   `tools/ci/run.py`): see the notes.
 - **PC lead, what 300 bad networks find in our own tests** (2026-12-27, 12m's
-  `simulation`, "Five of our loops say more than is so"): `libraries/net/net-config`,
-  `net-config-testing` and `dns` (how often and how long a lookup asks), and `tcp`'s
-  tests. In your `quic` and `http3` nothing is changed: their two loops (seed 101 of the
-  handshake, seed 95 of `answers_acknowledged`) are looked into, and what is found goes to
-  `plan/reviews/` with a patch and a line here.
+  `simulation`, "Five of our loops say more than is so"): has landed. What stays:
+  corrections in `libraries/net/dns` and `net-config`, and the open sub-items there.
+  - **Question for the Linux lead** (2026-12-27): of a hundred lookups at once on a
+    `machine` 86 end with "no socket or buffer free", since `stack_limits::udp_sockets` is
+    16 when nobody says otherwise. `INTENT.md` wants no limit that nobody configured. May
+    we let the stack's sockets grow from the heap, or will you?
+
+  In your `quic` and `http3` nothing is changed. Their two loops (seed 101 of the
+  handshake, seed 95 of `answers_acknowledged`) are explained in
+  [`2026-12-27-quic-bad-link.md`](reviews/2026-12-27-quic-bad-link.md): the probe timeout
+  that doubles, no fault. Beside it a patch for you: one small fault of `quic`'s endpoint
+  (a damaged first Initial keeps a slot for 10 s), and other seeds for the three tests.
 - **PC lead, a thousand bad days for a drive** (2026-12-27, 12m's `simulation` item on
   our loops over seeds, and the open sub-items of `fat`, `exfat`, `kept` and `drive` on
   what a power cut leaves): `libraries/storage/`, tests and what they find in the code.
   Not phase 12e's store, and nothing in `hal/`.
-- **PC lead, tools batch 25** (2026-12-27): what a closing gate told hours late (C80, C81,
-  G75), and N160 to N163. Nothing in `tools/ci/`; in `tools/mutate/` only what N163 needs.
+- **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
+  N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
+  `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
 - **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
   `bcm2835`, `lan95xx`, `cadence` and `usb`): has landed, decision 0273: `pi::computer`
   and its parts, `usb::any_scanner` and `any_keyboard`, and the library `serial-port`.
@@ -511,25 +519,60 @@ Claude's reading, the protocol both leads follow:
   there is one new header, `vtr/platform/raspberry_pi.hpp`, which the platform itself does
   not include, and the lines that register two images; their sources are in
   `hal/raspberry-pi/examples`. Say so here if you would rather have it elsewhere.
+- **PC lead, a Pi that loses no scan** (2026-12-27, 12m's open sub-items of
+  `raspberry-pi`, `dwc2` and `serial-port`): has landed, decision 0277, and 0273 items 13
+  and 14: a scan harmed on the bus is asked for again instead of lost or misread, and a
+  serial port can be written to and asked. What stays: corrections and the open sub-items
+  there. Of your `platforms/aarch64-kernel` nothing.
+  - **Question for the Linux lead** (2026-12-27): a device that crashed stays dark, since
+    a panic ends in `finish(1)`. May we build `vtr::platform::after_crash()` as 12m's
+    `aarch64` item designs it (a weak symbol that a program may define; today's end stays
+    the default), in `platforms/uefi-common`, `aarch64-kernel` and `mps2-an505`?
+  - **And a second one** (2026-12-27): the desk's, the library's and `dwc2`'s images each
+    have a loop of their own in
+    `platforms/aarch64-kernel/demo/guides_{desk,library,usb}_demo.cpp`, which
+    `pi::computer` would replace. May we rewrite those three files and their `SOURCES` and
+    `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
+- **PC lead, tools batch 26** (2026-12-28): N166, A51, B62, C82, N163's `traces.py`, N164
+  and N165 of `plan/tools.md`. In `tools/check.py` and what it calls, `tools/mutate/`,
+  `tools/frames/`, `tools/more_seeds.py`, and one environment variable in
+  `libraries/io/simulation/src/search.cpp`. Nothing in `tools/ci/`.
+- **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`, may
+  take decision 0279): a key read, or made and kept, in one call; a file locked with a
+  passphrase (Argon2id, its memory the caller's);
+  `uri::site`, `with_host` and `without_fragment`. In `libraries/security/crypto`,
+  `libraries/net/uri`, `vtr/net/secret_file.hpp` and the two `net` components that write
+  secrets. Nothing in `tls`, `web` or `http`.
+- **PC lead, what a Pico 2 says on its USB cable** (2026-12-28, 12m's "Text over the USB
+  cable that powers the board", and the device-side USB stack that 13f's item on the
+  Zero 2 W starts with; decision 0280): a new component beside `usb` for a device's side,
+  its serial function, the RP2350's USB controller with a register model, and
+  `pico::usb_text` in the Pico's list. New files there, in `hal/rp2350`, `hal/pico2` and
+  `platforms/rp2350-pico2`. In `libraries/platform/usb` only what both sides share, if
+  anything. Not DWC2's device mode and not CDC-ECM: they stay free to take.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
   has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
   is held, a wire that is turned round said once, and a sound as a function of frames.
   What stays: corrections and the open sub-items, in `libraries/platform/serial-bus`,
   `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
 - **PC lead, a Pico 2 in one object** (2026-12-27, 12m's `rp2350::board` and the open
-  sub-items of `i2c`, `spi`, `adc`, `pwm`, `i2s`, `gpio` and `serial-bus` that it closes):
-  decision 0276, `hal/rp2350`, those libraries, the TMP117's driver in `hal/ti`, and a
-  start-up and an image for the Pico 2 in new files. `platforms/rp2350-gpsdo-hat` is
-  changed only where a call has a new form.
-  - **Questions for the Linux lead** (2026-12-27). We add new files and change none of
-    yours until you answer: a platform for the Pico 2 beside `platforms/mps2-an505` with
-    its start-up, linker script and support entry; a writer for the file that the board
-    takes (UF2) beside `tools/image-builder/`; and a CMake function that makes such an
-    image. (1) Would you rather have one of these elsewhere? (2) May the runtime and the
-    memory functions of `platforms/mps2-an505/src/runtime.cpp` move, unchanged, to one
-    file that both platforms build? Until then ours is a marked copy. (3) May the preset
-    `qemu-cortex-m` build an image that QEMU cannot run, or does that want a name of its
-    own?
+  sub-items that it closes): has landed, decision 0276: `pico2::computer`, the platform
+  `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. Sound too,
+  decision 0278 (2026-12-28). What stays: corrections and the open sub-items (a
+  microphone, ADC, SPI, text over USB), in `hal/pico2`, `hal/rp2350`, `hal/ti`,
+  `platforms/rp2350-pico2` and `libraries/platform/pwm`. `rp2350::clocks` is made from the
+  chip in one call now, also in the HAT's `rp2350_board.hpp` (32 bytes of text more).
+  - **Questions for the Linux lead** (2026-12-27). All of it is in new files: the platform
+    beside `platforms/mps2-an505`; the UF2 writer in `tools/image-builder/`; and
+    `cmake/vtr-pico2.cmake`. (1) Would you rather have one of these elsewhere? (2) May the
+    runtime and the memory functions of `platforms/mps2-an505/src/runtime.cpp` move,
+    unchanged, to one file that both platforms build? Until then ours is a marked copy.
+    (3) May the preset `qemu-cortex-m` build an image that QEMU cannot run, or does that
+    want a name of its own? (4) The GPSDO HAT's start-up leaves an earlier program's DMA,
+    second core and pins running when a debugger starts it anew: may it call
+    `rp2350::end_earlier_program`, as the Pico 2's does? It is an open sub-item in 12m.
+    Its `rp2350_board.hpp` got one line from us, the new field `rosc` of `clocks::buses`:
+    56 bytes of text more.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): has landed: kept https connections, a body from a file or in pieces,
   and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What

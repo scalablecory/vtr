@@ -12,12 +12,16 @@ aliases (`model_bus.hpp`).
 `clocks_model.hpp` models the clock tree with its glitch rules (8.1.3.2: an aux mux
 changed while its clock runs from it, a glitchless mux moved onto a source that is not
 ready, a PLL changed under a running clock, XIN changed under the XOSC's users), PLL lock
-after a number of reads, the XOSC's STABLE and COUNT, and the resets.
+after a number of reads, the XOSC's STABLE and COUNT, and the resets. The ROSC can be
+stopped. When clk_sys loses its source, the model moves it to clk_ref if the rescue of
+8.1.5 is on, and else counts a chip that stands still.
 
 `clocks_test.cpp` covers the PLL limits; start from the boot state; the TCXO to OCXO
 switch both ways with no glitch, everything checked on the ROSC inside `change_xin`; a
-dead OCXO found by the counter, then recovery on the TCXO; a PLL that never locks; a
-stuck mux; a bad plan refused before any write.
+dead OCXO found by the counter, then recovery on the TCXO; a PLL that never locks; a stuck
+mux; a bad plan refused before any write; a start after a program that stopped the ROSC,
+that lost the PLL under clk_sys and was rescued, or that divided clk_peri; a ROSC that
+does not start.
 
 ## rp2350_timer_gpio_test
 
@@ -30,15 +34,17 @@ drain: only ever pulled low).
 ## rp2350_pio_test
 
 `pio_model.hpp` is a PIO block that executes instructions cycle by cycle: all nine
-instructions, delay and side-set, wrap, FIFOs and joins, autopush and autopull as
-11.5.4's pseudocode, the fractional divider, two-cycle input synchronisers and their
-bypass, the output priority, forced and EXEC'd instructions with their stall.
+instructions, delay and side-set, wrap, FIFOs and joins, autopush and autopull as 11.5.4's
+pseudocode, the fractional divider, two-cycle input synchronisers and their bypass, the
+output priority, forced and EXEC'd instructions with their stall. It passes over cycles in
+which nothing can happen, and a case compares that with one cycle at a time.
 
 `pio_test.cpp` covers the encoder against hand-encoded words and the datasheet's pioasm
 output; the driver; the edge capture for an edge at each phase, a pulse train, a pin
 high at the start, X wrapping in each loop, a full FIFO; the divider's period and high
 time to the cycle; the placer's moves by +7 and -5 cycles for exactly one period; a
-capture and a divider started together reading one count.
+capture and a divider started together reading one count; FIFOs thrown away; the flags'
+interrupt line.
 
 ## rp2350_spi_test
 
@@ -84,16 +90,20 @@ served first, bus errors that halt without chaining, MODE trigger-self, rings, t
 with RP2350-E5's behaviours (the last writer's CHAIN_TO firing as its abort ends; a
 trigger in the abort's last step completing empty) and BUSY dropping before CHAN_ABORT
 clears. Misuse is counted: a running channel reprogrammed, a restart during an abort,
-unaligned transfers.
+unaligned transfers. A test's own memory has a place on its bus (`address_of`), so a
+sanitizer sees a channel read what is gone.
 
 `dma_test.cpp` covers a copy; refused configs touching nothing; a busy channel; chaining
 and a multi-channel trigger; read and write errors and their clearing; an abort of a
 stalled channel that had written, with no chain firing and an immediate restart that
-transfers; an abort that never ends; an SPI frame to a TDC by DMA, 64 bytes with a slow
-shifter and no overrun, an exchange past its deadline with nothing going out later, a DMA
-error in an exchange, an open during one refused; the edge captures streamed into an
-eight-word ring through many wraps, each 300 cycles after the last, the FIFO kept empty; a
-lapped consumer told and resynced; bad rings.
+transfers; an abort that never ends; a channel disarmed at rest, at each step of a run and
+while it is stuck; the interrupt line; a channel that another one loads with memory, or
+with nothing; the offsets and request numbers that the driver and the model share, against
+the data sheet's; an SPI frame to a TDC by DMA, 64 bytes with a slow shifter and no
+overrun, an exchange past its deadline with nothing going out later, a DMA error in an
+exchange, an open during one refused; the edge captures streamed into an eight-word ring
+through many wraps, each 300 cycles after the last, the FIFO kept empty; a lapped consumer
+told and resynced; bad rings.
 
 The ring's period being a multiple of its size (positions kept across the count's reload
 every 2^28 words) is a static_assert: the model cannot run that far.
@@ -110,6 +120,48 @@ an interrupt that the program enabled by itself; no register read while nobody w
 under `i2c::immediate` and `spi::immediate`: a register read and written, a command, a bus
 that is not open, a clock that the chip or the block cannot do, nobody at the address, SDA
 held low, a stuck shifter.
+
+## rp2350_pwm_test
+
+`pwm_model.hpp` counts every slice in clk_sys cycles: TOP and CC taken over at a wrap, or
+at once in a stopped slice (an assumption, see the README's Known hazards), the integer
+divider, the outputs' levels and inversion, the wrap's interrupt. It counts a pulse that
+was cut (`cut`) and a mode that it does not have (`unmodelled`).
+
+`rp2350_pwm_test.cpp` runs `pwm`'s contract suite twice, woken by the interrupt and looked
+at now and then, and covers the period and duty on the pins, a servo's slow period, a duty
+that begins with a period, a period or polarity that goes through the inactive level, an
+output switched off, one that idles high, two outputs with one period, both changed at one
+wrap, `stop()`, a channel that was moved from, the rounding of periods against its bound,
+and the pins' table.
+
+## rp2350_watchdog_test
+
+`watchdog_model.hpp` counts down in ticks, and notes the end and what would be reset
+(PSM's WDSEL). `rp2350_watchdog_test.cpp` covers each call, times out of range, a tick
+that does not start, and a watchdog that already runs.
+
+## rp2350_i2s_test
+
+`i2s_bench.hpp` puts the models of the PIO and the DMA on one time, in which the
+processor's register accesses take cycles too, and an `i2s_ear` on the wires. The program
+is called only while an interrupt line is up, so a missing interrupt is a hang that the
+bench reports. The DMA model counts a trigger without a store barrier before it, a FIFO
+written over, two channels on one request, a program between the steps of an abort.
+
+`rp2350_i2s_test.cpp` numbers the frames that it writes, so a frame that is lost, heard
+twice or out of place is seen. It covers the contract suite; 40 seeds of random lateness
+and random lengths; a second write at 61-cycle steps around the end of the first; silence
+behind a lease in whose buffer more stands; each width of a sample in seven slots; the
+rates; a cancel at 397-cycle steps; `stop()` at 211-cycle steps, with the wires low and
+the next start, at once too; the port destroyed; a bus error in each channel, and at a
+write's first sample; a look and a cancel in every cycle around the end of a write; a bus
+error just as the next write comes; a DMA whose requests or place after an abort are
+wrong, that leaves half a frame, or cannot be stopped; samples that never come; memory
+that answers late; a task that is gone; pins and channels that are another's. The ear is
+tried on wires that the test moves by hand: a right frame, samples a bit too early, data
+that moves with or after the rising edge, a short slot, and a clock that stops with a wire
+high.
 
 ## Equivalent mutants
 

@@ -95,6 +95,14 @@ inline constexpr std::string_view dashboard_js = R\"vtrpage(@dashboard_js_text@)
 static_assert(dashboard_js.size() <= 3584, \"dashboard.js: at most 3,584 bytes (decision 0116)\");
 } // namespace hello_web
 " @ONLY)
+# The dashboard's waits (decision 0244 amendment A4): log.js, zones.js and waterfall.js in
+# Node, given /log's lines; skipped without node.
+if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS)
+  add_test(NAME hello_web_dashboard_waits COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/dashboard_waits_test.py)
+  set_tests_properties(hello_web_dashboard_waits PROPERTIES
+    LABELS build-nothing TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
 # TRACES: hello.cpp passes web::error_page, which shows the trace of every throw (the
 # capture linked on every host) and names its functions (exported symbols on Linux).
 # EVENT_LOG and DISPLAY: hello.cpp passes web::event_log (decision 0108 item 25): the log's

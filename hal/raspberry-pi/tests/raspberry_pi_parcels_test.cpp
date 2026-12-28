@@ -95,10 +95,11 @@ void type(keyboard_model& on, std::string_view digits) {
   on.type(0x28);
 }
 
-enum class fault : std::uint8_t { late, unanswered };
+enum class fault : std::uint8_t { late, unanswered, never_asked, repeated };
 
-// Something else in the program's loop that harms one split transaction, the `nth` while somebody
-// scans: it takes a millisecond, or the answer to a complete split is lost on the wire.
+// Something that harms one split transaction, the `nth` while somebody scans: the program's loop
+// takes a millisecond, the answer to a complete split or the start split is lost on the wire, or
+// the scanner does not hear that its report was taken, and sends it once more.
 struct harm {
   parcel_bench* on;
   fault what;
@@ -107,17 +108,29 @@ struct harm {
   vtr::time::duration gap = seconds(2); // between the two scans
   bool resting = false;                 // it is to harm one while nobody scans
   bool every = false;                   // and all that come after it
+  int second = 0;                       // and the one that comes so many after it, if any
+  bool armed = false;                   // that one is still to come
   bool scanning = false, was_out = false, done = false;
 
   bool poll() noexcept {
-    const bool out = !on->chip.usb.tt.frames.empty();
-    const bool counts = (scanning || resting) && out && !was_out;
+    auto& tt = on->chip.usb.tt;
+    const bool out =
+        std::ranges::any_of(tt.frames, [](const auto& one) { return !one.second.dropped; });
     if (!out) // the hub takes a report as the split begins
       scanning = !on->scanner.reports.empty() || (other != nullptr && !other->reports.empty());
-    if (counts && (done ? every : nth-- == 0)) {
+    const bool before = what == fault::never_asked || what == fault::repeated; // it begins
+    const bool counts = (scanning || resting) && was_out == before && out != before;
+    if (counts && (done && !armed ? every : nth-- == 0)) {
       done = true;
+      armed = second != 0;
+      nth = second - 1;
+      second = 0;
       if (what == fault::unanswered)
-        on->chip.usb.tt.lose_completes = 1;
+        tt.lose_completes = 1;
+      if (what == fault::never_asked)
+        tt.lose_starts = 1;
+      if (what == fault::repeated)
+        on->chip.usb.miss_acks = 1;
       for (int microframe = 0; microframe < 8 && what == fault::late; ++microframe)
         on->chip.usb.step(); // and nobody serves the controller
     }
@@ -243,18 +256,26 @@ reading read(const std::vector<std::string>& lines, bool two) {
 }
 
 // Harms each split transaction of the scans in turn. Every scan is on the list as it was, or the
-// person is asked for the last ones again; who does that has every parcel on it, once.
-void harm_each(bool two, fault what, vtr::time::duration gap) {
+// person is asked for the last ones again, and only then; who does that has every parcel on it,
+// once. A scanner that was not asked, or sends a report twice, loses none.
+// With `second`, the split so many after it is harmed too: then nobody can tell none from two that
+// were lost, and a person may be asked in vain.
+void harm_each(bool two, fault what, vtr::time::duration gap, int second = 0) {
   int told = 0, nth = 0;
   for (;; ++nth) {
     parcel_bench on;
     harm it{&on, what, nth};
     it.gap = gap;
+    it.second = second;
     const lists lines = harmed(two, it, on);
-    if (!it.done)
+    if (!it.done || it.armed)
       break;
+    CHECK_EQ(on.chip.usb.tt.lose_starts + on.chip.usb.tt.lose_completes, 0u);
+    if (what == fault::never_asked || what == fault::repeated)
+      CHECK_EQ(on.chip.usb.repeats, what == fault::repeated ? 1u : 0u);
     const reading before = read(lines.before, two), after = read(lines.after, two);
     const bool right = before.right && (before.missing == 0 || before.asked != 0) &&
+                       (before.missing != 0 || before.asked == 0 || second != 0) &&
                        before.asked <= 2 && after.right && after.missing == 0;
     CHECK(right);
     if (!right) {
@@ -266,8 +287,60 @@ void harm_each(bool two, fault what, vtr::time::duration gap) {
     }
     told += before.asked != 0;
   }
-  CHECK(nth >= (two ? 48 : 32)); // a report for each key and each release, of each scan
-  CHECK(told >= nth / 2);        // else this has harmed nothing
+  // A report for each key and each release, of each scan; the first of a scan is not among those
+  // that are harmed before they begin.
+  CHECK(nth >= (two ? 48 : 30) - second);
+  if (what == fault::late || what == fault::unanswered)
+    CHECK(told >= nth / 2); // else this has harmed nothing
+  else // the first of all may be: nobody knows yet whether the scanner began where the driver did
+    CHECK(told <= (what == fault::never_asked ? 1 : 0));
+}
+
+// One parcel after the other, each scanned until it is on the list: again only when the screen
+// asks. How often each was scanned, and how often it asked.
+struct effort {
+  std::array<int, 3> scans{};
+  std::size_t asked = 0;
+  std::vector<std::string> list;
+};
+vtr::task<void> careful(parcel_bench& on, computer_type& computer, effort& out) {
+  constexpr std::array<std::string_view, 3> codes{first_code, next_code, other_code};
+  co_await computer.time().sleep_for(seconds(3));
+  for (std::size_t n = 0; n < codes.size(); ++n)
+    for (bool again_please = true; again_please && out.scans[n] < 5;) {
+      type(on.scanner, codes[n]);
+      ++out.scans[n];
+      co_await computer.time().sleep_for(milliseconds(2500)); // they look at the screen
+      const std::size_t asked = read(list_of(on), true).asked;
+      again_please = asked != out.asked;
+      out.asked = asked;
+    }
+  out.list = list_of(on);
+  on.stop.request_cancel();
+}
+
+effort with_care(parcel_bench& on, harm& it) {
+  computer_type computer(on.chip);
+  pi::text_screen<640, 360> screen(computer);
+  pi::usb_port usb(computer);
+  vtr::usb::any_scanner scanner(usb, computer.time());
+  screen.start();
+  usb.start();
+  scanner.start();
+  effort out;
+  parcel_list list;
+  computer.run(
+      [](auto& bench, auto& pi, auto& from, text::grid& page, parcel_list& parcels,
+         effort& took) -> vtr::task<void> {
+        co_await vtr::exec::when_all(
+            vtr::io::cancel_token{},
+            [&](auto) { return count_parcels(from, page, parcels, bench.stop.token()); },
+            [&](auto) { return careful(bench, pi, took); });
+        co_await from.close();
+      }(on, computer, scanner, screen.page(), list, out),
+      it);
+  usb.shutdown();
+  return out;
 }
 
 // Between two parcels: at once, before a lost Enter is told, just after that, and later.
@@ -305,8 +378,45 @@ TEST_CASE("pi parcels: the same with two scanners that type at once") {
   harm_each(true, fault::unanswered, seconds(2));
 }
 
-TEST_CASE("pi parcels: a good scan that is asked for again counts once") {
+TEST_CASE("pi parcels: whoever is asked once scans once more, whichever split was lost") {
   for (const fault what : {fault::late, fault::unanswered}) {
+    int again_once = 0, nth = 0;
+    for (;; ++nth) {
+      parcel_bench on;
+      harm it{&on, what, nth};
+      const effort took = with_care(on, it);
+      if (!it.done)
+        break;
+      const int scans = took.scans[0] + took.scans[1] + took.scans[2];
+      if (scans > 4 || took.asked > 1)
+        std::fprintf(stderr, "  split %d: %d scans, asked %zu times\n", nth, scans, took.asked);
+      CHECK(scans <= 4); // of three parcels
+      CHECK_EQ(took.asked, static_cast<std::size_t>(scans - 3));
+      const reading at_the_end = read(took.list, true);
+      CHECK(at_the_end.right);
+      CHECK_EQ(at_the_end.missing, 0u);
+      again_once += scans == 4;
+    }
+    CHECK(nth >= 48);
+    CHECK(again_once >= nth / 2); // else this has harmed nothing
+  }
+}
+
+TEST_CASE("pi parcels: two splits that come late, one soon after the other, hide no scan") {
+  for (const int second : {1, 2, 3})
+    harm_each(false, fault::late, milliseconds(300), second);
+  harm_each(true, fault::late, milliseconds(300), 2); // of one scanner, or of both
+}
+
+TEST_CASE("pi parcels: a report that is sent twice, or asked for in vain, costs nothing") {
+  for (const fault what : {fault::never_asked, fault::repeated}) {
+    harm_each(false, what, milliseconds(300));
+    harm_each(true, what, milliseconds(700));
+  }
+}
+
+TEST_CASE("pi parcels: a read that fails while nobody scans costs nothing") {
+  for (const fault what : {fault::late, fault::unanswered, fault::never_asked}) {
     parcel_bench on;
     harm it{&on, what, 0};
     it.done = true;
@@ -317,10 +427,7 @@ TEST_CASE("pi parcels: a good scan that is asked for again counts once") {
     });
     const lists lines = harmed(false, it, on);
     CHECK(it.done);
-    const std::string lost = std::string(again) + "a part of one was lost";
-    CHECK(lines.before == std::vector<std::string>{"1  1234567", lost});
-    CHECK(lines.after == std::vector<std::string>{"1  1234567", lost,
-                                                  "1234567 is on the list already", "2  7654321"});
+    CHECK(lines.before == std::vector<std::string>{"1  1234567", "2  7654321"});
   }
 }
 
@@ -329,7 +436,7 @@ TEST_CASE("pi parcels: a parcel that was counted before the scanner failed count
   harm it{&on, fault::unanswered, 0};
   it.gap = seconds(3);
   it.done = true;
-  on.after(seconds(4), [&] { on.chip.usb.tt.lose_completes = 2; }); // the first one is on the list
+  on.after(seconds(4), [&] { on.chip.usb.tt.lose_completes = 3; }); // the first one is on the list
   const lists lines = harmed(false, it, on);
   REQUIRE(lines.before.size() == 3u);
   CHECK_EQ(lines.before[0], "1  1234567");

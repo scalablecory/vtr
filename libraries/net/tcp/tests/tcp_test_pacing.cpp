@@ -91,7 +91,8 @@ TEST_CASE("tcp: a pacing hold the window then closes on does not leave a timer b
 }
 
 TEST_CASE("tcp: paced transfers under loss and reordering complete, both ways, every seed") {
-  for (unsigned seed = 1; seed <= 6; ++seed) {
+  // 300 seeds, in which some 15 connections lose their first SYN; 3000 held too.
+  for (unsigned seed = 1; seed <= 300; ++seed) {
     tcp::config cfg = rack_config();
     cfg.pacing = true;
     harness h(cfg, cfg, 16384, 16384, 16384);

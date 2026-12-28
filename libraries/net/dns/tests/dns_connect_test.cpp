@@ -88,6 +88,39 @@ TEST_CASE("dns connect: a name with an address is connected to") {
   CHECK_EQ(t.script.queries, 1u);
 }
 
+namespace {
+
+// A watch of the attempts' waits (net::tcp_watch): the SYN-ACK's deadline as the time from
+// when it was told, and the ends.
+struct attempt_watch {
+  sim::world* world = nullptr;
+  std::vector<time::duration> left{};
+  unsigned ends = 0;
+  void waiting(const net::tcp_wait& wait) noexcept {
+    if (wait.what == net::tcp_wait::on::syn_ack)
+      left.push_back(wait.until - world->now());
+  }
+  void waited() noexcept { ++ends; }
+};
+task<void> connect_watched(connector_type& connector, attempt_watch& watch, int context,
+                           connection_type* out) {
+  *out = co_await connector.connect_watched("web.test", 80, {}, watch, context);
+}
+
+} // namespace
+
+TEST_CASE("dns connect: a watched connect gives its attempt's connect the watch, told the "
+          "SYN-ACK's wait until the initial RTO, and its end") {
+  lab t;
+  t.script.hosts[0] = {"web.test", addr(3), 300};
+  attempt_watch watch{.world = &t.sim.w};
+  connection_type c;
+  REQUIRE(t.sim.run(connect_watched(t.connector, watch, 7, &c), seconds(120)));
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(watch.left == (std::vector<time::duration>{tcp::config{}.rto_initial}));
+  CHECK_EQ(watch.ends, 1u);
+}
+
 TEST_CASE("dns connect: a name the server does not know is name_not_found, nothing connected") {
   lab t;
   t.script.hosts[0] = {"web.test", addr(3), 300};
@@ -121,8 +154,8 @@ TEST_CASE("dns connect: a server that never answers is resolver_timeout") {
   const instant start = t.sim.ex.now();
   const auto c = t.connect("web.test");
   CHECK(c.status == dns::connect_status::resolver_timeout);
-  CHECK_EQ(t.script.queries, 2u); // two rounds of one server: 2 s, then 4 s
-  CHECK(t.sim.ex.now() - start >= seconds(6));
+  CHECK_EQ(t.script.queries, 3u); // three rounds of one server: 2 s, 4 s and 4 s
+  CHECK(t.sim.ex.now() - start >= seconds(10));
 }
 
 TEST_CASE("dns connect: SERVFAIL or a truncated answer is resolver_failure") {

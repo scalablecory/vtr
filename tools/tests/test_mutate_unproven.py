@@ -87,6 +87,22 @@ class Branch(unittest.TestCase):
         (self.root / 'target.txt').write_text('keep alpha here, and more\n')
         self.assertEqual(self.lines(), [])
 
+    def test_those_that_passed_at_older_code_alone_are_counted_with_their_command(self):
+        def older():
+            return unproven.older(str(self.root), self.base)
+        self.specs(a=[entry('old'), entry('one', to='beta'), entry('two', to='gamma')],
+                   b=[entry('three', test='x_test')])
+        self.assertEqual(older(), [])  # one that never ran is `lines`' to name
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        self.assertEqual(older(), [])
+        (self.root / 'target.txt').write_text('keep alpha here, and more\n')
+        self.assertEqual(older(), [
+            '[note] 1 of the branch\'s 3 mutation entries passed, but at older code (all by a '
+            'command, for which any changed file of the tree is newer code):',
+            '    tools/mutate.py --spec a_mutations.json --only 1'])
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        self.assertEqual(older(), [])
+
     def test_a_survivor_is_named_as_one_until_a_run_kills_it(self):
         flag = 'test -e fixed || exit 0; ' + KILL
         self.specs(a=[entry('old'), entry('one', flag)])
@@ -139,6 +155,13 @@ class Gate(unittest.TestCase):
                 patch.object(gate.unproven, 'lines', return_value=[]) as lines:
             ask('[FAIL]')
         self.assertEqual(lines.call_args.kwargs, {'mark': '[FAIL]'})
+
+    def test_nor_does_the_count_of_those_at_older_code(self):
+        with patch.object(gate.merge_base, 'with_main', return_value=(None, None)):
+            self.assertEqual(gate.older_entries(), [])
+        with patch.object(gate.merge_base, 'with_main', return_value=('x', 'main')), \
+                patch.object(gate.unproven, 'older', side_effect=ValueError('line 3')):
+            self.assertRegex(gate.older_entries()[0], r'^\[note\] .* is not known: line 3')
 
 
 if __name__ == '__main__':

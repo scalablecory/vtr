@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `sim_space::add` panics when every slot is used. It returned false, which models passed
+  over, and the register that was missing answered as if it were not in the chip.
+  Usage guide unchanged: its models have room for their registers.
 - Fields are values too, with the access of their bits (decision 0250): `reg<0x10,
   std::uint32_t, access::rw, w1c<29, 30>>` and `static constexpr bit<0> enable{};`, used
   as `block.get(enable)`, `block.set(enable(true), speed(3))`, `clear` and `trigger`. The

@@ -18,9 +18,9 @@ namespace vtr::net {
 namespace detail {
 // How often a machine looks whether what it waits for has come. Nothing looks while nobody waits.
 inline constexpr time::duration machine_look_period = time::milliseconds(20);
-// How long a DHCP server's address may take when the first question for it was lost: a wait
-// before asking, the question's repeat, and the look whether somebody has the address.
-inline constexpr time::duration machine_first_answer_within = time::seconds(15);
+// After this a lookup asks again that no name server could answer, and after twice as long each
+// time. A failure is remembered as long at least (RFC 9520 3.2).
+inline constexpr time::duration machine_name_pause = time::seconds(1);
 // How long a DHCP server has to say that an address still holds, before the machine takes it that
 // it is in another network. With IPv6 alone a router has it, which may answer the second question,
 // 5 s on, after 3.5 s more: MIN_DELAY_BETWEEN_RAS and MAX_RA_DELAY_TIME (RFC 4861 6.2.6).
@@ -136,6 +136,7 @@ void machine<Card>::start() {
   cable_moved_ = asking_since_;
   ended_all_ = false;
   confirm_until_.reset();
+  begin_with_names();
   const bool again = std::exchange(has_run_, true);
   try {
     begin(receiving_, receive_loop(stack_, guarded_, frames_, stop_receiving_->token()),
@@ -264,6 +265,7 @@ void machine<Card>::forget_network() noexcept {
   four_.cable_in();
   six_.cable_in();
   asking_since_ = loop_->now();
+  begin_with_names();
   ++network_;
   cable_ = in;
 }
@@ -398,12 +400,15 @@ bool machine<Card>::has(needed what, const io::ipv6_address& to) const noexcept 
 }
 
 // Whether what is missing may come soon: a question for it is out, or its answer is being tried.
-// Silence tells nothing at first, when one message may have been lost, and all afterwards.
+// Silence, also about what was offered, tells nothing for as long as the machine's patience lasts,
+// since messages may have been lost, and all afterwards. An address of the other family makes
+// that no shorter: who asks here has no use for it, and who has one does not ask.
 template <machine_card Card>
 bool machine<Card>::may_come(needed what) const noexcept {
-  const bool at_first = loop_->now() - asking_since_ < detail::machine_first_answer_within;
+  const bool at_first = loop_->now() - asking_since_ < config_.patience;
   const auto comes = [&](address_trouble now) {
-    return now == address_trouble::pending || (at_first && now == address_trouble::silence);
+    const bool silent = now == address_trouble::silence || now == address_trouble::unconfirmed;
+    return now == address_trouble::pending || (at_first && silent);
   };
   const bool four = comes(four_.now().trouble);
   const bool six = comes(six_.now().trouble);
@@ -432,6 +437,62 @@ task<bool> machine<Card>::until(needed what, io::cancel_token stop, io::ipv6_add
     (void)co_await loop_->sleep_for(detail::machine_look_period, stop);
   }
   co_return false;
+}
+
+// Nothing is known of the name servers of this network yet.
+template <machine_card Card>
+void machine<Card>::begin_with_names() noexcept {
+  names_heard_ = last_name_turn_ = false;
+  next_name_question_ = {};
+  name_pause_ = detail::machine_name_pause;
+}
+
+template <machine_card Card>
+auto machine<Card>::next_to_ask() noexcept -> const name_turn* {
+  const name_turn* least = nullptr;
+  for (const name_turn& each : name_turns_)
+    if (least == nullptr || each.turns < least->turns)
+      least = &each;
+  return least;
+}
+
+// Waits until the lookup of `mine`, which no name server could answer just now, asks again: when
+// its turn has come, or at once when another lookup has shown that the line is up. A failure is
+// remembered until `held_until` (RFC 9520 3.2), and nobody is asked before. The turn after which
+// the next would come later than the machine's patience is everybody's who waits, and a failure
+// after it is believed.
+template <machine_card Card>
+auto machine<Card>::ask_names_again(name_turn& mine, time::instant held_until,
+                                    io::cancel_token stop) -> task<name_retry> {
+  const std::uint32_t here = network_;
+  const time::instant rested = loop_->now() + detail::machine_name_pause;
+  const bool has_a_turn = !last_name_turn_;
+  name_turns_.push_back(mine);
+  next_name_question_ = std::max({next_name_question_, held_until, rested});
+  for (; !stop.requested(); (void)co_await loop_->sleep_for(detail::machine_look_period, stop)) {
+    const time::instant now = loop_->now();
+    // The network is another one also when nobody waits for the cable any more.
+    const bool elsewhere = network_ != here || phase_ != phase::working;
+    if (next_name_question_ - asking_since_ > config_.patience) // nobody has a later turn
+      last_name_turn_ = true;
+    bool asks = elsewhere || (names_heard_ ? now >= rested : last_name_turn_ && has_a_turn);
+    if (!asks && !names_heard_) {
+      if (last_name_turn_)
+        break;
+      if (now >= next_name_question_ && next_to_ask() == &mine) {
+        asks = true;
+        ++mine.turns;
+        name_pause_ = name_pause_ * 2;
+        next_name_question_ = now + name_pause_;
+      }
+    }
+    if (asks) {
+      intrusive_list<name_turn>::erase(mine);
+      co_return name_retry::now;
+    }
+  }
+  intrusive_list<name_turn>::erase(mine);
+  co_return stop.requested() ? name_retry::stopped : name_retry::believed;
 }
 
 // --- connections and sockets --------------------------------------------------------------------

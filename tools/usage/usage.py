@@ -43,9 +43,11 @@ around them, but for the sentence above the list of frictions and the line that 
 section, a link to "In your own program". That is a part of the index file whose code blocks are
 whole files, which `index` writes too. So are the root README's, but for its `sh` blocks: commands,
 which no file holds. `check` fails when the index is stale, a guide's block is not its example's
-text or the README's not its file's, one of those two lines is missing, a command of the root README
-names a script, host, test or component that is not there, or an open phase 12l lists what is no
-component or one twice.
+text or the README's not its file's, one of those two lines is missing, a guide has not the shape
+that check_release.py asks for or a grade that its examples and README bear out, a guide is of no
+component that a preset builds, a command of the root README names a script, host, test or component
+that is not there, or an open phase 12l lists what is no component or one twice. It ends with how
+many guides it read.
 
 `numbers` lists each number with a unit in a guide's text that neither an example's output
 nor the README has. It is for a reader to look through: many are fair, as an input is.
@@ -338,6 +340,13 @@ def guides(root, dirs, names=()):
             yield name, root / d, (root / d / 'USAGE.md').read_text(encoding='utf-8')
 
 
+def strays(root, dirs):
+    """The guides, from the root, where a component would be and `dirs` has none."""
+    found = (f.relative_to(root) for pattern in ('libraries/*/*', 'hal/*', 'hal/*/*')
+             for f in root.glob(pattern + '/USAGE.md'))
+    return sorted(f.as_posix() for f in found if f.parent.as_posix() not in dirs.values())
+
+
 def cmd_sync(root, dirs, names, out=print):
     missing = [n for n in names if n not in {name for name, _, _ in guides(root, dirs)}]
     if missing:
@@ -402,7 +411,7 @@ def cmd_numbers(root, dirs, names, out=print):
 
 def cmd_check(root, dirs, out=print, names=((), ())):
     """`names`: those of the components and of the tests, for the root README's commands."""
-    problems, numbers = [], 0
+    problems, numbers, read = [], 0, 0
     try:
         text, new = with_index(root, dirs)
         if text != new:
@@ -418,9 +427,13 @@ def cmd_check(root, dirs, out=print, names=((), ())):
         problems.append(str(e))
     for name, d, text in guides(root, dirs):
         problems += ['%s: USAGE.md: %s' % (name, p)
-                     for p in guide.block_problems(d, text) + guide.note_problems(text) +
-                     guide.how_problems(text, index_from(d, root))]
+                     for p in guide.shape_problems(name, text) +
+                     guide.block_problems(d, text) + guide.note_problems(text) +
+                     guide.grade_problems(d, text) + guide.how_problems(text, index_from(d, root))]
         numbers += len(usage_numbers.loose(d, text))
+        read += 1
+    problems += ['%s: no preset builds a component there, so nothing reads it' % f
+                 for f in strays(root, dirs)]
     text, is_open = plan.read(root, plan.BATCHES)
     if is_open:
         problems += ['plan/%s: %s' % (plan.BATCHES, p)
@@ -430,7 +443,9 @@ def cmd_check(root, dirs, out=print, names=((), ())):
     if numbers:
         out('usage: for a reader, no failure: %d numbers that no output and no README holds '
             '(`%s numbers`)' % (numbers, TOOL))
-    out('usage: check: %s' % ('%d problems' % len(problems) if problems else 'ok'))
+    out('usage: check: %s' % ('%d problems' % len(problems) if problems else
+                              'ok, %d guides' % read if read else
+                              'no component has a guide, so it read none'))
     return 1 if problems else 0
 
 

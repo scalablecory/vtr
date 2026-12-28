@@ -17,7 +17,7 @@
   `platforms/web-host/`, `platforms/aarch64-kernel/`, `platforms/aarch64-uefi/`,
   `platforms/x86_64-uefi/`, `platforms/hyperv-x86_64/`, `platforms/rpi-3b/`,
   `platforms/rpi-zero-2w/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
-  `platforms/rp2350-gpsdo-hat/`
+  `platforms/rp2350-gpsdo-hat/`, `platforms/rp2350-pico2/`
 
 ## Context
 Decision 0105 captures a machine trace at every throw (`--wrap=__cxa_throw` in a program

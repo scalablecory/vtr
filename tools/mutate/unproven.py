@@ -3,9 +3,10 @@ them, and names them at its end with `--only`, since an entry that never ran pro
 looks like one that did.
 
 A verdict is one of the last runs' (verdicts.py) or a kept record (proven.py), in this checkout or
-in another worktree of the repository. One of older code counts: `mutate.py --skip-proven` says
-which are proven at this one. An entry whose last verdict is no pass is named with it. One whose
-oracle skipped when it was run here can have no verdict on this machine: a note says so."""
+in another worktree of the repository. One of older code counts: `older` says how many are, and
+`mutate.py --skip-proven` leaves out those proven at this one. An entry whose last verdict is no
+pass is named with it. One whose oracle skipped when it was run here can have no verdict on this
+machine: a note says so."""
 import json
 import os
 
@@ -74,6 +75,27 @@ def unproven(root, base, save=None):
         left = [i for i in left if i not in last]
     return [(spec, index, last.get(i)) for i, (spec, index, _) in enumerate(entries)
             if last.get(i) not in GOOD], len(entries)
+
+
+def older(root, base, save=None):
+    """What a gate says of the entries of the branch that passed, but not at the code as it is, so
+    far as this checkout's records tell; nothing when there are none."""
+    entries = branch_entries(root, base)
+    without = {(spec, index) for spec, index, _ in unproven(root, base, save)[0]}
+    proofs = proven.Proofs(Tree(root, save), 'linux-gcc')
+    now = proofs.proven([m for *_, m in entries])
+    old = [(spec, index, m) for spec, index, m in entries
+           if (spec, index) not in without and id(m) not in now]
+    if not old:
+        return []
+    run, commands = {}, sum(bool(m.get('cmd')) for *_, m in old)
+    for spec, index, _ in old:
+        run.setdefault(spec, []).append(index)
+    return ['[note] %d of the branch\'s %d mutation entries passed, but at older code%s:' % (
+        len(old), len(entries), ' (%s by a command, for which any changed file of the tree is '
+        'newer code)' % ('all' if commands == len(old) else commands) if commands else '')] + [
+        '    tools/mutate.py --spec %s --only %s' % (spec, specs.ranges(indices))
+        for spec, indices in run.items()]
 
 
 def lines(root, base, save=None, mark='[note]'):

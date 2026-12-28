@@ -43,7 +43,7 @@ with `is_lan95xx`, `find_function`, `function_finder`, and `registers.hpp`); the
 contracts are in their comments.
 
 Examples: the guide's, `lan95xx_first` and `lan95xx_faults` on a simulated Pi with the
-model, and `lan95xx_pi`, the board's code, which is only compiled.
+model, and `lan95xx_pi`, a board's whole program on a `pi::computer`, there too.
 
 Untrusted input: the bulk IN transfers (RX status words, lengths) and interrupt reports, fuzzed by `lan95xx_rx_fuzz`.
 Footprint gate: `lan95xx_footprint`.

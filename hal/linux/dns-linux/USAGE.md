@@ -107,7 +107,7 @@ shop.example.com has address 192.0.2.30
 - **`describe` has the words** for each way that a lookup can end. `resolve` throws only
   when there is no memory. For IPv6 ask for `dns::family::ipv6` and read `found.v6(i)`.
 - **The four seconds are your limit.** Without it a lookup ends when the servers have had
-  their time, which is six seconds for one that is silent. Then the code is `timed_out`.
+  their time, which is ten seconds for one that is silent. Then the code is `timed_out`.
   An `io::cancel_token` as the last argument gives a lookup up when you request it.
 - **A dead server costs two lookups two seconds each**, and the third nothing: it is asked
   last from then on, for five minutes.

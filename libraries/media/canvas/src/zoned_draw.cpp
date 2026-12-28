@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <vtr/canvas/detail/zoned_places.hpp>
+#include <vtr/canvas/detail/zoned_waits.hpp>
 #include <vtr/canvas/present.hpp>
 #include <vtr/canvas/shapes.hpp>
 #include <vtr/canvas/text.hpp>
@@ -88,6 +89,29 @@ constexpr std::int32_t lane_step = 3;
 // An ended bar's coverage over its track (a live bar's is whole, with a bright head): faint
 // enough that a finished bar never reads as one in flight.
 constexpr unsigned ended_bar_alpha = 56;
+
+// A row's state column (draw_row), into `out` when it is made: the line's state, or while
+// it is live and waits, its state and its wait with the time left at `now` in `cells` glyphs
+// (detail::waiting_words); a live one ends in an ellipsis (it is going on), unless keep's
+// cut gave it one.
+template <class Line>
+std::string_view state_words(const Line& entry, std::int32_t cells, time::instant now,
+                             std::span<char> out) noexcept {
+  std::string_view words{entry.text, entry.text_used};
+  if (entry.state != line_state::live)
+    return words;
+  constexpr std::string_view ellipsis = "\xe2\x80\xa6";
+  if (entry.wait_used != 0)
+    words = detail::waiting_words(words, {entry.wait, entry.wait_used}, entry.deadline,
+                                  entry.until - now, static_cast<std::size_t>(cells),
+                                  out.first(out.size() - ellipsis.size()));
+  if (words.ends_with(ellipsis))
+    return words;
+  log::buffer_out whole(out);
+  whole.write(words); // in place when `words` is in `out` already
+  whole.write(ellipsis);
+  return whole.text();
+}
 } // namespace
 
 namespace detail {
@@ -121,6 +145,34 @@ void corner_in(zoned_places& out, const rect& room, std::int32_t modules,
   out.code = {room.right() - width, room.bottom() - height, width, height};
 }
 } // namespace
+
+std::size_t glyphs(std::string_view text) noexcept {
+  std::size_t n = 0;
+  for (const char c : text)
+    n += (static_cast<unsigned char>(c) & 0xc0u) == 0x80u ? 0 : 1;
+  return n;
+}
+
+std::string_view waiting_words(std::string_view state, std::string_view wait, bool deadline,
+                               time::duration left, std::size_t cells,
+                               std::span<char> out) noexcept {
+  char tail[wait_bytes + 24];
+  log::buffer_out told(tail);
+  told.write(wait);
+  if (deadline && left >= time::milliseconds(1)) {
+    told.write(", ");
+    log::write_elapsed(told, left);
+    told.write(" left");
+  }
+  const std::string_view waiting = told.text();
+  log::buffer_out whole(out);
+  if (!state.empty() && glyphs(state) + 3 + glyphs(waiting) + 1 <= cells) {
+    whole.write(state);
+    whole.write(" \xc2\xb7 "); // U+00B7, the font's middle dot
+  }
+  whole.write(waiting);
+  return whole.text();
+}
 
 zoned_places place_zones(const zoned_config& config, std::int32_t wide, std::int32_t high,
                          std::int32_t code_modules) noexcept {
@@ -647,8 +699,15 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   held.chain[row] = chained;
   const bool yours = shown != nullptr && visitors(*shown);
   held.you[row] = yours;
+  // The columns' widths (below): a row narrower than short_start_width has the narrow state.
+  const bool short_start = area.width < short_start_width * layout_.scale;
+  std::string_view words; // the state column's (state_words), redrawn when it changes
+  char shown_words[state_bytes + wait_bytes + 32];
+  const bool waits = shown != nullptr && shown->state == line_state::live && shown->wait_used != 0;
   if (shown != nullptr) {
     const bool live = shown->state == line_state::live;
+    words = state_words(*shown, short_start ? narrow_state_glyphs : wide_state_glyphs, now,
+                        shown_words);
     if (shown->state != line_state::event) {
       log::buffer_out text(took);
       log::write_elapsed(text, (live ? now : shown->ended) - shown->started);
@@ -657,7 +716,7 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     sig.add(shown->order);
     sig.add(static_cast<std::uint64_t>(shown->state) | (pinned ? 0x100u : 0u) |
             (chained ? 0x200u : 0u) | (yours ? 0x400u : 0u));
-    sig.add({shown->text, shown->text_used});
+    sig.add(words);
     sig.add(elapsed);
     if (live)
       sig.add((now - time::instant{}).ns / frame_interval.ns % ring_phases);
@@ -666,6 +725,7 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     return;
   held.sig[row] = sig.value;
   ++stats_.rows_drawn;
+  stats_.waits_drawn += waits ? 1 : 0;
   fill(canvas_, area, colors.panel);
   if (shown == nullptr) {
     present(area);
@@ -720,7 +780,6 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   // label keeps room; the columns' gaps are mirrored in tools/test-runner/screen_text.py's
   // read_zones: change both.
   const bool narrow = area.width < narrow_row_width * scale;
-  const bool short_start = area.width < short_start_width * scale;
   const std::int32_t text_top = area.top + (area.height - glyph_height * scale) / 2;
   std::int32_t column = mark.right() + 10 * scale;
   if (!narrow) {
@@ -763,14 +822,6 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     state_ink = colors.danger_text;
   else if (state == line_state::unknown)
     state_ink = colors.warning;
-  std::string_view words{shown->text, shown->text_used};
-  char open[state_bytes + 3];
-  // A live state ends in an ellipsis (it is going on), unless keep's cut gave it one.
-  if (state == line_state::live && !words.ends_with("\xe2\x80\xa6")) {
-    std::memcpy(open, shown->text, shown->text_used);
-    std::memcpy(open + shown->text_used, "\xe2\x80\xa6", 3);
-    words = {open, shown->text_used + 3u};
-  }
   draw_text(canvas_, state_left, text_top, words, state_ink, scale, state_width);
   const std::int32_t width = static_cast<std::int32_t>(text_width(elapsed, scale));
   draw_text(canvas_, area.right() - 4 * scale - width, text_top, elapsed,

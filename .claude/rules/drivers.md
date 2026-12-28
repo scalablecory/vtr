@@ -85,3 +85,20 @@ as a coroutine's local or by-value parameter.
 - A model states, in its header comment, which registers and behaviours it models, which
   it does not, and the datasheet sections it follows.
 - A model records breaks of the DMA and memory order from its first version.
+- State whose loss is the hazard (a clock, a power domain) is modelled by its effect: the
+  source dies, and what hangs on it stands. A flag in its place hides the fault. A reset
+  in a model keeps what the data sheet says that it keeps.
+- A start-up or a driver that may begin on a chip that is not fresh (a debugger's restart,
+  a watchdog's) has a table of all state that the weakest reset leaves, written with its
+  design: what does the program use later, and what does the start-up use on its way? A
+  row "written by us" names its test (`platforms/rp2350-pico2/tests/README.md`).
+- A driver written without its chip has a table of assumptions before any code: what it
+  needs and the data sheet does not say, the source (somebody's measurement, searched
+  for), what breaks if it is wrong, how the driver would notice. The model has a knob for
+  each row.
+- A constant of the data sheet that driver and model share stands as a literal in the
+  test: otherwise both are wrong together.
+- Around each hand-over between processor and device the tests sweep every single cycle
+  over about a hundred, not big steps over a long time.
+- What judges a driver (an ear, a host) is tried first on wires that the test moves by
+  hand, with faults planted. And a whole program is run with each part failing for good.

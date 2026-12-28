@@ -69,6 +69,8 @@ private:
 template <receiver Uart, std::size_t Characters>
 port<Uart, Characters>::~port() {
   VTR_ASSERT(waiter_ == nullptr);
+  if (first_ != nullptr) [[unlikely]]
+    vtr::panic("serial: a port was destroyed while a task wrote to it");
   if (listening_)
     uart_.listen(false);
 }
@@ -100,7 +102,6 @@ void port<Uart, Characters>::start(line_rules rules) noexcept {
   for (unsigned taken = 0; taken < most_at_once && uart_.take(); ++taken)
     waited = true;
   last_ = clock_.now();
-  settled_ = last_ + line_pause(uart_.baud());
   if (waited) {
     settling_ = false; // the line that is on its way goes, however late its end comes
     drop(stats_.lost);
@@ -113,6 +114,8 @@ void port<Uart, Characters>::stop() noexcept {
     return;
   uart_.listen(false);
   listening_ = settling_ = false;
+  for (place* each = first_; each != nullptr; each = each->next)
+    each->closed = true; // also when a start() follows at once
   (void)resume_waiter();
 }
 
@@ -144,7 +147,7 @@ bool port<Uart, Characters>::poll() noexcept {
   // they came: a UART may keep some for a while before it interrupts.
   if (empty && tail_ != line_ && now - last_ >= pause_)
     drop(stats_.unfinished);
-  if (settling_ && now >= settled_)
+  if (settling_ && now >= settled())
     settling_ = false; // the line was silent: what comes now begins a line
   const bool resumed = resume_waiter();
   return any || resumed;
@@ -155,7 +158,7 @@ time::instant port<Uart, Characters>::next_deadline() const noexcept {
   if (waiter_ != nullptr && waiter_->canceled)
     return time::instant{}; // at once
   if (settling_)
-    return settled_;
+    return settled();
   return listening_ && tail_ != line_ ? last_ + pause_ : time::instant::max();
 }
 
@@ -187,7 +190,7 @@ void port<Uart, Characters>::end_line() noexcept {
 
 template <receiver Uart, std::size_t Characters>
 void port<Uart, Characters>::store(char c) noexcept {
-  if (tail_ - head_ == Characters) {
+  if (static_cast<count>(tail_ - head_) == Characters) {
     drop(line_ == head_ ? stats_.too_long : stats_.no_room);
     return;
   }

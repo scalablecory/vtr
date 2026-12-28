@@ -1,5 +1,5 @@
-// A tone for a loudspeaker. i2s_first.cpp plays it on a simulated port, i2s_pi.cpp on a
-// Raspberry Pi's.
+// A tone for a loudspeaker. i2s_first.cpp plays it on a simulated port, i2s_tone_pico2.cpp on
+// a Raspberry Pi Pico 2, and i2s_pi.cpp on a Raspberry Pi 3.
 #pragma once
 
 #include <cstddef>
@@ -20,15 +20,16 @@ struct tone {
       : step(static_cast<std::uint32_t>((std::uint64_t{hz} << 32) / frame_rate)) {}
   std::int32_t next() {
     phase += step;
-    const auto up = static_cast<std::int32_t>(phase >> 1);     // rises through one period
-    return (up < 1 << 30 ? up : 0x7fff'ffff - up) - (1 << 29); // a quarter of full loudness
+    const auto up = static_cast<std::int32_t>(phase >> 1); // rises through one period
+    const std::int32_t wave = (up < 1 << 30 ? up : 0x7fff'ffff - up) - (1 << 29);
+    return wave / 32; // soft: 42 dB below the loudest that there is. `/ 16` is 6 dB more.
   }
   std::uint32_t step, phase = 0;
 };
 
 // Plays 440 Hz until the port is stopped or fails, and returns which. `out_gaps` counts how
 // often the listener heard silence in between.
-vtr::task<vtr::i2s::error> play_a440(vtr::i2s::port auto& port, std::span<std::byte> memory,
+vtr::task<vtr::i2s::error> play_a440(vtr::i2s::output auto& port, std::span<std::byte> memory,
                                      int& out_gaps) {
   tone a440(440, port.frame_rate());
   co_return co_await vtr::i2s::play(port, memory, [&](vtr::i2s::frames block) {

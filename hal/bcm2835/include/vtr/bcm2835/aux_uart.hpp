@@ -88,6 +88,8 @@ public:
   // it does: for a writer with a wait of its own (a console's machine::serial_line).
   [[nodiscard]] bool room() noexcept { return line_status().template get<mu_regs::tx_empty>(); }
   void send(char byte) noexcept { r_.template write<mu_regs::io>(static_cast<std::uint8_t>(byte)); }
+  // Whether all that was sent has left the pin: the FIFO is empty and the transmitter at rest.
+  [[nodiscard]] bool drained() noexcept { return line_status().template get<mu_regs::tx_idle>(); }
   // Waits for room, for each character anew. True if the character went into the FIFO.
   bool put(char c) noexcept {
     for (unsigned i = 0; !room(); ++i)

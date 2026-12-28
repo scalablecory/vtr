@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: an observer may follow what the responder waits on (optional `waiting(const
+  wait&)` and `waited()`): the probe interval after each probe, with the deadline of the
+  next step, ended as that step falls due. An observer without them costs nothing
+  (decision 0244 amendment A4).
+Usage guide unchanged: the guide's programs show no wait; the web host's display does.
+
 - The usage guide's first program, `mdns_first`, has its card, clock and Ctrl-C from
   `desk-board`, and shows the network stack that it makes.
 - Changed: `mdns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on

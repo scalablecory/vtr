@@ -9,13 +9,15 @@
     await new Promise((resolve) => setTimeout(resolve, 100));
     await post(path, value, left - 1);
   };
-  // What did not arrive stands with the error, which may come of it. Asked for now, since a failure
-  // is sent at once: after a wait the page could have reported that it passed.
-  let lacks = () => [];
-  import("/_test/page.js").then((there) => { lacks = there.lacks; }, () => {});
+  // What did not arrive stands with the error, which may come of it. The module that knows it can
+  // still be on its way when a page fails as it starts: the failure waits for it, while page.js,
+  // which reports the page's own news, waits for the failure, so the failure counts first.
+  const page = import("/_test/page.js").catch(() => null);
   // A failure that is sent again is before what the page reports meanwhile: page.js waits for it.
-  const fail = (text) => (window[Symbol.for("vtr failure")] ??= post("/_test/report",
-    { passed: false, text: [text, ...lacks(window).filter((each) => !text.includes(each))].join("\n") }, 5));
+  const fail = (text) => (window[Symbol.for("vtr failure")] ??= page.then((there) => {
+    const lacks = there ? there.lacks(window).filter((each) => !text.includes(each)) : [];
+    return post("/_test/report", { passed: false, text: [text, ...lacks].join("\n") }, 5);
+  }));
 
   // What was thrown, by its own words: the event has only "Uncaught " for an error that belongs to
   // a frame in which no script may run.

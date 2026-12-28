@@ -1,16 +1,10 @@
-// dwc2::host<splits<Bus>, Dma> against the register model with a high-speed hub on the root
-// port and full- and low-speed functions behind it, each reached through the hub's transaction
-// translator (sim_tt.hpp): enumeration, the CDC-ECM and boot keyboard drivers, hubs behind
-// hubs, a TT that is slow, busy or silent, lost transactions, interrupt packets fetched too
-// late, stalls, cancellation and port loss at each point of a split. One turn of the loop is
-// one microframe of virtual time. Every fixture checks on destruction that the model saw no
-// broken rule and that every mapping was given back.
-#include <vtr/coro/detached.hpp>
-#include <vtr/dwc2/splits.hpp>
-#include <vtr/dwc2/testing/sim_dwc2.hpp>
-#include <vtr/exec/executor.hpp>
-#include <vtr/pools/buffer_pool.hpp>
-#include <vtr/sim/world.hpp>
+// dwc2::host<splits<Bus>, Dma> against the register model with functions behind a high-speed hub
+// (split_bed.hpp): enumeration, the CDC-ECM and boot keyboard drivers, hubs behind hubs, a TT that
+// is slow, busy or silent, lost transactions, interrupt packets fetched too late, stalls,
+// cancellation and port loss at each point of a split. What a reader of an interrupt endpoint
+// knows after a loss is in dwc2_doubt_test.cpp.
+#include "split_bed.hpp"
+
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
@@ -24,150 +18,12 @@
 #include <string>
 #include <vector>
 
-using namespace vtr;
-using dwc2::testing::host_dma;
-using dwc2::testing::sim_dwc2;
-using usb::testing::ecm_model;
-using usb::testing::hub_model;
-using usb::testing::keyboard_model;
+using namespace split_bed;
 
 namespace {
 
-using driver = dwc2::host<dwc2::splits<sim_dwc2::space::bus_type>, host_dma>;
-using hub_driver = usb::hub_device<driver, exec::executor, buffer_pool>;
 using ecm = usb::cdc::ecm_device<driver, exec::executor, 8>;
 using keyboard = usb::hid::keyboard<driver, exec::executor>;
-
-constexpr auto microframe = time::microseconds(125);
-constexpr std::uint8_t ecm_port = 2, keyboard_port = 3;
-
-void make_high_speed(hub_model& hub) {
-  hub.speed = usb::speed::high;
-  hub.device_descriptor[6] = std::byte{1}; // bDeviceProtocol: one TT (11.23.1)
-}
-
-// A transfer whose end the test looks at.
-struct waiter : usb::transfer {
-  bool done = false;
-  static void mark(usb::transfer& t) noexcept { static_cast<waiter&>(t).done = true; }
-  waiter(usb::pipe& pipe_, lease held) {
-    p = &pipe_;
-    buffer = std::move(held);
-    on_complete = &mark;
-    token = stop.token();
-  }
-  io::cancel_source stop;
-  void cancel() { stop.request_cancel(); }
-  [[nodiscard]] io::error error() const { return status ? io::error{} : status.error(); }
-};
-
-struct fixture {
-  explicit fixture(usb::speed keyboard_speed = usb::speed::low)
-      : dev(dma), kbd(keyboard_speed), hd(drv, ex, pool) {
-    make_high_speed(hub);
-    hub.plug(ecm_port, &fn);
-    hub.plug(keyboard_port, &kbd);
-    dev.attach(&hub);
-    REQUIRE(drv.init(dev.bus(), dma).has_value());
-    io::result<void> r = std::unexpected(io::error::closed);
-    REQUIRE(run(bring_up(*this, r)));
-    REQUIRE(r.has_value());
-  }
-  ~fixture() {
-    drv.shutdown();
-    for (const char* v : dev.violations)
-      std::fprintf(stderr, "  driver broke a device rule: %s\n", v);
-    CHECK(dev.violations.empty());
-    CHECK_EQ(dev.s.faults(), 0u);
-    CHECK_EQ(dev.toggle_mismatches, 0u);
-    CHECK_EQ(dma.mismatched, 0);
-    CHECK_EQ(dma.live, 0);
-  }
-  fixture(const fixture&) = delete;
-  fixture& operator=(const fixture&) = delete;
-
-  static task<void> bring_up(fixture& f, io::result<void>& out) {
-    auto s = co_await usb::reset_root_port(f.drv, f.ex, {});
-    if (!s) {
-      out = std::unexpected(s.error());
-      co_return;
-    }
-    lease scratch = f.pool.try_acquire();
-    out = co_await usb::enumerate(f.drv, f.ex, *s, 1, scratch, f.hub_d, {});
-    scratch.reset();
-    if (out)
-      out = co_await f.hd.start(f.hub_d, {});
-  }
-  static task<void> plug_in(fixture& f, hub_driver& at, std::uint8_t port, std::uint8_t address,
-                            usb::device& into, io::result<void>& out) {
-    lease scratch = f.pool.try_acquire();
-    out = co_await at.enumerate_port(port, address, scratch, into, {});
-  }
-  io::result<void> enumerate(std::uint8_t port, std::uint8_t address, usb::device& into) {
-    io::result<void> r = std::unexpected(io::error::closed);
-    if (!run(plug_in(*this, hd, port, address, into, r)))
-      return std::unexpected(io::error::timed_out);
-    return r;
-  }
-
-  // One microframe: what the core does, then the driver unless it is `deaf`, then the tasks.
-  void turn() {
-    world.wait(world.now() + microframe);
-    dev.step();
-    if (deaf > 0)
-      --deaf;
-    else
-      drv.poll();
-    ex.fire_timers();
-    while (ex.run_ready(64) > 0) {
-    }
-  }
-  void turns(unsigned count) {
-    for (unsigned i = 0; i < count; ++i)
-      turn();
-  }
-  bool run(task<void> t, unsigned limit = 80'000) { // 10 s
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
-    for (unsigned i = 0; i < limit && !hook.done; ++i)
-      turn();
-    return hook.done;
-  }
-  // Submits `t` and runs until it ends; false if that takes more than `limit` microframes.
-  bool finish(waiter& t, unsigned limit = 8'000) {
-    drv.submit(t);
-    return settle(t, limit);
-  }
-  bool settle(waiter& t, unsigned limit = 8'000) {
-    for (unsigned i = 0; i < limit && !t.done; ++i)
-      turn();
-    return t.done;
-  }
-  lease filled(std::uint32_t bytes) {
-    lease held = pool.try_acquire();
-    auto out = held.append(bytes);
-    for (std::uint32_t i = 0; i < bytes; ++i)
-      out[i] = static_cast<std::byte>(i * 7 + 1);
-    return held;
-  }
-
-  host_dma dma;
-  sim_dwc2 dev;
-  hub_model hub{8};
-  ecm_model fn;
-  keyboard_model kbd;
-  driver drv;
-  sim::world world;
-  sim::virtual_clock clock{world};
-  exec::executor ex{time::clock_ref(clock)};
-  fixed_buffer_pool<2048, 16> pool;
-  hub_driver hd;
-  usb::device hub_d, plugged;
-  unsigned deaf = 0; // turns the driver sleeps through
-};
 
 // The ECM function's bulk pipes, its data interface on as ecm_device::start leaves it.
 struct bulk_fixture : fixture {
@@ -178,22 +34,6 @@ struct bulk_fixture : fixture {
   }
   usb::pipe in{5, 2, usb::direction::in, usb::transfer_type::bulk, 64, 0, usb::speed::full};
   usb::pipe out{5, 2, usb::direction::out, usb::transfer_type::bulk, 64, 0, usb::speed::full};
-};
-
-// The keyboard's interrupt pipe.
-struct keys_fixture : fixture {
-  explicit keys_fixture(usb::speed s = usb::speed::low) : fixture(s) {
-    REQUIRE(enumerate(keyboard_port, 6, plugged).has_value());
-    kbd.configuration = 1;
-    in = usb::pipe{6, 1, usb::direction::in, usb::transfer_type::interrupt, 8, 10, s};
-  }
-  usb::pipe in{};
-  // Room for one report: a read asks for all the packets its lease has room for. A test has
-  // one read under way at a time.
-  lease report() { return lease::borrow(std::span<std::byte>(bytes_)); }
-
-private:
-  alignas(64) std::byte bytes_[8]{};
 };
 
 // --- devices behind a TT -----------------------------------------------------------------------
@@ -587,24 +427,27 @@ TEST_CASE("dwc2 splits: whenever something is lost, no report is missing between
   }
 }
 
-TEST_CASE("dwc2 splits: a start split that the core did not send has lost nothing") {
-  keys_fixture f;
-  f.kbd.press(0, {4});
-  f.dev.tt.skip_starts = dwc2::split_tries - 1; // it is sent again
-  waiter t(f.in, f.report());
-  REQUIRE(f.finish(t, 40));
-  REQUIRE(t.status.has_value());
-  CHECK_EQ(std::to_integer<unsigned>(t.buffer.bytes()[2]), 4u);
-  f.kbd.press(0, {5});
-  f.dev.tt.skip_starts = dwc2::split_tries;
-  waiter none(f.in, f.report());
-  REQUIRE(f.finish(none, 40));
-  REQUIRE(!none.status);
-  CHECK(none.error() == io::error::timed_out);
-  waiter later(f.in, f.report());
-  REQUIRE(f.finish(later, 24));
-  REQUIRE(later.status.has_value());
-  CHECK_EQ(std::to_integer<unsigned>(later.buffer.bytes()[2]), 5u);
+TEST_CASE("dwc2 splits: a start split that overran its frame ends the read in doubt") {
+  // Whether it went out: the core says the same, and only the next report tells.
+  for (const bool sent : {false, true}) {
+    keys_fixture f;
+    for (std::uint8_t key = 4; key < 8; ++key)
+      f.kbd.press(0, {key});
+    waiter first(f.in, f.report());
+    REQUIRE(f.finish(first, 24));
+    (sent ? f.dev.tt.overrun_acks : f.dev.tt.skip_starts) = 1;
+    waiter none(f.in, f.report());
+    REQUIRE(f.finish(none, 24));
+    REQUIRE(!none.status);
+    CHECK(none.error() == io::error::io_failure);
+    CHECK(f.in.in_doubt);
+    CHECK_EQ(f.drv.stats().frame_overruns, 1u);
+    f.turns(8); // the end of its frame
+    waiter next(f.in, f.report());
+    REQUIRE(f.finish(next, 24));
+    CHECK_EQ(next.status.has_value(), !sent);
+    CHECK(!f.in.in_doubt);
+  }
 }
 
 TEST_CASE("dwc2 splits: a driver that is always too late gives an interrupt write up") {

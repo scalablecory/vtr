@@ -13,8 +13,8 @@
                                                  body), NAME at TARGET's address (a weak
                                                  alias nothing replaced), and the image's
                                                  .text (or the code a REGEX matches) at
-                                                 most BYTES; exits 1 on violation (BINARY
-                                                 may be an object file)
+                                                 most BYTES; exits 1 on violation, 2 without
+                                                 a rule (BINARY may be an object file)
   footprint.py diff A B                          symbols present in one binary only
   footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same] [--all]
                                                  per-symbol size delta of two builds of one
@@ -752,6 +752,20 @@ def without_effect(ap, args):
 
 
 def main(argv=None):
+    """What was asked; 2, after a line that names it, for a file that is not there or that nm and
+    its like cannot read, and for one of these when it is not installed."""
+    try:
+        return asked(argv)
+    except FileNotFoundError as e:
+        print('footprint: not looked at: %s: %s' % (e.filename, e.strerror))
+    except subprocess.CalledProcessError as e:
+        if e.cmd[0] not in (NM, SIZE, OBJDUMP):
+            raise
+        print('footprint: not looked at: %s' % (e.stderr or str(e)).strip()[:300])
+    return 2
+
+
+def asked(argv):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('report')
@@ -821,6 +835,9 @@ def main(argv=None):
     u.add_argument('--also', action='append', default=[],
                    help='other components the example uses on purpose (e.g. an executor)')
     args = once.refuse_two(ap).parse_args(argv)
+    if args.cmd == 'check' and not any(
+            v for k, v in vars(args).items() if k not in ('cmd', 'binary')):
+        c.error('no rule is given, so nothing of %s would be looked at' % args.binary)
     if args.cmd == 'consumer':
         return consumer(args.binary, args.component, args.manifest, args.also)
     if args.cmd == 'report':

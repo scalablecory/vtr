@@ -3,17 +3,21 @@
 // unsigned long, no __int128, no 64-bit atomics). Nothing calls these; the object exists
 // so a driver that does not compile for the target fails the build.
 #include <cstdint>
+#include <vtr/pwm/say.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/dma.hpp>
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/i2c.hpp>
+#include <vtr/rp2350/i2s.hpp>
 #include <vtr/rp2350/pio.hpp>
 #include <vtr/rp2350/pio_programs.hpp>
+#include <vtr/rp2350/pwm.hpp>
 #include <vtr/rp2350/rp2350.hpp>
 #include <vtr/rp2350/spi.hpp>
 #include <vtr/rp2350/timer.hpp>
 #include <vtr/rp2350/uart.hpp>
+#include <vtr/rp2350/watchdog.hpp>
 
 namespace rp = vtr::rp2350;
 using vtr::regs::mmio_bus;
@@ -25,6 +29,51 @@ bool rp2350_probe_spi();
 bool rp2350_probe_i2c();
 bool rp2350_probe_uart();
 bool rp2350_probe_dma();
+bool rp2350_probe_pwm();
+bool rp2350_probe_watchdog();
+bool rp2350_probe_i2s();
+
+// Slice 0, whose output A is GPIO 16. No waveform is applied here: that takes a task.
+bool rp2350_probe_pwm() {
+  rp::pwm_slice<mmio_bus<>> slice(mmio_bus<>(rp::base::pwm), 0, 150'000'000);
+  auto pin = slice.attach(rp::pwm_output_of(16));
+  if (!pin || !pin->quantize(vtr::pwm::duty(25'000, 0.3)))
+    return false;
+  const bool resumed = slice.poll();
+  slice.stop();
+  return !resumed && !pin->current().enabled;
+}
+
+// Sound at GPIO 20 with its clocks at 18 and 19. No write is made here: that takes a task.
+namespace {
+struct own_addresses {
+  std::uint32_t operator()(const void* memory, std::size_t) const noexcept {
+    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(memory));
+  }
+};
+} // namespace
+bool rp2350_probe_i2s() {
+  rp::pio::block<mmio_bus<>> pio{mmio_bus<>(rp::base::pio0)};
+  rp::dma<mmio_bus<>> copies{mmio_bus<>(rp::base::dma)};
+  rp::i2s_transmitter<mmio_bus<>, own_addresses> sound(
+      pio, copies, {}, {.sys_hz = 150'000'000, .data_pin = 20, .clock_pin = 18});
+  auto port = sound.open({});
+  if (!port)
+    return false;
+  auto write = port->write(vtr::lease{});
+  const bool polled = sound.poll();
+  port->stop();
+  return write.await_ready() || polled || sound.gaps() != 0;
+}
+
+bool rp2350_probe_watchdog() {
+  rp::watchdog<mmio_bus<>> dog{mmio_bus<>(rp::base::watchdog), mmio_bus<>(rp::base::psm),
+                               mmio_bus<>(rp::base::ticks)};
+  if (!dog.prepare(12) || !dog.start(1'000'000))
+    return false;
+  dog.stop();
+  return dog.started_the_chip();
+}
 
 // The edge captures (PIO0 SM0's RX FIFO) into a ring by DMA channel 2, and a TDC frame
 // by channels 0 and 1.
@@ -74,9 +123,7 @@ bool rp2350_probe_uart() {
 }
 
 bool rp2350_probe_clocks() {
-  rp::clocks<mmio_bus<>> c({mmio_bus<>(rp::base::clocks), mmio_bus<>(rp::base::xosc),
-                            mmio_bus<>(rp::base::pll_sys), mmio_bus<>(rp::base::pll_usb),
-                            mmio_bus<>(rp::base::resets)});
+  rp::clocks c(rp::mapped_chip{});
   if (!c.start(rp::plan_12mhz))
     return false;
   rp::gpio<mmio_bus<>> g({mmio_bus<>(rp::base::io_bank0), mmio_bus<>(rp::base::pads_bank0),

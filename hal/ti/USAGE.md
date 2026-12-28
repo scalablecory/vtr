@@ -15,7 +15,7 @@ that runs Linux, use Linux's own `tmp117` driver.
 | Where it works today | |
 |---|---|
 | Models of both chips, on simulated buses | tried: the programs whose output is shown here |
-| The TMP117 on an RP2350, the chip of a Raspberry Pi Pico 2 | compiled, not tried |
+| The TMP117 on a Raspberry Pi Pico 2 | a whole program, tried on a simulated board only |
 | The DAC8830 on a board | not shown, not tried |
 | Another board | yours to connect: two small classes, [below](#put-it-on-a-board) |
 
@@ -89,23 +89,31 @@ limit ends at 40, so that a wet button cannot switch the warning off.
 ```cpp
 constexpr double first_limit = 30, highest_limit = 40; // degrees
 
-// Once a second: the lamp goes dark only for a new temperature that is not over `limit`. When
-// nobody watches any more it is lit.
-vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& lamp,
-                      const double& limit, void (*say)(const char*), vtr::io::cancel_token stop) {
+// Once a second: the lamp blinks, and stays dark only for a new temperature that is not over
+// `limit`. So one that does not blink tells that nothing works here. However this ends, by `stop`
+// or by an exception, the lamp is lit then. `dog` starts everything anew when a round takes too
+// long. A look that failed is no such round: the lamp stays lit until the next one.
+vtr::task<void> watch(auto& time, auto& sensor, auto& lamp, const double& limit, auto& dog,
+                      void (*say)(const char*), vtr::io::cancel_token stop) {
+  struct lit_at_the_end {
+    decltype(lamp) of;
+    ~lit_at_the_end() { of.write(true); }
+  } last{lamp};
   while (!stop.requested()) {
-    const auto now = sensor.latest({.cycle = 2}); // cycle 2: four measurements a second
+    dog.start(vtr::time::seconds(8));
+    lamp.write(true);
+    co_await vtr::io::pause_until(time, time.now() + vtr::time::milliseconds(20), stop);
+    const auto now = co_await sensor.latest({.cycle = 2}); // four measurements a second
     lamp.write(!now || now->celsius() > limit);
     if (!now)
       say(describe(now.error()));
     co_await vtr::io::pause_until(time, time.now() + vtr::time::seconds(1), stop);
   }
-  lamp.write(true);
 }
 
 // A short press puts the limit up by a degree, up to the highest, a long one puts it back.
-vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& limit,
-                          void (*say)(const char*), vtr::io::cancel_token stop) {
+vtr::task<void> set_limit(auto& time, auto& pin, double& limit, void (*say)(const char*),
+                          vtr::io::cancel_token stop) {
   vtr::gpio::button button(pin, time);
   for (;;) {
     auto got = co_await button.pressed(stop);
@@ -121,79 +129,66 @@ vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& l
   }
 }
 
-// Both at once. A button that fails ends its own task, and the lamp goes on with the limit.
-vtr::task<void> guard(auto& time, auto& sensor, auto& pin, auto& lamp, void (*say)(const char*),
+// Both at once. A button that fails ends its own task, and the lamp goes on with the limit. An
+// exception in one stops the other, and comes out here.
+vtr::task<void> guard(auto& time, auto& sensor, vtr::gpio::edge_input auto& pin,
+                      vtr::gpio::digital_output auto& lamp, auto& dog, void (*say)(const char*),
                       vtr::io::cancel_token stop = {}) {
   double limit = first_limit;
-  co_await vtr::when_all(watch(time, sensor, lamp, limit, say, stop),
-                         set_limit(time, pin, limit, say, stop));
+  co_await vtr::exec::when_all(
+      stop, [&](auto end) { return watch(time, sensor, lamp, limit, dog, say, end); },
+      [&](auto end) { return set_limit(time, pin, limit, say, end); });
 }
 ```
 
 `latest` sets the sensor up when it has to, so a sensor that is plugged in later is found
-by the same line that reads it. While there is no new temperature, the lamp is lit. A new
-temperature or a new limit shows at the next look, up to a second later.
+by the same line that reads it. While there is no new temperature, the lamp is lit. Each
+look begins with a blink of a fiftieth of a second: so a dark lamp shows that it works,
+and a look that never ends leaves it lit. A new temperature or a new limit shows at the
+next look, up to a second later. It is `exec::when_all` and not `vtr::when_all`, since
+`set_limit` runs until it is told to stop: an exception in `watch` could not come out
+before.
 
-The board is a Raspberry Pi Pico 2 with no operating system. The sensor's SDA is on GPIO 2
-and SCL on GPIO 3, the button is between GPIO 4 and ground, and the lamp on GPIO 17:
+The board is a Raspberry Pi Pico 2 with no operating system. The program names what it
+uses of it, and starts it:
 
-<!-- example: examples/ti_lamp_pico2.cpp#board -->
+<!-- example: examples/ti_lamp_pico2.hpp#board -->
 ```cpp
-namespace rp = vtr::rp2350;
-using registers = vtr::regs::mmio_bus<>;
+namespace pico = vtr::pico2;
 
-constexpr std::uint32_t clock_hz = 150'000'000;
+// The lamp on GPIO 17 is lit when nobody decides: before the program does, when it cannot start,
+// and after its end, whatever that was. The button is between GPIO 4 and ground, the thermometer
+// has SDA on GPIO 2 and SCL on GPIO 3. What the program says can be read on GPIO 0, at 115,200
+// baud. The watchdog starts the board anew when the program hangs.
+constexpr pico::parts wires(pico::output<17, pico::high>, pico::input<4>, pico::i2c<2, 3>,
+                            pico::text<0>, pico::watchdog);
 
-// Runs the lamp. Returns only when a part of the board did not start, and then its name.
-const char* run_guard(const registers& resets, auto& gpio, auto& pins, auto& lamp,
-                      void (*say)(const char*)) {
-  rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
-                                registers(rp::base::pll_sys), registers(rp::base::pll_usb),
-                                resets});
-  if (!clocks.start(rp::plan_12mhz)) // from the board's 12 MHz crystal
-    return "the clocks did not start";
-  if (!rp::resets<registers>(resets).release(rp::reset_bit(rp::block_reset::timer0) |
-                                             rp::reset_bit(rp::block_reset::i2c1)))
-    return "the timer or the I2C block did not start";
-  rp::timer<registers> timer{registers(rp::base::timer0)};
-  timer.set_source(rp::timer<registers>::source::clk_sys);
-  rp::timer_clock clock(timer, clock_hz);
-  vtr::exec::executor time{vtr::time::clock_ref(clock)};
-
-  rp::i2c_master controller(registers(rp::base::i2c1), resets, rp::block_reset::i2c1,
-                            rp::gpio_i2c_lines(gpio, 2, 3), clock, clock_hz, 400'000);
-  if (!controller.open())
-    return "the thermometer's bus did not start";
-  vtr::serial_bus::i2c_device chip(controller, 0x48);
-  vtr::ti::tmp117::sensor sensor(chip, clock);
-  auto button = pins.template take_input<4>(vtr::gpio::pull::up);
-  if (!button)
-    return "the button's pin cannot be used";
-
-  vtr::exec::run(time, guard(time, sensor, *button, lamp, say), pins);
-  return "the lamp's program ended";
-}
-
-// Lights the lamp before all else. It stays on when something does not start.
-[[noreturn]] void lamp_on_pico2(void (*say)(const char*)) {
-  const registers resets(rp::base::resets);
-  const bool there = rp::resets<registers>(resets).release(
-      rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0));
-  rp::gpio<registers> gpio(
-      {registers(rp::base::io_bank0), registers(rp::base::pads_bank0), registers(rp::base::sio)});
-  rp::gpio_bank pins(gpio);
-  auto lamp = pins.take_output<17>(true);
-  say(there && lamp ? run_guard(resets, gpio, pins, *lamp, say) : "the lamp's pin did not start");
-  vtr::cortex_m::halt(); // the lamp keeps its pin
+void run(auto& computer, vtr::io::cancel_token stop = {}) {
+  auto [lamp, button, bus, text, dog] = computer.start(); // in the order of the list
+  vtr::ti::tmp117::thermometer sensor(bus.chip(0x48), computer.time());
+  computer.run(guard(computer.time(), sensor, button, lamp, dog, pico::say, stop));
 }
 ```
 
-The lamp's pin comes first and is kept to the end, so the lamp is lit from the first
-moment, and stays lit when a part of the board does not start. `say` is told which.
+A [main of three lines](../../platforms/rp2350-pico2/examples/heat_lamp.cpp) makes it a
+program, and [rp2350-pico2](../../platforms/rp2350-pico2/README.md) the file that you copy
+onto the board. **It has not run on a board yet**: a test runs this program on a simulated
+one, with the sensor, the button and the wire that `say` speaks on. When the clocks or a
+part of the board do not start, or the program panics, the lamp is lit and the board's own
+lamp blinks. The watchdog watches `watch` alone, which starts it anew each second: when
+that task hangs, the board starts again within eight seconds, although the button's task
+goes on. A button's task that hangs is not noticed, and the lamp then goes on with the
+last limit.
 
-The build compiles this for the chip, with `vtr::rp2350`, `vtr::cortex_m`, `vtr::gpio` and
-`vtr::executor` linked too. It does not make an image, which also needs start-up code and
-a memory map, and this has not run on a chip yet.
+**A dark lamp that does not blink tells you nothing.** It may be burnt out, or without
+power, or the board's crystal has died, which stops the program's time and the watchdog's
+too. And nobody hears a lamp: this is no smoke detector.
+
+It takes 45,418 bytes of flash, where the same lamp written by hand on the chip's drivers,
+without the text and the watchdog, takes about 38,700. Memory is 1,400 bytes besides the
+stack and 1,256 bytes of coroutine frames, of which `latest` has 368. An awaited
+transaction on this bus holds the processor until it is done, 0.12 ms for a register: the
+button waits as long.
 
 On the bench the same lamp goes through what can happen to it: the sensor is plugged in
 late, it gets warm, the button is pressed, held and then fails, and the sensor comes off.
@@ -286,10 +281,10 @@ of simulated time. On a board, `clock` is anything whose `now_us()` counts micro
 - **For the next reading**, call `start_one_shot()` again; `probe()` and `configure()`
   only after an error. `probe()` waits up to 10 ms for a sensor that is starting, and no
   time for one that is not there.
-- **To let the sensor convert by itself**, call `latest({.cycle = 2})` now and then, and
-  nothing else: no `probe()`, no `configure()`. It sets the sensor up, also one that is
-  plugged in later or was without power, and gives each measurement once. When there is no
-  new one its error is `empty`. Cycle 2 measures four times a second; look less often.
+- **In a program of tasks**, as the lamp above, take `tmp117::thermometer` and
+  `co_await sensor.latest({.cycle = 2})` now and then. It needs no start. When there is no
+  new measurement its error is `empty`. Cycle 2 measures four times a second; look less
+  often.
 
 A sensor that lost its power for a moment is back to its stored settings, the factory's
 unless somebody changed them. `latest` sees that and sets it up again. After a

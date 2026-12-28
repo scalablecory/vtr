@@ -73,6 +73,7 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/address.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/dwc2/detail/doubt.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/machine/dma_lines.hpp>
 #include <vtr/machine/machine.hpp>

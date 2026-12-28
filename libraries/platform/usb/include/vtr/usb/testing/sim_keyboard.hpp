@@ -40,7 +40,10 @@ public:
   bool refuse_idle = false, refuse_protocol = false, stall_reports = false;
   bool halted = false; // STALL until CLEAR_FEATURE(ENDPOINT_HALT) of 0x81 (9.4.5)
   unsigned halts_cleared = 0;
-  unsigned lose_next = 0; // the next N reports are gone, and their reads fail
+  // The next N reports are gone, and their reads fail. For sim_host alone, which knows no data
+  // PIDs: a real device keeps a report until it hears that it was taken, so over dwc2's sim_dwc2 a
+  // driver cannot tell of such a loss. There a split transaction is lost (its `tt`).
+  unsigned lose_next = 0;
 
   void press(std::uint8_t modifiers, std::initializer_list<std::uint8_t> keys) {
     bytes r(8, std::byte{0});

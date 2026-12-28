@@ -8,6 +8,20 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12g, the hello-web showcase, done (2026-12-28)
+
+2026-12-28: phase 12g (the hello-web showcase) done: its last items (what a live
+operation waits on, decision 0244 amendment A4) landed; the leftover gaps moved to 12h
+(hello-web's mutation reruns, live-waits gaps and tests, the theme's lanes under protan
+vision in 12m, format_hex in 12j, the theme guide and time.local in 12l, netvsc's loop
+in 13g, HTTP/3 flow-control credit in 11e).
+
+## Phase 11, HTTP/2, QUIC and HTTP/3, done (2026-12-27)
+
+2026-12-27: phase 11 (HTTP/2, QUIC, HTTP/3) done: its last items (one same_authority, the
+server_impl split, HTTP/3's idle bound and acknowledged close) landed; the slow-addresses
+hazard moved to 11e.
+
 ## Phase 11b, the I/O model, done (2026-12-27)
 
 2026-12-27: phase 11b (the I/O model) done: its last item, the accept loop's EMFILE case,

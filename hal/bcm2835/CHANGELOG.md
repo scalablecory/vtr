@@ -8,8 +8,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   none. `watchdog_max` and `watchdog_left()` are durations, in the places of
   `watchdog_max_ms` and `watchdog_left_ms()`. It never fires before its time.
 - `mini_uart_receiver` (`vtr/bcm2835/aux_uart_receiver.hpp`): the mini UART for
-  `serial::port`, which gives a program whole lines (decision 0273). `pin_groups::uart0`:
+  `serial::port`, which gives a program whole lines and sends its texts (decision 0273).
+  `aux_uart::drained()`: whether the last character has left the pin. `pin_groups::uart0`:
   the PL011 at a Pi's header.
+  Usage guide unchanged: `serial-port`'s guide shows how to send.
 - `question` (`vtr/bcm2835/question.hpp`): a question to the firmware that is asked again
   and again and does not hold the core. It ends within a second, any code but 0 in the
   buffer is an answer, and it works again after a silence.

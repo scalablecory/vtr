@@ -247,6 +247,16 @@ void server_connection<Stream, Timers, Handler, Storage>::arm_windows() noexcept
     c.window_until = now + cfg_->window_timeout;
     if (next_request_until_ == time::instant{} || c.window_until < next_request_until_)
       next_request_until_ = c.window_until;
+    if constexpr (tells_windows) {
+      static_assert(noexcept(h_->window_waiting(c.id, window_wait{})),
+                    "window_waiting is noexcept");
+      const bool stream_open = s->send_window > 0;
+      h_->window_waiting(
+          c.id, window_wait{.connection = stream_open,
+                            .window = stream_open ? c_->connection_send_window() : s->send_window,
+                            .pending = static_cast<std::size_t>(s->pending),
+                            .until = c.window_until});
+    }
   }
 }
 

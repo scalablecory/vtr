@@ -33,6 +33,7 @@ inline constexpr std::uint32_t fstat_rxfull = 0, fstat_rxempty = 8, fstat_txfull
 inline constexpr std::uint32_t fdebug_rxstall = 0, fdebug_rxunder = 8, fdebug_txover = 16,
                                fdebug_txstall = 24;
 inline constexpr std::uint32_t execctrl_exec_stalled = 1u << 31;
+inline constexpr unsigned int_irq_flags = 8; // INTR, INTE and INTS: the IRQ flags at 15:8
 } // namespace regs_
 
 inline constexpr unsigned state_machines = 4, fifo_depth = 4, imem_size = 32;
@@ -238,6 +239,16 @@ public:
             ((v >> (regs_::fdebug_txstall + sm)) & 1u) != 0};
   }
 
+  // Throws away what is in the state machine's two FIFOs, which a change of their joining does
+  // (Table 1053, FJOIN_RX). It is stopped, and nothing writes to them meanwhile.
+  void clear_fifos(unsigned sm) noexcept {
+    if (sm >= state_machines)
+      return;
+    const std::uint32_t shiftctrl = regs_::sm0 + regs_::sm_stride * sm + regs_::shiftctrl;
+    r_.bus().template write<std::uint32_t>(shiftctrl + alias_xor, 1u << 31);
+    r_.bus().template write<std::uint32_t>(shiftctrl + alias_xor, 1u << 31);
+  }
+
   // GPIOBASE: 0 or 16 (Table 1070).
   bool set_gpio_base(unsigned base) noexcept {
     if (base != 0 && base != 16)
@@ -255,6 +266,12 @@ public:
   }
   void clear_irq(std::uint8_t mask) noexcept {
     r_.bus().template write<std::uint32_t>(regs_::irq, mask);
+  }
+  // Whether these flags raise the block's first line of the processor's interrupt controller
+  // (PIO0_IRQ_0 is 15, PIO1_IRQ_0 17, PIO2_IRQ_0 19; datasheet 3.2).
+  void enable_irq_line(std::uint8_t flags, bool on) noexcept {
+    r_.bus().template write<std::uint32_t>(regs_::irq0_inte + (on ? alias_set : alias_clr),
+                                           std::uint32_t{flags} << regs_::int_irq_flags);
   }
 
 private:

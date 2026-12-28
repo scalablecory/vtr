@@ -371,6 +371,7 @@ TEST_CASE("throw-trace uncaught: what leaves a detached task has its trace befor
 }
 
 TEST_CASE("throw-trace uncaught: a handler that was set before is called after the printing") {
+  constexpr std::string_view handler = "the handler before\n";
   const auto [aborted, text] = ended([] {
     std::set_terminate([] {
       std::fputs("the handler before\n", stderr);
@@ -382,7 +383,11 @@ TEST_CASE("throw-trace uncaught: a handler that was set before is called after t
   });
   CHECK(aborted);
   CHECK_EQ(count(text, "terminate, with this exception:"), 1u);
-  CHECK(text.ends_with("the handler before\n"));
+  const std::size_t handled = text.find(handler);
+  REQUIRE(handled != std::string::npos);
+  CHECK_EQ(count(text, handler), 1u);
+  // The handler's line is the last the program writes.
+  CHECK(text.ends_with(handler));
 }
 
 TEST_CASE("throw-trace uncaught: an end without an exception prints nothing of its own") {

@@ -233,6 +233,14 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] `hello_web_link_local_qemu` failed once on the Windows PC at load 35 (2026-12-28):
+      the firmware took 31.8 s to start the image, the address was on the console 2 s
+      later, and the test had given up by 40 s. It counts from QEMU's start; wanted: from
+      the image's first line. 36 s and green at load 10.
+- [ ] `test_cable_trial.py`'s sweep failed once at load 35 (2026-12-28): its shell program
+      never saw a cable that was out for 0.3 s, since each look runs `ip` and `grep`. 3 of
+      3 green at load 10. Wanted: it reads the carrier from `/sys`, or the shortest outage
+      is made of looks and not of seconds.
 - [x] `exfat_torn_test` runs as three tests, 7 to 24 s each on linux-gcc at load 15 on the
       Windows PC (2026-12-26). It was one of 51.8 s alone at load 4, and timed out at
       120 s in the outer tier at load 10.
