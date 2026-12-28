@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vtr/pico2/testing/sim_pico.hpp> // IWYU pragma: keep
 #include <vtr/rp2350/rp2350.hpp>
+#include <vtr/rp2350/usb_device.hpp>
 
 namespace vtr::pico2::testing {
 
@@ -56,6 +57,13 @@ void sim_pico::with(std::uintptr_t base, F&& act) noexcept {
     return act(uart[0].model.bus(), bit(block_reset::uart0));
   case at::uart1:
     return act(uart[1].model.bus(), bit(block_reset::uart1));
+  case at::usb:
+  case at::usb_memory:
+    if (clocks.usb_hz() != 48'000'000 && !held(bit(block_reset::usbctrl)))
+      ++usb.unclocked;
+    if (base == at::usb)
+      return act(usb.model.registers(), bit(block_reset::usbctrl));
+    return act(usb.model.memory(), bit(block_reset::usbctrl));
   default:
     ++unknown;
   }
