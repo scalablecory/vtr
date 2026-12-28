@@ -32,6 +32,10 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
 - `src/child.hpp`: what the child tells the harness first. In a run of `sim::search` a
   check that fails in the child is the child's, not a rule of the run
   (`simulation_asked_test`).
+- `tests/child_test.cpp`: `panics_with`'s text is the child's own, without the line QEMU
+  user mode adds to the stderr of an emulated process that aborts (`testing_child_test`,
+  POSIX only; `src/child_posix.cpp`'s `drop_emulator_line`). Its mutations:
+  `tests/mutations.json`.
 - `tests/catch_on_stack_windows.py`: the Windows preset's compiler plugin and the guard in
   `vtr/core/panic.hpp` (decision 0210 item 9). Its mutations: `tests/mutations.json`.
 - `include/vtr/testing/model.hpp`: a model checker for cross-core algorithms, which runs a

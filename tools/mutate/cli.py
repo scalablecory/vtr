@@ -1,6 +1,5 @@
 """The command line of tools/mutate.py (its docstring is the help)."""
 import argparse
-import collections
 import contextlib
 import json
 import os
@@ -20,6 +19,7 @@ from . import oracle
 from . import proven
 from . import reasons
 from . import rename
+from . import selection
 from . import since
 from . import spec as specs
 from . import staged
@@ -125,7 +125,13 @@ def parse_args(doc, argv=None):
                     help='with --spec: only these entries; A-B a range, new those not in '
                     'HEAD\'s copy of the spec, branch those not in its copy where the '
                     'branch left main (their merge base); new and branch without --spec: of '
-                    'every tracked spec')
+                    'every tracked spec. never-ran, alone: those of the branch that no run here '
+                    'saw pass')
+    ap.add_argument('--near-hunks', type=int, metavar='N',
+                    help='with --since, for the end of a batch: of the entries that the branch '
+                    'did not add only those within N lines of a changed line of their file, or '
+                    'whose filter names a changed case; with --only never-ran also what that '
+                    'selects. The others are listed with the reason')
     ap.add_argument('--match', metavar='REGEX', help='with --spec: only entries it finds')
     ap.add_argument('--test', dest='by_test', metavar='NAME[,NAME...]',
                     help='only the entries whose oracle is one of these tests (a "test", a '
@@ -191,15 +197,15 @@ def branch_base(ap, root, required=True):
 
 
 def names_no_index(only):
-    """Whether --only's text holds `new` and `branch` alone, which mean the same in every
-    spec."""
+    """Whether --only's text holds words alone, which mean the same in every spec."""
     words = {w.strip() for w in (only or '').split(',')} - {''}
-    return bool(words) and words <= {'new', 'branch'}
+    return bool(words) and words <= {'new', 'branch', selection.NEVER}
 
 
-def load_selection(ap, a, root, since_state=None):
+def load_selection(ap, a, root, since_state=None, closing=None):
     """(index, entry) pairs to run, from --spec and its selectors or a single mutation.
-    `since_state`, with --since, is a Since, one for every spec of the run."""
+    `since_state`, with --since, is a selection.Since, one for every spec of the run, and
+    `closing` a selection.Closing."""
     if (a.only or a.match) and not a.spec:
         ap.error('--only and --match need --spec')
     if a.by_test and not a.spec:
@@ -217,15 +223,18 @@ def load_selection(ap, a, root, since_state=None):
             keep, taken, left = since_state.select(a.spec, muts, a.since, root)
             # With every tracked spec (--since and no --spec), one that selects nothing
             # stays silent; the total counts what it left out.
-            if keep or not a.all_specs:
+            if (keep or not a.all_specs) and not closing:  # which tells it at its end
                 print('mutate: %s: %d of %d entries selected since %s%s' % (
-                    os.path.basename(a.spec), len(keep), len(muts), a.since, counted(taken)))
+                    os.path.basename(a.spec), len(keep), len(muts), a.since,
+                    selection.counted(taken)))
                 if left:
                     print('mutate: %s: %s' % (os.path.basename(a.spec),
-                                              left_out(left, a.reason)))
+                                              selection.left_out(left, a.reason)))
         words = [w.strip() for w in a.only.split(',')] if a.only else []
         new = branch = None
-        if a.only:
+        if selection.NEVER in words:  # which `closing` chooses of the branch's, or of --since's
+            only = None if a.since else indices_since(a.spec, muts, closing.base, root)
+        elif a.only:
             if 'new' in words:
                 new = indices_since(a.spec, muts, 'HEAD', root)
             if 'branch' in words:
@@ -243,7 +252,9 @@ def load_selection(ap, a, root, since_state=None):
         if a.by_test:
             names = {n for n in a.by_test.split(',') if n}
             sel = [(i, m) for i, m in sel if since.runs_test(m, names)]
-        if (a.only or a.match or a.by_test) and (sel or not a.all_specs):
+        if closing:
+            sel = closing.keep(a.spec, muts, sel)
+        elif (a.only or a.match or a.by_test) and (sel or not a.all_specs):
             hint = ''
             if not sel and new == set():
                 # The usual cause: the entries were committed before they ran.
@@ -265,60 +276,20 @@ def load_selection(ap, a, root, since_state=None):
              "--cmd 'COMMAND', or --spec")
 
 
-class Since:
-    """--since's selection over the specs of a run: `run`, the reasons that select an entry;
-    `why` {id(entry): its main reason}, `all` {id(entry): all its reasons} and `left`, the
-    entries left out per reason."""
-
-    def __init__(self, change, run):
-        self.change, self.run = change, set(run)
-        self.why, self.all, self.left = {}, {}, collections.Counter()
-
-    def told(self, m):
-        """Why the entry `m` was selected, each reason with the changed file that gives it."""
-        return reasons.told(self.all[id(m)], self.change.places.get(id(m)))
-
-    def select(self, spec, muts, rev, root):
-        """(the entries to run, their number per reason, those left out per reason)."""
-        fresh = specs.entries_since(spec, muts, rev, root)
-        keep, taken, left = [], collections.Counter(), collections.Counter()
-        for m in muts:
-            why = {'entry'} if m in fresh else self.change.reasons(m)
-            if why & self.run:
-                self.why[id(m)], self.all[id(m)] = reasons.main_reason(why & self.run), why
-                taken[self.why[id(m)]] += 1
-                keep.append(m)
-            elif why:
-                left[reasons.main_reason(why)] += 1
-        self.left += left
-        return keep, taken, left
-
-
-def counted(numbers):
-    """` (5 entry, 4 file scope)`, in the reasons' order."""
-    out = ', '.join('%d %s' % (numbers[r], r) for r in reasons.RUN + reasons.LEFT_OUT
-                    if numbers[r])
-    return ' (%s)' % out if out else ''
-
-
-def left_out(left, asked=None):
-    """What --since left out, and why; `asked`: --reason, which chose instead of the rules."""
-    return '%d left out%s%s' % (sum(left.values()), counted(left),
-                                '; --reason asks for others' if asked else
-                                '; --all-inputs runs those elsewhere' if left['elsewhere']
-                                else '')
-
-
-def reasons_asked(ap, a):
-    """The reasons that select an old entry: --reason's, or the rules' own."""
-    if a.reason is None:
-        return reasons.RUN + (('elsewhere',) if a.all_inputs else ())
-    asked = tuple(r.strip() for r in a.reason.split(',') if r.strip())
-    known = reasons.RUN + reasons.LEFT_OUT
-    wrong = [r for r in asked if r not in known]
-    if wrong or not asked:
-        ap.error('--reason: %r is none of: %s' % (', '.join(wrong), ', '.join(known)))
-    return asked
+def closing_asked(ap, a, tree, state):
+    """The selection.Closing that --near-hunks and `--only never-ran` ask for, or None."""
+    words = {w.strip() for w in (a.only or '').split(',')} - {''}
+    never = selection.NEVER in words
+    if never and len(words) > 1:
+        ap.error('--only %s: the word goes alone' % a.only)
+    if never and a.at:
+        ap.error('--only %s: what ran is known of this checkout\'s entries, not of --at\'s'
+                 % selection.NEVER)
+    if a.near_hunks is None and not never:
+        return None
+    rev = a.since or branch_base(ap, tree.root)
+    return selection.Closing(tree.root, rev, a.near_hunks, never, state,
+                             os.environ.get('VTR_MUTATE_SAVE'))
 
 
 def main(doc, argv=None, root=ROOT):
@@ -343,6 +314,8 @@ def run_main(doc, argv, root, held):
                  '--only new or branch')
     if a.changed is not None and a.check_spec is None:
         ap.error('--changed goes with --check-spec')
+    if a.near_hunks is not None and (not a.since or a.near_hunks < 0):
+        ap.error('--near-hunks takes a number of lines, 0 or more, and goes with --since')
     if a.ignore_added and not a.since:
         ap.error('--ignore-added goes with --since')
     if a.all_inputs and not a.since:
@@ -487,11 +460,11 @@ def run_main(doc, argv, root, held):
             home = tree.root if a.at and showing else root  # shown at REV: REV's specs
             spec_list = [os.path.join(home, s) for s in specs.tracked_specs(home)]
             a.all_specs = True
-        since_state = Since(
+        since_state = selection.Since(
             reasons.Change(tree.root, since.changed_files(a.since, tree.root),
                            since.text_at(a.since, tree.root), tables,
                            lambda: since.tracked(tree.root), a.ignore_added),
-            reasons_asked(ap, a))
+            selection.reasons_asked(ap, a))
     if (a.by_test or names_no_index(a.only)) and not spec_list:
         if a.file:
             ap.error('%s selects entries of specs: give --spec, or no mutation'
@@ -501,8 +474,9 @@ def run_main(doc, argv, root, held):
         home = tree.root if a.at and showing else root
         spec_list = [os.path.join(home, s) for s in specs.tracked_specs(home)]
         a.all_specs = True
+    closing = closing_asked(ap, a, tree, since_state)
     if failed is None:
-        groups = selection_groups(ap, a, spec_list, tree.root, since_state)
+        groups = selection_groups(ap, a, spec_list, tree.root, since_state, closing)
     else:
         spec_list, groups = failed
         if not groups:
@@ -513,7 +487,14 @@ def run_main(doc, argv, root, held):
               '("cmd"), which names its preset' % given)
     left = sum(since_state.left.values()) if since_state else 0
     if left and len(spec_list) > 1 and not a.indices:
-        print('mutate: in all: %s' % left_out(since_state.left, a.reason))
+        print('mutate: in all: %s' % selection.left_out(since_state.left, a.reason))
+    if closing:
+        left += closing.dropped()
+        for line in closing.report(not a.quiet) if not a.indices else ():
+            print(line)
+        if not chosen:
+            print('mutate: nothing to run: no entry is selected')
+            return 1
     if a.by_test and not any(sel for _, sel in groups):
         print('mutate: no selected entry\'s oracle is %s' % a.by_test)
         return 1
@@ -740,6 +721,7 @@ def part_words(a, whole, entries):
     if whole:
         words = ['--spec', ','.join(spec(sel) for _, sel in whole)]
         for name, value in (('--since', a.since), ('--reason', a.reason), ('--only', a.only),
+                            ('--near-hunks', None if a.near_hunks is None else str(a.near_hunks)),
                             ('--match', a.match), ('--test', a.by_test)):
             words += [name, value] * bool(value)
         words += [name for name, given in (
@@ -921,7 +903,7 @@ def append_proved(a, root, judged=None):
     print(line)
 
 
-def selection_groups(ap, a, spec_list, root, since_state):
+def selection_groups(ap, a, spec_list, root, since_state, closing=None):
     """[(spec name, its selected (label, entry) pairs)], one per spec in order, or one
     (None, ...) for a single mutation. With several specs an entry's label names its spec
     (`#N` alone would be ambiguous); with --since over every tracked spec, those that
@@ -931,7 +913,7 @@ def selection_groups(ap, a, spec_list, root, since_state):
     groups = []
     for s in spec_list:
         a.spec = s
-        sel = load_selection(ap, a, root, since_state)
+        sel = load_selection(ap, a, root, since_state, closing)
         a.places.update({id(m): (os.path.relpath(os.path.abspath(s), root), i)
                          for i, m in sel})
         if len(spec_list) > 1:

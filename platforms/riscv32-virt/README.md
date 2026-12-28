@@ -120,7 +120,7 @@ and booting on the RP2350 itself (phase 15).
   exhausts them): exit status 35. The mutations of the region's bounds:
   `tests/mutations.json`.
 - `rv_console_stall_qemu` (`../uefi-common/demo/console_stall_demo.cpp`): nobody reads the
-  console for 3 s; one write waits for 100 ms and the rest do not, then a line says what
+  console for 8 s; one write waits for 100 ms and the rest do not, then a line says what
   was lost, and a panic that nobody hears still ends the image.
 - `rv_spi_nor_sifive_u_qemu`: `hal/sifive` and `spi-nor` open the 32 MiB part of QEMU's
   `sifive_u`, and in two sectors, one past 16 MiB, find old data, erase, program 600 bytes

@@ -741,17 +741,28 @@ def too_long(args, steps, own, force_standalone, dirs, each):
                       gate_price.NEAR // 60, first, gate_progress.seconds(
                           times.likely(each[first])), first), flush=True)
         return False
-    why, part, rest = over
+    why, parts, alone = over
     price = getattr(args, 'price', False)
     if price:
         print('[note] without --yes this gate would refuse to run: ' + why)
     else:
         check.refuse('gate: ' + why, '--yes')
-    if part and rest and args.component:
-        for word, some in (('or a part that fits', part), ('and then', rest)):
-            print('  %s:\n    %s' % (word, shlex.join(['tools/check.py'] + [
-                ','.join(some) if a == args.component else a for a in sys.argv[1:]
-                if a != '--price'])))
+
+    def command(some, *more):
+        return shlex.join(['tools/check.py'] + [
+            ','.join(some) if a == args.component else a for a in sys.argv[1:]
+            if a != '--price'] + [*more])
+    if not args.component:  # `--changed` names its components itself, so there is none to replace
+        parts = alone = ()
+    for i, some in enumerate(parts):
+        print('  %s:\n    %s' % ('and then' if i else 'or a part that fits', command(some)))
+    for n in alone:
+        if parts:
+            print('  and %s, which alone may take over %d minutes:\n    %s' % (
+                n, gate_price.LIMIT // 60, command([n], '--yes')))
+        if any(s.startswith('tests ') for s in times.new(each[n])):
+            print('  %s is priced with builds from nothing; build it first, side by side:\n'
+                  '    tools/check.py warm %s%s' % (n, n, warm.options(args)))
     return not price
 
 

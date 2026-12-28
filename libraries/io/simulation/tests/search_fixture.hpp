@@ -52,13 +52,14 @@ lease written(Pool& pool, std::string_view text) {
               text.size());
   return paper;
 }
-inline void set_seed(const char* seed) {
+inline void set_seed(const char* seed, const char* name = "VTR_SEED") {
 #ifdef _WIN32
-  _putenv_s("VTR_SEED", seed);
+  _putenv_s(name, seed);
 #else
-  setenv("VTR_SEED", seed, 1);
+  setenv(name, seed, 1);
 #endif
 }
+inline void set_seeds(const char* range) { set_seed(range, "VTR_SEEDS"); }
 
 // One sends `messages`, a second apart, and one hears them until it is told to stop.
 struct club {

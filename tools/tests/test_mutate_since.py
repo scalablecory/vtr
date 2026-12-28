@@ -235,12 +235,10 @@ class Comments(Repo):
         self.assertEqual(self.change(ignore_added=True).code, code - {'lib/a/tests/new.hpp'})
 
 
-class EveryTrackedSpec(Repo):
-    """--since REV without --spec, with the tool copied into the repository."""
-
-    """Here, not in the checkout: a mutant that lets --since run where it should refuse
-    would otherwise run the checkout's own specs (one left a mutant in tools/mutate/ when
-    the test's timeout killed it)."""
+class WithTool(Repo):
+    """The repository has a copy of the tool. Here, not in the checkout: a mutant that lets --since
+    run where it should refuse would otherwise run the checkout's own specs (one left a mutant in
+    tools/mutate/ when the test's timeout killed it)."""
 
     def setUp(self):
         super().setUp()
@@ -257,6 +255,10 @@ class EveryTrackedSpec(Repo):
         return subprocess.run([sys.executable, 'tools/mutate.py'] + list(args),
                               cwd=self.root, env=self.env, capture_output=True, text=True,
                               timeout=60)
+
+
+class EveryTrackedSpec(WithTool):
+    """--since REV without --spec."""
 
     def test_a_single_mutation_is_refused(self):
         p = self.run_tool('tools/t.py', '--from', 'X', '--to', 'Y', '--cmd', 'true',

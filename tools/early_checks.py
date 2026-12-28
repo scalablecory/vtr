@@ -47,6 +47,11 @@ DEPS = (('usage guides', ['tools/usage/usage.py', 'check'], commit_checks.shows_
          commit_checks.is_cxx),
         ('test labels', ['tools/tests/build_target_labels.py', '--configured', '--check'], builds),
         ('test names', ['tools/cmake_tests.py', '--self-test'], builds))
+# Those that judge the whole tree and say nothing of the component that was asked about.
+# `precheck NAME` leaves them to a call of their own, `precheck --tree`, and names it; a gate makes
+# them all.
+TREE = ('indexes', 'decisions', 'boards', 'test cases that matrices quote')
+GUIDES = 'usage guides'
 # The checks here that a step of the gate makes again, by that step.
 GATED = {'tidy': 'lint', 'deps': 'deps', 'frames': 'tests'}
 
@@ -57,10 +62,29 @@ FRAMES_STEPS = 6  # to build, of all presets together: a program or two and what
 
 
 class Looked:
-    """What precheck had nothing to look at for, [(check, why)], and what it left, [line]."""
+    """What precheck had nothing to look at for, [(check, why)], and what it left, [line]. `tree`:
+    whether it makes the checks of TREE too, which are left to another call else."""
 
-    def __init__(self):
-        self.nothing, self.left = [], []
+    def __init__(self, tree=True):
+        self.nothing, self.left, self.tree = [], [], tree
+
+    def without_tree(self, scripts):
+        """`scripts` without those that another call makes, of which there is a line."""
+        whole = [] if self.tree else [label for label, _ in scripts if label in TREE]
+        if whole:
+            self.left.append('what judges the whole tree (%s): tools/check.py precheck --tree' % (
+                ', '.join(whole)))
+        return [one for one in scripts if one[0] not in whole]
+
+
+def with_guides(scripts, release):
+    """`scripts` with the release check `release`, a script of theirs too. It checks the usage
+    guides as well when they are among them: both begin with the CMake files of ten presets, which
+    is most of the time of either."""
+    guides = [one for one in scripts if one[0] == GUIDES]
+    label, cmd = release
+    return [one for one in scripts if one not in guides] + [
+        ('%s and %s' % (label, GUIDES), [*cmd, '--guides']) if guides else release]
 
 
 def side_by_side(scripts):

@@ -529,10 +529,16 @@ Done:
   oracle's path rather than its included files: web-host headers every twin includes made
   most of hello-web's spec count as affected (3.7 to 23.6 h). (12g j display,
   2026-12-26.)
-- [ ] **A51.** A closing selection that fits the tier:
-  `mutate.py --spec F --near-hunks N --since BASE` (entries the branch did not add whose
-  quoted line lies within N lines of a changed hunk) and `--only never-ran`, each ending
-  "M of N" with the reason for every entry left out. `--since origin/main --skip-proven`
+- [x] **A51.** A closing selection that fits the tier:
+  `mutate.py --since BASE --near-hunks N --only never-ran` (tools batch 26, 2026-12-28):
+  the entries that the branch did not add whose quoted lines lie within N lines of a
+  changed one, or whose filter names a case that changed, and those of the branch that no
+  run on this machine saw pass; each of the two options works alone. It ends "M of N",
+  after a list with the reason of every entry left out. For the change to `hal/rp2350`
+  below, `--since` selects 14,214 entries now (14,091 because of `cmake/vtr-pico2.cmake`),
+  over 14 hours, and `--near-hunks 5` 10 of them, 50 s to 3 min. An old entry that has no
+  run on this machine is not `never-ran`: this machine's record is 28 hours old, and
+  17,218 of 19,587 have none. Before it, `--since origin/main --skip-proven`
   selected all 307 of http2's entries (27 to 112 min), since per-item runs had proven
   entries at uncommitted code; a scratch script's near-hunk selection took 68 over three
   specs and found the one survivor. (Phase 11 review fixes, 2026-12-26.) Again on
@@ -545,10 +551,16 @@ Done:
 
 ## B. check.py test, build and list
 
-- [ ] **B62.** `check.py test --users NAME` runs the tests of what uses a component, those
-  that count its messages on the wire always among them. `list --users dns` does not name
-  `hello_web_now_linux`, which was red for two hours after a change to `dns`. (From the
-  self-review of what 300 bad networks found, 2026-12-27.)
+- [x] **B62.** `check.py test --users NAME [-p PRESET]` runs the tests of the programs
+  that a component is in, as `list --users` picks them, and first says how long they take
+  (41 for `dns` on linux-gcc). Both name each test whose script plays the component's peer
+  (a class or function of its own named for it, `class DnsServer`), since such a script
+  counts its messages: `list --users dns` names `hello_web_now_linux`, which was red for
+  two hours after a change to `dns`. (From the self-review of what 300 bad networks found,
+  2026-12-27; tools batch 26, 2026-12-28.)
+  - [ ] A C++ twin that counts them in one of several tests of one program is not found by
+    this: only the test with the shortest name of that program is picked. (Tools batch 26,
+    2026-12-28.)
 - [x] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and
   lists the others at the end with the presets that have them (a name that none has
   fails), and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
@@ -1021,9 +1033,13 @@ Done:
   a Pi in a screenful, 2026-12-27.)
   - [x] What takes seconds of a gate is in `precheck`, and it names every other step that the
     change needs with its command, and what it had nothing to look at for.
-- [ ] **C82.** `tools/frames/frames.py list --image PRESET TARGET` tells the frames of an
-  image. A worker compiled its object again by hand, with `-g`, several times. (From the
-  self-review of a Pico 2 in one object, 2026-12-27.)
+- [x] **C82.** `tools/frames/frames.py list --image PRESET TARGET` tells the frames of an
+  image: what has a coroutine is compiled again with `-g` beside the preset's build, and
+  what the linker kept is listed. `pico2_cooler` took 8 s (its largest: 368 bytes), and
+  `hello_web` on kvm-x86_64 104 s with 2 jobs. The code of `pico2_cooler` was the same
+  with `-g`; only the paths in its strings were longer. A worker compiled its object again
+  by hand several times. (From the self-review of a Pico 2 in one object, 2026-12-27;
+  tools batch 26, 2026-12-28.)
 
 ## D. footprint.py and image sizes
 
@@ -1913,8 +1929,26 @@ Done:
         `--target=${CMAKE_CXX_COMPILER_TARGET}` when set
         (`libraries/core/throw-trace/CMakeLists.txt`). (3) `throw_trace_print_test`'s
         handler case saw QEMU user mode's own abort message after the handler's line under
-        the emulated preset: it checks the handler's line is the last the program wrote,
-        QEMU's line after it allowed.
+        the emulated preset: the harness now drops that line (below), and the case checks
+        the handler's line is the last the program wrote.
+      - [x] Three fixes from the second full last line (2026-12-28 06:35, 3585 s of 3600,
+        failed: kvm-x86_64-1core, linux-aarch64, standalone; tidy passed: 462 units, 236
+        compiler contract tests current; linux-clang 297 s, 74 of 157 groups in 2 rounds;
+        linux-gcc 1165 s, 2655 of 2655; linux-asan 441 s, 38 groups). (1)
+        `console_stall_qemu` on kvm-x86_64-1core under 4 concurrent tests pushed the pipe
+        full only as its 2 s fill budget ran out, so the waiting write was the last and
+        nothing came after it; the harness's pause is 8 s and the fill gets 4 s
+        (`--pause-seconds 8` in the four boards' tests, `console_stall_demo.cpp`). (2)
+        `core_test`'s exact panic-line checks failed on linux-aarch64: QEMU user mode
+        prints `qemu: uncaught target signal 6 (Aborted) - core dumped` on an emulated
+        process's stderr when it aborts (its core dumper reports success when the
+        process's limits forbid a core); `child_posix.cpp` drops that line from a captured
+        aborted child's text, tested by `testing_child_test` (4 mutations, killed). (3)
+        standalone: a configure killed at its share deadline left a cache whose
+        `CMakeCXXCompiler.cmake` listed no compile features, and the next run's configure
+        trusted it: 6 components (`topology-linux`, `machine`, `regs`, `devicetree`,
+        `hatproto`, `oscillator`) failed; `stage_standalone`'s `work` removes the build
+        directory when a configure fails or is stopped.
     - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
       dominates these compiles; unmeasured, and the probe build failed on file-local
       names in charconv, http, web, x509, http3, hyperv, the netstack test variants, the
@@ -2925,34 +2959,59 @@ Done:
 
 ## N. Other tools
 
-- [ ] **N167.** `check.py test` names every failed test in its last line. A run piped into
-  `tail` cut the failure off, and a red test stood for seven hours. (From the self-review
-  of a Pico 2's sound, 2026-12-28.)
-- [ ] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
-  - [ ] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
-    break a rule and the first three stories. A shell loop with a process for each seed
-    did it eight times.
-  - [ ] `check.py gate --price` counts a preset that is not built in minutes, inside its
+- [ ] **N168.** From the self-review of tools batch 26 (2026-12-28).
+  - [ ] `commit_checks.py` compiles the mutants of old entries near a changed line: one
+    that N165 broke passed every check until the closing run.
+  - [ ] `mutate.py --near-hunks` says in its last line how many of the entries that it
+    left out have no recorded run on this machine.
+  - [ ] `frames.py list --image` may miss a frame that is elided into a plain function and
+    whose resume part is inlined there too: a test, or a sentence in the README.
+  - [ ] C23, A48 and A49 look partly done: compare each with the tools and close what is.
+- [ ] **N167.** `check.py test` names every failed test in its last line, with its first
+  failure; `gate` too (C21). A run piped into `tail` cut the failure off, and a red test
+  stood for seven hours. (From the self-review of a Pico 2's sound, 2026-12-28.)
+- [x] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
+  - [x] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
+    break a rule and the first three stories, and stops at 100 of them or where a repeat
+    does not end, with the range that is left. 29,000 evenings of the guide's careful shop
+    took 0.24 s in one process. Without it a search reads one variable more. A shell loop
+    with a process for each seed did it eight times. (Tools batch 26, 2026-12-28.)
+  - [x] `check.py gate --price` counts a preset that is not built in minutes, inside its
     estimate (8 min 55 s to 18 min 44 s were told, 20 min 13 s it took), and proposes no
-    part that the gate itself then refuses (`bcm2835,dwc2,usb`).
-  - [ ] Its number for `tests linux-asan bcm2835` is 2 min 50 s, and it took 5 min 0 s.
+    part that the gate itself then refuses. `bcm2835,dwc2,usb` on a tree without builds is
+    16 min 40 s to 33 min 54 s now, 10 min 28 s of it the builds with their first tests;
+    its parts are `dwc2,usb`, and `bcm2835` alone, with `--yes` or after `warm bcm2835`.
+    (Tools batch 26, 2026-12-28.)
+  - [x] Its number for `tests linux-asan bcm2835` was 2 min 50 s, and it took 5 min 0 s:
+    another checkout's first gate after `warm`, 84.8 s, counted as one that built, times
+    two. `warm` notes what a build from nothing took, and a first gate after it counts as
+    a later one. (Tools batch 26, 2026-12-28.)
 - [ ] **N165.** From the self-review of tools batch 25 (2026-12-27). At a load above 20
   `check.py precheck` takes 86 to 127 s, and that is when it is used.
-  - [ ] It leaves the usage guides to its release check when that one runs, once it is
-    shown that nothing is lost by it; the checks that judge the whole tree and not the
-    component (boards, decisions, the matrices' cases, indexes) go to a second call.
-  - [ ] What the 18 to 20 s of the release check are (67 s at a load above 20).
+  - [x] It checks the usage guides in the process of its release check when that one runs,
+    since each read the CMake files of the same ten presets, and what judges the whole
+    tree and not the component (boards, decisions, the matrices' cases, indexes) went to a
+    second call, `precheck --tree`, which its last lines name. With four faults planted in
+    `gpio` (a guide's block, the guides' index, a name of the README, a header that does
+    not build for 32 bits) the old and the new one found the same, in 30.3 s and in 22.7
+    s, with 109 and 68 s of processor time; the second call takes 8.8 s. All at a load of
+    7: at one above 20 it has not run again. (Tools batch 26, 2026-12-28.)
+  - [x] What the 18 to 20 s of the release check were: at a load of 4, 5 of 16 s read the
+    presets' CMake files, 5 read those of two presets once more for the case counts, 6
+    took apart each word of the tree each time that it occurs, and 2 looked through all
+    files for each component's sources. It takes 9 s now, with the same names, words and
+    sources (compared over the whole tree). (Tools batch 26, 2026-12-28.)
   - [ ] `tools/more_seeds.py` counts how often the loop is reached, and proposes a number
     of seeds: `fat_crash_test.cpp`'s takes 5 s a seed, since it is run once for each cut.
-  - [ ] `mutate.py --check-spec` prints stale entries whole.
+  - [x] `mutate.py --check-spec` prints stale entries whole, the first 20 of a run, and
+    `check.py lint` shows 60 lines of that, not 15. (Tools batch 26, 2026-12-28.)
 - [ ] **N164.** What tools batch 25 found beside its items (2026-12-27).
-  - [ ] Five names are imported and not used, in three files that `py_lint.py` reads only
-    when they change: `socket` in `examples/web-app/tests/soak_test.py`, `symlib` and
-    `PAS` in `hardware/gpsdo-hat/design/sheet_ocxo.py`, `cos` and `sin` in
-    `libraries/media/color/tests/reference.py`. The three have lines over 100 characters
-    too.
-  - [ ] `hal/barrier/tests/asm_check.py` looks for headers with `recursive=True`, which
-    follows links, also one to a directory above; `py_lint.py` asks for `rglob`.
+  - [x] Five unused imports went, from `examples/web-app/tests/soak_test.py`,
+    `hardware/gpsdo-hat/design/sheet_ocxo.py` and
+    `libraries/media/color/tests/reference.py`, which `py_lint.py` reads only when they
+    change, and the lines over 100 characters with them. (Tools batch 26, 2026-12-28.)
+  - [x] `hal/barrier/tests/asm_check.py` looks for headers with `rglob`, which follows no
+    link. (Tools batch 26, 2026-12-28.)
   - [ ] GCC 14 ends with an internal error on a copy of
     `libraries/io/simulation/tests/contracts_test.cpp` that has a `#line` with the
     source's name before its first line, and compiles the copy without it, so
@@ -2967,6 +3026,10 @@ Done:
     each with how many of its worlds. A program that differs from itself from one start to
     the next is named as that. It was a scratch script of 40 lines and 18 minutes with 8
     jobs; it is the proof for any change to the simulator, the executor or a clock.
+    - [ ] First the simulator has to write its traces: no commit has `VTR_TRACE_OUT`,
+      which was in the scratch copy alone (looked for on 2026-12-28, tools batch 26). A
+      REV from before it is built with the change on top, or refused with that sentence;
+      `tools/build_at.py` builds a past revision's binaries as they are.
   - [x] `tools/more_seeds.py FILE:LINE --seeds 300` runs a test's loop over seeds in a
     changed copy, each seed in a process of its own, and lists the seeds that fail with
     the first line of each. By hand it took three tries: a loop without braces, a build

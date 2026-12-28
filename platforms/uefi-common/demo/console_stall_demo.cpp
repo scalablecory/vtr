@@ -1,10 +1,11 @@
 // A console whose far end stops taking text: after each "nobody reads now" the test's harness
-// leaves the pipe unread for 3 s (qemu_run.py --pause-after), and QEMU's UART then never says
-// that it has room. The image writes until the pipe is full, and checks that only one write
-// waited, for at most 400 ms, and that the hundreds after it took next to no time. Once the
-// pipe is read again it says how it went. Then nobody reads again, and it panics, which has to
-// end the image although nobody hears it. For each board whose UART in QEMU says that it is
-// full; the PL011 and the BCM2835 mini UART there hold the CPU in the write instead.
+// leaves the pipe unread for 8 s (qemu_run.py --pause-seconds 8, set by every test that runs
+// this demo), and QEMU's UART then never says that it has room. The image writes until the
+// pipe is full, and checks that only one write waited, for at most 400 ms, and that the
+// hundreds after it took next to no time. Once the pipe is read again it says how it went.
+// Then nobody reads again, and it panics, which has to end the image although nobody hears
+// it. For each board whose UART in QEMU says that it is full; the PL011 and the BCM2835
+// mini UART there hold the CPU in the write instead.
 #include <cstdint>
 #include <vtr/core/panic.hpp>
 #include <vtr/platform/platform.hpp>
@@ -30,11 +31,12 @@ struct outcome {
   unsigned count_after = 0;
 };
 
-// Writes for as long as nobody reads, two seconds at most.
+// Writes for as long as nobody reads, four seconds at most: a busy machine may take seconds
+// to push the pipe full one port exit at a time, then the writes behind the stall are quick.
 outcome fill() {
   const platform::clock clock;
   outcome seen;
-  const time::instant end = clock.now() + time::seconds(2);
+  const time::instant end = clock.now() + time::seconds(4);
   for (unsigned i = 0; i < writes && clock.now() < end; ++i) {
     const time::instant from = clock.now();
     platform::write(text, sizeof text - 1);
@@ -58,7 +60,8 @@ int vtr::platform::app_main() noexcept {
   const time::instant from = clock.now();
   wait_until(from + time::milliseconds(300)); // the reader has seen that line
   const outcome seen = fill();
-  wait_until(from + time::seconds(4)); // the reader is back, and has read it all
+  // The reader is back after its 8 s pause, and has read it all.
+  wait_until(from + time::seconds(10));
   const bool passed = seen.waited == 1 && seen.longest < time::milliseconds(400) &&
                       seen.count_after >= 500 && seen.after < time::milliseconds(200);
   print("console stall: %u write(s) waited, the longest %lld us; %u after it took %lld us\n",

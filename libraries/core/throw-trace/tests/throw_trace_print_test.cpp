@@ -386,10 +386,8 @@ TEST_CASE("throw-trace uncaught: a handler that was set before is called after t
   const std::size_t handled = text.find(handler);
   REQUIRE(handled != std::string::npos);
   CHECK_EQ(count(text, handler), 1u);
-  // The handler's line is the last the program writes; QEMU user mode puts its own message
-  // on the child's abort after it under the emulated linux-aarch64 preset.
-  const std::string rest = text.substr(handled + handler.size());
-  CHECK(rest.empty() || rest.starts_with("qemu: "));
+  // The handler's line is the last the program writes.
+  CHECK(text.ends_with(handler));
 }
 
 TEST_CASE("throw-trace uncaught: an end without an exception prints nothing of its own") {

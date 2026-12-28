@@ -92,31 +92,40 @@ class Presets:
     """What the presets' CMake files say, all presets together: `tests`, every test name; `unread`,
     {preset: why its names could not be read}; `examples`, the tests that compare an example's
     output (usage_guide.tested_examples) and those that a tier runs (usage_guide.tier_tests), and
-    `examples_whole`, whether every preset's are in it; `components`, {name: manifest entry}."""
+    `examples_whole`, whether every preset's are in it; `components`, {name: manifest entry};
+    `sources`, {test: its executable's sources} of the presets SOURCED, for case-counts."""
 
     def __init__(self):
         self.tests, self.unread, self.examples, self.components = set(), {}, [], {}
-        self.examples_whole = True
+        self.examples_whole, self.sources = True, {}
+
+
+# The two presets that together register every test program; of a test that both have, the first
+# one's sources count. One whose CMake files cannot be read without a configure has none (its
+# counts are not checked).
+SOURCED = ('linux-gcc', 'windows-clang')
 
 
 def _preset_tests(preset):
     """(preset, its test names or None, why there are none, its tested examples or None,
-    its components)."""
+    its components, its tests' sources)."""
     try:
         it = cmake_tests.interpret(preset)
         tier = usage_guide.tier_tests(it, dict(ci_run.PRESETS).get(preset))
+        sources = cmake_tests.sources_of(it)
         return (preset, it.tests, None, usage_guide.tested_examples(it) + tier,
-                cmake_tests.manifest_of(it))
+                cmake_tests.manifest_of(it), {k: v for k, v in sources.items() if v})
     except cmake_tests.Unsupported as e:
         names = cmake_tests.ctest_names(preset)
-        return preset, names, None if names is not None else str(e), None, []
+        return preset, names, None if names is not None else str(e), None, [], {}
 
 
 def read_presets(presets=PRESETS):
     """Presets of the presets named."""
-    out = Presets()
+    out, sources = Presets(), {}
     with ProcessPoolExecutor(max_workers=min(len(presets), 4)) as pool:
-        for preset, got, why, examples, comps in pool.map(_preset_tests, presets):
+        for preset, got, why, examples, comps, sources[preset] in pool.map(
+                _preset_tests, presets):
             if got is None:
                 out.unread[preset] = why
             else:
@@ -127,6 +136,8 @@ def read_presets(presets=PRESETS):
                 out.examples += examples
             for c in comps:
                 out.components.setdefault(c['name'], c)
+    for preset in reversed(SOURCED):
+        out.sources.update(sources.get(preset, {}))
     return out
 
 
@@ -369,6 +380,8 @@ def main():
                                  epilog=__doc__.split('\n\n', 1)[1])
     ap.add_argument('build', help='a configured build directory (for its manifest)')
     ap.add_argument('--only', nargs='*', default=None)
+    ap.add_argument('--guides', action='store_true', help='also what `tools/usage/usage.py '
+                    'check` does, of every guide: with one reading of the presets for both')
     ap.add_argument('-v', '--verbose', action='store_true', help='also list passing components')
     a = ap.parse_args()
     manifest = json.loads((pathlib.Path(a.build) / 'vtr-manifest.json').read_text())
@@ -377,7 +390,7 @@ def main():
     tests, unread = presets.tests, presets.unread
     branch = usage_current.Branch(ROOT)
     comps, scoped, notes, unknown = chosen(manifest, presets.components, a.only)
-    tree = readme_checks.Tree(tests, cmake_tests_presets(), test_sources())
+    tree = readme_checks.Tree(tests, cmake_tests_presets(), presets.sources)
     scopes = readme_checks.matrix_scopes(scoped)
     today = datetime.date.today()
     bad = held = unchecked = 0
@@ -420,20 +433,11 @@ def main():
     print('check_release: %d checked, %d failed, %d findings held by '
           'ratchet.json%s' % (len(comps), bad, held,
                               ', %d test names unchecked' % unchecked if unread else ''))
-    sys.exit(1 if bad else 0)
-
-
-def test_sources():
-    """{test: its executable's sources} for case-counts, of the two presets that together
-    register every test program; a preset whose CMake files cannot be read without a
-    configure has none (its counts are not checked)."""
-    out = {}
-    for preset in ('windows-clang', 'linux-gcc'):
-        try:
-            out.update((k, v) for k, v in cmake_tests.test_sources(preset).items() if v)
-        except cmake_tests.Unsupported:
-            pass
-    return out
+    guides = 0
+    if a.guides:
+        import usage  # it imports this file
+        guides = usage.check(presets)
+    sys.exit(1 if bad or guides else 0)
 
 
 def cmake_tests_presets():
