@@ -4604,6 +4604,11 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
+      - [ ] `dwc2_root_watch_test` takes 19 to 75 s on linux-gcc and 93 to over 120 s in
+            the unoptimized standalone build, whose limit is 120 s: a gate failed by it
+            once and passed the next time, with main's build of the test as slow as the
+            branch's. `dwc2_next_port_test` takes 63 s there. Wanted: smaller, or split
+            as `dwc2_sockets_test` is.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
