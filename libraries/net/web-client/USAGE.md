@@ -276,11 +276,12 @@ one with a redirect (307 or 308): the body goes there too, a password in a field
 
 **The time limit.** `.within` covers everything until the head of the answer is there: the
 lookup, the connection, the handshake and all redirects, and on a `net::machine` that has
-just started its wait for an address too, which can take 40 seconds in a bad network. It
-is 30 seconds unless you say otherwise. `text()` has the same time again. A `read()` waits
-at most 30 seconds for the next piece, or as long as you say with `.silence`; a whole film
-has no limit. The same holds for one that you send: the server has `.silence` to take each
-piece, and `.within` begins anew when it has all.
+just started its wait for an address too, which can take 40 seconds in a bad network. So
+with `.within = 10_s` you have an answer or an error ten seconds after the call, whatever
+was slow. It is 30 seconds unless you say otherwise. `text()` has the same time again. A
+`read()` waits at most 30 seconds for the next piece, or as long as you say with
+`.silence`; a whole film has no limit. The same holds for one that you send: the server
+has `.silence` to take each piece, and `.within` begins anew when it has all.
 
 With an `io::cancel_token` after the options, `web.get(address, {}, stop)`, a call can be
 stopped at any of these steps, and gives a `std::optional` that is then empty.
@@ -303,9 +304,9 @@ co_await memory_of(web, "https, the next request:", "https://www.lab.example/");
 $ web_client_cost
 the client: 272 bytes, an answer: 8
 a secure connection: 59088 bytes
-http, a new connection:   13 bytes, 26 blocks of the pool, 0 larger ones, 5 with new
+http, a new connection:   13 bytes, 28 blocks of the pool, 0 larger ones, 5 with new
 http, the next request:   13 bytes, 16 blocks of the pool, 0 larger ones, 0 with new
-https, a new connection:  13 bytes, 38 blocks of the pool, 0 larger ones, 21 with new
+https, a new connection:  13 bytes, 40 blocks of the pool, 0 larger ones, 21 with new
 https, the next request:  13 bytes, 22 blocks of the pool, 0 larger ones, 0 with new
 to a server that is 10 ms away:
 http, a new connection:   60 ms

@@ -8,8 +8,9 @@
 // the pause each time, up to an hour; the instances known go with it, so that they need not
 // answer (7.1), and a question that another host has just asked is not asked again (7.3). A
 // record of a known service is asked for again before its time runs out (5.2), a part that
-// is missing at growing intervals. A goodbye is believed after a second (10.1), and a
-// record with the cache-flush bit replaces the one before it (10.2).
+// is missing at growing intervals, but not one of which its owner says that there is none
+// (6.1). A goodbye is believed after a second (10.1), and a record with the cache-flush bit
+// replaces the one before it (10.2).
 //
 // Services and hosts are two tables: a host is asked for once, however many services are
 // there, and all its addresses are kept.
@@ -191,8 +192,9 @@ struct browse_stats {
 // The Note of a table whose driver keeps nothing with the services.
 struct no_note {};
 
-// The blocks of a browse_table, and of a driver of several: a function each for all sizes, as an
-// allocator that is compiled into each place is many times the bytes of the call.
+namespace detail {
+// The blocks of a browse_table: a function each for all sizes, as an allocator that is compiled
+// into each place is many times the bytes of the call.
 template <alloc::allocator Memory>
 [[nodiscard, gnu::noinline, gnu::cold]] void* take_block(Memory& memory, std::size_t size,
                                                          std::size_t align) noexcept {
@@ -203,6 +205,7 @@ template <alloc::allocator Memory>
                                              std::size_t align) noexcept {
   memory.deallocate(block, size, align);
 }
+} // namespace detail
 
 // `Memory`: an allocator (alloc::allocator; a stateful one as alloc::allocator_ref) that the
 // blocks come from. `Note`: what a driver of several tables keeps with each service, for
@@ -356,6 +359,13 @@ private:
           return true;
       return false;
     }
+    // Whether it has an address of this kind, 0 IPv4 and 1 IPv6.
+    [[nodiscard]] bool has_kind(std::size_t kind, time::instant now) const noexcept {
+      for (const host_address* a = addresses; a != nullptr; a = a->next)
+        if (a->address.is_v4_mapped() == (kind == 0) && a->life.alive(now))
+          return true;
+      return false;
+    }
   };
   // One service: the label from its PTR record, the host and port from its SRV record, and
   // what its TXT record says.
@@ -367,7 +377,8 @@ private:
     std::uint16_t text_size = 0;
     std::uint16_t port = 0; // 0 once `srv` was heard: a name that is only kept (RFC 6763 8)
     std::uint8_t type = 0;
-    std::uint8_t text_asked = 0;   // how often, before it was first heard
+    std::uint8_t text_asked = 0;   // how often, before it was first heard or since text_denied
+    bool text_denied = false;      // its owner said that it has none: asked for after that time
     time::instant text_by{};       // from then on the service is whole without one; past once heard
     time::instant lacking_since{}; // while incomplete
     host_addresses told_at{};
@@ -419,7 +430,7 @@ private:
   template <class T>
   void give_back(T* gone) noexcept {
     gone->~T();
-    give_block(memory_, gone, sizeof(T), alignof(T));
+    detail::give_block(memory_, gone, sizeof(T), alignof(T));
   }
 
   // detail/browse_heard.hpp: what others say.
@@ -451,6 +462,11 @@ private:
   void on_address(const dns::reader::record& rr, time::instant now) noexcept;
   // The message is over for the host that this address record is of.
   void after_addresses(const dns::reader::record& rr, time::instant now) noexcept;
+  // The owner of a name says which records it has, and so which it has not (6.1): those are not
+  // asked for meanwhile, and a service without a text is whole. What is known and still alive is
+  // believed rather. Comes after all other records of its message.
+  [[gnu::cold]] void on_types_there(std::span<const std::byte> message,
+                                    const dns::reader::record& rr, time::instant now) noexcept;
 
   // detail/browse_asks.hpp: what is asked, and when.
   // The service or host has changed, or its time has come: everything that follows from that.
@@ -477,10 +493,14 @@ private:
   // The type's question was asked, by this host or by another: whatever was due `by` then is not
   // asked for again before its next time.
   [[gnu::cold]] void type_asked(std::size_t type, time::instant now, time::instant by) noexcept;
-  // Whether its text is still to be asked for: it never came, or its time ran out.
+  // Whether its text is still to be asked for: it never came, or its time ran out, or its owner
+  // said that there is none, which is believed for a time only.
   [[nodiscard]] bool lacks_text(const service& s, time::instant now) const noexcept {
-    return texts_ && !s.said.alive(now) && (s.said.ttl != 0 || s.text_by == time::instant::max());
+    return texts_ && !s.said.alive(now) &&
+           (s.said.ttl != 0 || s.text_denied || s.text_by == time::instant::max());
   }
+  // Which parts it lacks now: those that it did not lack are asked for soon.
+  [[gnu::cold]] void lack(subject& what, bool first, bool second, time::instant now) noexcept;
   // Reports the service when it became whole or ceased to be, or when it is and `changed`.
   void look_whole(service& s, bool changed, time::instant now) noexcept;
   // The host's addresses changed.

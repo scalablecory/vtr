@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Many lookups at once share 12 sockets, lookups of one name share one question, and of a
+  burst 64 questions leave at once and then one each 0.5 ms (`dns`, "Many lookups at
+  once").
 - Experimental: `dns::system_resolver` (decision 0248), names to addresses with this
   system's name servers and hosts file, with a usage guide (`USAGE.md`) and the programs
   `host` and `knock`, whose output is checked.

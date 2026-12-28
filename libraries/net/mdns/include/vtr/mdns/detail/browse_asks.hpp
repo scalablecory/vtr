@@ -18,10 +18,10 @@ template <alloc::allocator Memory, class Note>
 void browse_table<Memory, Note>::put(subject& what, time::instant next, time::instant soon,
                                      time::instant now) noexcept {
   time::instant order = time::instant::max();
-  if (what.ask_missing > now) {
-    next = std::min(next, what.ask_missing);
-  } else if (what.repeats) {
-    order = {subject::repeated + what.ask_missing.ns};
+  if (const time::instant missing = what.missing_due(); missing > now) {
+    next = std::min(next, missing);
+  } else if (!what.asks_first(now)) {
+    order = {subject::repeated + missing.ns};
   } else {
     if (what.turn == 0) // behind what its sender has waiting
       what.turn = what.from->turn = std::max(what.from->turn, turn_) + 1;
@@ -33,6 +33,16 @@ void browse_table<Memory, Note>::put(subject& what, time::instant next, time::in
     order = soon;
   stand(times_, static_cast<detail::by_time&>(what), next);
   stand(asks_, static_cast<detail::by_order&>(what), order);
+}
+
+template <alloc::allocator Memory, class Note>
+void browse_table<Memory, Note>::lack(subject& what, bool first, bool second,
+                                      time::instant now) noexcept {
+  if (first == what.parts[0].lacked() && second == what.parts[1].lacked())
+    return;
+  const time::instant ask = now + between_ms(20, 120); // (5.2)
+  what.lack(0, first, ask);
+  what.lack(1, second, ask);
 }
 
 template <alloc::allocator Memory, class Note>
@@ -69,9 +79,8 @@ bool browse_table<Memory, Note>::arrange(service& s, time::instant now) noexcept
     if (s.at->wanted == (offered ? 1u : 0u)) // the others change nothing for it
       arrange(*s.at, now);
   }
-  const bool lacks = there && !s.keeps_name() && (!s.srv.alive(now) || lacks_text(s, now));
-  if (lacks != (s.ask_missing != never))
-    s.lack(lacks, now + between_ms(20, 120));
+  const bool may_lack = there && !s.keeps_name();
+  lack(s, may_lack && !s.srv.alive(now), may_lack && lacks_text(s, now), now);
   if (there && s.ptr.ask_at <= now) { // that is a question for its type
     time::instant& again = types_[s.type].again_at;
     again = std::min(again, std::exchange(s.ptr.ask_at, never));
@@ -119,8 +128,7 @@ void browse_table<Memory, Note>::arrange(host& h, time::instant now) noexcept {
   // One that has only addresses that it gave itself may have others: it is asked for them twice.
   const bool lacks =
       h.wanted != 0 && (h.addresses == nullptr || h.refused || (near_alone && h.rest_asked < 2));
-  if (lacks != (h.ask_missing != never))
-    h.lack(lacks, now + between_ms(20, 120));
+  lack(h, lacks, lacks && ipv6_, now);
   put(h, next, h.wanted == 0 ? never : std::min(h.ask_at[0], h.ask_at[1]), now);
   if (ended)
     tell_services(h, now);
@@ -232,15 +240,19 @@ void browse_table<Memory, Note>::ask_about(service& s, detail::questions& out, b
       plan(*life, now);
   if (!missing)
     return;
-  bool asked = !s.srv.alive(now) && out.ask(name, dns::type_srv);
-  if (lacks_text(s, now) && out.ask(name, dns::type_txt)) {
-    asked = true;
-    // Who does not answer the second question either has none (RFC 6763 6.1).
-    if (s.text_by == time::instant::max() && ++s.text_asked == 2)
-      s.text_by = now + time::milliseconds(250); // twice the time that an answer may take (6)
+  if (s.parts[0].due() <= now && out.ask(name, dns::type_srv))
+    s.parts[0].asked(now);
+  if (s.parts[1].due() <= now && out.ask(name, dns::type_txt)) {
+    s.parts[1].asked(now);
+    // Who does not answer the second question either has none (RFC 6763 6.1), and is not asked
+    // for it all day.
+    const bool waited_for = s.text_by == time::instant::max();
+    if ((waited_for || s.text_denied) && ++s.text_asked == 2) {
+      s.text_denied = false;
+      if (waited_for)
+        s.text_by = now + time::milliseconds(250); // twice the time that an answer may take (6)
+    }
   }
-  if (asked)
-    s.asked_missing(now);
 }
 
 template <alloc::allocator Memory, class Note>
@@ -248,20 +260,20 @@ void browse_table<Memory, Note>::ask_about(host& h, detail::questions& out, bool
                                            time::instant now) noexcept {
   bool asked = false;
   for (const std::size_t kind : {0, 1}) {
-    const bool soon = h.ask_at[kind] <= now;
-    if ((!soon && !missing) || (kind == 1 && !ipv6_) ||
+    const bool soon = h.ask_at[kind] <= now, lacked = missing && h.parts[kind].due() <= now;
+    if ((!soon && !lacked) || (kind == 1 && !ipv6_) ||
         !out.ask(h.name, kind == 0 ? dns::type_a : dns::type_aaaa))
       continue;
-    asked = true;
+    if (lacked) {
+      h.parts[kind].asked(now);
+      asked = true;
+    }
     if (soon) {
       h.ask_at[kind] = time::instant::max();
       plan_host(h, kind, now);
     }
   }
-  if (!missing || !asked)
-    return;
-  h.asked_missing(now);
-  if (h.addresses != nullptr)
+  if (asked && h.addresses != nullptr)
     ++h.rest_asked;
 }
 
@@ -301,7 +313,7 @@ std::size_t browse_table<Memory, Note>::write_question(std::span<std::byte> out,
           h != nullptr ? h->name.size : 1u + s->label[0] + types_[s->type].size;
       if (asked.count != 0 && w.size() + 2 * (name + 4) > out.size())
         break; // both of its questions go together
-      const bool missing = allowed && what.ask_missing <= now;
+      const bool missing = allowed && what.missing_due() <= now;
       if (missing) {
         missing_paid_ = std::max(missing_paid_, now) + question_gap;
         turn_ = std::max(turn_, what.turn);

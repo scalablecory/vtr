@@ -154,7 +154,7 @@ std::printf("a connection: %5zu bytes\n", sizeof(*visitor));
 ```text
 the network:    624 bytes
 a listener:      16 bytes
-a resolver:    5304 bytes
+a resolver:    5384 bytes
 a connection:    24 bytes
 ```
 

@@ -15,7 +15,7 @@ namespace {
 
 // The README names the size; an arm64 Linux may have another.
 #if defined(__x86_64__)
-static_assert(sizeof(dns::system_resolver) <= 5304);
+static_assert(sizeof(dns::system_resolver) <= 5384);
 #endif
 
 // The smallest operator new of this program that there is no memory for (0: none).

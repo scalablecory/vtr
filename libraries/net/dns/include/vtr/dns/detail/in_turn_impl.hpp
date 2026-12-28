@@ -114,6 +114,9 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::look
     ++mine.of[at].times;
     const time::duration wait = round == 0 ? cfg_.timeout : later_wait();
     auto r = co_await ask(last, mine.each[at], wanted, type, wait, stop, watch);
+    if constexpr (shares_ports)
+      if (last.socket) // the server may still reply, and others read it meanwhile
+        last.socket->rest();
     if constexpr (watches<W>)
       watch->waited();
     if (r.kind == outcome::no_resources) { // answered at once (decision 0124 item 3)

@@ -301,6 +301,9 @@ public:
   using socket_type = typename Sockets::socket_type;
   using endpoint = typename socket_type::endpoint_type;
   static constexpr std::size_t max_servers = most_servers;
+  // Whether a socket is a place on a port that other lookups' questions share: only over
+  // detail/shared_ports.hpp, which machine_resolver has.
+  static constexpr bool shares_ports = requires(socket_type& place) { place.may_receive(); };
 
   // The constraints name no member: GCC 14 deduces the class's arguments from a constructor
   // only when its constraints can be read from outside the class. Both throw:
@@ -490,6 +493,19 @@ private:
   template <class W>
   vtr::task<attempt> ask(question& last, endpoint server, const name& q, std::uint16_t type,
                          time::duration wait, io::cancel_token stop, W watch);
+
+  // A question that is about to be asked again listens while it stands in line for that: until its
+  // answer is here, `until`, or `wake`.
+  vtr::task<void> listen_in_line(socket_type& place, time::instant until,
+                                 io::linked_cancel_source& wake)
+    requires shares_ports;
+  // Whether another lookup has read its answer.
+  static bool answer_is_here(const question& last) noexcept {
+    if constexpr (shares_ports)
+      return last.socket && last.socket->has_answer();
+    else
+      return false;
+  }
 
   // What a response (not truncated) makes of the attempt.
   attempt judge(const response& r, std::uint16_t type, time::instant sent) noexcept;

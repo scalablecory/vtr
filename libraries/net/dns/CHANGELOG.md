@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `machine_resolver`, so `net::resolver` and the `system_resolver`s of `dns-linux` and
+  `dns-windows`: many lookups at once share 12 UDP ports, lookups of one name share one
+  question, and of a burst 64 questions leave at once and then one each 0.5 ms. Of a
+  hundred names at once on a machine with 16 sockets 14 were found, and now all are. The
+  object is 80 bytes larger. `resolver` itself is as it was.
+Usage guide unchanged: a lookup is written as before, and `net-config`'s guide has the
+answer to "Many names?".
+- `testing/dropped_readers.hpp`: a scenario for a system's own sockets.
+- `testing::server_script::any_other`: an address for each name that is not in the table.
 - Changed: a server is asked three times by default (`config::attempts` is 3, it was 2) and
   gets 2 s, 4 s and 4 s. So a lone dead server costs a lookup 10 s, not 6, and a network
   that loses one packet in ten fails one lookup in some 150, not one in 28. With

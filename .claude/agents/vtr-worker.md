@@ -290,7 +290,7 @@ On the Windows PC (`uname -r` says `microsoft`):
   taken earlier is taken again. The pictures' readers are the showcase, the showcases'
   index and the website (`examples/website`'s `make_site.py`, its `lines.toml` rows and
   caption checks): a retake updates and tests each. A change to the showcase's numbers
-  (`readme_image.py measure`) runs `make_site_test` and `website_hello_test` too:
+  (`readme_image.py measure`) runs `website_make_test` and `website_check_test` too:
   `make_site.py` reads them. A change to code the 32-bit presets build (canvas, qr,
   web-host) builds their freestanding probe at the first build, not first at `warm`.
   Before changing a binary format, grep every language, tests and fuzz targets included,

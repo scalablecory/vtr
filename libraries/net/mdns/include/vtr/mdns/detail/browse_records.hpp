@@ -5,9 +5,11 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/dns/message.hpp>
@@ -29,6 +31,39 @@ constexpr bool of_link_alone(const io::ipv6_address& a) noexcept {
 
 // Whether a time to live is that of a goodbye (10.1); the top bit means 0 (RFC 2181 8).
 constexpr bool is_goodbye(std::uint32_t ttl) noexcept { return ttl == 0 || ttl > 0x7fffffffu; }
+
+// What an NSEC record says that its name has (6.1): a bit for each type below 256, as RFC 4034
+// 4.1.2 has them. Type 0 is none: no name has it.
+class types_there {
+public:
+  // `rdata` lies in `message`. Nothing for a record that is not of the one form that a querier has
+  // to know: a name, whichever it is, then one block, of the types below 256.
+  static std::optional<types_there> read(std::span<const std::byte> message,
+                                         std::span<const std::byte> rdata) noexcept {
+    const auto start = static_cast<std::size_t>(rdata.data() - message.data());
+    dns::reader r(message.first(start + rdata.size()));
+    r.seek(start);
+    dns::name next;
+    if (!r.read_name(next))
+      return std::nullopt;
+    const std::span<const std::byte> block = rdata.subspan(r.offset() - start);
+    if (block.size() < 3 || block.size() > 34 || block[0] != std::byte{0} ||
+        std::to_integer<std::size_t>(block[1]) != block.size() - 2)
+      return std::nullopt;
+    return types_there(block.subspan(2));
+  }
+  [[nodiscard]] bool has(std::uint16_t type) const noexcept {
+    const std::size_t at = type / 8u;
+    return at < bits_.size() && (std::to_integer<unsigned>(bits_[at]) & (0x80u >> type % 8u)) != 0;
+  }
+
+private:
+  explicit types_there(std::span<const std::byte> bits) noexcept : bits_(bits) {}
+  std::span<const std::byte> bits_; // in the message
+};
+// So long at most it is believed that a name has no record of a type: as long as the records live
+// that a host has (10), so that who missed the news of one asks for it soon.
+inline constexpr std::uint32_t longest_none = 120; // seconds
 
 // How long a record is believed, and when it is asked for again.
 struct record_life {
@@ -87,6 +122,12 @@ struct record_life {
   }
 };
 
+// Whether the data of a TXT record are what a service without a text sends: a single zero byte
+// (RFC 6763 6.1), or, against that, none.
+constexpr bool says_nothing(std::span<const std::byte> text) noexcept {
+  return std::ranges::all_of(text, [](std::byte each) { return each == std::byte{0}; });
+}
+
 inline std::span<const std::uint8_t> bytes_of(const dns::name& name) noexcept {
   return {name.bytes, name.size};
 }
@@ -107,33 +148,65 @@ struct sender : hash_node {
 struct by_time : time::timer_node {};
 struct by_order : time::timer_node {};
 
+// The questions for one part that a service or a host lacks. Each part has pauses of its own, so
+// that a word of the owner about one does not hold up the other.
+struct missing_part {
+  static constexpr time::duration first_wait = time::seconds(1), longest_wait = time::seconds(3600);
+
+  time::instant ask = time::instant::max(); // the next question; max(): it is not lacked
+  time::instant none_until{}; // its owner said that it is not there: no question before then
+  time::duration wait{};      // the pause after that question
+
+  [[nodiscard]] bool lacked() const noexcept { return ask != time::instant::max(); }
+  // When the question is due; max(): never.
+  [[nodiscard]] time::instant due() const noexcept {
+    return lacked() ? std::max(ask, none_until) : ask;
+  }
+  // It was asked for already, since it is lacked.
+  [[nodiscard]] bool repeats() const noexcept { return wait != first_wait; }
+  // What its owner said is not so any more. asked() still sees how long that held a question up.
+  void may_be_there(time::instant now) noexcept { none_until = std::min(none_until, now); }
+  void asked(time::instant now) noexcept {
+    // Each pause is twice the last one at least (5.2), also after one that its owner's word made
+    // longer. The question before this one went out half of `wait` before `ask`.
+    if (repeats() && none_until > ask)
+      wait = std::min((now - ask) * 2 + wait, longest_wait);
+    ask = now + wait;
+    wait = std::min(wait * 2, longest_wait);
+  }
+};
+
 // What questions are about: a service or a host.
 struct subject : hash_node, by_time, by_order {
   // The orders of questions: records that end soon, the first ones, the repeated ones.
   static constexpr std::int64_t first_ones = std::int64_t{1} << 61, repeated = first_ones * 2;
 
   sender* from = nullptr;
-  time::instant ask_missing = time::instant::max(); // for the parts that it lacks; max(): never
-  time::duration missing_wait{};                    // the pause after that question
+  // Of a service its place (SRV) and its text, of a host its IPv4 and its IPv6 addresses.
+  std::array<missing_part, 2> parts{};
   std::int64_t turn = 0; // of its first question among the others; 0: none given yet
   bool is_host = false;
-  bool repeats = false; // what it lacks was asked for already
 
-  // It lacks a part, or (not `lacks`) no more: when that is asked for.
-  void lack(bool lacks, time::instant ask) noexcept {
-    if (!lacks) {
-      ask_missing = time::instant::max();
-    } else if (ask_missing == time::instant::max()) {
-      ask_missing = ask;
-      missing_wait = time::seconds(1);
-      repeats = false;
-      turn = 0;
-    }
+  // When the next question about what it lacks is due; max(): never.
+  [[nodiscard]] time::instant missing_due() const noexcept {
+    return std::min(parts[0].due(), parts[1].due());
   }
-  void asked_missing(time::instant now) noexcept {
-    ask_missing = now + missing_wait;
-    missing_wait = std::min(missing_wait * 2, time::seconds(3600)); // (5.2)
-    repeats = true;
+  // Whether what is due now has a part that was not asked for yet.
+  [[nodiscard]] bool asks_first(time::instant now) const noexcept {
+    return std::ranges::any_of(
+        parts, [&](const missing_part& part) { return part.due() <= now && !part.repeats(); });
+  }
+  // It lacks a part, or (not `lacks`) no more: when that is asked for.
+  void lack(std::size_t which, bool lacks, time::instant ask) noexcept {
+    missing_part& part = parts[which];
+    if (!lacks) {
+      part.ask = time::instant::max();
+    } else if (!part.lacked()) {
+      part.ask = ask;
+      part.wait = missing_part::first_wait;
+      if (const missing_part& other = parts[1 - which]; !other.lacked() || other.repeats())
+        turn = 0;
+    }
   }
 };
 

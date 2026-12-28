@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Many lookups at once share 12 sockets, lookups of one name share one question, and of a
+  burst 64 questions leave at once and then one each 0.5 ms (`dns`, "Many lookups at
+  once").
 - A name server that somebody sets is asked within a second, not ten: `iphelper` watches
   the servers and suffixes. Where Windows refuses that watch or ends it, it takes up to
   ten as before, and `watching()` says so.
