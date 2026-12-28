@@ -176,10 +176,8 @@ void serial<Kept>::sent(auto& cable, std::uint8_t endpoint) noexcept {
       taken(cable);
     return;
   }
-  if (what == packet::ask && reader_ == reader::there) { // and not one who came meanwhile
-    listener_->asked_behind = head_;
+  if (what == packet::ask && reader_ == reader::there) // and not one who came meanwhile
     tell(detail::listener::sign::asked);
-  }
   if (what == packet::none || what == packet::ask)
     return;
   in_a_line_ = flying_in_a_line_;
@@ -213,59 +211,6 @@ auto serial<Kept>::hear_with(detail::listener& who) noexcept -> unheard {
   if (reader_ != reader::away || dtr_)
     tell(detail::listener::sign::there);
   return unheard_;
-}
-
-template <std::size_t Kept>
-bool serial<Kept>::said_since(std::uint32_t from) const noexcept {
-  if (head_ - from >= long_enough)
-    return true;
-  for (count n = from; n != head_; ++n)
-    if (kept_[n % Kept] == '\n')
-      return true;
-  return false;
-}
-
-template <std::size_t Kept>
-bool serial<Kept>::said(std::uint32_t from, std::string_view heard, bool ended,
-                        bool anew) const noexcept {
-  if (ended && heard.ends_with("^M")) // the carriage return, as Linux shows it without icrnl
-    heard.remove_suffix(2);
-  const count oldest = tail_ > Kept ? tail_ - static_cast<count>(Kept) : 0;
-  const auto line_begins = [&](count at) { return at == oldest || kept_[(at - 1) % Kept] == '\n'; };
-  // From the end of `heard` and of what was said before `end` back to where one of them begins.
-  const auto same = [&](count end) {
-    std::size_t left = heard.size();
-    count at = end;
-    for (; left != 0 && !line_begins(at); --at) {
-      const char said = kept_[(at - 1) % Kept];
-      const bool control = static_cast<unsigned char>(said) < ' ' || said == '\x7f';
-      if (heard[left - 1] == said)
-        --left;
-      else if (control && left > 1 && heard[left - 2] == '^' &&
-               heard[left - 1] == static_cast<char>(said ^ 0x40))
-        left -= 2;
-      else // the program's words behind half a line, here and there another
-        return ended && end - at >= long_enough && kept_[end % Kept] == '\r';
-    }
-    const std::size_t much = end - at;
-    if (heard.empty())
-      return anew;
-    if (much == 0 || (!ended && much < long_enough))
-      return false;
-    const bool whole = line_begins(at);
-    while (end != head_ && kept_[end % Kept] != '\r' && kept_[end % Kept] != shown_end)
-      ++end;
-    if (end == head_ || kept_[end % Kept] == '\r') // the program's
-      return true;
-    // It was typed, and so may the next be that ends in the same few letters, as those of a paste.
-    return much >= long_enough || (left == 0 && (anew || whole));
-  };
-  for (count end = head_ - from < head_ - oldest ? from : oldest; end != head_; ++end) {
-    const char next = kept_[end % Kept];
-    if ((!ended || next == '\r' || next == shown_end) && same(end))
-      return true;
-  }
-  return !ended && same(head_); // up to where the computer has read
 }
 
 template <std::size_t Kept>
@@ -352,10 +297,8 @@ template <std::size_t Kept>
 void serial<Kept>::send_text(auto& cable) noexcept {
   std::array<char, packet_bytes - 1> piece;
   const std::size_t much = std::min(size(), piece.size());
-  for (std::size_t n = 0; n < much; ++n) {
-    const char c = kept_[static_cast<count>(head_ + n) % Kept];
-    piece[n] = c == shown_end ? '\r' : c;
-  }
+  for (std::size_t n = 0; n < much; ++n)
+    piece[n] = kept_[static_cast<count>(head_ + n) % Kept];
   flying_size_ = static_cast<std::uint8_t>(much);
   dropped_ = false;
   flying_in_a_line_ = piece[much - 1] != '\n';

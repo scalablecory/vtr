@@ -93,19 +93,9 @@ struct listener {
   };
   // Called within device::poll(). It uses neither the function nor the controller.
   void (*told)(listener&, sign, time::instant now) noexcept;
-  std::uint8_t waits = 0;         // the size of the packet that the controller keeps for it
-  bool to_ask = false;            // the question has to go out, before all else, or is flying
-  bool needs_time = false;        // it wants a poll each millisecond
-  std::uint32_t asked_behind = 0; // the place in the text at which the question went out
-};
-
-// How far the computer has got with what is said, for typing.hpp, which looks whether some of it
-// comes back.
-struct progress {
-  std::uint32_t at = 0;      // the place in the text up to which it has all
-  std::uint32_t end = 0;     // the end of the text
-  std::uint32_t missing = 0; // characters that a note has still to tell of
-  std::size_t first = 0;     // what is left of say_first()'s words
+  std::uint8_t waits = 0;  // the size of the packet that the controller keeps for it
+  bool to_ask = false;     // the question has to go out, before all else, or is flying
+  bool needs_time = false; // it wants a poll each millisecond
 };
 } // namespace detail
 
@@ -165,24 +155,6 @@ public:
   // For typing.hpp only. `who` hears from now on what the computer sends, and outlives the last
   // poll.
   unheard hear_with(detail::listener& who) noexcept;
-  [[nodiscard]] detail::progress far() const noexcept {
-    return {head_, tail_, missing_, first_.size()};
-  }
-  // The end of a line that somebody typed. The computer gets what add("\n") gives it.
-  void end_shown() noexcept {
-    put(shown_end);
-    put('\n');
-  }
-  // Whether a line end went out since the place `from`, or as much as no key is shown as.
-  [[nodiscard]] bool said_since(std::uint32_t from) const noexcept;
-  // Whether `heard` may be text that went out since the place `from`, as it was or as Linux shows
-  // it: a line, the end of one, or something that ends with one. `ended`: a line end came behind
-  // it; without one it has to be `long_enough`. `anew`: it came after a pause or behind such a
-  // line. Else it is not empty, nor the end of a line that was typed: those of a paste often end
-  // alike.
-  [[nodiscard]] bool said(std::uint32_t from, std::string_view heard, bool ended,
-                          bool anew) const noexcept;
-  static constexpr std::size_t long_enough = 8; // more than any key sends or is shown as
   [[nodiscard]] bool asleep() const noexcept { return asleep_; }
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
 
@@ -207,9 +179,7 @@ private:
   };
   // What the controller has for the computer. `knock` is the empty one.
   enum class packet : std::uint8_t { none, knock, ask, first, note, text };
-  using count = std::uint32_t; // positions in the ring; they count up and wrap
-  // In the ring, the carriage return of end_shown(). No text has a NUL.
-  static constexpr char shown_end = '\0';
+  using count = std::uint16_t; // positions in the ring; they count up and wrap
 
   [[nodiscard]] std::size_t size() const noexcept { return static_cast<count>(tail_ - head_); }
   void put(char c) noexcept;

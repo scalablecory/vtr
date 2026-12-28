@@ -12,7 +12,7 @@ vtr_test(NAME usb_device_typing_test SOURCES tests/usb_device_typing_test.cpp
   DEPS usb-device async-io)
 vtr_test(NAME usb_device_typing_states_test SOURCES tests/usb_device_typing_states_test.cpp
   DEPS usb-device async-io)
-vtr_test(NAME usb_device_typing_own_words_test SOURCES tests/usb_device_typing_own_words_test.cpp
+vtr_test(NAME usb_device_typing_uses_test SOURCES tests/usb_device_typing_uses_test.cpp
   DEPS usb-device async-io)
 vtr_test(NAME usb_device_typing_random_test SOURCES tests/usb_device_typing_random_test.cpp
   DEPS usb-device async-io)

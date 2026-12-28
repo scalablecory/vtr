@@ -27,7 +27,7 @@ TEST_CASE("usb-device typing: a line that began before the first read is not giv
   d.run(d.read_lines());
   CHECK_EQ(d.read(300), "\x01\x02" + std::string(cut_text));
   CHECK(d.type("delete\r", 1));
-  CHECK_EQ(d.read(25), lost_text);
+  CHECK_EQ(d.read(5), lost_text);
   CHECK(d.type("on\r", 1));
   CHECK_EQ(d.read(5), "on\r\n");
   CHECK(d.lines == all{"on"});
@@ -71,7 +71,6 @@ TEST_CASE("usb-device typing: a second opening of an open port ends no line, who
   (void)d.read(300);
   CHECK(d.type(" lamp on\r", 1));
   CHECK(d.type("fan on\r", 1));
-  (void)d.read(25);
   CHECK(d.lines == (all{"do not delete", "fan on"}));
   CHECK_EQ(d.wrong(), "");
 }
@@ -121,7 +120,7 @@ TEST_CASE("usb-device typing: an Enter that read() takes ends a line that was cu
   d.host.idle(6000 * ticks_per_ms);
   CHECK(d.type("x", 1));
   work.end();
-  CHECK_EQ(d.read(600), cut_text);
+  CHECK_EQ(d.read(5), cut_text);
   CHECK(d.type("\rlamp on\r", 1));
   CHECK_EQ(d.pressed, "\n");
   CHECK(d.lines == (all{"go", "lamp on"}));
@@ -165,7 +164,7 @@ TEST_CASE(
   d.host.idle(6000 * ticks_per_ms);
   CHECK(d.type(" ", 1));
   work.end();
-  CHECK_EQ(d.read(600), cut_text); // it says what to do, and who does it is heard
+  CHECK_EQ(d.read(5), cut_text); // it says what to do, and who does it is heard
   CHECK(d.type("\rlamp on\r", 1));
   CHECK_EQ(d.read(5), "lamp on\r\n");
   CHECK(d.lines == (all{"go", "lamp on"}));
@@ -363,9 +362,8 @@ TEST_CASE("usb-device typing: a halt that is cleared while something waits loses
   (void)d.type(" on\r", 1, 5);
   CHECK(d.host.control(vtr::usb::clear_halt(0x02)).end == ending::done);
   work.end();
-  (void)d.read(600);
+  (void)d.read(50);
   CHECK(d.type("\ron\r", 1));
-  (void)d.read(300);
   REQUIRE(d.lines.size() >= 3);
   CHECK_EQ(d.lines[1], std::string(60, 'x'));
   CHECK(d.lines[2].starts_with("lamp"));
