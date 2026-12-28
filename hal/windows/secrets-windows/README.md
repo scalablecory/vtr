@@ -68,8 +68,9 @@ Groups in an access list are not looked into: one that has only this user in it 
 
 ## Verification
 
-`secrets_windows_test` (23 cases), on Windows (decision 0210 item 5), in the
-`windows-clang` preset: the access list that a new file has and what is refused, folders,
+`secrets_windows_test` (24 cases), on Windows (decision 0210 item 5), in the
+`windows-clang` preset: the access list that a new file has and what is refused, the
+`icacls` lines that the refusal tells, typed as a person does, folders,
 links (where this user may make one), a link as WSL makes it, long names, what an ended
 program left, threads at once, a file replaced while it is read, the lock, and a console
 without a window (`CreatePseudoConsole`) with a person's keys: nothing shown, Ctrl-C,

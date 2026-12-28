@@ -2295,28 +2295,43 @@ and is not changed, so nothing that is new here is used by an image yet.
               the folder (2026-12-28).
         - [ ] The case of `secrets_windows_test` that makes symbolic links has not run: it
               takes an administrator or Windows' developer mode.
-        - [ ] A refusal does not say which file it means (`secrets`' guide, "Where it
-              stands"): each program carries the name to its `catch` by hand.
-        - [ ] No test runs the mend that a message names: `secrets_first.py` looks for the
-              words `chmod 600`, and nothing runs the `icacls` line. `crypto_backup.py`
-              starts its program from one folder only.
-        - [ ] A first page of the guide with `read_key` and `read_or_make_key` alone, the
-              seven other names behind it, if that suffices.
+        - [x] Closed without the change: a refusal that names its file. It would need an
+              exception class that owns a string, and decision 0096 lets a library derive
+              none. `catch (const state_conflict&)` is the contract, and a comfort in
+              `main` is not worth its first exception. The guide says to name the path
+              before the `try` and to print it, as its programs do (2026-12-28).
+        - [x] Tests run the mends that messages name, and then the program again:
+              `chmod 600` in `secrets_key.py`, the `icacls` lines in
+              `secrets_windows_test`. `crypto_backup.py` starts its program from two
+              folders (2026-12-28).
+          - [ ] `chown USER FILE` and `icacls FILE /setowner USER`, which a refusal names
+                for another user's file, are run by none: they take an administrator.
+        - [x] The first page of the guide has `path_for`, `read_or_make_key` and `read_key`
+              alone, with a thermometer that signs its readings (`secrets_key`); the other
+              names come behind it (2026-12-28).
         - [ ] The stores that systems have for passwords (Windows' DPAPI, the Secret
               Service of a Linux desktop).
       - [x] A file locked with a passphrase: `passphrase_box`, over Argon2id (RFC 9106),
             whose memory the caller can give, and BLAKE2b (decision 0279, 2026-12-28).
-        - [ ] A vault as the guide's program for it: the passphrase asked for twice when
-              the file is made, a sentence that a forgotten one cannot be recovered,
-              nothing of it on the command line or the screen, `secrets::lock` and
-              `secrets::replace` around each change; its test types carelessly too. Until
-              then the guide names `passphrase_box` and shows no program with it.
-      - [ ] A stored form of a user's password with its check at a login, one call each.
-            It is what decision 0266 item 3 (a password of one's own in the web server)
-            would need besides: `argon2id` is there; a text form with its cost and salt,
-            the check in constant time, a limit on how many run at once, since each takes
-            megabytes and up to seconds, and a place for the work where the loop does not
-            stand still are not.
+        - [x] A vault is the guide's program for it, `crypto_vault`: the passphrase is
+              asked for twice when the file is made, after a sentence that a forgotten one
+              cannot be recovered, and nothing of it is on the command line or the screen;
+              `secrets::lock` and `secrets::replace` are around each change. Its test
+              types carelessly, from two folders and in two windows (2026-12-28).
+      - [x] A user's password is kept as a line of text, and checked at a login, in one
+            call each: `crypto::keep_password` and `check_password`, in the form that
+            Argon2's reference implementation writes. In a server `passwords::keeper` does
+            both in slices of half a millisecond, one login at a time (decision 0282,
+            2026-12-28). `web-server` does not use it: decision 0266 item 3 is where that
+            is decided.
+        - [ ] Checks on other cores, and `secrets`' blocking calls, in a server: `aside`,
+              which runs a function in a thread and resumes who awaits it on its own loop,
+              by the doorbell of `uring` or `iocp`. As many threads as processors, or
+              `.threads`; `.most_waiting` when somebody configures it. The function owns
+              what it captures, a caller who stops waiting leaves at once, and the
+              destructor waits for what still runs. `keeper`'s two calls stay as they are.
+              Not begun: one core checks some 30 passwords a second, and nobody has
+              asked for more.
       - [ ] "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that
             notices a missing end; a construction of its own, so with a decision record.
       - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:

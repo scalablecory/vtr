@@ -9,6 +9,7 @@
 
 using namespace vtr;
 
+// guide: code
 secrets::bytes new_code() {
   auto luck = random::generator::from(random::system_source{});
   secrets::bytes code(12);
@@ -29,3 +30,4 @@ int main() {
     return 1;
   }
 }
+// guide: end
