@@ -113,14 +113,21 @@ than whether it works: what does the person see when it does not?
   (`serial::sender`) and no interrupt. The text is borrowed until the end (decision 0119).
   A UART that sends nothing for 128 characters and `line_pause()` more is an
   `io_failure`: the longest time that a full one needs before it takes the next character.
-- **14. `ask()` is one call**, since each part of it can go wrong in a program: old lines
-  are thrown away before the question, the wait begins when the question is out, and it
-  has an end. That a device is silent is an outcome, and no failure. An answer that comes
-  too late is taken for the next question's, which only the device could tell; so is a
-  line that the device sends unasked behind the question. Tasks that ask or write take
-  turns in the order in which they came, and a question's turn ends with its answer or its
-  patience: two tasks that ask one scale is what a person writes. A `read_line()` beside
-  an `ask()` panics, since a line does not say for whom it is.
+- **14. `ask()` is one call**, since each part of it can go wrong in a program, and a
+  wrong weight looks like a right one. **A question goes out only on a quiet wire that
+  owes nothing.** The port, not the task, keeps until when the question before may be
+  answered: its task may be gone, or the port started anew, while the answer is still to
+  come. Then all that comes is thrown away until nothing has come for `line_pause()`: old
+  lines, the second line of an answer, an ETX or a prompt behind a line's end. That costs
+  a program which asks again at once a tenth of a second for each question, and one that
+  asks once a second nothing. The alternative, to take the first line at once, gave the
+  weight of one parcel to the next. A wire that is never quiet is a failure of its own,
+  since its cure is another than that of a silent device; that a device is silent is an
+  outcome. What no port can tell: an answer that comes later than its patience, a line
+  that the device sends unasked behind the question, and an echo. Tasks that ask or write
+  take turns in the order in which they came, and a question's turn ends with its answer
+  or its patience: two tasks that ask one scale is what a person writes. A `read_line()`
+  beside an `ask()` panics, since a line does not say for whom it is.
 
 ### What each costs
 
@@ -132,7 +139,7 @@ Sizes are of 64 bits (GCC, on the simulated Pi).
 | a question to the firmware | 64 in the frame that asks, no frame of its own | nothing |
 | `pi::screen` | 256 | nothing; the picture is the firmware's memory |
 | `pi::text_screen<640, 360>` | 4,032, with its cells | nothing |
-| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (272 bytes with Clang, 552 with GCC) and each `ask()` (416 and 1,032) |
+| `pi::serial_port` | 512 with its seat, of it 256 for lines | nothing; `read_line()` has no frame. A frame for each `write()` (272 bytes with Clang, 552 with GCC) and each `ask()` (432 and 1,032) |
 | `usb::any_scanner` | 1,328 | frames for the sockets, each scanner and each hub, two for each line read; buffers of 2 KB |
 | `usb::any_keyboard` | 4,840 | as the scanner |
 | `pi::watchdog` | 24 | nothing |

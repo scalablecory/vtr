@@ -66,23 +66,52 @@ auto port<Uart, Characters>::exchange(Time& time, std::string_view text, io::can
       if (!slept.has_value())
         co_return false;
   }
-  if constexpr (asks) {
-    // Sooner the answer would be taken for a line that had begun before the start. The port's own
-    // look ends that, so it is waited for.
-    while (settling_) {
-      (void)co_await time.sleep_until(std::max(settled(), time.now() + look), stop);
-      mine.check();
-    }
-    if (waiter_ != nullptr && !waiter_->canceled)
-      vtr::panic("serial: ask() while another task waits for a line");
-    // What is here by now is no answer.
-    if (tail_ != line_)
-      drop(stats_.cut);
-    head_ = whole_ = line_;
-  }
-
   const time::duration longest = sending_time(baud, most_held) + line_pause(baud);
   time::instant last = time.now(); // when the UART last took a character
+  if constexpr (std::same_as<Result, bool>)
+    if (stop.requested())
+      co_return false;
+  if constexpr (asks) {
+    // Until the wire is quiet and owes nothing. What comes until then is thrown away.
+    for (time::instant free = time::instant::max();;) { // since when it owes nothing
+      if (waiter_ == nullptr)
+        (void)poll(); // also what is still in the UART; it resumes no task
+      else if (!waiter_->canceled)
+        vtr::panic("serial: ask() while another task waits for a line");
+      const time::instant now = time.now();
+      if (unsent_ && uart_.drained()) {
+        unsent_ = false;
+        owed_ = now + (owed_ - time::instant{});
+      } else if (unsent_ && now - last >= longest) {
+        vtr::raise<vtr::io_failure>(write_error::stands_still);
+      }
+      if (!unsent_ && line_ != head_)
+        owed_ = {}; // that was the answer
+      head_ = whole_ = line_;
+
+      const time::instant quiet = last_ + pause_;
+      // A question that is on its way out, and a reader that is about to end, are looked at.
+      time::instant next = unsent_ || waiter_ != nullptr ? now + look : quiet;
+      if (!unsent_ && now >= owed_) {
+        if (now >= quiet && waiter_ == nullptr)
+          break;
+        free = std::min(free, now);
+        if (now - free >= pause_ + reply.patience)
+          vtr::raise<vtr::io_failure>(ask_error::never_quiet);
+      } else if (!unsent_) {
+        next = std::max(quiet, std::min(owed_, now + pause_)); // the answer may come sooner
+      }
+      (void)co_await time.sleep_until(next, stop);
+      mine.check();
+    }
+    // What stood behind the last line's end begins no line.
+    tail_ = line_;
+    settling_ = dropping_ = after_cr_ = false;
+    unsent_ = true;
+    owed_ = time::instant{} + reply.patience;
+    last = time.now();
+  }
+
   for (std::size_t given = 0;;) {
     const std::size_t before = given;
     while (given != text.size() && given - before < most_at_once && uart_.room())
@@ -106,9 +135,14 @@ auto port<Uart, Characters>::exchange(Time& time, std::string_view text, io::can
         co_return false;
   }
   if constexpr (asks) {
+    unsent_ = false;
+    owed_ = time.now() + reply.patience;
     io::cancel_source late;
-    const typename Time::deadline bound(time, late, time.now() + reply.patience);
-    co_return co_await read_line(reply.room, late.token());
+    const typename Time::deadline bound(time, late, owed_);
+    const auto line = co_await read_line(reply.room, late.token());
+    if (line)
+      owed_ = {};
+    co_return line;
   } else if constexpr (std::same_as<Result, bool>) {
     co_return true;
   }

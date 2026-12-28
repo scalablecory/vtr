@@ -190,7 +190,7 @@ void port<Uart, Characters>::end_line() noexcept {
 
 template <receiver Uart, std::size_t Characters>
 void port<Uart, Characters>::store(char c) noexcept {
-  if (tail_ - head_ == Characters) {
+  if (static_cast<count>(tail_ - head_) == Characters) {
     drop(line_ == head_ ? stats_.too_long : stats_.no_room);
     return;
   }

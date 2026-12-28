@@ -308,7 +308,8 @@ TEST_CASE("pi serial port: it asks a scale, and says when none answers") {
     const auto none = co_await on.port.ask("S\r\n", on.room, seconds(2));
     CHECK(!none);
     CHECK((on.world.now() - asked).ns >= seconds(2).ns);
-    CHECK((on.world.now() - asked).ns <= milliseconds(2'100).ns);
+    // The wire has to be quiet for a tenth of a second behind the first answer.
+    CHECK((on.world.now() - asked).ns <= milliseconds(2'110).ns);
   }(one));
 }
 

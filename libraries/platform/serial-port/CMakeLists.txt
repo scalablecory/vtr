@@ -8,6 +8,8 @@ vtr_library(NAME serial-port KIND portable HEADER_ONLY DEPS core coro time async
 vtr_test(NAME serial_port_test SOURCES tests/serial_port_test.cpp DEPS serial-port)
 vtr_test(NAME serial_port_write_test SOURCES tests/serial_port_write_test.cpp
   DEPS serial-port executor random simulation)
+vtr_test(NAME serial_port_ask_test SOURCES tests/serial_port_ask_test.cpp
+  DEPS serial-port executor simulation)
 vtr_fuzz(NAME serial_port_fuzz SOURCES fuzz/serial_port_fuzz.cpp DEPS serial-port
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME serial_port_bench SOURCES benchmarks/serial_port_bench.cpp DEPS serial-port)

@@ -48,6 +48,21 @@ inline constexpr vtr::error_domain write_error_domain{
     [](std::uint16_t why) noexcept { return describe(static_cast<write_error>(why)); }};
 constexpr const vtr::error_domain& domain_of(write_error) noexcept { return write_error_domain; }
 
+// Why an ask() did not ask.
+enum class ask_error : std::uint8_t {
+  never_quiet, // characters or noise came all the time: a device that sends by itself, or a bad
+               // wire
+};
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(ask_error) noexcept {
+  return "something sends on the serial port all the time";
+}
+constexpr vtr::errc to_errc(ask_error) noexcept { return vtr::errc::timed_out; }
+inline constexpr vtr::error_domain ask_error_domain{
+    "serial question",
+    [](std::uint16_t why) noexcept { return describe(static_cast<ask_error>(why)); }};
+constexpr const vtr::error_domain& domain_of(ask_error) noexcept { return ask_error_domain; }
+
 // How long `characters` take on the wire at `baud`, each of eleven bits. For a rate of 0, which is
 // one that nobody knows, it is that of 300 baud.
 [[nodiscard]] constexpr time::duration sending_time(std::uint32_t baud,

@@ -4736,7 +4736,12 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
         - [x] `co_await port.write("S\r\n")` does not hold the loop, and `ask()` gives the
               line that answers, over the PL011, the mini UART and the Cadence UART
               (decision 0273, items 13 and 14; `serial_port_write_test`,
-              `raspberry_pi_serial_port_test`, the example `parcel_scale`).
+              `serial_port_ask_test`, `raspberry_pi_serial_port_test`, the example
+              `parcel_scale`).
+          - [ ] A device that sends something behind each line's end (an ETX, a prompt)
+                and then pauses gives `read_line()` one line and none after it. Wanted a
+                field of `line_rules` that names the character; a guess would take the
+                rest of a cut line for a line.
           - [ ] A device that says "wait" (XON and XOFF, RTS and CTS) is not heard.
           - [ ] No image boots `parcel_scale`, and no real UART has sent with it. Wanted
                 a test on QEMU's Pi whose peer answers an `S`.

@@ -123,14 +123,14 @@ parcel is weighed and gets its label:
 ```cpp
 vtr::task<void> label_parcel(auto& time, auto& scale, auto& printer, int number) {
   std::array<char, 32> room;
-  const auto weight = co_await scale.ask(time, "S\r\n", room, seconds(2));
-  if (!weight) {
-    std::printf("parcel %d: the scale does not answer\n", number);
-    co_return;
-  }
-  const std::string label =
-      "Parcel " + std::to_string(number) + "\r\n" + std::string(*weight) + "\r\n";
   try {
+    const auto weight = co_await scale.ask(time, "S\r\n", room, seconds(2));
+    if (!weight) {
+      std::printf("parcel %d: the scale does not answer\n", number);
+      co_return;
+    }
+    const std::string label =
+        "Parcel " + std::to_string(number) + "\r\n" + std::string(*weight) + "\r\n";
     co_await printer.write(time, label);
     std::printf("parcel %d: %.*s\n", number, static_cast<int>(weight->size()), weight->data());
   } catch (const vtr::io_failure& failed) {
@@ -149,22 +149,38 @@ parcel 19: no label, the serial port sends nothing
 ```
 
 - **`ask` gives you the line that answers, or nothing.** Lines from before the question
-  are thrown away, so yesterday's weight is no answer. Be patient for longer than the
-  device ever takes: an answer that comes later is taken for the next question's. Two
-  tasks may ask: each waits until the other has its answer.
-- **Do not `ask` a scale that also sends by itself.** Any line that comes behind the
-  question is taken for the answer. Read such a scale with `read_line`.
+  are thrown away, so yesterday's weight is no answer. Two tasks may ask: each waits until
+  the other has its answer.
+- **It asks when nothing has come for a tenth of a second,** so that no rest of an answer
+  is taken for the next one. A program that asks once a second does not notice. One that
+  asks as fast as it can gets about eight answers a second.
 - **`write` sends all of the text, and your loop goes on meanwhile.** At 9600 baud a
   character takes a millisecond. It ends when the last one has left the pin. Two tasks may
   write: each text goes out whole, one after the other.
+- **To go on without waiting for the label, start a second task:**
+  `time.spawn(label_parcel(time, scale, printer, 17));`. The ports outlive it.
 - **`time` is your program's executor.** `pi::serial_port` on a Raspberry Pi knows it, and
   there it is `port.write(text)`.
-- **What you send stays alive until the call has ended.** A text made in the same
-  `co_await` does.
+- **What you send stays alive and unchanged until the call has ended.** A text made in the
+  same `co_await` does, and `label` above, which belongs to its task.
 - **With a token, `write` ends when you cancel it,** and says false. The device may have a
-  part of the text then.
+  part of the text then, or all of it. The next label may be printed on the rest of a cut
+  one, and a label that you write again may come twice: begin each with what your printer
+  takes for a new start.
 - **Nobody tells you that the printer is unplugged.** The characters go out all the same.
   If it matters, ask: most printers have a question for their state.
+
+### Can I trust an answer?
+
+A line does not say which question it answers. Three things make `ask` give you a wrong
+one that looks right:
+
+- **The scale also sends by itself.** A line of its own that comes behind the question is
+  taken for the answer. Read such a scale with `read_line`.
+- **The scale takes longer than your patience.** Its answer is then the next question's.
+  Be patient for longer than it ever takes: two seconds cost nothing when it is fast.
+- **The adapter sends an echo.** On two wires (RS-485) many hear what they send, and your
+  own `S` comes back as the answer. Switch the echo off.
 
 ### Can I trust a line?
 
@@ -317,6 +333,11 @@ sends too: `vtr/serial/sender.hpp`, with `broken_sender_promise` to try them.
   is not set up. A cable that is out does not do this.
 - **`ask` gives nothing, and the scale works:** it wants another question, or another line
   end behind it. Look into its book. Or the two wires are the wrong way round.
+- **"something sends on the serial port all the time" is thrown by `ask`:** the device
+  sends by itself, so read it with `read_line`. Or its wire picks up noise: `damaged`
+  grows then.
+- **`read_line` gives one line and no other, and `unfinished` grows:** the device sends
+  something behind each line's end, an ETX or a prompt. Use `ask`, or `take()`.
 - **A label has gaps:** the printer has no room for so much at once, and there is no flow
   control. Send less, or wait between labels.
 

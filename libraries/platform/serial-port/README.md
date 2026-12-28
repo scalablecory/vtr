@@ -24,7 +24,7 @@ those of three UARTs are in `hal/arm`, `hal/bcm2835` and `hal/cadence`.
 
 API: `vtr/serial/port.hpp` (`port`, `line_rules`, `line_stats`, `line_pause`),
 `vtr/serial/receiver.hpp` (`receiver`, `character`, `flaw`), `vtr/serial/sender.hpp`
-(`sender`, `write_error`, `sending_time`).
+(`sender`, `write_error`, `ask_error`, `sending_time`).
 
 ```cpp
 vtr::serial::port<vtr::arm::pl011::receiver<registers>> port(time, registers(at));
@@ -68,10 +68,12 @@ that is destroyed while it waits leaves the port. `stop()` resumes the task that
 
 `write()` and `ask()` borrow the text: it stays alive and unchanged until the call has
 ended (decision 0119). Each is a coroutine with a frame of its own, from where the
-program's frames come from. A write that is canceled, or destroyed, gives no further
-character to the UART; those that the UART holds still go out, so the device may have a
-part of the text. A port that is destroyed while a task is in any of the three calls
-panics: the task would go on with a port that is gone.
+program's frames come from. A write whose token was requested before its turn sends
+nothing. One that is canceled or destroyed later gives no further character to the UART;
+those that the UART holds still go out, so the device may have a part of the text, or all
+of it. A question that is given up still owes its answer: the port keeps until when, also
+over `stop()` and `start()`, and the next question waits. A port that is destroyed while a
+task is in any of the three calls panics: the task would go on with a port that is gone.
 
 ### Errors
 - `read_line` throws `state_conflict` (`closed`) when the port is not started, or was
@@ -82,8 +84,10 @@ panics: the task would go on with a port that is gone.
 - `write` and `ask` throw `io_failure` (`timed_out`, `write_error::stands_still`) when the
   UART sends nothing for as long as 128 characters take and `line_pause()` more, and
   `state_conflict` (`closed`) when the port is not started, or is stopped or started anew
-  meanwhile. The port is usable after both. `write` with a token gives false when that is
-  canceled, and `ask` gives nothing when no line came in time.
+  meanwhile. `ask` throws `io_failure` (`timed_out`, `ask_error::never_quiet`) too, when
+  the wire was not quiet for its pause and its patience, and has asked nothing then. The
+  port is usable after each. `write` with a token gives false when that is canceled, and
+  `ask` gives nothing when no line came in time.
 - Two tasks in `read_line` at once are a mistake in the program, and panic. So is one in
   `read_line` beside one in `ask`: a line does not say for whom it is. Several may write
   and ask: they take turns in the order in which they came, and a question's turn ends
@@ -96,7 +100,9 @@ panics: the task would go on with a port that is gone.
 | the size of a port, without its UART | 384 bytes |
 | `read_line`, in the frame of its caller | 64 bytes, 96 with a token; no frame of its own |
 | `write`, a frame of its own (64 bits) | 272 bytes with Clang, 552 with GCC, as `serial_port_write_test` has it; 8 more with a token |
-| `ask`, a frame of its own (64 bits) | 416 bytes with Clang, 1,032 with GCC |
+| `ask`, a frame of its own (64 bits) | 432 bytes with Clang, 1,032 with GCC |
+| silence on the wire before a question goes out | `line_pause()`, or `line_rules::pause`. A program that asks once a second waits for nothing; one that asks again at once has its answer after 127 ms, not 26 (4 characters each way at 9600 baud, a device that takes 20 ms) |
+| longest wait of an `ask` whose turn has come | the patience of the question before, that silence, and twice its own patience |
 | longest silence of the UART in a `write` | the time of 128 characters, and `line_pause()` more: 0.25 s at 9600 baud |
 | characters that one poll takes | 256 |
 | silence after `start()` until a line counts as whole (`line_pause`) | 100 ms, or four characters when they take longer (147 ms at 300 baud) |
@@ -124,7 +130,17 @@ One task reads at a time. The port belongs to one core, and to its loop.
   when that one is asked before it is here. Be patient for longer than the device ever
   takes. A device that numbers its answers settles it.
 - **A device that also sends unasked cannot be asked safely.** A line of its own that
-  comes behind the question is taken for the answer. Read such a device with `read_line`.
+  comes behind the question, or while it goes out, is taken for the answer. Read such a
+  device with `read_line`.
+- **An echo is taken for the answer.** On two wires (RS-485) many adapters hear what they
+  send, and the question comes back as a line. Switch the echo off at the adapter.
+- **A device that sends something behind each line's end gives `read_line` one line.** An
+  ETX or a prompt "> " and then a pause is the begin of a line that was cut, and what
+  follows is dropped as its rest: `unfinished` grows with each line. Asked with `ask`,
+  such a device answers each time; `take()` reads it by characters.
+- **The text behind a cut one may be joined to it.** Only the `write` that was canceled or
+  threw is told. A label printer may print the next label on the rest of the last: begin
+  each text with what your device takes for a new start.
 - **A write ends well with no device at the other end.** The wire does not say who hears
   it. Where that matters the device answers, and the program asks.
 
@@ -143,9 +159,12 @@ One task reads at a time. The port belongs to one core, and to its loop.
 - `serial_port_fuzz`: the same check, on any stream, with pauses, a cable that goes out
   and in, stops and starts, a UART that keeps characters for a while as a PL011 does, and
   a loop that stands still. It says in its header what it forgives.
-- `serial_port_write_test` (23 cases): when a write ends, the loop beside it, a UART that
+- `serial_port_write_test` (26 cases): when a write ends, the loop beside it, a UART that
   stands still at each moment, a token, a stop, a start and a destroyed task, several
-  writers in random order, the answers and silences of `ask`, and questions in turns.
+  writers in random order, and questions in turns.
+- `serial_port_ask_test` (11 cases): each way in which an answer can be left over for the
+  next question, and random wires on which all of them happen: an answer belongs to the
+  question that was asked, or came later than its patience.
 - The drivers of three UARTs pass both contracts of `testing/contract.hpp` on their
   models: `arm_pl011_receiver_test`, `bcm2835_uart_receiver_test`, `cadence_test`.
 - `kernel_scale_display_qemu` reads lines on QEMU's Raspberry Pi 3B, with the first one

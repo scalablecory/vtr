@@ -55,6 +55,12 @@ struct bench {
     return serial::testing::character_time(wire.rate) * count;
   }
   task<void> sleep(duration time_long) { (void)co_await time.sleep_for(time_long); }
+  // As a program that paints: the world goes on, and nobody looks at the port. One wait() of the
+  // world goes to its next event only.
+  void holds_the_loop(duration time_long) {
+    for (const instant until = world.now() + time_long; world.now() < until;)
+      world.wait(until);
+  }
 
   task<end> write(std::string_view text, vtr::io::cancel_token stop = {}) {
     try {
@@ -206,7 +212,8 @@ TEST_CASE("serial port write: a loop that is busy for a second does not make a f
     std::vector<end> ends;
     at.time.spawn(at.note(what, ends));
     co_await at.sleep(milliseconds(3));
-    at.world.wait(at.world.now() + seconds(1)); // the UART sends on; nobody looks
+    at.holds_the_loop(seconds(1));               // the UART sends on; nobody looks
+    CHECK_EQ(at.wire.heard, what.substr(0, 16)); // what it held
     while (ends.empty())
       co_await at.sleep(milliseconds(1));
     CHECK(ends[0] == end::whole);
@@ -244,6 +251,26 @@ TEST_CASE("serial port write: a token ends it at each moment, and the next text 
   }
   CHECK(in_the_middle);
   CHECK(at_the_end);
+}
+
+TEST_CASE("serial port write: a token that was requested before its turn sends nothing") {
+  bench on;
+  const std::string text = long_text(100);
+  on.run([](bench& at, std::string_view what) -> task<void> {
+    vtr::io::cancel_source stop;
+    stop.request_cancel();
+    const end alone = co_await at.write("label", stop.token());
+    CHECK(alone == end::canceled);
+    co_await at.sleep(milliseconds(50));
+    CHECK_EQ(at.wire.heard, "");
+    std::vector<end> ends;
+    at.time.spawn(at.note(what, ends));
+    co_await at.time.yield();
+    const end behind = co_await at.write("label", stop.token());
+    CHECK(behind == end::canceled);
+    co_await at.sleep(milliseconds(150));
+    CHECK_EQ(at.wire.heard, what);
+  }(on, text));
 }
 
 TEST_CASE("serial port write: a stop, and a start behind it, end it with closed") {
@@ -389,8 +416,7 @@ TEST_CASE("serial port ask: the answer is the line that comes after the question
     weight = co_await at.port.ask(at.time, "S\r\n", room, seconds(1));
     REQUIRE(weight.has_value());
     CHECK_EQ(*weight, "S S  12.50 kg");
-    CHECK_EQ(at.port.stats().cut, 1u);
-    CHECK_EQ(at.port.stats().dropped(), 1u);
+    CHECK_EQ(at.port.stats().dropped(), 0u); // they were whole, and nobody's
   }(on));
 }
 
@@ -413,6 +439,47 @@ TEST_CASE("serial port ask: a line that comes while the question waits for its t
     CHECK_EQ(*weight, "S S  12.50 kg");
     CHECK((ends == std::vector<end>{end::whole}));
   }(on, label));
+}
+
+TEST_CASE("serial port ask: an old line that is still in the UART is no answer") {
+  bench on;
+  on.run([](bench& at) -> task<void> {
+    at.wire.on_line = [&at](std::string_view) {
+      at.world.after(milliseconds(30), [&at] { at.wire.sends(at.world, "12.50 kg\r\n"); });
+    };
+    co_await at.sleep(seconds(1));
+    at.wire.sends(at.world, "99.99 kg\r\n");
+    at.holds_the_loop(milliseconds(50));
+    std::array<char, 32> room;
+    const auto weight = co_await at.port.ask(at.time, "S\r\n", room, seconds(1));
+    REQUIRE(weight.has_value());
+    CHECK_EQ(*weight, "12.50 kg");
+  }(on));
+}
+
+TEST_CASE("serial port ask: right behind a reader that was canceled it asks, and panics not") {
+  bench on;
+  on.run([](bench& at) -> task<void> {
+    at.wire.on_line = [&at](std::string_view) {
+      at.world.after(milliseconds(30), [&at] { at.wire.sends(at.world, "12.50 kg\r\n"); });
+    };
+    co_await at.sleep(seconds(1));
+    vtr::io::cancel_source stop;
+    bool ended = false, had_a_line = false;
+    at.time.spawn([](bench& of, vtr::io::cancel_token until, bool& over, bool& line) -> task<void> {
+      std::array<char, 32> room;
+      line = (co_await of.port.read_line(room, until)).has_value();
+      over = true;
+    }(at, stop.token(), ended, had_a_line));
+    co_await at.sleep(milliseconds(10));
+    stop.request_cancel();
+    CHECK(!ended);
+    std::array<char, 32> room;
+    const auto weight = co_await at.port.ask(at.time, "S\r\n", room, seconds(1));
+    CHECK(weight == "12.50 kg");
+    CHECK(ended);
+    CHECK(!had_a_line);
+  }(on));
 }
 
 TEST_CASE("serial port ask: questions of several tasks take turns, each until its answer") {
@@ -438,9 +505,12 @@ TEST_CASE("serial port ask: questions of several tasks take turns, each until it
     at.time.spawn(asks(at, "B\r\n", order));
     at.time.spawn(at.note("[label]\r\n", ends));
     at.time.spawn(asks(at, "C\r\n", order));
-    co_await at.sleep(milliseconds(150));
+    co_await at.sleep(milliseconds(120));
+    CHECK_EQ(order, "it is A;");
+    CHECK_EQ(at.wire.heard, "A\r\n"); // B waits until the wire was quiet for a tenth of a second
+    co_await at.sleep(milliseconds(80));
     CHECK_EQ(at.wire.heard, "A\r\nB\r\n"); // the rest waits for B's patience
-    co_await at.sleep(milliseconds(350));
+    co_await at.sleep(milliseconds(300));
     CHECK_EQ(order, "it is A;none for B;it is C;");
     CHECK_EQ(at.wire.heard, "A\r\nB\r\n[label]\r\nC\r\n");
     CHECK((ends == std::vector<end>{end::whole}));

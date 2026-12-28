@@ -845,30 +845,27 @@ vtr::task<void> weigh_parcels(auto& scanner, auto& scale, text::grid& page,
     if (!code->good()) {
       page.write("Please scan the last parcel again.", {text::color::bright_red});
     } else {
-      const auto answer = co_await scale.ask("S\r\n", answer_room, seconds(2));
-      const std::string_view weight = answer ? weight_in(*answer) : std::string_view{};
       page.write(code->text(), {text::color::bright_white});
       page.write("  ", {});
-      if (!weight.empty())
-        page.write(weight, {text::color::bright_green});
-      else
-        page.write(answer ? "No weight yet. Scan it once more." : "The scale does not answer.",
-                   {text::color::bright_red});
+      try {
+        const auto answer = co_await scale.ask("S\r\n", answer_room, seconds(2));
+        const std::string_view weight = answer ? weight_in(*answer) : std::string_view{};
+        if (!weight.empty())
+          page.write(weight, {text::color::bright_green});
+        else
+          page.write(answer ? "No weight yet. Scan it once more." : "The scale does not answer.",
+                     {text::color::bright_red});
+      } catch (const vtr::io_failure& failed) { // "the serial port sends nothing", say
+        page.write(failed.what(), {text::color::bright_red});
+      }
     }
     page.end_line();
     page.paint();
   }
 }
 
-vtr::task<void> pack(auto& computer, auto& scanner, auto& scale, text::grid& page,
-                     vtr::io::cancel_token stop) {
-  try {
-    co_await weigh_parcels(scanner, scale, page, stop);
-  } catch (const vtr::failure& failed) { // "the serial port sends nothing", say
-    page.status(failed.what(), {text::color::bright_white, text::color::red});
-    page.paint();
-  }
-  co_await computer.time().sleep_until(vtr::time::instant::max(), stop); // it stays on the screen
+vtr::task<void> pack(auto& scanner, auto& scale, text::grid& page, vtr::io::cancel_token stop) {
+  co_await weigh_parcels(scanner, scale, page, stop);
   co_await scanner.close();
 }
 
@@ -883,7 +880,7 @@ void packing_table(auto& computer, vtr::io::cancel_token stop = {}) {
   usb.start();
   scanner.start();
   scale.start();
-  computer.run(pack(computer, scanner, scale, screen.page(), stop));
+  computer.run(pack(scanner, scale, screen.page(), stop));
 }
 ```
 

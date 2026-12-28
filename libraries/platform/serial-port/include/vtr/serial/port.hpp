@@ -19,7 +19,9 @@
 //   too_long    it is longer than `room`, or than the port's own memory.
 //   unfinished  it stopped in the middle for line_pause(). Its cable was pulled, or this device
 //               makes such a pause in each line and needs line_rules::pause. What follows is
-//               taken for the rest of it.
+//               taken for the rest of it. So a device that sends something behind each line's end
+//               (an ETX, a prompt) and then pauses gives one line, and none after it: read it with
+//               take(), or ask() it.
 //   no_room     the port's memory was full of lines that nobody has read.
 // After a dropped line the port begins anew behind the next line end, never in the middle. So a
 // fault at the end of a line costs the next one too, however late that comes: a damaged LF behind a
@@ -148,28 +150,43 @@ public:
   // Throws: `io_failure` (timed_out, write_error::stands_still) when the UART sends nothing for as
   // long as 128 characters take and line_pause() more; `state_conflict` (closed) when the port is
   // not started, or is stopped or started anew meanwhile, which is told at the next look. After
-  // both, the device may have a part of the text.
+  // both, the device may have a part of the text, or get it later, or all of it: what the UART
+  // holds goes out when it can. So a text that is written again may be printed twice, and a device
+  // may take the next text for the rest of a cut one: only this call is told.
   template <io::timer_service Time>
   [[nodiscard]] task<void> write(Time& time, std::string_view text)
     requires sender<Uart>;
-  // The same, and false once `stop` was requested: the device may have a part of the text, and what
-  // the UART holds still goes out. True: all of it was sent.
+  // The same, and false once `stop` was requested. Nothing was sent when that was before its turn;
+  // else the device may have a part of the text or all of it, as above. True: all of it was sent.
   template <io::timer_service Time>
   [[nodiscard]] task<bool> write(Time& time, std::string_view text, io::cancel_token stop)
     requires sender<Uart>;
 
   // Sends `question` and gives the next line that comes after it, in `room`, or nothing when none
-  // has come `patience` after the question was out. `question` and `room` outlive the call. Several
-  // tasks may ask, and others write: each has its turn, and a question's ends with its answer or
-  // its patience. So nothing goes out between a question and its answer, and a write() may wait for
-  // that long. Lines that came before its turn are thrown away, and one that is on its way then is
-  // dropped (`cut`). Right after a start() it waits for line_pause() first, as an answer would be
-  // taken for the rest of a line. A DEVICE THAT ALSO SENDS UNASKED CANNOT BE ASKED SAFELY: a line
-  // of its own that comes behind the question is taken for the answer. Read such a device with
-  // read_line(). AN ANSWER THAT COMES LATER THAN `patience` IS THE NEXT QUESTION'S, when that one
-  // is asked before it is here: be patient for longer than the device ever takes. Throws: as
-  // write(). Panics when another task is in read_line(), and that one does when an ask() waits for
-  // its answer: a line has no name on it, and one of the two would get the other's.
+  // has come `patience` after the question was out. `question` and `room` outlive the call, and
+  // `question` stays as it is.
+  //
+  // Several tasks may ask, and others write: each has its turn, and a question's ends with its
+  // answer or its patience. A write() behind it may wait for that long.
+  //
+  // A question goes out only on a quiet wire that owes nothing: when the question before has its
+  // answer or its patience is over, also when that one's task is gone, and when nothing has come
+  // for line_pause() (or line_rules::pause). What came until then is thrown away: old lines, the
+  // second line of an answer, what a device sends behind a line's end. So it asks some eight times
+  // a second at most. The bound: the patience of the question before, then line_pause() and its own
+  // patience until the wire is quiet, then its patience again.
+  //
+  // A line has no name on it. What the port cannot tell from the answer:
+  //  - a line that the device sends by itself, behind the question or while it goes out. A device
+  //    that also sends unasked cannot be asked safely: read it with read_line().
+  //  - an echo. On two wires (RS-485) many adapters hear what they send, and the question comes
+  //    back as the answer. Switch the echo off.
+  //  - an answer that comes later than its patience, when the next question is out by then: be
+  //    patient for longer than the device ever takes.
+  //
+  // Throws: `io_failure` (timed_out, ask_error::never_quiet) when the wire was not quiet within the
+  // bound, and nothing was asked; else as write(). Panics when another task is in read_line(), and
+  // that one does when an ask() waits for its answer: one of the two would get the other's line.
   template <io::timer_service Time>
   [[nodiscard]] task<std::optional<std::string_view>>
   ask(Time& time, std::string_view question, std::span<char> room, time::duration patience)
@@ -235,11 +252,17 @@ private:
   // Whole lines, each with a '\n' behind it, then the one that is coming. These count up and wrap:
   // from head_ to whole_ are lines to give, to line_ are lines whose batch may still turn out bad
   // (a batch is what was taken since the UART last had nothing), and to tail_ is the one coming.
-  std::uint32_t head_ = 0, whole_ = 0, line_ = 0, tail_ = 0;
+  using count = std::conditional_t<(Characters <= 32'768), std::uint16_t, std::uint32_t>;
+  count head_ = 0, whole_ = 0, line_ = 0, tail_ = 0;
   bool listening_ = false;
   bool settling_ = false; // no good character has come since start(), and settled() is not reached
   bool dropping_ = false; // until the next line end
   bool after_cr_ = false; // an LF now belongs to the CR before it
+  // The last ask()'s, kept here since its task may be gone, and the port started anew, while its
+  // answer is still to come: until when it may. While unsent_, when nobody has seen yet that the
+  // question is out, it is that long after instant{}.
+  bool unsent_ = false;
+  time::instant owed_{};
   line_stats stats_{};
   std::array<char, Characters> kept_;
 };

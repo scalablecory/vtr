@@ -21,14 +21,14 @@ using vtr::time::seconds;
 // guide: label
 vtr::task<void> label_parcel(auto& time, auto& scale, auto& printer, int number) {
   std::array<char, 32> room;
-  const auto weight = co_await scale.ask(time, "S\r\n", room, seconds(2));
-  if (!weight) {
-    std::printf("parcel %d: the scale does not answer\n", number);
-    co_return;
-  }
-  const std::string label =
-      "Parcel " + std::to_string(number) + "\r\n" + std::string(*weight) + "\r\n";
   try {
+    const auto weight = co_await scale.ask(time, "S\r\n", room, seconds(2));
+    if (!weight) {
+      std::printf("parcel %d: the scale does not answer\n", number);
+      co_return;
+    }
+    const std::string label =
+        "Parcel " + std::to_string(number) + "\r\n" + std::string(*weight) + "\r\n";
     co_await printer.write(time, label);
     std::printf("parcel %d: %.*s\n", number, static_cast<int>(weight->size()), weight->data());
   } catch (const vtr::io_failure& failed) {
