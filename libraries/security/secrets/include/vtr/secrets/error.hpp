@@ -1,0 +1,93 @@
+// Why a secret was not read, kept or asked for. The texts are for whoever runs the program and
+// say what that person can do; a program says beside them which file it meant.
+#pragma once
+
+#include <cstdint>
+#include <vtr/core/failure.hpp>
+
+namespace vtr::secrets {
+
+// Beside each, the kind that is thrown with it, and its `errc` where that is not the kind's usual.
+enum class error : std::uint8_t {
+  not_there,       // state_conflict (not_found)
+  already_there,   // state_conflict (exists)
+  cannot_read,     // io_failure
+  empty,           // malformed_data
+  too_long,        // malformed_data
+  nothing_to_keep, // invalid_argument
+  others_can_use,  // state_conflict (authentication)
+  no_rights_here,  // io_failure (unsupported)
+  cannot_write,    // io_failure
+  disk_full,       // out_of_space
+  perhaps_lost,    // io_failure
+  no_answer,       // io_failure
+  would_show,      // io_failure (unsupported)
+  answer_too_long, // invalid_argument
+  not_text,        // invalid_argument
+  several_lines,   // invalid_argument
+  not_the_same,    // invalid_argument
+};
+
+constexpr auto errors_of(error) noexcept {
+  using enum error;
+  return list_errors<error>(
+      "secrets",
+      {{not_there, "the file with the secret is not there"},
+       {already_there, "a file of this name is there already, and was left as it is"},
+       {cannot_read, "the file is there and cannot be read: it may be somebody else's, a folder, "
+                     "or a link that leads nowhere"},
+       {empty, "the file with the secret is empty: take the copy, or remove the file if nothing "
+               "was ever made with it"},
+       {too_long, "the file is too long to be the secret"},
+       {nothing_to_keep, "the secret is empty, so there is nothing to keep, and no file was made"},
+       {others_can_use,
+        "others on this computer can read or change the file with the secret. Take that right "
+        "away: chmod 600 FILE, or on Windows icacls FILE /inheritance:r /grant:r YOU:F. Where it "
+        "is meant so, as in a container, the program can take it with secrets::read"},
+       {no_rights_here, "this disk knows no rights, as a USB stick does not, so everybody could "
+                        "read the secret: no file was made"},
+       {cannot_write, "the file cannot be written: its folder must be there, and allow this "
+                      "program to make files"},
+       {disk_full, "the disk is full, so nothing was kept"},
+       {perhaps_lost, "the file is written, but the system does not say that it would still be "
+                      "there after a power cut"},
+       {no_answer, "nothing was typed or given where the program asked for it"},
+       {would_show, "this terminal would show the passphrase while it is typed, so it was not "
+                    "asked for"},
+       {answer_too_long, "the passphrase is longer than 1024 bytes, and was not taken"},
+       {not_text, "a key was pressed, or something pasted, that is no letter: nothing was taken"},
+       {several_lines, "several lines were pasted, and nothing of them was taken"},
+       {not_the_same, "the passphrase was not typed twice the same, so nothing was made"}});
+}
+constexpr errc to_errc(error why) noexcept {
+  switch (why) {
+  case error::not_there:
+    return errc::not_found;
+  case error::already_there:
+    return errc::exists;
+  case error::others_can_use:
+    return errc::authentication; // nobody can say whose secret it is by now
+  case error::empty:
+  case error::too_long:
+    return errc::malformed;
+  case error::no_rights_here:
+  case error::would_show:
+    return errc::unsupported;
+  case error::disk_full:
+    return errc::no_space;
+  case error::nothing_to_keep:
+  case error::answer_too_long:
+  case error::not_text:
+  case error::several_lines:
+  case error::not_the_same:
+    return errc::invalid_argument;
+  case error::cannot_read:
+  case error::cannot_write:
+  case error::perhaps_lost:
+  case error::no_answer:
+    break;
+  }
+  return errc::io_failure;
+}
+
+} // namespace vtr::secrets

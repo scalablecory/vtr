@@ -10,9 +10,9 @@ PTRACE_TRACEME, PTRACE_SYSCALL = 0, 24  # linux/ptrace.h
 
 def rights_at_each_stop(command, folder, file, changed_to=None):
     """Runs `command` in `folder`, and stops it before and after each call of the system: its
-    status, and the set of rights that `file` had at any of these stops, for a user who hides
-    nothing (umask 0). The file gets the rights `changed_to` as soon as it is there, as if its
-    disk knew no others."""
+    status, and the set of rights that `file`, or a file beside it whose name goes on after that
+    one, had at any of these stops, for a user who hides nothing (umask 0). They get the rights
+    `changed_to` as soon as they are there, as if their disk knew no others."""
     file = pathlib.Path(file)
     ptrace = ctypes.CDLL(None, use_errno=True).ptrace
     ptrace.argtypes = [ctypes.c_long, ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p]
@@ -36,10 +36,12 @@ def rights_at_each_stop(command, folder, file, changed_to=None):
         _, status = os.waitpid(child, 0)
         if not os.WIFSTOPPED(status):
             return os.waitstatus_to_exitcode(status), seen
-        if file.exists():
-            seen.add(file.stat().st_mode & 0o777)
+        # The child stands still, so what is listed is there. A name that begins like the file's is
+        # a file that gets its name at the end.
+        for one in file.parent.glob(file.name + '*'):
+            seen.add(one.stat().st_mode & 0o777)
             if changed_to is not None:
-                file.chmod(changed_to)
+                one.chmod(changed_to)
         stopped = os.WSTOPSIG(status)
         ptrace(PTRACE_SYSCALL, child, None, None if stopped == signal.SIGTRAP else stopped)
 
@@ -59,6 +61,6 @@ def show_rights(command, folder, file):
                          % (ended, file.name, [oct(r) for r in rights]))
     file.unlink()
     ended, _ = rights_at_each_stop(command, folder, file, changed_to=0o777)
-    if ended != 1 or file.exists():
+    if ended != 1 or any(file.parent.glob(file.name + '*')):
         raise SystemExit('%s is there for others to read, and it ended with %d'
                          % (file.name, ended))
