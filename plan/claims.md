@@ -533,6 +533,12 @@ Claude's reading, the protocol both leads follow:
     `platforms/aarch64-kernel/demo/guides_{desk,library,usb}_demo.cpp`, which
     `pi::computer` would replace. May we rewrite those three files and their `SOURCES` and
     `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
+- **PC lead, a hundred names at once, and every printer found** (2026-12-28, 12m's open
+  sub-items under "Five of our loops say more than is so" and decision 0261's G; may take
+  decision 0281): many lookups at once without a socket for each, a search that says
+  whom it left out and misses less in a bad network, NSEC, when a patience begins. In
+  `libraries/net/dns`, `mdns`, `neighbors`, `net-config`, `net-config-testing`,
+  `web-client`. Nothing in `netstack`: its limit of 16 UDP sockets stays your question.
 - **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`, may
   take decision 0279): a key read, or made and kept, in one call; a file locked with a
   passphrase (Argon2id, its memory the caller's);
