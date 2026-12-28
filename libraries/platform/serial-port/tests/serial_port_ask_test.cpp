@@ -163,6 +163,22 @@ TEST_CASE("serial ask: an answer that came while the loop was busy is not the ne
   }
 }
 
+TEST_CASE("serial ask: a late answer costs the next question, and no other") {
+  table at;
+  int asked = 0;
+  at.wire.on_line = [&](std::string_view question) { // the first takes too long, all others 180 ms
+    at.after(milliseconds(++asked == 1 ? 250 : 180),
+             "A" + std::string(question.substr(1)) + "\r\n");
+  };
+  at.run([](table& t) -> task<void> {
+    co_await t.sleep(seconds(1));
+    CHECK_EQ(co_await t.ask("Q1\r\n", milliseconds(200)), "nothing");
+    CHECK_EQ(co_await t.ask("Q2\r\n", milliseconds(200)), "A1"); // which no port can tell
+    CHECK_EQ(co_await t.ask("Q3\r\n", milliseconds(200)), "A3");
+    CHECK_EQ(co_await t.ask("Q4\r\n", milliseconds(200)), "A4");
+  }(at));
+}
+
 TEST_CASE("serial ask: the second line of an answer is nobody's") {
   for (const int gap : {0, 5, 20, 90}) {
     table at;
@@ -286,18 +302,23 @@ struct random_wire {
   }
 
   void hears(std::string_view text) {
-    const auto found = text.find('Q'); // behind what a cut text left
+    const auto found = text.rfind('Q'); // behind what a cut text left
     if (found == std::string_view::npos)
       return;
     const std::string name(text.substr(found + 1));
-    if (likely(how.silent))
+    // Two late ones in a row, or one that is later than another patience, are taken for more than
+    // one question's: the port cannot know which of the two is still to come.
+    const bool may_be_late = !missed;
+    missed = likely(how.silent);
+    if (missed)
       return;
     const duration answer_takes = sending("A" + name + "\r\n");
     // Within its patience, whole; or later.
     const duration in_time = milliseconds(patience_ms) - answer_takes - milliseconds(5);
     duration later = up_to(static_cast<std::uint64_t>(in_time.ns / 1'000'000));
-    if (likely(how.late)) {
-      later = milliseconds(patience_ms) + up_to(400);
+    if (may_be_late && likely(how.late)) {
+      missed = true;
+      later = milliseconds(patience_ms) + up_to(patience_ms);
       last_late = std::max(last_late, at.on.world.now() + later + answer_takes + milliseconds(100));
     }
     std::string tail = likely(how.tail) ? (likely(0.5) ? "\x03" : "> ") : "";
@@ -381,6 +402,7 @@ struct random_wire {
   table at;
   habits how;
   instant last_late{}; // until when a late answer may still be on the wire
+  bool missed = false; // the last question had no answer in time
   int ended = 0, answered = 0;
 };
 

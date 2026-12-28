@@ -86,7 +86,7 @@ auto port<Uart, Characters>::exchange(Time& time, std::string_view text, io::can
         vtr::raise<vtr::io_failure>(write_error::stands_still);
       }
       if (!unsent_ && line_ != head_)
-        owed_ = {}; // that was the answer
+        answered();
       head_ = whole_ = line_;
 
       const time::instant quiet = last_ + pause_;
@@ -107,7 +107,8 @@ auto port<Uart, Characters>::exchange(Time& time, std::string_view text, io::can
     // What stood behind the last line's end begins no line.
     tail_ = line_;
     settling_ = dropping_ = after_cr_ = false;
-    unsent_ = true;
+    doubted_ = unanswered_;
+    unsent_ = unanswered_ = true;
     owed_ = time::instant{} + reply.patience;
     last = time.now();
   }
@@ -141,7 +142,7 @@ auto port<Uart, Characters>::exchange(Time& time, std::string_view text, io::can
     const typename Time::deadline bound(time, late, owed_);
     const auto line = co_await read_line(reply.room, late.token());
     if (line)
-      owed_ = {};
+      answered();
     co_return line;
   } else if constexpr (std::same_as<Result, bool>) {
     co_return true;

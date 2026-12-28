@@ -121,13 +121,15 @@ than whether it works: what does the person see when it does not?
   lines, the second line of an answer, an ETX or a prompt behind a line's end. That costs
   a program which asks again at once a tenth of a second for each question, and one that
   asks once a second nothing. The alternative, to take the first line at once, gave the
-  weight of one parcel to the next. A wire that is never quiet is a failure of its own,
-  since its cure is another than that of a silent device; that a device is silent is an
-  outcome. What no port can tell: an answer that comes later than its patience, a line
-  that the device sends unasked behind the question, and an echo. Tasks that ask or write
-  take turns in the order in which they came, and a question's turn ends with its answer
-  or its patience: two tasks that ask one scale is what a person writes. A `read_line()`
-  beside an `ask()` panics, since a line does not say for whom it is.
+  weight of one parcel to the next. Behind a question that had no answer, the first line
+  pays nothing, and the patience is waited out: else one late answer gives each parcel
+  from then on the weight of the one before. A wire that is never quiet is a failure of
+  its own, since its cure is another than that of a silent device; that a device is silent
+  is an outcome. What no port can tell: an answer that comes later than its patience, a
+  line that the device sends unasked behind the question, and an echo. Tasks that ask or
+  write take turns in the order in which they came, and a question's turn ends with its
+  answer or its patience: two tasks that ask one scale is what a person writes. A
+  `read_line()` beside an `ask()` panics, since a line does not say for whom it is.
 
 ### What each costs
 

@@ -127,8 +127,11 @@ One task reads at a time. The port belongs to one core, and to its loop.
   damaged LF behind a good CR may be the first character of a line. So may a character
   that waited in the UART at `start()`.
 - **An answer that comes after the patience of `ask()`** is taken for the next question's,
-  when that one is asked before it is here. Be patient for longer than the device ever
-  takes. A device that numbers its answers settles it.
+  when that one is asked before it is here. The port then waits out the patience of that
+  one too, so the question behind it has its own answer. When the device is late by more
+  than another patience, or twice in a row, each question may get the answer before its
+  own, until the program pauses. Be patient for longer than the device ever takes. A
+  device that numbers its answers settles it.
 - **A device that also sends unasked cannot be asked safely.** A line of its own that
   comes behind the question, or while it goes out, is taken for the answer. Read such a
   device with `read_line`.
@@ -162,7 +165,7 @@ One task reads at a time. The port belongs to one core, and to its loop.
 - `serial_port_write_test` (26 cases): when a write ends, the loop beside it, a UART that
   stands still at each moment, a token, a stop, a start and a destroyed task, several
   writers in random order, and questions in turns.
-- `serial_port_ask_test` (11 cases): each way in which an answer can be left over for the
+- `serial_port_ask_test` (12 cases): each way in which an answer can be left over for the
   next question, and random wires on which all of them happen: an answer belongs to the
   question that was asked, or came later than its patience.
 - The drivers of three UARTs pass both contracts of `testing/contract.hpp` on their

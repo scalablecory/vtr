@@ -182,7 +182,10 @@ public:
   //  - an echo. On two wires (RS-485) many adapters hear what they send, and the question comes
   //    back as the answer. Switch the echo off.
   //  - an answer that comes later than its patience, when the next question is out by then: be
-  //    patient for longer than the device ever takes.
+  //    patient for longer than the device ever takes. One that is late by less than another
+  //    patience costs that one question alone: when a question had no answer, the port waits out
+  //    the patience of the next one, also when a line came. Later ones, or two in a row, may cost
+  //    each question behind them, until the program lets the device catch up.
   //
   // Throws: `io_failure` (timed_out, ask_error::never_quiet) when the wire was not quiet within the
   // bound, and nothing was asked; else as write(). Panics when another task is in read_line(), and
@@ -240,6 +243,12 @@ private:
   template <class Result, class Reply, io::timer_service Time>
   task<Result> exchange(Time& time, std::string_view text, io::cancel_token stop, Reply reply);
 
+  // A line has come behind the last question.
+  void answered() noexcept {
+    unanswered_ = false;
+    if (!doubted_)
+      owed_ = {};
+  }
   // While settling_: when a silent line shows that no line was cut.
   [[nodiscard]] time::instant settled() const noexcept { return last_ + line_pause(uart_.baud()); }
 
@@ -262,6 +271,11 @@ private:
   // answer is still to come: until when it may. While unsent_, when nobody has seen yet that the
   // question is out, it is that long after instant{}.
   bool unsent_ = false;
+  bool unanswered_ = false; // no line has come since that question went out
+  // The question before it was unanswered_ when it went out. So a line may be the late answer to
+  // that one, and pays nothing: else each question from then on would get the answer before its
+  // own.
+  bool doubted_ = false;
   time::instant owed_{};
   line_stats stats_{};
   std::array<char, Characters> kept_;
