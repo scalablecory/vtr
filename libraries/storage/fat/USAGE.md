@@ -614,11 +614,11 @@ one more after 170 small files:
 and in a directory:
     saved
 pulled out:
-    the disk failed to read or write: see that it is still connected, and try again
+    the disk failed to read or write: see that it is still connected, and try again; if it goes on, a part of it is lost: the call that ends in from_copies() reads the rest
 put in again:
     the volume was not unmounted properly the last time: it needs a repair before anything can be written
 bad sectors:
-    the disk failed to read or write: see that it is still connected, and try again
+    the disk failed to read or write: see that it is still connected, and try again; if it goes on, a part of it is lost: the call that ends in from_copies() reads the rest
 a small file, elsewhere:
     saved
 ```

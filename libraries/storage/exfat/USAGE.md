@@ -292,7 +292,7 @@ formatted with FAT since:
 never formatted:
     no exFAT volume was found here: the disk may be empty, or hold another file system
 with a start that broke:
-    the disk failed to read or write: see that it is still connected, and try again
+    the disk failed to read or write: see that it is still connected, and try again; if it goes on, a part of it is lost: the call that ends in from_copies() reads the rest
 ```
 
 **None of them is formatted.** When `mount_first` fails, the card is new, or damaged, or

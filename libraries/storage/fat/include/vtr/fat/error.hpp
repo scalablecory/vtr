@@ -9,7 +9,8 @@ namespace vtr::fat {
 
 // Why an operation failed. After io, try again; after writes_lost, never.
 enum class error : std::uint8_t {
-  io = 1,      // the device failed a request; the volume still has what it was to write
+  io = 1,      // the device failed a request; the volume still has what it was to write. When a
+               // sector is lost for good: volume::mount_from_copies() reads the files around it
   not_fat,     // no FAT boot sector, or a BPB with values out of range
   unsupported, // a sector size other than the device's block size, ...
   corrupt,     // a structure that cannot be right (a chain loop, a cluster out of range)
@@ -37,8 +38,9 @@ enum class error : std::uint8_t {
 // What happened, for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
   switch (why) {
-  case error::io:
-    return "the disk failed to read or write: see that it is still connected, and try again";
+  case error::io: // `drive` gives this text too: its call is open_from_copies()
+    return "the disk failed to read or write: see that it is still connected, and try again; if it "
+           "goes on, a part of it is lost: the call that ends in from_copies() reads the rest";
   case error::not_fat:
     return "no FAT volume was found here: the disk may be empty, or hold another file system";
   case error::unsupported:
