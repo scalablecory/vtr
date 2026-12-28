@@ -537,15 +537,13 @@ auto basic_drive<D, System, Clock>::send_again() -> task<cause> {
   std::array<std::uint64_t, most_unsafe> all;
   const std::size_t count = std::min(volume_.unsafe_sectors(all), all.size());
   const std::uint32_t size = window_.geometry().block_size;
-  const auto sector = work().first(size);
   for (const std::uint64_t lba : std::span(all).first(count)) {
-    const auto got = co_await window_.read_blocks(lba, 1, vtr::lease::borrow(sector));
-    if (!got.status) {
+    if (co_await read_first_block(lba)) {
       if (const cause failed = co_await same_medium(true))
         co_return failed;
       continue; // the disk shows nothing there, and whoever reads it will see that
     }
-    vtr::lease shown = vtr::lease::borrow(sector);
+    vtr::lease shown = vtr::lease::borrow(sectors().first(size));
     shown.commit(size);
     const auto put = co_await window_.write_blocks(lba, std::move(shown));
     if (!put.status)

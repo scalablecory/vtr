@@ -399,6 +399,34 @@ Read on 2026-12-24; nothing is copied.
   task is gone. No pool is needed, which this record had, and no object that outlives the
   request.
 
+### A second copy
+
+- **20. A volume that writes never reads from a copy, and a volume that reads from a copy
+  never writes.** FAT32 and exFAT have their first block twice, and FAT its table. A copy
+  can be older than what it stands for, or of a volume that was there before.
+  - `load()` and `append()` take none of the first block's: they refuse with
+    `first_block_lost`, and the text names the call that helps. Reading by it unasked, as
+    this item had it first, gave the files of a disk's earlier owner as this one's.
+  - `open_from_copies()` reads by every copy and is never written to. The caller has said
+    that wrong bytes are better than none.
+  - `repair_from_copies()` is for a card that nobody else has used since. It writes the
+    first block only when the whole volume fits it.
+  - A lost sector of FAT's first table is written again unasked in one case: the second
+    table with all directories is a state that a cut of this library's own leaves. A dry
+    pass of the checker shows that before anything is written.
+  - What it costs a program, in bytes of code over the same program before this item
+    (Clang 20, x86-64):
+
+    | | FAT | exFAT |
+    |---|---|---|
+    | calls `append()` | +39,760 | +18,144 |
+    | calls `load()` alone | +8,400 | +7,472 |
+
+    On FAT 9,918 of it are the dry pass, a second instantiation of the checker that has no
+    code that writes. The alternative was one checker with a flag at run time. It would
+    be smaller (not built, so not measured), and then only a condition stands between a look at a failing card and a
+    write to it.
+
 ### What a call that waits costs
 
 All of these throw their failures from the first day, also over a library that does not

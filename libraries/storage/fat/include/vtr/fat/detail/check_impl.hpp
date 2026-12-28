@@ -143,6 +143,8 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
       continue;
     }
     if ((a & 0x3f) == attr::long_name) {
+      if constexpr (looks) // no answer of holds() rests on a long name
+        continue;
       const std::uint8_t seq = first & 0x3f;
       if (first & 0x40) {
         if (in_lfn) // the previous sequence never reached its short entry

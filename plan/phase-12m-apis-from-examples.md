@@ -2499,6 +2499,25 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
             came: the board's wire for it is not read, so `changed()` does not compile
             there.
+      - [x] A card that cannot read a sector after a cut, two cuts in a row, a card with
+            another life before, a clone: `drive_bad_days_test` lives such days at random
+            and holds that nothing that was safe is lost without a word. A volume that
+            writes never reads from a copy, and one that reads from a copy never writes.
+        - [ ] The first block of an exFAT or FAT32 volume that is lost waits for a
+              person's `repair_from_copies()`, and a logger on exFAT stops there. Inside a
+              partition that a readable table names today the block has a witness of the
+              present: with it the block could be written unasked.
+        - [ ] No copy: the first block of FAT12 and FAT16, a sector of a directory or of a
+              file, exFAT's only FAT, which holds the chain of its root. What was in it is
+              lost, and is said. Also a sector of both FATs, or the first block and a
+              sector of the first FAT together.
+        - [ ] A disk of 4096-byte sectors under blocks of 512 loses eight blocks at a cut,
+              and refuses to write a part of them: the table's second copy helps no more.
+        - [ ] `free_bytes()` over a FAT sector that cannot be read throws, though the
+              second FAT could tell the number.
+        - [ ] A card that was cut, or whose drive was held open when it met the lost
+              sector, is marked as in use, and then the second FAT is held to the weaker
+              rule of a cut: a sector of it that is older than one cut could pass.
       - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
         know why a drive wants a file's name. The old wish, a drive that makes a mark of
         its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that
@@ -2916,9 +2935,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] A volume does not hear of a flush that failed for another volume on the same
             device, unless the program calls `other_flush_failed()`. `partition::slice`
             could pass it on (decision 0241, item 9).
-      - [ ] After a failed flush a device may show what it lost. A repair, or a program that
-            keeps two copies in files and starts again meanwhile, believes it: no cure is
-            known (both guides, "When `sync` fails").
+      - [x] A drive's `remove()` or `keep()` that had returned could be undone by a later
+            cut, after one failed flush in it: its second try believed what the disk
+            showed. `unsafe_sectors()` names what is in question, and the drive writes it
+            again (decision 0241, item 11; `drive_files_test`).
+      - [ ] After a failed flush a device may show what it lost. A repair by another
+            program, one that was started again meanwhile, or a program that keeps two
+            copies in files, believes it: no cure is known (both guides, "When `sync`
+            fails").
+      - [ ] `open()` on a `fat::volume` that never mounted says `not_found`: a program
+            that did not look at `mount()`'s answer believes that its file is gone.
+            Wanted: `invalid_argument`, as `sync()` says.
 - [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
       copies, exFAT) over the finished disk of each other one and over a blank disk, whole
       and with a power cut at each write, and asks every reader: the new owner alone finds
