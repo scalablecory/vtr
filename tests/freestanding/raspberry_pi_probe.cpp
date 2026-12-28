@@ -2,6 +2,7 @@
 // device_probe.cpp compiles those of a PCI bus.
 #include "device_probe.hpp"
 
+#include <array>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -12,6 +13,7 @@
 #include <vtr/raspberry_pi/board.hpp>
 #include <vtr/raspberry_pi/card_slot.hpp>
 #include <vtr/raspberry_pi/network_socket.hpp>
+#include <vtr/raspberry_pi/serial_port.hpp>
 #include <vtr/raspberry_pi/usb_port.hpp>
 #include <vtr/sd/card.hpp>
 #include <vtr/usb/sockets.hpp>
@@ -25,6 +27,14 @@ template <class Slot>
 vtr::task<void> meet_card(Slot& slot, vtr::exec::executor& time) {
   vtr::sd::card card(slot, time);
   (void)co_await card.init({});
+}
+
+template <class Port>
+vtr::task<void> take_lines(Port& port) {
+  std::array<char, 32> room;
+  while (co_await port.read_line(room, {}))
+    ;
+  (void)co_await port.read_line(room);
 }
 
 } // namespace
@@ -42,6 +52,15 @@ extern "C" bool vtr_freestanding_raspberry_pi(vtr::exec::executor& time, vtr::bu
          time.spawn(meet_card(slot, time));
 }
 
+extern "C" bool vtr_freestanding_serial_port(vtr::exec::executor& time,
+                                             vtr::exec::basic_interrupt_source<line_gate>& lines) {
+  static pi::board<same_memory> board(pi::pi3, time);
+  static pi::serial_port port(board, 115'200);
+  port.start();
+  vtr::exec::on_line line(lines, 2, port);
+  return line.poll() && time.spawn(take_lines(port));
+}
+
 extern "C" bool vtr_freestanding_network_socket(vtr::exec::executor& time,
                                                 vtr::buffer_pool& buffers) {
   static pi::board<same_memory> board(pi::pi3, time);
@@ -51,7 +70,6 @@ extern "C" bool vtr_freestanding_network_socket(vtr::exec::executor& time,
   static vtr::usb::sockets sockets(usb, time, buffers, own, adapter);
   own.start();
   adapter.start();
-  return time.spawn(sockets.run({})) && time.spawn(own.run({})) && time.spawn(adapter.run({})) &&
-         time.spawn(first_frame(own, time, buffers)) &&
+  return time.spawn(sockets.run({})) && time.spawn(first_frame(own, time, buffers)) &&
          time.spawn(first_frame(adapter, time, buffers));
 }

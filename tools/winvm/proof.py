@@ -42,7 +42,7 @@ mount -o remount,ro /stick
 poweroff -f
 """
 STICK_AS = 'virtio-blk-pci'  # the kernel of WSL has no driver for the USB of the machine
-TONE_HZ, TONE_DB =1000, -12.0
+TONE_HZ, TONE_DB = 1000, -12.0
 
 
 def _initramfs():

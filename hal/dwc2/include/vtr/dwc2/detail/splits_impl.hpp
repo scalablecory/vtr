@@ -143,7 +143,7 @@ void host<B, Dma>::split_send(unsigned c) noexcept
     if (split.complete && detail::microframes(next, split.started) > detail::split_last_complete) {
       ++split_.stats.late;
       split.complete = false;
-      if (++split.errors >= split_tries) {
+      if (ch.in || ++split.errors >= split_tries) { // an IN packet may be lost with the frame
         split_drop(c, io::error::io_failure);
         return;
       }
@@ -355,6 +355,12 @@ std::optional<std::uint32_t> host<B, Dma>::split_ended(unsigned c, std::uint32_t
       split_lose(c);
     return over(0);
   }
+  // An interrupt IN packet may be lost now: the TT has it from the device, and gives it to nobody
+  // else. Only a start split that the core did not send has taken nothing.
+  const bool not_sent =
+      !split.complete && (hcint & bits::hcint_frmovrun) && !(hcint & bits::hcint_xacterr);
+  if (periodic && ch.in && !not_sent)
+    return over((hcint & bits::hcint_datatglerr) ? bits::hcint_datatglerr : bits::hcint_xacterr);
   if (++split.errors >= split_tries) {
     if (!periodic)
       split_lose(c);

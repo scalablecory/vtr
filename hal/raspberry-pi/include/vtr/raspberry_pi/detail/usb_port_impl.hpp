@@ -12,8 +12,10 @@ void usb_port<Board>::start() {
   (void)board_->check();
   const auto powered = board_->firmware().set_power_domain(bcm2835::power_device::usb_hcd, true);
   const auto started = this->init(board_->at(block::usb), board_->dma());
-  if (started)
-    return; // whatever the firmware says of the power
+  if (started) { // whatever the firmware says of the power
+    detail::take_seat(*board_, seat_, *this, usb_interrupt);
+    return;
+  }
   switch (started.error()) {
   case dwc2::init_error::no_device:
     if (!powered)

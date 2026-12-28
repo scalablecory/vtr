@@ -1,3 +1,4 @@
+the device has nothing to read yet
 0 s: 100 %
 1 s: 30 %
 2 s: 58 %
@@ -7,6 +8,7 @@ nobody answers at this address: check the wiring and the address pins
 the controller did not take the signal
 5 s: 100 %
 6 s: 30 %
-the thermometer has stopped, and is started again
+the device has nothing to read yet
 7 s: 100 %
 8 s: 58 %
+the end: 100 %

@@ -657,6 +657,29 @@ class Gate(gate_fakes.Alone):
             ci.return_value = True
             self.assertEqual(self.gate(same=[[]])[0], 0)
 
+    def test_its_price_alone_runs_nothing_and_names_the_parts_that_fit(self):
+        argv = ['tools/check.py', 'gate', '--presets', 'p', '--price', 'a,b']
+        last = 'gate a,b: NOT RUN: --price asks for the time alone'
+        with patch.object(sys, 'argv', argv), patch.object(gate_record, 'in_ci',
+                                                           return_value=False):
+            gate_record.took(gate.ROOT, [('tests p a', 700), ('tests p b', 5), ('lint', 0),
+                                         ('deps', 0), ('precheck', 0)])
+            status, out = self.gate(same=[[]], price=True)
+            self.assertEqual((status, self.tested, self.kept, out[-1]), (0, [], {}, last))
+            self.assertIn('estimate: 11 min 45 s for ', '\n'.join(out))
+            gate_record.took(gate.ROOT, [('tests p a', 700), *[('tests p b', 1500)] * 9])
+            status, out = self.gate(same=[[]], price=True)
+        self.assertEqual((status, self.tested, out[-1]), (0, [], last))
+        self.prechecks.assert_not_called()
+        self.assertIn('[note] without --yes this gate would refuse to run: likely over the 20 '
+                      'minutes', '\n'.join(out))
+        self.assertEqual(out[-5:-1], [
+            '  or a part that fits:', '    tools/check.py gate --presets p a',
+            '  and then:', '    tools/check.py gate --presets p b'])
+        status, out = self.gate(same=[[]], price=True, yes=True)
+        self.assertEqual((status, out), (check.DID_NOT_RUN, [
+            '[FAIL] gate: nothing ran: --price runs nothing, which --yes cannot change']))
+
     def test_near_the_limit_it_runs_and_names_what_to_gate_first_next_time(self):
         note = '[note] it may take over 15 minutes. b weighs most (15 min 00 s): when nothing ' \
                'changes it any more, gate it before the end of the batch, beside your work on ' \

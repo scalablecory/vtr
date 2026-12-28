@@ -44,8 +44,13 @@ struct recorder {
   }
   task<void> disconnected(std::uint8_t port) {
     log += "-" + std::to_string(port);
+    if (put_back != nullptr)
+      model->plug(port, std::exchange(put_back, nullptr));
     co_return;
   }
+  // Plugged in again while the sink lets go of what was there.
+  hub_model* model = nullptr;
+  usb::testing::function* put_back = nullptr;
 };
 static_assert(hub_sink<recorder>);
 
@@ -195,6 +200,26 @@ TEST_CASE("usb: a device exchanged between two reports is a loss and a connectio
   x.hm.plug(2, &x.bus.fn);
   ecm_model other;
   REQUIRE(x.run(exchange(x, other)));
+}
+
+task<void> put_back(watch_bench& x) {
+  x.sink.model = &x.hm;
+  std::string wanted = "+2";
+  co_await x.sleep(1000);
+  for (int round = 0; round < 5; ++round) {
+    x.sink.put_back = &x.bus.fn;
+    x.hm.unplug(2);
+    co_await x.sleep(2000);
+    wanted += "-2+2";
+    CHECK_EQ(x.sink.log, wanted);
+  }
+}
+
+TEST_CASE("usb: a device put back while its loss is being told is met again") {
+  watch_bench x;
+  REQUIRE(x.up);
+  x.hm.plug(2, &x.bus.fn);
+  REQUIRE(x.run(put_back(x)));
 }
 
 task<void> bounce(watch_bench& x) {

@@ -64,7 +64,8 @@ to 4). This file is how tests are written here.
   only by count.
 - A predicate over addresses or ranges is tested at the last value inside and the first
   outside, both placed by the test. Code that accepts a range (packet or block sizes) is
-  also run at the smallest accepted value, not only the usual ones.
+  also run at the smallest accepted value, not only the usual ones, and a limit with a
+  value that wraps to a good one in the next smaller type.
 - A test that injects a fault also checks something only the fault can cause. A test that
   something does not happen has a twin in the same fixture in which it does.
 - A call with modes has a table of modes against faults before its cases. A state that
@@ -282,8 +283,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
   its reason in `why`; `--spec` passes on it and fails once something kills it.
 - `--append-to SPEC` writes killed mutations into a spec: one given by `--from`, `--to`
   and `--why`, or a list, `--spec PROPOSED.json`, each entry with its own `why`, over one
-  baseline. `--union SPEC` resolves a merge conflict in one by keeping both sides'
-  entries.
+  baseline (`--skip-proven` appends what is proven already without a second run).
+  `--union SPEC` resolves a merge conflict in one by keeping both sides' entries.
 - `--check-spec` prints `[WARNING]` for a `to` that leaves a name unused and for a `from`
   that moved to another function; it fails nothing. Read the warnings of the specs you
   changed.
@@ -380,14 +381,17 @@ Search this list before writing a fake, a run loop or an RNG:
   speed at which characters come, pauses, a plug that comes out, a stop and a start. One
   that answers at once hides a read at the wrong edge and every fault that depends on a
   pause. Its rule for what is right uses when a thing happened, not when the code looked.
+- An option that protects is tested by the harm: the wrong value is there without it, and
+  gone with it. A test that it does what its comment says does not show that it helps.
 - Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`). Never a
   `std::` distribution (`std::normal_distribution`): each standard library gives other
   numbers for the same seed, so make them from the engine's bits. The bound of a
   statistical check comes from a run at least ten times as long as the test's.
 - A loop over seeds is a `sim::search` (`vtr/sim/search.hpp`) where the test has a
-  simulated world. It is run once with 300 seeds before its number is chosen, and what
-  breaks there is repaired or named in a comment. A seed never comes from an address, a
-  clock or a process number: its failure could not be run again.
+  simulated world. It is run once with 300 seeds before its number is chosen (a plain
+  `for` loop: `tools/more_seeds.py FILE:LINE`), and what breaks there is repaired or named
+  in a comment. A seed never comes from an address, a clock or a process number: its
+  failure could not be run again.
 - Code that writes a name or a record over several slots of a medium has a case in which
   it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`

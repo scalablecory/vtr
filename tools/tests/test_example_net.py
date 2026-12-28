@@ -188,6 +188,12 @@ class ExampleNet(unittest.TestCase):
         self.assertEqual(end.exception.code, 'ended without a word: sh -c exec echo here I am')
         self.close(program)
 
+    def test_hear_passes_over_what_may_be_said_or_not(self):
+        program = net.start(r"printf 'it is down\nit is gone\n'", ready=False)
+        self.assertEqual(net.hear(program, but='is down'), 'it is gone\n')
+        self.assertNotIn('it is down\n', self.said.getvalue().split('&\n', 1)[1])
+        self.close(program)
+
     def start_dnsmasq(self, listens, command='sleep 60'):
         """start_dnsmasq() in a folder of its own, where `command` is run in dnsmasq's place."""
         folder = tempfile.TemporaryDirectory()

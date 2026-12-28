@@ -18,8 +18,8 @@ using registers = vtr::regs::mmio_bus<>;
 bool show_tank(int (*percent)()) {
   const registers resets(rp::base::resets);
   rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
-                                registers(rp::base::pll_sys), registers(rp::base::pll_usb),
-                                resets});
+                                registers(rp::base::pll_sys), registers(rp::base::pll_usb), resets,
+                                registers(rp::base::rosc)});
   if (!clocks.start(rp::plan_12mhz)) // the board's 12 MHz crystal; the processor gets 150 MHz
     return false;
   if (!rp::resets<registers>(resets).release(

@@ -2225,6 +2225,12 @@ and is not changed, so nothing that is new here is used by an image yet.
         | 6 s | 3 s | 3.01 s | 0.01 s |
 
         Wanted: ask for each neighbor again when the cable is back.
+      - [ ] Linux turns a device off a moment before it deletes it. A program that looks
+        between the two says "tap0 is down. Turn it on: ...", which cures nothing, and
+        right after it "there is no tap0. Make it: ...". Seen once, on a busy machine
+        (2026-12-27); `plant_pot_first.py` passes over that line. Wanted: `down` is told
+        when a second look, some 100 ms later, finds it so still (`network_card` has no
+        timer of its own).
       - [ ] A device that is another user's (`not_allowed`) has met no real second user: a
         namespace here has one.
       - [ ] The guide's lines with `sudo`, outside a namespace, and a browser there, have
@@ -3291,6 +3297,44 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
             a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
             waited for, and the Pico's never does.
+            - [x] `pico2::computer` (`hal/pico2`, decision 0276): one object that is given
+                  the list of what a program uses, with outputs, the timer and the sleep,
+                  and a simulated Pico 2 (`pico2_computer_test`).
+            - [x] The start-up and the file for the board (`platforms/rp2350-pico2`,
+                  `vtr_pico2_image`): `pico2_blink.uf2`, and the start-up on QEMU's
+                  `mps2-an505` (`pico2_start_ok_qemu`). Nothing has run on a board.
+            - [x] Inputs, I2C and text on a serial port as parts of the list
+                  (`pico2_wires_test`), and the lamp of `ti`'s guide as a whole program,
+                  `pico2_heat_lamp` (`ti_lamp_pico2_test`). Not on a board.
+            - [x] PWM and the watchdog as parts of the list (`pico2_pwm_test`), and the
+                  fan of `pwm`'s guide as a whole program, `pico2_cooler`
+                  (`pwm_pico2_test`). Not on a board.
+            - [ ] Sound as a part of the list, a batch of its own:
+                  `pico::i2s_out<20, 18>`, so that `play_a440` of `i2s`'s guide runs as it
+                  is. `hal/rp2350` has the PIO and DMA drivers and no I2S. Known from the
+                  design:
+                  - DMA does not wind a read address back. So a channel is chained to the
+                    next half only once that half is filled, or a late program plays what
+                    lies behind the buffer. A half is 10 ms.
+                  - A part lets go of what it took in its destructor, when a later part's
+                    start throws, and in the panic path: a DMA channel and a state machine
+                    too, which go on by themselves. To be tested before the rest.
+                  - The compiler does not count state machines and DMA channels: `start()`
+                    refuses a second taker by name.
+                  - `say` holds the core 87 microseconds for each character that the port
+                    has no room for: 10 ms are 115 of them.
+            - [ ] The GPSDO HAT's start-up leaves an earlier program's DMA, second core
+                  and pins running after a debugger's restart.
+                  `rp2350::end_earlier_program`, which the Pico 2's start-up calls, is
+                  written for both.
+            - [ ] `sim_space::add` of `regs` says `false` when its slots are full, and the
+                  Pico's models did not look: a register was missing without a word. It
+                  panics, or the answer cannot be passed over.
+            - [ ] `rp2350::clocks::buses` is a struct of buses that eight callers fill; a
+                  new field changed them all. Wanted: it is made from the chip.
+            - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
+            - [ ] Text over the USB cable that powers the board: the tree has no USB
+                  device stack, so a program's text needs a USB-to-serial adapter.
       - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
             while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
             survived there.
@@ -3384,10 +3428,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             (decision 0274; `vtr/pwm/inverted.hpp`).
       - [ ] `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the
             addresses of the chip's blocks. Wanted: a board that knows its own.
-      - [ ] The guide's fan reads a TMP117 by its register numbers, since
-            `ti::tmp117::sensor` is for a synchronous bus. So it does not ask for the
-            chip's identity, and writes its settings to whatever answers at 0x48. Wanted:
-            that driver on `i2c` too.
+      - [x] The guide's fan reads its TMP117 with `ti::tmp117::thermometer`, which asks for
+            the chip's identity before it writes to it. It is a program for a Pico 2 too
+            (`pico2_cooler`, `pwm_pico2_test`).
       - [x] Its errors have a text each.
       - Holds 2: a waveform is said in hertz and parts, or as a pulse.
       - Holds 4: what a servo, a lamp and a fan need is there; the rest is in "Not
@@ -3414,9 +3457,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `co_await keys.pressed(stop)` gives the next key of every keyboard, which may
             come and go meanwhile (`usb::keyboards`, decision 0246, item 13;
             `usb_keyboards_test`).
-      - `beside.spawn(usb.run(end.token())); // meets who is plugged in, and tells who is gone`
-        breaks 1: a program with one keyboard runs two objects, and ends both in the right
-        order. Wanted `usb::keyboards` that needs nothing beside it.
+      - [x] A program with keyboards or scanners alone needs one object:
+            `usb::any_keyboard` and `usb::any_scanner`, whose `read_line()` gives whole
+            lines and says when one was lost (decision 0273; `usb_any_keyboard_test`,
+            `usb_any_scanner_test`, `usb_scanner_runs`). `usb::sockets` runs a taker that
+            has work of its own (`runs_in_sockets`).
+        - [ ] No real scanner has been used with it.
+        - [ ] A keyboard beside a stick still runs two objects, and ends both in the right
+              order: `beside.spawn(usb.run(end.token()));`. To put the sockets into
+              `usb::keyboards` made `close()` 352 bytes larger there (a prototype).
       - [x] A request that outlives the library's own limit says `timed_out`, not
         `canceled`, and the guides' programs no longer tell the two apart themselves.
       - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
@@ -4382,18 +4431,23 @@ does not follow. Not `color`, `theme` and `text-grid`.
         shortened it without a word.
       - [x] After a lost answer one question waits for it, and the next ones are refused at
         once; a second `firmware` object with a buffer of its own can ask meanwhile.
-      - `while (power.watchdog_start(10'000)) // milliseconds; each call begins again`
-        breaks 2: wanted a duration.
+      - [x] `watchdog_start` takes a duration, never fires before it, and `pi::watchdog`
+            has it without an address (decision 0273, `raspberry_pi_watchdog_test`).
+        - [ ] QEMU's Pi starts again at once when it is started, so no image has tried it.
       - `mast::work_guarded(power, work);` breaks 4: after a crash `finish(1)` calls
         `pm::power_off()`, which replaces the running watchdog's count and boots the halt
         partition. Wanted: the restart designed under `aarch64`, above; here `reset()`
         goes through `pm::reset()`.
       - [x] The models are in `vtr/bcm2835/testing/`, for a program's own tests.
-      - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
-        the mailbox's interrupt.
-      - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
-        Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
-        already (from the batch's intent review).
+      - [x] A question to the firmware is awaited, and ended by the mailbox's interrupt:
+            `co_await computer.temperature()` and `power_supply()` of a `pi::computer`
+            (decision 0273, item 3; `raspberry_pi_computer_test`).
+      - [x] A picture on the HDMI screen: `pi::screen` and `pi::text_screen`, in the guide
+            of `raspberry-pi` (`raspberry_pi_screen_test`, `kernel_parcel_counter_qemu`).
+      - No guide shows `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work (from the
+        batch's intent review).
+      - [ ] The mini UART gives lines through `serial::port` (`mini_uart_receiver`), but
+            it has no object like `pi::serial_port`, and tells no damage but a BREAK.
       - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
         `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
         `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,
@@ -4637,6 +4691,15 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
+      - [ ] `dwc2_root_watch_test` takes 19 to 75 s on linux-gcc and 93 to over 120 s in
+            the unoptimized standalone build, whose limit is 120 s: a gate failed by it
+            once and passed the next time, with main's build of the test as slow as the
+            branch's. `dwc2_next_port_test` takes 63 s there. Each of its two cases makes
+            566 beds of 3.9 simulated seconds, with a look every 125 µs: 17.7 million
+            looks. More than half of that time is the end of a bed: `~watch_case()` always
+            lets 2 s go by. In a changed copy that stops when each `run()` has ended it was
+            8.6 million, and the contract still held. Wanted: that, after a look at what
+            an early end no longer sees (a watcher that acts after its `run()`).
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
@@ -4664,8 +4727,15 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] `describe(started.error())` says why the controller does not start, the model is
             `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
             has `valid()`.
-      - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
-        `co_await port.read_line(line)`, for every serial port.
+      - [x] `co_await port.read_line(room)`, for every serial port: `vtr::serial-port`
+            over the receivers of the PL011, the mini UART and the Cadence UART (decision
+            0273, items 7 to 10; `serial_port_test`, `serial_port_fuzz`, `cadence_test`,
+            `kernel_scale_display_qemu` on the PL011).
+        - [ ] Sending holds the loop while the UART is full, a millisecond for each
+              character at 9600 baud. Wanted `co_await port.write("S\r\n");`.
+        - [ ] A loop that stands still while a cable goes out and comes back in a line
+              does not see the pause, and gives a line without its middle.
+        - [ ] No real UART has been read with it, and the Cadence one in no image.
       - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
 - [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
       finds its chip, its address and its cable by itself.
@@ -4681,10 +4751,10 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
         - [ ] It asks a `pi::board` for the address, so an adapter with a LAN9500 on another
               board still needs the driver, a path and a keeper of its own.
       - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: wanted `pi::interrupts`, as for `raspberry-pi`.
-      - `co_await vtr::exec::when_any(done, sockets.run(done.token()), network.run(done.token()),`
-        breaks 1: the program runs two tasks for its network, beside its own. Wanted one that
-        `usb::sockets` runs for its takers.
+        breaks 1: `pi::computer` does both (decision 0273). Wanted: this example on it.
+      - [x] `usb::sockets` runs the network socket, so a program awaits `sockets.run()`
+            alone (`runs_in_sockets`, decision 0273, item 5;
+            `raspberry_pi_network_socket_test`).
       - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
         plugged in without a hub has no path. Wanted the finder as a parameter, as
         `hub_path` has it.
@@ -4717,9 +4787,47 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             on one hub, on the simulated Pi with the chip's model and on QEMU's with a
             CDC-ECM adapter (`raspberry_pi_network_socket_test`,
             `kernel_guides_library_qemu`: a DHCP address and two web requests).
-      - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: each program repeats three lines about interrupts, and binds the numbers.
-        Wanted `pi::interrupts`, which does both.
+      - [x] A device's program in a screenful (decision 0273): `pi::computer` has the loop
+            and its parts' interrupts, and with a screen, a barcode scanner, the box's
+            heat, a serial port and a watchdog no program names an address or an interrupt
+            (`raspberry_pi_parcels_test`, `raspberry_pi_scale_test`,
+            `kernel_parcel_counter_qemu`, `kernel_scale_display_qemu`).
+        - [ ] It has run in QEMU and on models only. The record lists what a real Pi has
+              to answer.
+        - [ ] After a crash the Pi switches off and the screen stays dark. Wanted: the
+              restart designed under `aarch64`.
+        - [ ] The images of the desk and of the library's desk, and the Pi examples of
+              `dwc2`, `sdhci`, `lan95xx` and `usb`, still have a loop of their own and
+              `board_lines`. Wanted: `pi::computer`, where the example is not about the
+              driver itself.
+      - [ ] A paint can cost a scan. A slow scanner behind the 3B's hub is read by split
+            transactions, whose second half may come 250 µs late at most; after that the
+            report is lost, and the scan is asked for again. The loop that serves them
+            also paints. A page of 640 by 360 that scrolls is about 3.9 million
+            instructions, and its top line about 180,000 (linux-clang, x86-64, from
+            `text_grid_bench` under `insn.py`: 281,450 for a row of 128 characters). The
+            first is longer than 250 µs on any Pi 3; the second is near it. No time was
+            taken on a Pi.
+        - A paint harms only when it begins between the two halves. One that follows a
+          scanner's own report does not: 1,440 scans with one scanner and 2,880 with two,
+          each painted at up to 600 µs a row, lost none on the simulated Pi. Not measured:
+          a paint that a clock or the network starts, since the model wakes a program only
+          where a frame begins.
+        - A poll that is lost while nobody scans makes the next scan within ten seconds be
+          asked for again, although nothing of it was lost. The data PID of the packet
+          after it would tell the two apart, in `dwc2`.
+        - The cheapest cure is that: a read whose second half came late is in doubt, and
+          the next packet's data PID settles it. About 30 lines in `splits_impl.hpp` and
+          one bit beside `toggle` in `usb::pipe`, since each poll may be a transfer of its
+          own, with the sweep of `dwc2_split_test` once more (an estimate, from reading
+          the code). It takes away the scans asked for again without need, not those of
+          which a part was lost.
+        - After a scan whose Enter was lost the first one after it is refused as well,
+          since it may be the rest of that one: the person scans three times. A scanner's
+          own speed would tell the two apart (its keys come within milliseconds), but a
+          person at a number pad is slow, and half a number must not pass for a whole one.
+        - Dearer: the splits served in the interrupt handler, which ends both. A paint in
+          slices does not do alone: the smallest, one line of text, is near the limit.
       - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.

@@ -354,6 +354,11 @@ inline void sim_dwc2::start_split(unsigned c, tt_model::packet k, std::uint8_t h
     halt(c, bits::hcint_xacterr);
     return;
   }
+  if (periodic && tt.skip_starts > 0) {
+    --tt.skip_starts;
+    halt(c, bits::hcint_frmovrun);
+    return;
+  }
   const std::pair place{k.address, k.endpoint};
   if (periodic) {
     if ((microframe & 7) > 3)

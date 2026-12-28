@@ -31,12 +31,12 @@ the lead's messages are lost with it. This file stays.
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
   commit does not say that a case is covered); reruns of older entries, footprints and
   repeats run once, at the end. So does the gate: one call that names all components,
-  since each call repeats the deps step (100 s and more). When the upper estimate that it
-  prints first is over 15 minutes, stop it there and gate each group as it is finished
-  with `--only lint,tests,release`, a library that nothing changes any more first, while
-  you go on with the rest; in the closing call whatever changed since. A component in
-  which only tests changed that nothing else includes: `--only lint,release`, and its
-  tests on one compiler. One in which only examples and guides changed:
+  since each call repeats the deps step (100 s and more). When the upper estimate
+  (`check.py gate NAMES --price`, which runs nothing) is over 15 minutes, gate each group
+  as it is finished with `--only lint,tests,release`, a library that nothing changes any
+  more first, while you go on with the rest; in the closing call whatever changed since. A
+  component in which only tests changed that nothing else includes: `--only lint,release`,
+  and its tests on one compiler. One in which only examples and guides changed:
   `--only lint,release,careless,examples`, which refuses any other. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
@@ -106,9 +106,9 @@ the lead's messages are lost with it. This file stays.
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
   outside that the record names. Without either, the few lines go into the guide.
-- **Early checks:** `check.py precheck NAME`, which runs no clang-tidy, and
-  `check.py gate NAME --only standalone,lint,release` after a component's first code
-  commit and after its last. In the commit that changes a public template: its `_frames`
+- **Early checks:** `check.py precheck NAME` after each commit of code, and the commands
+  that its last lines name (what it did not look at), `check.py gate NAME --only
+  standalone,lint` first, after a component's first code commit and after its last. In the commit that changes a public template: its `_frames`
   test, and `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit
   preset. For `coro` and `core`, which everybody uses: every `*_frames` and `*_cost_runs`
   test on linux-clang.
@@ -382,7 +382,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   the code and answer each with a test yourself; the reader gets the list and what is
   left. For whatever has two halves or shares a port, the list is a table: every way to
   end against everybody who is still there. For a device: what if it was already so before
-  the program began, stops in the middle, or never stops? For what judges (a test helper,
+  the program began, stops in the middle, or never stops? For a promise about what comes
+  over a wire: what can come, when, who looks when, and what nobody can see; the reader
+  gets that table before there is code. For a promise about what a person sees ("the lamp
+  is lit unless ..."): every way to leave the program, the next start among them, and each
+  part that acts, not only each sensor, failing for good. For what judges (a test helper,
   a check, a gate): each thing that it can be asked against each way in which it could
   stay silent, and each sentence that it prints against what else could be so. A finding
   is repaired as its cell of such a table, not as the reader's case.
@@ -718,7 +722,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   it); when it is skipped although a required library changed, the output names the
   cheaper check. While a batch is open, `check.py gate --changed`; a finished item is
   gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its log), not
-  only its last lines, and fix them all before the next run.
+  only its last lines, and fix them all before the next run. That holds for an early gate
+  too: a line that is left there, without its reason in your notes, is found again by the
+  closing gate, which then runs twice.
 
 ## Before you report
 

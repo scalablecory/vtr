@@ -20,6 +20,24 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A Raspberry Pi Pico 2 as one object** (2026-12-27, decision 0276): `pico2::computer`
+  takes the list of what a program uses, and `vtr_pico2_image` makes the file that the
+  board takes. Its start-up has run in QEMU on the `mps2-an505` board, nothing on a real
+  Pico 2. Four questions for you are under its claim.
+  - **A field more in `rp2350::clocks::buses`:** `rosc`. A branch of yours that builds one
+    has to name it. The HAT's board has it.
+  - The TMP117 is read by one awaited `latest()` now (`hal/ti`'s CHANGELOG).
+- **`check.py precheck` tells in seconds what a closing gate told after hours**
+  (2026-12-27, tools batch 25): clang-tidy on the changed sources, the budgets of the
+  coroutine frames, a guide's shape and grade, and the checks of the tree in `ci.sh deps`
+  but for the tool tests. 35 s for a component on a built tree, more on a busy machine.
+  Its last lines name what it did not look at, each with its command. `check.py gate NAMES
+  --price` runs nothing and says how long the gate would take; `tools/more_seeds.py
+  FILE:LINE` runs a plain loop over seeds with 300 of them. A new step that a gate makes
+  once for all its components is a row of `gate_checks.shared_steps`.
+  - **For `tools/ci/`, yours:** `tools/check-deps/typeinfo_names.py`, which it runs,
+    printed "0 compile commands in 0 no-OS trees" and passed. Where no image preset is
+    configured it says "ok" about nothing.
 - **A test that finds its seed** (2026-12-27, decision 0275). `sim::search(1000, test)`
   runs a test once for each seed, stops at the first that breaks a rule, and tells that
   run message by message. In your simulator's datagram there are lines that report each

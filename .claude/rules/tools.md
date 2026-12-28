@@ -49,7 +49,10 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   selection and early-return fixtures do not prove the reporting adapter.
 - **A change to `check.py` or the gate** meets a real gate of a small component before its
   first commit: a fixture tree has no tests whose names surprise it. One that makes a gate
-  stricter runs what is new on every preset of that gate before it is reported.
+  stricter runs what is new on every preset of that gate before it is reported. A changed
+  `precheck` (`tools/early_checks.py`) meets a component with faults planted in it once,
+  before and after: a missing frame budget, a guide's shape, a header that does not
+  compile alone, a capturing coroutine lambda. A tool's time is measured at two loads.
 - **A limit, a cancel or a kill** of a tool is run for real, at several moments of a run,
   before its tests with stand-ins are written.
 - **A tool that deletes** has a test of what it leaves, and a fresh reader twice: the second

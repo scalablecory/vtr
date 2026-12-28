@@ -32,7 +32,7 @@ def good_day():
 def bad_day():
     pot = begin()
     net.show('ip link del tap0')
-    net.hear(pot)
+    net.hear(pot, but='is down')  # Linux turns it off a moment before it is gone
     net.show('ip tuntap add dev tap0 mode tap')
     net.hear(pot)
     net.show('ip address add 10.0.0.1/24 dev tap0')

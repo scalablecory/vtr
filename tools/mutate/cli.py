@@ -376,7 +376,10 @@ def run_main(doc, argv, root, held):
     # VTR_MUTATE_SAVE moves the originals' directory (the unit tests: a run of theirs must
     # not restore the files of a real run in progress).
     tree = apply.Tree(root, os.environ.get('VTR_MUTATE_SAVE'))
-    failed = None
+    failed, given = None, a.preset
+    known = specs.preset_names(root) if given else None
+    if known is not None and given not in known:
+        ap.error('-p %s: CMakePresets.json has no such preset' % given)
     if a.rerun_failed is not None:
         if (spec_list or a.file or a.since or a.only or a.match or a.by_test or a.append_to
                 or a.at or a.check or a.check_spec is not None or a.restore or a.union):
@@ -504,6 +507,10 @@ def run_main(doc, argv, root, held):
         spec_list, groups = failed
         if not groups:
             return 0
+    chosen = [m for _, sel in groups for _, m in sel]
+    if given and chosen and all(m.get('cmd') for m in chosen) and not a.indices:
+        print('mutate: -p %s changes nothing here: each selected entry has a command of its own '
+              '("cmd"), which names its preset' % given)
     left = sum(since_state.left.values()) if since_state else 0
     if left and len(spec_list) > 1 and not a.indices:
         print('mutate: in all: %s' % left_out(since_state.left, a.reason))

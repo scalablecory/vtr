@@ -729,5 +729,47 @@ class AtomicInstructions(unittest.TestCase):
         self.assertIn('-r', run.call_args.args[0])  # the relocations are asked for
 
 
+class Asked(unittest.TestCase):
+    """What there is nothing to look at for does not pass."""
+
+    def main(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                status = footprint.main(list(argv))
+            except SystemExit as e:
+                status = e.code
+        return status, out.getvalue()
+
+    def test_a_check_without_a_rule_is_refused(self):
+        status, out = self.main('check', sys.executable)
+        self.assertEqual(status, 2)
+        self.assertIn('no rule is given, so nothing of %s would be looked at' % sys.executable, out)
+        self.assertNotIn(': ok', out)
+        self.assertEqual(self.main('check', sys.executable, '--forbid', 'no_such_symbol_x')[0], 0)
+
+    def test_a_binary_that_is_not_there_is_named(self):
+        for argv in (['check', 'gone.elf', '--forbid', 'x'], ['report', 'gone.elf'],
+                     ['probe', 'gone.elf', 'x'], ['repeats', 'gone.elf'],
+                     ['check', 'gone.elf', '--atomics-only-in', 'x'],
+                     ['consumer', 'x', '--component', 'x', '--manifest', 'gone.elf'],
+                     ['diff', sys.executable, 'gone.elf'],
+                     ['diff', 'gone.elf', sys.executable, '--symbols']):
+            status, out = self.main(*argv)
+            self.assertEqual((status, len(out.splitlines())), (2, 1), out)
+            self.assertTrue(out.startswith('footprint: not looked at: '), out)
+            self.assertIn('gone.elf', out)
+
+    def test_a_file_that_is_no_binary_is_named(self):
+        status, out = self.main('check', __file__, '--forbid', 'x')
+        self.assertEqual((status, len(out.splitlines())), (2, 1), out)
+        self.assertIn(__file__, out)
+
+    def test_a_tool_that_is_not_installed_is_named(self):
+        with patch.object(footprint, 'NM', 'no-such-nm'):
+            self.assertEqual(self.main('check', sys.executable, '--forbid', 'x'), (
+                2, 'footprint: not looked at: no-such-nm: No such file or directory\n'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <vtr/regs/regs.hpp>
 #include <vtr/time/time.hpp>
@@ -30,9 +31,11 @@ namespace vtr::bcm2835 {
 namespace mailbox_regs {
 struct read0 : regs::reg<0x00, std::uint32_t, regs::access::ro> {};
 struct status0 : regs::reg<0x18, std::uint32_t, regs::access::ro> {};
+struct config0 : regs::reg<0x1c, std::uint32_t, regs::access::rw> {};
 struct write1 : regs::reg<0x20, std::uint32_t, regs::access::wo> {};
 struct status1 : regs::reg<0x38, std::uint32_t, regs::access::ro> {};
 inline constexpr std::uint32_t full = 1u << 31, empty = 1u << 30;
+inline constexpr std::uint32_t interrupt_on_message = 1u << 0; // config0
 } // namespace mailbox_regs
 
 inline constexpr unsigned property_channel = 8;
@@ -132,6 +135,35 @@ public:
     reclaimed_ = clock_.now() - start;
     return true;
   }
+
+  // --- without holding the core, for one who waits for the answer himself (question.hpp) ---
+  // Whether the mailbox interrupts while a message to the ARM is in it. The BCM2835 manual does
+  // not describe the mailbox: this is the bit that Linux's bcm2835-mailbox.c sets
+  // (ARM_MC_IHAVEDATAIRQEN).
+  void interrupt(bool on) noexcept {
+    r_.template write<mailbox_regs::config0>(on ? mailbox_regs::interrupt_on_message : 0u);
+  }
+  // Sends `message`, a buffer's bus address with the channel in its low four bits. False when the
+  // VideoCore has not read the earlier ones: nothing was sent.
+  [[nodiscard]] bool post(std::uint32_t message) noexcept {
+    if (r_.template read<mailbox_regs::status1>().raw() & mailbox_regs::full)
+      return false;
+    r_.template write<mailbox_regs::write1>(message);
+    return true;
+  }
+  // The oldest message in the mailbox, if there is one. The late answer to a call of this object
+  // is not among them: it gives that call's buffer back (reclaim). The other way round, a call
+  // drops what was posted (foreign() counts it), though the VideoCore has answered it in place.
+  [[nodiscard]] std::optional<std::uint32_t> take() noexcept {
+    while (!empty()) {
+      const std::uint32_t message = r_.template read<mailbox_regs::read0>().raw();
+      if (!pending_ || message != outstanding_)
+        return message;
+      pending_ = given_up_ = false;
+    }
+    return std::nullopt;
+  }
+
   // A call's buffer is still the VideoCore's (reclaim has not seen its answer).
   [[nodiscard]] bool abandoned() const noexcept { return pending_; }
   // Messages dropped because they answered no call of this object.

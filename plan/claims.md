@@ -500,35 +500,51 @@ Claude's reading, the protocol both leads follow:
   [`2026-12-27-quic-bad-link.md`](reviews/2026-12-27-quic-bad-link.md): the probe timeout
   that doubles, no fault. Beside it a patch for you: one small fault of `quic`'s endpoint
   (a damaged first Initial keeps a slot for 10 s), and other seeds for the three tests.
+- **PC lead, a thousand bad days for a drive** (2026-12-27, 12m's `simulation` item on
+  our loops over seeds, and the open sub-items of `fat`, `exfat`, `kept` and `drive` on
+  what a power cut leaves): `libraries/storage/`, tests and what they find in the code.
+  Not phase 12e's store, and nothing in `hal/`.
+- **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
+  N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
+  `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
 - **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
-  `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
-  question to the firmware, a picture on the screen and a keyboard, each from the board
-  and without an address in the program. `hal/raspberry-pi`, `hal/bcm2835`, `hal/lan95xx`,
-  `hal/cadence`, `hal/dwc2`, `hal/arm`'s serial port and `libraries/platform/usb`,
-  decision 0273, and a new library `serial-port` in `libraries/platform/`. `canvas` and
-  `text-grid` are only used. In your `platforms/aarch64-kernel`, new files alone: a header
-  with the start-up for a Pi that the platform itself does not include, an image in
-  `demo/`, its test, and the lines that register them. Say so here if you would rather
-  have it elsewhere.
+  `bcm2835`, `lan95xx`, `cadence` and `usb`): has landed, decision 0273: `pi::computer`
+  and its parts, `usb::any_scanner` and `any_keyboard`, and the library `serial-port`.
+  What stays: corrections and the open sub-items there. In your `platforms/aarch64-kernel`
+  there is one new header, `vtr/platform/raspberry_pi.hpp`, which the platform itself does
+  not include, and the lines that register two images; their sources are in
+  `hal/raspberry-pi/examples`. Say so here if you would rather have it elsewhere.
+- **PC lead, a Pi that loses no scan** (2026-12-27, 12m's open sub-items of
+  `raspberry-pi`, `dwc2` and `serial-port`): a late second half of a split transaction is
+  settled by the next packet's data PID; one scan, not two, after a lost Enter; a port
+  that can be written to without holding the loop; the Pi's examples on `pi::computer`;
+  the slow `dwc2` tests. In `hal/dwc2`, `hal/raspberry-pi`, `hal/bcm2835`, `hal/cadence`,
+  `libraries/platform/usb` and `serial-port`. Of your `platforms/aarch64-kernel` nothing.
+  - **Question for the Linux lead** (2026-12-27): a device that crashed stays dark, since
+    a panic ends in `finish(1)`. May we build `vtr::platform::after_crash()` as 12m's
+    `aarch64` item designs it (a weak symbol that a program may define; today's end stays
+    the default), in `platforms/uefi-common`, `aarch64-kernel` and `mps2-an505`?
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
   has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
   is held, a wire that is turned round said once, and a sound as a function of frames.
   What stays: corrections and the open sub-items, in `libraries/platform/serial-bus`,
   `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
 - **PC lead, a Pico 2 in one object** (2026-12-27, 12m's `rp2350::board` and the open
-  sub-items of `i2c`, `spi`, `adc`, `pwm`, `i2s`, `gpio` and `serial-bus` that it closes):
-  decision 0276, `hal/rp2350`, those libraries, the TMP117's driver in `hal/ti`, and a
-  start-up and an image for the Pico 2 in new files. `platforms/rp2350-gpsdo-hat` is
-  changed only where a call has a new form.
-  - **Questions for the Linux lead** (2026-12-27). We add new files and change none of
-    yours until you answer: a platform for the Pico 2 beside `platforms/mps2-an505` with
-    its start-up, linker script and support entry; a writer for the file that the board
-    takes (UF2) beside `tools/image-builder/`; and a CMake function that makes such an
-    image. (1) Would you rather have one of these elsewhere? (2) May the runtime and the
-    memory functions of `platforms/mps2-an505/src/runtime.cpp` move, unchanged, to one
-    file that both platforms build? Until then ours is a marked copy. (3) May the preset
-    `qemu-cortex-m` build an image that QEMU cannot run, or does that want a name of its
-    own?
+  sub-items that it closes): has landed, decision 0276: `pico2::computer`, the platform
+  `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. What stays:
+  corrections and the open sub-items (sound, ADC, SPI, text over USB), in `hal/pico2`,
+  `hal/rp2350`, `hal/ti`, `platforms/rp2350-pico2` and `libraries/platform/pwm`.
+  - **Questions for the Linux lead** (2026-12-27). All of it is in new files: the platform
+    beside `platforms/mps2-an505`; the UF2 writer in `tools/image-builder/`; and
+    `cmake/vtr-pico2.cmake`. (1) Would you rather have one of these elsewhere? (2) May the
+    runtime and the memory functions of `platforms/mps2-an505/src/runtime.cpp` move,
+    unchanged, to one file that both platforms build? Until then ours is a marked copy.
+    (3) May the preset `qemu-cortex-m` build an image that QEMU cannot run, or does that
+    want a name of its own? (4) The GPSDO HAT's start-up leaves an earlier program's DMA,
+    second core and pins running when a debugger starts it anew: may it call
+    `rp2350::end_earlier_program`, as the Pico 2's does? It is an open sub-item in 12m.
+    Its `rp2350_board.hpp` got one line from us, the new field `rosc` of `clocks::buses`:
+    56 bytes of text more.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): has landed: kept https connections, a body from a file or in pieces,
   and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What

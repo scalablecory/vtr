@@ -3,6 +3,7 @@
 #include "pwm_cooler.hpp"
 
 #include <cstdio>
+#include <utility>
 #include <vtr/exec/run.hpp>
 #include <vtr/i2c/immediate.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -22,9 +23,9 @@ int main() {
   vtr::pwm::sim::controller<1> timer({.clock_hz = 19'200'000});
   vtr::fixed_buffer_pool<16, 1> buffers;
   vtr::i2c::immediate bus(wire, 100'000);
-  auto thermometer = vtr::i2c::chip_at(bus, buffers, 0x48, 100'000);
+  auto chip = vtr::i2c::chip_at(bus, buffers, 0x48, 100'000);
   auto fan = vtr::pwm::attach_inverted(timer, 0);
-  if (!wire.attach(0x48, part) || !thermometer || !fan)
+  if (!wire.attach(0x48, part) || !chip || !fan)
     return 1;
   // An earlier program has stopped the thermometer, which still has its value of then.
   measures.advance(1'000'000);
@@ -35,6 +36,10 @@ int main() {
   vtr::sim::world world;
   vtr::sim::virtual_clock clock(world);
   vtr::exec::executor time{vtr::time::clock_ref(clock)};
+  vtr::ti::tmp117::thermometer thermometer(*std::move(chip), time);
+  struct {
+    void start(vtr::time::duration) {}
+  } dog; // nothing here can hang
   int second = 0;
   for (const double celsius : {25.0, 38.0, 50.0, 38.0, 38.0, 25.0, 50.0, 38.0, 38.0}) {
     world.after(vtr::time::milliseconds(1000 * second + 500), [&, second, celsius] {
@@ -54,6 +59,7 @@ int main() {
   vtr::exec::run(
       time,
       cool(
-          time, *thermometer, *fan, [](const char* text) { std::puts(text); }, stop.token()),
+          time, thermometer, *fan, dog, [](const char* text) { std::puts(text); }, stop.token()),
       world, bus, timer);
+  std::printf("the end: %.0f %%\n", 100.0 * fan->current().duty_ns / fan->current().period_ns);
 }

@@ -52,6 +52,8 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `bcm2835.hpp`: the umbrella header.
 - `aux_uart.hpp`: the auxiliary mini UART, the Pi 3's and Zero 2 W's console when
   Bluetooth holds the PL011.
+- `aux_uart_receiver.hpp`: `mini_uart_receiver`, the same for `serial::port`, which gives a
+  program whole lines.
 - `aux_spi.hpp`: the auxiliary SPI masters SPI1 and SPI2 (decision 0088's SPI controller).
 - `spi0.hpp`: the SPI0 block (decision 0088's SPI controller).
 - `bsc.hpp`: the BSC I2C masters BSC0 to BSC2 (decision 0088's I2C controller).
@@ -96,6 +98,8 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `thermal.hpp`: the on-chip temperature sensor.
 - `mailbox.hpp`: the VideoCore mailbox and the firmware's property channel on it.
 - `firmware.hpp`: the property channel as calls, over a request buffer the caller owns.
+- `question.hpp`: one repeated question to the firmware that does not hold the core, and
+  that recovers from a silence.
 - `framebuffer.hpp`: a framebuffer through the property channel's framebuffer tags.
 - `revision.hpp`: board and SoC detection from the board revision code.
 
@@ -250,7 +254,7 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   past withdrawing: it completes with its waveform (decision 0088), and a newer apply waits
   behind it. The result tells.
 - **The watchdog's tick is Linux's**: 65536 a second (`drivers/watchdog/bcm2835_wdt.c`),
-  so 16.0 s at most: `watchdog_start` refuses a time above `watchdog_max_ms` and starts
+  so 16.0 s at most: `watchdog_start` refuses a time above `watchdog_max` and starts
   nothing. No public document gives it, and QEMU does not count. Leave a margin between
   the keep-alive and the timeout. To verify on hardware, with whether a stop clears the
   count.
@@ -352,9 +356,10 @@ To verify on hardware:
 - CPRMAN: programming the PLLs and their channels (the firmware owns them), the VPU,
   H264, ISP, V3D, DSI and HDMI generators.
 - The raw OTP registers; the private-key rows.
-- An interrupt-driven mini UART (it is polled); the PL011 is in `hal/arm`.
-- Firmware calls beside live work, by interrupt or by an executor's timer: a call blocks
-  the core ("Limits and frames").
+- Sending on the mini UART by its interrupt: it is polled. `mini_uart_receiver` receives
+  by its interrupt. The PL011 is in `hal/arm`.
+- Firmware calls beside live work through the plain calls, which block the core ("Limits
+  and frames"): `question` is for that.
 - FIQ routing. (The BCM2836 mailboxes are supported: `local_intc::send`, `mailbox` and
   `clear`, the inter-core doorbell `platforms/aarch64-kernel` uses.)
 - The BCM2711's RNG200 (a different block; QEMU does not model it) and its GIC-400 path

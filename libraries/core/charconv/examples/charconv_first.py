@@ -4,7 +4,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
-from example_wav import folder, show # noqa: E402
+from example_wav import folder, show  # noqa: E402
 
 if show('./charconv_first 12.50 7 .25') != 0:
     sys.exit(1)

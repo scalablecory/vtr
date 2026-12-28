@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # USB host core (phase 13b, decision 0070): descriptors, the host-controller concept and
 # its transfer queue, enumeration, and the CDC-ECM class driver. Header-only; the
 # controllers are drivers (hal/dwc2).
-vtr_library(NAME usb KIND portable HEADER_ONLY DEPS core buffer coro time async-io)
+vtr_library(NAME usb KIND portable HEADER_ONLY DEPS core buffer coro time async-io pools)
 vtr_test(NAME usb_test SOURCES tests/usb_test.cpp tests/recovery_test.cpp
   tests/usb_hub_watch_test.cpp DEPS usb executor pools simulation)
 vtr_test(NAME usb_pull_out_test SOURCES tests/usb_pull_out_test.cpp
@@ -22,8 +22,12 @@ vtr_test(NAME usb_sockets_test SOURCES tests/usb_sockets_test.cpp
   DEPS usb executor pools simulation allocators)
 vtr_test(NAME usb_keyboards_test SOURCES tests/usb_keyboards_test.cpp
   DEPS usb executor pools simulation allocators)
+vtr_test(NAME usb_any_keyboard_test SOURCES tests/usb_any_keyboard_test.cpp tests/any_bench.hpp
+  DEPS usb executor pools simulation allocators)
+vtr_test(NAME usb_any_scanner_test SOURCES tests/usb_any_scanner_test.cpp tests/any_bench.hpp
+  DEPS usb executor pools simulation)
 foreach(t usb_refused_test usb_shared_bus_test usb_root_watch_test usb_sockets_test
-    usb_keyboards_test)
+    usb_keyboards_test usb_any_keyboard_test)
   if(TARGET ${t})
     # It brings a page source of its own, in place of the build's, and the default pool has to
     # use that one under the sanitizers as well.
@@ -88,6 +92,8 @@ vtr_example(NAME usb_first SOURCES examples/usb_first.cpp examples/usb_meet.hpp
   DEPS usb executor simulation OUTPUT examples/usb_first.out FOOTPRINT usb)
 vtr_example(NAME usb_typing SOURCES examples/usb_typing.cpp examples/usb_typing.hpp
   DEPS usb executor pools simulation OUTPUT examples/usb_typing.out)
+vtr_example(NAME usb_scanner SOURCES examples/usb_scanner.cpp DEPS usb executor simulation
+  OUTPUT examples/usb_scanner.out)
 vtr_example(NAME usb_stick SOURCES examples/usb_stick.cpp DEPS usb executor simulation
   OUTPUT examples/usb_stick.out)
 vtr_example(NAME usb_sockets SOURCES examples/usb_sockets.cpp examples/usb_sockets.hpp
