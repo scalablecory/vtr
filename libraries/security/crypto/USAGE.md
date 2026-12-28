@@ -441,8 +441,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - "Not independently reviewed" breaks 4: nobody should trust it with something that
   matters. Wanted: a review by people who do this for a living.
-- "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: a key from a password is the first
-  thing that a person asks of a program for backups.
+- "a stored form of a user's password with its check at a login" breaks 4: a server with
+  users needs it, and nobody should have to build it from `argon2id`.
 - "An AEAD over a message in pieces" breaks 4: a film does not fit into the memory of a
   small machine. Wanted: a box that is written and read in pieces, which notices a missing
   end.

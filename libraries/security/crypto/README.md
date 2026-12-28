@@ -63,6 +63,10 @@ Public headers (`include/vtr/crypto/`):
 - `include/vtr/crypto/secret.hpp`: `secret<N>`, a copyable fixed-size secret wiped on
   destruction.
 - `include/vtr/crypto/sha2.hpp`: `sha256`, `sha384`, `sha512` (incremental, state wiped).
+- `include/vtr/crypto/blake2b.hpp`: `blake2b<N>`, a hash of 1 to 64 bytes, and a MAC when
+  it is made with a key.
+- `include/vtr/crypto/argon2.hpp`: `argon2id`, a key from a passphrase in the caller's
+  memory, and `argon2_cost`, what one costs, with three named ones.
 - `include/vtr/crypto/hmac.hpp`: `hmac<H>` over any hash with its `verify`, `hkdf_extract`
   and `hkdf_expand`.
 - `include/vtr/crypto/hmac_drbg.hpp`: `hmac_drbg` (SHA-256, SP 800-90A) and its config,
@@ -109,6 +113,8 @@ Sources (`src/`; one translation unit per algorithm, so a composition links only
 names):
 
 - `src/sha2.cpp`: SHA-2 compression and padding, with the round constants.
+- `src/blake2b.cpp`: BLAKE2b's compression function and blocks.
+- `src/argon2.cpp`: Argon2id over them, one lane after the other.
 - `src/hmac_drbg.cpp`: the DRBG's instantiate, reseed and generate.
 - `src/aes_gcm.cpp`: bitsliced portable AES, the shared key schedule, GCM seal and open,
   and the dispatch to the accelerated paths.
@@ -248,6 +254,10 @@ failures as `std::expected`. All others are `noexcept`.
 - The generic Montgomery field is slower than specialized curve code (decision 0045
   expects two to three times for X25519); the numbers are pending, as below.
 
+- Argon2id's places in memory depend on the passphrase and the salt after the first half
+  of its first pass, as RFC 9106 has it: a program on the same processor may learn
+  something of them. `crypto_ct_test` checks every other step.
+
 ## Not supported
 
 SHA-1, MD5, SHA-224, SHA-512/224 and SHA-512/256, SHA-3; bit-oriented (non-byte) messages.
@@ -255,8 +265,10 @@ AES-192; AES decryption and modes other than GCM; GCM nonces other than 96 bits 
 shorter than 128 bits (TLS 1.3 uses neither). X448, Ed448, Ed25519ctx and Ed25519ph; P-521
 and other curves; compressed points; ECDSA with other hash pairings except through
 `verify_digest`; RSA signing, encryption and decryption, moduli below 2048 or above 4096
-bits, PSS with an MGF1 hash other than the signature's; Hash_DRBG and CTR_DRBG. Password
-hashing (Argon2, scrypt, PBKDF2). An AEAD over a message in pieces: the whole message is
+bits, PSS with an MGF1 hash other than the signature's; Hash_DRBG and CTR_DRBG.
+Argon2d and Argon2i, scrypt, PBKDF2; Argon2id's lanes side by side; a stored form of a
+user's password with its check at a login. BLAKE2s, and BLAKE2b with a salt, a personal
+text or a tree. An AEAD over a message in pieces: the whole message is
 in memory at once. A nonce of 192 bits (XChaCha20). A build for macOS's own source of
 random bytes. RFC 7748's 1,000,000-iteration X25519 value is not run (about a minute in a
 debug build); the 1,000-iteration one is.
