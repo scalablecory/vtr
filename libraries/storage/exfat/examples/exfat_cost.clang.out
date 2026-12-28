@@ -13,6 +13,6 @@ read 64 KiB                 928       1      0       0
 the next name in a list    1984       1      0       0
 rename the file            4768       2      2       2
 repair, nothing torn       8304      28      0       0
-repair, the file torn     10864     28      1       1
+repair, the file torn     10864      28      1       1
 remove the file            3424       2      1       1
 the volume: 760 bytes, 4096 for its sectors, 8192 for its letters
