@@ -326,7 +326,7 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 17 cases; its client in `sim/h3_client.hpp`):
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 18 cases; its client in `sim/h3_client.hpp`):
   hello.cpp over HTTP/3 on the
   simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
   404 and `/metrics`, no Alt-Svc over HTTP/3, the service's counts and the host's 2048
@@ -341,7 +341,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   its own requests; a `/log` stream
   over HTTP/2 on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443
   read frame by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for
-  its first request's origin before the response's HEADERS; with a router's advertisement,
+  its first request's origin before the response's HEADERS; an HTTP/2 response on TCP 443
+  that its client's 8-byte stream window holds back telling "stream's window, 30.0 s
+  left" once, through the Alt-Svc handler and `/metrics`' counter; with a router's
+  advertisement,
   HTTP/3 at the SLAAC address and then at the IPv4 one on the same dual-stack socket, and
   Alt-Svc on IPv6 TCP connections to both ports, then HTTP/3 there; a POST past the QUIC
   stream's window pulled as it arrives (201), one past `max_body` 413; a POST answered 201
@@ -548,14 +551,16 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   flights, a record's rest and its end). `hello_web_fetcher6_refused_0` to `_2`
   (`tests/fetcher6_refused.cpp`, compile-only): `web_host::fetcher_of_set` takes each
   pairing the hosts accept, and refuses `web::fetcher6` without `web::ipv6` and
-  `web::fetcher` with it. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 6
+  `web::fetcher` with it. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 7
   cases), the program built with `HELLO_EVENTS_H2`: port 80 announces
   `h2=":443"; ma=86400` by Alt-Svc, an error answer too, and the HTTPS port nothing, no
   ALTSVC frame over HTTP/2 either (decision 0108 item 17); the host's server bounds a
   request's receipt; a live-log stream over HTTP/2 logged when the connection's end stops
   it, from the client's address; each request of two interleaved streams ends when the TLS
   record holding its response's last byte is sent (`/`'s, sealed with `/big`'s first
-  frames, a round trip after the first segment). `hello_web_events_h3_twin`
+  frames, a round trip after the first segment); a response its client's stream window
+  holds back tells "stream's window" once, with the reset's deadline, on its own request.
+  `hello_web_events_h3_twin`
   (`sim/events_h3_twin_test.cpp`, 1 case), the program built with `HELLO_EVENTS_H3`
   (web::h3, no web::ipv6), simulated host only: HTTP/3 on an IPv4-only UDP socket, the
   QUIC connection, its handshake and its requests logged with the client's IPv4 address

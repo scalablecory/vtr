@@ -173,7 +173,8 @@ public:
   {
     inner().response_written();
   }
-  // The HTTP/2 server's hooks, passed on (logged_handler::stream_started, response_written).
+  // The HTTP/2 server's hooks, passed on (logged_handler::stream_started, response_written,
+  // window_waiting).
   void stream_started(std::uint32_t stream) noexcept
     requires requires(Handler& h) { h.stream_started(stream); }
   {
@@ -183,6 +184,12 @@ public:
     requires requires(Handler& h) { h.response_written(stream); }
   {
     inner().response_written(stream);
+  }
+  template <class Wait>
+  void window_waiting(std::uint32_t stream, const Wait& wait) noexcept
+    requires requires(Handler& h) { h.window_waiting(stream, wait); }
+  {
+    inner().window_waiting(stream, wait);
   }
 
 private:

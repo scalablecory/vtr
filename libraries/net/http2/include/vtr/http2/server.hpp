@@ -125,6 +125,17 @@
 
 namespace vtr::http2 {
 
+// What a response held back by flow control waits for (decision 0244 amendment A4), told to
+// a handler with `window_waiting(std::uint32_t stream, const window_wait&) noexcept` once
+// each time the response starts to wait (arm_windows: only with server_config's
+// window_timeout set, whose deadline it carries).
+struct window_wait {
+  bool connection = false; // the connection's window is closed (else the stream's)
+  std::int64_t window = 0; // the closed window's credit, in bytes (0, or below after SETTINGS)
+  std::size_t pending = 0; // the response's bytes waiting to be sent
+  time::instant until{};   // when the stream is reset if no DATA of it goes (window_timeout)
+};
+
 struct server_config {
   config protocol{}; // its side is taken as server
   // max_body. A request's fields are bounded by the protocol's max_header_list_size and
@@ -364,6 +375,9 @@ private:
   // whole (the header comment's "Told").
   static constexpr bool tells_streams =
       requires(Handler& h, std::uint32_t id) { h.response_written(id); };
+  // The handler is told each response that starts to wait for window (window_wait).
+  static constexpr bool tells_windows = requires(
+      Handler& h, std::uint32_t id, const window_wait& wait) { h.window_waiting(id, wait); };
   // The handler answers its own failures (failure_response, decision 0105).
   static constexpr bool answers_failures =
       requires(Handler& h, const http::request_head& hd, const std::exception* e, response& rs) {

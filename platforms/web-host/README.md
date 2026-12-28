@@ -565,6 +565,10 @@ an image on this host for a file that calls `run_services` itself.
   request's whose response the transport holds unsent for the peer's window or for
   acknowledgments (from `connection_watch::waits_on`, at the "sending" step), each with
   its timer's deadline (decision 0244 amendment A4).
+- `common/include/vtr/web_host/h2_waits.hpp`: `h2_window_waiting`: an HTTP/2 response held
+  back by the client's stream or connection window, as a wait record on its request's
+  operation until the server resets it (from `http2::window_wait`, through
+  `logged_handler::window_waiting`; decision 0244 amendment A4).
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
 - `common/include/vtr/web_host/ntp_option.hpp`: `web::ntp`, `web::ntp_settings`.
 - `common/include/vtr/web_host/ntp_service.hpp`: `ntp_service`, the NTP client, pool and

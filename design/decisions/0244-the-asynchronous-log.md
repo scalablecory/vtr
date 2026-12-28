@@ -340,7 +340,17 @@ What the first builds fixed:
   - `mdns::wait` (`probe_timer`) and the responder's observer, with `waiting` and
     `waited`;
   - `dns::lookup_wait` (`answer`, the server, the deadline) and `dns::lookup_watch`, a
-    parameter of `resolver::resolve(host, type, token, watch)`.
+    parameter of `resolver::resolve(host, type, token, watch)`;
+  - `net::tcp_wait` (`syn_ack`, `peer_window`, `acknowledgment`; the bytes queued, the
+    peer's window and the RTO or persist deadline) and `net::tcp_watch`, a parameter of
+    netstack's `tcp_connect(to, token, watch)` and `tcp_stream::write(..., watch)`, passed
+    on by `dns::connector::connect_watched` and, for a reported fetch, by `web`'s
+    `basic_fetcher`; `tcp_stream::send_wait()` answers the same for a response the host
+    holds unsent;
+  - `tls::read_wait` and the pump's `read_wait_hook`;
+  - `http2::window_wait` (the stream's or the connection's window, its credit, the bytes
+    held, the `window_timeout` deadline), told through the handler's
+    `window_waiting(stream, wait)`.
 
   The log's side is `op.wait<S>(until, args...)`, `op.wait<S>(args...)` and `op.waited()`,
   a site marked `wait_mark::until`, `amount` or `over`.
@@ -354,8 +364,13 @@ What the first builds fixed:
 - **A wait is told once its cause has happened**: mDNS's after the probe's send, DNS's
   after the query has left. A wait told before the send was taken away at once by the
   probe's own progress.
-- **Not built yet** (phase 12g, the item's open sub-items): TCP's window and SYN-ACK,
-  HTTP/2's and HTTP/3's credit, and TLS's record and flight.
+- **Where the host has no operation of its own** (a TCP send), the wait goes on the
+  operation already live while it lasts: a fetch's for its SYN-ACK, a request's for its
+  response's unsent bytes or its HTTP/2 window.
+- **Not built yet** (phase 12g, the item's open sub-items): HTTP/3's credit, whose
+  deadline restarts at every octet QUIC takes and whose cause (stream credit, connection
+  credit or acknowledgment) quic does not yet tell; a TCP send wait under TLS; a
+  dual-stack fetch's connect.
 
 Evidence for A4:
 
@@ -378,6 +393,13 @@ Evidence for A4:
     or past the deadline.
 - On kvm-x86_64, `hello_web_qemu_no_rtc` reads "offer, 5.0 s left" from the lease's
   screen row before any DHCP server answers.
+- TCP and HTTP/2: `netstack_watch_test` asks for the SYN-ACK's RTO, and a closed window's
+  deadline as `send_wait()` gives it (due, not past, not unset); `http2_window_test`
+  compares the told deadline with the reset's instant. `http2_hello`, without the hook, is
+  +0 on linux-gcc and linux-clang, and hello_minimal and web_app_uefi stay +0; hello_web's
+  .text grew 7,056 bytes on kvm-x86_64 and 8,192 on qemu-aarch64 for every wait of the
+  batch. Under a bulk of keep-alive GETs on kvm-x86_64, base and branch interleaved twice,
+  the busy share and the records per request (3.00) did not move.
 
 ## Evidence
 

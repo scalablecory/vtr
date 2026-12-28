@@ -454,6 +454,15 @@ public:
     };
     return record;
   }
+  // The end `conn` holds for HTTP/2 stream `stream` whose response is not yet written
+  // (unarmed, not sealing), or null: one that waits for flow-control window.
+  [[nodiscard]] held_request* holding(const connection_watch& conn,
+                                      std::uint32_t stream) const noexcept {
+    for (held_request* record = conn.held_; record != nullptr; record = record->next)
+      if (record->stream == stream && !record->armed && !record->sealing)
+        return record;
+    return nullptr;
+  }
 
   // `conn`'s server wrote a response whole: the held ends not armed take the written mark as
   // their target, then end if it is sent, else say they are sending and wait, `conn`

@@ -497,6 +497,11 @@ public:
   void request_send_waiting(held_request& held, const send_wait& wait) noexcept {
     send_waiting(*this, held, wait);
   }
+  // HTTP/2 stream `stream`'s response waits for window (logged_handler): h2_waits.hpp.
+  template <class Wait>
+  void window_waiting(connection_watch& conn, std::uint32_t stream, const Wait& wait) noexcept {
+    h2_window_waiting(*this, conn, stream, wait);
+  }
   // A held request's end (deliveries, once its response is sent or its connection closed).
   void request_delivered(const held_request& held, connection_watch& conn) noexcept {
     ++requests_;
@@ -989,5 +994,6 @@ private:
 
 } // namespace vtr::web_host
 
+#include <vtr/web_host/h2_waits.hpp>  // IWYU pragma: export
 #include <vtr/web_host/tcp_waits.hpp> // IWYU pragma: export
 #include <vtr/web_host/tls_waits.hpp> // IWYU pragma: export

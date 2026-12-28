@@ -2776,12 +2776,56 @@ line), each part's absence still proven by a footprint gate.
                   boot's lines when it connects, after the lease. One slower lease or more
                   NTP traffic before it removes that margin, at any ring size. The test
                   should read the boot lines as they happen, or the feed should keep them.
-            - [ ] TCP's send window and connect's SYN-ACK wait: not built in this batch.
-                  It needs netstack's connect and write watch overloads, and tcp's core to
-                  give the RTO deadline and the peer's window as values.
-            - [ ] HTTP/2 and HTTP/3 flow-control credit (stream or connection, and the
-                  bytes): not built in this batch. The waiting points are in the send
-                  paths of `http2` and `http3`.
+            - [x] TCP's send window and connect's SYN-ACK wait. tcp's core gives
+                  `retransmit_deadline()` and `persist_deadline()`. netstack has
+                  `net::tcp_wait` and `net::tcp_watch` (`vtr/net/tcp_waits.hpp`), with
+                  watched overloads of `tcp_connect` and `tcp_stream::write`, and
+                  `tcp_stream::send_wait()`. `dns::connector::connect_watched` and
+                  `io::legacy_stream_source` pass a watch on; `web`'s reported fetch is
+                  its connect's watch (`fetch_hook::connect_waiting`). The host writes
+                  "SYN-ACK, 1.0 s left" on a fetch's operation. It writes "peer's window"
+                  or "acknowledgment" with its timer's deadline on a request whose
+                  response the transport holds unsent, once, after its "sending" step.
+                  Tests: `netstack_watch_test` (3 cases), `dns_connect_test`'s watched
+                  connect, `web_fetch_test`'s, `hello_web_delivery`'s, and two
+                  `hello_web_events_twin` cases. Measured under the lock on kvm-x86_64,
+                  base and branch interleaved twice (60 s idle, then 60 s of keep-alive
+                  GET /dashboard.js; load 0.72 to 1.52):
+                  - busy share 0 to 1 % idle on both; under the bulk, base 39–43 and
+                    37–42 %, branch 37–45 and 36–44 %;
+                  - 3.00 records per request on all four runs, 13,081.7 and 13,370.4
+                    records/s on base, 12,904.9 and 13,688.8 on the branch. No response
+                    over the lab's tap was held unsent, so this load wrote no wait.
+                - [ ] A response sent through TLS tells no TCP send wait: the sealing
+                      path passes no connection to `say_sending`.
+                - [ ] "peer's window" is tested in `hello_web_delivery` alone; the twin's
+                      large response waits for acknowledgments.
+                - [ ] A dual-stack fetch (`web::fetcher6`) passes no watch to its
+                      connect.
+            - [x] HTTP/2 flow-control credit. `http2::window_wait` (the stream's or the
+                  connection's window, its credit, the bytes held, the deadline) is told
+                  through a handler's `window_waiting(stream, wait)` from `arm_windows`,
+                  once each time a response starts to wait under `window_timeout`.
+                  `logged_handler` passes it on, and the host writes "stream's window" or
+                  "connection's window" with the reset's deadline on the held request.
+                  hello.cpp's handler on TCP 443 is the Alt-Svc wrapper over web::metrics'
+                  counter, and each passes the wait on. Tests: two `http2_window_test`
+                  cases, one `hello_web_events_h2_twin` case ("stream's window, 30.0 s
+                  left", nothing for /) and one `hello_web_h3_twin` case through both
+                  wrappers. Footprint against 6cecdd276: `http2_hello`, without the hook,
+                  +0 on linux-gcc and linux-clang; hello_minimal and web_app_uefi +0 on
+                  kvm-x86_64 and qemu-aarch64. hello_web's .text grew 7,056 bytes for
+                  every wait of the batch on kvm-x86_64 (+6,576 before HTTP/2's) and 8,192
+                  on qemu-aarch64 (unchanged by HTTP/2's). Of those, `h2_window_waiting`
+                  is 329 and `arm_windows` 131 more on kvm-x86_64.
+            - [ ] HTTP/3 flow-control credit: partial, not built. The route, agreed with
+                  the lead:
+                  - a quic accessor for a stream's send credit, stream versus connection
+                    (quic tells only `unacknowledged(id)`);
+                  - a "no progress across a sweep" rule, so that there is one record per
+                    wait (`expire_stalled` restarts its deadline at every octet taken);
+                  - the server comparing before and after per stream, so that no field is
+                    added to `stall_sweep` for HTTP/3 users who do not want it.
             - [x] TLS: `tls::read_wait` and `read_wait_hook`. A pump hook with
                   `reading(wait)` is told before each transport read what the read waits
                   for: the peer's flight, a record's rest (the bytes held and the record's

@@ -73,10 +73,12 @@ inline std::string altsvc_text(const std::string& payload) {
 // Opens a TLS connection to `to` with ALPN "h2", sends `gets` (streams 1, 3, ...) then `raw`
 // (whole frames, on the stream IDs after them), and records every frame the server sends
 // until `streams` streams have ended (END_STREAM or RST_STREAM), a GOAWAY, or the server's
-// close.
+// close. `stream_window` is the client's SETTINGS_INITIAL_WINDOW_SIZE; it returns none of
+// what it receives to any window.
 template <class Tls, class Endpoint>
 task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector<h2_get> gets,
-                     std::string raw, std::size_t streams, h2_seen* out) {
+                     std::string raw, std::size_t streams, h2_seen* out,
+                     std::uint32_t stream_window = http2::default_window) {
   static constexpr std::string_view alpn[] = {"h2"};
   auto s = co_await connect_to(client, to);
   if (!s)
@@ -93,6 +95,7 @@ task<void> h2_frames(net::stack& client, Tls& tls_side, Endpoint to, std::vector
     io::legacy_stream<decltype(state.handle())> hs(state.handle());
     http2::config cfg;
     cfg.side = http2::role::client;
+    cfg.initial_window_size = stream_window;
     http2::stats st;
     auto store = std::make_unique<http2::connection_storage<>>();
     http2::connection c(cfg, store->view(), st);

@@ -193,13 +193,16 @@ passes bounds every read too, and is answered 408 (`request_timeouts`). A respon
 waits for flow-control window with no DATA of it sent for `window_timeout` (none by
 default) has its stream reset (CANCEL) and its buffers given back (`window_timeouts`);
 that deadline bounds every read too, and each DATA frame of the stream restarts it, so a
-long response whose window keeps reopening is never cut. Stopping the server sends
-GOAWAY(NO_ERROR) in two steps (RFC 9113 6.8): one of 2^31-1 and a PING, then at the
-PING's ACK (or after `linger` without one) one with the last stream received. Open streams
-finish; one opened after the stop is refused (REFUSED_STREAM, counted in
-`refused_stopping`), so the client may send it again; the connection closes when none is
-left. A connection closed at once (`idle_timeout`, a broken peer) sends the final GOAWAY
-alone.
+long response whose window keeps reopening is never cut. A handler with
+`window_waiting(std::uint32_t, const window_wait&) noexcept` is told once each time such a
+deadline starts: whether the stream's window or the connection's is closed, its credit,
+the response's bytes held, and the deadline (decision 0244 amendment A4); a handler
+without it costs nothing. Stopping the server sends GOAWAY(NO_ERROR) in two steps (RFC
+9113 6.8): one of 2^31-1 and a PING, then at the PING's ACK (or after `linger` without
+one) one with the last stream received. Open streams finish; one opened after the stop is
+refused (REFUSED_STREAM, counted in `refused_stopping`), so the client may send it again;
+the connection closes when none is left. A connection closed at once (`idle_timeout`, a
+broken peer) sends the final GOAWAY alone.
 
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
@@ -343,7 +346,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - The server and the client over simulated streams with partial writes and seeds (the
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
   readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the
-  window deadline and control frames before DATA (9 cases of `http2_window_test`); dry
+  window deadline, its wait told, and control frames before DATA (11 cases of
+  `http2_window_test`); dry
   pools (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of
   `http2_altsvc_test`) and the written-stream hook (3 cases of `http2_told_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,

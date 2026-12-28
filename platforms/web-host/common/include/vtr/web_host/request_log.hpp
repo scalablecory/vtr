@@ -336,6 +336,16 @@ public:
     if (conn_ != nullptr)
       events_->response_written(*conn_, stream);
   }
+  // Its stream's response waits for flow-control window (http2::window_wait, from the server's
+  // window_waiting), passed to the events (event_log.hpp's, which write it on the request's
+  // operation).
+  template <class Wait>
+  void window_waiting(std::uint32_t stream, const Wait& wait) noexcept
+    requires requires(Events& e, connection_watch& c) { e.window_waiting(c, stream, wait); }
+  {
+    if (conn_ != nullptr)
+      events_->window_waiting(*conn_, stream, wait);
+  }
   // For an HTTP/3 server's calls (h3_handshakes.hpp's h3_told): the connection the next call
   // serves (null: one the events do not follow) and its stream's held-end key.
   void told_stream(connection_watch* conn, std::uint32_t stream) noexcept {
