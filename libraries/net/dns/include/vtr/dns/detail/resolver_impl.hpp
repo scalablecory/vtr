@@ -224,18 +224,20 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     else
       last.id = static_cast<std::uint16_t>(rng_.next32());
   }
-  vtr::lease l = pool_->try_acquire();
-  if (l.empty()) {
+  // With its answer here no packet leaves, and no buffer is needed for one.
+  vtr::lease l = answer_is_here(last) ? vtr::lease() : pool_->try_acquire();
+  if (!answer_is_here(last) && l.empty()) {
     ++stats_.no_buffer;
     a.kind = outcome::no_resources;
     co_return a;
   }
-  const std::size_t n = build_query(l.spare(), last.id, q, type);
-  if (n == 0) {
+  const std::size_t n = answer_is_here(last) ? 0 : build_query(l.spare(), last.id, q, type);
+  if (!answer_is_here(last) && n == 0) {
     a.kind = outcome::failure;
     co_return a;
   }
-  l.commit(static_cast<std::uint32_t>(n));
+  if (!answer_is_here(last))
+    l.commit(static_cast<std::uint32_t>(n));
   const time::instant sent = timers_->now();
   const time::instant until = sent + wait;
   auto asked = co_await last.socket->send_to(std::move(l), server, stop);
@@ -262,8 +264,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
         continue;
       }
     }
-    vtr::lease rl = pool_->try_acquire();
-    if (rl.empty()) {
+    vtr::lease rl = answer_is_here(last) ? vtr::lease() : pool_->try_acquire();
+    if (!answer_is_here(last) && rl.empty()) {
       ++stats_.no_buffer;
       a.kind = outcome::no_resources;
       co_return a;

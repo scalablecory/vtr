@@ -27,12 +27,16 @@ descriptors end somewhere too.
    needs; `net::resolver` does the same sum with the number that the program has set. A
    port is to one server. It takes questions for a youth `t` and closes with its last one,
    which lasts 10 s at most (three waits, so that a late answer to the first asking still
-   counts). What stood in the pace's line on its way, and would last longer, asks the rest
-   as a new question from another port. Each of `s` servers has `r` ports in reserve, and
-   a port of the reserve is opened only when its server has no young one. So they
-   begin `t` apart, and with `t` = 10 s / (`r` - 1) the first has closed when the last
-   grows old. The ports beyond `s` times `r` are for whoever comes, one for each question;
-   after those a question joins the young port with the fewest.
+   counts). What stood in the pace's line on its way, and would last longer, stays all the
+   same until somebody wants a port and finds no socket for it. Then it asks the rest as a
+   new question from another port, and an answer to the old one is lost. (At first it
+   moved whether or not a socket was wanted: of 6,000 names in 4 s, from a server that
+   takes 7 s, 5,228 were found, with 8 of the 12 ports open. Now all are.) Each of `s`
+   servers has `r` ports in reserve, and a port of the reserve is opened only when its
+   server has no young one. So they begin `t` apart, and with `t` = 10 s / (`r` - 1) the
+   first has closed when the last grows old. The ports beyond `s` times `r` are for
+   whoever comes, one for each question; after those a question joins the young port with
+   the fewest.
 
    | ports, servers | for whoever comes | reserve of each | a port takes questions for |
    |---|---|---|---|
@@ -74,7 +78,8 @@ descriptors end somewhere too.
    half of the question's time at least. For the others it is asked once more, after the
    second for which RFC 9520 3.2 wants the failure remembered; by its end they have waited
    for all of it, so there is no third. Beside a dead server a lookup so ends after 16 s
-   at the worst (5, 1 and 10), where alone it ends after 10. A failure that has happened
+   at the worst (5, 1 and 10), where alone it ends after 10. With two dead servers these
+   are 30.75 and 20 s, with three 45.75 and 30. A failure that has happened
    again and is remembered for longer is told to all, as it is to a lookup that begins
    then. An exception goes to the lookup that has waited longest.
    What sharing still costs is that one lost packet is lost for all who wait for it, until
@@ -83,7 +88,9 @@ descriptors end somewhere too.
    in one line. That is a rate and not a resource, so 0124 does not forbid the wait: it
    ends at a known time. A lookup that goes meanwhile has used nothing. One that stands in
    the line to ask again listens, and does not ask when its answer comes.
-7. **`dns::resolver` alone has none of this**: no byte and no branch.
+7. **`dns::resolver` alone has none of this**: no byte and no branch. GCC 14 makes the
+   same machine code of it as before this record, and Clang 20 code of the same size, in
+   which two registers have changed places (`-O2`).
 
 ## Alternatives, with numbers
 
@@ -136,7 +143,7 @@ rows: a request each 100 ms, limit 1 s, server 300 ms, the first packet lost.
 |---|---|---|
 | not found of 600, a name each | 1 | 1 |
 | not found of 600, one name | 600 | 14 |
-| the longest wait beside a dead server | 19.9 s | 16 s |
+| the longest wait, one server that is dead | 19.9 s | 16 s |
 | 16,000 lookups of one name canceled at once | 1.6 s | 0.007 s |
 | the longest that a port took questions, 1,500 slow names a second | 10.7 s | 2.0 s |
 

@@ -21,6 +21,18 @@ task<void> slow_minutes(crowd& in, std::size_t servers) {
   }
   (void)co_await in.bench.loop.sleep_for(seconds(40));
 }
+template <class Names>
+task<void> look_up_plainly(Names& names, const char* name, std::optional<status>& end) {
+  const dns::result found = co_await names.resolve(name, dns::type_a, io::cancel_token{});
+  end = found.code;
+}
+template <class Names>
+task<void> look_up_two(crowd& in, Names& names, std::array<std::optional<status>, 2>& ends) {
+  in.bench.loop.spawn(look_up_plainly(names, "first.test", ends[0])); // it reads, with one buffer
+  (void)co_await in.bench.loop.sleep_for(milliseconds(1));
+  in.bench.loop.spawn(look_up_plainly(names, "second.test", ends[1])); // its answer lies in that
+  (void)co_await in.bench.loop.sleep_for(seconds(1)); // one, and the first has taken the other
+}
 struct scarcity {
   std::size_t sockets, ports, servers;
   duration oldest; // a port that takes a question is younger
@@ -122,6 +134,46 @@ TEST_CASE("dns crowd: a question that stands in line to be asked again takes the
   CHECK_EQ(std::ranges::count_if(in.queries,
                                  [](const seen_query& each) { return each.name.starts_with('e'); }),
            20);
+  CHECK_EQ(in.sockets.sends, in.queries.size()); // nor does one leave from a socket that sends
+                                                 // in the call
+}
+
+TEST_CASE("dns crowd: a crowd of a server that takes 7 or 9 s is answered, though its questions "
+          "stand in line to be asked again") {
+  for (const int takes : {7000, 9000}) {
+    crowd in(12);
+    in.sockets.limit = 16;
+    in.delay = milliseconds(takes);
+    in.run([](crowd& on) -> task<void> {
+      for (int i = 0; i < 6000; ++i) { // 1,500 a second
+        on.start(std::format("name{}.test", i));
+        if (i % 300 == 299)
+          (void)co_await on.bench.loop.sleep_for(milliseconds(200));
+      }
+      (void)co_await on.bench.loop.sleep_for(seconds(40));
+    }(in));
+    CHECK_EQ(in.found(), 6000u);
+    CHECK(in.sockets.most_open < 12u); // nobody wanted the socket of an old port
+    CHECK(in.oldest_port_joined() < milliseconds(2100));
+  }
+}
+
+TEST_CASE("dns crowd: a lookup whose answer another one has read needs no buffer to take it") {
+  crowd in;
+  in.react = [](const seen_query& query) {
+    return reaction{.script = {.any_other = address},
+                    .delay = milliseconds(query.name == "first" ? 100 : 10)};
+  };
+  dns::detail::shared_ports<scripted_sockets, exec::executor> places(
+      scripted_sockets{&in.bench.network(), &in.sockets}, in.bench.loop, 1);
+  fixed_buffer_pool<2048, 2> few;
+  dns::resolver<decltype(places), exec::executor, 0> names(places, in.bench.loop, few,
+                                                           {.seed = {1, 2}});
+  names.set_servers(std::span(&server, 1));
+  std::array<std::optional<status>, 2> ends;
+  in.run(look_up_two(in, names, ends));
+  CHECK(ends[0] == status::ok);
+  CHECK(ends[1] == status::ok);
 }
 
 TEST_CASE("dns crowd: an answer that another lookup has read counts, though the time ends in the "

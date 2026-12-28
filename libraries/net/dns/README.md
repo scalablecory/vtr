@@ -152,7 +152,8 @@ want a hundred names:
   that have waited for half of the question's time or longer. For the others it is asked
   once more, when the failure may be forgotten (after a second, RFC 9520 3.2). So beside
   one dead server a lookup without a limit ends after 10 s, or 16 s at the worst when it
-  joined another's question.
+  joined another's question; beside two after 20 s or 30.75, beside three after 30 s or
+  45.75.
 - **A pace.** 64 questions may leave at once, and then one each 0.5 ms (`usual_pace`),
   counting those that are asked again. A thousand in one instant overran the 256 frames of
   a network card's queue on the simulated network: 768 names were found, half of them
@@ -434,7 +435,7 @@ cases) compares what a lookup says with a plain model over 52,871 cases of what 
 three servers do, how their list changes and who else asks. `dns_shared_ports_test` (1
 case) runs crowds of lookups over shared ports and, in the same world, over a port for
 each: every one ends alike and at the same nanosecond. `dns_pace_test` (4 cases) compares
-when questions leave with the rule, `dns_crowd_test` (26 cases) lets one of many fail: its
+when questions leave with the rule, `dns_crowd_test` (28 cases) lets one of many fail: its
 port, its ID, its connection, the lookup that began a question for others. It also sends
 requests with little patience after one another for one name (`dns_crowd_memory_test`, 1
 case, refuses each frame while such lookups begin), and counts, over

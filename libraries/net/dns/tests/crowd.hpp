@@ -45,6 +45,7 @@ struct sockets_script {
   bool always_reports = false; // each receive ends at once with connection_refused
   unsigned reports = 0;        // so many did
   int sends_that_fail = 0;     // so many sends, from the next one on
+  std::size_t sends = 0;       // calls of send_to: net::stack sends in the call, not in the await
   bool two_readers = false;    // more than one receive waited on one socket
 };
 // Sockets of a simulated network, which do as the script says.
@@ -125,6 +126,7 @@ struct scripted_sockets {
       return {*this, std::move(buffer), stop};
     }
     writing send_to(vtr::lease buffer, io::ipv4_endpoint to, io::cancel_token stop = {}) {
+      ++of_->sends;
       const bool fails = of_->sends_that_fail > 0;
       if (fails) { // what nobody has bound
         --of_->sends_that_fail;

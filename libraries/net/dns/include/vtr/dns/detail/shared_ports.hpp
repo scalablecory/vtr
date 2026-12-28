@@ -78,7 +78,8 @@ public:
 
   // The longest that a question stays on a port: a server's three waits of a resolver's default
   // config, so that a late answer to the first asking still counts. One that the pace held up on
-  // its way asks the rest from another port, as a new question.
+  // its way stays longer while there is a socket for whoever comes; when there was none, it asks
+  // the rest from another port, as a new question, and the answer to the old one is lost.
   static constexpr time::duration drain = time::seconds(10);
   // The shortest youth of a port.
   static constexpr time::duration shortest_youth = time::seconds(2);
@@ -131,12 +132,15 @@ public:
     port* const known = young != nullptr ? young : youngest != nullptr ? youngest : elsewhere;
     if (open_ones < free_ || (young == nullptr && open_ones < most_)) {
       auto fresh = open_port(now, server);
-      if (fresh)
+      if (fresh) {
+        wanted_ = false;
         return place(**fresh);
+      }
       if (known == nullptr)
         return std::unexpected(fresh.error());
     }
-    if (known == nullptr) // all have failed, or are full
+    wanted_ = wanted_ || young == nullptr; // the old ones are to close
+    if (known == nullptr)                  // all have failed, or are full
       return std::unexpected(io::error::no_descriptors);
     return place(*known);
   }
@@ -148,11 +152,14 @@ public:
 private:
   // A socket and who asks through it.
   struct port : auto_unlink_hook {
-    port(plain_socket from, time::instant now, time::duration youth, const endpoint& to) noexcept
-        : socket(std::move(from)), opened(now), closes(now + youth + drain), server(to) {}
+    port(plain_socket from, time::instant now, time::duration youth, const endpoint& to,
+         bool& any_wanted) noexcept
+        : socket(std::move(from)), opened(now), closes(now + youth + drain), wanted(&any_wanted),
+          server(to) {}
     plain_socket socket;
     time::instant opened;
-    time::instant closes; // no question is asked on it whose wait would end later
+    time::instant closes; // while one is wanted, no question asks here whose wait would end later
+    bool* wanted;         // wanted_
     endpoint server;      // that its first question went to, and all others while there is a choice
     intrusive_list<place> questions;
     std::size_t count = 0;   // of them
@@ -173,11 +180,12 @@ private:
     if (!opened)
       return std::unexpected(opened.error());
     port* const made = ::new (std::exchange(mine.room, nullptr))
-        port(std::move(*opened), now, time::milliseconds(youth_ms_), server);
+        port(std::move(*opened), now, time::milliseconds(youth_ms_), server, wanted_);
     ports_.push_back(*made);
     return made;
   }
   static void close(port* gone) noexcept {
+    *gone->wanted = false; // there is a socket for it now
     gone->~port();
     alloc::default_pool::deallocate<sizeof(port), alignof(port)>(gone);
   }
@@ -187,6 +195,7 @@ private:
   std::uint16_t most_;         // ports open at once
   std::uint16_t free_ = 0;     // of them, for whoever comes
   std::uint32_t youth_ms_ = 0; // so long a port takes questions
+  bool wanted_ = false;        // a question found no young port and no socket for one since
   intrusive_list<port> ports_;
   pace<Pace> line_;
 };
@@ -289,8 +298,11 @@ public:
     }
     return false;
   }
-  // When the question is to have left the port, so that it closes: the next one is opened then.
-  [[nodiscard]] time::instant closes_by() const noexcept { return on_->closes; }
+  // When the question is to have left the port, so that another can be opened. While nobody wants
+  // one it may stay: an answer to its first asking would find the port closed.
+  [[nodiscard]] time::instant closes_by() const noexcept {
+    return *on_->wanted ? on_->closes : time::instant::max();
+  }
   // Whether its answer is here: read by another lookup, or kept.
   [[nodiscard]] bool has_answer() const noexcept { return !answer_.empty(); }
   // What this lookup received itself while its question stood in line to leave again. False for a
@@ -312,57 +324,61 @@ public:
       pass_turn(*on_);
   }
 
-  // The answer that another lookup read, or the socket's next datagram.
+  // The answer that another lookup read, for which `buffer` may be empty and the socket is not
+  // read, or the socket's next datagram. None is read by another while this one has the turn.
   class receive_awaiter {
   public:
-    receive_awaiter(place& at, vtr::lease buffer, io::cancel_token stop)
-        : at_(&at), read_([&] { return at.on_->socket.receive_from(std::move(buffer), stop); }) {}
+    receive_awaiter(place& at, vtr::lease buffer, io::cancel_token stop) : at_(&at) {
+      if (!at.has_answer())
+        read_.emplace([&] { return at.on_->socket.receive_from(std::move(buffer), stop); });
+    }
     receive_awaiter(const receive_awaiter&) = delete;
     receive_awaiter& operator=(const receive_awaiter&) = delete;
-    bool await_ready() noexcept { return !at_->answer_.empty() || read_.wait.await_ready(); }
+    bool await_ready() noexcept { return !read_ || read_->wait.await_ready(); }
     template <class Promise>
     auto await_suspend(std::coroutine_handle<Promise> who) noexcept {
-      return read_.wait.await_suspend(who);
+      return read_->wait.await_suspend(who);
     }
     completion await_resume() {
-      if (at_->answer_.empty())
-        return read_.wait.await_resume();
+      if (read_)
+        return read_->wait.await_resume();
       return {io::datagram_info<endpoint>{.size = at_->info_size_, .source = at_->server_},
               std::move(at_->answer_)};
     }
 
   private:
     place* at_;
-    awaited_op<plain_receive> read_;
+    std::optional<awaited_op<plain_receive>> read_;
   };
   receive_awaiter receive_from(vtr::lease buffer, io::cancel_token stop = {}) {
     return {*this, std::move(buffer), stop};
   }
-  // Sends the question. When its answer is here already nothing leaves, and it counts as sent.
+  // Sends the question. When its answer is here already the socket is not called, since some send
+  // in the call, `buffer` may be empty, and the question counts as sent.
   class send_awaiter {
     using plain_send = decltype(std::declval<plain_socket&>().send_to(
         vtr::lease(), std::declval<endpoint>(), io::cancel_token()));
 
   public:
-    send_awaiter(place& at, vtr::lease buffer, endpoint to, io::cancel_token stop)
-        : needless_(at.has_answer()),
-          send_([&] { return at.on_->socket.send_to(std::move(buffer), to, stop); }) {}
+    send_awaiter(place& at, vtr::lease buffer, endpoint to, io::cancel_token stop) {
+      if (!at.has_answer())
+        send_.emplace([&] { return at.on_->socket.send_to(std::move(buffer), to, stop); });
+    }
     send_awaiter(const send_awaiter&) = delete;
     send_awaiter& operator=(const send_awaiter&) = delete;
-    bool await_ready() noexcept { return needless_ || send_.wait.await_ready(); }
+    bool await_ready() noexcept { return !send_ || send_->wait.await_ready(); }
     template <class Promise>
     auto await_suspend(std::coroutine_handle<Promise> who) noexcept {
-      return send_.wait.await_suspend(who);
+      return send_->wait.await_suspend(who);
     }
     awaited<plain_send> await_resume() {
-      if (needless_)
+      if (!send_)
         return {0, vtr::lease()};
-      return send_.wait.await_resume();
+      return send_->wait.await_resume();
     }
 
   private:
-    bool needless_;
-    awaited_op<plain_send> send_;
+    std::optional<awaited_op<plain_send>> send_;
   };
   send_awaiter send_to(vtr::lease buffer, endpoint to, io::cancel_token stop = {}) {
     return {*this, std::move(buffer), to, stop};
