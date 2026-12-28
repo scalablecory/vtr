@@ -520,5 +520,11 @@ A new measure of a recording (sound, a capture, a trace) first runs over one who
 known, also shifted and with pieces lost, before any run that takes minutes. A script
 deletes a recording only when its verdict is good.
 
+A program that names what it sees (a diagnosis, a kind of device or file) has "nothing",
+"missing" and "cannot tell" as its first answers, each with a case. Another author then
+tries it with kinds that its own author has not listed, the truth written down first; the
+report counts known kinds with new numbers apart from new kinds. The numbers it tells are
+checked as well as the name, and a repaired kind gets two variants with other numbers.
+
 A benchmark is run once at full length before it is committed, not only with `--quick`: a
 server's limit of requests on a connection, or the range of a clock, shows only there.
