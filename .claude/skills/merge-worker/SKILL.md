@@ -139,7 +139,10 @@ design choice in it skips this.
   (content type). A gate already runs `ci.sh deps`: ask for it alone only after a change
   since the gate. A size target is given per architecture, from that architecture's
   measurement. A step conditional on something existing (a benchmark) is settled by a grep
-  before the brief is sent. A brief asking for a test to be made deterministic names the
+  before the brief is sent. A brief that asks what a controller cannot do also asks what
+  it demands of its caller and how soon, for every bus of the batch. A condition ("dark
+  only while a fresh reading says so") asks for the list of all ways to break it, beyond
+  those that the brief names. A brief asking for a test to be made deterministic names the
   boot or input that produces the state, after checking that one exists. A brief that
   wires an external suite asks for a timed sweep of every case before any fix and after,
   how many runs decide "under a minute" for a case whose time varies, and the failing

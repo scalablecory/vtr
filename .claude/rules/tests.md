@@ -376,6 +376,10 @@ Search this list before writing a fake, a run loop or an RNG:
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
   (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.
+- A model of a chip or a wire has time: the delay after which an answer is valid, the
+  speed at which characters come, pauses, a plug that comes out, a stop and a start. One
+  that answers at once hides a read at the wrong edge and every fault that depends on a
+  pause. Its rule for what is right uses when a thing happened, not when the code looked.
 - Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`). Never a
   `std::` distribution (`std::normal_distribution`): each standard library gives other
   numbers for the same seed, so make them from the engine's bits. The bound of a
