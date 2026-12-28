@@ -120,7 +120,8 @@ public:
   // (`error::kept_too_costly`). The await throws std::bad_alloc when the line needs more memory
   // than the keeper has, and there is none.
   [[nodiscard]] task<login_answer> check(crypto::login&& what, io::cancel_token stop = {}) {
-    return work<login_answer>(crypto::password_checking(std::move(what), cost_), stop);
+    return work<login_answer>(crypto::password_checking(static_cast<crypto::login&&>(what), cost_),
+                              stop);
   }
 
   // How many tasks of keep and check have begun and not ended: the one at work, and the line.

@@ -51,9 +51,10 @@ task<void> knock(club& club, std::string name, std::string typed) {
   std::println("{}: {}", name, opens ? "come in" : "wrong name or password");
 }
 
-task<void> blink(exec::executor& loop, int& blinks, io::cancel_token stop) {
-  while (co_await loop.sleep_for(time::milliseconds(10), stop))
-    ++blinks;
+// The lamp above the door, while somebody waits.
+task<void> blink(exec::executor& loop, const passwords::keeper& passwords, int& blinks) {
+  for (; passwords.waiting() != 0; ++blinks)
+    (void)co_await loop.sleep_for(time::milliseconds(10));
 }
 
 task<void> evening(net::system_network& net) {
@@ -65,16 +66,13 @@ task<void> evening(net::system_network& net) {
   std::println("ada is kept as {}...", club.members["ada"].substr(0, 31));
 
   int blinks = 0;
-  co_await exec::with_scope([&](exec::open_scope& lamp) -> task<void> {
-    lamp.start(blink(net.loop(), blinks, lamp.token()));
-    co_await exec::with_scope([&](exec::open_scope& door) {
-      door.start(knock(club, "ada", "seven green bottles"));
-      door.start(knock(club, "ben", "seven green bottles"));
-      door.start(knock(club, "eve", "let me in"));
-      door.start(knock(club, "ben", "my dog is called Max"));
-      std::println("{} at the door", passwords.waiting());
-    });
-    lamp.cancel();
+  co_await exec::with_scope([&](exec::open_scope& door) {
+    door.start(knock(club, "ada", "seven green bottles"));
+    door.start(knock(club, "ben", "seven green bottles"));
+    door.start(knock(club, "eve", "let me in"));
+    door.start(knock(club, "ben", "my dog is called Max"));
+    std::println("{} at the door", passwords.waiting());
+    door.start(blink(net.loop(), passwords, blinks));
   });
   std::println("The lamp {}.", blinks >= 5 ? "went on blinking" : "stood still");
 }
