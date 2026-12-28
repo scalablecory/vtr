@@ -406,3 +406,35 @@ TEST_CASE("hello-web delivery: connections on two stacks are held at once, each 
   ends.closed(a);
   CHECK(second_stack.fn == second_own);
 }
+
+namespace {
+
+// tls::read_wait's shape, which tls_pump_marks::reading takes as a template.
+struct read_wait {
+  enum class on : std::uint8_t { peer_flight, record_rest, next_record };
+  on what;
+};
+
+void told_into(void* ctx, web_host::tls_pump_marks::read_told what) noexcept {
+  static constexpr const char* names[] = {"flight", "record", "over"};
+  *static_cast<std::string*>(ctx) += std::string(names[static_cast<int>(what)]) + " ";
+}
+
+} // namespace
+
+TEST_CASE("hello-web delivery: the TLS pump's marks tell the handshake's flights once, a record's "
+          "rest once per run of reads inside records, and its end at a record's boundary") {
+  web_host::tls_pump_marks marks;
+  std::string told;
+  using on = read_wait::on;
+  for (const on what : {on::peer_flight, on::record_rest})
+    marks.reading(read_wait{what}); // nobody to tell yet
+  CHECK_EQ(told, "");
+  marks.waits = &told_into;
+  marks.wait_ctx = &told;
+  for (const on what :
+       {on::peer_flight, on::peer_flight, on::next_record, on::record_rest, on::record_rest,
+        on::record_rest, on::next_record, on::next_record, on::record_rest, on::next_record})
+    marks.reading(read_wait{what});
+  CHECK_EQ(told, "flight record over record over ");
+}

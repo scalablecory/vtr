@@ -533,7 +533,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `hello_web_console_queue` (`tests/console_queue_test.cpp`, 5 cases): the UEFI console's
   queue holds the option's `console_records` from the page heap and gives them back, none
   for 0 or an option that is not valid, and the option's `valid()` takes 1 to the most a
-  `size_t` holds. `hello_web_delivery` (`tests/delivery_test.cpp`, 13 cases): the event
+  `size_t` holds. `hello_web_delivery` (`tests/delivery_test.cpp`, 14 cases): the event
   log's request ends over TLS, against a scripted stack, TCP stream and TLS state: two
   pipelined responses sealed together end at their seal's TCP place, a response sealed
   apart at its own inside a write carrying both, one written by the pump before it was
@@ -542,7 +542,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   acknowledgments through an input tap: one by the first frame whose mark reaches the last
   byte, two responses and a reused slot each by its own, none after a close or for a
   response never sent, and no wait without a tap; and connections on two stacks held at
-  once, each by its own stack's tap. `hello_web_fetcher6_refused_0` to `_2`
+  once, each by its own stack's tap; and the TLS reads' waits told once per run (the
+  flights, a record's rest and its end). `hello_web_fetcher6_refused_0` to `_2`
   (`tests/fetcher6_refused.cpp`, compile-only): `web_host::fetcher_of_set` takes each
   pairing the hosts accept, and refuses `web::fetcher6` without `web::ipv6` and
   `web::fetcher` with it. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 6

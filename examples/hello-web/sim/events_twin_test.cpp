@@ -384,9 +384,10 @@ TEST_CASE("hello-web events twin: a handshake tells its wait for the client's fl
 
 TEST_CASE("hello-web events twin: a request whose TLS record comes in several segments tells "
           "the connection's wait for its rest once, and that wait's end") {
-  // Each frame delayed by up to 2 ms more: the record's segments come one by one.
-  twin t(1, sim::link_config{.jitter = milliseconds(2)});
-  const std::string path = "/" + std::string(3000, 'a'); // a record over a segment's size
+  // Each frame delayed by up to 10 ms more: the record's three segments come one by one.
+  twin t(1, sim::link_config{.jitter = milliseconds(10)});
+  // A record over two segments' size, in one of the client's 4096-byte leases.
+  const std::string path = "/" + std::string(3000, 'a');
   (void)t.request_secure(path);
   std::string waits;
   for (const auto& line : t.logged())
