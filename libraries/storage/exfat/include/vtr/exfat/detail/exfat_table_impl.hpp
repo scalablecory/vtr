@@ -101,7 +101,28 @@ task<result<void>> volume<D, CacheSectors>::answers(std::uint64_t lba) {
   ++stats_.sector_reads;
   const bool filled =
       co_await block::transfer(*dev_, block::direction::read, lba, 1, {memory(*slot), ss_});
-  co_return filled ? result<void>{} : std::unexpected(error::io);
+  if (!filled)
+    co_return std::unexpected(error::io);
+  if (lba == 0) {
+    const auto now = parse_boot_sector({memory(*slot), ss_}, ss_, dev_->geometry().block_count);
+    if (!now || !same_volume(*now))
+      co_return std::unexpected(error::io);
+  }
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<bool> volume<D, CacheSectors>::backup_counts(error why) {
+  if (why == error::io) {
+    // A FAT32 that was written over an exFAT can leave that one's backup, and has its own here.
+    auto sixth = co_await sector(6, kind::boot, access::read);
+    co_return !(sixth && detail::names_fat32({*sixth, ss_}));
+  }
+  if (why != error::not_exfat)
+    co_return false;
+  auto first = co_await sector(0, kind::boot, access::read);
+  const bool named = first && detail::names_exfat({*first, ss_});
+  co_return named;
 }
 
 template <io::block_device D, std::size_t CacheSectors>

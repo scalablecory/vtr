@@ -703,12 +703,6 @@ TEST_CASE("exfat: a failing device gives io, and a read-only mount refuses write
     d.dev.fail_reads(0, small_blocks);
     CHECK(f.mount().error() == exfat::error::io);
     d.dev.fail_reads(0, 0);
-    // A read of the first sector that fails once is tried again, and the main region used.
-    d.dev.fail_next(1);
-    REQUIRE(f.mount());
-    CHECK(!f.vol.geometry().from_backup);
-    CHECK(!f.vol.needs_repair());
-    REQUIRE(f.unmount());
   }
   {
     fs f(d);

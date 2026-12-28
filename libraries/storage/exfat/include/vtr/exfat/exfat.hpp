@@ -283,6 +283,8 @@ public:
   // repair() (check.hpp) has run. The same after an operation that a device error or a refused
   // frame broke off between those two sets: look here after any that failed.
   [[nodiscard]] bool needs_repair() const noexcept { return needs_repair_; }
+  // Mounted from the backup boot region, so nothing is written (mount()).
+  [[nodiscard]] bool reads_copy() const noexcept { return l_.from_backup; }
   // What was written since the last sync() that succeeded may be lost, and the volume cannot
   // write it again: every change and sync() fail with writes_lost until a new mount.
   [[nodiscard]] bool writes_lost() const noexcept { return flush_.lost(); }
@@ -316,10 +318,9 @@ public:
   // Uses the main boot region, or the backup when the main one cannot be read, or is damaged and
   // its first sector still has exFAT's name. A sector 0 without that name fails with not_exfat: it
   // may be another file system's or a partition table, over a device whose old exFAT backup is
-  // still there. The backup does not say whether the volume was dirty (3.1: its VolumeFlags are
-  // stale), and the mark has its place in the main region: so a volume mounted from it
-  // (layout::from_backup) counts as dirty and needs_repair(), and repair() (check.hpp) writes the
-  // main region again first.
+  // still there. A sector 0 that cannot be read may be such a one too, so a volume mounted from
+  // the backup (layout::from_backup) is only read: every write fails with reads_copy, until a
+  // repair() (check.hpp) that is told to use the copy has written the main region again.
   // `upcase`: room for the up-case table's mappings (upcase_room entries is enough for the
   // recommended table); more mappings than room fails with unsupported.
   task<result<void>> mount(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
@@ -485,8 +486,14 @@ private:
   task<result<std::size_t>> victim();
   // A sector could not be read, and a repair goes on without it: first the device shows that it is
   // the sector, and that it still answers from the same medium (drive/detail/window.hpp), by a
-  // read of `lba`, which could be read before.
+  // read of `lba`, which could be read before. Sector 0 has to be this volume's too, else io.
   [[gnu::noinline]] task<result<void>> answers(std::uint64_t lba);
+  // Whether a boot region that was read now is of the volume that was mounted.
+  [[nodiscard]] bool same_volume(const layout& now) const noexcept {
+    return now.serial == l_.serial && now.volume_length == l_.volume_length &&
+           now.fat_offset == l_.fat_offset && now.heap_offset == l_.heap_offset &&
+           now.cluster_count == l_.cluster_count && now.root_cluster == l_.root_cluster;
+  }
 
   // Takes the answer to a flush: afterwards all that was written is safe, or waits in the
   // cache to be written again (io), or is lost (writes_lost).
@@ -508,7 +515,7 @@ private:
     if (flush_.lost())
       return std::unexpected(error::writes_lost);
     if (needs_repair_)
-      return std::unexpected(error::needs_repair);
+      return std::unexpected(l_.from_backup ? error::reads_copy : error::needs_repair);
     return {};
   }
   // repair() finished: writes are safe, and unmount() may call the volume clean.
@@ -531,6 +538,10 @@ private:
   // --- the boot region ---------------------------------------------------------------------
   // The boot sector at `base` (0: main, 12: backup), parsed, its region's checksum checked.
   task<result<layout>> boot_region(std::uint64_t base, std::uint64_t blocks);
+  // Whether the backup may be asked when the main region failed with `why`: it cannot be read, or
+  // it is damaged and has exFAT's name still. What formats or partitions a device writes sector 0,
+  // and may leave an old sector 12.
+  [[gnu::noinline]] task<bool> backup_counts(error why);
 
   // Sets VolumeFlags in the main boot sector (outside the checksum) and makes it durable.
   [[gnu::noinline]] task<result<void>> write_flags(std::uint16_t flags);

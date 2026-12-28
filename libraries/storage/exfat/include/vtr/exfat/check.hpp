@@ -31,17 +31,19 @@
 // secondary entries are deleted (a benign primary's SecondaryCount secondaries are its set, kept),
 // and so is a critical primary that makes a subdirectory invalid (its files keep; its secondaries
 // are orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed; a
-// sector of the bitmap that cannot be read is made anew from the sets. A main boot region that the
-// mount could not use is written again from the backup, before anything else, and read back: with
-// one that stays bad repair() fails with io. The backup region is only reported, never written
-// (3: "implementations should not modify the contents of the Backup Boot region"). A volume whose
-// root holds an unknown critical primary does not mount, so repair never deletes an entry a newer
-// implementation may need. It needs the whole tree: with a directory deeper than max_check_depth it
-// changes nothing and fails with unsupported. It fails with corrupt, changing nothing, for a
-// contiguous file whose valid data length is more than the volume holds too: nothing says where it
-// ends. On success the volume takes writes again (volume::needs_repair()). The entry changes are
-// made durable before any cluster is freed, so a power cut during the repair leaves a volume the
-// next repair finishes.
+// sector of the bitmap that cannot be read is made anew from the sets. The backup region is only
+// reported, never written (3: "implementations should not modify the contents of the Backup Boot
+// region"). A volume that was mounted from it is not repaired (reads_copy): sector 0 is lost, and
+// with it whose the disk is by now. With repair_options::from_copies the main region is written
+// again from the backup, before anything else, and read back; with one that stays bad repair()
+// fails with io. A disk with another volume than the one that was mounted gives io too. A volume
+// whose root holds an unknown critical primary does not mount, so repair never deletes an entry a
+// newer implementation may need. It needs the whole tree: with a directory deeper than
+// max_check_depth it changes nothing and fails with unsupported. It fails with corrupt, changing
+// nothing, for a contiguous file whose valid data length is more than the volume holds too: nothing
+// says where it ends. On success the volume takes writes again (volume::needs_repair()). The entry
+// changes are made durable before any cluster is freed, so a power cut during the repair leaves a
+// volume the next repair finishes.
 //
 // Clusters two sets claim. Two sets with one first cluster are one file under two names when their
 // lengths and flags are equal (a rename), or when they are directories of one name in one directory
@@ -133,6 +135,14 @@ struct repair_note {
   [[nodiscard]] std::string_view name_view() const noexcept { return {name.data(), name_size}; }
 };
 
+// What repair() may do beyond a plain one.
+struct repair_options {
+  // For a volume that was mounted from the backup boot region (volume::reads_copy()): the main
+  // region is written again from there. Say so only for a disk that was this volume's to the last:
+  // one that was partitioned or formatted since loses what stands there now.
+  bool from_copies = false;
+};
+
 // Words of bitmap check() needs for a volume (a bit a cluster: reached).
 constexpr std::size_t check_bitmap_words(const layout& l) noexcept {
   return (std::size_t{l.cluster_count} + 2 + 63) / 64;
@@ -172,6 +182,15 @@ struct checker {
   // all marked, and is written so: what no set has is freed at the end like any lost cluster.
   task<result<bool>> allocated(std::uint32_t c);
   [[gnu::noinline]] task<result<void>> all_used(std::uint32_t cluster, std::uint64_t lba);
+  // Repairing, before the first write: the disk still has the volume that was mounted, else io. One
+  // that was mounted from the backup gets its main region again, or nothing is written.
+  [[gnu::noinline]] task<result<void>> may_change();
+  // Repairing a volume that was mounted from the backup, before the first write: whether the main
+  // region may be written from there. It is asked for, the main one cannot be used now either, and
+  // nothing on the disk is as no power cut leaves it: else reads_copy. The backup is still this
+  // volume's: else io.
+  [[gnu::noinline]] task<result<void>> may_restore();
+  bool from_copies = false; // repair_options::from_copies
   // Repairing: writes the main boot region again from the backup that the mount used, marked dirty,
   // and reads it back; io when it is still not whole, and then nothing else is written.
   [[gnu::noinline]] task<result<void>> restore_boot_region();
@@ -320,6 +339,19 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
                                   repair_report* out = nullptr, std::span<repair_note> notes = {}) {
   checker<V, true> c{vol, bitmap};
   c.notes = notes;
+  auto r = co_await c.run();
+  if (out != nullptr)
+    *out = c.fixed;
+  co_return r;
+}
+
+// The same with options, for a volume whose first boot region is lost.
+template <class V>
+task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap, repair_options how,
+                                  repair_report* out = nullptr, std::span<repair_note> notes = {}) {
+  checker<V, true> c{vol, bitmap};
+  c.notes = notes;
+  c.from_copies = how.from_copies;
   auto r = co_await c.run();
   if (out != nullptr)
     *out = c.fixed;

@@ -62,6 +62,71 @@ TEST_CASE("exfat copies: a second region does not take back a disk that is anoth
   }
 }
 
+// Somebody asks for the first region to be written from the second one, on a disk that does not
+// hold what the second one speaks of. The map of free space tells, which says of every file here
+// that its clusters are in use.
+TEST_CASE("exfat copies: a repair that is told to use the second region looks at the disk first") {
+  const auto card = card_with("/film.bin", film(), 7);
+  const auto on = exfat::parse_boot_sector(card, 512, small_blocks).value();
+  std::vector<std::byte> empty; // a card without a file: the volume's own clusters are in use
+  {
+    disk d(small_blocks, false);
+    REQUIRE(format(d, {.serial = 7}));
+    empty = d.media;
+  }
+  enum class in_use : std::uint8_t { all, no_file, nothing };
+  struct damage {
+    in_use map;
+    bool mounts, mends;
+  };
+  for (const damage& one : {damage{in_use::all, true, true}, damage{in_use::no_file, true, false},
+                            damage{in_use::nothing, false, false}}) {
+    auto now = card;
+    const auto map = static_cast<std::ptrdiff_t>(on.heap_offset) * 512;
+    if (one.map == in_use::no_file)
+      std::copy_n(empty.begin() + map, 512, now.begin() + map);
+    if (one.map == in_use::nothing)
+      std::fill_n(now.begin() + map, 512, std::byte{0});
+    disk d(now, false);
+    std::vector<block_health> health(small_blocks, block_health::sound);
+    d.dev.torn_blocks_fail(health);
+    health[0] = block_health::unreadable;
+    fs<> f(d);
+    const auto mounted = f.mount();
+    CHECK_EQ(mounted.has_value(), one.mounts);
+    if (!mounted) {
+      CHECK(mounted.error() == exfat::error::io);
+      CHECK(d.media == now);
+      continue;
+    }
+    const auto mended = f.repair_from_copies();
+    CHECK_EQ(mended.has_value(), one.mends);
+    if (!mended) {
+      CHECK(mended.error() == exfat::error::reads_copy);
+      CHECK(f.put("/new.txt", film()).error() == exfat::error::reads_copy);
+    }
+    REQUIRE(f.unmount());
+    CHECK(d.media == now); // written again, sector 0 is what it was too
+    CHECK_EQ(health[0] == block_health::sound, one.mends);
+  }
+}
+
+// The card has a cluster that no file has, as a cut leaves it, and its sector 0 stays bad.
+TEST_CASE("exfat copies: a first region that stays bad when it is written leaves the rest alone") {
+  auto card = card_with("/film.bin", film(), 7);
+  const auto on = exfat::parse_boot_sector(card, 512, small_blocks).value();
+  card[std::size_t{on.heap_offset} * 512 + 20] |= std::byte{0x80};
+  disk d(card, false);
+  d.dev.fail_reads(0, 1);
+  fs<> f(d);
+  REQUIRE(f.mount());
+  CHECK_EQ(f.check().lost_clusters, 1u);
+  const auto mended = f.repair_from_copies();
+  REQUIRE(!mended);
+  CHECK(mended.error() == exfat::error::io);
+  CHECK(std::equal(d.media.begin() + 512, d.media.end(), card.begin() + 512));
+}
+
 // The first read of a mount fails, and the card reads all of it again a moment later.
 TEST_CASE("exfat copies: a first region that failed once is not written over") {
   const auto card = card_with("/film.bin", film(), 7);
@@ -70,7 +135,12 @@ TEST_CASE("exfat copies: a first region that failed once is not written over") {
   d.dev.fail_next(1);
   if (f.mount()) {
     CHECK(f.vol.needs_repair()); // the program is told
+    CHECK(f.vol.reads_copy());
     CHECK(!f.repair());
+    // Asked for by name neither: the first region can be read now, and a new mount takes it.
+    const auto mended = f.repair_from_copies();
+    REQUIRE(!mended);
+    CHECK(mended.error() == exfat::error::reads_copy);
     CHECK(!f.put("/new.txt", pattern(9, 700)));
     CHECK(same(f.get("/film.bin"), film()));
     (void)f.unmount();

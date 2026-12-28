@@ -8,10 +8,16 @@ unlicensed (decision 0001).
 
 - Fixed: a card that was switched off while it saved did not open any more when the drive
   could not read the sector being written: sector 0, or one of the allocation bitmap. It
-  opens, and `repair()` writes that sector again.
+  opens, and `repair()` writes the bitmap's sector again.
 - Fixed: a volume mounted from the backup boot region took writes and did not say on the
-  disk that it was in use, so a cut in that time was never noticed. It now asks for a
-  repair, which restores the main region first. A backup with two FATs is `unsupported`.
+  disk that it was in use, so a cut in that time was never noticed. A backup with two FATs
+  is `unsupported`.
+- New: `error::reads_copy`, `volume::reads_copy()` and `repair_options::from_copies`. A
+  volume that writes never reads from a copy, and a volume that reads from a copy never
+  writes: one mounted from the backup boot region gives its files and takes no write, and
+  the main region is written from the backup only when a repair is asked for it.
+- Fixed: a repair looks whether the disk is the one that was mounted before it writes.
+- New hazard: "An old backup boot region can speak for a disk that is no longer exFAT's".
 - Changed: a mount for writing sets PercentInUse to "not available" (3.1.18), as nobody
   counts it. New: `check_report::bad_boot_regions` counts one that cannot be read. New
   hazard: "A sector that cannot be read and has no copy is gone".

@@ -17,7 +17,7 @@ run each operation to completion, format, the clean-report check and seeded cont
 - Boot sectors with each field out of range refused; format at two sizes and with 4 KiB
   sectors, mounted clean with the label; mount refusals (not exFAT, a second mount, an
   up-case table with a bad checksum, too little up-case room); a damaged main boot region
-  mounted from the backup (nothing written before a repair) and both damaged refused; the
+  mounted from the backup (nothing written) and both damaged refused; the
   backup of a device whose sector 0 is FAT's, NTFS's, a partition table or zeros refused;
   VolumeDirty set while mounted, cleared by unmount, kept once found.
 - Files (long names, case-insensitive lookup in ASCII and Latin-1, reads at offsets,
@@ -130,8 +130,20 @@ stays unreadable. In the end both boot regions say the same but for VolumeFlags 
 PercentInUse. Single cases: a bitmap that stays bad (read only, with `io`), both regions
 unreadable (`io`), and a backup with two FATs (`unsupported`).
 
+A card opened from its second boot region refuses a plain repair with nothing written, and
+the search then asks for the repair by name.
+
 Not covered, and why: a torn directory, FAT or data sector (exFAT has no copy: "Known
 hazards").
+
+## exfat_copies_test
+
+`tests/exfat_copies_test.cpp`: what the second boot region must never do. A disk that
+became another system's keeps every byte; a first region that failed once is not written
+over; a card that was changed for another during a repair is not written; and a repair
+asked for by name writes sector 0 back as it was on a whole card, and nothing on one whose
+bitmap calls the files' clusters free. With the bitmap's own cluster free the card does
+not mount. A sector 0 that stays bad when it is written leaves every other sector alone.
 
 ## exfat_mend_test
 

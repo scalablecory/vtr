@@ -587,7 +587,7 @@ GCC 14 in this repository's debug build:
                          frames   reads writes flushes
 nothing                     400       0      0       0
 format a card of 8 MiB     4304      56     47       5
-mount                      4784     28      1       1
+mount                      4656      28      1       1
 unmount                    2416       0      1       1
 make a directory           7088       2      2       0
 open a new file in it      5872       2      0       0
@@ -597,8 +597,8 @@ write 64 KiB, sync         4784       1      3       3
 read 64 KiB                1840       1      0       0
 the next name in a list    2768       1      0       0
 rename the file            6032       2      2       2
-repair, nothing torn       7856      27      0       0
-repair, the file torn      9072     27      1       1
+repair, nothing torn       7856      28      0       0
+repair, the file torn      9072      28      1       1
 remove the file            3856       2      1       1
 the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
 ```
@@ -628,6 +628,12 @@ the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
 - **`not_exfat`** is also the answer for a card that something else formatted or
   partitioned since, even when an old exFAT backup is still on it. A mount that used the
   backup there would write into the new contents.
+- **`reads_copy`** for a write, or from `repair`: the start of the card cannot be read,
+  and the card was opened by the copy that exFAT keeps of it. Its files can be read. Mount
+  it again first: a card that was loose for a moment is whole then. If it stays so, copy
+  the files off. A person who knows that nothing else has formatted this card since can
+  have its start written again:
+  `co_await exfat::repair(volume, bits, {.from_copies = true})`.
 - **`io` from `repair`,** again after a second try, means that the card can no longer keep
   what is written to one of its own sectors. Everything on it can still be read: copy the
   files off, and take another card.

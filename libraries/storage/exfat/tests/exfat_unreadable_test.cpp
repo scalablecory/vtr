@@ -79,7 +79,12 @@ void goes_on(sim::trial& t, disk& d, std::vector<photo> saved) {
       const auto before = d.media;
       t.must(!camera.put("/too early.jpg", photo_number(8).bytes) && d.media == before,
              "nothing is written before the repair");
-      const auto mended = camera.repair();
+      if (camera.vol.reads_copy()) {
+        const auto refused = camera.repair();
+        t.must(!refused && refused.error() == exfat::error::reads_copy && d.media == before,
+               "a repair that is not told to use the second region writes nothing");
+      }
+      const auto mended = camera.vol.reads_copy() ? camera.repair_from_copies() : camera.repair();
       t.must(mended.has_value(), "the card is repaired: {}",
              mended ? "yes" : exfat::describe(mended.error()));
     }
@@ -157,12 +162,12 @@ void switched_off_on_the_second_region(sim::trial& t, std::vector<std::byte> car
     t.must(camera.mount().has_value(), "the card opens");
     t.must(camera.vol.geometry().from_backup, "the second region is used");
     t.must(camera.vol.needs_repair(), "the card asks for a repair");
-    const auto mended = camera.repair();
+    const auto mended = camera.repair_from_copies();
     if (which == 0) {
       // Its sector stays bad: the camera shows the photos and says why it takes no new one.
       t.must(!mended && mended.error() == exfat::error::io, "the repair says that it failed");
       const auto refused = camera.put("/evening 3.jpg", photo_number(3).bytes);
-      t.must(!refused && refused.error() == exfat::error::needs_repair, "no photo is taken");
+      t.must(!refused && refused.error() == exfat::error::reads_copy, "no photo is taken");
       for (const photo& one : saved)
         t.must(same(camera.get(one.name), one.bytes), "{} can be read", one.name);
       return;
@@ -199,7 +204,7 @@ void switched_off_during_the_repair(sim::trial& t, const std::vector<std::byte>&
     {
       fs<> camera(d);
       if (camera.mount() && camera.vol.needs_repair())
-        (void)camera.repair();
+        (void)(camera.vol.reads_copy() ? camera.repair_from_copies() : camera.repair());
     }
     if (d.dev.powered())
       d.dev.power_cut({.seed = t.dice().next()});

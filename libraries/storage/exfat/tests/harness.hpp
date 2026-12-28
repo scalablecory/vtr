@@ -189,6 +189,11 @@ struct fs {
     std::vector<std::uint64_t> bits(exfat::repair_bitmap_words(vol.geometry()));
     return wait(drive.dev, exfat::repair(vol, std::span(bits), out, notes));
   }
+  // For a volume that was mounted from its second boot region: writes the first one again.
+  exfat::result<exfat::check_report> repair_from_copies() {
+    std::vector<std::uint64_t> bits(exfat::repair_bitmap_words(vol.geometry()));
+    return wait(drive.dev, exfat::repair(vol, std::span(bits), {.from_copies = true}));
+  }
 };
 
 inline exfat::result<exfat::layout> format(disk& d, exfat::format_options o = {}) {

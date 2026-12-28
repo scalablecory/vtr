@@ -116,32 +116,16 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   l_ = {};
   ro_ = true; // nothing is written before the volume is checked
   label_size_ = 0;
-  // The main boot region. The backup, when that cannot be read, a second time neither, or is
-  // damaged and still says that it is exFAT's: what formats or partitions a device writes sector
-  // 0, and may leave an old sector 12.
+  // The main boot region, or the backup.
   result<layout> parsed = std::unexpected(error::not_exfat);
   error why = error::not_exfat; // what is wrong with the main one
-  bool again = true;
-  for (std::uint64_t base = 0;;) {
+  for (std::uint64_t base = 0;; base = 12) {
     parsed = co_await boot_region(base, g.block_count);
     if (parsed || base != 0)
       break;
     why = parsed.error();
-    if (why == error::io && std::exchange(again, false))
-      continue;
-    if (why != error::io && why != error::not_exfat)
+    if (!co_await backup_counts(why))
       break;
-    if (why == error::io) {
-      // A FAT32 that was written over an exFAT can leave that one's backup, and has its own here.
-      auto sixth = co_await sector(6, kind::boot, access::read);
-      if (sixth && detail::names_fat32({*sixth, ss_}))
-        break;
-    } else {
-      auto first = co_await sector(0, kind::boot, access::read);
-      if (!first || !detail::names_exfat({*first, ss_}))
-        break;
-    }
-    base = 12;
   }
   if (!parsed)
     co_return std::unexpected(why);
@@ -175,14 +159,16 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   // the mark is, has to be whole before anything is written.
   was_dirty_ = (l_.flags & volume_flag::dirty) != 0 || l_.from_backup;
   needs_repair_ = !ro_ && was_dirty_;
-  if (!ro_ && !was_dirty_) {
+  if (l_.from_backup || (!ro_ && !was_dirty_)) {
     // The clusters of the bitmap, the up-case table and the root are allocated: one the
     // bitmap calls free would go to the next file, and mkdir zeroes what it takes (P12S-20).
     // A bitmap that cannot be read needs a repair too, which makes it anew.
     auto ok = co_await system_clusters_allocated();
     if (!ok && ok.error() != error::io)
       co_return std::unexpected(ok.error());
-    needs_repair_ = !ok || !*ok;
+    if (ok && !*ok && l_.from_backup) // what the backup speaks of is not there any more
+      co_return std::unexpected(why);
+    needs_repair_ = !ro_ && (was_dirty_ || !ok || !*ok);
   }
   if (!ro_ && !needs_repair_) {
     // The last step: a mount that fails before it leaves the volume clean. One that asks for a

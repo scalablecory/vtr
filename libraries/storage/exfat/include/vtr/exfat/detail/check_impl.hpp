@@ -28,6 +28,8 @@ task<result<bool>> checker<V, Fix>::allocated(std::uint32_t c) {
 
 template <class V, bool Fix>
 task<result<void>> checker<V, Fix>::all_used(std::uint32_t cluster, std::uint64_t lba) {
+  if (v.l_.from_backup) // nothing is written yet
+    co_return std::unexpected(error::io);
   if (auto x = co_await v.answers(0); !x) // which every repair could read, or has restored
     co_return x;
   auto s = co_await v.sector(lba, kind::alloc, V::access::overwrite);
@@ -37,6 +39,39 @@ task<result<void>> checker<V, Fix>::all_used(std::uint32_t cluster, std::uint64_
   const std::uint32_t bits_each = v.ss_ * 8, before = (cluster - 2) / bits_each * bits_each;
   for (std::uint32_t i = 0; i < bits_each && before + i < v.l_.cluster_count; ++i)
     (*s)[i / 8] |= static_cast<std::byte>(1u << (i % 8));
+  co_return result<void>{};
+}
+
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::may_change() {
+  if (!v.l_.from_backup)
+    co_return co_await v.answers(0);
+  if (auto x = co_await may_restore(); !x)
+    co_return x;
+  co_return co_await restore_boot_region();
+}
+
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::may_restore() {
+  if (!from_copies)
+    co_return std::unexpected(error::reads_copy);
+  v.empty_cache();
+  const std::uint64_t blocks = v.dev_->geometry().block_count;
+  auto now = co_await v.boot_region(0, blocks);
+  if (now) // it is not to be written over: a new mount takes it
+    co_return std::unexpected(error::reads_copy);
+  const bool counts = co_await v.backup_counts(now.error());
+  if (!counts)
+    co_return std::unexpected(error::reads_copy);
+  now = co_await v.boot_region(12, blocks);
+  if (!now || !v.same_volume(*now))
+    co_return std::unexpected(error::io); // the disk fails, or it is another one
+  begin(pass::look);
+  if (auto x = co_await walk(); !x)
+    co_return std::unexpected(x.error() == error::io ? error::io : error::reads_copy);
+  // What no power cut leaves (README, "Crash consistency"): the disk is not the backup's.
+  if (r.unallocated_in_use != 0 || r.invalid_directories != 0 || r.too_deep != 0)
+    co_return std::unexpected(error::reads_copy);
   co_return result<void>{};
 }
 
@@ -310,9 +345,8 @@ task<result<check_report>> checker<V, Fix>::run() {
     co_return std::unexpected(s.error());
   const bool restored = fix && geo.from_backup;
   if constexpr (fix)
-    if (restored)
-      if (auto s = co_await restore_boot_region(); !s)
-        co_return std::unexpected(s.error());
+    if (auto s = co_await may_change(); !s)
+      co_return std::unexpected(s.error());
   // What the mount read as dirty may be in the device's cache only, after a flush that failed.
   if (fix && !v.marked_dirty_) {
     const auto flags = static_cast<std::uint16_t>(geo.flags | volume_flag::dirty);
@@ -325,9 +359,12 @@ task<result<check_report>> checker<V, Fix>::run() {
   for (std::uint64_t base : {std::uint64_t{0}, std::uint64_t{12}}) {
     auto b = co_await v.boot_region(base, geo.volume_length);
     r.bad_boot_regions += !b; // one that cannot be read too
-    if (!b && b.error() == error::io)
+    if (!b && b.error() == error::io) {
+      if (fix && base == 0) // a moment ago it could
+        co_return std::unexpected(error::io);
       if (auto x = co_await v.answers(12 - base); !x) // the other one
         co_return std::unexpected(x.error());
+    }
   }
   if (auto x = co_await walk(); !x)
     co_return std::unexpected(x.error());
