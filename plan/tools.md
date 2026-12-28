@@ -2997,6 +2997,10 @@ Done:
     each with how many of its worlds. A program that differs from itself from one start to
     the next is named as that. It was a scratch script of 40 lines and 18 minutes with 8
     jobs; it is the proof for any change to the simulator, the executor or a clock.
+    - [ ] First the simulator has to write its traces: no commit has `VTR_TRACE_OUT`,
+      which was in the scratch copy alone (looked for on 2026-12-28, tools batch 26). A
+      REV from before it is built with the change on top, or refused with that sentence;
+      `tools/build_at.py` builds a past revision's binaries as they are.
   - [x] `tools/more_seeds.py FILE:LINE --seeds 300` runs a test's loop over seeds in a
     changed copy, each seed in a process of its own, and lists the seeds that fail with
     the first line of each. By hand it took three tries: a loop without braces, a build
