@@ -11,10 +11,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `usb::any_keyboard` (`vtr/usb/any_keyboard.hpp`): the keys of every keyboard so.
   The guide has a scanner's program.
 - Fixed: a device put back into a hub's port while the sink was told of its loss was not
-  met until it was plugged in once more.
+  met until it was plugged in once more. The repair adds 480 bytes of code to each program
+  that watches a hub.
 - `hid::keyboard::run` calls its `read` after each read of the device, failed ones too.
 - `usb::sockets` runs a taker that asks for it (`runs_in_sockets`) beside itself, so a
-  program with such a one awaits `sockets.run()` alone.
+  program with such a one awaits `sockets.run()` alone. One without pays 16 bytes of code
+  in `run()`, and nothing in the object.
   Usage guide unchanged: none of its takers has work of its own.
 - Changed: on a unit whose medium can be taken out, as INQUIRY says and most sticks say,
   `msc::disk` ends the use of the medium when the unit reports a reset, and when a command

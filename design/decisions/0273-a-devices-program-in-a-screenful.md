@@ -122,7 +122,12 @@ Sizes are of 64 bits (GCC, on the simulated Pi).
 | `pi::watchdog` | 24 | nothing |
 
 `usb::sockets` with takers that do not ask to be run is the same size as before in every
-section (`kernel_guides_desk_demo` and the note demo).
+section (`kernel_guides_desk_demo` and the note demo): the object has not grown, and there
+is no task and no allocation more. Its `run()` has 16 bytes of code more, which lie in
+padding there: a test that lets `any_scanner` and `any_keyboard` begin again after a
+`close()`. Two repairs cost every program that has the part: `hub_watcher::look()` is 480
+bytes larger, for the plug-in that it lost, and `dwc2::host::split_ended()` 104, for the
+lost packet that it passed over (the note demo, Clang, AArch64).
 
 ## Consequences
 
