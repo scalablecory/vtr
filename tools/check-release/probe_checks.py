@@ -33,6 +33,7 @@ class Probed:
             names = registry.components('portable') + registry.components('driver')
         self.root, self.files = pathlib.Path(root), files
         self.dirs, self.headers, self.reached = {}, {}, None  # reached: read when first asked
+        self.compiled = [f for f in files if '/src/' in f and f.endswith(COMPILED)]
         for f in files:
             d, base = posixpath.split(f)
             if base == 'CMakeLists.txt' and f.startswith(('libraries/', 'hal/')) and \
@@ -42,7 +43,7 @@ class Probed:
                 self.headers.setdefault(f.split('/include/', 1)[1], []).append(f)
 
     def sources(self, d):
-        return [f for f in self.files if f.startswith(d + '/src/') and f.endswith(COMPILED)]
+        return [f for f in self.compiled if f.startswith(d + '/src/')]
 
     def read(self, path):
         try:

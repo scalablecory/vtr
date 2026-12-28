@@ -137,6 +137,35 @@ class Select(unittest.TestCase):
             self.assertEqual((status, ran), (0, built), out)
             self.assertNotIn('REFUSED', out)
 
+    def test_users_runs_what_list_users_picks_at_its_price(self):
+        import component_users
+        import merge_cost
+
+        def users(picked, price=(60, 60, 0), **kw):
+            with patch.object(component_users, 'users_tests', side_effect=picked) as asked, \
+                    patch.object(merge_cost, 'one_run', return_value=price), \
+                    patch.object(check.own_tests, 'components', return_value=COMPONENTS), \
+                    patch.object(check.sys, 'argv', ['check.py', 'test', '--users', 'tls']):
+                return *self.run_cmd(users=kw.pop('of', 'tls'), **kw)[:3], asked
+        status, out, ran, asked = users([['https_server_test'], ['x_test', 'https_server_test']],
+                                        of='tls,tcp')
+        self.assertEqual((status, ran), (0, ['https_server_test', 'x_test']), out)
+        self.assertEqual([c.args for c in asked.call_args_list], [
+            ('linux-gcc', 'tls', 'libraries/security/tls', check.ROOT),
+            ('linux-gcc', 'tcp', 'libraries/net/tcp', check.ROOT)])
+        self.assertIn('[note] --users: 2 tests of linux-gcc, likely 60 s to build', out)
+        self.assertIn('test: 2 test(s) selected: https_server_test, x_test', out)
+        status, out, ran, _ = users([['x_test']], price=(1200, 1, 0))
+        self.assertEqual((status, ran), (check.DID_NOT_RUN, []))
+        self.assertIn('    tools/check.py test --yes --users tls\n', out)
+        for picked, kw, said in (([['x_test'], None], {'of': 'tls,tcp'}, ''),
+                                 ([[]], {}, '[FAIL] no test to run'),
+                                 ([], {'of': 'nosuch'}, "[FAIL] --users: no component 'nosuch'"),
+                                 ([], {'test': 'x_test', 'filter': 'a'}, 'applies to one TEST')):
+            status, out, ran, _ = users(picked, **kw)
+            self.assertEqual((status, ran), (1, []))
+            self.assertIn(said, out)
+
     def test_the_plan_of_dependents_is_their_price(self):
         status, out, ran, _, _ = self.dependents(['tcp_test'], price=(9000, 1, 0), plan=True)
         self.assertEqual((status, ran), (0, []))

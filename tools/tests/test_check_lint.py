@@ -58,14 +58,14 @@ class TouchedSpecs(unittest.TestCase):
                           return_value=['tools/tests/broken_mutations.json']):
             self.assertEqual(check.touched_specs(['x.py']), ['tools/tests/broken_mutations.json'])
 
-    def lint(self, files, spec_status):
+    def lint(self, files, spec_status, told='[STALE] a spec\n'):
         calls = []
 
         def run(cmd, log, timeout=None, env=None):
             calls.append(cmd)
             if 'tools/mutate.py' not in cmd:
                 return 0, '$ clang-format\n', 0.1  # the format step passes
-            return spec_status, '$ cmd\n[STALE] a spec\n', 0.1
+            return spec_status, '$ cmd\n' + told, 0.1
         for path in (Path(self.tmp.name, f) for f in files):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
@@ -88,6 +88,13 @@ class TouchedSpecs(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('[FAIL] mutation specs (1 touched)', out)
         self.assertIn('[STALE] a spec', out)
+
+    def test_lint_says_how_much_of_the_stale_specs_it_left_to_the_log(self):
+        many = ''.join('line %d\n' % i for i in range(1, 63))
+        _, _, out = self.lint(['tools/b.py'], 1, many)
+        self.assertIn('line 60\n', out)
+        self.assertNotIn('line 61', out)
+        self.assertIn('(2 more lines in the log)', out)
 
     def test_a_stale_spec_fails_lint_with_a_cpp_change(self):
         with patch.object(check, 'lint_source', return_value=True):

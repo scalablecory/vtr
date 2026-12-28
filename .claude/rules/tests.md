@@ -321,8 +321,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
   `--estimate` first. A batch closes with `--since main --skip-proven`, which runs what
   the batch can affect and is not proven at this code; add `--all-inputs` when it
   changed a library that other components' tests are built from. When that selects more
-  than the tier holds, a batch closes with the entries whose code or killing test changed
-  in behaviour since they were proven.
+  than the tier holds, a batch closes with `--since origin/main --near-hunks 5`: the
+  entries near the changed lines, and those that never ran.
 - **A test meant to cross a threshold asserts that its input crosses it** (a head past
   the headroom, more fields than the inline table, a body past the buffer): a check
   that the size exceeds the threshold, beside the behavior. Inputs that only seem large
@@ -381,7 +381,8 @@ Search this list before writing a fake, a run loop or an RNG:
   through the same header's `holds_in_child` (the call returns what it saw), so the rest
   of the binary's cases still run until it is fixed. A panic test's path reaches only the
   panic it checks: list the others its path can hit (an intrusive hook's own), or a mutant
-  survives masked.
+  survives masked. On Windows the child runs the whole case again from its start: a check
+  that a text is absent stands before any check that prints that text.
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
   (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.

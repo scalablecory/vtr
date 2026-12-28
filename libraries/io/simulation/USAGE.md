@@ -188,6 +188,10 @@ that evening alone and tells all of it, also in a debugger. After a change to yo
 program, seed 2 may be another evening. If it is a good one now, that does not mean that
 the bug is gone, so search again.
 
+**Try more seeds once** before you settle on a number:
+`VTR_SEEDS=1001-30000 ./simulation_careful` runs those evenings instead of the thousand,
+goes on after a bad one, and ends with the list of the bad seeds.
+
 **Read how many differ.** A thousand runs are worth no more than the different ones among
 them. On a radio that loses one message of a hundred and does nothing worse, a thousand
 evenings of the careful shop are three different ones. Take worse weather, or more

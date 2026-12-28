@@ -278,6 +278,15 @@ def gated(tree, wanted, roots, now=None, env=os.environ):
 
 # -- the times
 
+def warmed(root, preset, name, seconds, env=os.environ):
+    """Notes what the build from nothing of the tests of `name` on `preset` took, by `check.py
+    warm`, with the load and jobs beside it as in beside.json. A file for each preset, as those are
+    built by processes side by side."""
+    data = load(root, 'warmed-%s.json' % preset)
+    data[name] = [round(seconds, 1), [round(os.getloadavg()[1], 1), processors.build_jobs(env)]]
+    save(root, 'warmed-%s.json' % preset, data)
+
+
 def took(root, steps, loads=None, env=os.environ):
     """Notes the seconds of the steps that passed: [(step, seconds)]. `loads`: {step: the
     machine's load}, kept with the number of jobs in a file of its own, beside.json, whose lists

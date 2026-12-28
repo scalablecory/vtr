@@ -28,6 +28,9 @@ class OneSeed(unittest.TestCase):
         env = {'VTR_SEED': '7', 'WSLENV': 'A/p'}
         check.seed_for_one_case('a case', env)
         self.assertEqual(env['WSLENV'], 'A/p:VTR_SEED')
+        env = {'VTR_SEEDS': '7-9'}
+        check.seed_for_one_case('a case', env)
+        self.assertEqual(env, {'VTR_SEEDS': '7-9', 'WSLENV': 'VTR_SEEDS'})
 
     def said(self, case, env):
         with contextlib.redirect_stderr(io.StringIO()) as said:
@@ -44,6 +47,9 @@ class OneSeed(unittest.TestCase):
         self.assertEqual(self.said('a case', env), '')
         self.assertEqual(env, {'A': 'b'})
         self.assertEqual(self.said('a case', {'VTR_SEED': '7'}), '')
+        env = {'VTR_SEEDS': '7-9'}
+        self.assertIn('VTR_SEEDS=7-9 is not used here, ', self.said(None, env))
+        self.assertEqual(env, {})
 
 
 class Run(unittest.TestCase):

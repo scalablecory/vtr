@@ -194,7 +194,7 @@ class MoreSeeds(unittest.TestCase):
 
     def test_what_is_no_loop_over_seeds_is_refused(self):
         for place, why in (('steps', 'no loop `for'), ('comment', 'no loop `for'),
-                           ('search', 'that is a sim::search: it needs only the number'),
+                           ('search', 'that is a sim::search, which needs no copy: VTR_SEEDS='),
                            ('sum', 'no loop `for'),
                            ('tests/a_test.cpp:999', 'the file has'),
                            ('tests/a_test.cpp:0', 'the file has'),
