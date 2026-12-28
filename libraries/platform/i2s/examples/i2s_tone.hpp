@@ -1,5 +1,5 @@
-// A tone for a loudspeaker. i2s_first.cpp plays it on a simulated port, i2s_pi.cpp on a
-// Raspberry Pi's.
+// A tone for a loudspeaker. i2s_first.cpp plays it on a simulated port, i2s_tone_pico2.cpp on
+// a Raspberry Pi Pico 2, and i2s_pi.cpp on a Raspberry Pi 3.
 #pragma once
 
 #include <cstddef>

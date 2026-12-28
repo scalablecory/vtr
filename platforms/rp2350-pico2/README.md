@@ -16,7 +16,8 @@ on QEMU's `mps2-an505`, which has the same kind of processor and none of the chi
 A program is a directory with two files. `blink.cpp` is [the example](examples/blink.cpp)
 with [its header](examples/blink.hpp), or
 [the lamp of `ti`'s guide](../../hal/ti/USAGE.md#put-it-on-a-board), or
-[the fan of `pwm`'s](../../libraries/platform/pwm/USAGE.md#put-it-on-a-board), and:
+[the fan of `pwm`'s](../../libraries/platform/pwm/USAGE.md#put-it-on-a-board), or
+[the tea timer of `i2s`'s](../../libraries/platform/i2s/USAGE.md#a-timer-for-tea), and:
 
 ```cmake
 cmake_minimum_required(VERSION 3.28)
@@ -96,10 +97,10 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
 
 - `rp2350_pico2_examples_test` (1 case): `pico2_blink`'s program on the simulated Pico 2.
   `pico2_heat_lamp`'s is run by `ti_lamp_pico2_test`, `pico2_cooler`'s by
-  `pwm_pico2_test`.
-- `pico2_blink_file`, `pico2_heat_lamp_file` and `pico2_cooler_file`: the `.uf2` file read
-  back and compared with the program, its vectors, and the boot ROM's block within the
-  first 4 KB.
+  `pwm_pico2_test` and `pico2_tea_timer`'s by `i2s_pico2_test`.
+- `pico2_blink_file`, `pico2_heat_lamp_file`, `pico2_cooler_file` and
+  `pico2_tea_timer_file`: the `.uf2` file read back and compared with the program, its
+  vectors, and the boot ROM's block within the first 4 KB.
 - `pico2_start_ok_qemu`: variables, constructors, tasks and the sleep, on `mps2-an505`;
   and that an earlier program is ended before the variables have their first values. What
   ends it is tried on the simulated Pico 2 (`pico2_ends_test`).
@@ -113,16 +114,18 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
 - `pico2_runtime_bench_qemu`: what the runtime costs, below.
 - `elf2uf2_test`: the writer of the file.
 - `pico2_blink_footprint`: a blinking lamp has no I2C, PIO, DMA or serial port in it.
-  `pico2_heat_lamp_footprint` and `pico2_cooler_footprint`: no PIO, DMA or SPI in the
-  others.
+  `pico2_heat_lamp_footprint` and `pico2_cooler_footprint`: no PIO, DMA or SPI in these
+  two. `pico2_tea_timer_footprint`: no I2C, PWM or serial port in the one with sound.
 - The mutations: `tests/mutations.json`.
 
 ## Benchmarks
 
-Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,750 bytes of flash and 1,192 of
+Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,742 bytes of flash and 1,192 of
 memory besides the stack. Most of it is what every program has: exceptions, the allocator
-and the clocks. `pico2_heat_lamp`, with inputs, I2C, text and the watchdog, takes 45,426
-and 1,400; `pico2_cooler`, with PWM in place of the inputs, 45,018 and 1,608.
+and the clocks. `pico2_heat_lamp`, with inputs, I2C, text and the watchdog, takes 45,418
+and 1,400; `pico2_cooler`, with PWM in place of the inputs, 45,002 and 1,608;
+`pico2_tea_timer`, with a button and sound, 42,746 and 5,608, of which 3,840 are the
+sound's.
 
 `pico2_runtime_bench`, in instructions, which QEMU counts on its `mps2-an505`
 (`tools/check.py test -p qemu-cortex-m pico2_runtime_bench_qemu` runs it). The chip's flash and

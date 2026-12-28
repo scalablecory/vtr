@@ -25,6 +25,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -32,6 +33,7 @@
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/pico2/basic_computer.hpp>
+#include <vtr/pico2/testing/sim_sound.hpp>
 #include <vtr/pico2/testing/sim_wires.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/gpio.hpp>
@@ -77,6 +79,9 @@ public:
     [[nodiscard]] registers at(std::uintptr_t block) const noexcept { return {of_, block}; }
     void mask_interrupts() const noexcept { of_->masked = true; }
     void sleep() const noexcept { of_->sleep(); }
+    [[nodiscard]] std::uint32_t dma_address(const void* memory, std::size_t size) const {
+      return of_->sound.dma.address_of(memory, size);
+    }
 
   private:
     sim_pico* of_;
@@ -101,6 +106,8 @@ public:
   std::array<sim_i2c, 2> i2c;
   std::array<sim_uart, 2> uart{sim_uart(0), sim_uart(1)};
   rp2350::testing::pwm_model pwm;
+  // PIO0, the DMA, and an amplifier: `sound.connect(20, 18)`.
+  sim_sound sound{pins};
   // When it ends the chip would start anew. The board only notes that, and counts it as a fault.
   rp2350::testing::watchdog_model dog;
   // What the end of the watchdog does to the chip, now: every block goes into its reset, and each
@@ -108,6 +115,7 @@ public:
   void restart_by_watchdog() noexcept {
     write(rp2350::base::resets, rp2350::resets_regs::reset::offset, 0x1fff'3fff); // no PLL
     pins.reset_sio();
+    sound.listen();
     dog.begin_anew();
     enabled_ = pending_ = 0;
     masked = false;
@@ -156,7 +164,7 @@ public:
   [[nodiscard]] unsigned faults() const noexcept {
     return in_reset + unknown + ticks.unknown + taken + clocks.faults() + pins.faults() +
            timer.s.faults() + i2c[0].faults() + i2c[1].faults() + uart[0].faults() +
-           uart[1].faults() + pwm.registers.faults() + pwm.cut + pwm.unmodelled +
+           uart[1].faults() + pwm.registers.faults() + pwm.cut + pwm.unmodelled + sound.faults() +
            dog.registers.faults() + dog.psm.faults() + (dog.ended ? 1 : 0);
   }
   // The interrupt lines that the program has enabled.
@@ -166,55 +174,10 @@ private:
   static constexpr unsigned no_reset = 32; // a block that is always there
   __extension__ using wide = unsigned __int128;
 
-  // The block at `base`, given to `act` as its bus, and its bit in RESETS.
+  // The block at `base`, given to `act` as its bus, and its bit in RESETS
+  // (detail/sim_pico_blocks.hpp).
   template <class F>
-  void with(std::uintptr_t base, F&& act) noexcept {
-    namespace at = rp2350::base;
-    using rp2350::block_reset;
-    const auto bit = [](block_reset b) { return static_cast<unsigned>(b); };
-    switch (base) {
-    case at::resets:
-      return act(clocks.resets.bus(), no_reset);
-    case at::clocks:
-      return act(clocks.clocks.bus(), no_reset);
-    case at::xosc:
-      return act(clocks.xosc.bus(), no_reset);
-    case at::rosc:
-      return act(clocks.rosc.bus(), no_reset);
-    case at::pll_sys:
-      return act(clocks.pll_sys.bus(), bit(block_reset::pll_sys));
-    case at::pll_usb:
-      return act(clocks.pll_usb.bus(), bit(block_reset::pll_usb));
-    case at::io_bank0:
-      return act(pins.io.bus(), bit(block_reset::io_bank0));
-    case at::pads_bank0:
-      return act(pins.pads.bus(), bit(block_reset::pads_bank0));
-    case at::sio:
-      return act(pins.sio.bus(), no_reset);
-    case at::timer0:
-      return act(timer.s.bus(), bit(block_reset::timer0));
-    case at::i2c0:
-    case at::i2c1: {
-      const unsigned n = base == at::i2c1 ? 1 : 0;
-      i2c[n].before(now_ns_, clocks.sys_hz(), pins);
-      return act(i2c[n].model.s.bus(), bit(block_reset::i2c0) + n);
-    }
-    case at::pwm:
-      return act(pwm.registers.bus(), bit(block_reset::pwm));
-    case at::watchdog:
-      return act(dog.registers.bus(), no_reset);
-    case at::psm:
-      return act(dog.psm.bus(), no_reset);
-    case at::powman:
-      return act(dog.powman.bus(), no_reset);
-    case at::uart0:
-      return act(uart[0].model.bus(), bit(block_reset::uart0));
-    case at::uart1:
-      return act(uart[1].model.bus(), bit(block_reset::uart1));
-    default:
-      ++unknown;
-    }
-  }
+  void with(std::uintptr_t base, F&& act) noexcept;
   [[nodiscard]] std::uint32_t stuck() const noexcept { return stuck_in_reset & went_in_; }
   std::uint32_t went_in_ = ~std::uint32_t{0}; // the blocks that are in their reset, or stuck there
   [[nodiscard]] bool held(unsigned bit) const noexcept {
@@ -248,8 +211,10 @@ private:
     if (block == nvic::base)
       return write_nvic(offset, value);
     const bool may_close = block == rp2350::base::resets || block == rp2350::base::pads_bank0;
-    if (may_close) // a pad that closes keeps what PWM gives it now
+    if (may_close) { // a pad that closes keeps what PWM or the PIO gives it now
       detail::give_levels(pwm, pins);
+      sound.give_levels(pins);
+    }
     with(block, [&](auto bus, unsigned bit) {
       if (held(bit) && !is_pll(bit))
         ++in_reset;
@@ -260,6 +225,7 @@ private:
       forget();
     if (may_close)
       pins.peripheral_out.fill(-1);
+    sound.listen();
     look();
   }
   // What is in its reset has lost its state. Only the PLLs keep theirs, which the chip's do not.
@@ -282,6 +248,10 @@ private:
     pins.reset(lost(block_reset::io_bank0), lost(block_reset::pads_bank0));
     if (lost(block_reset::pwm))
       pwm.reset();
+    if (lost(block_reset::dma))
+      sound.dma.reset();
+    if (lost(block_reset::pio0))
+      sound.pio.reset();
   }
   static constexpr bool is_pll(unsigned bit) noexcept {
     return bit == static_cast<unsigned>(rp2350::block_reset::pll_sys) ||
@@ -316,7 +286,7 @@ private:
         up |= std::uint64_t{1} << io_bank0_line;
     if (pwm.interrupt())
       up |= std::uint64_t{1} << rp2350::pwm_interrupt_line;
-    return up;
+    return up | sound.lines();
   }
   void look() noexcept {
     pending_ |= lines();
@@ -360,6 +330,7 @@ private:
     };
     timer.advance(counted(part_, counts_hz()));
     pwm.advance(counted(pwm_part_, clocks.sys_hz()));
+    sound.pass(counted(sound_part_, clocks.sys_hz()));
     dog.tick(counted(dog_part_, runs(3u << 17) ? ticks.watchdog.hz(clocks.ref_hz()) : 0));
     now_ns_ = ns;
     chips_time.advance(static_cast<std::uint64_t>(ns / 1000) - chips_time.now_us());
@@ -403,6 +374,8 @@ private:
         const std::int64_t event = events_.begin()->first - now_ns_;
         next = next < 0 || event < next ? (event < 0 ? 0 : event) : next;
       }
+      if (sound.can_interrupt() && (next < 0 || next > sound_look_ns))
+        next = sound_look_ns;
       if (next < 0)
         vtr::panic("sim_pico: the program sleeps for ever: no interrupt that it enabled can come");
       pass(next);
@@ -412,12 +385,17 @@ private:
   }
 
   static constexpr unsigned io_bank0_line = 21;
+  // How often a sleep looks for an interrupt of the PIO or the DMA: a sixth of a frame.
+  static constexpr std::int64_t sound_look_ns = 3'400;
 
   std::int64_t now_ns_ = 0;
-  // Parts of a count, in billionths: of the timer, of the PWM's clock and of the watchdog.
-  wide part_ = 0, pwm_part_ = 0, dog_part_ = 0;
+  // Parts of a count, in billionths: of the timer, of the clock of PWM and sound, and of the
+  // watchdog.
+  wide part_ = 0, pwm_part_ = 0, sound_part_ = 0, dog_part_ = 0;
   std::multimap<std::int64_t, std::function<void()>> events_;
   std::uint64_t enabled_ = 0, pending_ = 0;
 };
 
 } // namespace vtr::pico2::testing
+
+#include <vtr/pico2/testing/detail/sim_pico_blocks.hpp> // IWYU pragma: export

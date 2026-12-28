@@ -62,6 +62,8 @@ struct made {}; // the constructor that the two public ones share
 //   mask_interrupts()        from now on no interrupt is taken; one that is enabled still ends
 //                            a sleep
 //   sleep()                  until an enabled interrupt is pending, or was before the call
+//   dma_address(memory, n)   where the chip's DMA finds these bytes of the program, a 32-bit
+//                            number; only for a list with `i2s_out`
 template <class Chip, class... Wires>
 class basic_computer {
   static_assert(detail::check_apart<Wires...>());

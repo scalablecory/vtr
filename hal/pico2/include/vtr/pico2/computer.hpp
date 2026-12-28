@@ -9,6 +9,7 @@
 //   input<4>, input<4, pull::none>        input.hpp   one that it looks at or waits for
 //   i2c<2, 3>, i2c<2, 3, 100'000>         i2c.hpp     a bus with SDA and SCL, for chips
 //   pwm<16>, pwm<16, inverted>            pwm.hpp     a pin that switches by itself: speed, light
+//   i2s_out<20, 18>                       i2s.hpp     sound, for an amplifier with three wires
 //   watchdog                              watchdog.hpp  starts the board anew when a task hangs
 //   text<0>                               text.hpp    where `say` and `print` go
 //
@@ -28,9 +29,11 @@
 // models that were written from the RP2350's datasheet (testing/sim_pico.hpp).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vtr/pico2/basic_computer.hpp>
 #include <vtr/pico2/i2c.hpp>
+#include <vtr/pico2/i2s.hpp>
 #include <vtr/pico2/input.hpp>
 #include <vtr/pico2/parts.hpp>
 #include <vtr/pico2/pins.hpp>
@@ -43,6 +46,10 @@ namespace vtr::pico2 {
 
 // The chip that the program runs on: its registers, and how its processor waits.
 struct mapped_chip : rp2350::mapped_chip {
+  // The DMA has the processor's addresses.
+  static std::uint32_t dma_address(const void* memory, std::size_t) noexcept {
+    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(memory));
+  }
 #if defined(__arm__)
   static void mask_interrupts() noexcept { asm volatile("cpsid i" ::: "memory"); }
   // An enabled interrupt that is pending ends it, although it is masked. The barrier: what was

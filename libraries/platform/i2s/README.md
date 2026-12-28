@@ -1,17 +1,17 @@
 # i2s
 
-Status: experimental (0.1.0). Decisions 0088, 0274.
+Status: experimental (0.1.0). Decisions 0088, 0274, 0278.
 
 Names: target `vtr::i2s`, include `<vtr/i2s/...>`, namespace `vtr::i2s`.
 
 I²S and TDM audio streams as an asynchronous interface: a controller opens one port with
 its frame rate, channels, sample and slot width, frame format and clock role stated
-explicitly. The port plays buffers of whole frames back to back and captures into
-buffers, and tells the caller when the stream had a gap (an underrun played silence, an
-overrun dropped frames). The in-flight operation owns the lease (`async-io` op slots).
-The controllers are in `hal/` (`hal/bcm2835`'s PCM block, and `hal/designware`, RP1's among
-them) and pass this library's contract suite on their register models.
-[USAGE.md](USAGE.md) shows it in use.
+explicitly. The port plays buffers of whole frames back to back and captures into buffers,
+and tells the caller when the stream had a gap (an underrun played silence, an overrun
+dropped frames). The in-flight operation owns the lease (`async-io` op slots). The
+controllers are in `hal/` (`hal/bcm2835`'s PCM block, `hal/designware`, RP1's among them,
+and `hal/rp2350`'s, which only plays) and pass this library's contract suite on their
+register models. [USAGE.md](USAGE.md) shows it in use.
 
 - `play(port, memory, fill)`, `record(port, memory, look)`: sound as a function that fills
   or looks at frames of two numbers, until something ends it; `bytes_for(length, config)`.
@@ -24,7 +24,8 @@ them) and pass this library's contract suite on their register models.
 - `sample_bytes`, `frame_bytes`, `slot_bits`, `check_config`, `check_write`,
   `check_read`, `load_sample`, `store_sample` (little-endian, sign-extended to the
   storage width).
-- `transmitter`, `receiver`, `port` and `controller` concepts.
+- `transmitter`, `receiver`, `output`, `input`, `port` and `controller` concepts. `play`
+  takes any `output`, and `record` any `input`: a port may have one direction only.
 - `describe(error)`: an error in words, for the person who runs the program.
 - `sim::controller<Depth>` with a far end (`sim::sink`, `sim::source`), virtual time and
   faults.
@@ -106,7 +107,10 @@ computer (`tests/frames.json` has their budgets).
   width, gaps, silence, a second loop over a block, what is refused, and each end: a
   failure, a stop and a throw from the first call on, and both on one port, begun again or
   destroyed; `i2s_stream_frames` holds their frames to `tests/frames.json`.
-- The mutation specs, killed by the two tests, are in `tests/mutations.json`.
+- `i2s_pico2_test` (4 cases): the guide's tone and its timer for tea on the simulated Pico
+  2, heard at the amplifier's pins: the tone's 440 Hz and its level, the lamp and the
+  presses, and a bell that never jumps and never passes 18 dB below full scale.
+- The mutation specs, killed by these tests, are in `tests/mutations.json`.
 - The examples of the usage guide run as tests, but for `examples/i2s_pi.cpp`, which is
   only compiled.
 
