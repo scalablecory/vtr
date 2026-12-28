@@ -82,6 +82,24 @@ TEST_CASE(
   in.run([](crowd& on) -> task<void> { co_await on.bench.loop.yield(); }(in));
 }
 
+TEST_CASE(
+    "dns crowd: never more ports are open than it was told, however long the questions stay") {
+  crowd in;
+  dns::detail::shared_ports<scripted_sockets, exec::executor> places(
+      {&in.bench.network(), &in.sockets}, in.bench.loop, 2);
+  in.run([](crowd& on, auto& from) -> task<void> {
+    std::vector<typename std::remove_reference_t<decltype(from)>::place> held;
+    held.reserve(5);
+    for (const std::size_t open : {1u, 2u, 2u, 2u, 2u}) {
+      auto one = from.open(server);
+      REQUIRE(one);
+      held.push_back(std::move(*one));
+      CHECK_EQ(on.sockets.open_now, open);
+      (void)co_await on.bench.loop.sleep_for(seconds(11)); // over a port's youth
+    }
+  }(in, places));
+}
+
 TEST_CASE("dns crowd: when the lookup that reads a port throws, the others on it are answered") {
   crowd in;
   in.sockets.throws = 1;

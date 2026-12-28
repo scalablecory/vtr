@@ -84,9 +84,12 @@ TEST_CASE("dns crowd: under slow servers for minutes no port takes questions for
 
 TEST_CASE("dns crowd: a port takes questions no longer when so many slow names come that their "
           "questions stand in line for seconds") {
-  for (const std::size_t servers : {1uz, 3uz}) {
-    crowd in(12);
-    in.sockets.limit = 16;
+  // The last has fewer sockets than it was told.
+  for (const scarcity& now :
+       {scarcity{16, 12, 1, milliseconds(2100)}, scarcity{16, 12, 3, milliseconds(3440)},
+        scarcity{4, 12, 1, milliseconds(12100)}}) {
+    crowd in(now.ports);
+    in.sockets.limit = now.sockets;
     in.script.mode = silent;
     in.start_server(nobody);
     in.start_server(third);
@@ -101,10 +104,10 @@ TEST_CASE("dns crowd: a port takes questions no longer when so many slow names c
           (void)co_await on.bench.loop.sleep_for(milliseconds(200));
       }
       (void)co_await on.bench.loop.sleep_for(seconds(120));
-    }(in, servers));
+    }(in, now.servers));
     CHECK(in.sockets.most_open <= 12u);
-    CHECK(servers != 1 || in.sockets.most_open == 12u);
-    CHECK(in.oldest_port_joined() < milliseconds(servers == 1 ? 2100 : 3440));
+    CHECK(now.servers != 1 || in.sockets.most_open == std::min(now.sockets, now.ports));
+    CHECK(in.oldest_port_joined() < now.oldest);
     CHECK_EQ(in.ports_seen_by_two(), 0u);
     CHECK_EQ(in.sockets.open_now, 0u);
     // They did stand in line: the last lookups took longer than the servers' own time.
