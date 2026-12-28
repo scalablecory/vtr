@@ -479,7 +479,9 @@ Claude's reading, the protocol both leads follow:
   the notes say what it does.
 - **PC lead, tools batch 24** (2026-12-27): N155 to N159: `check.py`, `tools/gate*`,
   `tools/footprint/`, `tools/probe.py`, `tools/component_users.py` and their tests.
-  Nothing in `tools/ci/`, and in `tools/mutate/` nothing without a word here.
+  Nothing in `tools/ci/`. In `tools/mutate/` two small things in `cli.py` alone: an option
+  given twice is refused (`tools/once.py`), and a `--match` that finds nothing ends
+  with 1.
 - **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): one line for a
   world with its clock, devices, network and executor, a search over seeds that names the
   one that breaks a rule, and its story in words. New headers in

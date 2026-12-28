@@ -98,6 +98,7 @@ import build_at  # noqa: E402  a past revision's binaries
 import by_function  # noqa: E402  a coroutine's pieces as one
 import disasm_diff  # noqa: E402  what changed inside a function
 import merge_base  # noqa: E402  what a branch is compared with
+import once  # noqa: E402  an option given twice
 
 NM = 'llvm-nm-20'
 SIZE = 'llvm-size-20'
@@ -697,20 +698,26 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
         os.makedirs(workdir, exist_ok=True)
     changed, ok, summary, matched, named = [], True, [], disasm is None, not match
     for preset in presets:
-        dirs, shown = base_files(sha, targets, preset, workdir, root), []
-        files = {} if heads else footprint_due.digests(
-            root, sha, footprint_due.since.changed_files(sha, root))
-        made = heads(preset) if heads and dirs else None
-        if heads and not made:  # it is said
-            ok = False
-            continue
-        for target in targets if dirs else ():
-            head = made[target] if heads else build_target(root, target, preset)
-            base = head and os.path.join(dirs[target], os.path.basename(head))
-            if not base or not os.path.exists(base):
-                print('footprint: %s' % ('%s is not among the files of %s at %s' % (
-                    os.path.basename(head), target, sha[:12]) if head else
-                    '%s did not build here' % target))
+        shown, made, files = [], {}, {}
+        if not heads:  # these first: an unknown target is said before a base takes its minutes
+            files = footprint_due.digests(root, sha, footprint_due.since.changed_files(sha, root))
+            made = {t: build_target(root, t, preset) for t in targets}
+            for target in (t for t in targets if not made[t]):
+                print('footprint: %s did not build here' % target)
+                ok = False
+        here = [t for t in targets if heads or made[t]]
+        dirs = base_files(sha, here, preset, workdir, root) if here else {}
+        if heads:
+            made = heads(preset) if dirs else None
+            if not made:  # it is said
+                ok = False
+                continue
+        for target in here if dirs else ():
+            head = made[target]
+            base = os.path.join(dirs[target], os.path.basename(head))
+            if not os.path.exists(base):
+                print('footprint: %s is not among the files of %s at %s' % (
+                    os.path.basename(head), target, sha[:12]))
                 ok = False
                 continue
             if len(targets) * len(presets) > 1:
@@ -732,6 +739,16 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
     if summary:
         print('\n' + '\n'.join(summary))
     return changed if ok and matched and named else None
+
+
+def without_effect(ap, args):
+    """The options of `diff` that were given and that this form of it does not read, with what
+    they go with: `--same` without --symbols passed every move, whatever it had changed."""
+    needs = {'--symbols': (args.symbols, ('same', 'top', 'ignore', 'all')),
+             '--disasm': (args.disasm is not None, ('lines',)),
+             'a target to build, not two binaries': (args.b is None, ('preset', 'workdir'))}
+    return ['--%s goes with %s' % (name, what) for what, (there, names) in needs.items()
+            if not there for name in names if getattr(args, name) != ap.get_default(name)]
 
 
 def main(argv=None):
@@ -767,7 +784,7 @@ def main(argv=None):
     d.add_argument('--patch', metavar='FILE',
                    help='with --symbols and without B: compare A at the base with the same and '
                         'FILE applied, in a scratch copy')
-    d.add_argument('-p', '--preset', default='linux-clang',
+    d.add_argument('-p', '--preset', default='linux-clang', metavar='PRESET[,PRESET]',
                    help='without B: the preset, or several with commas between them')
     d.add_argument('--workdir', help='without B: where the temporary worktree goes '
                                      '(default: the system temporary directory)')
@@ -803,7 +820,7 @@ def main(argv=None):
     u.add_argument('--manifest', required=True)
     u.add_argument('--also', action='append', default=[],
                    help='other components the example uses on purpose (e.g. an executor)')
-    args = ap.parse_args(argv)
+    args = once.refuse_two(ap).parse_args(argv)
     if args.cmd == 'consumer':
         return consumer(args.binary, args.component, args.manifest, args.also)
     if args.cmd == 'report':
@@ -820,6 +837,9 @@ def main(argv=None):
                      args.no_larger)
     if (args.base and args.b) or (args.b is None and not args.symbols):
         ap.error('diff takes A B, or --symbols [--base REV] TARGET[,TARGET...]')
+    idle = without_effect(d, args)
+    if idle:
+        ap.error('; '.join(idle))
     if args.patch is not None and (args.b or not os.path.isfile(args.patch)):
         ap.error('--patch takes a file and a target to build, not two binaries' if args.b else
                  '--patch: no file %s' % args.patch)

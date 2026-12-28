@@ -219,6 +219,10 @@ class Check(unittest.TestCase):
         status, ran, out = self.run_it('--without', 'long,quiet', 'a,slow,b')
         self.assertEqual((status, sorted(n for n, _ in ran)), (0, ['a', 'b']))
         self.assertIn('[skip] labelled long or quiet: slow\n', out)
+        self.assertNotIn('[note]', out)
+        status, ran, out = self.run_it('--without', 'lnog', 'a,slow')
+        self.assertEqual((status, len(ran)), (0, 2))
+        self.assertIn('[note] --without lnog: no test here has such a label, all run\n', out)
         status, ran, out = self.run_it('--without', 'long', 'slow')
         self.assertEqual((status, ran), (1, []))  # nothing ran: no pass
         self.assertIn('[skip] no test of p is left\n', out)

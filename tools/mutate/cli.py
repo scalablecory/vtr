@@ -26,6 +26,7 @@ from . import staged
 from . import times
 from . import verdicts
 from .warn import merge_base
+import once  # noqa: E402  an option given twice (tools/, which holds this package)
 
 # A run that is likely to take more than this many seconds (estimate.Total) needs --yes.
 YES_OVER = 600
@@ -166,7 +167,7 @@ def parse_args(doc, argv=None):
     ap.add_argument('--self-test', action='store_true')
     ap.add_argument('-p', '--preset', help='default: %s' % specs.DEFAULT_PRESET)
     # FILE --from A --to B TEST: positionals around the options.
-    return ap, ap.parse_intermixed_args(argv)
+    return ap, once.refuse_two(ap).parse_intermixed_args(argv)
 
 
 def indices_since(spec, muts, rev, root):
@@ -508,6 +509,9 @@ def run_main(doc, argv, root, held):
         print('mutate: in all: %s' % left_out(since_state.left, a.reason))
     if a.by_test and not any(sel for _, sel in groups):
         print('mutate: no selected entry\'s oracle is %s' % a.by_test)
+        return 1
+    if a.match and not a.since and not any(sel for _, sel in groups):
+        print('mutate: no entry%s matches %s' % (' of --only' if a.only else '', a.match))
         return 1
     if a.append_to and spec_list:
         bare = [apply.label_of(m, tree.root, i) for _, sel in groups for i, m in sel

@@ -69,6 +69,7 @@ sys.path.insert(0, str(ROOT / 'tools' / 'usage'))
 import check_release  # noqa: E402
 import cmake_tests  # noqa: E402
 import generated_block  # noqa: E402
+import once  # noqa: E402  an option given twice
 import readme_checks  # noqa: E402
 import usage_commands  # noqa: E402
 import usage_guide as guide  # noqa: E402
@@ -450,7 +451,7 @@ def main(argv=None):
     np.add_argument('names', nargs='*', metavar='NAME')
     sub.add_parser('index', help='write %s' % INDEX)
     sub.add_parser('check', help='a stale index or block, or a bad batch list, fails')
-    a = ap.parse_args(argv)
+    a = once.refuse_two(ap).parse_args(argv)
     if a.cmd == 'status':
         return cmd_status(ROOT, a.batch, a.names)
     presets = check_release.read_presets()

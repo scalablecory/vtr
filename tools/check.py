@@ -27,8 +27,9 @@
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
-  tools/check.py warm COMPONENT[,COMPONENT...]       builds what their gate needs, the presets
-                                                     side by side (tools/warm.py)
+  tools/check.py warm [-j N] [--only STEP[,STEP]] COMPONENT[,COMPONENT...]
+                                                     builds what their gate (with the same --only)
+                                                     needs, presets side by side (tools/warm.py)
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
   tools/check.py list  --tests NAME|DIR|REGEX [-p PRESET]      test names for `test`
   tools/check.py includers HEADER[,..] [-p PRESET[,..]]        what a header change reaches,
@@ -42,8 +43,9 @@ date`), and fails when a dry run still finds a compile or link of a named target
 date. The exit status is 0 only if every step passed; it is 2 when nothing was built or run
 (a refusal, wrong usage) and 1 for a failure. A test that this machine is known to skip
 (tools/known_skips.json) is `[SKIP]` with the reason, and `test` ends with 4 when nothing else
-kept it from passing; any other skip is a failure. The output is already short: don't filter it
-through grep or tail (a filter once hid a failure).
+kept it from passing; any other skip is a failure. An option that takes one value and is given two
+is a usage error (tools/once.py): several presets go with a comma. The output is already short:
+don't filter it through grep or tail (a filter once hid a failure).
 
 TEST is a ctest name (`check.py list` finds them), exact; several are separated by commas.
 FILTER is a substring of test-case names (not a glob or regex) for in-tree harness
@@ -1183,6 +1185,9 @@ def run_found(args, preset, infos, fresh, several):
         if not infos:
             print('[skip] no test of %s is left' % preset)
             return 0 if several is not None else 1
+    if without and not out:
+        print('[note] --without %s: no test here has such a label, all run' % ','.join(
+            sorted(without)))
     build_dir = os.path.join(ROOT, 'build', preset)
     per_test = {}
     for name, (command, props) in infos:
@@ -1669,12 +1674,46 @@ def refill_comments(files):
     return out
 
 
+def named_sources(named):
+    """The files `named` on the command line of lint, from ROOT or from where it was called, by
+    their paths from ROOT; None after saying which is no file of this tree. One that is not there,
+    a directory and an absolute path were once linted as nothing, which passed."""
+    found, wrong = [], []
+    for name in named:
+        path = next((p for p in (os.path.join(ROOT, name), os.path.abspath(name))
+                     if os.path.isfile(p)), None)
+        inside = path and os.path.relpath(os.path.realpath(path), os.path.realpath(ROOT))
+        if not path or inside.startswith('..'):
+            wrong.append('%s (%s)' % (name, 'outside of this checkout' if path else
+                                      'a directory: name its files' if os.path.isdir(name) or
+                                      os.path.isdir(os.path.join(ROOT, name)) else 'not there'))
+        else:
+            found.append(inside)
+    if wrong:
+        print('[FAIL] lint: no file to lint: %s' % ', '.join(wrong))
+        return None
+    return found
+
+
 def cmd_lint(args):
     # --changed [REV]: what this branch changed since its merge base with REV (main), as
     # --base does, without naming the files.
     base = args.base or getattr(args, 'changed', None)
-    picked = args.files or (all_sources() if args.all else changed_files(base))
+    if base == 'main':
+        base = gate.main_name()  # the later of main and origin/main
+    if base and merge_base.git(ROOT, 'merge-base', base, 'HEAD').returncode:
+        # git's error would read as "nothing changed", and pass.
+        print('[FAIL] lint: %s is no commit that this branch comes from' % base)
+        return DID_NOT_RUN
+    named = named_sources(args.files)
+    if named is None:
+        return DID_NOT_RUN
+    picked = named or (all_sources() if args.all else changed_files(base))
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
+    unread = [f for f in named if f not in files and not f.endswith('.py') and
+              not source_lint.lintable(f) and not touched_specs([f])]
+    if unread:
+        print('[skip] lint has no check for: ' + ', '.join(unread))
     if getattr(args, 'tidy_only', False):  # the gate's precheck passed all the rest
         if not files:
             print('[ok] lint: no changed C++ sources')
@@ -1801,6 +1840,8 @@ import gate_price  # noqa: E402  the time for the end of a batch
 import listing  # noqa: E402  `list`
 import preset_cache  # noqa: E402  whether a build folder holds what its preset gives
 import disk  # noqa: E402  how much room it has
+import merge_base  # noqa: E402  the commit a branch left main at
+import once  # noqa: E402  an option given twice
 import processors  # noqa: E402  how many this may use
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
@@ -1975,7 +2016,7 @@ def main():
                                  epilog=__doc__.split('\n\n', 1)[1])
     sub = ap.add_subparsers(dest='cmd', required=True)
     b = sub.add_parser('build')
-    b.add_argument('-p', '--preset', default='linux-gcc')
+    b.add_argument('-p', '--preset', default='linux-gcc', metavar='PRESET[,PRESET]')
     b.add_argument('-k', '--keep-going', action='store_true',
                    help='build everything that can be built; list every distinct error')
     b.add_argument('--lib', metavar='COMPONENT[,COMPONENT]',
@@ -2067,7 +2108,7 @@ def main():
                         'that did not run')
     g.add_argument('--slowest', type=positive, metavar='N',
                    help='name the N slowest tests of each preset')
-    g.add_argument('--presets', default=None,
+    g.add_argument('--presets', default=None, metavar='PRESET[,PRESET]',
                    help='default linux-gcc,linux-clang,linux-asan, or a platform\'s own; when '
                         'the component has no test there, the others that have one')
     g.add_argument('--base', help='lint files changed since this commit')
@@ -2090,7 +2131,14 @@ def main():
     wa = sub.add_parser('warm', help='build what a gate of these components needs, the presets '
                         'side by side')
     wa.add_argument('component', help='directory name; several separated by commas')
-    wa.add_argument('--presets', help='only these, without the freestanding probe')
+    wa.add_argument('--presets', metavar='PRESET[,PRESET]',
+                    help='only these, without the freestanding probe')
+    wa.add_argument('--only', metavar='STEP[,STEP]',
+                    help='what a gate with the same --only builds: without `probe` no '
+                         'freestanding probe, without `tests` no test')
+    wa.add_argument('-j', '--jobs', type=positive, metavar='N',
+                    help='compile and link jobs of all presets together (default: '
+                         '$CMAKE_BUILD_PARALLEL_LEVEL, else the processors)')
     wa.add_argument('--one', help=argparse.SUPPRESS)  # what warm starts for each preset
     wa.add_argument('--probe', action='store_true', help=argparse.SUPPRESS)
     for name, text in (('includers','the units that include a header, and their targets'),
@@ -2116,7 +2164,7 @@ def main():
     ls.add_argument('--users', metavar='NAME',
                     help='the tests of the twins, hosts and images that the component NAME is in, '
                          'as commands to run before its gate (about 20 s)')
-    args = ap.parse_args()
+    args = once.refuse_two(ap).parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')
     this = sys.modules[__name__]

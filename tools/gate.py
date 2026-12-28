@@ -659,7 +659,7 @@ def too_long(args, steps, own, force_standalone, dirs, each):
     each = {n: [s for s in mine if s not in skipped] for n, mine in each.items()}
     times = gate_price.Times(ROOT)
     print(gate_price.line(times, steps), flush=True)
-    cold = warm.note(times, each)
+    cold = warm.note(times, each, warm.options(args))
     if cold:
         print(cold, flush=True)
     if getattr(args, 'yes', False) or gate_record.in_ci(os.environ):

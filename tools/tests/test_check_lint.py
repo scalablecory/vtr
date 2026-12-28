@@ -66,7 +66,10 @@ class TouchedSpecs(unittest.TestCase):
             if 'tools/mutate.py' not in cmd:
                 return 0, '$ clang-format\n', 0.1  # the format step passes
             return spec_status, '$ cmd\n[STALE] a spec\n', 0.1
-        args = argparse.Namespace(files=files, all=False, base=None, fix=False,
+        for path in (Path(self.tmp.name, f) for f in files):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        args =argparse.Namespace(files=files, all=False, base=None, fix=False,
                                   format_only=True)
         with patch.object(check, 'run', side_effect=run), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
@@ -87,8 +90,6 @@ class TouchedSpecs(unittest.TestCase):
         self.assertIn('[STALE] a spec', out)
 
     def test_a_stale_spec_fails_lint_with_a_cpp_change(self):
-        Path(self.tmp.name, 'libraries/a/src').mkdir(parents=True)
-        Path(self.tmp.name, 'libraries/a/src/a.cpp').write_text('int a;\n')
         with patch.object(check, 'lint_source', return_value=True):
             code, calls, out = self.lint(['libraries/a/src/a.cpp'], 1)
         self.assertEqual(code, 1, out)
@@ -175,6 +176,34 @@ class TouchedSpecs(unittest.TestCase):
     def test_no_touched_spec_runs_nothing(self):
         code, calls, out = self.lint(['README.md'], 1)
         self.assertEqual((code, calls), (0, []))
+        self.assertIn('[skip] lint has no check for: README.md\n', out)
+
+    def test_a_name_that_is_no_file_here_is_refused(self):
+        for name, why in (('nosuch.py', 'nosuch.py (not there)'), ('tools', 'tools (a directory'),
+                          (__file__, '(outside of this checkout)')):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertIsNone(check.named_sources(['tools/tests/b_mutations.json', name]))
+            self.assertIn(why, out.getvalue())
+            args = argparse.Namespace(files=[name], all=False, base=None)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check.cmd_lint(args), check.DID_NOT_RUN)
+
+    def test_an_absolute_path_and_one_from_a_directory_below_are_the_same_file(self):
+        want = 'tools/tests/b_mutations.json'
+        before = os.getcwd()
+        os.chdir(os.path.join(self.tmp.name, 'tools'))
+        try:
+            self.assertEqual(check.named_sources([
+                want, os.path.join(self.tmp.name, want), 'tests/b_mutations.json']), [want] * 3)
+        finally:
+            os.chdir(before)
+
+    def test_a_revision_that_is_none_is_refused_and_does_not_read_as_no_change(self):
+        for given in ({'base': 'nosuch'}, {'base': None, 'changed': 'nosuch'}):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(check.cmd_lint(argparse.Namespace(files=[], all=False, **given)),
+                                 check.DID_NOT_RUN)
+            self.assertIn('[FAIL] lint: nosuch is no commit', out.getvalue())
 
 
 class Embedded(unittest.TestCase):

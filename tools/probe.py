@@ -61,6 +61,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import linked  # noqa: E402  the commands of an existing program
 import probe_build as building  # noqa: E402
 from mutate import held  # noqa: E402
+import once  # noqa: E402  an option given twice
 
 OBJDUMP = '/usr/bin/llvm-objdump-20'  # it reads every preset's objects
 SHOWN = 20  # functions, and of one's name so many characters
@@ -99,7 +100,7 @@ def parse_args(argv):
     if '--' in argv:
         k = argv.index('--')
         argv, rest = argv[:k], argv[k + 1:]
-    a = ap.parse_args(argv)
+    a = once.refuse_two(ap).parse_args(argv)
     a.args += rest
     if a.cxx is not None and (a.preset or a.like):
         ap.error('--cxx: a preset says which compiler: -p linux-gcc,linux-clang')
