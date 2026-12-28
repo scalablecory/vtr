@@ -7,7 +7,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # no RP2350, so nothing here boots yet; the composition root is platforms/rp2350-gpsdo-hat
 # (item F3).
 vtr_library(NAME rp2350 KIND driver HEADER_ONLY
-  DEPS core regs serial-bus arm designware time gpio pwm async-io i2s buffer barrier usb-device)
+  DEPS core regs serial-bus arm designware time gpio pwm adc async-io i2s buffer barrier usb-device)
+vtr_test(NAME rp2350_adc_test SOURCES tests/rp2350_adc_test.cpp DEPS rp2350 regs coro adc pools)
 vtr_test(NAME rp2350_usb_device_test SOURCES tests/rp2350_usb_device_test.cpp
   DEPS rp2350 regs usb-device)
 vtr_test(NAME rp2350_usb_host_test SOURCES tests/rp2350_usb_host_test.cpp

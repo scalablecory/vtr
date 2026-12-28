@@ -53,6 +53,20 @@ struct commons<Chip, type_set<T...>> : T... {
     return any;
   }
   void stop() noexcept { (T::stop(), ...); }
+  // `until`, or sooner when one of them has something to do that no interrupt tells.
+  [[nodiscard]] time::instant at_most(time::instant until) const noexcept {
+    ((until = sooner<T>(until)), ...);
+    return until;
+  }
+
+private:
+  template <class One>
+  [[nodiscard]] time::instant sooner(time::instant until) const noexcept {
+    if constexpr (requires(const One& one) { one.next_deadline(); })
+      if (const time::instant due = One::next_deadline(); due < until)
+        return due;
+    return until;
+  }
 };
 struct made {}; // the constructor that the two public ones share
 } // namespace detail
@@ -221,6 +235,7 @@ private:
 template <class Chip, class... Wires>
 void basic_computer<Chip, Wires...>::wait(time::instant until) noexcept {
   rp2350::timer<registers> timer(chip_.at(rp2350::base::timer0));
+  until = commons_.at_most(until);
   if (until != time::instant::max()) {
     const std::int64_t left = until.ns - clock_.now().ns;
     if (left <= 0)

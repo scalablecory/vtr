@@ -29,6 +29,7 @@ inline constexpr std::uintptr_t spi0 = 0x40080000;
 inline constexpr std::uintptr_t spi1 = 0x40088000;
 inline constexpr std::uintptr_t i2c0 = 0x40090000;
 inline constexpr std::uintptr_t i2c1 = 0x40098000;
+inline constexpr std::uintptr_t adc = 0x400a0000;
 inline constexpr std::uintptr_t pwm = 0x400a8000;
 inline constexpr std::uintptr_t timer0 = 0x400b0000;
 inline constexpr std::uintptr_t timer1 = 0x400b8000;
