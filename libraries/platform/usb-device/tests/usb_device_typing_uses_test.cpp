@@ -133,6 +133,18 @@ TEST_CASE("usb-device typing: a question goes out once in a second, however many
   CHECK_EQ(s.lines.size(), 400u);
   const unsigned asked = count(s.seen, question);
   CHECK(asked >= 2 && asked <= 4);
+
+  // Also when more come in a second than a byte counts.
+  script fast;
+  REQUIRE(fast.begin());
+  for (unsigned n = 0; n < 900; ++n)
+    fast.out += "a\n";
+  const std::uint64_t from = fast.cable.now();
+  while (fast.lines.size() < 900 && fast.cable.now() - from < 5000 * ticks_per_ms)
+    fast.go(1);
+  CHECK_EQ(fast.lines.size(), 900u);
+  CHECK(fast.cable.now() - from < 900 * ticks_per_ms); // else it crosses nothing
+  CHECK_EQ(count(fast.seen, question), 1u);
 }
 
 TEST_CASE("usb-device typing: an echo that comes on in an open port ends after some lines") {

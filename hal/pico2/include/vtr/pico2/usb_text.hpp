@@ -167,10 +167,9 @@ struct usb_text_t : wiring {
       }
       if (me.over_)
         keys().no_more();
-      const bool moved = keys().serve(me.text_, me.usb_);
-      if (moved)
-        me.move(); // shows it
-      return keys().resume() || moved;
+      if (keys().serve(me.text_, me.usb_))
+        me.move(); // shows it. A packet that comes meanwhile has its interrupt, and ends the sleep
+      return keys().resume();
     }
     void hush() noexcept {
       if (speaking != this)

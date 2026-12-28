@@ -257,7 +257,7 @@ Nobody has seen these; each is an assumption of the code or a promise that is no
   beside a sound and a watchdog; a start that fails, and a timer that stops; a panic's
   words, read at once and after the watchdog's restart, of the first of several ends, of
   another build, cut at their limit, and memory that holds noise.
-- `pico2_typing_test` (12 cases): whole programs that read what is typed at the simulated
+- `pico2_typing_test` (13 cases): whole programs that read what is typed at the simulated
   computer; the rules of a line are tested in `usb-device`.
 - `pico2_answers_runs`, `pico2_hello_runs`, `pico2_named_runs`, `pico2_warmth_runs`,
   `pico2_dimmer_runs` and `pico2_crossing_runs`: what the examples print.

@@ -1,6 +1,7 @@
 // `usb_text`'s read_line() and read(): whole programs on the simulated Pico 2 that somebody types
 // to. What is a line is usb_device_typing_test's; here it is who runs when, how the processor
 // sleeps meanwhile, and what the terminal has of a program that no longer reads.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -86,7 +87,9 @@ TEST_CASE("pico typing: a program answers each line, and the terminal shows both
 
 TEST_CASE("pico typing: a program that waits for a line sleeps, also with a terminal open") {
   slow_pico board;
-  person one{.types = "end\r", .until = milliseconds(5000)};
+  // Longer than what is typed may wait for a busy program: this one is not busy, it sleeps.
+  static_assert(vtr::usb_device::typing::patience < milliseconds(8000));
+  person one{.types = "end\r", .until = milliseconds(8000)};
   sim_computer pc(board.usb);
   pc.begin(sit_down(pc, one));
   text_list computer(board.chip(), pico::usb_text);
@@ -97,6 +100,53 @@ TEST_CASE("pico typing: a program that waits for a line sleeps, also with a term
   CHECK(got == std::vector<std::string>{"end"});
   // Each millisecond of the computer's first half second, and hardly any after it.
   CHECK(board.sleeps < 1000);
+  CHECK_EQ(board.faults(), 0u);
+}
+
+namespace {
+
+// A line in two packets, the second of them at each moment of what the board does with the first.
+struct moments {
+  std::vector<duration> ended{}, given{}; // of each line: its Enter was taken, the program had it
+};
+vtr::task<void> type_in_two(sim_computer& it, const sim_pico& board, moments& of) {
+  co_await it.wait(milliseconds(50));
+  (void)co_await it.meet();
+  (void)co_await it.open();
+  (void)co_await it.read(milliseconds(300));
+  for (unsigned n = 0; n < 300; ++n) {
+    (void)co_await it.type("a");
+    co_await it.wait(microseconds(n));
+    (void)co_await it.type("\r");
+    of.ended.push_back(board.now());
+    co_await it.wait(milliseconds(3)); // nobody reads, so nothing else wakes the board
+    (void)co_await it.read(microseconds(500));
+    co_await it.wait(milliseconds(35)); // so few lines in a second are no question's cause
+  }
+}
+vtr::task<void> note_lines(const sim_pico& board, auto& text, moments& of) {
+  while (of.given.size() < 300) {
+    (void)co_await text.read_line();
+    of.given.push_back(board.now());
+  }
+}
+
+} // namespace
+
+TEST_CASE("pico typing: an Enter is heard at once, whatever the board does when it comes") {
+  sim_pico board;
+  board.access_ns = 1500; // a whole packet fits between two looks of the program
+  moments of;
+  sim_computer pc(board.usb);
+  pc.begin(type_in_two(pc, board, of));
+  text_list computer(board.chip(), pico::usb_text);
+  auto [text] = computer.start();
+  computer.run(note_lines(board, text, of));
+  REQUIRE(of.given.size() == of.ended.size());
+  duration longest{};
+  for (std::size_t n = 0; n < of.given.size(); ++n)
+    longest = std::max(longest, of.given[n] - of.ended[n]);
+  CHECK(longest < milliseconds(1));
   CHECK_EQ(board.faults(), 0u);
 }
 

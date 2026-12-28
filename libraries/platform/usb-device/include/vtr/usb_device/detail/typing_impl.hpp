@@ -177,10 +177,8 @@ inline bool typing::serve(auto& text, auto& cable) noexcept {
     more = take(text, cable) || more;
     more = step(text) || more;
   }
-  if (backlog_ && text.now() - came_at_ >= backlog_ends) {
-    backlog_ = false;
-    moved = true;
-  }
+  if (text.now() - came_at_ >= backlog_ends)
+    backlog_ = false; // needs_time tells it below, or asks for another poll anyhow
   reads_ = waiter_ != nullptr;
   if (reads_)
     wanted_until_ = text.now() + patience;
