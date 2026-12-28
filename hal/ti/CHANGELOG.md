@@ -7,6 +7,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - `tmp117::sensor::latest(config)`: the newest reading of a sensor that converts by
   itself, which it sets up when it has to. A program that looks now and then needs no
   start. A value that the bus failed to bring comes at the next look.
+- `tmp117::sensor::probe()` that finds another part, or none, makes the next `latest()`
+  ask for the identity again.
+- `tmp117::decode_temperature` also takes the `std::byte`s that `i2c::read_register<2>`
+  gives.
 - `start_one_shot()`, and so `measure()`, shuts a sensor down that is converting by
   itself, before it starts. A conversion that ended between its two transfers could be
   taken for the new one. It costs two transfers more, for such a sensor alone.

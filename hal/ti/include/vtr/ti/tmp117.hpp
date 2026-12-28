@@ -25,6 +25,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -119,6 +120,13 @@ decode_temperature(std::span<const std::uint8_t, 2> b) noexcept {
   return temperature{v};
 }
 
+// The same for a program that reads register 0 with i2c::read_register<2>.
+constexpr serial_bus::result<temperature>
+decode_temperature(std::span<const std::byte, 2> read) noexcept {
+  return decode_temperature(
+      serial_bus::bytes(std::to_integer<int>(read[0]), std::to_integer<int>(read[1])));
+}
+
 struct timing {
   std::uint32_t poll_us = 1'000; // between two looks at a status bit; at least 1
 };
@@ -134,6 +142,7 @@ public:
 
   // The identity, then the EEPROM load. Returns the die revision (Device_ID[15:12]).
   serial_bus::result<std::uint8_t> probe() noexcept {
+    known_ = false;
     const auto id = serial_bus::read_register(*bus_, reg::device_id);
     if (!id)
       return std::unexpected(id.error());
@@ -221,7 +230,9 @@ public:
   // `empty` too when no conversion has ended since the last look. So a temperature is always a
   // new one, and one that the bus failed to bring is there at the next look. The identity is
   // checked when the sensor is set up, and at the first look if no probe() came before. Only a
-  // sensor that is just starting is waited for, for as long as probe() does.
+  // sensor that is just starting is waited for, for as long as probe() does. `not_ready`, once,
+  // for one that lost its power before it gave such a late value, when `wanted` is the
+  // factory's setting.
   serial_bus::result<temperature> latest(config wanted) noexcept {
     wanted.conversion_mode = mode::continuous;
     if (!wanted.valid())

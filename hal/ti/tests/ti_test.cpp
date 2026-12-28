@@ -511,6 +511,10 @@ TEST_CASE("tmp117: latest asks who is there also when the settings are right alr
   h.clock.advance(second_us);
   CHECK(h.s48.latest(t::config{}).has_value());
   CHECK_EQ(h.bus.transactions() - before, 2u); // and asks it no more
+  h.ocxo.device_id = 0x0190;                   // until a probe() finds another part
+  CHECK(h.s48.probe().error() == sb::device_error::wrong_id);
+  h.clock.advance(second_us);
+  CHECK(h.s48.latest(t::config{}).error() == sb::device_error::wrong_id);
 }
 
 TEST_CASE("tmp117: latest refuses a cycle out of range before the bus, and ignores the mode") {

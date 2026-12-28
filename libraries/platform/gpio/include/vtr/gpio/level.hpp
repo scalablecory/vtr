@@ -101,7 +101,7 @@ private:
   level_awaiter* next_ = nullptr; // the next waiter in the bank's list, while in it
   std::uint32_t pin_;
   bool level_;
-  bool cancel_requested_ = false; // set by on_cancel; wins over an outcome
+  bool cancel_requested_ = false; // set by on_cancel; wins over the level, not over an error
   bool settled_ = false;          // result_ holds the outcome
   io::cancel_token token_;
   std::coroutine_handle<> waiter_{};
@@ -134,7 +134,7 @@ public:
         w = w->next_;
         continue;
       }
-      if (w->cancel_requested_)
+      if (w->cancel_requested_ && (!w->settled_ || w->result_))
         w->result_ = std::unexpected(error::canceled);
       (void)remove(*w);
       w->end();

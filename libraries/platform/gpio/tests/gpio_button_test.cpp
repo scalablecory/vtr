@@ -259,6 +259,24 @@ TEST_CASE("button: a press that nobody waited for is seen by released(), and is 
   CHECK_EQ(b.now_ms(), 440);
 }
 
+TEST_CASE("button: a second press that lasts counts if a wait has seen the button up between") {
+  for (const bool looks : {false, true}) {
+    bench b;
+    button_type button(b.pin, b.time);
+    b.at(100, false);
+    b.at(200, true);
+    b.at(300, false); // to the end
+    REQUIRE(b.run(one_press(button)).has_value());
+    b.run(elsewhere(b, 81)); // at 201
+    if (looks) {
+      REQUIRE(b.run(up_at(b, button)) == 221);
+    }
+    b.run(elsewhere(b, 200));
+    b.stop_at(500);
+    CHECK_EQ(b.run(presses(b, button)).presses.size(), looks ? 1u : 0u);
+  }
+}
+
 TEST_CASE("button: released() waits for the rest of a bounce that a stop cut short") {
   bench b;
   button_type button(b.pin, b.time);

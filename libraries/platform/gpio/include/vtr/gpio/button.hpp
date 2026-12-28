@@ -59,8 +59,9 @@ public:
 
   // Waits for the next press: `co_await` gives a result<void>. **A press that came and went
   // while nobody waited is lost**, so a program that was busy does not get a row of old ones.
-  // One that still lasts counts, if no pressed() has given it yet and the button was seen up
-  // before. A button that is down at the first call counts after it was let go.
+  // One that still lasts counts, if a wait has seen the button up since the last press: without
+  // it nobody can tell a second press from the contacts of the first one. A button that is
+  // down at the first call counts after it was let go.
   // Errors: `canceled` by `stop`; `busy` while another task waits for the pin; `disarmed` when
   // the pin was switched off meanwhile, and the next call switches it on again; `unsupported`
   // for a pin that has no edges; what else the pin's driver reports, such as `fault`. The

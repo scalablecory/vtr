@@ -133,12 +133,13 @@
  },
  {
   "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
-  "from": "      if (w->cancel_requested_)",
-  "to": "      if (false)",
+  "from": "      if (w->cancel_requested_ && (!w->settled_ || w->result_))",
+  "to": "      if (w->cancel_requested_)",
   "test": "gpio_test",
   "filter": "giving a pin back ends its level wait",
-  "why": "a cancel wins over the give-back that settled the wait"
+  "why": "a wait with a limit does not hear that its pin was given back"
  },
+ {"file": "libraries/platform/gpio/include/vtr/gpio/level.hpp", "from": "(!w->settled_ || w->result_)", "to": "!w->settled_", "test": "gpio_test", "filter": "giving a pin back ends its level wait", "why": "a stop is not reported when the level came with it"},
  {
   "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
   "from": "      w->end();",

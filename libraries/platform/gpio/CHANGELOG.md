@@ -14,8 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fixed in `button`: an edge in the moment in which the 20 ms ended was taken for rest,
   so that two short touches could count as a press. After its pin was switched off a
   button never worked again; now the next call switches the pin on.
-- Changed: an `edge_latch` that was disarmed or ended by its driver reports that to a wait
-  that was canceled in the same turn, where it reported `canceled`.
+- Breaking: a wait for an edge or a level that is stopped in the same turn in which its
+  pin is disarmed, given back or fails ends with `disarmed` or `fault`, not `canceled`. So
+  a wait with a limit hears that its pin is gone.
 - `vtr/gpio/button.hpp`: `gpio::button`, whose `pressed()` waits for the next press of a
   button that bounces (decision 0243). Known hazard: a press is lost while nobody waits.
 - A new error, `timed_out`, from `io::within`. Breaking for a `switch` over all values.
