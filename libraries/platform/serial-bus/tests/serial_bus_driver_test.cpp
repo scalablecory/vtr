@@ -330,6 +330,7 @@ struct wires {
   unsigned shift_in = 0, shift_out = 0;
   int edges = 0;
   bool answer = true;
+  std::uint64_t shown_at = 0; // when the chip changed its answer
 
   bool cpol() const { return (static_cast<unsigned>(mode) & 2u) != 0; }
   bool cpha() const { return (static_cast<unsigned>(mode) & 1u) != 0; }
@@ -355,7 +356,10 @@ struct wires {
       show();
     }
   }
+  // A line takes some time to change: in the microsecond of its edge it is still wrong.
+  bool answered() const { return clock.now_us() > shown_at ? answer : !answer; }
   void show() {
+    shown_at = clock.now_us();
     answer = (shift_out & 0x80) != 0;
     shift_out = shift_out << 1 & 0xff;
   }
@@ -386,7 +390,7 @@ struct out_pin {
 };
 struct in_pin {
   wires& on;
-  bool read() noexcept { return on.answer; }
+  bool read() noexcept { return on.answered(); }
 };
 struct select_pin {
   wires& on;

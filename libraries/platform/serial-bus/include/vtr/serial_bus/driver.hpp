@@ -101,12 +101,10 @@ template <std::size_t Most, i2c_endpoint Chip, std::size_t Head>
   if (body.size() > Most)
     return std::unexpected(device_error::out_of_range);
   std::array<std::uint8_t, Head + Most> all;
-  std::uint8_t* end = all.data();
-  for (const std::uint8_t byte : head)
-    *end++ = byte;
-  for (const std::uint8_t byte : body)
-    *end++ = byte;
-  return chip.write(std::span<const std::uint8_t>(all.data(), end));
+  __builtin_memcpy(all.data(), head.data(), Head);
+  if (!body.empty()) // its data may be null
+    __builtin_memcpy(all.data() + Head, body.data(), body.size());
+  return chip.write(std::span<const std::uint8_t>(all.data(), Head + body.size()));
 }
 
 // Whether a chip answers at `address`: nothing, or why not. `nak_address` means that nobody is
