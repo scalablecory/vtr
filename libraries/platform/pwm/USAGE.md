@@ -72,8 +72,7 @@ after that, until the timer's variable ends too, which must outlive its channels
 task returned.
 
 To stop an output, `co_await servo.apply({})`: a waveform that is not `enabled`. The pin
-then rests at its inactive level. For an output with inverted `polarity` that is high, so
-give the polarity again when you stop it.
+then rests low.
 
 A real arm jumps to the first angle at full speed, because nobody knows where it stood.
 Give the servo a supply of its own, not the board's, and join the two grounds.
@@ -117,46 +116,78 @@ and the newest follows.
 
 ## Put it on a board
 
-A Raspberry Pi 3 with no operating system, and a fan on GPIO 18, which is pin 12 of the
-header:
+This cools a box: the warmer it gets, the faster the fan turns. The thermometer is a
+TMP117, a small chip on two wires ([the i2c guide](../i2c/USAGE.md)):
+
+<!-- example: examples/pwm_cooler.hpp#cool -->
+```cpp
+// The part of its full speed at which the fan turns: 0.3 up to 30 degrees, and 1 from 50 on.
+constexpr double speed_at(double celsius) {
+  return std::clamp(0.3 + (celsius - 30) * 0.035, 0.3, 1.0);
+}
+
+// Looks at the thermometer, a TMP117, and sets the fan, once a second until `stop`.
+vtr::task<void> cool(auto& time, vtr::i2c::chip auto& thermometer, vtr::pwm::channel auto& fan,
+                     void (*say)(const char*), vtr::io::cancel_token stop = {}) {
+  while (!stop.requested()) {
+    double speed = 1; // while nobody knows how warm it is
+    const auto bytes = co_await vtr::i2c::read_register<2>(thermometer, 0x00);
+    if (!bytes)
+      say(describe(bytes.error()));
+    else if (const auto now = vtr::ti::tmp117::decode_temperature(*bytes); !now)
+      say(describe(now.error()));
+    else
+      speed = speed_at(now->celsius());
+
+    const auto set = co_await fan.apply(vtr::pwm::duty(25'000, speed));
+    if (!set)
+      say(describe(set.error())); // the fan goes on as it did
+    co_await vtr::io::pause_until(time, time.now() + vtr::time::seconds(1), stop);
+  }
+}
+```
+
+Nothing ends it but `stop`. While the thermometer does not answer, the fan turns at full
+speed, and the next look asks again.
+
+The same task runs on a Raspberry Pi 3 with no operating system. The fan is on GPIO 18,
+which is pin 12 of the header, and the thermometer on pins 3 and 5:
 
 <!-- example: examples/pwm_pi.cpp#board -->
 ```cpp
 namespace pi = vtr::bcm2835;
-namespace pwm = vtr::pwm;
 using registers = vtr::regs::mmio_bus<>;
 
-// Follows `wanted`, a part from 0 to 1, until the timer does not take it.
-vtr::task<pwm::error> follow(pwm::channel auto& fan, double (*wanted)()) {
-  for (;;) {
-    pwm::waveform speed = pwm::duty(25'000, wanted());
-    speed.polarity = pwm::polarity::inverted; // the transistor turns it back
-    if (const auto got = co_await fan.apply(speed); !got)
-      co_return got.error();
-  }
-}
-
-// Returns only when it cannot go on, with the reason.
-pwm::error fan_on_pi(double (*wanted)()) try {
+// Returns only when a part did not start, and has said which. The fan then turns at full speed.
+void cooler_on_pi(void (*say)(const char*)) try {
   pi::system_clock<registers> clock{registers(0x3f00'3000)};
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
+  pi::gpio_bank<registers> pins(registers(0x3f20'0000));
+
+  vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them
+  // 400 MHz is the most that this chip's core runs at. If it is slower, so is the bus.
+  pi::bsc bus(registers(0x3f80'4000), clock,
+              {.core_hz = 400'000'000, .restart_may_become_stop_start = true}); // a TMP117 may
+  auto thermometer = vtr::i2c::chip_at(bus, buffers, 0x48, 100'000);
+  if (!thermometer || !pi::route(pins, pi::pin_groups::bsc1))
+    return say("the thermometer's bus did not start");
+
   pi::cprman<registers> clocks(registers(0x3f10'1000), 19'200'000); // the crystal
   pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);
-  auto fan = timer.attach(0);
-  if (!fan)
-    return fan.error();
+  auto fan = vtr::pwm::attach_inverted(timer, 0); // the transistor turns the signal round
+  if (!fan || !pins.select(vtr::gpio::static_index<18>{}, pi::gpio_function::alt5))
+    return say("the fan's timer has no such output");
 
-  pi::gpio_bank<registers> pins(registers(0x3f20'0000));
-  if (!pins.select(vtr::gpio::static_index<18>{}, pi::gpio_function::alt5))
-    return pwm::error::unsupported;
-  return vtr::exec::run(follow(*fan, wanted), timer);
-} catch (const vtr::failure&) { // the PWM clock did not start, or something else uses it
-  return pwm::error::fault;
+  vtr::exec::run(time, cool(time, *thermometer, *fan, say), bus, timer);
+} catch (const vtr::failure&) {
+  say("the fan's timer did not start: does something else use it?");
 }
 ```
 
 Such a fan pulls its control wire up to 5 V, which the pins of a Pi do not survive. So
 the pin drives a small transistor through a resistor of about 1000 ohms, and the
-transistor pulls the wire low. It turns the signal around, and `inverted` turns it back.
+transistor pulls the wire low. It turns the signal around, so the channel is taken with
+`attach_inverted`: from then on a pulse, and what `current()` says, is what the fan gets.
 The fan has its own 12 V, and its ground is joined to the Pi's. When the pin lets go, the
 fan runs at full speed, which is the safe side.
 
@@ -167,9 +198,9 @@ manual leaves open. One thing is that a new pulse waits for the end of the old p
 change of the period itself takes two writes there, and one period can be a mix of both.
 
 The Pi's own analogue sound uses the same timer. If the firmware has started it, the
-constructor throws and this returns `fault`. The start-up maps the memory from 0x3f00'0000
-on as device memory, and [the gpio guide](../gpio/USAGE.md) says how a program shares its
-pins and its loop. Link `vtr::bcm2835` too.
+constructor throws, and the last line says so. The start-up maps the memory from
+0x3f00'0000 on as device memory, and [the gpio guide](../gpio/USAGE.md) says how a program
+shares its pins and its loop. Link `vtr::bcm2835` and `vtr::ti` too.
 
 The Pi 5's timer is in [hal/rp1](../../../hal/rp1/README.md). There is none for the timers
 that Linux gives a program (`/sys/class/pwm`).
@@ -239,6 +270,54 @@ std::printf("high for %d of 1000 looks\n", high);
 inversion is an option of the constructor, and `.commits = true` makes it take an older
 `apply` first, as a board may.
 
+The box above runs in simulated time too, with a model of the thermometer. In the test the
+thermometer comes off for a second, and then the timer fails once:
+
+<!-- example: examples/pwm_cooler.cpp#bench -->
+```cpp
+vtr::serial_bus::sim::clock measures; // the thermometer's own time
+vtr::ti::testing::tmp117_model part(measures);
+vtr::serial_bus::sim::i2c_controller<1> wire;
+vtr::pwm::sim::controller<1> timer({.clock_hz = 19'200'000});
+vtr::fixed_buffer_pool<16, 1> buffers;
+vtr::i2c::immediate bus(wire, 100'000);
+auto thermometer = vtr::i2c::chip_at(bus, buffers, 0x48, 100'000);
+auto fan = vtr::pwm::attach_inverted(timer, 0);
+if (!wire.attach(0x48, part) || !thermometer || !fan)
+  return 1;
+
+vtr::sim::world world;
+vtr::sim::virtual_clock clock(world);
+vtr::exec::executor time{vtr::time::clock_ref(clock)};
+int second = 0;
+for (const double celsius : {25.0, 38.0, 50.0, 38.0, 38.0, 38.0, 38.0}) {
+  world.after(vtr::time::milliseconds(1000 * second + 500), [&, second, celsius] {
+    const auto now = fan->current();
+    std::printf("%d s: %.0f %%\n", second, 100.0 * now.duty_ns / now.period_ns);
+    part.celsius = celsius;
+    part.nak = second == 3; // it comes off, for a second
+    if (second == 4)
+      timer.fail_next(vtr::pwm::error::fault);
+    measures.advance(1'000'000);
+  });
+  ++second;
+}
+```
+
+<!-- output: examples/pwm_cooler.out -->
+```text
+the device did not get ready in time
+0 s: 100 %
+1 s: 30 %
+2 s: 58 %
+3 s: 100 %
+nobody answers at this address: check the wiring and the address pins
+4 s: 100 %
+the controller did not take the signal
+5 s: 100 %
+6 s: 58 %
+```
+
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
@@ -248,6 +327,5 @@ pulse. On a board that is not shown yet.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `speed.polarity = pwm::polarity::inverted; // the transistor turns it back` breaks 1:
-  how the wire is connected is said for every pulse, not once. Wanted:
-  `timer.attach(0, pwm::polarity::inverted)`.
+- `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the program
+  looks up where each block of the chip is. Wanted: a board that knows its own.
