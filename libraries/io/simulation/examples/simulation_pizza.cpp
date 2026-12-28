@@ -1,7 +1,11 @@
-// One order, on a radio that loses two messages of five.
+// A thousand evenings of a pizza shop, up to the first that goes wrong.
 #include "evening.hpp"
 
-int main() {
-  const sim::datagram_config storm{.latency = time::milliseconds(80), .loss = 0.4};
-  std::printf("pizzas: %d\n", evening(/*seed=*/4, storm, /*careful=*/false).pizzas);
-}
+#include <vtr/sim/search.hpp>
+
+struct kitchen {
+  int pizzas = 0;
+  void take(std::string_view) { ++pizzas; } // each order that arrives
+};
+
+int main() { return sim::search(1000, evening<kitchen>) ? 0 : 1; }

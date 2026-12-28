@@ -48,10 +48,11 @@ vtr_test(NAME simulation_story_test SOURCES tests/simulation_story_test.cpp
 vtr_benchmark(NAME simulation_bench SOURCES benchmarks/simulation_bench.cpp DEPS simulation pools)
 vtr_example(NAME simulation_pizza
   SOURCES examples/simulation_pizza.cpp examples/evening.hpp examples/pizza.hpp
-  DEPS simulation executor pools OUTPUT examples/simulation_pizza.out FOOTPRINT simulation)
-vtr_example(NAME simulation_search
-  SOURCES examples/simulation_search.cpp examples/evening.hpp examples/pizza.hpp
-  DEPS simulation executor pools OUTPUT examples/simulation_search.out)
+  DEPS simulation executor pools OUTPUT examples/simulation_pizza.out STATUS 1
+  FOOTPRINT simulation)
+vtr_example(NAME simulation_careful
+  SOURCES examples/simulation_careful.cpp examples/evening.hpp examples/pizza.hpp
+  DEPS simulation executor pools OUTPUT examples/simulation_careful.out)
 vtr_example(NAME simulation_memory SOURCES examples/simulation_memory.cpp examples/pizza.hpp
   DEPS simulation executor pools OUTPUT examples/simulation_memory.out)
 vtr_example(NAME simulation_pieces SOURCES examples/simulation_pieces.cpp

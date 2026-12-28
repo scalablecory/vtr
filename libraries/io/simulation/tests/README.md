@@ -2,7 +2,7 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec libraries/io/simulation/tests/mutations.json`),
-each killed.
+those of the search and its story in `search_mutations.json`; each killed.
 
 - `simulation_search_test.cpp` (`simulation_search_test`, 28 cases): a good search's
   counts; the first bad seed, and it again; whole stories, short and cut; the rules that

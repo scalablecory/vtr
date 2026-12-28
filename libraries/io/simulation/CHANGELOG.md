@@ -32,8 +32,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   passed, as a real clock is, for a test of code that reads the time twice; `readings()`
   counts them, so a loop that spins shows. Off unless called.
 - Known hazards (README): The clock stands still while code runs.
-- `USAGE.md`, a guide with four programs that ctest runs; `simulation_example` is gone,
-  and `simulation_pizza` takes its place in the footprint gate.
+- `USAGE.md`, a guide with four programs that ctest runs: a search that finds the bad
+  evening, the repaired shop, one without memory, and a connection in pieces.
+  `simulation_example` is gone, and `simulation_pizza` takes its place in the footprint
+  gate.
 - `exec::run` over a world in which nothing can happen any more panics, where it ran for
   ever. The message has the seed, the time, the spawned tasks still alive, each device
   operation that waits and since when, and the last trace record. `world::who_waits()`

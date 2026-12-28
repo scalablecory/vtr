@@ -1,7 +1,4 @@
- 0.00 s  customer: a pizza, please
- 1.00 s  customer: a pizza, please
- 2.00 s  customer: a pizza, please
- 3.00 s  customer: a pizza, please
- 3.00 s  shop:     it is on its way
- 3.00 s  customer: thank you
-pizzas: 1, refused: yes
+1000 runs, no rule broken. 1000 of them differ.
+in 1000 of them: the memory is gone
+in 804 of them: there is some again
+4000 messages: 0 lost, 0 came twice, 0 overtook another, 0 damaged
