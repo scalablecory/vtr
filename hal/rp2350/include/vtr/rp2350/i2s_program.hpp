@@ -11,6 +11,9 @@
 // machine's number. So the clocks never stop while it runs, a sample is never played on the
 // other side, and nobody has to be in time for the wires to be right.
 //
+// It begins with a rest of 16 bit clocks, all wires low, so that whoever listens sees the end of a
+// sound that was stopped just before, and not a frame with a hole in it.
+//
 // The divider has a fraction of 1/256, so a cycle of the state machine is as long as the last or
 // one cycle of the processor longer: at 150 MHz an edge comes at most 6.7 ns early or late, and
 // this does not add up. What that gives (worked out here, not from the datasheet):
@@ -32,8 +35,9 @@ namespace vtr::rp2350::pio {
 namespace i2s_program_at {
 inline constexpr unsigned left_low_bits = 2, left_count = 6, right_low_bits = 13;
 inline constexpr unsigned right_count = 17;
-inline constexpr unsigned begin = 16; // where it starts: in the last but one bit of a silent frame
+inline constexpr unsigned begin = 16;            // the last but one bit of a silent frame
 inline constexpr unsigned decide = 18, dry = 22; // it asks for the frame, and has said "dry"
+inline constexpr unsigned rest = 23; // where it starts: 16 bit clocks of rest, and then `begin`
 } // namespace i2s_program_at
 
 namespace detail {
@@ -41,35 +45,38 @@ namespace detail {
 inline constexpr program i2s_template = [] {
   assembler a({2, false, false}); // side-set: the bit clock, and the word clock above it
   auto real_left = a.make_label(), left = a.make_label(), real_right = a.make_label(),
-       right = a.make_label();
-  a.bind(real_left).out(out_dst::pins, 1, {1, 0});  // 0: the right sample's last bit
-  a.pull(false, true, {0, 1});                      // 1
-  a.out(out_dst::null, 1, {0, 1});                  // 2: what stands above the sample
-  a.wrap_target();                                  //
-  a.bind(left).out(out_dst::pins, 1, {1, 0});       // 3: all bits but two
-  a.jmp(jmp_cond::x_dec, left, {1, 1});             // 4
-  a.out(out_dst::pins, 1, {0, 0});                  // 5: the last but one
-  a.set(set_dst::x, 29, {0, 0});                    // 6
-  a.jmp(jmp_cond::not_y, real_right, {1, 1});       // 7
-  a.out(out_dst::pins, 1, {1, 2});                  // 8: the last, of a silent sample
-  a.nop({0, 3});                                    // 9
-  a.jmp(right, {0, 3});                             // 10
-  a.bind(real_right).out(out_dst::pins, 1, {1, 2}); // 11: the last, of a real one
-  a.pull(false, true, {0, 3});                      // 12
-  a.out(out_dst::null, 1, {0, 3});                  // 13
-  a.bind(right).out(out_dst::pins, 1, {1, 2});      // 14
-  a.jmp(jmp_cond::x_dec, right, {1, 3});            // 15
-  a.out(out_dst::pins, 1, {0, 2});                  // 16
-  a.set(set_dst::x, 29, {0, 2});                    // 17
-  a.mov(mov_dst::y, mov_src::status, {0, 3});       // 18: all ones when the frame is not there
-  a.jmp(jmp_cond::not_y, real_left, {0, 3});        // 19
-  a.out(out_dst::pins, 1, {1, 0});                  // 20
-  a.mov(mov_dst::osr, mov_src::null, {0, 1});       // 21
-  a.irq(false, false, 0, irq_mode::rel, {0, 1});    // 22
-  a.wrap();
+       right = a.make_label(), last_but_one = a.make_label(), rest = a.make_label();
+  a.bind(real_left).out(out_dst::pins, 1, {1, 0});    // 0: the right sample's last bit
+  a.pull(false, true, {0, 1});                        // 1
+  a.out(out_dst::null, 1, {0, 1});                    // 2: what stands above the sample
+  a.wrap_target();                                    //
+  a.bind(left).out(out_dst::pins, 1, {1, 0});         // 3: all bits but two
+  a.jmp(jmp_cond::x_dec, left, {1, 1});               // 4
+  a.out(out_dst::pins, 1, {0, 0});                    // 5: the last but one
+  a.set(set_dst::x, 29, {0, 0});                      // 6
+  a.jmp(jmp_cond::not_y, real_right, {1, 1});         // 7
+  a.out(out_dst::pins, 1, {1, 2});                    // 8: the last, of a silent sample
+  a.nop({0, 3});                                      // 9
+  a.jmp(right, {0, 3});                               // 10
+  a.bind(real_right).out(out_dst::pins, 1, {1, 2});   // 11: the last, of a real one
+  a.pull(false, true, {0, 3});                        // 12
+  a.out(out_dst::null, 1, {0, 3});                    // 13
+  a.bind(right).out(out_dst::pins, 1, {1, 2});        // 14
+  a.jmp(jmp_cond::x_dec, right, {1, 3});              // 15
+  a.bind(last_but_one).out(out_dst::pins, 1, {0, 2}); // 16
+  a.set(set_dst::x, 29, {0, 2});                      // 17
+  a.mov(mov_dst::y, mov_src::status, {0, 3});         // 18: all ones when the frame is not there
+  a.jmp(jmp_cond::not_y, real_left, {0, 3});          // 19
+  a.out(out_dst::pins, 1, {1, 0});                    // 20
+  a.mov(mov_dst::osr, mov_src::null, {0, 1});         // 21
+  a.irq(false, false, 0, irq_mode::rel, {0, 1});      // 22
+  a.wrap();                                           //
+  a.set(set_dst::x, 7, {0, 0});                       // 23: both clocks low, for a while
+  a.bind(rest).jmp(jmp_cond::x_dec, rest, {7, 0});    // 24
+  a.jmp(last_but_one, {0, 0});                        // 25
   return a.finish();
 }();
-static_assert(i2s_template.ok() && i2s_template.length == i2s_program_at::dry + 1);
+static_assert(i2s_template.ok() && i2s_template.length == i2s_program_at::rest + 3);
 
 // `ins` with another number in its lowest five bits.
 constexpr std::uint16_t with_operand(std::uint16_t ins, unsigned value) noexcept {

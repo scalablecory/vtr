@@ -166,9 +166,32 @@ says. The other side is silent or noise.
 
 ## Put it on a board
 
-The same `play_a440`, on a Raspberry Pi Pico 2 with an amplifier such as the MAX98357A,
-which makes its sound from three wires. DIN goes to GPIO 20, BCLK to 18 and LRC to 19. It
-needs its supply and ground too, and stays silent while its SD pin is low.
+The same `play_a440`, on a Raspberry Pi Pico 2 with a MAX98357A, an amplifier that makes
+its sound from three wires. The program counts by GPIO numbers. The pins of the board have
+others, 1 to 40, and its pin 18 is ground:
+
+| Amplifier | Pico 2 | Pin of the board |
+| --- | --- | --- |
+| DIN | GPIO 20 | 26 |
+| BCLK | GPIO 18 | 24 |
+| LRC (LRCLK) | GPIO 19 | 25 |
+| VDD (Vin) | VBUS, the 5 V of the USB plug | 40 |
+| GND | ground | 38 |
+| SD (SD_MODE) | 3V3(OUT), 3.3 V | 36 |
+| GAIN (GAIN_SLOT) | nothing: 9 dB | |
+
+A loudspeaker of 4 or 8 ohms goes between the amplifier's two outputs, and neither of its
+wires to ground. Unplug the board from USB while you wire it.
+
+- The amplifier takes 2.5 to 5.5 V, and 3.3 V on its three wires are enough for it at 5 V.
+- SD low switches it off. At 3.3 V it plays the left channel, and the programs here put
+  the same on both.
+
+The amplifier's side is from its
+[data sheet](https://cdn-shop.adafruit.com/product-files/3006/MAX98357A-MAX98357B.pdf)
+(19-6779, revision 7), the board's from [pinout.xyz](https://pico2.pinout.xyz/). The
+figure of the pins in Raspberry Pi's own data sheet could not be read for this guide, and
+a ready-made amplifier board may have resistors of its own at SD: look at its description.
 
 <!-- example: examples/i2s_tone_pico2.cpp#tone_pico2 -->
 ```cpp
@@ -200,7 +223,9 @@ hears the tone bit by bit as the function made it.
 ## A timer for tea
 
 A press of the button lights the lamp. Four minutes later a bell rings, softly at first,
-until somebody presses again. This is what the program uses of a Pico 2:
+and the lamp blinks, until somebody presses again. The amplifier is wired as above, and
+the button goes between GPIO 4, the board's pin 6, and ground, its pin 8. This is what the
+program uses of a Pico 2:
 
 <!-- example: examples/i2s_tea_pico2.hpp#tea_pico2 -->
 ```cpp
@@ -229,14 +254,30 @@ copy onto the board. The rest names no board:
 // Full scale is 0x7fff'ffff. The first stroke is 42 dB below it, the loudest 18 dB below.
 constexpr std::int32_t softest = 0x7fff'ffff >> 7, loudest = 0x7fff'ffff >> 3;
 
-vtr::task<void> press(auto& button, bool& pressed) {
-  (void)co_await button.pressed();
-  pressed = true;
+constexpr auto half_a_second = vtr::time::milliseconds(500);
+
+// The lamp blinks until somebody presses the button, whether or not the bell can be heard.
+vtr::task<void> press(auto& time, auto& button, auto& lamp, bool& pressed) {
+  while (!pressed) {
+    const auto got = co_await vtr::io::within(time, half_a_second,
+                                              [&](auto stop) { return button.pressed(stop); });
+    pressed = got || got.error() != vtr::gpio::error::timed_out;
+    lamp.toggle();
+  }
 }
 
-// Rings softly, then louder with each stroke, until somebody presses the button. The lamp blinks
-// along.
-vtr::task<void> ring(auto& button, auto& lamp, i2s::output auto& sound,
+// Plays until `over`. A sound that fails begins again, as often as it takes: nobody else calls.
+vtr::task<void> keep_playing(auto& time, i2s::output auto& sound, std::span<std::byte> memory,
+                             auto& fill, const bool& enough, vtr::io::cancel_token over) {
+  while (!enough) {
+    (void)co_await i2s::play(sound, memory, fill, over);
+    if (!enough)
+      co_await vtr::io::pause_until(time, time.now() + half_a_second, over);
+  }
+}
+
+// Rings softly, then louder with each stroke, until somebody presses the button.
+vtr::task<void> ring(auto& time, auto& button, auto& lamp, i2s::output auto& sound,
                      std::span<std::byte> memory) {
   bell one(sound.frame_rate());
   std::int32_t how_loud = softest;
@@ -252,7 +293,6 @@ vtr::task<void> ring(auto& button, auto& lamp, i2s::output auto& sound,
     for (i2s::stereo& frame : block) {
       if (!enough && frames_left == 0) {
         one.strike(how_loud);
-        lamp.toggle();
         how_loud = std::min(how_loud / 4 * 5, loudest); // 2 dB more
         frames_left = sound.frame_rate();               // one second
       }
@@ -263,7 +303,8 @@ vtr::task<void> ring(auto& button, auto& lamp, i2s::output auto& sound,
     if (silent_blocks == 2) // this one and the one that plays, so nothing is cut off
       over.request_cancel();
   };
-  co_await vtr::when_all(i2s::play(sound, memory, fill, over.token()), press(button, enough));
+  co_await vtr::when_all(keep_playing(time, sound, memory, fill, enough, over.token()),
+                         press(time, button, lamp, enough));
 }
 
 // A press lights the lamp and begins the time; a second one puts it off.
@@ -275,15 +316,21 @@ vtr::task<void> timer(auto& time, auto& pin, auto& lamp, i2s::output auto& sound
     const auto put_off =
         co_await vtr::io::within(time, steep, [&](auto stop) { return button.pressed(stop); });
     if (!put_off && put_off.error() == vtr::gpio::error::timed_out)
-      co_await ring(button, lamp, sound, memory);
+      co_await ring(time, button, lamp, sound, memory);
     sound.stop(); // the amplifier sleeps without its clock
     lamp.write(false);
+    // Whoever silences a bell may press twice. That is no new tea.
+    co_await vtr::io::pause_until(time, time.now() + half_a_second, {});
   }
 }
 ```
 
 The first stroke is as soft as the tone above, 42 dB below full scale. Each is 2 dB louder
 than the one before, up to 18 dB below it.
+
+`play` gives back why it ended. Here only one thing matters: the tea is ready, and nobody
+else says so. So a sound that fails begins again, and the lamp blinks by the clock and not
+by the bell.
 
 A sound that starts, stops or changes its loudness from one sample to the next clicks. The
 bell never does: a stroke swells within some 10 ms, and after the last press it fades
@@ -322,8 +369,8 @@ struct bell {
 };
 ```
 
-It takes 42,746 bytes of flash, 5,608 bytes of memory besides the stack, of which the
-sound has 3,840, and 1,540 bytes of coroutine frames while it rings. It has not run on a
+It takes 43,934 bytes of flash, 5,608 bytes of memory besides the stack, of which the
+sound has 3,840, and 1,816 bytes of coroutine frames while it rings. It has not run on a
 board either; the test presses the button of a simulated one, and listens.
 
 ## On a Raspberry Pi 3

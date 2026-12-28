@@ -214,9 +214,15 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
 - `pwm_slice` assumes that TOP and CC, written while the slice is stopped, are in effect
   when it starts. The datasheet does not say so. If a chip kept the old values, the first
   period after a stop would be the one of before.
-- `i2s_transmitter` assumes that a DMA channel counts a FIFO's requests anew when it is
-  started after an abort. The datasheet does not say so. If a chip kept the old count, up to
-  eight samples could be lost after a cancel.
+- `i2s_transmitter` assumes two things of a DMA channel after an abort, on which the
+  datasheet has no word: that its next start counts the FIFO's requests anew (measured for
+  [each start](https://www.linusakesson.net/programming/rp2350/dreq.php) on one chip, but
+  not after an abort), and that READ_ADDR counts the samples that have arrived. If one is
+  wrong, samples are lost or heard twice after a cancel. The driver then clears the FIFO
+  and says `fault` or a gap: the sides are not exchanged for good, and no write waits for
+  ever.
+- A DMA channel that does not stop is a panic of `i2s_transmitter`: the chip may still
+  read the memory that would go back.
 - An I2S sound that ends anywhere but near zero clicks, and so does one that is stopped in
   the middle: the program fades it out first. The wires do not click by themselves.
 - A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
@@ -262,11 +268,12 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   capture, the PPS divider and placer to the cycle.
 - `rp2350_spi_test`, `rp2350_i2c_test`, `rp2350_uart_test`: frames that take time, misuse
   counted, timeouts, NAKs, arbitration, bus recovery, the receiver switch's pin order.
-- `rp2350_dma_test`: chaining, bus errors, aborts with RP2350-E5, SPI exchanges by DMA,
-  the edge-capture ring.
-- `rp2350_i2s_test` (15 cases): the `i2s` contract suite over the models of the PIO and the
-  DMA, and what an ear on the wires hears, bit by bit: over random lateness, each width and
-  rate, cancels, stops and bus errors at any moment.
+- `rp2350_dma_test` (25 cases): chaining, bus errors, aborts with RP2350-E5, SPI exchanges
+  by DMA, the edge-capture ring, the datasheet's numbers.
+- `rp2350_i2s_test` (23 cases): the `i2s` contract suite over the models of the PIO and
+  the DMA, and what an ear on the wires hears, bit by bit: over random lateness, each
+  width and rate, cancels, stops and bus errors at any moment, and a DMA that does not do
+  as assumed.
 - `rp2350_tasks_test`: `gpio_bank` through the `gpio` contract suite, `timer_clock`, and
   the two masters under `i2c::immediate` and `spi::immediate`.
 - `rp2350_pwm_test` (17 cases): `pwm`'s contract suite with and without the interrupt,

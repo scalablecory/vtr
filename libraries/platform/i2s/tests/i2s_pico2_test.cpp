@@ -174,6 +174,68 @@ TEST_CASE("i2s tea: a second press while it steeps puts it off, and a third begi
       60));
 }
 
+TEST_CASE("i2s tea: a bell whose sound fails rings again, and the lamp blinks meanwhile") {
+  CHECK(vtr::testing::holds_in_child(
+      [] {
+        static kitchen at;
+        static std::size_t before = 0;
+        const auto lamp_is = [](int ms, bool lit) {
+          at.board.at(milliseconds(ms), [lit] { MUST(at.lamp() == lit); });
+        };
+        at.press_at(seconds(1)); // so the bell begins at 4.02 s
+        for (int ms = 4'300; ms < 7'000; ms += 1'000) {
+          lamp_is(ms, true);
+          lamp_is(ms + 500, false);
+        }
+        at.board.at(milliseconds(5'500), [] { at.board.sound.dma.fail_next(0, true); });
+        at.board.at(milliseconds(5'900), [] {
+          MUST(!at.board.sound.pio.active());
+          before = at.board.sound.heard().size();
+        });
+        at.board.at(milliseconds(7'000), [] {
+          MUST(at.board.sound.pio.active());
+          const std::vector<int> heard = samples_of(at.board);
+          MUST(heard.size() > before + 40'000);
+          MUST(below_full(heard, before, heard.size()) < 43);
+        });
+        // Now it fails each time, and a press ends it all the same.
+        for (int ms = 7'050; ms < 9'000; ms += 50)
+          at.board.at(milliseconds(ms), [] { at.board.sound.dma.fail_next(0, true); });
+        at.press_at(milliseconds(7'720));
+        for (int ms = 8'400; ms < 9'000; ms += 100)
+          lamp_is(ms, false);
+        at.board.at(seconds(9), [] {
+          MUST(!at.board.sound.pio.active());
+          std::_Exit(0);
+        });
+        return at.run();
+      },
+      60));
+}
+
+TEST_CASE("i2s tea: a double press silences the bell, and begins no new tea") {
+  for (const int apart : {110, 180, 250})
+    CHECK(vtr::testing::holds_in_child(
+        [apart] {
+          static kitchen at;
+          at.press_at(seconds(1));
+          at.press_at(milliseconds(5'300));
+          at.press_at(milliseconds(5'300 + apart));
+          for (int ms = 6'000; ms < 7'000; ms += 100)
+            at.board.at(milliseconds(ms), [] {
+              MUST(!at.lamp());
+              MUST(!at.board.sound.pio.active());
+            });
+          at.press_at(seconds(7)); // a later one does
+          at.board.at(milliseconds(7'200), [] {
+            MUST(at.lamp());
+            std::_Exit(0);
+          });
+          return at.run();
+        },
+        60));
+}
+
 TEST_CASE("i2s tea: the bell never jumps, and is never louder than 18 dB below full scale") {
   tea::bell one(48'000);
   std::int32_t how_loud = tea::softest;

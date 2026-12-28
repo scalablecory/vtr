@@ -12,6 +12,7 @@
 #include <vtr/gpio/gpio.hpp>
 #include <vtr/i2s/stream.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/time/time.hpp>
 
@@ -54,14 +55,30 @@ struct bell {
 // Full scale is 0x7fff'ffff. The first stroke is 42 dB below it, the loudest 18 dB below.
 constexpr std::int32_t softest = 0x7fff'ffff >> 7, loudest = 0x7fff'ffff >> 3;
 
-vtr::task<void> press(auto& button, bool& pressed) {
-  (void)co_await button.pressed();
-  pressed = true;
+constexpr auto half_a_second = vtr::time::milliseconds(500);
+
+// The lamp blinks until somebody presses the button, whether or not the bell can be heard.
+vtr::task<void> press(auto& time, auto& button, auto& lamp, bool& pressed) {
+  while (!pressed) {
+    const auto got = co_await vtr::io::within(time, half_a_second,
+                                              [&](auto stop) { return button.pressed(stop); });
+    pressed = got || got.error() != vtr::gpio::error::timed_out;
+    lamp.toggle();
+  }
 }
 
-// Rings softly, then louder with each stroke, until somebody presses the button. The lamp blinks
-// along.
-vtr::task<void> ring(auto& button, auto& lamp, i2s::output auto& sound,
+// Plays until `over`. A sound that fails begins again, as often as it takes: nobody else calls.
+vtr::task<void> keep_playing(auto& time, i2s::output auto& sound, std::span<std::byte> memory,
+                             auto& fill, const bool& enough, vtr::io::cancel_token over) {
+  while (!enough) {
+    (void)co_await i2s::play(sound, memory, fill, over);
+    if (!enough)
+      co_await vtr::io::pause_until(time, time.now() + half_a_second, over);
+  }
+}
+
+// Rings softly, then louder with each stroke, until somebody presses the button.
+vtr::task<void> ring(auto& time, auto& button, auto& lamp, i2s::output auto& sound,
                      std::span<std::byte> memory) {
   bell one(sound.frame_rate());
   std::int32_t how_loud = softest;
@@ -77,7 +94,6 @@ vtr::task<void> ring(auto& button, auto& lamp, i2s::output auto& sound,
     for (i2s::stereo& frame : block) {
       if (!enough && frames_left == 0) {
         one.strike(how_loud);
-        lamp.toggle();
         how_loud = std::min(how_loud / 4 * 5, loudest); // 2 dB more
         frames_left = sound.frame_rate();               // one second
       }
@@ -88,7 +104,8 @@ vtr::task<void> ring(auto& button, auto& lamp, i2s::output auto& sound,
     if (silent_blocks == 2) // this one and the one that plays, so nothing is cut off
       over.request_cancel();
   };
-  co_await vtr::when_all(i2s::play(sound, memory, fill, over.token()), press(button, enough));
+  co_await vtr::when_all(keep_playing(time, sound, memory, fill, enough, over.token()),
+                         press(time, button, lamp, enough));
 }
 
 // A press lights the lamp and begins the time; a second one puts it off.
@@ -100,9 +117,11 @@ vtr::task<void> timer(auto& time, auto& pin, auto& lamp, i2s::output auto& sound
     const auto put_off =
         co_await vtr::io::within(time, steep, [&](auto stop) { return button.pressed(stop); });
     if (!put_off && put_off.error() == vtr::gpio::error::timed_out)
-      co_await ring(button, lamp, sound, memory);
+      co_await ring(time, button, lamp, sound, memory);
     sound.stop(); // the amplifier sleeps without its clock
     lamp.write(false);
+    // Whoever silences a bell may press twice. That is no new tea.
+    co_await vtr::io::pause_until(time, time.now() + half_a_second, {});
   }
 }
 // guide: end

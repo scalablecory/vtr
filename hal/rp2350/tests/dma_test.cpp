@@ -53,6 +53,19 @@ dma_config copy(std::uint32_t from, std::uint32_t to, std::uint32_t n) {
 
 // --- the controller ---------------------------------------------------------------------------
 
+TEST_CASE("rp2350 dma: the numbers that the driver and the model share are the data sheet's") {
+  // Table 1254, "DREQs".
+  CHECK_EQ(dreq::pio_tx(0, 0), 0u);
+  CHECK_EQ(dreq::pio_tx(0, 3), 3u);
+  CHECK_EQ(dreq::pio_tx(1, 0), 8u);
+  CHECK_EQ(dreq::pio_tx(2, 3), 19u);
+  // Table 1253, "Control register aliases": CTRL, WRITE_ADDR, TRANS_COUNT and READ_ADDR_TRIG from
+  // 0x30 in alias 3, and CTRL at 0x10 in alias 1.
+  CHECK_EQ(dma_regs::ch(0, dma_regs::al3_trans_count), 0x38u);
+  CHECK_EQ(dma_regs::ch(1, dma_regs::al3_read_addr_trig), 0x7cu);
+  CHECK_EQ(dma_regs::ch(1, dma_regs::al1_ctrl), 0x50u);
+}
+
 TEST_CASE("rp2350 dma: a copy runs to completion and reports done once") {
   dma_model m;
   dma_t d(m.s.bus());
@@ -189,6 +202,7 @@ TEST_CASE("rp2350 dma: abort stops a stuck channel and its chain does not fire (
   CHECK(wait(d, 8) == dma_state::done);
   CHECK_EQ(*m.mem(ram + 0x503), *m.mem(ram + 0x403));
   CHECK_EQ(m.abort_triggers, 0u);
+  CHECK_EQ(m.abort_enabled, 0u); // the erratum's workaround: EN is clear before
 }
 
 TEST_CASE("rp2350 dma: a channel restarted straight after its abort transfers its data") {

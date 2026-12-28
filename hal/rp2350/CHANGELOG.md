@@ -10,7 +10,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - `i2s.hpp`: `i2s_transmitter`, sound for an I2S amplifier by PIO and DMA, and
   `i2s_program.hpp`, its program and its clock. `testing/i2s_ear.hpp` hears what the wires
   say. New dependencies on `i2s`, `buffer` and `barrier`. Known hazards: a DMA channel's
-  count after an abort, and a sound that is cut off.
+  count and place after an abort, one that does not stop, and a sound that is cut off.
   Usage guide unchanged: `pico2` hands it out as a part, and `i2s`'s guide shows it.
 - `dma`: `disarm`, `enable_interrupt` and `read_address`; `pio::block`: `clear_fifos` and
   `enable_irq_line`. Their models have the registers, a reset, and pass over the cycles in

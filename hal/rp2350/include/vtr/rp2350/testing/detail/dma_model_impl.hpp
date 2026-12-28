@@ -80,6 +80,7 @@ inline void dma_model::trigger(unsigned c) {
   ++triggers[c];
   k.count = k.reload;
   k.busy = true;
+  k.starting = start_steps;
   if ((k.count & dma_regs::count_max) == 0)
     complete(c);
 }
@@ -219,6 +220,10 @@ inline bool dma_model::serve(unsigned c) {
   }
   if (!k.busy || !(k.ctrl & dma_regs::ctrl_en))
     return false; // clearing EN pauses (12.6.8.3)
+  if (k.starting != 0) {
+    --k.starting;
+    return false;
+  }
   const unsigned treq = (k.ctrl >> dma_regs::ctrl_treq_sel_shift) & 0x3f;
   const bool req = treq == dreq::permanent || (dreqs[treq] && dreqs[treq]());
   if (!req)
@@ -355,6 +360,9 @@ inline void dma_model::w_abort(void* c, sp::slot&, std::uint64_t v) noexcept {
   auto& m = self(c);
   for (unsigned i = 0; i < dma_regs::channels; ++i)
     if ((v >> i) & 1u) {
+      m.abort_enabled += (m.ch_[i].ctrl & dma_regs::ctrl_en) != 0 ? 1 : 0;
+      if (m.ch_[i].busy)
+        m.ch_[i].read += m.read_ahead << ((m.ch_[i].ctrl >> dma_regs::ctrl_data_size_shift) & 3);
       m.ch_[i].aborting = m.abort_steps;
       m.abort_ |= 1u << i;
     }

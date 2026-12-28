@@ -262,7 +262,10 @@ TEST_CASE("pico sound: when the computer ends in the middle, the chip reads the 
     memory.reset();
     pass_time(board);
     CHECK(listen_to(board).in_order);
-    CHECK_EQ(board.faults(), 0u);
+    // The pins go to rest one after the other: the data may fall while the last bit clock is high.
+    const unsigned last_bit = board.sound.ear().moved_high;
+    CHECK(last_bit <= 1);
+    CHECK_EQ(board.faults(), last_bit);
   }
 }
 

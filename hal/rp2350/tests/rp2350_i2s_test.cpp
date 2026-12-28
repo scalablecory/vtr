@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace i2s_tests;
@@ -459,27 +461,236 @@ TEST_CASE("rp2350 i2s: a bus error is told, and the writes behind it are played"
   }
 }
 
-TEST_CASE("rp2350 i2s: memory that does not answer in time is a gap that is told") {
+namespace {
+// Three writes in a row, of `frames` frames each; the first is armed or plays after one poll.
+struct three_writes {
+  bench on;
+  i2s::result<bench::port_type> port = on.sound.open({});
+  i2s::completion done[3];
+  done_hook ended[3];
+  explicit three_writes(std::uint32_t frames, vtr::io::cancel_token first = {}) {
+    for (std::uint32_t i = 0; i < 3; ++i)
+      vtr::start_detached(write_into(*port, numbered(on, frames * i, frames), done[i],
+                                     i == 0 ? first : vtr::io::cancel_token{}),
+                          &ended[i]);
+    (void)on.sound.poll();
+  }
+  bool to_the_end() {
+    while (!ended[2].done)
+      if (!on.step())
+        return false;
+    return true;
+  }
+};
+} // namespace
+
+TEST_CASE("rp2350 i2s: a look in any cycle around the end of a write sees whether the next plays") {
+  std::uint64_t end = 0; // when the player is through with the first write
+  {
+    const auto by = std::make_unique<three_writes>(9);
+    for (; by->on.chip.dma.completions[0] == 0; ++end)
+      by->on.chip.pass(1);
+  }
+  for (std::uint64_t look = end - 80; look < end + 30; ++look) {
+    const auto by = std::make_unique<three_writes>(9);
+    by->on.chip.pass(look);
+    (void)by->on.sound.poll();
+    REQUIRE(by->to_the_end());
+    CHECK(!by->done[1].discontinuity);
+    CHECK(!by->done[2].discontinuity);
+    const std::vector<heard_run> heard = runs_of(by->on);
+    REQUIRE(heard.size() == 1);
+    CHECK_EQ(heard[0].frames, 27u);
+    CHECK_EQ(by->on.chip.faults(), 0u);
+  }
+}
+
+TEST_CASE("rp2350 i2s: a bus error at the first sample of a write is that write's, not the one's "
+          "before") {
+  // The chip went on to the second write by itself, and its first sample cannot be read.
+  const auto up_to_the_error = [](three_writes& by, std::uint64_t cycles) {
+    std::uint64_t at = 0;
+    for (; at < cycles; ++at) {
+      by.on.chip.pass(1);
+      if (by.on.chip.dma.completions[1] == 0 && by.on.chip.dma.completions[0] == 1)
+        by.on.chip.dma.fail_next(0, true);
+      if (by.on.chip.dma.completions[1] == 1 && !by.on.chip.dma.active())
+        break;
+    }
+    return at;
+  };
+  std::uint64_t error = 0;
+  {
+    const auto by = std::make_unique<three_writes>(9);
+    error = up_to_the_error(*by, 100 * frame_cycles);
+    REQUIRE(error < 100 * frame_cycles);
+  }
+  for (std::uint64_t look = error - 40; look < error + 5; ++look) {
+    const auto by = std::make_unique<three_writes>(9);
+    (void)up_to_the_error(*by, look);
+    (void)by->on.sound.poll();
+    REQUIRE(by->to_the_end());
+    CHECK(by->done[0].status.has_value());
+    CHECK(why(by->done[1]) == error::fault);
+    CHECK_EQ(by->done[1].transferred, 0u);
+    CHECK(by->done[2].status.has_value());
+    CHECK(by->done[2].discontinuity);
+    CHECK_EQ(by->on.sound.faults(), 1u);
+  }
+}
+
+TEST_CASE("rp2350 i2s: requests that a cancel left behind end a write, and swap no sides") {
+  for (unsigned stale = 1; stale <= 8; ++stale) {
+    vtr::io::cancel_source stop;
+    const auto by = std::make_unique<three_writes>(300, stop.token());
+    by->on.pass(50);
+    stop.request_cancel();
+    while (!by->ended[0].done)
+      REQUIRE(by->on.step());
+    by->on.chip.stale = stale;
+    REQUIRE(by->to_the_end());
+    CHECK_EQ(by->on.chip.stale, 0u);
+    CHECK(why(by->done[1]) == error::fault);
+    CHECK(by->done[2].status.has_value());
+    CHECK(by->done[2].discontinuity);
+    const std::vector<heard_run> heard = runs_of(by->on); // empty when a frame's sides are wrong
+    REQUIRE(!heard.empty());
+    CHECK_EQ(heard.back().first, 600u);
+    CHECK_EQ(heard.back().frames, 300u);
+  }
+}
+
+TEST_CASE("rp2350 i2s: a cancel that is told a wrong place swaps no sides") {
+  unsigned faults = 0;
+  for (std::uint64_t when = 0; when < 6 * frame_cycles; when += 397) {
+    vtr::io::cancel_source stop;
+    const auto by = std::make_unique<three_writes>(30, stop.token());
+    by->on.chip.dma.read_ahead = 1;
+    by->on.chip.pass(when);
+    stop.request_cancel();
+    REQUIRE(by->to_the_end());
+    faults += why(by->done[0]) == error::fault ? 1 : 0;
+    CHECK(by->done[1].status.has_value());
+    CHECK(by->done[2].status.has_value());
+    const std::vector<heard_run> heard = runs_of(by->on);
+    REQUIRE(!heard.empty());
+    CHECK_EQ(heard.back().frames, 60u);
+    CHECK_EQ(heard.back().first, 30u);
+  }
+  CHECK(faults > 40);
+}
+
+TEST_CASE("rp2350 i2s: a FIFO that is left with half a frame ends the write with a fault") {
   bench on;
   auto port = on.sound.open({});
   REQUIRE(port.has_value());
-  i2s::completion done;
+  i2s::completion done, next;
+  done_hook ended;
+  vtr::start_detached(write_into(*port, numbered(on, 0, 30), done), &ended);
+  (void)on.sound.poll();
+  while (on.chip.dma.busy(0))
+    on.chip.pass(1);
+  on.chip.pass(frame_cycles);
+  on.chip.pio.s.bus().write<std::uint32_t>(rp::pio::regs_::txf0, 0x7777u); // one sample too many
+  const std::uint64_t from = on.chip.pio.cycle;
+  while (!ended.done)
+    REQUIRE(on.step());
+  CHECK(why(done) == error::fault);
+  CHECK(on.chip.pio.cycle - from < 120 * frame_cycles);
+  on.chip.ear.frames.clear();
+  REQUIRE(on.run(write_into(*port, numbered(on, 50, 30), next)));
+  CHECK(next.status.has_value());
+  CHECK(next.discontinuity);
+  const std::vector<heard_run> heard = runs_of(on);
+  REQUIRE(heard.size() == 1);
+  CHECK_EQ(heard[0].frames, 30u);
+}
+
+TEST_CASE("rp2350 i2s: samples that never come end the write, and the next one can play") {
+  bench on;
+  auto port = on.sound.open({});
+  REQUIRE(port.has_value());
+  i2s::completion done, next;
   done_hook ended;
   vtr::start_detached(write_into(*port, numbered(on, 0, 100), done), &ended);
   (void)on.sound.poll();
   on.pass(20);
   on.chip.memory_is_slow = true;
-  on.pass(12);
-  on.chip.memory_is_slow = false;
+  const std::uint64_t from = on.chip.pio.cycle;
   while (!ended.done)
     REQUIRE(on.step());
-  CHECK(done.status.has_value());
+  CHECK(why(done) == error::fault);
   CHECK(done.discontinuity);
-  CHECK_EQ(on.sound.gaps(), 1u);
-  const std::vector<heard_run> heard = runs_of(on);
-  REQUIRE(heard.size() == 2); // both sides are still where they were
-  CHECK_EQ(heard[0].frames + heard[1].frames, 100u);
-  CHECK(heard[1].silence >= 7);
+  CHECK(on.chip.pio.cycle - from > 90 * frame_cycles);
+  CHECK(on.chip.pio.cycle - from < 120 * frame_cycles);
+  on.chip.memory_is_slow = false;
+  REQUIRE(on.run(write_into(*port, numbered(on, 200, 9), next)));
+  CHECK(next.status.has_value());
+  CHECK(next.discontinuity);
+}
+
+TEST_CASE("rp2350 i2s: a sound that begins at once after a stop is heard from its first frame") {
+  for (std::uint64_t when = 0; when < 5 * frame_cycles; when += 53) {
+    const auto by = std::make_unique<three_writes>(6);
+    by->on.chip.pass(10 * frame_cycles + when);
+    by->port->stop();
+    i2s::completion next;
+    REQUIRE(by->on.run(write_into(*by->port, numbered(by->on, 1000, 6), next)));
+    CHECK(next.status.has_value());
+    CHECK(!next.discontinuity);
+    const std::vector<heard_run> heard = runs_of(by->on);
+    REQUIRE(heard.size() == 2);
+    CHECK_EQ(heard[1].first, 1000u);
+    CHECK_EQ(heard[1].frames, 6u);
+    CHECK_EQ(by->on.chip.ear.stops, 1u);
+    CHECK_EQ(by->on.chip.faults(), 0u);
+  }
+}
+
+TEST_CASE("rp2350 i2s: a DMA that cannot be stopped is a panic, and no lease goes back") {
+  for (const bool by_stop : {true, false}) {
+    const auto [panicked, text] = vtr::testing::panics_with([by_stop] {
+      const auto by = std::make_unique<three_writes>(100);
+      by->on.pass(10);
+      by->on.chip.dma.abort_steps = ~0u;
+      if (by_stop)
+        by->port->stop();
+      by->on.chip.dma.fail_next(0, true);
+      (void)by->to_the_end();
+    });
+    CHECK(panicked);
+    CHECK(text.find("the DMA does not stop") != std::string::npos);
+  }
+}
+
+TEST_CASE("rp2350 i2s: memory that does not answer in time is a gap that is told") {
+  for (std::uint64_t half = 0; half < 2;
+       ++half) { // the FIFO runs dry with and without a left sample
+    bench on;
+    auto port = on.sound.open({});
+    REQUIRE(port.has_value());
+    i2s::completion done;
+    done_hook ended;
+    vtr::start_detached(write_into(*port, numbered(on, 0, 100), done), &ended);
+    (void)on.sound.poll();
+    on.chip.pass(20 * frame_cycles + half * frame_cycles / 2);
+    on.chip.memory_is_slow = true;
+    for (int frame = 0; frame < 12; ++frame) {
+      on.pass(1);
+      (void)on.sound.poll();
+    }
+    on.chip.memory_is_slow = false;
+    while (!ended.done)
+      REQUIRE(on.step());
+    CHECK(done.status.has_value());
+    CHECK(done.discontinuity);
+    CHECK_EQ(on.sound.gaps(), 1u);
+    const std::vector<heard_run> heard = runs_of(on);
+    REQUIRE(heard.size() == 2); // both sides are still where they were
+    CHECK_EQ(heard[0].frames + heard[1].frames, 100u);
+    CHECK(heard[1].silence >= 7);
+    CHECK_EQ(on.chip.faults(), 0u);
+  }
 }
 
 TEST_CASE("rp2350 i2s: the lease of a task that is gone stays until the chip has read it") {

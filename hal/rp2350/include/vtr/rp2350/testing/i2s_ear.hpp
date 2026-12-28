@@ -35,6 +35,7 @@ public:
 
   // `on` changes to `level` at `cycle`. Changes come in the order of their times.
   void change(std::uint64_t cycle, wire on, bool level) {
+    look(cycle);
     switch (on) {
     case wire::data:
       data_ = level;

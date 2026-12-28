@@ -73,18 +73,36 @@ still.
 | the watchdog's reset | the clock stops, each wire stays at its level | every block is in its reset | "after a watchdog's or a debugger's restart" |
 | a debugger's restart | the old sound until the start-up, some microseconds | reset before the variables get their values | the same |
 | a later part does not start | nothing | nothing | "a later part that does not start" |
-| a bus error | silence; the write says `fault`, the next goes on | the channel has stopped | `rp2350_i2s_test` "a bus error" |
+| a write is cancelled | to a frame's end, a click; the next follows | aborted before its lease goes back | `rp2350_i2s_test` "a cancel ends the playing write" |
+| a sound at once after `stop()` | each of its frames whole: the clocks rest 16 bit clocks first | reads the new write | "begins at once after a stop" |
+| a bus error | silence; the write that it hit says `fault`, the next goes on | the channel has stopped | `rp2350_i2s_test` "a bus error", "at the first sample" |
 | memory that answers late | silence for whole frames, and told | reads on | `rp2350_i2s_test` "memory that does not answer" |
+| memory that does not answer for 100 frames, 2 ms | silence; the write says `fault` | aborted | `rp2350_i2s_test` "samples that never come" |
+| samples lost or left over after an abort (see Consequences) | at most the rest of a write wrong; the FIFO is cleared, and it is told | aborted | `rp2350_i2s_test` "requests that a cancel left", "a wrong place", "half a frame" |
+| a DMA channel that does not stop | a panic, which puts the pins at rest | may read on, so no lease goes back | `rp2350_i2s_test` "cannot be stopped" |
+
+The last is a panic because the other two answers are worse. Memory that goes back while
+the chip reads it is a use after free. A lease that is kept for good would leave its task
+waiting without a word.
+
+The rest before the clocks is three instructions of the PIO program, no time of the
+processor, and 10 microseconds at 48 kHz. So it is in the driver, and no sentence asks the
+program to wait.
 
 ## Consequences
 
 - The FIFO holds four frames, so a write is told as done up to four frames, 83
   microseconds, before its end is heard.
 - What a cancel leaves unplayed in `play`'s memory is not faded.
-- What stays unknown until a board plays: whether a channel counts a FIFO's requests anew
-  after an abort (the data sheet has no word on it; if not, up to eight samples are lost
-  after a cancel), what the amplifier does in the first milliseconds of a clock, and how
-  the steps of 6.7 ns sound.
+- After an abort the driver assumes that the next start counts the FIFO's requests anew,
+  and that READ_ADDR counts the samples that have arrived. The data sheet has no word on
+  either. [A measurement](https://www.linusakesson.net/programming/rp2350/dreq.php) on an
+  RP2350 A2 (2026-12-07) found that starting a channel clears the count; it does not speak
+  of aborts. A write to CTDREQ, which the data sheet offers for it
+  (12.6.10), did there not do what the data sheet says, so the driver has none. It checks
+  what came instead.
+- What stays unknown until a board plays: those two, what the amplifier does in the first
+  milliseconds of a clock, and how the steps of 6.7 ns sound.
 
 ## Evidence
 

@@ -18,8 +18,8 @@
 // raising INTR and firing CHAIN_TO, without transferring anything.
 //
 // Misuse is counted, not obeyed: a channel's registers written while it runs (`live`),
-// a trigger of a channel halted on an error (`refused`), unaligned addresses, other
-// aliases (`unsupported`).
+// a trigger of a channel halted on an error (`refused`), an abort of an enabled channel
+// (`abort_enabled`), unaligned addresses, other aliases (`unsupported`).
 #pragma once
 
 #include <array>
@@ -54,9 +54,14 @@ public:
   std::array<std::function<bool()>, 64> dreqs{}; // empty: never asserted (63: always)
   std::function<void()> on_step;
   unsigned abort_steps = 6;
+  unsigned start_steps = 0; // from a channel's trigger to its first transfer
+  // By how many transfers READ_ADDR is ahead after an abort of a channel that ran: what the data
+  // sheet does not exclude.
+  unsigned read_ahead = 0;
   unsigned busy_lead = 2; // BUSY reads low for the abort's last `busy_lead` steps
   unsigned bandwidth = 0; // transfers a step across all channels (0: no limit)
   unsigned live = 0, refused = 0, unaligned = 0, unsupported = 0, abort_triggers = 0;
+  unsigned abort_enabled = 0; // channels aborted with EN set, against RP2350-E5's workaround
   // Channels enabled on an address that the processor wrote with no store barrier since the last
   // (vtr/barrier/dma.hpp), so that what is there may come later: only with VTR_BARRIER_TRACE.
   unsigned unordered = 0;
@@ -94,8 +99,8 @@ private:
   struct channel {
     std::uint32_t read = 0, write = 0, count = 0, reload = 0, ctrl = 0;
     bool busy = false, read_error = false, write_error = false;
-    unsigned aborting = 0;
-    bool late_trigger = false; // triggered in its abort's last step (RP2350-E5)
+    unsigned aborting = 0, starting = 0; // steps that are left
+    bool late_trigger = false;           // triggered in its abort's last step (RP2350-E5)
     int inject = 0;
     bool told = false; // the processor gave it an address, and has not enabled it since
   };

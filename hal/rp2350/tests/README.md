@@ -98,11 +98,12 @@ and a multi-channel trigger; read and write errors and their clearing; an abort 
 stalled channel that had written, with no chain firing and an immediate restart that
 transfers; an abort that never ends; a channel disarmed at rest, at each step of a run and
 while it is stuck; the interrupt line; a channel that another one loads with memory, or
-with nothing; an SPI frame to a TDC by DMA, 64 bytes with a slow shifter and no overrun,
-an exchange past its deadline with nothing going out later, a DMA error in an exchange, an
-open during one refused; the edge captures streamed into an eight-word ring through many
-wraps, each 300 cycles after the last, the FIFO kept empty; a lapped consumer told and
-resynced; bad rings.
+with nothing; the offsets and request numbers that the driver and the model share, against
+the data sheet's; an SPI frame to a TDC by DMA, 64 bytes with a slow shifter and no
+overrun, an exchange past its deadline with nothing going out later, a DMA error in an
+exchange, an open during one refused; the edge captures streamed into an eight-word ring
+through many wraps, each 300 cycles after the last, the FIFO kept empty; a lapped consumer
+told and resynced; bad rings.
 
 The ring's period being a multiple of its size (positions kept across the count's reload
 every 2^28 words) is a static_assert: the model cannot run that far.
@@ -153,10 +154,13 @@ twice or out of place is seen. It covers the contract suite; 40 seeds of random 
 and random lengths; a second write at 61-cycle steps around the end of the first; silence
 behind a lease in whose buffer more stands; each width of a sample in seven slots; the
 rates; a cancel at 397-cycle steps; `stop()` at 211-cycle steps, with the wires low and
-the next start; the port destroyed; a bus error in each channel; memory that answers late;
-a task that is gone; pins and channels that are another's. The ear is tried on wires that
-the test moves by hand: a right frame, samples a bit too early, data that moves with or
-after the rising edge, a short slot, and a clock that stops with a wire high.
+the next start, at once too; the port destroyed; a bus error in each channel, and at a
+write's first sample; a look in every cycle around the end of a write; a DMA whose
+requests or place after an abort are wrong, that leaves half a frame, or cannot be
+stopped; samples that never come; memory that answers late; a task that is gone; pins and
+channels that are another's. The ear is tried on wires that the test moves by hand: a
+right frame, samples a bit too early, data that moves with or after the rising edge, a
+short slot, and a clock that stops with a wire high.
 
 ## Equivalent mutants
 

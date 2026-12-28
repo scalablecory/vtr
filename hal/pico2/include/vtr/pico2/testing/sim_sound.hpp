@@ -120,7 +120,8 @@ public:
   }
   [[nodiscard]] unsigned faults() const noexcept {
     return dma.live + dma.refused + dma.unaligned + dma.unsupported + dma.abort_triggers +
-           dma.unordered + dma.s.faults() + pio.unsupported + pio.s.faults() + ear_.faults();
+           dma.abort_enabled + dma.unordered + dma.s.faults() + pio.unsupported + pio.s.faults() +
+           ear_.faults();
   }
 
 private:

@@ -19,17 +19,27 @@
 //   - A bus error (a lease that the DMA cannot read) is `fault` for that write; the stream stops,
 //     and the next write starts it anew, with `discontinuity`.
 //   - stop() ends the clocks and the DMA before it returns, whatever plays. All three wires are
-//     low then, within one cycle of each other for the two clocks.
+//     low then, within one cycle of each other for the two clocks. A sound that begins at once
+//     after it begins after a rest of 16 bit clocks, 10 us at 48 kHz, which the PIO program makes.
+//   - A cancel waits for the end of the frame's left half at the most, 10 us at 48 kHz.
 //
-// There is no bound in time on a write: the clocks are this block's own, and nothing outside can
-// hold them.
+// The clocks are this block's own, so a write takes as long as its frames. One whose samples do
+// not come for 100 frames, 2 ms at 48 kHz, ends with `fault`. **A DMA that cannot be stopped is a
+// panic**: the lease would go back while the chip still reads it.
 //
 // The caller gives the pins to the PIO block after open(), when they are low, and takes the block
 // and the DMA out of their resets before. `interrupts`: the lines DMA_IRQ_0 and PIOx_IRQ_0, which
 // must be able to end the processor's sleep, are up while poll() has something to do.
 //
-// Assumed, and to be seen on the chip: a channel's count of data requests is right again after an
-// abort and a new start (the datasheet has no word on it).
+// Assumed, and to be seen on the chip. Only a cancel needs either:
+//   - A new start sets a channel's count of data requests right, also after an abort. The data
+//     sheet does not say when the count is cleared, but for a write to CHx_DBG_CTDREQ (12.6.10).
+//     On an RP2350 A2 each trigger was seen to clear it (7 December 2026,
+//     linusakesson.net/programming/rp2350/dreq.php); a start after an abort was not among them.
+//   - READ_ADDR after an abort counts the samples that have arrived in the FIFO.
+// If one were wrong, samples would be lost, and an odd number of them would exchange left and
+// right. The driver sees that (a write into a full FIFO, a sample without its other side): the
+// write that plays ends with `fault`, and the next one begins on the right side.
 //
 // Context: one core; no call is for an interrupt handler. Nothing here allocates.
 #pragma once
@@ -39,6 +49,7 @@
 #include <cstdint>
 #include <utility>
 #include <vtr/barrier/dma.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/i2s/i2s.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
@@ -59,7 +70,7 @@ struct i2s_wiring {
   std::uint8_t clock_pin = 0;     // to its BCLK; the word clock, LRC, is on the GPIO after it
   std::uint8_t block = 0;         // which PIO, 0 to 2
   std::uint8_t state_machine = 0; // 0 to 3
-  std::uint8_t offset = 0;        // where its 23 instructions go
+  std::uint8_t offset = 0;        // where its 26 instructions go
   std::uint8_t player = 0;        // the two DMA channels
   std::uint8_t loader = 1;
 };
@@ -169,6 +180,8 @@ private:
     std::uint32_t address = 0; // of its first sample, on the chip's bus
     std::uint32_t samples = 0; // that the player copies: fewer than its own after a cancel
     bool cut = false;          // a cancel was carried out
+    // While it is starved: how many samples it had then, and the frames of zeros since.
+    std::uint32_t starved_at = ~std::uint32_t{0}, zeros = 0;
   };
   enum class progress : std::uint8_t { none, moved, completed };
 
@@ -176,6 +189,7 @@ private:
   bool finish_stopped() noexcept;
   progress step() noexcept;
   progress step_end() noexcept;
+  progress starved() noexcept;
   progress advance() noexcept;
   progress follow() noexcept;
   progress cut() noexcept;
@@ -197,6 +211,8 @@ private:
   }
   [[nodiscard]] std::uint32_t copied(const taken& of) noexcept;
   bool copy(std::uint32_t address, std::uint32_t samples) noexcept;
+  void halt_copies() noexcept;
+  bool whole_frames() noexcept;
 
   bool configure() noexcept;
   void start_clocks() noexcept;

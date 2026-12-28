@@ -61,8 +61,9 @@ public:
          [this](std::uint32_t at, std::uint32_t v) { pio.s.bus().write<std::uint32_t>(at, v); }});
     for (unsigned sm = 0; sm < 4; ++sm)
       dma.dreqs[rp::dreq::pio_tx(0, sm)] = [this, sm] {
-        return !memory_is_slow && pio.tx_size(sm) < 8;
+        return !memory_is_slow && (pio.tx_size(sm) < 8 || (stale != 0 && stale-- != 0));
       };
+    dma.start_steps = 4; // so the loader needs some ten cycles for its two words
   }
 
   bus pio_bus() noexcept { return {this, static_cast<std::uint32_t>(rp::base::pio0)}; }
@@ -94,8 +95,8 @@ public:
   [[nodiscard]] bool line() { return dma.pending() != 0 || pio.interrupt(); }
   // What a correct driver never causes.
   [[nodiscard]] unsigned faults() const {
-    return dma.live + dma.refused + dma.unaligned + dma.abort_triggers + dma.unordered +
-           dma.s.faults() + pio.unsupported + pio.s.faults() + ear.faults() +
+    return dma.live + dma.refused + dma.unaligned + dma.abort_triggers + dma.abort_enabled +
+           dma.unordered + dma.s.faults() + pio.unsupported + pio.s.faults() + ear.faults() +
            (ear.low_at_stop ? 0 : 1);
   }
 
@@ -104,6 +105,7 @@ public:
   rp::testing::i2s_ear ear;
   std::uint64_t access_cycles = 3;
   bool memory_is_slow = false; // no transfer to the FIFO is made
+  unsigned stale = 0;          // requests that the DMA counts though the FIFO is full
 };
 
 // Where the chip sees a test's memory.

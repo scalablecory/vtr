@@ -27,6 +27,9 @@ inline constexpr std::uint16_t i2s_drive_data =
 inline constexpr std::uint16_t i2s_drive_clocks =
     pio::detail::one(pio::assembler(i2s_clocks).set(pio::set_dst::pindirs, 3, {0, 0}));
 inline constexpr unsigned samples_per_frame = 2;
+// So many frames of zeros without one more sample from the memory, and the stream is broken: 2 ms
+// at 48 kHz.
+inline constexpr unsigned most_zeros = 100;
 
 inline constexpr std::array<std::uintptr_t, 3> pio_bases{base::pio0, base::pio1, base::pio2};
 } // namespace detail
@@ -129,9 +132,9 @@ bool i2s_transmitter<B, Addresses, Depth>::poll() noexcept {
 
 template <regs::bus B, class Addresses, std::size_t Depth>
 auto i2s_transmitter<B, Addresses, Depth>::step() noexcept -> progress {
-  if (broken_ || (playing_.op != nullptr && halted()))
-    return fail();
   if (playing_.op == nullptr) {
+    if (broken_)
+      return fail();
     const taken next = take_next();
     if (next.op == nullptr)
       return progress::none;
@@ -139,20 +142,43 @@ auto i2s_transmitter<B, Addresses, Depth>::step() noexcept -> progress {
     arm_next();
     return progress::moved;
   }
+  if (pio_->take_flags(wires_.state_machine).tx_over) // a full FIFO dropped a sample
+    broken_ = true;
+  // Asked before the loader is: an error stops both channels, and then it is certain which write
+  // the player had.
+  const bool error = halted();
   if (armed_.op != nullptr && loader_ran())
     return advance();
+  if (error || broken_)
+    return fail();
   if (playing_.op->payload.cancel && !playing_.cut)
     return cut();
   if (armed_.op != nullptr && armed_.op->payload.cancel)
     return drop_armed();
   if (!player_runs())
-    return step_end();
-  if ((pio_->irq_flags() & flag()) != 0) { // the memory did not answer in time
-    pio_->clear_irq(flag());
-    mark_gap();
-  }
+    return halted() ? progress::moved : step_end(); // an error since the last look: look again
+  if ((pio_->irq_flags() & flag()) != 0)
+    return starved();
   if (armed_.op == nullptr && !queue_.empty() && !playing_.cut) {
     arm_next();
+    return progress::moved;
+  }
+  return progress::none;
+}
+
+// The state machine played a frame of zeros although `playing_` has not ended: memory that did not
+// answer in time, a channel that does not go on, or a FIFO that is left with half a frame. This is
+// the bound of the last two.
+template <regs::bus B, class Addresses, std::size_t Depth>
+auto i2s_transmitter<B, Addresses, Depth>::starved() noexcept -> progress {
+  pio_->clear_irq(flag());
+  const std::uint32_t went = copied(playing_);
+  if (went != playing_.starved_at) {
+    playing_.starved_at = went;
+    playing_.zeros = 0;
+    mark_gap();
+  } else if (++playing_.zeros == detail::most_zeros) {
+    broken_ = true;
     return progress::moved;
   }
   return progress::none;
@@ -163,15 +189,10 @@ template <regs::bus B, class Addresses, std::size_t Depth>
 auto i2s_transmitter<B, Addresses, Depth>::step_end() noexcept -> progress {
   if (armed_.op != nullptr || !queue_.empty())
     return follow();
-  const bool said_dry = (pio_->irq_flags() & flag()) != 0;
-  if (!said_dry || pio_->tx_level(wires_.state_machine) != 0) {
-    if (said_dry) { // earlier than its end
-      pio_->clear_irq(flag());
-      mark_gap();
-    }
-    watch_for_dry(true);
+  if ((pio_->irq_flags() & flag()) == 0)
     return progress::none;
-  }
+  if (pio_->tx_level(wires_.state_machine) != 0)
+    return starved();
   pio_->clear_irq(flag());
   watch_for_dry(false);
   dry_ = true;
@@ -227,9 +248,12 @@ auto i2s_transmitter<B, Addresses, Depth>::cut() noexcept -> progress {
     broken_ = !copy(playing_.address + went * sample_size(), 1);
     ++went;
   }
+  if (!whole_frames())
+    broken_ = true;
   playing_.samples = went;
   if (went != 0)
     return progress::moved;
+  watch_for_dry(false); // zeros are right from here on
   const taken ended = std::exchange(playing_, {});
   complete(ended, {});
   return progress::completed;
@@ -325,7 +349,7 @@ void i2s_transmitter<B, Addresses, Depth>::begin(taken next) noexcept {
   if (gap)
     mark_gap();
   dry_ = false;
-  watch_for_dry(false);
+  watch_for_dry(true);
 }
 
 template <regs::bus B, class Addresses, std::size_t Depth>
@@ -405,6 +429,33 @@ bool i2s_transmitter<B, Addresses, Depth>::copy(std::uint32_t address,
   return dma_->start(wires_.player, to_fifo).has_value();
 }
 
+// Whether the player and the loader stand still. A lease goes back after this, and a channel that
+// still read it would play what somebody else writes there.
+template <regs::bus B, class Addresses, std::size_t Depth>
+void i2s_transmitter<B, Addresses, Depth>::halt_copies() noexcept {
+  if (!dma_->abort(static_cast<std::uint16_t>(1u << wires_.player | 1u << wires_.loader)))
+    panic("rp2350 i2s: the DMA does not stop; the memory of the sound cannot be given back");
+}
+
+// Whether the FIFO and the state machine have as many left samples as right ones, whatever the DMA
+// says of its way. It waits for the player's last sample, and for half a frame at the most: in the
+// right half the state machine holds none that the FIFO lacks.
+template <regs::bus B, class Addresses, std::size_t Depth>
+bool i2s_transmitter<B, Addresses, Depth>::whole_frames() noexcept {
+  const auto in_right_half = [this] {
+    const unsigned at = pio_->pc(wires_.state_machine) - wires_.offset;
+    return at >= pio::i2s_program_at::right_low_bits && at <= pio::i2s_program_at::right_count;
+  };
+  for (unsigned i = 0; i < max_polls; ++i) {
+    if (player_runs() || !in_right_half())
+      continue;
+    const std::uint32_t level = pio_->tx_level(wires_.state_machine);
+    if (in_right_half())
+      return level % detail::samples_per_frame == 0;
+  }
+  return false;
+}
+
 // --- the state machine ---------------------------------------------------------------------------
 
 template <regs::bus B, class Addresses, std::size_t Depth>
@@ -429,7 +480,7 @@ template <regs::bus B, class Addresses, std::size_t Depth>
 void i2s_transmitter<B, Addresses, Depth>::start_clocks() noexcept {
   (void)configure(); // as open() did it: for what a stop in the middle left
   pio_->exec(wires_.state_machine, detail::i2s_osr_zeros);
-  pio_->jump(wires_.state_machine, wires_.offset + pio::i2s_program_at::begin);
+  pio_->jump(wires_.state_machine, wires_.offset + pio::i2s_program_at::rest);
   pio_->clear_irq(flag());
   pio_->enable(1u << wires_.state_machine);
   running_ = true;
@@ -442,8 +493,9 @@ void i2s_transmitter<B, Addresses, Depth>::silence() noexcept {
   pio_->disable(1u << wires_.state_machine);
   pio_->exec(wires_.state_machine, detail::i2s_osr_zeros);
   pio_->exec(wires_.state_machine, detail::i2s_out_data);
-  (void)dma_->abort(static_cast<std::uint16_t>(1u << wires_.player | 1u << wires_.loader));
+  halt_copies();
   pio_->clear_fifos(wires_.state_machine);
+  (void)pio_->take_flags(wires_.state_machine);
   watch_for_dry(false);
   pio_->clear_irq(flag());
   running_ = dry_ = false;
@@ -456,7 +508,7 @@ void i2s_transmitter<B, Addresses, Depth>::stop_stream() noexcept {
   if (running_) {
     pio_->disable(1u << wires_.state_machine);
     const bool in_armed = armed_.op != nullptr && loader_ran();
-    (void)dma_->abort(static_cast<std::uint16_t>(1u << wires_.player | 1u << wires_.loader));
+    halt_copies();
     std::uint32_t unheard = pio_->tx_level(wires_.state_machine);
     const auto settle = [&unheard](const taken& one, std::uint32_t went) {
       const std::uint32_t lost = went < unheard ? went : unheard;
