@@ -14,6 +14,7 @@ enum class error : std::uint8_t {
   invalid_private_key, // the wrong size, zero, or not below the group order
   zero_shared_secret,  // X25519's all-zero output (a small-order peer key), or infinity
   retries_exhausted,   // a rejection loop that should end at once did not (bounded)
+  empty_passphrase,    // no words to make a key of
 };
 
 // What happened, for whoever runs the program: a static text.
@@ -31,6 +32,8 @@ enum class error : std::uint8_t {
     return "the other side's public key gives no secret, so it is refused";
   case error::retries_exhausted:
     return "the random numbers did not fit again and again: is their source broken?";
+  case error::empty_passphrase:
+    return "the passphrase is empty, and would keep nobody out";
   }
   return "unknown error";
 }
@@ -49,6 +52,7 @@ constexpr errc to_errc(error why) noexcept {
   case error::invalid_public_key:
   case error::invalid_private_key:
   case error::zero_shared_secret:
+  case error::empty_passphrase:
     break;
   }
   return errc::invalid_argument;

@@ -34,6 +34,16 @@ seven lanes, segments of more than 128 blocks and results of 4 to 128 bytes. The
 zero afterwards and no block behind it is touched; every refusal, with the result
 unchanged; every part of the question changes the key.
 
+## crypto_passphrase_test
+
+A locked file against one made by `argon2_model.py` and pyca/cryptography; other words,
+another name, every flipped bit and every shorter length refused; the bound on the memory
+and on the work at its last value and one over, the default one among them, and costs that
+no file can have; two boxes of the same words; the forms in the caller's memory and room,
+with the content and the file at every place in it, and the room unchanged by every
+refusal; the words, H_0 and the key searched for on the stack. A machine without the
+memory (std::bad_alloc) is not tried.
+
 ## crypto_aead_test
 
 RFC 8439's ChaCha20 block, encryption and Poly1305 examples; the Wycheproof

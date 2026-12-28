@@ -6,9 +6,9 @@
 // comparison itself is public). Covered: the hashes, HMAC, HKDF, the AEADs, the HMAC-DRBG (its seed
 // secret), X25519 and P-256/P-384 ECDH (private keys), ECDSA and Ed25519 signing (private keys,
 // nonces), key generation, keys as hexadecimal, the box (key, content), hmac::verify (secret, tag),
-// Argon2id (passphrase, pepper) but for the places in memory that it takes from its blocks.
-// Public verdicts (a scalar in range, a nonzero r or s, a public key), and those places, pass
-// through detail::declassify.
+// Argon2id and the passphrase box (passphrase, pepper, content) but for the places in memory that
+// it takes from its blocks. Public verdicts (a scalar in range, a nonzero r or s, a public key),
+// and those places, pass through detail::declassify.
 //
 // `--planted` runs a deliberately leaky comparison instead; ctest expects that run to
 // fail, which shows the check can fail. Without valgrind the client requests are no-ops
@@ -28,6 +28,7 @@
 #include <vtr/crypto/hex.hpp>
 #include <vtr/crypto/hmac.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/crypto/passphrase_box.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/crypto/x25519.hpp>
 #include <vtr/random/entropy.hpp>
@@ -284,6 +285,24 @@ void box() {
   expect(opened && refused && same, "box");
 }
 
+// A file under secret words: only whether it opens is public.
+void passphrase() {
+  secret_source src;
+  std::byte words[16], msg[40];
+  std::memset(words, 0x61, sizeof words);
+  std::memset(msg, 0x5a, sizeof msg);
+  secret(words);
+  secret(msg);
+  const auto text = std::span<const std::byte>(words);
+  constexpr crypto::argon2_cost cost{.memory_kib = 16, .passes = 1};
+  auto file = crypto::passphrase_box::make(text, cost, src).lock("name", msg);
+  VALGRIND_MAKE_MEM_DEFINED(file.data(), file.size());
+  const bool opened = crypto::passphrase_box::open(text, "name", file, src).has_value();
+  file[70] ^= std::byte{1};
+  const bool refused = !crypto::passphrase_box::open(text, "name", file, src);
+  expect(opened && refused, "passphrase box");
+}
+
 // The calls that take a kept key, or a source of chance in the place of the DRBG.
 void keys_and_verify() {
   secret_source src;
@@ -355,6 +374,7 @@ int main(int argc, char** argv) {
     ecdsa<crypto::ecdsa_p384_sha384>();
     ed25519();
     box();
+    passphrase();
     keys_and_verify();
   }
   const unsigned errors = VALGRIND_COUNT_ERRORS;

@@ -14,11 +14,12 @@ Each public header opens with its contract and standard; `## Files` says which h
 what. The entry points:
 
 - For programs: `box` (content locked under a key and a name, with its nonce inside),
+  `passphrase_box` (the same under words that a person knows),
   `hmac<H>::verify`, the private keys `box::key`, `ed25519::key`,
   `ecdsa_p256_sha256::key` and `ecdsa_p384_sha384::key`, `hex` and `from_hex`. They take
   text or bytes, and their randomness from a `random::entropy_source`.
-- Hashes, MACs and KDFs: `sha256`, `sha384`, `sha512`, `hmac<H>`, `hkdf_extract<H>`,
-  `hkdf_expand<H>`.
+- Hashes, MACs and KDFs: `sha256`, `sha384`, `sha512`, `blake2b<N>`, `hmac<H>`,
+  `hkdf_extract<H>`, `hkdf_expand<H>`; `argon2id`, for a key from words.
 - AEADs: `chacha20_poly1305`, `aes128_gcm`, `aes256_gcm` (the accelerated path chosen
   from a `cpu_features` the platform fills; the library never probes the CPU).
 - Randomness: `hmac_drbg`, instantiated from the platform's `random::entropy_ref` (no
@@ -39,7 +40,7 @@ with 128-bit products where the compiler has `unsigned __int128`, 32-bit limbs e
 (`detail/rsa.hpp`) are templates over it; each algorithm is its own translation unit, so a
 composition links only what it names (`crypto_footprint_tls_minimal`).
 
-Untrusted input: AEAD records and their associated data (from the wire, through TLS), a `box` from a disk and hexadecimal digits, fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips); signatures, public keys, key shares and RSA moduli and exponents (from certificates and handshakes), fuzzed by `crypto_verify_fuzz` (no forgery under fixed keys, round trips, anything without a crash under keys from the input)
+Untrusted input: AEAD records and their associated data (from the wire, through TLS), a `box` from a disk and hexadecimal digits, fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips); signatures, public keys, key shares and RSA moduli and exponents (from certificates and handshakes), fuzzed by `crypto_verify_fuzz` (no forgery under fixed keys, round trips, anything without a crash under keys from the input); a file locked with a passphrase, and the cost that it asks for, fuzzed by `crypto_passphrase_fuzz` (nothing opens, nothing over the bound is tried, round trips)
 Footprint gate: `crypto_footprint`
 
 ## Files
@@ -47,6 +48,8 @@ Footprint gate: `crypto_footprint`
 Public headers (`include/vtr/crypto/`):
 
 - `include/vtr/crypto/box.hpp`: `box`, content locked under a key and a name.
+- `include/vtr/crypto/passphrase_box.hpp`: `passphrase_box`, a file locked with a
+  passphrase, and `passphrase_refusal`, why one stays shut.
 - `include/vtr/crypto/key.hpp`: `basic_key`, a private key that is never empty, under each
   scheme's `key`.
 - `include/vtr/crypto/input.hpp`: `input`, text or bytes as a parameter, and `as_text`.
@@ -131,11 +134,15 @@ names):
 - `src/rsa_pkcs1.cpp`, `src/rsa_pss.cpp`: the two RSA verification schemes over
   `detail/rsa.hpp`.
 - `src/box.cpp`: the forms of `box` that work in the caller's buffer.
+- `src/passphrase_box.cpp`: the header of a locked file, its key, and `lock` in the
+  caller's buffer.
 
 ## Ownership, cancellation, allocation
 
-Nothing blocks, except a source of chance that does. Nothing allocates but the two forms
-of `box` that return a `std::vector`, one allocation each; the others work in the caller's
+Nothing blocks, except a source of chance that does. Nothing allocates but the forms of
+`box` and `passphrase_box` that return a `std::vector`, one allocation each, and
+Argon2id's memory in the forms of `passphrase_box` that are given none: as much as the
+cost says, for that one call, wiped and given back. The others work in the caller's
 buffer. A `box` refers to its source, which must outlive it. Hash and HMAC objects hold
 their state inline (SHA-256 112 bytes, SHA-512 216 bytes, an HMAC twice its hash) and wipe
 it in their destructors; the compression functions wipe their message schedules. Digests
@@ -161,6 +168,13 @@ What throws is new with decision 0242, and only what makes a key or draws from a
 - `box::lock` and `box::open` in a buffer: `out_of_space` when it is too small,
   `invalid_argument` when the name lies where the result goes; `lock` also for content
   over 256 GiB. The forms that return a vector let std::bad_alloc through.
+- `argon2id`: `invalid_argument` for a cost, a salt or a result that RFC 9106 does not
+  allow, `out_of_space` when the memory is too small. `blake2b` with an empty key or a too
+  long one: `invalid_argument`.
+- `passphrase_box::make`: `invalid_argument` (`error::empty_passphrase`, or for the cost),
+  and as `box`. `open` in a buffer: `out_of_space` and `invalid_argument` as `box::open`,
+  before its work. The forms without a buffer let std::bad_alloc through; the cost is
+  never made smaller for it. Why a file does not open is a value, `passphrase_refusal`.
 
 After a throw nothing was made: the buffer is as it was, and the object can be used again.
 Whether something is genuine is a value, `false` or nothing, because a stranger decides
@@ -187,6 +201,8 @@ failures as `std::expected`. All others are `noexcept`.
   has probability below 2^-32, so reaching the bound reports `retries_exhausted`.
 - One `box::key` is good for 2^32 boxes: the chance that two of them had the same nonce is
   then 2^-33. Nothing counts them.
+- `passphrase_box::open` allows what `argon2_cost::few_seconds()` asks for, unless it is
+  told another bound: 1 GiB, and 4 GiB gone through in all.
 - No coroutines.
 
 ## Known hazards

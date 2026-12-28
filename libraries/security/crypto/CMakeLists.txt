@@ -8,9 +8,9 @@ vtr_library(NAME crypto KIND portable DEPS core random SOURCES src/sha2.cpp
   src/chacha20_poly1305.cpp src/aes_gcm.cpp src/aes_x86.cpp src/aes_arm.cpp src/hmac_drbg.cpp
   src/x25519.cpp src/ecdh_p256.cpp src/ecdh_p384.cpp src/ecdsa_p256.cpp src/ecdsa_p384.cpp
   src/ed25519.cpp src/rsa_pkcs1.cpp src/rsa_pss.cpp src/box.cpp
-  src/blake2b.cpp src/argon2.cpp)
+  src/blake2b.cpp src/argon2.cpp src/passphrase_box.cpp)
 foreach(t hash aead crypto_overlap crypto_box crypto_keys aes_gcm drbg mp x25519 ecdsa
-          crypto_signing ed25519 rsa argon2)
+          crypto_signing ed25519 rsa argon2 passphrase)
   # The public-key suites run every Wycheproof case at both limb widths: in a debug build
   # 37 s (ecdsa) and 32 s (rsa) alone, at load 15 (2026-12-12), and three times that under
   # ASan. They run as shards (crypto_ecdsa_test_1 to _6, crypto_rsa_test_1 to _4; every
@@ -148,6 +148,8 @@ endif()
 vtr_fuzz(NAME crypto_aead_fuzz SOURCES fuzz/aead_fuzz.cpp DEPS crypto CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME crypto_verify_fuzz SOURCES fuzz/verify_fuzz.cpp DEPS crypto random
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_verify)
+vtr_fuzz(NAME crypto_passphrase_fuzz SOURCES fuzz/passphrase_fuzz.cpp DEPS crypto
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_passphrase)
 vtr_benchmark(NAME crypto_bench SOURCES benchmarks/crypto_bench.cpp DEPS crypto random)
 vtr_example(NAME crypto_first SOURCES examples/crypto_first.cpp DEPS crypto
   OUTPUT examples/crypto_first.out DRIVER examples/crypto_first.py FOOTPRINT crypto)
