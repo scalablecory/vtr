@@ -374,7 +374,7 @@ private:
         const std::int64_t event = events_.begin()->first - now_ns_;
         next = next < 0 || event < next ? (event < 0 ? 0 : event) : next;
       }
-      if (sound.can_interrupt() && (next < 0 || next > sound_look_ns))
+      if (sound.can_interrupt(enabled_) && (next < 0 || next > sound_look_ns))
         next = sound_look_ns;
       if (next < 0)
         vtr::panic("sim_pico: the program sleeps for ever: no interrupt that it enabled can come");

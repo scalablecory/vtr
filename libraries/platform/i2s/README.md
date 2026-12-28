@@ -107,7 +107,7 @@ computer (`tests/frames.json` has their budgets).
   width, gaps, silence, a second loop over a block, what is refused, and each end: a
   failure, a stop and a throw from the first call on, and both on one port, begun again or
   destroyed; `i2s_stream_frames` holds their frames to `tests/frames.json`.
-- `i2s_pico2_test` (6 cases): the guide's tone and its timer for tea on the simulated Pico
+- `i2s_pico2_test` (7 cases): the guide's tone and its timer for tea on the simulated Pico
   2, heard at the amplifier's pins: the tone's 440 Hz and its level, the lamp and the
   presses, a double one too, a bell that rings again after its sound failed, and that
   never jumps and never passes 18 dB below full scale.

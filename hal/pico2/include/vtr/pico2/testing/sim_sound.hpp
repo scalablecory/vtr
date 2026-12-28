@@ -61,9 +61,11 @@ public:
 
   // --- for the board -------------------------------------------------------------------------
   [[nodiscard]] bool active() const noexcept { return pio.active() || dma.active(); }
-  // Whether an interrupt can come out of what runs now.
-  [[nodiscard]] bool can_interrupt() const noexcept {
-    return dma.active() || (pio.active() && pio.s.peek(rp2350::pio::regs_::irq0_inte) != 0);
+  // Whether an interrupt can come out of what runs now, of those that the processor listens to.
+  // The DMA ends by itself, the clocks do not.
+  [[nodiscard]] bool can_interrupt(std::uint64_t enabled) const noexcept {
+    return dma.active() || (pio.active() && (enabled & pio_line) != 0 &&
+                            pio.s.peek(rp2350::pio::regs_::irq0_inte) != 0);
   }
   void pass(std::uint64_t cycles) {
     if (!active()) {
@@ -95,8 +97,9 @@ public:
     pio.edges.clear();
   }
   // The interrupt lines that are up (datasheet 3.2): DMA_IRQ_0 is 10, PIO0_IRQ_0 is 15.
+  static constexpr std::uint64_t dma_line = 1u << 10, pio_line = 1u << 15;
   [[nodiscard]] std::uint64_t lines() noexcept {
-    return (dma.pending() != 0 ? 1u << 10 : 0u) | (pio.interrupt() ? 1u << 15 : 0u);
+    return (dma.pending() != 0 ? dma_line : 0u) | (pio.interrupt() ? pio_line : 0u);
   }
   // Each pin that is the PIO's is given the level that it has at this instant.
   void give_levels(pins_type& pins) const noexcept {

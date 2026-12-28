@@ -236,6 +236,30 @@ TEST_CASE("i2s tea: a double press silences the bell, and begins no new tea") {
         60));
 }
 
+TEST_CASE("i2s tea: a press just before a stroke silences the bell without another") {
+  CHECK(vtr::testing::holds_in_child(
+      [] {
+        static kitchen at;
+        at.press_at(seconds(1));
+        at.press_at(milliseconds(4'975)); // the second stroke would come while it fades
+        at.board.at(milliseconds(5'200), [] {
+          MUST(!at.board.sound.pio.active());
+          const std::vector<int> heard = samples_of(at.board);
+          MUST(heard.size() > 48'100); // it still fades when that stroke's time comes
+          int before = 0, after = 0;
+          for (std::size_t n = 47'900; n < heard.size(); ++n) {
+            int& highest = n < 48'000 ? before : after;
+            highest = std::max(highest, std::abs(heard[n]));
+          }
+          MUST(before > 0);
+          MUST(after <= before);
+          std::_Exit(0);
+        });
+        return at.run();
+      },
+      60));
+}
+
 TEST_CASE("i2s tea: the bell never jumps, and is never louder than 18 dB below full scale") {
   tea::bell one(48'000);
   std::int32_t how_loud = tea::softest;
