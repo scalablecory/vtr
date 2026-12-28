@@ -30,6 +30,8 @@ if(WIN32 AND VTR_BUILD_TESTS)
       PASS_REGULAR_EXPRESSION "panics.hpp.*this test program ends here"
       FAIL_REGULAR_EXPRESSION "test\\(s\\)" LABELS "build-target:testing_child_steps_test")
   endforeach()
+  set_tests_properties(testing_child_steps_an_inner_call PROPERTIES
+    PASS_REGULAR_EXPRESSION "made a child call of its own.*this test program ends here")
   # A test program that an exception ends says which it was.
   function(names_exception name filter says)
     add_test(NAME ${name} COMMAND testing_child_steps_test ${filter})

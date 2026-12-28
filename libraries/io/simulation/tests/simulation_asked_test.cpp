@@ -492,6 +492,7 @@ TEST_CASE("asked: a check that fails in a child process of a run is that child's
   CHECK_EQ(count(texts, "check failed: 1 == 2\ngoes on\n"), 3u);
   CHECK_EQ(count(texts, "check failed: 1 == 3\n"), 3u);
   CHECK_EQ(count(texts, "skipped: not here\n"), 3u);
+  CHECK(lacks(texts, "FAILED")); // no child went on as if it were the test program
 }
 
 TEST_CASE("asked: a rule that breaks in a child process of a run ends the child, with its story") {
