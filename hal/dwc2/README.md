@@ -50,6 +50,7 @@ Footprint gate: `dwc2_footprint`
 - `tests/line_dma.hpp`: `host_dma` as a domain that is not coherent, which loses what the
   device writes into a cache line shared with a neighbour.
 - `tests/dwc2_test.cpp`, `tests/dwc2_split_test.cpp`: the driver without and with splits.
+- `tests/split_bed.hpp`: the hub with its devices that the tests of splits stand on.
 
 ## Ownership, cancellation, allocation
 
@@ -113,12 +114,14 @@ buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside t
   idle bulk read through a hub a retry each frame: the driver repeats a NAK, not the core.
 - **A late interrupt handler loses an interrupt endpoint's packet**: more than two
   microframes (250 us) late, and the hub has dropped it. The read ends with `io_failure`
-  and is counted (`late`). The device's next packet then has the wrong data PID and is
-  dropped too, with the same error. What each reader makes of it: a line of
-  `usb::any_scanner` is dropped and told; a key of `usb::keyboards` is missing, and
-  counted in `hid::keyboard`'s `read_errors`; `usb::hub_watcher` looks again, since the
-  hub keeps its change bits until they are cleared; `cdc::ecm_device` counts
-  `notify_errors`, and its word of the cable may be old until the next one.
+  and is counted (`late`), with the pipe `in_doubt` (decision 0277): if the device had
+  sent a packet, its next one has the wrong data PID and is dropped too, with the same
+  error; if it had not, the next one comes as it should. What each reader makes of it: a
+  line of `usb::any_scanner` is given when nothing of it was lost, and told as damaged
+  otherwise; a key of `usb::keyboards` may be missing (`hid::keyboard` counts `doubts` and
+  `read_errors`); `usb::hub_watcher` looks again, since the hub keeps its change bits
+  until they are cleared; `cdc::ecm_device` counts `notify_errors`, and its word of the
+  cable may be old until the next one.
 - **A packet given up may keep the hub's buffer** (`uncleared`): the driver has the hub drop
   it (Clear_TT_Buffer), but a hub that refuses, or takes longer than 50 ms, is left as it
   is. One with a single buffer then refuses the other devices' requests until it is reset.
@@ -143,6 +146,8 @@ mode, device mode, OTG role switching (HNP, SRP), suspend and resume, the core's
 - `dwc2_split_test` (the same presets): CDC-ECM and a boot keyboard behind a high-speed
   hub, a hub that is slow, busy, silent or unplugged, seven keyboards on one hub, and the
   packets a hub is told to drop.
+- `dwc2_doubt_test` (the same presets), 5 cases: what a reader knows after a read that
+  failed, for each thing that the device may have done, and each order of three.
 - `dwc2_next_port_test` (the same presets): an enumeration behind a hub that ends early in
   every way, then the next port's.
 - `dwc2_root_watch_test` (the same presets), 2 cases: `usb::root_watcher` on the root port.

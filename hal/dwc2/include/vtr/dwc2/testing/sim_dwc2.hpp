@@ -118,9 +118,11 @@ public:
   bool ignore_wlength = false;    // a device answers past wLength
   std::uint32_t frozen = 0;       // channels (bits) that neither move, nor halt, nor see CHDIS
   std::uint8_t busy_control = 0;  // the device at this address NAKs on endpoint 0
+  unsigned miss_acks = 0; // the next N bulk or interrupt IN packets are sent again, with their PID:
+                          // the device did not hear that they were taken
   std::uint64_t packets = 0, naks = 0, toggle_mismatches = 0, halts_by_disable = 0;
   unsigned max_enabled = 0;
-  std::uint64_t repeats = 0; // split INs with the other data PID than the driver asked for
+  std::uint64_t repeats = 0; // INs with the other data PID than the driver asked for
   tt_model tt;               // the high-speed hubs' transaction translators
   std::uint32_t microframe = bits::hfnum_mask;
 
@@ -171,8 +173,17 @@ private:
   std::optional<tt_route> route_of(unsigned c);
   bool needs_split(unsigned c) { return route_of(c).value_or(tt_route{}).port != 0; }
   bool refuse_whole(unsigned c);
+  // The packet that `f` sends from the endpoint, or how it refuses: its toggle follows unless it
+  // is to send the packet again (miss_acks).
+  usb::testing::reply take_in(usb::testing::function& f, const endpoint_key& from, std::size_t max,
+                              usb::testing::bytes& data);
+  // The core throws a packet away that came once more: its data PID is the old one.
+  bool refuse_repeat(unsigned c, usb::testing::function& f, const endpoint_key& from,
+                     std::size_t max);
   // An IN packet the device sends and nobody keeps: how it answered.
   usb::testing::reply lose_in(const tt_model::packet& k, std::size_t max);
+  // The TT forgets an interrupt packet, with what the device sent.
+  void drop(tt_model::packet& k);
   // step_channel for one packet of a stage, whose end it cannot tell from HCTSIZ.
   void split_packet(unsigned c, const tt_model::packet& k);
 
@@ -209,6 +220,7 @@ private:
   options o_;
   usb::testing::function* f_ = nullptr;
   std::map<endpoint_key, bool> toggles_;
+  std::map<endpoint_key, usb::testing::bytes> again_; // what a device sends once more
   std::map<std::uint8_t, control_state> control_;
   std::uint64_t hprt_ = bits::hprt0_pwr;
   std::uint64_t hcchar_[channels]{};

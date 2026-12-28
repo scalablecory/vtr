@@ -44,11 +44,13 @@ The usage guide's parcel counter, by what its screen shows.
 - A firmware that is silent for a while: no old heat, and no parcel lost.
 - Each split transaction of a scan in turn comes late, or stays without an answer, with
   one scanner and with two that type at once, and with 0.3 to 3 s between two parcels.
-  Every scan is on the screen as it was, or the person is asked for the last ones again.
-  Nothing else is there. Whoever then scans all of them again, as long as the screen asks,
-  has each on the list once.
-- A poll that is lost while nobody scans, and two reads that fail after a parcel was
-  counted: nothing is counted twice.
+  Every scan is on the screen as it was, or the person is asked for the last ones again,
+  and only then. Nothing else is there. Whoever then scans all of them again, as long as
+  the screen asks, has each on the list once. The same with two late splits, one to three
+  apart.
+- A scanner that is not asked, or sends a report twice, and a poll that is lost while
+  nobody scans: every scan is on the list, and nobody is asked.
+- Three reads that fail after a parcel was counted: nothing is counted twice.
 - A scanner whose reads all fail, and a loop that is late at each of them: the screen says
   so within two seconds, and again every ten.
 - A scanner that is closed: why stays on the screen, and the program goes on, since at its

@@ -171,7 +171,8 @@ throws. A full send queue is a value, `no_buffer_space`.
   a jump past it leaves a device that writes into memory which somebody else has by then.
   Make the board and the USB port `static`.
 - **On a 3B a slow scanner can lose a digit while the program paints.** The scan is told
-  as a bad one, and never as a wrong number: whoever scans is asked to do it again.
+  as a bad one, and never as a wrong number: whoever scans is asked to do it again. A
+  paint while nobody scans costs nothing.
 
 ## Not supported
 

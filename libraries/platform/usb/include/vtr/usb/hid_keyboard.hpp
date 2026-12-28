@@ -22,6 +22,11 @@
 // A halted endpoint (a read answered with STALL) is cleared, CLEAR_FEATURE(ENDPOINT_HALT)
 // with the toggle back to DATA0 (USB 2.0 9.4.5), and read again the next period. A clear with
 // no memory for its coroutine frame is counted, and tried again after the next read.
+//
+// A read that fails may have lost a report or none. Where the controller can tell from the next
+// packet (host.hpp, "in_doubt"), stats() counts it as a doubt first: one doubt and then a report
+// is no loss, and what was lost is a read error. After two doubts with no report between them
+// nobody can say. With any other controller each read that fails is a read error.
 // Endpoints of 8 to 64 bytes are taken (a boot report is 8; the read buffer holds 64).
 #pragma once
 
@@ -159,9 +164,12 @@ struct keyboard_stats {
   std::uint64_t halts = 0;       // halted endpoints cleared
   std::uint64_t events = 0;
   std::uint64_t events_dropped = 0; // the ring was full
-  std::uint64_t read_errors = 0;    // interrupt reads that failed (not NAKs)
-  std::uint64_t idle_refused = 0;   // SET_IDLE stalled
-  std::uint64_t no_memory = 0;      // run() was refused a coroutine frame (tried again later)
+  std::uint64_t read_errors = 0;    // reads that failed with a report lost, or perhaps lost
+  // Reads that failed and may have lost none (pipe::in_doubt). Counted once: what the next packet
+  // says of it is a report, or one more in read_errors.
+  std::uint64_t doubts = 0;
+  std::uint64_t idle_refused = 0; // SET_IDLE stalled
+  std::uint64_t no_memory = 0;    // run() was refused a coroutine frame (tried again later)
 };
 
 template <host_controller H, io::timer_service T, std::size_t Events = 32>
@@ -256,10 +264,12 @@ public:
       if (c.status) {
         take(buffer.bytes());
       } else if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed) {
+        stats_.doubts += in_.in_doubt; // for another run()
         break;
       } else if (c.status.error() == io::error::unsupported) { // halted: clear it (9.4.5)
         ++stats_.read_errors;
         in_.toggle = false;
+        in_.in_doubt = false; // both begin at DATA0, and no packet will tell any more
         try {
           auto r = co_await control(*h_, *timers_, dev_->ep0, clear_halt(in_address_), vtr::lease{},
                                     stop);
@@ -269,7 +279,8 @@ public:
           ++stats_.no_memory;
         }
       } else if (c.status.error() != io::error::timed_out) {
-        ++stats_.read_errors;
+        ++(in_.in_doubt && c.status.error() != io::error::not_connected ? stats_.doubts
+                                                                        : stats_.read_errors);
       }
       read();
       // Every read waits the period: a failing endpoint is not a spin.

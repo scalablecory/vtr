@@ -26,7 +26,8 @@
 // io_failure when a complete split came too late (more than 250 us after it could: counted as
 // `late`) or got no answer, and when the packet had the wrong data PID, as the one after a lost
 // one has. So whoever reads such an endpoint may take what comes without an error for complete.
-// A cancellation may lose a packet too, and says canceled.
+// Whether the TT had a packet at all, the next one tells (usb::pipe::in_doubt). A cancellation may
+// lose a packet too, and says canceled.
 //
 // Waiting: for the start of a (micro)frame the driver unmasks the core's SOF interrupt, eight
 // a millisecond, for as long as a channel waits. A packet that the TT or the device refuses

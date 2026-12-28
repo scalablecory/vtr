@@ -18,5 +18,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - `screen` and `text_screen`: a picture, or a page of text, at the HDMI socket.
 - `watchdog` (`vtr/raspberry_pi/watchdog.hpp`): the Pi starts again when its program hangs.
   In the simulated Pi it counts the world's time.
+- The parcel counter asks for a scan again only when something of it was lost, or when two
+  reads failed with no key between them (decision 0277).
 - Known hazards: "A second board", "An object that ends too early", "On a 3B a slow scanner
   can lose a digit while the program paints".

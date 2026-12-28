@@ -359,8 +359,11 @@ std::optional<std::uint32_t> host<B, Dma>::split_ended(unsigned c, std::uint32_t
   // else. Only a start split that the core did not send has taken nothing.
   const bool not_sent =
       !split.complete && (hcint & bits::hcint_frmovrun) && !(hcint & bits::hcint_xacterr);
-  if (periodic && ch.in && !not_sent)
-    return over((hcint & bits::hcint_datatglerr) ? bits::hcint_datatglerr : bits::hcint_xacterr);
+  if (periodic && ch.in && !not_sent) {
+    const bool other_pid =
+        split.complete && (hcint & bits::hcint_datatglerr) && !(hcint & bits::hcint_xacterr);
+    return over(other_pid ? bits::hcint_datatglerr : bits::hcint_xacterr);
+  }
   if (++split.errors >= split_tries) {
     if (!periodic)
       split_lose(c);
@@ -417,6 +420,8 @@ void host<B, Dma>::split_drop(unsigned c, io::error why) noexcept
   usb::transfer& t = *ch_[c].t;
   const bool in = ch_[c].in, data = ch_[c].stage == stage_kind::transfer;
   const std::uint32_t packets = packets_moved(c), moved = end_stage(c);
+  if (in && (split_.channels[c].complete || why == io::error::io_failure))
+    t.p->in_doubt = true; // the hub may have taken a packet from the device
   if (data && in)
     t.buffer.commit(std::min(moved, t.buffer.tailroom()));
   if (data && (packets & 1))

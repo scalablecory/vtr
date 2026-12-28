@@ -32,10 +32,24 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
   const auto& seen = from.stats();
   const std::uint64_t faults =
       seen.bad_reports + seen.phantom + seen.read_errors + seen.events_dropped;
+  const std::uint64_t packets = seen.reports + seen.bad_reports + seen.phantom;
   if (faults != of.faults) { // a key may be missing: before this one, or before the next
     stats.faults += faults - of.faults;
     of.faults = faults;
+    of.in_doubt = false;
     fault(of, timers.now());
+  } else if (packets != of.packets) {
+    of.in_doubt = false; // nothing was lost
+  }
+  of.packets = packets;
+  if (seen.doubts != of.doubts) {
+    stats.doubts += seen.doubts - of.doubts;
+    of.doubts = seen.doubts;
+    // After two of them the next packet's PID is the same whether both lost a report or neither.
+    if (std::exchange(of.in_doubt, true)) {
+      ++stats.faults;
+      fault(of, timers.now());
+    }
   }
   std::array<char, 16> typed; // a report makes no more than 14 events
   std::size_t count = 0;

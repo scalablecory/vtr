@@ -9,9 +9,9 @@
 //    NYET before that. Clear_TT_Buffer frees the buffer of the endpoint and direction it names.
 //  - Interrupt: the packets run one after another from the microframe after the start split's,
 //    each for as long as its worst case on the bus (5.11.3). The answer is there after that, up
-//    to the fourth microframe after the start split's. A complete split later than that finds
-//    nothing (NYET), and what the device had sent is lost, with its toggle advanced. One before
-//    the second microframe is a violation.
+//    to the fourth microframe after the start split's. After that it is dropped: what the device
+//    had sent by then is lost, with its toggle advanced, and a complete split finds nothing
+//    (NYET). One before the second microframe is a violation.
 // Not modelled: a bulk or control packet that delays an interrupt one, isochronous splits, and a
 // hub with a TT per port.
 #pragma once
@@ -61,6 +61,8 @@ struct tt_model {
     std::uint32_t started = 0; // the microframe of its start split
     std::uint32_t outcome = 0; // an OUT's: how the device answered (HCINT bits)
     double ready = 0;          // an interrupt packet's: the microframe its answer is there
+    std::uint16_t room = 0;    // an interrupt IN's: the most bytes that the device may send
+    bool dropped = false;      // an interrupt packet's: its frame has ended
     bool operator==(const packet& o) const {
       return address == o.address && endpoint == o.endpoint && in == o.in;
     }

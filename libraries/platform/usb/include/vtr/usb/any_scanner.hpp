@@ -40,6 +40,10 @@
 // first character may be what it was. If none begins then, only stats().faults tells of it. While a
 // scanner cannot be read at all, that is told again every `patience`.
 //
+// A read that fails is not yet a report that was lost: where the controller can tell the two apart
+// (host.hpp, "in_doubt"), the next report says so, and a line of which nothing was lost is good.
+// When a second read fails before that, it counts as lost.
+//
 // Backspace takes a character back. An Enter with nothing before it is nothing. The characters are
 // those of a US layout, and a number pad's.
 //
@@ -57,6 +61,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
@@ -114,10 +119,12 @@ struct scanner_stats {
   std::uint64_t damaged = 0;
   std::uint64_t unfinished = 0;
   std::uint64_t no_room = 0;
-  std::uint64_t missed = 0;  // times that there may have been one: not among dropped()
-  std::uint64_t faults = 0;  // reports that were lost or in error, one by one: also those that hid
-                             // no line and that nobody is told of. If it grows for days, look at
-                             // the cable
+  std::uint64_t missed = 0; // times that there may have been one: not among dropped()
+  std::uint64_t faults = 0; // reports that were lost or in error, one by one: also those that hid
+                            // no line and that nobody is told of. If it grows for days, look at
+                            // the cable
+  std::uint64_t doubts = 0; // reads that failed and may have lost no report. If it grows, something
+                            // keeps the program's loop too long
   std::uint64_t retries = 0; // starts of a scanner that failed, or had no memory
 
   // The lines that somebody typed and nobody gets.
@@ -160,6 +167,9 @@ public:
     time::instant last{};     // when something of it, or a fault, came last
     time::instant due{};      // while it is in open_: when it is told without an Enter
     std::uint64_t faults = 0; // of its keyboard, that were seen
+    std::uint64_t doubts = 0; // the same
+    std::uint64_t packets = 0;
+    bool in_doubt = false; // one of its reads failed, and no packet came since that says more
   };
 
   [[nodiscard]] bool empty() const noexcept { return count_ == 0 && !news_; }

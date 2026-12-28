@@ -826,9 +826,9 @@ holds nothing, and `start()` may be called again.
 
 - **The screen stays dark.** The program did not come as far as its screen, or
   `screen.start()` threw. After a crash the Pi switches off, and nothing starts it again.
-- **"Please scan the last parcels again", though the scan was good.** On a 3B a slow
-  scanner can lose a digit while the program paints. A parcel that is scanned again counts
-  once.
+- **"Please scan the last parcels again."** On a 3B a slow scanner can lose a digit while
+  the program paints. After several disturbances in a row the program cannot tell, and
+  asks though the scan was good. A parcel that is scanned again counts once.
 - **"No weight for ... s" with nothing behind it:** the scale is off, its cable is out, or
   the baud rate is wrong. `scale.stats()` says what the port dropped.
 - **"the program was made for another board: this one is a ..."** Nothing was touched.
@@ -885,7 +885,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   network.
 - "To ask the scale for a weight" breaks 4: the screen stands still while the UART is
   full. Wanted: `co_await scale.write("S\r\n");`.
-- "On a 3B a slow scanner can lose a digit while the program paints" breaks 4: a good scan
-  is asked for again. Wanted: a paint in pieces, which gives the loop its turn.
+- "On a 3B a slow scanner can lose a digit while the program paints" breaks 4: whoever
+  scans at that moment scans again. Wanted: a USB port that no paint can keep waiting.
 - "After a crash the Pi switches off" breaks 4: a device in a closed box stays dark.
   Wanted: a start-up that lets the watchdog start it again.

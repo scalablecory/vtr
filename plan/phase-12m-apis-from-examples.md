@@ -4768,15 +4768,13 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
           each painted at up to 600 µs a row, lost none on the simulated Pi. Not measured:
           a paint that a clock or the network starts, since the model wakes a program only
           where a frame begins.
-        - A poll that is lost while nobody scans makes the next scan within ten seconds be
-          asked for again, although nothing of it was lost. The data PID of the packet
-          after it would tell the two apart, in `dwc2`.
-        - The cheapest cure is that: a read whose second half came late is in doubt, and
-          the next packet's data PID settles it. About 30 lines in `splits_impl.hpp` and
-          one bit beside `toggle` in `usb::pipe`, since each poll may be a transfer of its
-          own, with the sweep of `dwc2_split_test` once more (an estimate, from reading
-          the code). It takes away the scans asked for again without need, not those of
-          which a part was lost.
+        - [x] A read whose second half came late is in doubt, and the next packet's data PID
+              settles it (`usb::pipe::in_doubt`, decision 0277; `dwc2_doubt_test`,
+              `raspberry_pi_parcels_test`). A poll that is lost while nobody scans costs no
+              scan any more.
+          - [ ] Two reads in doubt with no report between them cannot be settled so, and
+                count as a loss: the scan after them, within ten seconds, is asked for
+                again although it may be whole.
         - After a scan whose Enter was lost the first one after it is refused as well,
           since it may be the rest of that one: the person scans three times. A scanner's
           own speed would tell the two apart (its keys come within milliseconds), but a

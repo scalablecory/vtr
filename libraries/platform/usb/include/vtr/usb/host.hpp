@@ -42,6 +42,19 @@
 // own members (cdc::ecm_device, hid::keyboard) must therefore outlive that: with such a
 // controller it has static storage.
 //
+// A read of an interrupt endpoint that fails (io_failure, message_too_long, canceled) may have lost
+// a packet, or none: the device had nothing to send, or sends it again. With the pipe's `in_doubt`
+// set nobody knows yet, and the data PID of the next packet tells. If one read was in doubt since
+// the last packet that came, then
+//  - a read that succeeds says that nothing was lost;
+//  - one that ends with io_failure and `in_doubt` no longer set says that a packet was, and the one
+//    after it too, which the controller threw away for its PID.
+// After two reads in doubt with no packet between them a success says nothing: two that were lost
+// leave the same PID as none. A read that answers "nothing to report" settles nothing. So a reader
+// that takes each io_failure for a loss is right, and one that wants to know counts them
+// (hid::keyboard). A packet that the device sends once more, since it did not hear that it was
+// taken, is no loss: its read ends with timed_out.
+//
 // submit(t) never completes inline: the controller calls `t.on_complete(t)` from its
 // poll(), after which it no longer touches `t` (the callback may submit it again). At
 // most one transfer per pipe runs at once (the data toggle needs the order); others on a
@@ -81,6 +94,9 @@ struct pipe {
   usb::speed speed = usb::speed::full;
   bool toggle = false; // DATA1 next (bulk and interrupt); the controller keeps it
   bool busy = false;   // a transfer on it is running (the controller's)
+  // Interrupt IN, and the controller's too: the device may have sent a packet that nobody has, or
+  // sends one again (the header comment). DWC2 only.
+  bool in_doubt = false;
 };
 
 constexpr pipe control_pipe(std::uint8_t address, std::uint16_t max_packet0,

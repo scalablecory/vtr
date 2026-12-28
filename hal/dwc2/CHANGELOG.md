@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- An interrupt read that fails says whether a packet may have been lost, and the next one
+  settles it (`usb::pipe::in_doubt`, decision 0277). A packet that the device sends once
+  more, since it did not hear that it was taken, is no error any more: its read ends as one
+  that brought nothing. The register model has `miss_acks` for that, and a hub that forgets
+  an interrupt packet at its time, whoever asks for it.
+  Usage guide unchanged: its programs read through `usb`'s drivers, which know this.
 - Fixed: with splits, an interrupt IN packet that was lost between the hub and the
   controller was passed over in silence, and the read gave the one after the next. A key
   or a digit of a scanned number was missing with no error. The read ends with
