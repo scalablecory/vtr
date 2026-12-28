@@ -324,6 +324,8 @@ minute in a debug build); the 1,000-iteration one is.
   a content and its name in each other's place do not compile.
 - `crypto_argon2_test`, `crypto_passphrase_test` and `crypto_passphrase_memory_test`: a
   file locked with a passphrase, down to a machine without the memory.
+- `crypto_vault_runs`: a file of notes with a passphrase, from two folders, by two at
+  once, typed into carelessly, and damaged.
 - `crypto_password_test`: the lines of Argon2's reference implementation, what is no line,
   and that each "no" costs the same.
 - `crypto_signing_test`: every entry of the generator's table and edge, patterned and

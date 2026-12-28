@@ -273,8 +273,8 @@ Whoever reads `backup.key` can open everything, and without it nobody can.
 ### What the box does not do
 
 - **Make a key of a password.** Do not hash a password with `sha256` for it: a graphics
-  card tries billions of them in a second. Take `passphrase_box`, from
-  `<vtr/crypto/passphrase_box.hpp>`: it is a box that opens with words.
+  card tries billions of them in a second. Take a
+  [box that opens with a passphrase](#keep-notes-that-open-with-a-passphrase).
 - **Hide everything.** The size, the name of the file and when it changed can be seen.
 - **Notice an old box.** Last year's `letter.txt` opens as well as today's. If that
   matters, put a number into the name, and keep the newest one with the key, not with the
@@ -288,6 +288,121 @@ Whoever reads `backup.key` can open everything, and without it nobody can.
 - **Use the processor's instructions for AES.** `crypto::aes256_gcm` can. It is a part for
   protocols, which number their messages: you give the nonce yourself, and one that comes
   twice gives the content away. Read [its hazards](README.md#known-hazards) first.
+
+## Keep notes that open with a passphrase
+
+A key has to lie somewhere. A passphrase lies in your head: whoever has the computer has
+the file, and still cannot read it. `crypto_vault add` takes a note, and `crypto_vault`
+shows them all. To open the file:
+
+<!-- example: examples/crypto_vault.cpp#open -->
+```cpp
+// The notes as text, a line for each, and the box that locks them again without a second wait.
+struct vault {
+  crypto::passphrase_box box;
+  secrets::bytes notes;
+};
+
+std::optional<vault> unlock(std::span<const std::byte> locked, system_source& chance) {
+  const auto words = secrets::ask_passphrase("Your passphrase: ");
+  auto opened = crypto::passphrase_box::open(words, "notes", locked, chance);
+  if (!opened) {
+    std::println("{}", describe(opened.error().why));
+    return std::nullopt;
+  }
+  vault mine{opened->box, secrets::bytes(opened->content)};
+  crypto::wipe(opened->content); // `notes` is erased when it goes; this would not be
+  return mine;
+}
+```
+
+To make it, once:
+
+<!-- example: examples/crypto_vault.cpp#make -->
+```cpp
+vault make_vault(const std::string& file, system_source& chance) {
+  std::println("There is no vault yet. I make one: {}", file);
+  std::println("Nobody can bring a forgotten passphrase back, and without it the notes are lost.");
+  const auto words = secrets::ask_new_passphrase("A passphrase for it: ");
+  return {crypto::passphrase_box::make(words, crypto::argon2_cost::half_a_second(), chance), {}};
+}
+```
+
+And to change it, one window at a time:
+
+<!-- example: examples/crypto_vault.cpp#add -->
+```cpp
+int add(const std::string& file, system_source& chance) {
+  const auto mine = secrets::lock(file); // one at a time, until this returns
+  if (!mine) {
+    std::println("another window is changing the vault");
+    return 1;
+  }
+  // Only a file that is not there is a new vault. One that is empty was lost, and is refused.
+  const auto kept = secrets::read(file, secrets::any_size);
+  const auto open = kept ? unlock(kept->content, chance) : make_vault(file, chance);
+  if (!open)
+    return 1;
+  const auto note = secrets::ask_passphrase("The note (it is not shown): ");
+  if (note.empty()) {
+    std::println("nothing was typed, so nothing is changed");
+    return 1;
+  }
+  const std::size_t before = open->notes.size();
+  secrets::bytes notes = open->notes.resized(before + note.size() + 1);
+  std::ranges::copy(note, notes.begin() + before);
+  notes.data()[notes.size() - 1] = std::byte{'\n'};
+  secrets::replace(file, open->box.lock({.name = "notes", .content = notes}), secrets::if_possible);
+  std::println("The note is in the vault.");
+  return 0;
+}
+```
+
+<!-- output: examples/crypto_vault.out -->
+```text
+$ crypto_vault
+There is no vault yet: `crypto_vault add` makes one.
+$ crypto_vault add
+There is no vault yet. I make one: ~/.local/share/crypto_vault/notes.vault
+Nobody can bring a forgotten passphrase back, and without it the notes are lost.
+The note is in the vault.
+# from another folder
+$ crypto_vault add
+The note is in the vault.
+$ crypto_vault
+the spare key is under the third pot
+the safe: 31-4-15
+# a slip of the finger
+$ crypto_vault
+the passphrase is wrong, or the beginning of the file is damaged
+# one byte of the notes is changed on the disk
+$ crypto_vault
+the passphrase is right, but the file is damaged, or was locked under another name
+# the file is empty
+$ crypto_vault add
+this file was not locked with a passphrase by this program, or its beginning is damaged
+# while another window waits for its passphrase
+$ crypto_vault add
+another window is changing the vault
+```
+
+- **It takes half a second on purpose,** and 256 MiB of memory. Whoever steals the file
+  has to pay that for each word that they try. Your program pays once: `opened->box` locks
+  the changed notes without another wait.
+- **A long passphrase is what protects it.** Four or five words that have nothing to do
+  with each other are good. A name with a year is found all the same.
+- **A forgotten passphrase cannot be brought back,** by you or by anybody. Say so before
+  the person makes one up, as this program does.
+- **A slip and a damaged file are two answers.** When the first 68 bytes of the file are
+  damaged it looks like a wrong passphrase, and the message says that too.
+- **The passphrase is never an argument.** Other programs can see the command line, and
+  the shell keeps it. `ask_passphrase` does not show what is typed, and a script can give
+  it on the standard input.
+- **It does not notice an old file.** Whoever can write there can put last week's in the
+  place of today's, and it opens.
+
+On a computer with little memory take `argon2_cost::small_machine()`, and ask for a longer
+passphrase. The file says which it was made with, so both open.
 
 ## Take an update only from its maker
 
@@ -396,7 +511,7 @@ with an instruction for it.
 | Does it come from somebody who shares a secret with me? | `hmac<sha256>` |
 | Does it come from the maker, and everybody may check it? | `ed25519` |
 | Nobody else may read it | `box` |
-| The same, with a passphrase that a person knows in the place of a key | `passphrase_box` |
+| The same, with a passphrase that a person knows in the place of a key | [`passphrase_box`](#keep-notes-that-open-with-a-passphrase) |
 | Talk to somebody over a network | not this: TLS |
 | Keep the passwords of users | [`passwords`](../passwords/USAGE.md) in a server; `keep_password` and `check_password` in a program that does nothing else meanwhile |
 

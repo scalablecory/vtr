@@ -46,8 +46,8 @@ with tempfile.TemporaryDirectory() as name:
     # opens, and the key is not locked into a box that only it opens.
     key.unlink()
 
-    def status(*arguments):
-        return subprocess.run(sys.argv[1:] + list(arguments), cwd=folder, check=False,
+    def status(*arguments, start=folder):
+        return subprocess.run(sys.argv[1:] + list(arguments), cwd=start, check=False,
                               stdout=subprocess.DEVNULL).returncode
 
     # A slip in the name makes no key, nor does a box without its key.
@@ -63,6 +63,10 @@ with tempfile.TemporaryDirectory() as name:
     (folder / 'note.locked').rename(folder / 'sub' / 'note.locked')
     if status('open', 'sub/note') != 0 or (folder / 'sub/note').read_bytes() != b'9 o\'clock':
         sys.exit('a box that has moved does not open')
+    # Started in another folder it finds the same key, and makes no second one there.
+    (folder / 'sub/note').unlink()
+    if status('open', 'note', start=folder / 'sub') != 0 or len(list(top.rglob('backup.key'))) != 1:
+        sys.exit('from another folder it does not find its key')
     if status('lock', str(key)) == 0:
         sys.exit('it locked its own key')
 

@@ -180,6 +180,8 @@ vtr_example(NAME crypto_webhook SOURCES examples/crypto_webhook.cpp DEPS crypto
   OUTPUT examples/crypto_webhook.out DRIVER examples/crypto_webhook.py)
 vtr_example(NAME crypto_backup SOURCES examples/crypto_backup.cpp
   DEPS crypto random-system secrets-system OUTPUT examples/crypto_backup.out DRIVER examples/crypto_backup.py)
+vtr_example(NAME crypto_vault SOURCES examples/crypto_vault.cpp
+  DEPS crypto random-system secrets-system OUTPUT examples/crypto_vault.out DRIVER examples/crypto_vault.py)
 vtr_example(NAME crypto_update SOURCES examples/crypto_update.cpp DEPS crypto random-system
   OUTPUT examples/crypto_update.out)
 # Pay-for-use (decision 0045): a composition with X25519 and ECDSA P-256 only links no
