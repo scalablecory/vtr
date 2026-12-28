@@ -493,6 +493,10 @@ public:
     op.template progress<"sending {status}">(held.status);
     held.op = parts_of(std::move(op));
   }
+  // Then what it waits on in the transport (deliveries::say_sending): tcp_waits.hpp.
+  void request_send_waiting(held_request& held, const send_wait& wait) noexcept {
+    send_waiting(*this, held, wait);
+  }
   // A held request's end (deliveries, once its response is sent or its connection closed).
   void request_delivered(const held_request& held, connection_watch& conn) noexcept {
     ++requests_;
@@ -985,4 +989,5 @@ private:
 
 } // namespace vtr::web_host
 
+#include <vtr/web_host/tcp_waits.hpp> // IWYU pragma: export
 #include <vtr/web_host/tls_waits.hpp> // IWYU pragma: export

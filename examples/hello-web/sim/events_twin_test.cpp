@@ -117,6 +117,28 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   CHECK(status < closed);
 }
 
+TEST_CASE("hello-web events twin: a fetch's connect tells its wait for the SYN-ACK once, on the "
+          "fetch's operation, until the SYN's retransmission timer") {
+  twin t;
+  CHECK_EQ(t.request("/fetch").code, 200);
+  (void)t.logged();
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const hello_twin::logged_op* fetch = nullptr;
+  std::vector<const hello_twin::logged_op*> waits;
+  for (const hello_twin::logged_op& op : ops) {
+    if (op.what == log::kind::start && op.line.starts_with("I http > GET upstream.test/"))
+      fetch = &op;
+    else if (op.what == log::kind::progress && op.line.starts_with("I http = "))
+      waits.push_back(&op);
+  }
+  REQUIRE(fetch != nullptr);
+  REQUIRE(waits.size() == 1u);
+  CHECK_EQ(waits[0]->id, fetch->id);
+  // The SYN's timer is the initial RTO (tcp::config::rto_initial) from the connect's start.
+  CHECK_EQ(waits[0]->line, "I http = SYN-ACK, 1.0 s left");
+  CHECK(waits[0]->aside);
+}
+
 TEST_CASE("hello-web events twin: two fetches at once each have their own lookup as a child, "
           "the second started while the first's lookup waits") {
   twin t(1, sim::link_config{.latency = milliseconds(20)});
@@ -150,10 +172,11 @@ TEST_CASE("hello-web events twin: two fetches at once each have their own lookup
 
 namespace {
 // The records of the last of `times` requests for `path`, one after another on one host, on
-// a link of 40 ms each way: its start, its "sending" step (null without one) and its end.
+// a link of 40 ms each way: its start, its "sending" step (null without one), what its send
+// then waits on (the wait aside after it) and its end.
 struct sent_request {
-  hello_twin::logged_op request, sending, answered, acked;
-  bool waited = false, was_acked = false;
+  hello_twin::logged_op request, sending, send_wait, answered, acked;
+  bool waited = false, was_acked = false, send_waits = false;
 };
 constexpr duration one_way = milliseconds(40);
 // With `acks`, the host's receive loop gives its event log the acknowledgments (twin's).
@@ -179,6 +202,10 @@ sent_request request_over_slow_link(std::string path, int times = 1, bool acks =
     } else if (id != 0 && op.id == id && op.what == log::kind::progress && ended) {
       out.acked = op;
       out.was_acked = true;
+    } else if (id != 0 && op.id == id && op.what == log::kind::progress &&
+               op.line.starts_with("I http = ")) {
+      out.send_wait = op;
+      out.send_waits = true;
     } else if (id != 0 && op.id == id && op.what == log::kind::progress) {
       out.sending = op;
       out.waited = true;
@@ -245,6 +272,21 @@ TEST_CASE("hello-web events twin: a response larger than the congestion window s
   // (320 ms on this seed); an end held to the connection's close would come a round trip
   // later, when the client has it all and its FIN is back.
   CHECK(large.answered.elapsed < one_way * 9);
+}
+
+TEST_CASE("hello-web events twin: a response the transport holds unsent tells what it waits on "
+          "once, after its sending step, and a response sent at once tells nothing") {
+  const sent_request large = request_over_slow_link("/big");
+  REQUIRE(large.waited);
+  REQUIRE(large.send_waits);
+  // The window is open (the client reads all): its last segments wait for acknowledgments,
+  // until the retransmission timer that the segments in flight armed, its floor
+  // (tcp::config::rto_min) on a round trip of 80 ms, less what has passed since.
+  CHECK_EQ(large.send_wait.line, "I http = acknowledgment, 200 ms left");
+  CHECK(large.send_wait.aside);
+  CHECK(large.sending.elapsed <= large.send_wait.elapsed);
+  const sent_request small = request_over_slow_link("/");
+  CHECK(!small.send_waits);
 }
 
 TEST_CASE("hello-web events twin: a second response that waits for the window on the same "

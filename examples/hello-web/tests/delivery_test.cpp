@@ -409,6 +409,83 @@ TEST_CASE("hello-web delivery: connections on two stacks are held at once, each 
 
 namespace {
 
+// A TCP stream that also says what its send waits on (net::tcp_stream::send_wait's shape).
+struct fake_tcp_waits : fake_tcp {
+  struct wait {
+    std::uint32_t window = 0;
+    time::instant until = time::instant::max();
+  };
+  std::optional<wait> waits_now{};
+  [[nodiscard]] std::optional<wait> send_wait() const noexcept { return waits_now; }
+};
+// The events with the send waits deliveries tells (host_events::request_send_waiting).
+struct events_with_waits : events {
+  std::vector<web_host::send_wait> waits;
+  void request_send_waiting(held_request& /*held*/, const web_host::send_wait& wait) noexcept {
+    waits.push_back(wait);
+  }
+};
+
+} // namespace
+
+TEST_CASE("hello-web delivery: a response its transport holds unsent tells what the send waits "
+          "on once, at its sending step, and a reused slot's transport that cannot say tells "
+          "nothing") {
+  fake_stack stack;
+  fake_tcp_waits tcp{{.stack = &stack, .now = {.written = 100, .sent = 100}},
+                     {{.window = 0, .until = time::instant{5'000'000}}}};
+  events_with_waits seen;
+  web_host::deliveries<events_with_waits> ends{seen};
+  connection_watch conn;
+  conn.follow(tcp);
+  conn.responses_told();
+  held_request* held = ends.hold(conn);
+  REQUIRE(held != nullptr);
+  held->status = 200;
+  tcp.now.written = 160;
+  ends.written(conn);
+  tcp.now.sent = 130; // a frame, not the last: the window is closed, a probe due at 5 ms
+  stack.transmit();
+  CHECK(seen.sending == std::vector<std::uint16_t>{200});
+  REQUIRE(seen.waits.size() == 1u);
+  CHECK(seen.waits[0].window_closed);
+  CHECK(seen.waits[0].until == time::instant{5'000'000});
+  tcp.now.sent = 140; // once
+  stack.transmit();
+  CHECK_EQ(seen.waits.size(), 1u);
+  tcp.now.sent = 160;
+  stack.transmit();
+  CHECK(seen.delivered == std::vector<std::uint16_t>{200});
+  // The window open, no timer armed: the wait for acknowledgments, with no deadline.
+  tcp.waits_now = fake_tcp_waits::wait{.window = 4096};
+  held = ends.hold(conn);
+  REQUIRE(held != nullptr);
+  held->status = 201;
+  tcp.now.written = 260;
+  ends.written(conn);
+  tcp.now.sent = 200;
+  stack.transmit();
+  REQUIRE(seen.waits.size() == 2u);
+  CHECK(!seen.waits[1].window_closed);
+  CHECK(seen.waits[1].until == time::instant::max());
+  ends.closed(conn);
+  // The slot reused for a stream that cannot say: its sending step alone.
+  fake_tcp plain{.stack = &stack, .now = {.written = 500, .sent = 500}};
+  conn.follow(plain);
+  held = ends.hold(conn);
+  REQUIRE(held != nullptr);
+  held->status = 202;
+  plain.now.written = 560;
+  ends.written(conn);
+  plain.now.sent = 530;
+  stack.transmit();
+  CHECK(seen.sending == (std::vector<std::uint16_t>{200, 201, 202}));
+  CHECK_EQ(seen.waits.size(), 2u);
+  ends.closed(conn);
+}
+
+namespace {
+
 // tls::read_wait's shape, which tls_pump_marks::reading takes as a template.
 struct read_wait {
   enum class on : std::uint8_t { peer_flight, record_rest, next_record };

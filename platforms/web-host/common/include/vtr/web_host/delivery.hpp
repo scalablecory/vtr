@@ -62,6 +62,7 @@
 #include <vtr/core/panic.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/pools/object_pool.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
@@ -73,6 +74,15 @@ struct send_marks {
   std::uint32_t written = 0;
   std::uint32_t sent = 0;
   std::uint32_t acknowledged = 0;
+};
+
+// What a connection's send waits on now (connection_watch::send_wait, from a transport with
+// send_wait(): net::tcp_stream's, decision 0244 amendment A4): the peer's window when it is
+// closed, else acknowledgments; `until` the deadline of the timer armed for it (the persist or
+// the retransmission timer), time::instant::max() when none is.
+struct send_wait {
+  bool window_closed = false;
+  time::instant until = time::instant::max();
 };
 
 // Whether mark `now` is at or past `target` (RFC 1982's serial comparison, as TCP's sequence
@@ -277,6 +287,14 @@ public:
         return marks_of(static_cast<const Transport*>(t)->send_marks());
       };
       swap_ = &swap_transmitter_of<stack_type>;
+      send_wait_ = nullptr; // a slot reused for a transport that does not say
+      if constexpr (requires { transport.send_wait(); })
+        send_wait_ = [](const void* t) noexcept -> std::optional<send_wait> {
+          const auto now = static_cast<const Transport*>(t)->send_wait();
+          if (!now)
+            return std::nullopt;
+          return send_wait{.window_closed = now->window == 0, .until = now->until};
+        };
     }
   }
   // Follows a transport whose bytes count as sent once its server tells them written: an
@@ -328,6 +346,11 @@ public:
   [[nodiscard]] std::optional<send_marks> marks() const noexcept {
     return marks_ != nullptr ? marks_(transport_) : std::nullopt;
   }
+  // What its send waits on now; empty when it is closed, not followed, or the transport does
+  // not say (an io_uring socket, HTTP/3).
+  [[nodiscard]] std::optional<send_wait> waits_on() const noexcept {
+    return send_wait_ != nullptr && marks_ != nullptr ? send_wait_(transport_) : std::nullopt;
+  }
 
   operation_parts op{};       // the connection's operation (id 0: none); set by its owner
   std::uint32_t requests = 0; // requests started on it; counted by the events
@@ -337,6 +360,7 @@ private:
   template <class Events>
   friend class deliveries;
   using marks_fn = std::optional<send_marks> (*)(const void* transport) noexcept;
+  using send_wait_fn = std::optional<send_wait> (*)(const void* transport) noexcept;
   using swap_fn = void (*)(transmit_tap& tap, bool on) noexcept;
   using held_fn = std::uint64_t (*)(const void* state) noexcept;
   using pumped_fn = void (*)(void* sink, connection_watch& conn) noexcept;
@@ -363,6 +387,7 @@ private:
   void* transport_ = nullptr;         // what follow() was given
   void* stack_ = nullptr;             // the stack that sends its bytes (its owner())
   marks_fn marks_ = nullptr;          // reads its marks; null: not followed
+  send_wait_fn send_wait_ = nullptr;  // reads what its send waits on; null: the transport can't
   swap_fn swap_ = nullptr;            // swap_transmitter_of for its stack's type
   stack_tap* tap_ = nullptr;          // its stack's tap in the deliveries; set by hold()
   held_request* held_ = nullptr;      // the ends it holds (newest first); deliveries' to change
@@ -542,7 +567,7 @@ private:
           record->plain_target = conn.tls_->plain_sealed + conn.tls_held();
           place_tls(conn, *record, *now);
           if (!record->armed)
-            say_sending(*record);
+            say_sending(*record, nullptr); // the pump holds it, not the transport
           continue;
         }
       }
@@ -626,7 +651,7 @@ private:
         continue;
       }
       if (record.armed)
-        say_sending(record);
+        say_sending(record, &conn);
       link = &record.next;
     }
   }
@@ -644,12 +669,19 @@ private:
     record.armed = true;
     record.target = now.written + static_cast<std::uint32_t>(pump.last_place - pump.taken);
   }
-  // `record`'s "sending" step, once.
-  void say_sending(held_request& record) noexcept {
-    if (!record.waited) {
-      record.waited = true;
-      events_->request_sending(record);
-    }
+  // `record`'s "sending" step, once, and then what its send waits on, where the events write
+  // it and the transport of `holder` says (connection_watch::waits_on). `holder`: the
+  // connection whose transport holds the response's unsent bytes; null when they wait
+  // elsewhere (a TLS pump yet to seal them).
+  void say_sending(held_request& record, const connection_watch* holder) noexcept {
+    if (record.waited)
+      return;
+    record.waited = true;
+    events_->request_sending(record);
+    if constexpr (requires(const send_wait& wait) { events_->request_send_waiting(record, wait); })
+      if (holder != nullptr)
+        if (const std::optional<send_wait> wait = holder->waits_on())
+          events_->request_send_waiting(record, *wait);
   }
   // Its connection closed: every held end ends, none waiting for an acknowledgment.
   void end_all(connection_watch& conn) noexcept {

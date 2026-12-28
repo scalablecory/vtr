@@ -467,69 +467,71 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 44 cases include
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 46 cases include
   HTTP/1.1 on the HTTPS port named "HTTP/1.1 TLS", in a throw's line too, a request's end
   when its response's last byte is sent (at once for the greeting, after round trips with
-  a "sending" step for `/big`, twice on one host), its "acked at" record when the receive
-  loop's input tap is given (a round trip after its end, within the client's delayed-ACK
-  bound; none without the tap; an aside, which `/log`'s sink writes and the console leaves
-  out), its parent connection, an HTTPS connection as the parent of its handshake and of
-  its request (a plain one beside it of its own), the handshake's one wait for the
-  client's flights with its deadline, a split TLS record's wait on its connection and that
-  wait's end (none for a record in one segment), a fetch's lookup as the fetch's child
-  (two fetches at once each with its own), the mDNS address lines (every address
-  advertised named after a gain, a loss and a mixed change, four long IPv6 ones among
-  them, and each one lost; logged whole or not at all; a 63-byte hostname; no address
-  left), the application's fetcher type selected only when a route binds it; an awaited
-  answer and an awaited throw each logged once, an events route (`/ticks`) streamed
-  through the host's logged handler, its quiet "streaming" status between its start and
-  its end, its events in order and the request logged once when its stream ends, the live
-  log (`/log`, with `web::live_log`) streaming each record in order as the console colours
-  it with its sequence number as its id, a reconnecting client's Last-Event-ID resumed
-  after (at the ring's last and oldest lines, past what it holds as `dropped N`, and an id
-  it never wrote, out of range or not a number, as `dropped unknown`; over HTTP too), a
-  stalled reader told `dropped N` while the logger runs on, a reader stalled at the TCP
-  level (over HTTP and HTTPS) and one that stops acknowledging altogether (held until the
-  30 s write timeout) each while 300 other requests and a pipelined pair are served with
-  no 503, a gone client's slot freed (its request logged from its address), the fetcher's
-  lookup and its resolver following the lease's DNS server (given up, bound again), a TLS
-  handshake and a refused one in the log, the status line's kiss timed on a clock the test
-  sets (kept while not synchronized, then `status_kiss_shown` from its arrival), a console
-  line's time as it was when logged (the RTC's, marked, though NTP's came before the
-  console printed it); on Linux the realtime clock's Date on both schemes, and `/fetch` by
-  name over IPv4 though the name has an AAAA record. `hello_web_events_qemu`
-  (`tests/events_qemu_test.py`), on x86-64 and AArch64, runs the native image with
-  DHCP-selected DNS and a real HTTP upstream. It checks the copied upstream Date body, an
-  awaited throw logged once as 500 followed by a successful fetch on the same connection
-  and on a new connection, refusal and resolver failure yielding 502 followed by recovery,
-  `/ticks`, and repeated `/log` connections closed by the client. The credentialed HTTPS
-  listener serves too. The image selects the display without `web::zoned_display`, so its
-  screen is the text grid's log, and the test checks its screendump (q35's VGA at
-  1280x800, AArch64's ramfb) against the console's lines pixel for pixel. Without
-  `web::ntp`, UEFI selects no clock and sends no Date header on either scheme; Linux uses
-  realtime. Outgoing HTTPS fetch remains covered by web and web-app only.
-  `hello_web_events6_linux`, the same program built with `HELLO_EVENTS_IPV6`
-  (`hello_web_events6`: it passes `web::ipv6` and takes `web::fetcher6`): the fetch asks
-  AAAA through resolv.conf's IPv6 server and connects over IPv6, and to the A record's
-  address when IPv6 refuses. `hello_web_events6_qemu` (`tests/events_qemu_test.py --ipv6`,
-  x86-64 and AArch64), that image on the UEFI host in an IPv6 lab whose lease names no DNS
-  server: `upstream.test` asked of the DNS server stateless DHCPv6 names, fetched over
-  IPv6 from the SLAAC address, then over IPv4 once the upstream listens on IPv4 alone.
-  `hello_web_uncovered_linux` (`tests/uncovered_linux_test.py`), the program built with
-  `HELLO_EVENTS_UNCOVERED`: the Linux host panics at start, its leaf not covering
-  `uncovered.local`, and serves nothing. `hello_web_events6_twin`
-  (`sim/events6_twin_test.cpp`, 5 cases), that program on the simulated host: a dual-stack
-  fetch's AAAA and A lookups both the fetch's children, a name with an AAAA record alone
-  fetched over IPv6 from the SLAAC address, one with an A record alone over IPv4, with no
-  DHCPv6 server the lease's DNS server at its mapped address, and on an IPv6-only segment
-  the DNS server DHCPv6 names. `hello_web_events_refused_0` to `_2`
-  (`tests/events_refused.cpp`, compile-only): `host_events` takes a sink with the
-  two-argument UTC setters or none, and refuses one whose `set_utc_offset` or
-  `set_approximate_utc_offset` takes the offset alone. `hello_web_display_out`
-  (`tests/display_out_test.cpp`, 2 cases): the UEFI host's `web_host::display_out` under
-  `host_events` hands each clock change (the RTC's time, then NTP's) to the display's
-  marked sink with its instant, so a line logged before NTP's time and drawn after it
-  keeps the RTC's marked time; without a display nothing is drawn.
+  a "sending" step for `/big`, twice on one host), what `/big`'s send then waits on
+  ("acknowledgment, 200 ms left"; nothing for the greeting), a fetch's wait for the
+  SYN-ACK on the fetch's operation ("SYN-ACK, 1.0 s left"), its "acked at" record when the
+  receive loop's input tap is given (a round trip after its end, within the client's
+  delayed-ACK bound; none without the tap; an aside, which `/log`'s sink writes and the
+  console leaves out), its parent connection, an HTTPS connection as the parent of its
+  handshake and of its request (a plain one beside it of its own), the handshake's one
+  wait for the client's flights with its deadline, a split TLS record's wait on its
+  connection and that wait's end (none for a record in one segment), a fetch's lookup as
+  the fetch's child (two fetches at once each with its own), the mDNS address lines (every
+  address advertised named after a gain, a loss and a mixed change, four long IPv6 ones
+  among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
+  address left), the application's fetcher type selected only when a route binds it; an
+  awaited answer and an awaited throw each logged once, an events route (`/ticks`)
+  streamed through the host's logged handler, its quiet "streaming" status between its
+  start and its end, its events in order and the request logged once when its stream ends,
+  the live log (`/log`, with `web::live_log`) streaming each record in order as the
+  console colours it with its sequence number as its id, a reconnecting client's
+  Last-Event-ID resumed after (at the ring's last and oldest lines, past what it holds as
+  `dropped N`, and an id it never wrote, out of range or not a number, as
+  `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while the logger
+  runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that stops
+  acknowledging altogether (held until the 30 s write timeout) each while 300 other
+  requests and a pipelined pair are served with no 503, a gone client's slot freed (its
+  request logged from its address), the fetcher's lookup and its resolver following the
+  lease's DNS server (given up, bound again), a TLS handshake and a refused one in the
+  log, the status line's kiss timed on a clock the test sets (kept while not synchronized,
+  then `status_kiss_shown` from its arrival), a console line's time as it was when logged
+  (the RTC's, marked, though NTP's came before the console printed it); on Linux the
+  realtime clock's Date on both schemes, and `/fetch` by name over IPv4 though the name
+  has an AAAA record. `hello_web_events_qemu` (`tests/events_qemu_test.py`), on x86-64 and
+  AArch64, runs the native image with DHCP-selected DNS and a real HTTP upstream. It
+  checks the copied upstream Date body, an awaited throw logged once as 500 followed by a
+  successful fetch on the same connection and on a new connection, refusal and resolver
+  failure yielding 502 followed by recovery, `/ticks`, and repeated `/log` connections
+  closed by the client. The credentialed HTTPS listener serves too. The image selects the
+  display without `web::zoned_display`, so its screen is the text grid's log, and the test
+  checks its screendump (q35's VGA at 1280x800, AArch64's ramfb) against the console's
+  lines pixel for pixel. Without `web::ntp`, UEFI selects no clock and sends no Date
+  header on either scheme; Linux uses realtime. Outgoing HTTPS fetch remains covered by
+  web and web-app only. `hello_web_events6_linux`, the same program built with
+  `HELLO_EVENTS_IPV6` (`hello_web_events6`: it passes `web::ipv6` and takes
+  `web::fetcher6`): the fetch asks AAAA through resolv.conf's IPv6 server and connects
+  over IPv6, and to the A record's address when IPv6 refuses. `hello_web_events6_qemu`
+  (`tests/events_qemu_test.py --ipv6`, x86-64 and AArch64), that image on the UEFI host in
+  an IPv6 lab whose lease names no DNS server: `upstream.test` asked of the DNS server
+  stateless DHCPv6 names, fetched over IPv6 from the SLAAC address, then over IPv4 once
+  the upstream listens on IPv4 alone. `hello_web_uncovered_linux`
+  (`tests/uncovered_linux_test.py`), the program built with `HELLO_EVENTS_UNCOVERED`: the
+  Linux host panics at start, its leaf not covering `uncovered.local`, and serves nothing.
+  `hello_web_events6_twin` (`sim/events6_twin_test.cpp`, 5 cases), that program on the
+  simulated host: a dual-stack fetch's AAAA and A lookups both the fetch's children, a
+  name with an AAAA record alone fetched over IPv6 from the SLAAC address, one with an A
+  record alone over IPv4, with no DHCPv6 server the lease's DNS server at its mapped
+  address, and on an IPv6-only segment the DNS server DHCPv6 names.
+  `hello_web_events_refused_0` to `_2` (`tests/events_refused.cpp`, compile-only):
+  `host_events` takes a sink with the two-argument UTC setters or none, and refuses one
+  whose `set_utc_offset` or `set_approximate_utc_offset` takes the offset alone.
+  `hello_web_display_out` (`tests/display_out_test.cpp`, 2 cases): the UEFI host's
+  `web_host::display_out` under `host_events` hands each clock change (the RTC's time,
+  then NTP's) to the display's marked sink with its instant, so a line logged before NTP's
+  time and drawn after it keeps the RTC's marked time; without a display nothing is drawn.
   `hello_web_console_queue` (`tests/console_queue_test.cpp`, 5 cases): the UEFI console's
   queue holds the option's `console_records` from the page heap and gives them back, none
   for 0 or an option that is not valid, and the option's `valid()` takes 1 to the most a

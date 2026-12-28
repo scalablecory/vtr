@@ -78,11 +78,13 @@ What each test covers, the evidence behind the README's Verification.
   held at the router's call bound by a body route's handler after its body is read and by
   a bodyless route of the table, the source holding none after (14 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
-  field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
-  its timeout decided per get, a stop, no arena room, a refused target, an empty pool, a
+  field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and its
+  timeout decided per get, a stop, no arena room, a refused target, an empty pool, a
   `fetch_hook` hearing a get's start with its cause, its connection and its end once (and
   no step for one that never connects), a reported get's connect given the get's own
-  operation and an unreported one's none (17 cases).
+  operation and an unreported one's none, and a reported get's connect watched: the hook
+  hears the SYN-ACK's wait until the initial RTO, and none through a connector without
+  `connect_watched` (18 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
   Accept, a quoted-pair, a token's every tchar and no other byte, the word-at-a-time

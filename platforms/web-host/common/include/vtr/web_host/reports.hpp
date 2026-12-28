@@ -302,6 +302,9 @@ template <class Hook, class Events>
   hook.ended = [](void* self, auto& trace, const auto* got) noexcept {
     static_cast<Events*>(self)->fetch_ended(trace, got);
   };
+  hook.connect_waiting = [](void* self, auto& trace, auto until) noexcept {
+    fetch_connect_waiting(*static_cast<Events*>(self), trace, until); // tcp_waits.hpp
+  };
   return hook;
 }
 

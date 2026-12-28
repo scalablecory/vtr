@@ -559,6 +559,12 @@ an image on this host for a file that calls `run_services` itself.
   as wait records: the handshake's for the client's flights until its deadline, the
   connection's for the rest of a TLS record and that wait's end (decision 0244 amendment
   A4).
+- `common/include/vtr/web_host/tcp_waits.hpp`: `fetch_connect_waiting`, `send_waiting`:
+  what a TCP connection's operations wait on, as wait records on the operation live then: a
+  fetch's for the SYN-ACK until its retransmission timer (from `web::fetch_hook`), a
+  request's whose response the transport holds unsent for the peer's window or for
+  acknowledgments (from `connection_watch::waits_on`, at the "sending" step), each with
+  its timer's deadline (decision 0244 amendment A4).
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
 - `common/include/vtr/web_host/ntp_option.hpp`: `web::ntp`, `web::ntp_settings`.
 - `common/include/vtr/web_host/ntp_service.hpp`: `ntp_service`, the NTP client, pool and
