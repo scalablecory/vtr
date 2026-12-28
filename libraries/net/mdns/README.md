@@ -185,10 +185,13 @@ what to send, what is new and when to look again. A responder's observer with
   search for a printer that sends its address with its name is no sooner for it. That is
   believed for as long as the record says, for two minutes at the most, for each of these
   by itself, and never against a record that is known and alive. Then the part is asked
-  for again, a text twice: anybody in the network can send such a record. An NSEC of
-  another form than the one that the standard asks everybody to read is passed over.
-- A text that nobody sends is asked for twice, and then counts as empty for good, until
-  one comes: a device that has none is not asked all day.
+  for again, a text twice: anybody in the network can send such a record. So a device
+  that answers each time that it has no text is asked some 28 times a day. In the second
+  after its goodbye a record counts as alive: a device that takes one back and denies it
+  in one message is asked for it once more. An NSEC of another form than the one that the
+  standard asks everybody to read is passed over.
+- A text that nobody sends is asked for twice, and then counts as empty until one comes: a
+  device that has none is not asked all day, also when an NSEC says later that it has one.
 - A host is asked for once, however many services are there. One that said only an address
   which it gave itself (169.254.x.x, `fe80::`) is asked twice whether it has others.
 - A service is told of once it is whole: name, host, port and an address. A goodbye counts
@@ -345,7 +348,7 @@ constructor and `set_services` do not throw.
   (`tests/mdns_browse_hosts_test.cpp`); `addresses_in`; the entries of a text
   (`tests/mdns_text_test.cpp`); who gets a place or memory that is free again, and what
   many addresses cost (`tests/mdns_browse_places_test.cpp`); what an owner says that it
-  has not (`tests/mdns_browse_none_test.cpp`) (110 cases).
+  has not (`tests/mdns_browse_none_test.cpp`) (111 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that

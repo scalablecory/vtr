@@ -327,7 +327,8 @@ void browse_table<Memory, Note>::on_types_there(std::span<const std::byte> messa
   if (!there)
     return;
   const bool goodbye = detail::is_goodbye(rr.ttl);
-  // Whether a part is believed not to be there; `known`: there is one, whatever this says.
+  // Whether a part is believed not to be there; `known`: there is one, whatever this says, also in
+  // the second after its goodbye. Else a stranger's goodbye and denial would hide it for longer.
   const auto believe_none = [&](detail::missing_part& part, std::uint16_t type, bool known) {
     const bool none = !goodbye && !there->has(type) && !known;
     if (none)
@@ -344,10 +345,9 @@ void browse_table<Memory, Note>::on_types_there(std::span<const std::byte> messa
   service* const s = find(rr.rname);
   if (s == nullptr)
     return;
-  believe_none(s->parts[0], dns::type_srv, s->srv.stays(now));
+  believe_none(s->parts[0], dns::type_srv, s->srv.alive(now));
   bool another = false;
-  if (believe_none(s->parts[1], dns::type_txt, s->said.stays(now)) &&
-      (s->said.leaving || lacks_text(*s, now))) {
+  if (believe_none(s->parts[1], dns::type_txt, s->said.alive(now)) && lacks_text(*s, now)) {
     another = !detail::says_nothing({s->text_data, s->text_size}); // the last one
     if (another)
       (void)keep_text(*s, {}); // that takes no memory

@@ -78,7 +78,6 @@ struct record_life {
   bool leaving = false; // it said goodbye, or another took its place: its last second
 
   [[nodiscard]] bool alive(time::instant now) const noexcept { return now < until; }
-  [[nodiscard]] bool stays(time::instant now) const noexcept { return alive(now) && !leaving; }
 
   // Heard with this time to live. The next question is the caller's to plan.
   void believe(std::uint32_t seconds, time::instant now) noexcept {

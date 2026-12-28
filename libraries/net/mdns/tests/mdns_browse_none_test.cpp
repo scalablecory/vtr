@@ -306,18 +306,60 @@ TEST_CASE("mdns-browse-none: whoever says, unsays and repeats what a name has no
   CHECK(asked > 300u * 3 * 5);
 }
 
-TEST_CASE("mdns-browse-none: an address that says goodbye in the message that denies it is not "
-          "asked for meanwhile") {
-  follower f(with({}));
-  f.hear(half().ptr(service, 86400).srv(service, host, 631, 86400).a(host, laser, 86400));
-  f.run(seconds(5));
-  f.hear(message().a(host, laser, 0).has_only(host_name, {}));
-  const instant heard = f.now;
-  f.run(milliseconds(119'990));
-  CHECK_EQ(f.news.size(), 2u);
-  CHECK_EQ(how_often(f, host_name, dns::type_a, heard), 0u);
-  f.run(seconds(1));
-  CHECK_EQ(how_often(f, host_name, dns::type_a, heard), 1u);
+TEST_CASE(
+    "mdns-browse-none: a goodbye and a denial in one message hide nothing for longer than the "
+    "goodbye alone") {
+  for (const bool denies : {false, true}) {
+    follower f(with({.texts = true}));
+    f.hear(half()
+               .ptr(service, 86400)
+               .srv(service, host, 631, 86400)
+               .a(host, laser, 86400)
+               .txt(service, "\x01x", 86400));
+    f.run(seconds(5));
+    message forged;
+    forged.a(host, laser, 0).txt(service, "\x01x", 0);
+    if (denies)
+      forged.has_only(host_name, {}).has_only(service, {dns::type_srv});
+    f.hear(forged, 66);
+    CHECK_EQ(text_of(f), "\x01x");
+    const instant heard = f.now;
+    f.run(milliseconds(1150));
+    CHECK_EQ(how_often(f, host_name, dns::type_a, heard), 1u);
+    CHECK_EQ(how_often(f, service, dns::type_txt, heard), 1u);
+  }
+}
+
+TEST_CASE("mdns-browse-none: a message that gives a record, takes it back and denies it, again and "
+          "again, brings neither questions nor news") {
+  for (const bool is_text : {false, true}) {
+    follower f(with({.texts = true}));
+    f.hear(half()
+               .ptr(service, 86400)
+               .srv(service, host, 631, 86400)
+               .a(host, laser, 86400)
+               .txt(service, "\x01x", 86400));
+    f.run(seconds(5));
+    const instant heard = f.now;
+    for (int i = 0; i < 77; ++i) {
+      message m;
+      if (is_text)
+        m.txt(service, "\x01x")
+            .txt(service, "\x01x", 0)
+            .has_only(service, {})
+            .has_only(service, {dns::type_srv, dns::type_txt});
+      else
+        m.a(host, laser)
+            .a(host, laser, 0)
+            .has_only(host_name, {})
+            .has_only(host_name, {dns::type_a});
+      f.hear(m, 66);
+      f.run(milliseconds(130));
+    }
+    CHECK_EQ(how_often(f, service, dns::type_txt, heard), 0u);
+    CHECK_EQ(how_often(f, host_name, dns::type_a, heard), 0u);
+    CHECK_EQ(f.news.size(), 1u);
+  }
 }
 
 TEST_CASE("mdns-browse-none: a pointer whose name has no place is left alone, and complete as soon "

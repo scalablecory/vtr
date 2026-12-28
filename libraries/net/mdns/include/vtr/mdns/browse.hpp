@@ -359,10 +359,10 @@ private:
           return true;
       return false;
     }
-    // Whether it has an address of this kind, 0 IPv4 and 1 IPv6, that has not said goodbye.
+    // Whether it has an address of this kind, 0 IPv4 and 1 IPv6.
     [[nodiscard]] bool has_kind(std::size_t kind, time::instant now) const noexcept {
       for (const host_address* a = addresses; a != nullptr; a = a->next)
-        if (a->address.is_v4_mapped() == (kind == 0) && a->life.stays(now))
+        if (a->address.is_v4_mapped() == (kind == 0) && a->life.alive(now))
           return true;
       return false;
     }
