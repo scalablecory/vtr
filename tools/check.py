@@ -129,9 +129,12 @@ reach them, each named with its reason (tools/gate_reach.py): it is for a batch 
 a finished item needs `gate NAME`. `precheck` runs what a gate fails late or often on and no test.
 `--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, consumer, models,
 sizes, careless and probe (naming standalone runs it whatever changed), to rerun what failed; its
-last line names the steps that ran, never "all steps passed". A gate of several components ends with
-a line per component, naming the steps it failed (`tests linux-clang`, `release`, `standalone`). The
-default preset is linux-gcc.
+last line names the steps that ran, never "all steps passed".
+`--only lint,release,careless,examples` is the short gate of a component of which only examples and
+guides changed, and refuses any other: `examples` runs the tests that such a change reaches, on
+linux-asan (tools/gate_examples.py). A gate of several components ends with a line per component,
+naming the steps it failed (`tests linux-clang`, `release`, `standalone`). The default preset is
+linux-gcc.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor

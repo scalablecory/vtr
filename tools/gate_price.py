@@ -37,6 +37,10 @@ from mutate import times as mutate_times  # noqa: E402  the repository's other c
 # which a component of several is better gated before the end (.claude/agents/vtr-worker.md, "More
 # changes between tests").
 LIMIT, NEAR = 20 * 60, 15 * 60
+# How many times its likely time a step may take that never ran here. Of the 11 checkouts with
+# records on 2026-12-27, one took 1.93 times the price of its first steps and the others 0.67 to
+# 1.73; gates that somebody stopped left no record, one of over 2.6 times among them.
+COLD = 2
 # The steps whose first time is mostly a build, and the most jobs that make one shorter here.
 BUILDS = ('tests', 'link', 'standalone', 'consumer', 'models', 'sizes')
 MOST_JOBS = 8
@@ -89,6 +93,7 @@ class Times:
             others = [] if gate_record.WHERE else mutate_times.worktrees(root)
         now, tidy = now or present(), tidy or processors.tidy_jobs()
         self.own = kept(root, now, tidy)
+        self.built = gate_record.load(root, 'warm.json')  # tools/warm.py's BUILT
         # step: the oldest time that each other checkout kept, and the middle one of the rest
         self.first, self.later = {}, {}
         for other in others:
@@ -137,6 +142,19 @@ class Times:
     def likely(self, steps):
         return self.sum(steps)[2]
 
+    def cold(self, steps):
+        """The `steps` that never ran in this checkout and that `check.py warm` did not build
+        either, when they are most of those with a price; else none."""
+        found = {s for s in steps if not self.own.get(s) and self.of(s) and
+                 not (s.startswith('tests ') and
+                      s.split(' ', 2)[2] in self.built.get(s.split()[1], ()))}
+        return found if 2 * len(found) > sum(bool(self.of(s)) for s in steps) else set()
+
+    def cost(self, steps, cold):
+        """The seconds that a gate goes by: the likely ones, and of a step in `cold` the most."""
+        return sum(max(t[1], COLD * t[2]) if s in cold else t[2]
+                   for s, t in ((s, self.of(s)) for s in steps) if t)
+
     def guessed(self, steps):
         """How many of `steps` no gate timed, so that they have the time of another preset or of
         other components: one with many programs takes several times that."""
@@ -165,7 +183,13 @@ def line(times, steps):
         return 'estimate: none, %d of %d steps were never timed: %s' % (
             len(unknown), len(steps), gate_reach.list_some(unknown, 4))
     say = gate_progress.seconds
-    text = 'estimate: %s for %d steps' % (say(likely) if say(low) == say(high) else
+    cold = times.cold(steps)
+    if cold:  # "likely 11 min" was read here, of a gate that was stopped after 29
+        return 'estimate: %s to %s for %d steps, and the upper one counts: %d of them never ran ' \
+               'here%s' % (say(likely), say(times.cost(steps, cold)), len(steps), len(cold),
+                           ', and %s, never timed' % gate_reach.list_some(unknown, 4)
+                           if unknown else '')
+    text ='estimate: %s for %d steps' % (say(likely) if say(low) == say(high) else
                                           'likely %s (%s to %s)' % (say(likely), say(low),
                                                                     say(high)), len(steps))
     guessed = times.guessed(steps)
@@ -183,25 +207,30 @@ def line(times, steps):
 def heaviest(times, steps, each):
     """The component of several that takes longest, when `steps` may take over NEAR, else None: it
     goes first on its own, beside work on the others. `each`: as for `over`."""
-    if len(each) < 2 or times.sum(steps)[1] <= NEAR:
+    most = max(times.sum(steps)[1], times.cost(steps, times.cold(steps)))
+    if len(each) < 2 or most <= NEAR:
         return None
     return max(each, key=lambda n: times.likely(each[n]))
 
 
 def over(times, steps, each):
-    """None when `steps` likely fit in LIMIT; else (why the gate does not start, the components
-    of a part of it that fits, the rest). `each`: {component: its own steps}; every call runs
-    those of `steps` that are nobody's."""
-    if times.likely(steps) <= LIMIT:
+    """None when `steps` fit in LIMIT by their `cost`; else (why the gate does not start, the
+    components of a part of it that fits, the rest). `each`: {component: its own steps}; every call
+    runs those of `steps` that are nobody's."""
+    cold = times.cold(steps)
+
+    def cost(some):
+        return times.cost(some, cold)
+    if cost(steps) <= LIMIT:
         return None
-    dear = sorted(steps, key=lambda s: -times.likely([s]))[:3]
-    why = 'likely over the %d minutes for the end of a batch; the longest steps: %s' % (
-        LIMIT // 60, ', '.join('%s %s' % (s, gate_progress.seconds(times.likely([s])))
-                               for s in dear))
-    seconds = times.likely(set(steps) - {s for own in each.values() for s in own})
+    dear = sorted(steps, key=lambda s: -cost([s]))[:3]
+    why = '%s over the %d minutes for the end of a batch; the longest steps: %s' % (
+        'most of its steps never ran here, so perhaps' if cold else 'likely', LIMIT // 60,
+        ', '.join('%s %s' % (s, gate_progress.seconds(cost([s]))) for s in dear))
+    seconds = cost(set(steps) - {s for own in each.values() for s in own})
     part = []
     for name, own in each.items():
-        if seconds + times.likely(own) <= LIMIT:
-            seconds += times.likely(own)
+        if seconds + cost(own) <= LIMIT:
+            seconds += cost(own)
             part.append(name)
     return why, part, [n for n in each if n not in part]
