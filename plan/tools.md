@@ -2965,6 +2965,9 @@ Done:
   monitor saves (`pmemsave`) before and after 4 s of `wrk`, and a script that names the
   callers with the image's symbols. It found that `format_decimal` filled nothing, 30
   times a request, which no profile had shown. (A worker's wish, 2026-12-28.)
+  - [ ] `insn.py` and `collect.py --ab` end with a line of the number of rows, the median
+    and the two extremes by name: a cut output lost its first rows, and a wrong sentence
+    was written from the rest.
 - [ ] **N170.** From the self-review of a secret that a program keeps (2026-12-28).
   - [ ] The gate of a component whose public header changed compiles its users on
     linux-gcc and runs nothing: `net-linux` leaked the name `vtr::secrets` into each

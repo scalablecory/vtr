@@ -96,6 +96,15 @@ A batch for speed begins with a profile of what a person waits for, limits on th
 instructions of every benchmark (`vtr_benchmark(... COUNTS ...)`), and the question which
 ordinary inputs take the slowest path; the first change comes after them.
 
+A finding that rests on a guess goes in this order: count how often it happens on the path
+that matters; bound what it can gain at most (the count times the cost of one); disassemble
+what the count names; try a change only when the bound is over the item's threshold. Where
+no bound is possible (a compiler's option), try it once: two numbers, then stop. Which rows
+decide, and how (the median of all), is written down before the first run.
+
+When an output says that a part of it was left out, read its file before you write a
+sentence about the run, in a message too.
+
 Before changing an allocator or pool, trace each of its `*_bench` loops through the new
 design on paper (which path each allocate and free takes, which counts cross a threshold):
 an alloc/free pair that empties a chunk, or a spare reset on every use, shows there before
