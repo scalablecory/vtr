@@ -9,8 +9,9 @@ Standard output must equal EXPECTED line for line and the exit status must be 0,
 EXPECTED, `...` stands for any text within its line (a time, an address), and a line that is
 only `...` for any lines, none included. Standard error passes through, uncompared.
 
-An EXPECTED with no word outside its `...` checks nothing and is refused. `--write` refuses
-to replace a file that holds `...`: edit that one by hand.
+An EXPECTED with no word outside its `...` checks nothing and is refused. `--write` keeps each
+`...` whose line still matches what is printed, and one that is a line where the lines around it
+do; it names the others, whose lines hold what this one run printed: put the `...` back by hand.
 
 A COMMAND that cannot run on this machine exits with 77 after a last line `SKIP: why`, and so
 does this; the test's SKIP_RETURN_CODE has to be 77 then, or it fails.
@@ -28,6 +29,7 @@ import subprocess
 import sys
 
 ANY = '...'
+LOST = 'run_example: a `...` lost its place: '  # what --write says before the old line
 SHOWN = 80  # lines of a difference shown
 SKIPPED = 77  # the exit status of a skipped test
 
@@ -86,6 +88,42 @@ def difference(expected, printed):
     return out[:SHOWN] + (['(%d more lines)' % (len(out) - SHOWN)] if len(out) > SHOWN else [])
 
 
+def renewed(expected, printed):
+    """(the printed text with each `...` of `expected` whose line still matches, or between whose
+    neighbors nothing else stands; the lines with one that have no place in it any more)."""
+    want, got = lines_of(expected), lines_of(printed)
+    if matches(expected, printed):
+        return expected, []
+
+    def same(i, j):
+        return want[i].strip() != ANY and line_matches(want[i], got[j])
+    # longest[i][j]: how many lines of want[i:] and got[j:] are the same, in order.
+    longest = [[0] * (len(got) + 1) for _ in range(len(want) + 1)]
+    for i in reversed(range(len(want))):
+        for j in reversed(range(len(got))):
+            longest[i][j] = longest[i + 1][j + 1] + 1 if same(i, j) else max(
+                longest[i + 1][j], longest[i][j + 1])
+    pairs, i, j = [(-1, -1)], 0, 0
+    while i < len(want) and j < len(got):
+        if same(i, j):
+            pairs.append((i, j))
+            i, j = i + 1, j + 1
+        elif longest[i + 1][j] >= longest[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    out, lost = [], []
+    for (i, j), (next_i, next_j) in zip(pairs, pairs[1:] + [(len(want), len(got))]):
+        between = want[i + 1:next_i]
+        if between and all(line.strip() == ANY for line in between):
+            out += between
+        else:
+            out += got[j + 1:next_j]
+            lost += [line for line in between if ANY in line]
+        out += want[next_i:next_i + 1]
+    return '\n'.join(out) + '\n', lost
+
+
 def read(path):
     try:
         with open(path, encoding='utf-8') as f:
@@ -105,16 +143,17 @@ def main(argv=None):
     ap.add_argument('command', nargs='+', metavar='COMMAND')
     a = ap.parse_args(argv)
     expected = read(a.expected)
-    if a.write and expected is not None and ANY in expected:
-        print('run_example: %s holds `%s`: edit it by hand' % (a.expected, ANY))
-        return 2
     if not a.write and expected is None:
         print('run_example: no file %s; write it with `run_example.py --write`' % a.expected)
         return 2
     if not a.write and checks_nothing(expected):
         print('run_example: %s holds no word that the output must have' % a.expected)
         return 2
-    p = subprocess.run(a.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    # Who runs the test may set it for the tests' scripts (check.py does), and a reader's shell has
+    # none: with it Python's web server says a line more, and a driver's prints come before those of
+    # the program that it starts.
+    env = {k: v for k, v in os.environ.items() if k != 'PYTHONUNBUFFERED'}
+    p = subprocess.run(a.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env)
     printed = p.stdout.decode('utf-8', 'replace')
     if emulated(a.command):
         printed = without_qemu(printed)
@@ -127,9 +166,14 @@ def main(argv=None):
         print('run_example: exit status %d, not %d' % (p.returncode, a.status))
         return 1
     if a.write:
+        text, lost = '\n'.join(lines_of(printed)) + '\n', []
+        if ANY in (expected or ''):
+            text, lost = renewed(expected, printed)
         with open(a.expected, 'w', encoding='utf-8') as f:
-            f.write('\n'.join(lines_of(printed)) + '\n')
+            f.write(text)
         print('run_example: wrote %s; read it before you commit it' % a.expected)
+        for line in lost:
+            print('%s%s' % (LOST, line))
         return 0
     if matches(expected, printed):
         print(printed, end='')

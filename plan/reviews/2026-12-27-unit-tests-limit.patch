@@ -1,0 +1,138 @@
+diff --git a/tools/ci/unit_tests.py b/tools/ci/unit_tests.py
+index 2ae967a..126ad3e 100755
+--- a/tools/ci/unit_tests.py
++++ b/tools/ci/unit_tests.py
+@@ -32,19 +32,35 @@ import glob
+ import json
+ import os
+ import re
++import signal
+ import subprocess
+ import sys
+ import tempfile
+ import time
+ 
+ HERE = os.path.dirname(os.path.abspath(__file__))
+-sys.path.insert(0, HERE)
++sys.path[:0] = [HERE, os.path.dirname(HERE)]
+ import deps_reach  # noqa: E402
++from mutate import contain  # noqa: E402
+ 
+ OPENED = os.path.join(HERE, 'opened')
+ AT_ONCE = 8  # more gain nothing: the longest file is as long as the rest eight abreast
+ RAN = re.compile(r'^Ran (\d+) tests? in ', re.M)
+ SELECTOR = 'tools/ci/'  # a change here may change what is recorded or selected
++TIMES = 10
++LEAST, MOST, UNKNOWN = 60, 600, 300  # seconds
++# `python3 -m unittest`, which writes every thread's stack to its output after argv[1] seconds:
++# from a thread that needs no lock of Python's, so also when a test hangs in a system call.
++START = '''import faulthandler, sys
++faulthandler.dump_traceback_later(float(sys.argv.pop(1)))
++from unittest import main
++sys.argv[0] = 'python3 -m unittest'
++main(module=None)'''
++
++
++def limit(usual, times=TIMES, least=LEAST, most=MOST, unknown=UNKNOWN):
++    """How many seconds a test file has that took `usual` when it last passed, or None."""
++    return unknown if usual is None else min(most, max(least, times * usual))
+ 
+ 
+ def jobs(cores=None):
+@@ -85,25 +101,39 @@ def write_times(path, times):
+     write_json(path, times)
+ 
+ 
+-def run_file(directory, name, env):
++def run_file(directory, name, env, seconds, usual=None):
+     """(status, tests run, seconds, output) of one test file, run in an empty directory:
+-    a program it starts where it was started reads nothing of the checkout by chance."""
++    a program it starts where it was started reads nothing of the checkout by chance. It is
++    ended after `seconds`; `usual` is what it took when it last passed."""
+     start = time.monotonic()
+-    with tempfile.TemporaryDirectory(prefix='vtr-unit-') as cwd:
+-        p = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-q', '-s',
+-                            directory, '-p', name], env=dict(env, VTR_OPENED_BY=name),
+-                           text=True, cwd=cwd, stdin=subprocess.DEVNULL,
+-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors='replace')
+-    ran = RAN.findall(p.stdout)
+-    return p.returncode, int(ran[-1]) if ran else 0, time.monotonic() - start, p.stdout
+-
+-
+-def run_all(directory, names, env, at_once, times):
++    # The output goes to a file: a pipe is read until the last process that holds it has ended.
++    with tempfile.TemporaryDirectory(prefix='vtr-unit-') as cwd, tempfile.TemporaryFile(
++            'w+', encoding='utf-8', errors='replace') as said:
++        try:
++            status = contain.run(
++                [sys.executable, '-c', START, str(seconds), 'discover', '-q', '-s', directory,
++                 '-p', name], timeout=seconds + 2, env=dict(env, VTR_OPENED_BY=name), cwd=cwd,
++                stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT).returncode
++        except subprocess.TimeoutExpired:
++            status = None
++        said.seek(0)
++        out = said.read()
++    took = time.monotonic() - start
++    if status is None:
++        out += '\n[FAIL] %s was ended after %.0f s: %s. Above is what it was doing.' % (
++            name, took, 'it never passed here, and such a file has %g s' % seconds
++            if usual is None else 'it took %.1f s when it last passed' % usual)
++    ran = RAN.findall(out)
++    return 1 if status is None else status, int(ran[-1]) if ran else 0, took, out
++
++
++def run_all(directory, names, env, at_once, times, limit_of=limit):
+     """{name: run_file's result}; the output of a file that fails is printed at once."""
+     results = {}
+     with concurrent.futures.ThreadPoolExecutor(at_once) as pool:
+         longest = sorted(names, key=lambda n: (-times.get(n, float('inf')), n))
+-        started = {pool.submit(run_file, directory, n, env): n for n in longest}
++        started = {pool.submit(run_file, directory, n, env, limit_of(times.get(n)),
++                               times.get(n)): n for n in longest}
+         for done in concurrent.futures.as_completed(started):
+             name = started[done]
+             results[name] = status, ran, seconds, out = done.result()
+@@ -195,7 +225,7 @@ def tests_of(directory, names, files):
+ 
+ 
+ def main(argv, root=deps_reach.ROOT, listed=deps_reach.DOCUMENT_TESTS, at_once=None,
+-         env=os.environ):
++         env=os.environ, limit_of=limit):
+     directory = os.path.join(root, 'tools', 'tests')
+     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(directory, 'test_*.py')))
+     gone = sorted(set(listed) - set(names))
+@@ -230,11 +260,12 @@ def main(argv, root=deps_reach.ROOT, listed=deps_reach.DOCUMENT_TESTS, at_once=N
+         run_env = dict(env, VTR_OPENED_LOG=log, VTR_OPENED_ROOT=root,
+                        PYTHONPATH=os.pathsep.join(
+                            [OPENED] + [p for p in [env.get('PYTHONPATH')] if p]))
+-        results = run_all(directory, names, run_env, at_once, times)
++        results = run_all(directory, names, run_env, at_once, times, limit_of)
+         found = reads(log)
+     finally:
+         os.unlink(log)
+-    write_times(kept, {**times, **{n: round(r[2], 2) for n, r in results.items()}})
++    write_times(kept, {**times, **{n: round(r[2], 2) for n, r in results.items()
++                                   if not r[0] and r[1]}})
+     for name, (status, ran, _, _) in results.items():
+         entry = found.get(name, {'reads': set(), 'dirs': set(), 'whole': []})
+         record[name] = {'passed': not status and bool(ran), 'reads': sorted(entry['reads']),
+@@ -254,5 +285,19 @@ def main(argv, root=deps_reach.ROOT, listed=deps_reach.DOCUMENT_TESTS, at_once=N
+     return 0 if results and not bad and not extra else 1
+ 
+ 
++def interrupted(*_):
++    """On a Ctrl-C, or commit_checks.py's, which reaches this process alone: passed on to the tests
++    that run, for each clears up after itself then. Their supervisors, each the first of its
++    session, go on until they have ended."""
++    for pid in contain.descendants():
++        try:
++            if os.getsid(pid) != pid:
++                os.kill(pid, signal.SIGINT)
++        except OSError:
++            pass  # it has ended
++    raise KeyboardInterrupt
++
++
+ if __name__ == '__main__':
++    signal.signal(signal.SIGINT, interrupted)
+     sys.exit(main(sys.argv[1:]))

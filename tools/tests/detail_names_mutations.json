@@ -1,0 +1,11 @@
+[
+ {"file": "tools/lint/detail_names.py", "why": "two components with one name pass", "from": "    return 1 if two else 0", "to": "    return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_detail_names.py"},
+ {"file": "tools/lint/detail_names.py", "why": "a name outside detail counts", "from": "DETAIL.search(d.space) and", "to": "True and", "cmd": "python3 -m unittest -q -f tools/tests/test_detail_names.py"},
+ {"file": "tools/lint/detail_names.py", "why": "a member of a class counts as a name of the namespace", "from": "            if d.scope == 'namespace' and", "to": "            if", "cmd": "python3 -m unittest -q -f tools/tests/test_detail_names.py"},
+ {"file": "tools/lint/detail_names.py", "why": "functions that no compiler mixes up are a clash", "from": "                    and (count == many or None in (count, many)):", "to": "                    and True:", "cmd": "python3 -m unittest -q -f tools/tests/test_detail_names.py"},
+ {"file": "tools/lint/detail_names.py", "why": "a value beside a function is none", "from": "(count == many or None in (count, many))", "to": "(count == many)", "cmd": "python3 -m unittest -q -f tools/tests/test_detail_names.py"},
+ {"file": "tools/lint/detail_names.py", "why": "a library for Linux clashes with its twin for Windows", "from": "SYSTEM = re.compile(r'-(?:linux|windows)$')", "to": "SYSTEM = re.compile(r'-(?:linux)$')", "cmd": "python3 -m unittest -q -f tools/tests/test_detail_names.py"},
+ {"file": "tools/lint/detail_names.py", "why": "only the first of a component's overloads is compared", "from": "        for other, there, many in places[:i]:", "to": "        for other, there, many in places[:i][:1]:", "cmd": "python3 -m unittest -q -f tools/tests/test_detail_names.py"},
+ {"file": "tools/lint/cxx.py", "why": "a namespace opened in two steps has the inner one's name alone", "from": "for e in stack if e[0] == 'namespace')))", "to": "for e in stack[-1:] if e[0] == 'namespace')))", "cmd": "python3 -m unittest -q -f tools/tests/test_detail_names.py"},
+ {"file": "tools/gate_checks.py", "why": "a precheck does not look for the names", "from": "    if headers:  # of the whole tree", "to": "    if False:  # of the whole tree", "cmd": "python3 -m unittest -q -f tools/tests/test_check_gate.py"}
+]

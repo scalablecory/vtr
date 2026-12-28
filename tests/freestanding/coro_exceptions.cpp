@@ -19,7 +19,9 @@
 //   propagates through an await: twenty-two live, and nothing fails;
 // - cancel: a sleep a deadline cancels returns `canceled` as a value up two frames;
 // - parameter: an object passed by value lives as long after its call as `task`'s await
-//   relies on (coro/task.hpp's parameter_outlives_call).
+//   relies on (coro/task.hpp's parameter_outlives_call);
+// - quiet: a program that exec::run(machine, launch) runs ends beside an exec::quiet_timer,
+//   which it did not wait for.
 //
 // With VTR_CORO_EXCEPTIONS_FATAL defined the image runs those, then one case that must
 // panic, printing its first line: 1, a spawned task's escaping exception (the panic names
@@ -35,6 +37,8 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/cxxabi/abi.hpp>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/launch.hpp>
+#include <vtr/exec/quiet_timer.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/platform/platform.hpp>
@@ -396,6 +400,34 @@ bool parameter_case() {
   return ok;
 }
 
+// The stepped clock with its waiting, as exec::run takes a machine.
+struct step_machine : step_source {
+  [[nodiscard]] instant now() const noexcept { return clock->at; }
+};
+
+// Two quiet timers: one that is due while the program sleeps, and one long after it.
+task<int> beside_quiet_timers(vtr::exec::executor& ex, int* fired) {
+  constexpr auto counts = [](void* count) noexcept { ++*static_cast<int*>(count); };
+  vtr::exec::quiet_timer soon(ex, fired, counts), late(ex, fired, counts);
+  soon.arm(ex.now() + milliseconds(2));
+  late.arm(ex.now() + milliseconds(5000));
+  (void)co_await ex.sleep_for(milliseconds(4));
+  co_return static_cast<int>(ex.armed_timers());
+}
+
+bool quiet_case() {
+  step_clock clock;
+  step_machine machine{{&clock}};
+  int fired = 0;
+  const int awaited = vtr::exec::run(
+      machine, [&](vtr::exec::executor& ex) { return beside_quiet_timers(ex, &fired); });
+  const bool ok = awaited == 0 && fired == 1 && clock.at.ns == milliseconds(4).ns;
+  vtr::platform::print("coro quiet %s: the program ended at %d ms, with %d timer(s) fired\n",
+                       ok ? "ok" : "FAILED", static_cast<int>(clock.at.ns / milliseconds(1).ns),
+                       fired);
+  return ok;
+}
+
 int fatal_case(int) {
   env e;
   vtr::platform::print("coro fatal: an exception escapes a spawned task\n");
@@ -414,6 +446,7 @@ int vtr::platform::app_main() noexcept {
   ok = held_case() && ok;
   ok = cancel_case() && ok;
   ok = parameter_case() && ok;
+  ok = quiet_case() && ok;
   if (VTR_CORO_EXCEPTIONS_FATAL != 0)
     return fatal_case(VTR_CORO_EXCEPTIONS_FATAL);
   vtr::platform::print("coro exceptions %s\n", ok ? "ok" : "FAILED");

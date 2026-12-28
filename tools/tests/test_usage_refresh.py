@@ -73,15 +73,17 @@ class Refresh(test_usage.Tree):
             self.assertEqual(len(self.calls), calls)
             self.assertFalse((self.d / 'examples/a.out').exists())
 
-    def test_an_output_with_dots_is_compared_and_never_written(self):
+    def test_an_output_keeps_its_dots_and_those_without_a_place_are_told(self):
         self.write(X + '/examples/a.out', 'at ...\n')
         self.example('a.out', 'print("at 5")')
         self.assertTrue(self.refresh())
+        self.assertEqual((self.out('a.out'), self.lines), ('at ...\n', []))
         self.tests.clear()
         self.example('a.out', 'print("on 5")')
-        self.assertFalse(self.refresh())
-        self.assertEqual(self.out('a.out'), 'at ...\n')
-        self.assertIn('edit it by hand', self.lines[-1])
+        self.assertTrue(self.refresh())
+        self.assertEqual(self.out('a.out'), 'on 5\n')
+        self.assertIn('a.out is new: read it', self.lines[0])
+        self.assertEqual(self.lines[1:], ['run_example: a `...` lost its place: at ...'])
 
     def test_a_program_that_fails_writes_nothing_and_the_others_still_run(self):
         self.write(X + '/examples/a.out', 'old\n')

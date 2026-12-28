@@ -1,0 +1,13 @@
+[
+ {"file": "tools/once.py", "why": "the second value of an option wins in silence", "from": "        if self.parsed is namespace and before != values:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/once.py", "why": "the same value twice is refused", "from": " and before != values:", "to": ":", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/once.py", "why": "a parser's second use remembers its first", "from": "self.parsed is namespace", "to": "self.parsed", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/once.py", "why": "the options of a subcommand are not looked at", "from": "                refuse_two(one)", "to": "                pass", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/once.py", "why": "nobody says that several go with commas", "from": "            if ',' in str(self.metavar) and", "to": "            if False and", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/check.py", "why": "check.py takes the last -p", "from": "once.refuse_two(ap).parse_args", "to": "ap.parse_args", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/footprint/footprint.py", "why": "footprint.py takes the last -p", "from": "once.refuse_two(ap).parse_args", "to": "ap.parse_args", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/merge.py", "why": "merge.py takes the last -p", "from": "once.refuse_two(ap).parse_args", "to": "ap.parse_args", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/probe.py", "why": "probe.py takes the last --cxx", "from": "once.refuse_two(ap).parse_args", "to": "ap.parse_args", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/usage/usage.py", "why": "usage.py takes the last --batch", "from": "once.refuse_two(ap).parse_args", "to": "ap.parse_args", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"},
+ {"file": "tools/mutate/cli.py", "why": "mutate.py takes the last -p", "from": "once.refuse_two(ap).parse_intermixed_args", "to": "ap.parse_intermixed_args", "cmd": "python3 -m unittest -q -f tools/tests/test_once.py"}
+]

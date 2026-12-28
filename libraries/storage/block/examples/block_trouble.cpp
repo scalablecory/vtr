@@ -4,13 +4,12 @@
 
 #include <cstdio>
 #include <exception>
-#include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/coro/detached.hpp>
 
-using disk_type = vtr::block::memory_device<>;
+using disk_type = vtr::block::simulated_disk;
 
-vtr::task<void> save(disk_type& disk, std::span<std::byte> image) {
+vtr::task<void> save(disk_type& disk, std::span<const std::byte> image) {
   try {
     co_await write_image(disk, image);
     std::puts("written");
@@ -20,7 +19,7 @@ vtr::task<void> save(disk_type& disk, std::span<std::byte> image) {
 }
 vtr::task<void> look(disk_type& disk, std::span<const std::byte> image) {
   try {
-    const std::uint64_t same = co_await same_blocks(disk, 0, image);
+    const std::uint64_t same = co_await same_blocks(disk, image);
     if (same == image.size() / 512)
       std::puts("all as it should be");
     else
@@ -37,34 +36,31 @@ void run(disk_type& disk, vtr::task<void> work) {
 }
 
 int main() {
-  std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);
-  std::vector<std::byte> image(8 * 512, std::byte{0x42});
-  {
-    disk_type disk({}, media, cache, log);
+  const std::vector<std::byte> image(8 * 512, std::byte{0x42});
+  // guide: faults
+  vtr::block::simulated_disk disk({.blocks = 16});
+  run(disk, save(disk, image));
+  disk.fail_next(1); // the next request, whatever it is
+  run(disk, look(disk, image));
+  run(disk, look(disk, image));
 
-    // guide: faults
-    run(disk, save(disk, image));
-    disk.fail_next(1); // the next request, whatever it is
-    run(disk, look(disk, image));
-    run(disk, look(disk, image));
+  disk.fail_writes(5, 1); // from block 5 on, one block
+  run(disk, save(disk, image));
+  disk.fail_writes(0, 0); // none
+  run(disk, look(disk, image));
+  run(disk, save(disk, image));
 
-    disk.fail_writes(5, 1); // from block 5 on, one block
-    run(disk, save(disk, image));
-    disk.fail_writes(0, 0); // none
-    run(disk, look(disk, image));
-    run(disk, save(disk, image));
+  disk.flip_bit(3, 35); // in block 3
+  run(disk, look(disk, image));
 
-    disk.flip_bit(3, 35); // in block 3
-    run(disk, look(disk, image));
-
-    disk.stall = true;
-    run(disk, look(disk, image));
-    std::puts("(no answer)");
-    disk.stall = false;
-    while (disk.poll()) {
-    }
-    // guide: end
+  disk.stall = true;
+  run(disk, look(disk, image));
+  std::puts("(no answer)");
+  disk.stall = false;
+  while (disk.poll()) {
   }
-  disk_type locked({.volatile_cache = false, .read_only = true}, media, {}, {});
+
+  vtr::block::simulated_disk locked({.blocks = 16, .how = {.read_only = true}});
   run(locked, save(locked, image));
+  // guide: end
 }

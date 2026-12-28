@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/fat/drive.hpp>
@@ -55,7 +55,7 @@ vtr::task<void> show(auto& drive, const std::string& path) {
 }
 // guide: end
 
-using card_type = vtr::block::memory_device<>;
+using card_type = vtr::block::simulated_disk;
 
 // The station's time. On a board it is the clock that somebody has set.
 struct station_clock {
@@ -84,8 +84,7 @@ vtr::task<void> station(auto& drive, station_clock& clock) {
 }
 
 int main() {
-  std::vector<std::byte> memory(400'000 / 512 * 512);
-  card_type card({.volatile_cache = false}, memory, {}, {});
+  card_type card({.blocks = 400'000 / 512});
   station_clock clock;
   // guide: clock
   vtr::fat::drive drive(card, clock, {.ours = "/weather-station.txt", .minutes_east = 60});

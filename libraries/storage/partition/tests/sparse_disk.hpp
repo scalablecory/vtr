@@ -30,6 +30,8 @@ struct sparse_disk {
   std::vector<unsigned> flushes_before{};  // each write
   vtr::io::cancel_source* stops = nullptr; // at the read of this number
   std::size_t stops_at = 0;
+  std::size_t resized_at = 0; // from the read of this number on it has so many blocks:
+  std::uint64_t blocks_then = 0;
 
   std::span<std::byte> at(std::uint64_t lba) {
     return written.try_emplace(lba, block_bytes(size, fill)).first->second;
@@ -70,6 +72,8 @@ private:
     bytes_read += std::uint64_t{count} * size;
     if (stops != nullptr && reads.size() == stops_at)
       stops->request_cancel();
+    if (reads.size() == resized_at)
+      blocks = blocks_then;
     const std::span<std::byte> to = buffer.spare().first(std::size_t{count} * size);
     if (fails(lba, count))
       co_return done{std::unexpected(vtr::io::error::io_failure), std::move(buffer)};

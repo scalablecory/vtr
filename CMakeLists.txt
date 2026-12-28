@@ -317,7 +317,7 @@ if(VTR_FREESTANDING)
     vtr_qemu_test(NAME coro_exceptions_qemu IMAGE coro_exceptions TIMEOUT 60
       EXPECT "coro chain ok" "coro chain trace ok: 11 awaited frames" "coro when_all ok"
              "coro scope ok" "coro join ok" "coro held ok" "coro cancel ok" "coro parameter ok"
-             "coro exceptions ok"
+             "coro quiet ok" "coro exceptions ok"
       SYMBOLIZED ${coro_chain_names})
     set_property(TEST coro_exceptions_qemu APPEND PROPERTY LABELS "build-target:coro_exceptions")
     foreach(fatal IN ITEMS "detached|1|exception escaped the detached task image_worker \\(")

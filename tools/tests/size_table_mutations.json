@@ -12,5 +12,7 @@
  {"file": "tools/footprint/size_table.py", "why": "the test asks for the numbers to the byte", "from": "found, args.built is not None)", "to": "found)", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
  {"file": "tools/footprint/size_table.py", "why": "without --built an old number passes", "from": "found, args.built is not None)", "to": "found, True)", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
  {"file": "tools/footprint/size_table.py", "why": "a program that was not given is no reason to stop", "from": "        if set(names) - files.keys():\n", "to": "        if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
+ {"file": "tools/footprint/size_table.py", "why": "rows over different programs are compared", "from": " if a['over'] == b['over'] and\n", "to": " if\n", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
+ {"file": "tools/footprint/size_table.py", "why": "rows that differ by more than 1 % are alike", "from": "* 100 < max(", "to": "* 90 < max(", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
  {"file": "tools/footprint/size_table.py", "why": "the command that repairs the table is not said", "from": "        print('size_table: tools/footprint/size_table.py %s --write puts them in' % args.component)\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"}
 ]

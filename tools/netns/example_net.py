@@ -46,6 +46,9 @@ def enter(*programs, sudo=False):
     also has mounts of its own, in which it starts that service (netns.Avahi)."""
     global _sudo
     _sudo = sudo
+    # check.py sets it for the tests' own scripts. A reader's shell has none, and Python's web
+    # server says a line more with it.
+    os.environ.pop('PYTHONUNBUFFERED', None)
     if os.environ.get('VTR_IN_NETNS') != '1':
         for program in ('unshare', 'ip') + programs:
             if not shutil.which(program):

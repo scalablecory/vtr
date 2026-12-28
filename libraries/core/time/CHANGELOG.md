@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `timer_heap::leave_out_one` and `count_one_again`: a node that `size()` does not count,
+  for an executor's timers that nobody waits for.
+  Usage guide unchanged: a program uses `timer_queue`, which counts all.
 - `timer_queue::repeat(entry, every, now)`: due again at its next turn after `now`, in
   step, without the turns that were missed.
 - A function that takes a `clock_ref` is called with the clock itself, a const one too:

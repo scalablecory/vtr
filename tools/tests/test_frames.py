@@ -412,8 +412,12 @@ class Subcommands(unittest.TestCase):
             Path(path).write_text(json.dumps({'pattern': 'caller', 'budgets': {'k': {}}}))
             rc, _ = self.run_main(['budget', path, 'BIN', 'k'], TREE + [header])
             self.assertEqual(rc, 0)
-            self.assertEqual(json.loads(Path(path).read_text())['budgets'],
+            said = Path(path).read_text()
+            self.assertEqual(json.loads(said)['budgets'],
                              {'k': {}, 'k-async': {'ns::caller': 0x240}})
+            for key in ('k-async', 'new-async'):  # the ending comes from the binary alone
+                rc, _ = self.run_main(['budget', path, 'BIN', key], TREE + [header])
+                self.assertEqual((rc, Path(path).read_text()), (2, said))
 
 
 if __name__ == '__main__':

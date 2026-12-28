@@ -6,6 +6,19 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New: `block::write`, `block::read` and `block::flush` (`read_write.hpp`), a program's
+  bytes to and from any disk in one line, without a lease and without a result to look at.
+  For a disk without a block, such as a slot in which no card was looked for, they throw
+  `io_failure` (`not_connected`).
+- New: `block::simulated_disk`, the simulated device made in one line, whose queue and log
+  grow, and `block::at_every_cut`, a program tried against a power cut at each of its
+  writes.
+- New: `block::slice_of`, a part of a disk that throws where the disk does not have it.
+- The guide and its programs use these: the first program tries a system image's writer at
+  every power cut. `block_target` is part of `block_first` now.
+- `memory_device`: a write over one that is still on its way writes back only that one and
+  the older ones that share a block with it, where it wrote back all, which hid a missing
+  flush of others.
 - `medium_stays` of `memory_device`, and of a `slice` over such a device: nobody can take
   the medium out, so a `fat::drive` takes it without `find_medium()` (decision 0262).
   Usage guide unchanged: a program says nothing about it, `fat::drive` asks.

@@ -124,6 +124,9 @@ for (const wide of [...Array.from({ length: 28 }, (_, i) => 320 + 40 * i), 1920]
   const shot = box(find("#screen")), words = all("#curves text").map(box), curve = box(find("#curves"));
   const slider = box(hue).top, beside = box(find(".try")).width > 0 && box(find(".try")).left > box(find(".running")).right;
   const heights = previews.map((each) => box(each).height);
+  // The paragraph of the link fills its place, so where the link itself ends is asked too: 78 pixels
+  // above at 840, where lines of the code break.
+  const code = box(find(".sample")).bottom, ends = code - box(find(".on")).bottom, afterLink = code - box(find(".on a")).bottom;
   const wrong = [
     [doc.documentElement.scrollWidth > wide, "wider than the window"],
     [all("main *").some((each) => !each.closest("svg") && each.checkVisibility() && box(each).right > wide + 0.5), "something is beyond it"],
@@ -132,7 +135,7 @@ for (const wide of [...Array.from({ length: 28 }, (_, i) => 320 + 40 * i), 1920]
     [wide > 1200 && box(sample).height > (written + 0.5) * parseFloat(page.getComputedStyle(sample).lineHeight), "a line of the code takes two"],
     // The audit cannot tell: the mark data-kept, which is for telephones, is there at every width.
     [wide >= 440 && parseFloat(page.getComputedStyle(sample).fontSize) < 12, "the code's letters are too small"],
-    [wide > 800 && box(find(".sample")).bottom > box(find(".on")).bottom + 60, "the code goes on far below what is beside it"],
+    [wide > 800 && (Math.abs(ends) > 1 || afterLink > 100), `the code and what is beside it do not end together: ${ends}, ${afterLink}`],
     [Math.abs(find("#curves").viewBox.baseVal.width - curve.width) > 1, "the curve is drawn for another size"],
     [words.some(({ left, right }) => left < curve.left - 1 || right > curve.right + 1), "the curve's words are cut"],
     // With room to spare: another system's letters are some pixels wider.

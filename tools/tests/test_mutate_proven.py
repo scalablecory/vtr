@@ -358,7 +358,8 @@ class CommandLine(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root = d.name
-        for f in ('mutate.py', 'cmake_tests.py', 'merge_base.py', 'size/size_check.py'):
+        for f in ('mutate.py', 'cmake_tests.py', 'merge_base.py', 'once.py',
+                  'size/size_check.py'):
             write(self.root, {'tools/' + f: (TOOLS / f).read_text()})
         shutil.copytree(TOOLS / 'mutate', Path(self.root, 'tools', 'mutate'),
                         ignore=shutil.ignore_patterns('__pycache__'))

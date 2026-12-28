@@ -1,10 +1,4 @@
-type          first      blocks  name
-EFI            2048        2048  start
-Linux          4096       10240  system
-Windows       14336        2015  photos
-
-type          first      blocks  name
-EFI            2048        2048  start
-Linux          4096       10240  system
-Windows       14336        2015  photos
-the first copy of the table is damaged
+openings so far: 1
+openings so far: 2
+openings so far: 3
+141 power cuts, and the next start was wrong after 0 of them

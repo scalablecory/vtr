@@ -7,6 +7,7 @@ import contextlib
 import io
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -278,9 +279,14 @@ class LintChanged(unittest.TestCase):
             vars(args).update(extra)
             with patch.object(check, 'changed_files', return_value=[]) as changed, \
                     patch.object(check, 'check_touched_specs', return_value=True), \
+                    patch.object(gate, 'main_name', return_value='origin/main'), \
+                    patch.object(check.merge_base, 'git', return_value=SimpleNamespace(
+                        returncode=0)) as git, \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(check.cmd_lint(args), 0)
+            want = 'origin/main' if want == 'main' else want  # the later of the two
             changed.assert_called_once_with(want)
+            self.assertEqual([c.args[2] for c in git.call_args_list], [want] if want else [])
 
     def test_the_option_defaults_to_main(self):
         with patch.object(sys, 'argv', ['check.py', 'lint', '--changed']), \

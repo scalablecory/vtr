@@ -18,5 +18,9 @@
  {"file": "tools/check.py", "why": "kept logs that name a target are never removed", "from": "(?:\\.[\\w+-]+)?\\.log$', path)", "to": "\\.log$', path)", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
  {"file": "tools/check.py", "why": "a failed configure's log is not kept", "from": "keep_failed(log) if st else log,\n           compiler", "to": "log,\n           compiler", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
  {"file": "tools/check.py", "why": "a passing configure leaves a kept log", "from": "keep_failed(log) if st else log,\n           compiler", "to": "keep_failed(log),\n           compiler", "cmd": "python3 -m unittest -q -f tools/tests/test_check_build.py"},
+ {"file": "tools/check.py", "why": "what a script printed is lost when ctest ends it", "from": "env, PYTHONUNBUFFERED='1')", "to": "env)", "cmd": "python3 -m unittest -q -f tools/tests/test_check_show.py"},
+ {"file": "tools/check.py", "why": "what a test did when its time was over is not shown beside its other lines", "from": "    if keep and TIMED_OUT_RX.search(out):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_show.py"},
+ {"file": "tools/check.py", "why": "every failed test shows its last lines", "from": "    if keep and TIMED_OUT_RX.search(out):", "to": "    if keep:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_show.py"},
+ {"file": "tools/check.py", "why": "ctest's words are taken for the test's last output", "from": "        own = [l for l in lines if re.match(r'\\d+: ', l)] or lines", "to": "        own = lines", "cmd": "python3 -m unittest -q -f tools/tests/test_check_show.py"},
  {"file": "tools/check.py", "why": "a program does not name the test that runs it", "from": "    if name + '_runs' in names:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_show.py"}
 ]

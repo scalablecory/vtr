@@ -23,6 +23,10 @@ namespace vtr::web::detail {
 // is what it was. `own`, this machine's trouble if it has any, takes the place of a server that
 // hung up or took too long. Called from its handler.
 [[noreturn]] void raise_as_web_error(const failure& below, std::optional<error> own = {});
+// The same for a request that is not to be sent twice and may have reached a server: throws
+// timed_out or maybe_done when the connection or this machine's memory failed, whoever is to
+// blame, and nothing for another failure.
+void raise_if_maybe_done(const failure& below);
 // The error for the code with which http or the stream under it ended.
 [[nodiscard]] error error_for(errc code) noexcept;
 
