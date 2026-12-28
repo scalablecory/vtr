@@ -79,15 +79,16 @@ struct tone {
       : step(static_cast<std::uint32_t>((std::uint64_t{hz} << 32) / frame_rate)) {}
   std::int32_t next() {
     phase += step;
-    const auto up = static_cast<std::int32_t>(phase >> 1);     // rises through one period
-    return (up < 1 << 30 ? up : 0x7fff'ffff - up) - (1 << 29); // a quarter of full loudness
+    const auto up = static_cast<std::int32_t>(phase >> 1); // rises through one period
+    const std::int32_t wave = (up < 1 << 30 ? up : 0x7fff'ffff - up) - (1 << 29);
+    return wave / 32; // soft: 42 dB below the loudest that there is. `/ 16` is 6 dB more.
   }
   std::uint32_t step, phase = 0;
 };
 
 // Plays 440 Hz until the port is stopped or fails, and returns which. `out_gaps` counts how
 // often the listener heard silence in between.
-vtr::task<vtr::i2s::error> play_a440(vtr::i2s::port auto& port, std::span<std::byte> memory,
+vtr::task<vtr::i2s::error> play_a440(vtr::i2s::output auto& port, std::span<std::byte> memory,
                                      int& out_gaps) {
   tone a440(440, port.frame_rate());
   co_return co_await vtr::i2s::play(port, memory, [&](vtr::i2s::frames block) {
@@ -104,6 +105,10 @@ A frame is one sample for each side. Samples always have 32 bits, whatever goes 
 wire: the port plays as many of the upper ones as it was opened for. A frame that you
 leave out is silent. A second loop over the same block finds what the first one left, so a
 second voice is added with `+=`.
+
+The tone is soft: its peaks are 42 dB below the loudest that a sample can say. An amplifier
+makes much of little, so begin like that, and double the numbers (6 dB) until it is loud
+enough.
 
 `play` divides the memory in two. One half plays while your function fills the other, so
 it has 10 ms at most for that here, and less on a controller that your program has to

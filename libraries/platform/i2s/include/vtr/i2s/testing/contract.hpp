@@ -13,7 +13,7 @@
 //   void inject(i2s::error e);  // the next operation to start fails (timeout or fault)
 // The controller opens 48 kHz stereo 16-bit I²S as clock controller; cases needing more
 // (24-bit samples in 32-bit slots, DSP A with four slots) pass without checking when
-// open() says unsupported.
+// open() says unsupported, and so do those of reads for a port that only plays.
 #pragma once
 
 #include <array>
@@ -149,6 +149,7 @@ vtr::task<void> underrun(F& f, report& r) {
 
 // A read fills its frames with what arrived, sign-extended, after what the lease held.
 template <class F>
+  requires receiver<typename F::controller_type::port_type>
 vtr::task<void> capture(F& f, report& r) {
   auto p = f.controller().open(stereo16());
   VTR_CONTRACT(r, p.has_value());
@@ -165,6 +166,7 @@ vtr::task<void> capture(F& f, report& r) {
 
 // Frames that arrive with no read queued are dropped, and the next read says so.
 template <class F>
+  requires receiver<typename F::controller_type::port_type>
 vtr::task<void> overrun(F& f, report& r) {
   auto p = f.controller().open(stereo16());
   VTR_CONTRACT(r, p.has_value());
@@ -176,6 +178,16 @@ vtr::task<void> overrun(F& f, report& r) {
   VTR_CONTRACT(r, b.status.has_value() && b.discontinuity);
   // Samples 0 and 1 were the first frame; at least nine frames went by unread.
   VTR_CONTRACT(r, load_sample(b.buffer.bytes(), 0, 16) >= 2 + 2 * 9);
+}
+
+// The cases of a direction that the port does not have.
+template <class F>
+vtr::task<void> capture(F&, report&) {
+  co_return;
+}
+template <class F>
+vtr::task<void> overrun(F&, report&) {
+  co_return;
 }
 
 // 24-bit samples in 32-bit slots: four bytes each, sign-extended.
@@ -226,13 +238,15 @@ vtr::task<void> invalid_requests(F& f, report& r) {
   auto partial = co_await p->write(samples16(f, {1, 2, 3}));
   VTR_CONTRACT(r, !partial.status && partial.status.error() == error::invalid_argument &&
                       partial.buffer.size() == 6);
-  auto none = co_await p->read(f.buffer(), 0);
-  VTR_CONTRACT(r, !none.status && none.status.error() == error::invalid_argument);
-  vtr::lease small = f.buffer();
-  small.set_region(0, small.capacity() - 3); // three bytes of room: not one frame
-  auto room = co_await p->read(std::move(small), 1);
-  VTR_CONTRACT(r, !room.status && room.status.error() == error::invalid_argument &&
-                      room.buffer.tailroom() == 3);
+  if constexpr (receiver<typename F::controller_type::port_type>) {
+    auto none = co_await p->read(f.buffer(), 0);
+    VTR_CONTRACT(r, !none.status && none.status.error() == error::invalid_argument);
+    vtr::lease small = f.buffer();
+    small.set_region(0, small.capacity() - 3); // three bytes of room: not one frame
+    auto room = co_await p->read(std::move(small), 1);
+    VTR_CONTRACT(r, !room.status && room.status.error() == error::invalid_argument &&
+                        room.buffer.tailroom() == 3);
+  }
   VTR_CONTRACT(r, f.far_end().frames_played == 0 && f.far_end().frames_sent == 0);
 }
 
