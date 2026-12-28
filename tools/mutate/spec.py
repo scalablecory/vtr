@@ -320,6 +320,12 @@ class CtestTables:
             for p, got in zip(presets, pool.map(read_preset, [self.root] * len(presets), presets)):
                 self.keep(p, *got)
 
+    def ahead_of(self, lists):
+        """`ahead` for the entries of these specs, each as its JSON was read."""
+        self.ahead(m.get('preset') or DEFAULT_PRESET for entries in lists
+                   if isinstance(entries, list) for m in entries
+                   if isinstance(m, dict) and m.get('test') and not m.get('cmd'))
+
     def __call__(self, preset):
         return self.read(preset)[0]
 
@@ -344,6 +350,14 @@ def ctest_tables(root):
 def read_text(path):
     with open(path, encoding='utf-8') as f:
         return f.read()
+
+
+def entries_or_none(path):
+    """A spec's JSON, None when it cannot be read: who needs it says so."""
+    try:
+        return json.loads(read_text(path))
+    except (OSError, ValueError):
+        return None
 
 
 def preset_names(root):
@@ -439,9 +453,7 @@ def check_specs(specs, root, tests=None, stats=False, numbering=True, with_patch
         except (OSError, ValueError) as e:
             problems.append('[STALE] %s: cannot be read as JSON: %s' % (spec, e))
     if isinstance(tests, CtestTables):
-        tests.ahead(m.get('preset') or DEFAULT_PRESET for _, entries in parsed
-                    if isinstance(entries, list) for m in entries
-                    if isinstance(m, dict) and m.get('test') and not m.get('cmd'))
+        tests.ahead_of(entries for _, entries in parsed)
     for spec, entries in parsed:
         count += len(entries) if isinstance(entries, list) else 0
         problems += spec_problems(spec, entries, root, tests, counts, with_patch)

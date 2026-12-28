@@ -2988,8 +2988,13 @@ Done:
   runs `precheck`, puts the files back, and prints `[found]`, `[not found]` or `[wrong
   plant]` when something else failed. Two of four plants by hand were wrong. (From the
   self-review of tools batch 27, 2026-12-28.)
-- [ ] **N172.** `mutate.py --since origin/main --near-hunks 5 --list` took 105 s, most of
-  it for reading the CMake files of 14 presets. (Tools batch 27, 2026-12-28.)
+- [x] **N172.** `mutate.py --since origin/main --near-hunks 5 --list` took 105 s, most of
+  it for reading the CMake files of 14 presets. (Tools batch 27, 2026-12-28.) It takes
+  12 s, and 22 s when a CMake file changed (at a load of 5; tools batch 28, 2026-12-28).
+  The CMake files were 11 s of it: `tools/cmake_kept.py` keeps what was read with every
+  question that it asked of the machine, and asks them all again before each use. The
+  rest was the same answers worked out for each of 1600 entries, and one `git diff` a
+  file.
 - [ ] **N171.** A tool that counts an image's calls of a runtime function for each
   request, by return address and size: `memcpy`, `memset` and `memcmp` first. 12k's item 3
   needed it, and wrote it by hand: a runtime that counts into a hash table, which QEMU's

@@ -24,10 +24,11 @@ import json
 import os
 import platform
 import re
-import shutil
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import cmake_kept  # noqa: E402  what was read, until something it depends on changes
 
 
 class Unsupported(Exception):
@@ -245,6 +246,8 @@ OFTEN_UNSET = {'CMAKE_CROSSCOMPILING', 'CMAKE_CROSSCOMPILING_EMULATOR', 'CMAKE_C
 class Interp:
     def __init__(self, variables, root=ROOT):
         self.root = root
+        # Every look at something outside this object goes through it (cmake_kept.py).
+        self.asked = cmake_kept.Asked()
         self.scope = dict(variables)
         self.functions = {}
         self.targets = {}  # name -> type
@@ -292,7 +295,7 @@ class Interp:
                 return s
             kind, name = m.group(1), m.group(2)
             if kind == 'ENV':
-                val = os.environ.get(name, '')
+                val = self.asked.ask('env', name) or ''
             elif kind == 'CACHE':
                 val = self.cache.get(name, '')
             else:
@@ -320,8 +323,7 @@ class Interp:
 
     # -- running
     def run_file(self, path, new_scope):
-        with open(path, errors='replace') as f:
-            nodes, _ = _blocks(parse(f.read(), path))
+        nodes, _ = _blocks(parse(self.asked.ask('text', path), path))
         saved_scope, saved_dir = self.scope, self.dir
         saved_list = (self.scope.get('CMAKE_CURRENT_LIST_DIR'),
                       self.scope.get('CMAKE_CURRENT_LIST_FILE'))
@@ -508,7 +510,7 @@ class Interp:
                 if op == 'DEFINED':
                     m = re.fullmatch(r'(ENV|CACHE)\{(.*)\}', arg)
                     if m and m.group(1) == 'ENV':
-                        r = m.group(2) in os.environ
+                        r = self.asked.ask('env', m.group(2)) is not None
                     elif m:
                         r = m.group(2) in self.cache
                     else:
@@ -518,9 +520,9 @@ class Interp:
                 elif op == 'TEST':
                     r = arg in self.test_names
                 elif op == 'EXISTS':
-                    r = os.path.exists(arg)
+                    r = self.asked.ask('exists', arg)
                 elif op == 'IS_DIRECTORY':
-                    r = os.path.isdir(arg)
+                    r = self.asked.ask('isdir', arg)
                 elif op == 'IS_ABSOLUTE':
                     r = os.path.isabs(arg)
                 elif op == 'COMMAND':
@@ -725,20 +727,15 @@ class Interp:
 
     def c_file(self, a, raw):
         if a[0] == 'READ':
-            with open(a[1], errors='replace') as f:
-                self.scope[a[2]] = f.read()
+            self.scope[a[2]] = self.asked.ask('text', a[1])
         elif a[0] == 'STRINGS':
             # file(STRINGS path var [REGEX r] [LIMIT_COUNT n]): the lines, as a list
             # (crypto reads /proc/cpuinfo's flags this way).
             opts = dict(zip(a[3::2], a[4::2]))
             if set(opts) - {'REGEX', 'LIMIT_COUNT'}:
                 raise Unsupported('file(STRINGS %s)' % ' '.join(opts))
-            with open(a[1], errors='replace') as f:
-                lines = f.read().splitlines()
-            if 'REGEX' in opts:
-                lines = [s for s in lines if re.search(opts['REGEX'], s)]
-            if 'LIMIT_COUNT' in opts:
-                lines = lines[:int(opts['LIMIT_COUNT'])]
+            lines = self.asked.ask('lines', a[1], opts.get('REGEX'), int(opts['LIMIT_COUNT'])
+                                   if 'LIMIT_COUNT' in opts else None)
             self.scope[a[2]] = ';'.join(s.replace(';', r'\;') for s in lines)
 
     def c_get_filename_component(self, a, raw):
@@ -788,7 +785,7 @@ class Interp:
         path = a[0]
         if not os.path.isabs(path):
             path = os.path.join(self.dir, path)
-        if not path.endswith('.cmake') or not os.path.isfile(path):
+        if not path.endswith('.cmake') or not self.asked.ask('isfile', path):
             return  # a CMake module (GNUInstallDirs, CMakePackageConfigHelpers)
         self.run_file(os.path.normpath(path), new_scope=False)
 
@@ -819,7 +816,7 @@ class Interp:
             return
         names = a[2:a.index('PATHS')] if 'PATHS' in a else a[1:]
         names = [n for n in names if n not in ('NAMES', 'REQUIRED', 'NO_DEFAULT_PATH')]
-        found = next((shutil.which(n) for n in names if shutil.which(n)), None)
+        found = next(filter(None, (self.asked.ask('which', n) for n in names)), None)
         self.cache[var] = self.scope[var] = found or var + '-NOTFOUND'
 
     def c_find_library(self, a, raw):
@@ -1012,10 +1009,17 @@ MACHINE_PATHS = {'VTR_WINDOWS_VC_ROOT': '/unused/14.0', 'VTR_WINDOWS_SDK_ROOT': 
 def interpret(preset='linux-gcc', root=ROOT):
     """The interpreter after running the preset's configure: its tests, executables'
     sources and test commands. `root` is absolute: with another the CMake files' own
-    comparisons of directories fail, and no component's test would be there."""
+    comparisons of directories fail, and no component's test would be there. It is the
+    caller's own, read anew or from what cmake_kept.py keeps."""
     if not os.path.isabs(root):
         raise ValueError('the root of a checkout is given absolute, not as %r' % str(root))
-    cache, toolchain = preset_variables(preset, root)
+    return cmake_kept.kept(root, preset, lambda asked: interpret_with(asked, preset, root))
+
+
+def interpret_with(asked, preset, root):
+    """interpret, by reading the files; `asked` gets every question."""
+    cache, toolchain = preset_of(asked.ask('text', os.path.join(root, 'CMakePresets.json')),
+                                 preset, root)
     variables = {
         'CMAKE_SOURCE_DIR': root, 'CMAKE_CURRENT_SOURCE_DIR': root, 'PROJECT_SOURCE_DIR': root,
         'CMAKE_BINARY_DIR': os.path.join(root, 'build', preset),
@@ -1023,6 +1027,7 @@ def interpret(preset='linux-gcc', root=ROOT):
         'CMAKE_COMMAND': 'cmake',
     }
     it = Interp(variables, root)
+    it.asked = asked
     it.cache.update(MACHINE_PATHS)
     it.cache.update(cache)
     if toolchain:
