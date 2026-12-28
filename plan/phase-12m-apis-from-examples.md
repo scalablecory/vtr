@@ -2324,6 +2324,14 @@ and is not changed, so nothing that is new here is used by an image yet.
             both in slices of half a millisecond, one login at a time (decision 0282,
             2026-12-28). `web-server` does not use it: decision 0266 item 3 is where that
             is decided.
+        - [ ] A line of another cost takes another time: one with more memory than the
+              keeper has says "no" in 70 ms where a name that nobody has takes 30, and in
+              36 when the keeper was given memory for it. The guide and the README say so
+              (`passwords`, "Known hazards").
+        - [ ] A large block of memory goes back to the system in one call, and the loop
+              stands still for it: 19 ms for 256 MiB, only for a line with more memory
+              than the keeper has. The page heap has no call that gives a block back in
+              pieces.
         - [ ] Checks on other cores, and `secrets`' blocking calls, in a server: `aside`,
               which runs a function in a thread and resumes who awaits it on its own loop,
               by the doorbell of `uring` or `iocp`. As many threads as processors, or

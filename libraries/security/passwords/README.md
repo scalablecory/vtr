@@ -116,7 +116,9 @@ refused, not checked.
   whose line needs more, and that is not asked when the keeper was given enough.
 - `passwords_refused_*`: a check in a race, and `has_value()`, do not compile.
 - `vtr_freestanding_probe` compiles it for the no-OS targets.
-- `club_door_runs`, `club_rush_runs`: the guide's programs.
+- `club_door_runs`, `club_rush_runs`: the guide's programs. In the first, two people sign
+  up under one name at the same time, and one member's line is damaged. No test has a
+  member who leaves while a login is under way.
 
 ## Benchmarks
 

@@ -80,10 +80,12 @@ task<void> evening(net::system_network& net) {
   // What a line costs to make, and to whoever steals it and tries words: 19 MiB and 0.03 s.
   passwords::keeper passwords(net.loop(), crypto::argon2_cost::small_machine(), net.entropy());
   club club{passwords, {}};
-  co_await sign_up(club, "ada", "seven green bottles");
-  co_await sign_up(club, "ben", "my dog is called Max");
-  co_await sign_up(club, "ada", "I am ada too");
-  co_await sign_up(club, "cat", "");
+  co_await exec::with_scope([&](exec::open_scope& desk) { // all at one time
+    desk.start(sign_up(club, "ada", "seven green bottles"));
+    desk.start(sign_up(club, "ben", "my dog is called Max"));
+    desk.start(sign_up(club, "ada", "I am ada too"));
+    desk.start(sign_up(club, "cat", ""));
+  });
   std::println("ada is kept as {}...", club.members["ada"].substr(0, 31));
   club.members["dan"] = "hunter2"; // as an older program kept it
 
@@ -112,10 +114,10 @@ int main() {
 
 <!-- output: examples/club_door.out -->
 ```text
+cat: the passphrase is empty, and would keep nobody out
 ada: welcome
 ben: welcome
 ada: somebody has that name
-cat: the passphrase is empty, and would keep nobody out
 ada is kept as $argon2id$v=19$m=19456,t=2,p=1$...
 dan: wrong name or password
 4 at the door
