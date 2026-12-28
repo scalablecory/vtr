@@ -392,6 +392,32 @@ TEST_CASE("a card without its first block is read, and mended by the name of tha
   }
 }
 
+// Each repair reads both tables once. To be sure of the second one takes more, which can be minutes
+// on a slow card: a program that is switched on does not begin that, and a person's repair() does.
+TEST_CASE("a call does not prove the table of a large card by itself, and repair() does") {
+  disk one{.blocks = std::uint64_t{1} << 24}; // 8 GB: two million clusters of 4 KB
+  {
+    place shop;
+    shop.in.put(one);
+    vtr::fat::drive<bay> on(shop.in);
+    REQUIRE(shop.run(on.erase_and_format()).ok());
+    REQUIRE(shop.run(on.append(ours, "old\n")).ok());
+  }
+  one = broken_off<vtr::fat::drive<bay>>(one);
+  const disk before = one;
+  const auto& boot = one.written.at(0);
+  rig r(one);
+  r.in.lost = std::to_integer<unsigned>(boot[14]) + 256 * std::to_integer<unsigned>(boot[15]);
+  CHECK(r.append("x\n").is(vtr::fat::error::reads_copy));
+  const unsigned refusing = r.in.reads;
+  CHECK(refusing < 2 * 16'384 + 100); // the blocks of both tables, one at a time in this bay
+  CHECK(one == before);
+  REQUIRE(r.run(r.on.repair()).ok());
+  CHECK(r.in.reads - refusing > 3 * 2 * 16'384);
+  CHECK(r.append("x\n").ok());
+  CHECK(r.load() == "old\nx\n");
+}
+
 TEST_CASE("a new volume is of the old one's kind, and on an empty disk of the kind for its size") {
   constexpr std::uint64_t gib = 1u << 21; // blocks
   disk large_fat = fat_disk("/x");

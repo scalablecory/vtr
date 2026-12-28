@@ -155,9 +155,10 @@ can be old, so it is a help to read and no reason to write.
 - `open({.read_only = true, .from_copies = true})` also gives the files of which only
   FAT's second table knows the place. **Their bytes can be another file's.**
 - To be sure of the second table takes a look at the whole volume. A call does that by
-  itself up to 2^20 clusters (a card of 32 GB): some 50,000 reads more. Over that a person
-  has to say `repair()`: 98,000 more on an empty card of 128 GB, with 218,000 for the
-  repair when it is full.
+  itself up to 2^20 clusters (a card of 32 GB): some 50,000 reads more. Over that it looks
+  through both tables once, as each repair does, and then a person has to say `repair()`:
+  98,000 reads more on an empty card of 128 GB, with 218,000 for the repair when it is
+  full.
 - After five calls whose own repair failed, only one of 16 calls tries it again; the
   others give the last failure at once. `repair()` always tries.
 - One read that fails is made again by the drive, on the same card, when it mounts. The
@@ -337,7 +338,7 @@ tests are the same cases over exFAT.
   beginning is left; blocks that cannot be read.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
-- `drive_unreadable_test` (14 cases): "A second copy", on a drive open and closed.
+- `drive_unreadable_test` (15 cases): "A second copy", on a drive open and closed.
   `drive_copies_test` (5 cases): what a copy must not do, on a disk that is another
   system's now, or with another card in the place; a sector that stays bad.
 - `drive_step_test` (8 cases): each call broken off at each frame. `drive_refused_test` (5

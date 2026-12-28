@@ -279,7 +279,7 @@ TEST_CASE("fat copies: the second table is taken when all is as a cut leaves it,
 }
 
 // The proof reads the volume once more: who has not asked for a repair can leave it out.
-TEST_CASE("fat copies: over the size that the caller gives, a lost sector is told at once") {
+TEST_CASE("fat copies: over the size that the caller gives, a lost sector is not mended") {
   std::vector<std::byte> card = card_with_files();
   for (const unsigned number : {0u, 1u}) {
     std::byte* const mark = table(card, number).data() + 4;

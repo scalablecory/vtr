@@ -424,9 +424,9 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 // (volume::needs_repair()): until it succeeds, a volume found dirty refuses writes, and so does
 // one it failed on, which stays marked dirty.
 //
-// `most_proven`: on a volume with more clusters, a lost sector of the first FAT is reads_copy at
-// once. To make sure of the second one reads all directories and both FATs once more, which can
-// take a minute on a large card.
+// `most_proven`: on a volume with more clusters, a lost sector of the first FAT is reads_copy as
+// soon as both FATs were looked through once, as each repair does. To make sure of the second one
+// reads all directories and both FATs once more, which can take a minute on a large card.
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
                                   repair_report* out = nullptr,

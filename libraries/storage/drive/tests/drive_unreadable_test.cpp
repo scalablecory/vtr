@@ -182,10 +182,16 @@ TEST_CASE("one read that fails at a mount is made again, and no copy is asked") 
 // The second table says where the file goes on, and may be old: nothing on the card tells.
 TEST_CASE("a file that only the second table knows is given to who asks for it by that name") {
   worn card(made());
-  card.lose(table_sector());
   user<slot> r(card.one);
+  REQUIRE(run(r.in, r.on.make_directory("/more")).ok()); // right behind the large file
+  for (int i = 0; i < 8; ++i) // so many names that the directory has a second cluster
+    REQUIRE(r.append("/more/one name of many " + std::to_string(i), "x").ok());
+  const auto before = r.in.changes();
+  card.lose(table_sector());
   CHECK(r.load(large).contains("this file may be damaged"));
   CHECK(r.on.reads_copy());
+  const auto there = run(r.in, r.on.holds("/more/none")); // "no" would be a guess
+  CHECK(there.is(kit::error::reads_copy));
   CHECK(r.load(ours) == "1\n");
   CHECK(!r.on.reads_copy()); // no part of this one is there
   REQUIRE(run(r.in, r.on.open({.read_only = true})).ok());
@@ -193,13 +199,13 @@ TEST_CASE("a file that only the second table knows is given to who asks for it b
   REQUIRE(run(r.in, r.on.open({.read_only = true, .from_copies = true})).ok());
   CHECK(r.load(large) == long_text());
   CHECK(r.on.reads_copy());
-  CHECK_EQ(r.in.changes(), 0u);
+  CHECK_EQ(r.in.changes(), before);
 }
 #endif
 
 // A card that had one volume on all of it, and was divided later: the old copy still stands before
 // the first partition, and the table that says so is the sector that is lost.
-TEST_CASE("an old copy does not speak for a card that has partitions now") {
+TEST_CASE("refused: an old copy that speaks for a card which has partitions now") {
   for (const std::size_t first : {std::size_t{2048}, std::size_t{8192}}) {
     std::vector<std::byte> bytes = made();
     const std::vector<std::byte> of_now = made(first);
@@ -215,7 +221,7 @@ TEST_CASE("an old copy does not speak for a card that has partitions now") {
   }
 }
 
-TEST_CASE("a card with a GPT whose first sector is lost is not taken for one volume") {
+TEST_CASE("refused: a card with a GPT whose first sector is lost, as one volume") {
   std::vector<std::byte> bytes = made();
   std::ranges::copy(std::as_bytes(std::span("EFI PART", 8)), bytes.begin() + 512);
   worn card(bytes);
@@ -225,7 +231,7 @@ TEST_CASE("a card with a GPT whose first sector is lost is not taken for one vol
   CHECK_EQ(r.in.changes(), 0u);
 }
 
-TEST_CASE("without a sound copy a lost first sector is the device's failure") {
+TEST_CASE("refused: a lost first sector without a sound copy, as the device's failure") {
   worn card(made());
   card.lose(0);
   card.lose(kit::is_exfat ? 12 : 6);
@@ -236,7 +242,7 @@ TEST_CASE("without a sound copy a lost first sector is the device's failure") {
 
 #if defined(DRIVE_TESTS_EXFAT)
 // A FAT32 that was written over an exFAT can leave that one's copy in block 12.
-TEST_CASE("an old exFAT's copy does not speak for the FAT32 that is there now") {
+TEST_CASE("refused: an old exFAT's copy that speaks for the FAT32 which is there now") {
   std::vector<std::byte> bytes = made();
   std::ranges::fill(std::span(bytes).first(12 * 512), std::byte{0});
   std::byte* const boot = bytes.data() + 6 * 512; // the start of FAT32's own copy
