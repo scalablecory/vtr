@@ -44,8 +44,9 @@ tests take a minute, and are of no use before the repair. -k waits for all.
                                                  changed file, and those whose test or
                                                  case it renamed; every spec after a
                                                  change to cmake/ or tools/mutate
-  mutants      tools/mutants_build.py            for a changed mutation spec: its new entries'
-                                                 mutants compile; after 30 s the others are
+  mutants      tools/mutants_build.py            the mutants of a changed mutation spec's new
+                                                 entries compile, and of the old ones within 5
+                                                 lines of a change; after 30 s the others are
                                                  named as not known to
   usage       tools/usage/usage.py check
   lines        tools/lint/added_lines.py         always: white space, conflict markers and
@@ -145,7 +146,8 @@ CHECKS = (
      lambda f: f.endswith('.py')),
     ('check-spec', ['tools/mutate.py', '--check-spec'], lambda f: not f.endswith('.md')),
     ('mutants', ['tools/mutants_build.py', '{rev}', '{of}'],
-     lambda f: f.endswith('mutations.json') and not f.startswith('plan/')),
+     lambda f: f.endswith(('mutations.json', '.hpp', '.cpp', '.h', '.py')) and
+     not f.startswith('plan/')),
     ('usage', ['tools/usage/usage.py', 'check'], shows_usage),
     ('lines', ['tools/lint/added_lines.py', '{rev}'], lambda f: True),
     ('deps', ['tools/check-deps/check_deps.py', '--commit', '{files}'], is_cxx),

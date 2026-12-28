@@ -513,14 +513,16 @@ Done:
   merge of main (origin/main when local main is behind it), or warn: after a merge,
   `--since main` against a stale local main chose all 508 hello-web entries (3.5 to 16.9
   h) and `--only branch` took main's own new entries. (12g display, 2026-12-24.)
-- [ ] **A48.** `mutate.py --list --why` prints each selected entry's reason (entry,
-  function, file scope, case, helper), and `--reasons own` runs only the entries whose own
-  code changed; the helper rule (A46) ignores a defaulted parameter added to a fixture:
+- [x] **A48.** `mutate.py --since REV --list` prints each selected entry's reason (entry,
+  function, file scope, case, helper), and `--reason entry,function` runs only the entries
+  whose own code changed (compared 2026-12-28, tools batch 27; a defaulted parameter added
+  to a fixture still selects by helper, which is A46):
   `--since origin/main` chose all 246 http2 entries (21 to 59 min), 164 by helper, after
   `raw_peer` gained `config base = {}`, and `--skip-proven` skipped none because later
   commits touched code proven earlier. (11 h2 fixes, 2026-12-25.)
-- [ ] **A49.** `mutate.py --changed-lines`: only the entries whose quoted lines the branch
-  changed, and `--skip-proven` reading the proofs of `--append-to` runs: `--since
+- [x] **A49.** `mutate.py --since REV --near-hunks 0`: only the entries whose quoted lines
+  the branch changed, and `--skip-proven` reads the proofs of `--append-to` runs (tried
+  2026-12-28, tools batch 27: an entry run from a list elsewhere has its proof): `--since
   origin/main --skip-proven` chose all 200 http3 entries (13 to 85 min), 54 for a changed
   fixture, and skipped none; a scratch script found the 13 whose lines changed (63 s).
   (11 http3 batch, 2026-12-25.)
@@ -760,10 +762,11 @@ Done:
 - [ ] **C22.** `check.py gate A,B,C` runs tidy once over the named components' units: six
   gates in a row tidied the same translation units about ten times over (over 15 min).
   (12g async log, 2026-12-24.)
-- [ ] **C23.** `check.py gate NAME --estimate` prints the gate's priced steps before it
-  runs, and the gate tidies only the units changed since its base: netstack's gate spent
-  229 s tidying 135 units for 13 changed, and deps ran four times as commits touched its
-  inputs. (12g defects, 2026-12-25.)
+- [ ] **C23.** After a change to a header a gate tidies every unit of its component, not
+  only those that include it: netstack's gate spent 229 s tidying 135 units for 13
+  changed. (12g defects, 2026-12-25. The rest is done, compared 2026-12-28 by tools batch
+  27: `gate NAME --price` prints the priced steps, of the `.cpp` files only the changed
+  ones are tidied, and a passed `deps` is not repeated on the same files.)
 
 - [x] **A62.** `mutate.py --unproven` lists the entries, over all specs (17 s) or
   `--spec`'s, that have no verdict at the current code, without running them: those whose
@@ -2980,14 +2983,19 @@ Done:
     `cmake/toolchains/` is loaded there already.
   - [ ] A contract test with the report's `example.cpp` that fails when a new Clang gets
     it right, so that nobody goes on looking for it.
-- [ ] **N168.** From the self-review of tools batch 26 (2026-12-28).
-  - [ ] `commit_checks.py` compiles the mutants of old entries near a changed line: one
-    that N165 broke passed every check until the closing run.
-  - [ ] `mutate.py --near-hunks` says in its last line how many of the entries that it
+- [x] **N168.** From the self-review of tools batch 26 (2026-12-28; tools batch 27,
+  2026-12-28).
+  - [x] `commit_checks.py` compiles the mutants of old entries within 5 lines of a changed
+    one that no run proved at that code (`mutants_build.py`): one that N165 broke passed
+    every check until the closing run. What a changed header breaks in other files stays
+    `mutate.py --touched`'s.
+  - [x] `mutate.py --near-hunks` says in its last line how many of the entries that it
     left out have no recorded run on this machine.
-  - [ ] `frames.py list --image` may miss a frame that is elided into a plain function and
-    whose resume part is inlined there too: a test, or a sentence in the README.
-  - [ ] C23, A48 and A49 look partly done: compare each with the tools and close what is.
+  - [x] `frames.py list --image` misses a frame that Clang elides into a plain function
+    when it inlines the resume part there too: seen with clang-20 on a generator, no
+    symbol is left of it. `frames/image.py` and the README say so.
+  - [x] C23, A48 and A49 compared with the tools: A48 and A49 are done, C23 but for a
+    changed header.
 - [x] **N167.** `check.py test` names every failed test in its last line, with its first
   failure; `gate` too (C21). A run piped into `tail` cut the failure off, and a red test
   stood for seven hours. (From the self-review of a Pico 2's sound, 2026-12-28; tools

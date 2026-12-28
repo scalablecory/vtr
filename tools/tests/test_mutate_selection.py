@@ -90,14 +90,18 @@ class Closing(test_mutate_since.WithTool):
             'those that no run saw pass\n'
             'mutate: left out: two_mutations.json: 0: no line of its own file changed; because: '
             'program (lib/a/src/a.cpp)\n'
-            'mutate: 2 of 9 entries: 2 near a changed line; 7 left out\n', p.stdout)
+            'mutate: 2 of 9 entries: 2 near a changed line; 7 left out, 6 of them without a run on '
+            'this machine\n', p.stdout)
         self.assertIn('[grep -q "^A7 = 7$" tools/t.py]  because: file scope\n', p.stdout)
         self.assertNotIn('selected since', p.stdout)
+        self.shown('--spec', 'one_mutations.json', '--only', '0,5', '-q')
         p = self.shown('--since', 'main', '--near-hunks', '2', '-q')
-        self.assertIn('mutate: 2 of 9 entries: 2 near a changed line; 7 left out (--list names '
-                      'each with its reason)\n', p.stdout)
+        self.assertIn('mutate: 2 of 9 entries: 2 near a changed line; 7 left out, 4 of them '
+                      'without a run on this machine (--list names each with its reason)\n',
+                      p.stdout)
         self.assertNotIn('mutate: left out: ', p.stdout)
-        self.assertTrue(p.stdout.endswith('\nmutate: 2 of 2 killed; 7 left out\n'), p.stdout)
+        self.assertTrue(p.stdout.endswith('\nmutate: 2 of 2 killed; 7 left out, 4 of them without '
+                                          'a run on this machine\n'), p.stdout)
 
     def test_an_entry_whose_named_case_changed_runs_and_one_without_a_filter_does_not(self):
         test = 'tools/tests/test_t.py'
@@ -113,14 +117,14 @@ class Closing(test_mutate_since.WithTool):
         p = self.shown('--since', 'main', '--near-hunks', '2', '--estimate')
         self.assertIn('one_mutations.json: 1: no line of its own file changed; because: case (',
                       p.stdout)
-        self.assertIn('mutate: 1 of 2 entries: 1 whose case changed; 1 left out\n', p.stdout)
+        self.assertIn('mutate: 1 of 2 entries: 1 whose case changed; 1 left out, ', p.stdout)
 
     def test_code_that_is_gone_is_told_and_not_left_out(self):
         self.change(gone=(2,))
         p = self.run_tool('--since', 'main', '--near-hunks', '0')
         self.assertEqual(p.returncode, 1)
         self.assertIn('[STALE] one_mutations.json#0', p.stdout)
-        self.assertIn('mutate: 1 of 7 entries: 1 near a changed line; 6 left out\n', p.stdout)
+        self.assertIn('mutate: 1 of 7 entries: 1 near a changed line; 6 left out, ', p.stdout)
 
     def test_never_ran_takes_the_branch_s_entries_until_they_passed(self):
         self.spec(self.old + [entry(LINES[4], 'five'), entry(LINES[5], 'six', cmd='true')])
@@ -159,7 +163,7 @@ class Closing(test_mutate_since.WithTool):
     def test_the_other_selectors_choose_first(self):
         self.change(8)
         p = self.shown('--since', 'main', '--near-hunks', '3', '--match', 'line 1', '--list')
-        self.assertIn('mutate: 2 of 3 entries: 2 near a changed line; 1 left out\n', p.stdout)
+        self.assertIn('mutate: 2 of 3 entries: 2 near a changed line; 1 left out, ', p.stdout)
 
     def test_what_it_refuses(self):
         for words, said in (

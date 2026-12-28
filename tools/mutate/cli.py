@@ -21,6 +21,7 @@ from . import reasons
 from . import rename
 from . import selection
 from . import since
+from . import skipping
 from . import spec as specs
 from . import staged
 from . import times
@@ -488,10 +489,12 @@ def run_main(doc, argv, root, held):
     left = sum(since_state.left.values()) if since_state else 0
     if left and len(spec_list) > 1 and not a.indices:
         print('mutate: in all: %s' % selection.left_out(since_state.left, a.reason))
+    a.never = 0
     if closing:
         left += closing.dropped()
         for line in closing.report(not a.quiet) if not a.indices else ():
             print(line)
+        a.never = closing.never
         if not chosen:
             print('mutate: nothing to run: no entry is selected')
             return 1
@@ -607,7 +610,6 @@ def run_main(doc, argv, root, held):
                             skipped, proofs, in_time, book)
         status = status if settled(a, tree, before, groups) else 1
         book.end(status)
-        proofs.save()
         if len(results) == sum(len(sel) for _, sel in groups):
             log.whole([m for _, sel in groups for _, m in sel], a.since,
                       time.monotonic() - began)
@@ -628,7 +630,7 @@ def run_main(doc, argv, root, held):
         append_proved(a, tree.root)
         settled(a, tree, before, groups)
         book.end(OUT_OF_TIME)
-        oracle.summarize(results, None, left, skipped, a.here)
+        oracle.summarize(results, None, left, skipped, a.here, a.never)
         print(out_of_time(argv, time.monotonic() - began, len(results),
                           sum(len(sel) for _, sel in groups) - a.here, proofs.kept()))
         return OUT_OF_TIME
@@ -796,6 +798,13 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     # Every spec's mutants are compiled first (seconds each), so one that does not build
     # shows before any oracle's build and run (--check returned above unless --compile), and
     # keeps no other from its verdict. --check --compile does only this, and all of it.
+    seen, took = {}, {}
+    may_skip = [] if a.check or a.no_baseline or a.no_compile else skipping.first(
+        [m for _, sel in groups for _, m in sel], tree.root)
+    if may_skip:
+        print('mutate: first the baselines of the tests with a case that may skip here:')
+        oracle.baseline(may_skip, a.preset, a.timeout, tree.root, seen, took, log, in_time)
+        sys.stdout.flush()
     until = float('inf') if a.check else time.monotonic() + compile_.LIMIT
     ready, dbs = [], {}
     for name, sel in groups:
@@ -815,7 +824,7 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
         sys.stdout.flush()
     # One spec at a time, its summary printed when it finishes, so a run cut short (a
     # timeout) keeps the verdicts of the specs it finished.
-    refused, left_out, seen, took = [], 0, {}, {}
+    refused, left_out = [], 0
     for name, sel, early in ready:
         if sel and not a.no_baseline and oracle.baseline([m for _, m in sel], a.preset,
                                                          a.timeout, tree.root, seen, took,
@@ -872,7 +881,10 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     if left_out:
         print('mutate: %d entries did not run (their oracle fails without a mutation, above)'
               % left_out)
-    return oracle.summarize(results, None, left, skipped, a.here) or (
+    proofs.save()  # before the last line, which stays the summary
+    if proofs.told():
+        print(proofs.told())
+    return oracle.summarize(results, None, left, skipped, a.here, a.never) or (
         1 if whole or refused or left_out else SKIPPED_HERE if a.here else 0)
 
 
