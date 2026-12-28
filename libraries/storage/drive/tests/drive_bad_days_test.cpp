@@ -314,8 +314,16 @@ struct station {
       ++all.of[static_cast<unsigned>(what)][static_cast<unsigned>(sector)];
     }
     in.fail_at = in.pull_at = 0;
+    one.dev.fail_next(0); // of a request that came when the power was gone already
     in.put(one);
-    (void)lights(sector);
+    // The evening's drive is another one, which believes what the card shows. After a flush that
+    // failed that is true only of a card that was without power (README, "After a call that threw
+    // because the disk failed").
+    if (!lights(sector) && what == trouble::failures) {
+      one.dev.power_cut({.seed = trial.dice().next(), .torn_blocks = false}); // nothing under way
+      one.dev.power_on();
+      trial.note("  the card is put away");
+    }
     evening();
   }
 
