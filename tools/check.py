@@ -1253,30 +1253,43 @@ def print_plan(build_dir, per_test):
 
 
 def test_command(args, preset, build_dir, name, command, props):
-    """(command, environment or None, seconds it may take) of a run of ctest test NAME; None
-    after saying that FILTER does not apply to it."""
+    """(command, environment or None, directory or None, seconds it may take) of a run of ctest
+    test NAME; None after saying that FILTER does not apply to it."""
     exe = command[0] if command else ''
     is_binary = exe.startswith(build_dir + os.sep) and not exe.endswith('.py')
-    timeout = args.timeout or float(props.get('TIMEOUT', 600)) * 2
+    limit = float(props.get('TIMEOUT', 600))
     if args.filter is None:
         # -V: the harness's own summary reaches the log even when the test passes, so
         # cases skipped inside a passing binary are seen. (ctest's --timeout cannot raise a
         # TIMEOUT property, which every vtr_test sets: --timeout here only shortens a run.)
-        return ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V'], None, timeout
+        return (['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V'], None, None,
+                args.timeout or limit * 2)
     if not is_binary:
         print('[FAIL] %s is not a test binary; FILTER only applies to harness tests' % name)
         meant = filter_mistake(preset, name, args.filter)
         if meant:
             print('    ' + meant)
         return None
-    return [exe, args.filter], test_environment(props), timeout
+    return [exe, args.filter], *as_ctest(props), args.timeout or limit
 
 
-def test_environment(props):
-    """The environment with the test's ENVIRONMENT property, for a run without ctest; None
-    when it has none."""
+def as_ctest(props):
+    """(environment, directory) that ctest gives a test with the properties `props`, for a run
+    without ctest; None for what stays this process's."""
     pairs = props.get('ENVIRONMENT')
-    return dict(os.environ, **dict(kv.partition('=')[::2] for kv in pairs)) if pairs else None
+    return (dict(os.environ, **dict(kv.partition('=')[::2] for kv in pairs)) if pairs else None,
+            props.get('WORKING_DIRECTORY'))
+
+
+def run_test(preset, cmd, log, timeout, env=None, cwd=None, keep=True):
+    """Every run of a test, once or of --repeat, with ctest or without, so that none passes under
+    one command and fails under another: a temporary directory of its own, and a script's prints
+    not held back, else they are lost with it when it is ended at its limit. (status, output,
+    seconds, what it left in that directory, which stays when it failed and with `keep`)."""
+    env, folder = test_tmp.given(preset, env)
+    env = dict(os.environ if env is None else env, PYTHONUNBUFFERED='1')
+    ran = run(cmd, log, timeout=timeout, env=env, cwd=cwd, memory=True)
+    return *ran, test_tmp.left(folder, keep and ran[0] != 0)
 
 
 def outcome(st, out, direct, skip_status=77):
@@ -1345,13 +1358,10 @@ def started(args, preset, build_dir, name, command, props):
     planned = test_command(args, preset, build_dir, name, command, props)
     if planned is None:
         return None
-    cmd, env, timeout = planned
+    cmd, env, cwd, timeout = planned
     log = log_path('%s-test-%s' % (preset, name))
-    env, folder = test_tmp.given(preset, env)
-    # Else what a script printed is lost with it when ctest ends it at its limit.
-    env = dict(os.environ if env is None else env, PYTHONUNBUFFERED='1')
-    ran = run(cmd, log, timeout=timeout, env=env, memory=True)
-    return *ran, log, test_tmp.left(folder, ran[0] != 0)
+    *ran, left = run_test(preset, cmd, log, timeout, env, cwd)
+    return *ran, log, left
 
 
 def told_known_skip(preset, name, what, out, secs):
@@ -1422,8 +1432,8 @@ def repeat_one_test(args, preset, build_dir, name, command, props):
     planned = test_command(args, preset, build_dir, name, command, props)
     if planned is None:
         return 1
-    cmd, env, timeout = planned
-    commands, cwd, skip_status, direct = [('', cmd)], None, 77, args.filter is not None
+    cmd, env, cwd, timeout = planned
+    commands, skip_status, direct = [('', cmd)], 77, args.filter is not None
     if args.before:
         only = repeat_test.ctest_only(props)
         try:
@@ -1435,28 +1445,44 @@ def repeat_one_test(args, preset, build_dir, name, command, props):
         except ValueError as e:
             print('[FAIL] --before: %s: %s' % (name, e))
             return 1
-        env, cwd, direct = test_environment(props), props.get('WORKING_DIRECTORY'), True
+        (env, cwd), direct = as_ctest(props), True
+        timeout = args.timeout or float(props.get('TIMEOUT', 600))
         skip_status = int(props.get('SKIP_RETURN_CODE') or 77)
+    printed, skips, folders = {}, {}, {}
 
     def side(label, cmd):
         log = log_path('%s-test-%s%s' % (preset, name, '-' + label if label else ''))
 
         def once():
-            st, out, secs = run(cmd, log, timeout=timeout, env=env, cwd=cwd, memory=True)
-            return outcome(st, out, direct, skip_status), secs, log, \
-                ended_notes(st, out, direct) + test_excerpt(out)
+            # The first failed run's directory is kept, as a single run's is: a hundred may fail.
+            st, out, secs, left = run_test(preset, cmd, log, timeout, env, cwd,
+                                           label not in folders)
+            if left and st:
+                folders.setdefault(label, left)
+            printed.setdefault(label, []).append(repeat_test.own_lines(out, direct))
+            got = outcome(st, out, direct, skip_status)
+            if got == 'skip':
+                skips[label] = known_skips.why(preset, name, out, known_skips.here())
+            return got, secs, log, ended_notes(st, out, direct) + test_excerpt(out)
         return label, once
-    status = 0
+    statuses = []
     for label, ok, text, failed in repeat_test.repeat(
             [side(*c) for c in commands], args.repeat, args.load or 0,
             lambda log: os.path.relpath(keep_failed(log, most=max(args.repeat, KEEP_FAILED)),
                                         ROOT)):
-        print('[%s] repeat %s %s%s: %s' % ('ok' if ok else 'FAIL', preset, name,
-                                          ' (%s)' % label if label else '', text))
-        for line in failed:
+        # As one run says it, when nothing but the skip kept it from passing.
+        known = skips.get(label) if len(failed) == 1 else None
+        statuses.append(0 if ok else KNOWN_SKIPS if known else 1)
+        print('[%s] repeat %s %s%s: %s%s' % (
+            'ok' if ok else 'SKIP' if known else 'FAIL', preset, name,
+            ' (%s)' % label if label else '', text,
+            '; known on this machine: ' + known if known else ''))
+        for line in failed + repeat_test.differing(printed[label]):
             print('    ' + line)
-        status |= not ok
-    return int(status)
+        if label in folders:
+            print('    [note] the first failed run left in its temporary directory: %s' %
+                  folders[label])
+    return worst(statuses)
 
 
 def changed_files(base=None):

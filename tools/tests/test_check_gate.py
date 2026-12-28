@@ -394,6 +394,15 @@ class Script(unittest.TestCase):
             self.assertTrue(gate.gate_script('release bench', ['x']))
         self.assertIn(skip, printed.getvalue().splitlines())
 
+    def test_a_standalone_build_s_tests_have_the_settings_of_every_other_run(self):
+        for cmd, of_a_test in ((['ctest', '--test-dir', 'b'], True), (['cmake'], False)):
+            with patch.object(check, 'run', return_value=(0, '$ x\n', 1.0)) as run, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertTrue(gate.gate_script('x', cmd))
+            env = run.call_args.kwargs.get('env') or {}
+            self.assertEqual((env.get('PYTHONUNBUFFERED'), 'vtr-t-' in env.get('TMPDIR', '')),
+                             ('1', True) if of_a_test else (None, False))
+
 
 class HeaderSet(gate_fakes.Alone):
     """A header set (cmake/registry.json's header_sets) gates through its covering
@@ -663,6 +672,8 @@ class InteropAndSlowest(unittest.TestCase):
                 patch.object(check, 'build', return_value=True), \
                 contextlib.redirect_stdout(out):
             self.assertTrue(gate.gate_tests_on(preset, 'quic', slowest))
+        # The settings of `check.py test`.
+        self.assertEqual(run.call_args.kwargs['env']['PYTHONUNBUFFERED'], '1')
         command = run.call_args.args[0]
         return command[command.index('-R') + 1], out.getvalue()
 

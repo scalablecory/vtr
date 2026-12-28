@@ -28,6 +28,6 @@
  {"file": "tools/test_tmp.py", "why": "a machine without Windows stops the run", "from": "    except (OSError, subprocess.SubprocessError):", "to": "    except subprocess.SubprocessError:", "cmd": "python3 -m unittest -q -f tools/tests/test_test_tmp.py"},
  {"file": "tools/check.py", "why": "a test runs in the common temporary directory", "from": "    env, folder = test_tmp.given(preset, env)", "to": "    folder = test_tmp.given(preset, env)[1]", "cmd": "python3 -m unittest -q -f tools/tests/test_test_tmp.py"},
  {"file": "tools/check.py", "why": "nobody hears what a test left", "from": "    if left:\n        print('[note] %s left in", "to": "    if False:\n        print('[note] %s left in", "cmd": "python3 -m unittest -q -f tools/tests/test_test_tmp.py"},
- {"file": "tools/check.py", "why": "the log of a failed test is deleted", "from": "test_tmp.left(folder, ran[0] != 0)", "to": "test_tmp.left(folder, False)", "cmd": "python3 -m unittest -q -f tools/tests/test_test_tmp.py"},
+ {"file": "tools/check.py", "why": "the log of a failed test is deleted", "from": "test_tmp.left(folder, keep and ran[0] != 0)", "to": "test_tmp.left(folder, False)", "cmd": "python3 -m unittest -q -f tools/tests/test_test_tmp.py"},
  {"file": "tools/netns/run_dir.py", "why": "what is to be kept goes with the process", "from": " and path not in kept:", "to": ":", "cmd": "python3 -m unittest -q -f tools/tests/test_test_tmp.py"}
 ]

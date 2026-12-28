@@ -1,6 +1,7 @@
 """`check.py test NAME --repeat N [--load K] [--before DIR]`: one test run N times, one line
 for them all. With --before, the binaries `build --at REV --out DIR` left in DIR run in turn
 with this tree's, so a change of load meets both."""
+import collections
 import contextlib
 import os
 import re
@@ -12,6 +13,8 @@ import sys
 BUSY = 'import os, sys\nwhile os.getppid() == int(sys.argv[1]):\n    pass\n'
 # Properties that only ctest applies: a test with one cannot be run without it.
 CTEST_ONLY = ('WILL_FAIL', 'PASS_REGULAR_EXPRESSION', 'FAIL_REGULAR_EXPRESSION')
+# Of what differed between the runs: characters of a line, and lines.
+SHOWN, MOST = 120, 8
 
 
 @contextlib.contextmanager
@@ -62,6 +65,47 @@ def summary(runs, wanted, loads, load):
     return '%d of %d passed; %.1f / %.1f / %.1f s (min / median / max); load %.1f to %.1f%s' % (
         sum(ok for ok, _ in runs), wanted, min(times), statistics.median(times), max(times),
         min(loads), max(loads), ', %d busy process(es) of ours' % load if load else '')
+
+
+def own_lines(out, direct):
+    """The lines that the test itself printed: those that `ctest -V` numbers, all but this tool's
+    own when it ran without ctest (`direct`). Each run has a temporary directory of its own
+    (test_tmp.py), which is no difference."""
+    lines = re.sub(r'vtr-t-\w+/\d+', 'TMPDIR', out).splitlines()[1:]  # without the command
+    if direct:
+        return [l for l in lines if l.strip() and not l.startswith('check.py: ')]
+    return [m.group(1) for m in map(re.compile(r'\d+: (.*\S)').match, lines) if m]
+
+
+def differing(printed):
+    """What was not the same in every run: the lines about it, none when all runs printed the
+    same. `printed`: the own_lines of each run. Lines are compared by how often a run has them, in
+    whatever order; those that differ in their numbers alone are one, a time in each run."""
+    runs = [collections.defaultdict(collections.Counter) for _ in printed]
+    for lines, found in zip(printed, runs):
+        for line in lines:
+            found[re.sub(r'0x[0-9a-f]+|\d+(\.\d+)?', '#', line)][line] += 1
+    some, numbers = [], []
+    for shape in dict.fromkeys(s for found in runs for s in found):
+        counts = [found[shape].total() if shape in found else 0 for found in runs]
+        kinds = {frozenset(found[shape].items()) for found in runs if shape in found}
+        example = next(iter(next(found[shape] for found in runs if shape in found)))
+        if len(set(counts)) > 1:
+            times = collections.Counter(counts)
+            some.append('%s: %s' % (example[:SHOWN], ', '.join(
+                '%s in %d run(s)' % ('%d times' % n if n else 'not', times[n])
+                for n in sorted(times, reverse=True))))
+        elif len(kinds) > 1:
+            numbers.append('%s: other numbers in %d of %d runs' % (
+                example[:SHOWN], len(runs) - collections.Counter(
+                    frozenset(found[shape].items()) for found in runs).most_common(1)[0][1],
+                len(runs)))
+    if not some and not numbers:
+        return []
+    found = some + numbers
+    return ['the runs did not print the same: %d line(s) are not in each as often, %d have other '
+            'numbers' % (len(some), len(numbers))] + ['  ' + l for l in found[:MOST]] + (
+                ['  and %d more' % (len(found) - MOST)] if found[MOST:] else [])
 
 
 def repeat(sides, count, load, keep, loadavg=lambda: os.getloadavg()[0]):

@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -56,6 +57,12 @@ class Program(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             status = rx.main([*options, str(self.expected), '--', sys.executable, '-c', code])
         return status, out.getvalue()
+
+    def test_the_command_sees_a_reader_s_settings_whoever_runs_the_test(self):
+        self.expected.write_text('None 1\n')
+        code = "import os; print(os.environ.get('PYTHONUNBUFFERED'), os.environ['OTHER'])"
+        with mock.patch.dict(rx.os.environ, PYTHONUNBUFFERED='1', OTHER='1'):
+            self.assertEqual(self.run_it(code), (0, 'None 1\n'))
 
     def test_the_output_and_the_exit_status_must_both_be_right(self):
         self.expected.write_text('hello\n')

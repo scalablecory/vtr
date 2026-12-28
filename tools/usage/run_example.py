@@ -149,7 +149,11 @@ def main(argv=None):
     if not a.write and checks_nothing(expected):
         print('run_example: %s holds no word that the output must have' % a.expected)
         return 2
-    p = subprocess.run(a.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    # Who runs the test may set it for the tests' scripts (check.py does), and a reader's shell has
+    # none: with it Python's web server says a line more, and a driver's prints come before those of
+    # the program that it starts.
+    env = {k: v for k, v in os.environ.items() if k != 'PYTHONUNBUFFERED'}
+    p = subprocess.run(a.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env)
     printed = p.stdout.decode('utf-8', 'replace')
     if emulated(a.command):
         printed = without_qemu(printed)

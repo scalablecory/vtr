@@ -217,8 +217,11 @@ def standalone_build(name, cdir, progress=None):
 
 def gate_script(label, cmd, timeout=3600):
     log = check.log_path('gate-' + label)
-    st, out, secs = check.run(cmd, log, timeout=timeout)
-    lines = [l for l in out.splitlines()[1:] if l.strip()]
+    if cmd[0] == 'ctest':  # the standalone build's tests, with the settings of every other run
+        st, out, secs, _ = check.run_test('standalone', cmd, log, timeout, keep=False)
+    else:
+        st, out, secs = check.run(cmd, log, timeout=timeout)
+    lines =[l for l in out.splitlines()[1:] if l.strip()]
     check.report(st == 0, label, secs, check.keep_failed(log) if st else log,
                  [check.rel(l)[:300] for l in lines[-12:]])
     if st == 0:  # what a step left out is said here too
@@ -993,8 +996,8 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
     with progress.watch.tests(log, os.path.join(ROOT, 'build', preset), 'tests %s %s' % (
             preset, name)) if progress.watch else contextlib.nullcontext():
-        st, out, secs = check.run(['ctest', '--preset', preset, '-R', rx, '-V'], log,
-                                  timeout=3600, memory=True)
+        st, out, secs, left = check.run_test(
+            preset, ['ctest', '--preset', preset, '-R', rx, '-V'], log, 3600)
     progress.spent(preset, building, secs)
     progress.tested(name, preset, [t for t, _, _ in tests], {})
     m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
@@ -1013,6 +1016,8 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     check.report(st == 0 and not skipped, what, secs, log,
                  ([names] if names else []) + memory_use.notes(out, False) +
                  check.test_excerpt(out))
+    if left:
+        print('    [note] left in the tests\' temporary directory: ' + left)
     if slowest:
         print('  slowest: ' + ', '.join('%s %.1f s' % (t, s) for s, t in
                                         gate_reach.slowest(out, slowest)))
