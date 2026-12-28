@@ -181,9 +181,9 @@ TEST_CASE("dns crowd: a question that stands in line to be asked again takes the
 
 TEST_CASE("dns crowd: a crowd of a server that takes 7 or 9 s is answered, though its questions "
           "stand in line to be asked again") {
-  for (const int takes : {7000, 9000}) {
+  for (const auto& [takes, sockets] : {std::pair{7000, 16uz}, {9000, 16uz}, {9000, 1uz}}) {
     crowd in(12);
-    in.sockets.limit = 16;
+    in.sockets.limit = sockets;
     in.delay = milliseconds(takes);
     in.run([](crowd& on) -> task<void> {
       for (int i = 0; i < 6000; ++i) { // 1,500 a second
@@ -194,8 +194,38 @@ TEST_CASE("dns crowd: a crowd of a server that takes 7 or 9 s is answered, thoug
       (void)co_await on.bench.loop.sleep_for(seconds(40));
     }(in));
     CHECK_EQ(in.found(), 6000u);
+    if (sockets == 1)
+      continue;                        // the one port takes them all
     CHECK(in.sockets.most_open < 12u); // no old port had to close for another
     CHECK(in.oldest_port_joined() < milliseconds(2100));
+  }
+}
+
+TEST_CASE("dns crowd: a slow server's answers count with few ports, though an old one goes on "
+          "taking questions") {
+  struct row {
+    std::size_t ports, sockets;
+    int takes;
+  };
+  for (const row& now :
+       {row{1, 16, 2500}, row{1, 16, 5000}, row{1, 16, 9000}, row{2, 16, 9000}, row{4, 16, 9000},
+        row{12, 1, 5000}, row{12, 1, 9000}, row{12, 2, 5000}, row{12, 2, 9000}, row{12, 4, 9000}}) {
+    crowd in(now.ports);
+    in.sockets.limit = now.sockets;
+    in.delay = milliseconds(now.takes);
+    in.run([](crowd& on) -> task<void> {
+      for (int i = 0; i < 120; ++i) { // nothing stands in line
+        on.start(std::format("name{}.test", i));
+        (void)co_await on.bench.loop.sleep_for(seconds(1));
+      }
+      (void)co_await on.bench.loop.sleep_for(seconds(40));
+    }(in));
+    CHECK_EQ(in.found(), 120u);
+    std::map<std::string, std::set<std::pair<std::uint16_t, std::uint16_t>>> questions;
+    for (const seen_query& each : in.queries)
+      questions[each.name].emplace(each.port, each.id);
+    CHECK(std::ranges::all_of(questions, [](const auto& of) { return of.second.size() == 1; }));
+    CHECK_EQ(in.sockets.open_now, 0u);
   }
 }
 

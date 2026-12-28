@@ -78,8 +78,9 @@ public:
 
   // The longest that a question stays on a port: a server's three waits of a resolver's default
   // config, so that a late answer to the first asking still counts. One that the pace held up on
-  // its way stays longer while there is a socket for another port; with none left it asks the rest
-  // from another port, as a new question, and an answer to the old one is lost.
+  // its way stays longer while there is a socket for another port, and while its own is the
+  // youngest. Else it asks the rest from a younger one, as a new question, and an answer to the old
+  // one is lost.
   static constexpr time::duration drain = time::seconds(10);
   // The shortest youth of a port.
   static constexpr time::duration shortest_youth = time::seconds(2);
@@ -144,6 +145,7 @@ public:
     wanted_ = wanted_ || young == nullptr; // the source has fewer than it was said to have
     if (known == nullptr)                  // all have failed, or are full
       return std::unexpected(io::error::no_descriptors);
+    known->closes = std::max(known->closes, now + drain); // an old one stays for this question
     return place(*known);
   }
 
@@ -155,14 +157,14 @@ private:
   // A socket and who asks through it.
   struct port : auto_unlink_hook {
     port(plain_socket from, time::instant now, time::duration youth, const endpoint& to,
-         bool& any_wanted) noexcept
-        : socket(std::move(from)), opened(now), closes(now + youth + drain), wanted(&any_wanted),
+         shared_ports& all) noexcept
+        : socket(std::move(from)), opened(now), closes(now + youth + drain), among(&all),
           server(to) {}
     plain_socket socket;
     time::instant opened;
-    time::instant closes; // while `wanted`, no question asks here whose wait would end later
-    bool* wanted;         // wanted_
-    endpoint server;      // that its first question went to, and all others while there is a choice
+    time::instant closes; // when the waits of all who joined have ended, but for the pace's line
+    shared_ports* among;
+    endpoint server; // that its first question went to, and all others while there is a choice
     intrusive_list<place> questions;
     std::size_t count = 0;   // of them
     place* reader = nullptr; // who has the turn
@@ -182,14 +184,24 @@ private:
     if (!opened)
       return std::unexpected(opened.error());
     port* const made = ::new (std::exchange(mine.room, nullptr))
-        port(std::move(*opened), now, time::milliseconds(youth_ms_), server, wanted_);
+        port(std::move(*opened), now, time::milliseconds(youth_ms_), server, *this);
     ports_.push_back(*made);
     return made;
   }
   static void close(port* gone) noexcept {
-    *gone->wanted = false; // now there is a socket
+    gone->among->wanted_ = false; // now there is a socket
     gone->~port();
     alloc::default_pool::deallocate<sizeof(port), alignof(port)>(gone);
+  }
+  // Whether the questions of `old` have another port to go to: the one that open() chooses when
+  // none is young. (Out of line, for the size of an image: it is asked in three places.)
+  [[nodiscard, gnu::noinline]] bool has_younger(const port& old) const noexcept {
+    const port* youngest = nullptr;
+    for (const port& each : ports_)
+      if (each.server == old.server && !each.broken && each.count < most_questions &&
+          (youngest == nullptr || youngest->opened < each.opened))
+        youngest = &each;
+    return youngest != nullptr && youngest != &old;
   }
 
   Source source_;
@@ -301,9 +313,11 @@ public:
     return false;
   }
   // When the question is to have left the port, so that another can be opened. While there is a
-  // socket for that it may stay: an answer to its first asking would find the port closed.
+  // socket for that, or no younger port to go to, it stays: an answer to its first asking would
+  // find the port closed, or its ID gone.
   [[nodiscard]] time::instant closes_by() const noexcept {
-    return *on_->wanted ? on_->closes : time::instant::max();
+    const shared_ports& all = *on_->among;
+    return all.wanted_ && all.has_younger(*on_) ? on_->closes : time::instant::max();
   }
   // Whether its answer is here: read by another lookup, or kept.
   [[nodiscard]] bool has_answer() const noexcept { return !answer_.empty(); }
