@@ -7,7 +7,7 @@ change of definitions and paste the output into the test's table.
 
     python3 -I libraries/media/color/tests/reference.py
 """
-from mpmath import mp, mpf, matrix, cbrt, atan2, hypot, pi, cos, sin
+from mpmath import mp, mpf, matrix, cbrt, atan2, hypot, pi
 
 mp.dps = 60
 
@@ -39,13 +39,15 @@ R2020 = npm(('0.708', '0.292'), ('0.170', '0.797'), ('0.131', '0.046'), D65)
 def srgb_decode(v):
     v = mpf(v)
     a = abs(v)
-    lin = a / mpf('12.92') if a <= mpf('0.04045') else ((a + mpf('0.055')) / mpf('1.055')) ** mpf('2.4')
+    lin = (a / mpf('12.92') if a <= mpf('0.04045')
+           else ((a + mpf('0.055')) / mpf('1.055')) ** mpf('2.4'))
     return lin if v >= 0 else -lin
 
 
 def srgb_encode(l):
     a = abs(l)
-    v = a * mpf('12.92') if a <= mpf('0.0031308') else mpf('1.055') * a ** (1 / mpf('2.4')) - mpf('0.055')
+    v = (a * mpf('12.92') if a <= mpf('0.0031308')
+         else mpf('1.055') * a ** (1 / mpf('2.4')) - mpf('0.055'))
     return v if l >= 0 else -v
 
 
@@ -92,7 +94,8 @@ def polar(v):
 
 
 def show(name, v):
-    print('  {"%s", {%s}},' % (name, ', '.join(mp.nstr(x, 17, min_fixed=-30, max_fixed=30) for x in v)))
+    print('  {"%s", {%s}},' % (
+        name, ', '.join(mp.nstr(x, 17, min_fixed=-30, max_fixed=30) for x in v)))
 
 
 samples = [('red', ['1', '0', '0']), ('green', ['0', '1', '0']), ('blue', ['0', '0', '1']),
@@ -144,7 +147,8 @@ def rgb_from_ycbcr(v, kr, kb):
 def bt709_decode(v):
     v = mpf(v)
     a = abs(v)
-    lin = a / mpf('4.5') if a < mpf('4.5') * mpf('0.018') else ((a + mpf('0.099')) / mpf('1.099')) ** (1 / mpf('0.45'))
+    lin = (a / mpf('4.5') if a < mpf('4.5') * mpf('0.018')
+           else ((a + mpf('0.099')) / mpf('1.099')) ** (1 / mpf('0.45')))
     return lin if v >= 0 else -lin
 
 
@@ -154,7 +158,8 @@ for name, s in samples:
     show('ycbcr709', ycbcr_from_rgb(s, '0.2126', '0.0722'))
     show('ycbcr2020', ycbcr_from_rgb(s, '0.2627', '0.0593'))
 print('// ycbcr_bt709 (0.5, 0.1, -0.05) -> srgb (same primaries and white)')
-show('srgb', [srgb_encode(bt709_decode(x)) for x in rgb_from_ycbcr(['0.5', '0.1', '-0.05'], '0.2126', '0.0722')])
+show('srgb', [srgb_encode(bt709_decode(x)) for x in rgb_from_ycbcr(
+    ['0.5', '0.1', '-0.05'], '0.2126', '0.0722')])
 print('// luma_from_primaries<srgb_definition> (Kr, Kb)')
 show('luma709', [SRGB[1, 0], SRGB[1, 2]])
 
