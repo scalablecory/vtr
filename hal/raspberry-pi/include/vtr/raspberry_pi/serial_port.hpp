@@ -12,6 +12,10 @@
 // 2.8 ms at 115,200 baud. With a pi::computer its interrupt and its turn in the loop are its own;
 // with a pi::board exec::on_line is given pi::serial_interrupt.
 //
+// A LINE THAT IT GIVES CAN BE THE REST OF ONE when the cable is plugged in while the device sends:
+// nothing on the wire tells of that. start({.silence = ...}) is against it, for a device that sends
+// all the time; serial::port's header says what else helps.
+//
 // The pins carry 3.3 V and stand no more: a scale's RS-232 plug needs a level converter.
 //
 // The PL011 is what a Raspberry Pi 3 has its Bluetooth on. From start() on it is at the header
@@ -54,10 +58,11 @@ public:
       : port_type(board.clock(), board.at(block::serial)), board_(&board), baud_(baud) {}
   ~serial_port() { shutdown(); }
 
-  // Gives the port its pins and its baud rate, and listens. One that runs is shut down first.
+  // Gives the port its pins and its baud rate, and listens, by the `rules` for what lies between
+  // two characters and two lines of this device. One that runs is shut down first.
   // Throws: as board::check(); `invalid_argument` (unsupported) for a baud rate that it cannot
   // have (serial_error), and where a pi::computer's start-up cannot bind its interrupt.
-  void start();
+  void start(serial::line_rules rules = {});
 
   // Listens no more. Who waits for a line is resumed here with closed. Whole lines that have come
   // can still be read.

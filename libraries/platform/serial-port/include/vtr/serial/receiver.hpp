@@ -1,7 +1,10 @@
 // For those who write the driver of a UART: what serial::port (port.hpp) needs of it to give a
-// program whole lines (decision 0273). Two functions:
+// program whole lines (decision 0273). Three functions:
 //
 //   struct my_receiver {
+//     // The baud rate that it was set to, from which the port knows how long the characters of a
+//     // line may lie apart. 0: nobody knows it.
+//     std::uint32_t baud() const noexcept;
 //     // The interrupt for characters that have come: on, or off.
 //     void listen(bool on) noexcept;
 //     // The next character that has come, in their order, with what is wrong with it; or nothing.
@@ -22,7 +25,11 @@
 // - a flag that is not told;
 // - one that is told while the characters that it is about still wait in the UART;
 // - a character that waited in the UART and is thrown away by the setting of the baud rate: the
-//   rest of its line may come much later. That is to be told as `lost` too.
+//   rest of its line may come much later. That is to be told as `lost` too;
+// - a flag that was set while nobody listened, and that listen() or the setting of the baud rate
+//   clears together with an old interrupt. It is to be read first, and told.
+//
+// Until listen(true) it does not interrupt, also not once its baud rate is set.
 //
 // arm::pl011::receiver, bcm2835::mini_uart_receiver and cadence::uart_receiver are three.
 #pragma once
@@ -52,7 +59,8 @@ struct character {
 
 // A UART's receiving side, as above.
 template <class U>
-concept receiver = requires(U& uart, bool on) {
+concept receiver = requires(U& uart, const U& same, bool on) {
+  { same.baud() } noexcept -> std::same_as<std::uint32_t>;
   { uart.listen(on) } noexcept -> std::same_as<void>;
   { uart.take() } noexcept -> std::same_as<std::optional<character>>;
 };

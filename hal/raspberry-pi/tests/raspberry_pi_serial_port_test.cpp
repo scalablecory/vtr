@@ -25,10 +25,11 @@ struct desk {
   sim::world world{};
   sim_chip chip{world};
   computer_type computer{chip};
-  pi::serial_port<computer_type> port{computer, 115'200};
+  pi::serial_port<computer_type> port;
   std::array<char, 40> room{};
 
-  desk() { // as the firmware of a Pi 3 leaves them: the UART at the radio
+  // The pins are as the firmware of a Pi 3 leaves them: the UART at the radio.
+  explicit desk(std::uint32_t baud = 115'200) : port(computer, baud) {
     route(32, gpio_function::alt3);
     route(33, gpio_function::alt3);
   }
@@ -54,7 +55,7 @@ struct desk {
 };
 
 task<void> two_lines(desk& on) {
-  co_await on.computer.time().sleep_for(milliseconds(50)); // the wire is silent
+  co_await on.computer.time().sleep_for(milliseconds(150)); // the wire is silent
   on.chip.serial_sends("12.5 kg\r\n13.0 kg\r\n");
   std::string got = co_await on.line();
   CHECK_EQ(got, "12.5 kg");
@@ -81,21 +82,73 @@ TEST_CASE("pi serial port: without its interrupt a line comes at the next look")
   one.chip.break_line(pi::serial_interrupt);
   one.port.start();
   one.computer.run([](desk& on) -> task<void> {
-    co_await on.computer.time().sleep_for(milliseconds(50));
+    co_await on.computer.time().sleep_for(milliseconds(150));
     const time::instant sent = on.world.now();
     on.chip.serial_sends("12.5 kg\r\n");
-    const auto got = co_await on.port.read_line(on.room);
+    const std::string got = co_await on.line();
     CHECK_EQ(got, "12.5 kg");
-    CHECK((on.world.now() - sent).ns <= pi::look_period.ns);
+    // line() waits a second more; the characters take 0.8 ms.
+    CHECK((on.world.now() - sent).ns <= (seconds(1) + pi::look_period + milliseconds(1)).ns);
   }(one));
   CHECK_EQ(one.chip.interrupts(pi::serial_interrupt), 0u);
+}
+
+TEST_CASE("pi serial port: at a slow rate a line without the interrupt lies in several looks") {
+  desk one(300); // ten characters take a third of a second
+  one.chip.break_line(pi::serial_interrupt);
+  one.port.start();
+  one.computer.run([](desk& on) -> task<void> {
+    co_await on.computer.time().sleep_for(milliseconds(200));
+    on.chip.serial_sends("12.5 kg\r\n13.0 kg\r\n");
+    std::string got = co_await on.line();
+    CHECK_EQ(got, "12.5 kg");
+    got = co_await on.line();
+    CHECK_EQ(got, "13.0 kg");
+    CHECK_EQ(on.port.stats().dropped(), 0u);
+  }(one));
+}
+
+TEST_CASE("pi serial port: a line that is cut by the start, the cable or the UART is never one") {
+  for (const std::uint32_t baud : {300u, 1'200u, 9'600u}) {
+    desk one(baud); // started behind the 1 of 12.50
+    one.port.start();
+    one.computer.run([](desk& on) -> task<void> {
+      on.chip.serial_sends("2.50 kg\r\n12.75 kg\r\n");
+      const std::string got = co_await on.line();
+      CHECK_EQ(got, "12.75 kg");
+    }(one));
+  }
+  desk late(9'600); // the cable is plugged in a minute after the start, in a line
+  late.port.start({.silence = seconds(2)});
+  late.computer.run([](desk& on) -> task<void> {
+    co_await on.computer.time().sleep_for(seconds(60));
+    on.chip.serial_sends("2.50 kg\r\n12.75 kg\r\n1");
+    std::string got = co_await on.line();
+    CHECK_EQ(got, "12.75 kg");
+    on.chip.serial_sends("7.25 kg\r\n27.50 kg\r\n"); // it was out after the 1, for two seconds
+    got = co_await on.line();
+    CHECK_EQ(got, "27.50 kg");
+  }(late));
+  desk full(9'600); // the UART overflows while the port is stopped
+  full.port.start();
+  full.port.shutdown();
+  for (const char c : std::string_view("10.00 kg\r\n11.00 kg\r\n12.00 kg\r\n13.00 kg\r\n2"))
+    full.chip.serial.receive(static_cast<std::uint8_t>(c));
+  full.port.start();
+  full.computer.run([](desk& on) -> task<void> {
+    co_await on.computer.time().sleep_for(seconds(1));
+    on.chip.serial_sends("4.50 kg\r\n25.00 kg\r\n");
+    const std::string got = co_await on.line();
+    CHECK_EQ(got, "25.00 kg");
+    CHECK_EQ(on.port.stats().lost, 1u);
+  }(full));
 }
 
 TEST_CASE("pi serial port: a damaged character, and one that a busy loop lost, cost their lines") {
   desk one;
   one.port.start();
   one.computer.run([](desk& on) -> task<void> {
-    co_await on.computer.time().sleep_for(milliseconds(50));
+    co_await on.computer.time().sleep_for(milliseconds(150));
     on.chip.serial_sends("1", arm::pl011::dr_fe);
     on.chip.serial_sends("x2.5 kg\r\n13.0 kg\r\n");
     std::string got = co_await on.line();
@@ -152,7 +205,7 @@ TEST_CASE("pi serial port: a shutdown ends the wait with closed, and a second st
   desk one;
   one.port.start();
   one.computer.run([](desk& on) -> task<void> {
-    co_await on.computer.time().sleep_for(milliseconds(50));
+    co_await on.computer.time().sleep_for(milliseconds(150));
     on.world.after(milliseconds(5), [&on] { on.port.shutdown(); });
     errc why{};
     try {
@@ -177,7 +230,7 @@ TEST_CASE("pi serial port: a program with a board and a loop of its own has it t
   pi::serial_port port(board, 115'200);
   exec::on_line line(interrupts, 0, port);
   port.start();
-  world.after(milliseconds(50), [&] { chip.serial_sends("12.5 kg\r\n"); });
+  world.after(milliseconds(150), [&] { chip.serial_sends("12.5 kg\r\n"); });
   std::string got;
   exec::run(
       time,

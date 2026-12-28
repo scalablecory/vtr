@@ -174,9 +174,10 @@ throws. A full send queue is a value, `no_buffer_space`.
 - `raspberry_pi_card_slot_test`: 9 cases on the simulated Pi: a card met, written and
   read; the interrupt, a dead line, a busy card; no card, one pulled out, a start that
   fails half way, a shutdown.
-- `raspberry_pi_serial_port_test`: 8 cases: lines by the interrupt and without it, the
-  pins, damage and loss, a line that began before the start, starts that fail, a shutdown.
-  `kernel_scale_display_qemu` boots its example on QEMU's Raspberry Pi 3B.
+- `raspberry_pi_serial_port_test`: 10 cases: lines by the interrupt and without it, the
+  pins, damage and loss, lines cut by the start, the cable or a stop, at four baud rates,
+  starts that fail, a shutdown. `kernel_scale_display_qemu` boots its example on QEMU's
+  Raspberry Pi 3B, and reads that a weight goes when the scale is silent.
 - `raspberry_pi_watchdog_test`: 5 cases: a loop that stands still, one that goes round, a
   stop, times that it cannot count, another board.
 - `raspberry_pi_usb_port_test`: 8 cases: a slow keyboard and a stick behind the hub, a

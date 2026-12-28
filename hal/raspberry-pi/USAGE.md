@@ -672,36 +672,65 @@ the program whole lines, and the display shows them:
 ```cpp
 namespace pi = vtr::raspberry_pi;
 namespace text = vtr::text_grid;
+using vtr::time::seconds;
 
-// Shows each weight that the scale sends.
-vtr::task<void> show_weights(auto& scale, text::grid& page, vtr::io::cancel_token stop) {
+// This scale sends its weight each second. When it has not for so long, nobody knows the weight.
+constexpr vtr::time::duration longest_silence = seconds(3);
+
+// Whether it is a number with its unit, "12.50 kg". The scale has other lines too, as "ERR".
+bool is_weight(std::string_view line) {
+  constexpr std::string_view unit = " kg";
+  return line.ends_with(unit) && line.size() > unit.size() &&
+         line.find_first_not_of("0123456789.") == line.size() - unit.size();
+}
+
+auto no_weight_for(std::int64_t seconds) {
+  return vtr::charconv::text<40>([&](std::span<char, 40> out) {
+    char* end = std::ranges::copy(std::string_view("No weight for "), out.data()).out;
+    end = std::ranges::copy(vtr::charconv::digits(seconds).view(), end).out;
+    end = std::ranges::copy(std::string_view(" s"), end).out;
+    return static_cast<std::size_t>(end - out.data());
+  });
+}
+
+// Shows each weight that the scale sends in the top line, and says in `last` when it came.
+vtr::task<void> show_weights(auto& computer, auto& scale, text::grid& page,
+                             vtr::time::instant& last, vtr::io::cancel_token stop) {
   std::array<char, 32> room;
-  while (const auto weight = co_await scale.read_line(room, stop)) {
-    page.write(*weight, {text::color::bright_white});
-    page.end_line();
+  while (const auto line = co_await scale.read_line(room, stop)) {
+    if (!is_weight(*line))
+      continue;
+    last = computer.time().now();
+    page.status(*line, {text::color::bright_white, text::color::blue});
     page.paint();
   }
 }
 
-// Tells of lines that came damaged, for whoever plugged the scale in.
-vtr::task<void> watch_cable(auto& computer, auto& scale, text::grid& page,
-                            vtr::io::cancel_token stop) {
+// Takes a weight off the screen that is not true any more, and tells of a cable that is bad.
+vtr::task<void> watch_scale(auto& computer, auto& scale, text::grid& page,
+                            const vtr::time::instant& last, vtr::io::cancel_token stop) {
   std::uint64_t known = 0;
-  while (co_await computer.time().sleep_for(vtr::time::seconds(5), stop)) {
-    if (scale.stats().dropped() == known)
-      continue;
-    known = scale.stats().dropped();
-    page.write("Is the cable loose? Bad lines so far: ", {text::color::bright_red});
-    page.write(vtr::charconv::digits(known), {text::color::bright_red});
-    page.end_line();
+  while (co_await computer.time().sleep_for(seconds(1), stop)) {
+    const auto silent = computer.time().now() - last;
+    if (silent >= longest_silence)
+      page.status(no_weight_for(silent.ns / seconds(1).ns),
+                  {text::color::bright_white, text::color::red});
+    const auto& lines = scale.stats();
+    if (const auto bad = lines.damaged + lines.unfinished + lines.lost; bad != known) {
+      known = bad;
+      page.write("Is the cable loose? Bad lines so far: ", {text::color::bright_red});
+      page.write(vtr::charconv::digits(bad), {text::color::bright_red});
+      page.end_line();
+    }
     page.paint();
   }
 }
 
 vtr::task<void> weigh(auto& computer, auto& scale, text::grid& page, vtr::io::cancel_token stop) {
+  vtr::time::instant last = computer.time().now();
   co_await vtr::exec::when_all(
-      stop, [&](auto until) { return show_weights(scale, page, until); },
-      [&](auto until) { return watch_cable(computer, scale, page, until); });
+      stop, [&](auto until) { return show_weights(computer, scale, page, last, until); },
+      [&](auto until) { return watch_scale(computer, scale, page, last, until); });
 }
 
 // Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
@@ -710,28 +739,48 @@ void scale_display(auto& computer, vtr::io::cancel_token stop = {}) {
   static pi::serial_port scale(computer, 9600);      // at pin 10 of the header
 
   screen.start();
-  scale.start();
+  scale.start({.silence = longest_silence}); // after one, the first line may be the rest of another
   computer.run(weigh(computer, scale, screen.page(), stop));
 }
 ```
 
-On a simulated Pi, where the scale sends four weights and a spark hits the third, the
-screen shows:
+On a simulated Pi, with a spark on the cable, a line that is no weight, and a cable that
+is pulled for an hour, the screen shows this. The top line is in brackets:
 
 <!-- output: examples/scale_display.out -->
 ```text
-| 12.50 kg
-| 12.75 kg
-| Is the cable loose? Bad lines so far: 1
-| 13.25 kg
+the Pi is on
+  [  ]
+a second later
+  [ 12.50 kg ]
+after a spark on the cable
+  [ 13.25 kg ]
+  | Is the cable loose? Bad lines so far: 1
+the cable is pulled
+  [ No weight for 5 s ]
+  | Is the cable loose? Bad lines so far: 1
+  | Is the cable loose? Bad lines so far: 2
+an hour later it is back
+  [ 14.75 kg ]
+  | Is the cable loose? Bad lines so far: 1
+  | Is the cable loose? Bad lines so far: 2
 ```
 
 - **Pin 10 of the header receives, pin 8 sends, pin 6 is ground.** They carry 3.3 V, and a
   scale's plug (RS-232) has 12: put a level converter between them, or the Pi is damaged.
-- **A weight is whole or it is not shown.** A line of which the first digit came before
-  the program ran is dropped too.
-  [`serial-port`](../../libraries/platform/serial-port/USAGE.md) says what else is
-  dropped, and how it is counted.
+- **The rest of a weight looks like a weight:** "2.50 kg" of "12.50 kg". The port drops a
+  line that began before the program ran, one with a damaged or lost character, and with
+  `.silence` the first one after the cable was out. Leave `.silence` out for a scale that
+  sends only when somebody presses its button.
+- **Some faults leave no trace on the wire,** and a wrong weight is shown: a plug that is
+  loose for less than a tenth of a second, or a digit that becomes another digit. If a
+  weight decides something, let the scale send a check sum or a fixed number of
+  characters, or believe a weight that came twice.
+  [`serial-port`](../../libraries/platform/serial-port/USAGE.md#can-i-trust-a-line) says
+  more.
+- **To ask the scale for a weight,** send with `scale.uart().put('S')`. That holds the
+  screen and everything else while the UART is full: a line of 20 characters at 9600 baud
+  takes 21 ms.
 - **Messages of the start-up go.** On a Pi 3 this repository's start-up prints at the same
   two pins. From `scale.start()` on they are the scale's.
 - **Bluetooth goes too.** The Pi 3 has its radio on this UART otherwise.

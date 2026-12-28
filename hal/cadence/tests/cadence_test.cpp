@@ -156,12 +156,13 @@ struct receiver_rig {
 
   receiver_rig() {
     hw.event = Event;
-    CHECK(port.init(100'000'000, 115'200));
+    set_up();
   }
+  void set_up() { CHECK(port.init(100'000'000, 115'200)); }
   auto& uart() { return port; }
   void arrives_before_it_is_set_up(char c) {
     hw.arrive(c);
-    CHECK(port.init(100'000'000, 115'200));
+    set_up();
   }
   void arrives(char c) { hw.arrive(c); }
   void arrives_late(char c) { hw.arrive_after_empty.push_back(c); }

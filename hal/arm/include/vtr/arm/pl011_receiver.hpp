@@ -27,15 +27,22 @@ class receiver : public uart<B> {
 public:
   explicit receiver(B bus) noexcept : uart<B>(bus), r_(bus) {}
 
-  // As uart::open(), which loses the character that waits while the FIFOs are off: the rest of its
-  // line may come much later, so that is told as a loss.
+  // As uart::open(), but it does not interrupt before listen(true). That one loses the character
+  // that waits while the FIFOs are off, and clears the flag of an overrun; the rest of the line may
+  // come much later, so both are told as a loss. One that comes in the middle of this is lost
+  // without a word: the rest of its line comes at once, which who listens next has to allow for.
   bool open(std::uint64_t clock_hz, std::uint32_t baud, bool loopback = false) noexcept {
-    const bool loses = !r_.template get<rxfe>() && !r_.template get<fen>();
-    const bool opened = uart<B>::open(clock_hz, baud, loopback);
-    lost_ = lost_ || (opened && loses);
-    return opened;
+    const bool loses = (!r_.template get<rxfe>() && !r_.template get<fen>()) ||
+                       (r_.template read<ris>().raw() & int_oe) != 0;
+    if (!uart<B>::open(clock_hz, baud, loopback))
+      return false;
+    listen(false);
+    lost_ = lost_ || loses;
+    baud_ = baud;
+    return true;
   }
 
+  [[nodiscard]] std::uint32_t baud() const noexcept { return baud_; }
   void listen(bool on) noexcept { r_.template write<imsc>(on ? int_receive : 0); }
 
   std::optional<serial::character> take() noexcept {
@@ -62,7 +69,8 @@ public:
 
 private:
   regs::block<B> r_;
-  bool lost_ = false; // a loss that is told once the FIFO is empty
+  std::uint32_t baud_ = 0; // from open()
+  bool lost_ = false;      // a loss that is told once the FIFO is empty
 };
 
 } // namespace vtr::arm::pl011

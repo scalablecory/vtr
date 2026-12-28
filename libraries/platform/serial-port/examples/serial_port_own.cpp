@@ -1,5 +1,6 @@
 // The driver of a UART that nobody here knows, tried against what every receiver promises.
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <deque>
 #include <optional>
@@ -32,6 +33,7 @@ struct my_chip {
 struct my_uart {
   my_chip& chip;
 
+  std::uint32_t baud() const noexcept { return 9600; } // what its registers are set to
   void listen(bool on) noexcept { chip.interrupt_on = on; }
   std::optional<serial::character> take() noexcept {
     if (!chip.held.empty())

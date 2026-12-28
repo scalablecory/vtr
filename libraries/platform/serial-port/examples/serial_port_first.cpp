@@ -20,18 +20,21 @@ int main() {
   serial::testing::sim_receiver scale; // the UART, and the scale on its wire
   serial::port<serial::testing::sim_receiver&> port(time, scale);
 
-  world.after(milliseconds(5), [&] { scale.sends(".5 kg\r\n"); }); // it was sending already
-  world.after(seconds(1), [&] { scale.sends("12.5 kg\r\n"); });
+  world.after(milliseconds(5), [&] { scale.sends(world, "2.5 kg\r\n"); }); // it was sending already
+  world.after(seconds(1), [&] { scale.sends(world, "12.5 kg\r\n"); });
   world.after(seconds(2), [&] {
-    scale.sends("1");
-    scale.arrives({'2', serial::flaw::damaged}); // a spark
-    scale.sends(".5 kg\r\n");
+    scale.sends(world, "1");
+    scale.sends(world, "2", serial::flaw::damaged); // a spark
+    scale.sends(world, ".5 kg\r\n");
   });
-  world.after(seconds(3), [&] { scale.sends("13.0 kg\r\n"); });
+  world.after(seconds(3), [&] { scale.sends(world, "13.0 kg\r\n"); });
+  // Its cable is out for a minute, and back in the middle of "13.5 kg".
+  world.after(seconds(60), [&] { scale.sends(world, ".5 kg\r\n"); });
+  world.after(seconds(61), [&] { scale.sends(world, "14.0 kg\r\n"); });
   vtr::io::cancel_source stop;
-  world.after(seconds(4), [&] { stop.request_cancel(); });
+  world.after(seconds(62), [&] { stop.request_cancel(); });
 
-  port.start();
+  port.start({.silence = seconds(2)}); // this scale is never silent for so long
   vtr::exec::run(time, show_weights(port, stop.token()), world, port);
   const serial::line_stats& all = port.stats();
   std::printf("%llu weights; dropped: %llu cut, %llu damaged\n",

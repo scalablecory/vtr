@@ -5,9 +5,10 @@ in the middle of one and reads "2.5 kg", which looks like a weight. A spark on t
 turns a 2 into something else. The program paints a picture, and three characters are
 gone.
 
-Here `co_await port.read_line(room)` gives you a line only when all of it came and none of
-it was damaged. What was not good is counted, by its reason, and the next good line is
-what you get.
+Here `co_await port.read_line(room)` gives you a line when all of it came, and drops one
+of which something is seen to be missing or wrong. Those are counted, by their reason, and
+the next good line is what you get. [Some faults leave no trace on the
+wire](#can-i-trust-a-line); where a number matters, read that part too.
 
 It runs on our models and on QEMU's Raspberry Pi 3B. No real serial port has met it yet.
 On Linux or Windows, use the system's own serial ports.
@@ -40,18 +41,21 @@ int main() {
   serial::testing::sim_receiver scale; // the UART, and the scale on its wire
   serial::port<serial::testing::sim_receiver&> port(time, scale);
 
-  world.after(milliseconds(5), [&] { scale.sends(".5 kg\r\n"); }); // it was sending already
-  world.after(seconds(1), [&] { scale.sends("12.5 kg\r\n"); });
+  world.after(milliseconds(5), [&] { scale.sends(world, "2.5 kg\r\n"); }); // it was sending already
+  world.after(seconds(1), [&] { scale.sends(world, "12.5 kg\r\n"); });
   world.after(seconds(2), [&] {
-    scale.sends("1");
-    scale.arrives({'2', serial::flaw::damaged}); // a spark
-    scale.sends(".5 kg\r\n");
+    scale.sends(world, "1");
+    scale.sends(world, "2", serial::flaw::damaged); // a spark
+    scale.sends(world, ".5 kg\r\n");
   });
-  world.after(seconds(3), [&] { scale.sends("13.0 kg\r\n"); });
+  world.after(seconds(3), [&] { scale.sends(world, "13.0 kg\r\n"); });
+  // Its cable is out for a minute, and back in the middle of "13.5 kg".
+  world.after(seconds(60), [&] { scale.sends(world, ".5 kg\r\n"); });
+  world.after(seconds(61), [&] { scale.sends(world, "14.0 kg\r\n"); });
   vtr::io::cancel_source stop;
-  world.after(seconds(4), [&] { stop.request_cancel(); });
+  world.after(seconds(62), [&] { stop.request_cancel(); });
 
-  port.start();
+  port.start({.silence = seconds(2)}); // this scale is never silent for so long
   vtr::exec::run(time, show_weights(port, stop.token()), world, port);
   const serial::line_stats& all = port.stats();
   std::printf("%llu weights; dropped: %llu cut, %llu damaged\n",
@@ -64,7 +68,8 @@ int main() {
 ```text
 12.5 kg   (bad lines so far: 1)
 13.0 kg   (bad lines so far: 2)
-2 weights; dropped: 1 cut, 1 damaged
+14.0 kg   (bad lines so far: 3)
+3 weights; dropped: 2 cut, 1 damaged
 ```
 
 What it does with the weights works with every UART:
@@ -83,8 +88,12 @@ vtr::task<void> show_weights(auto& port, vtr::io::cancel_token stop) {
 }
 ```
 
-- The first line had begun before the port listened, so it is not shown: ".5 kg" would be
-  the rest of something else.
+- The first line had begun before the port listened, so it is not shown: "2.5 kg" is the
+  rest of something else.
+- `.silence` is for a device that sends all the time. When nothing came for longer than
+  that, the next line may be the rest of one, and is dropped. Leave it out for a device
+  that sends only when somebody presses its button: each of its lines comes after a
+  silence.
 - `room` is yours, and as long as the longest line that you expect. A longer one is
   dropped.
 - Show the number of bad lines to a person. One in a day is a spark. If it grows with each
@@ -105,7 +114,7 @@ Elsewhere you say which UART it is and where its registers are:
 | the UART | its receiver | |
 | --- | --- | --- |
 | Arm's PL011 | `vtr/arm/pl011_receiver.hpp` | tells of damage and of a BREAK, and holds 32 characters |
-| the mini UART of a Raspberry Pi | `vtr/bcm2835/aux_uart_receiver.hpp` | tells of no damage, and holds 8 |
+| the mini UART of a Raspberry Pi | `vtr/bcm2835/aux_uart_receiver.hpp` | tells of no damage but a BREAK, and holds 8: on a noisy cable a wrong weight can come of it |
 | the Cadence UART of a Zynq | `vtr/cadence/uart_receiver.hpp` | says that something was damaged, and not what: all lines of that moment are dropped |
 
 Set its baud rate through `port.uart()`, call `port.start()`, and give the port to your
@@ -113,7 +122,27 @@ loop with the UART's interrupt, as `exec::on_line` does for every device.
 
 `port.uart()` also sends. A scale that wants to be asked gets its question by
 `port.uart().put('S')`, character by character. That waits for room in the UART, and your
-loop waits with it.
+loop waits with it: at 9600 baud a character takes a millisecond, so 20 of them hold it
+for up to 20 ms, less what the UART's own memory takes at once.
+
+### Can I trust a line?
+
+Most faults show: a damaged character, one that was lost, a line that stops in the middle.
+Three do not, and then `read_line` gives you a wrong number that looks right:
+
+- **The cable is plugged in while the device sends.** The rest of a line looks like a
+  line. `.silence` is against that, with a device that sends all the time.
+- **The plug is loose for less than a tenth of a second** (at 300 baud, 147 ms). What was
+  sent meanwhile is missing in the middle.
+- **A character is damaged into another good one.** A UART without parity has no check.
+
+What helps is up to the device or to you: a check sum in the line, lines of a fixed
+length, or two equal readings before your program believes one.
+
+### A person at a terminal
+
+People stop in the middle of a line, and a port gives up a line that does so for a tenth
+of a second. Say how long a person may think: `port.start({.pause = seconds(10)})`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -156,16 +185,18 @@ waits: call it when the UART interrupted. A UART is read by a port or by you, no
 
 ## A UART of your own
 
-If you write the driver of a UART, give it two functions and every program here runs on
-it: `listen(bool)` for its interrupt, and `take()` for its next character with what is
-wrong with it. This is one for a chip with a memory and a flag, and one that forgets the
-flag. `broken_promise` tries each on a model of the chip and says what it does wrong:
+If you write the driver of a UART, give it three functions and every program here runs on
+it: `baud()` for its rate, `listen(bool)` for its interrupt, and `take()` for its next
+character with what is wrong with it. This is one for a chip with a memory and a flag, and
+one that forgets the flag. `broken_promise` tries each on a model of the chip and says
+what it does wrong:
 
 <!-- example: examples/serial_port_own.cpp#own -->
 ```cpp
 struct my_uart {
   my_chip& chip;
 
+  std::uint32_t baud() const noexcept { return 9600; } // what its registers are set to
   void listen(bool on) noexcept { chip.interrupt_on = on; }
   std::optional<serial::character> take() noexcept {
     if (!chip.held.empty())
@@ -207,10 +238,10 @@ int main() {
 <!-- output: examples/serial_port_own.out -->
 ```text
 it keeps every promise
-not kept: characters that are lost are told, once
+not kept: a fault while nobody listens is told
 ```
 
-`vtr/serial/receiver.hpp` says what the two functions promise, and which mistakes make a
+`vtr/serial/receiver.hpp` says what the three functions promise, and which mistakes make a
 wrong line that looks right.
 
 ## When it goes wrong
@@ -223,22 +254,25 @@ wrong line that looks right.
 - **`lost` grows while all else works:** the program does something for too long. A UART
   that holds 16 characters is full after 1.4 ms at 115,200 baud. Do the long work in
   pieces, or take a lower baud rate.
-- **`unfinished` grows:** the device stopped in the middle of a line, for ten seconds or
-  more. Its cable was pulled, or it was switched off.
+- **`unfinished` grows:** the device stopped in the middle of a line for a tenth of a
+  second or more. Its cable was pulled, it was switched off, or it is a person: see above.
+- **A device that is switched off** says nothing, and `read_line` waits. The last number
+  that you showed is old then: note when it came, as [the scale's
+  display](../../../hal/raspberry-pi/USAGE.md#a-scale-at-the-serial-port) does.
 - **`read_line` throws "closed":** the port was not started, or was stopped.
 
 ## Testing your program
 
 `serial::testing::sim_receiver` is the UART and the wire in the first program. It sends
-what you say, damages a character, holds the line in a BREAK, and loses what comes when it
-is full. Time is simulated, so an hour of weighing takes no time.
+what you say at the speed of the wire, damages a character, holds the line in a BREAK, and
+loses what comes when it is full. Time is simulated, so an hour of weighing takes no time.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Reading is one line, and a wrong line does not come out of it. Sending is left to the
-UART.
+Reading is one line, and a fault that shows on the wire costs that line and no more.
+Sending is left to the UART.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

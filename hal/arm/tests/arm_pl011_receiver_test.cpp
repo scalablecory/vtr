@@ -31,6 +31,9 @@ struct rig {
 
   rig() {
     hw.edge_rx = Qemu;
+    set_up();
+  }
+  void set_up() {
     if (!port.open(clock_hz, 115'200))
       std::puts("not opened");
   }
@@ -39,8 +42,7 @@ struct rig {
     hw.bus().write<std::uint32_t>(pl011::cr::offset, 0);
     hw.bus().write<std::uint32_t>(pl011::lcr_h::offset, 0);
     arrives(c);
-    if (!port.open(clock_hz, 115'200))
-      std::puts("not opened");
+    set_up();
   }
   void arrives(char c) { hw.receive(static_cast<std::uint8_t>(c)); }
   void arrives_late(char c) { hw.arrive_on_empty.push_back(static_cast<std::uint8_t>(c)); }
@@ -89,7 +91,7 @@ TEST_CASE("pl011 receiver: a port gives the lines around a damaged one, and send
   vtr::serial::port<receiver> port(clock, hw.bus());
   REQUIRE(port.uart().open(clock_hz, 115'200));
   port.start();
-  clock.at += vtr::serial::settle;
+  clock.at += vtr::serial::line_pause(115'200);
   (void)port.poll();
   std::string got;
   vtr::start_detached(collect(port, got));

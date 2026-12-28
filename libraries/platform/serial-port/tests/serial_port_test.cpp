@@ -41,11 +41,13 @@ struct bench {
   lines got{};
   bool closed = false, stopped = false;
 
-  explicit bench(bool settled = true) {
+  explicit bench(bool settled = true, vtr::serial::line_rules rules = {},
+                 std::uint32_t baud = 115'200) {
     wire.depth = 4096;
-    port.start();
+    wire.rate = baud;
+    port.start(rules);
     if (settled) {
-      clock.at += vtr::serial::settle;
+      clock.at += vtr::serial::line_pause(baud);
       (void)port.poll();
     }
   }
@@ -77,9 +79,31 @@ struct bench {
       REQUIRE(polls < 1000);
     return std::exchange(got, {});
   }
+  // `text` at the wire's speed, taken in one look at its end.
   lines sends(std::string_view text) {
-    wire.sends(text);
+    for (const char c : text) {
+      clock.at += vtr::serial::testing::character_time(wire.rate);
+      wire.arrives({c});
+    }
     return take();
+  }
+  // The same, with a look at each character.
+  lines sends_slowly(std::string_view text) {
+    lines all;
+    for (const char c : text)
+      for (std::string& line : sends({&c, 1}))
+        all.push_back(std::move(line));
+    return all;
+  }
+  // Nothing comes for so long, and the loop looks when the port wants it.
+  void silence(vtr::time::duration time) {
+    const vtr::time::instant until = clock.at + time;
+    while (port.next_deadline() <= until) {
+      REQUIRE(port.next_deadline() > clock.at);
+      clock.at = port.next_deadline();
+      (void)port.poll();
+    }
+    clock.at = until;
   }
 };
 
@@ -102,7 +126,7 @@ TEST_CASE("serial port: lines end in CR, LF or both, and an empty one is none") 
 TEST_CASE("serial port: a line that had begun when the port was started is dropped") {
   bench on(false);
   on.reads();
-  CHECK(on.port.next_deadline() == on.clock.at + vtr::serial::settle);
+  CHECK(on.port.next_deadline() == on.clock.at + milliseconds(100));
   CHECK(on.sends("5 kg\n12.5 kg\n") == lines{"12.5 kg"}); // of "112.5 kg", say
   CHECK(on.port.stats().cut == 1);
   CHECK(on.port.next_deadline() == vtr::time::instant::max());
@@ -124,7 +148,7 @@ TEST_CASE("serial port: a line that had begun when the port was started is dropp
 TEST_CASE("serial port: what was held before the first look had come before the line was silent") {
   bench on(false);
   on.reads();
-  on.wire.sends("5 kg\n12.5 kg\n");
+  on.wire.arrive_together("5 kg\n12.5 kg\n");
   on.clock.at += seconds(3); // the loop was busy
   CHECK(on.take() == lines{"12.5 kg"});
   CHECK(on.port.stats().cut == 1);
@@ -134,12 +158,12 @@ TEST_CASE("serial port: what was held before the first look had come before the 
 TEST_CASE("serial port: a damaged character costs its line alone") {
   bench on;
   on.reads();
-  on.wire.sends("one\ntw");
+  on.wire.arrive_together("one\ntw");
   on.wire.arrives({'o', flaw::damaged});
   CHECK(on.sends("\nthree\n") == lines{"one", "three"});
   CHECK(on.port.stats().damaged == 1);
   // The line end itself was damaged: two lines are glued, and both go.
-  on.wire.sends("four");
+  on.wire.arrive_together("four");
   on.wire.arrives({'\n', flaw::damaged});
   CHECK(on.sends("five\nsix\n") == lines{"six"});
   CHECK(on.port.stats().damaged == 2);
@@ -149,7 +173,7 @@ TEST_CASE("serial port: a damaged character costs its line alone") {
 TEST_CASE("serial port: a BREAK drops the line it lies in, and what follows it to the line's end") {
   bench on;
   on.reads();
-  on.wire.sends("one\ntw");
+  on.wire.arrive_together("one\ntw");
   on.wire.arrives({0, flaw::line_break});
   CHECK(on.sends("o\nthree\n") == lines{"one", "three"});
   CHECK(on.port.stats().damaged == 1);
@@ -159,7 +183,7 @@ TEST_CASE("serial port: a BREAK drops the line it lies in, and what follows it t
 TEST_CASE("serial port: a loss whose place is known costs its line") {
   bench on;
   on.reads();
-  on.wire.sends("one\ntw");
+  on.wire.arrive_together("one\ntw");
   on.wire.arrives({'x', flaw::lost});
   CHECK(on.sends("\nthree\n") == lines{"one", "three"});
   CHECK(on.port.stats().lost == 1);
@@ -195,7 +219,7 @@ TEST_CASE("serial port: lines wait for a loss that is told in a later look") {
   std::string many;
   for (int i = 0; i < 40; ++i)
     many += "12345678\n";
-  on.wire.sends(many);
+  on.wire.arrive_together(many);
   on.wire.arrives({0, flaw::lost, false});
   CHECK(on.port.poll());
   CHECK(!on.wire.held.empty()); // more than one look takes
@@ -226,7 +250,7 @@ TEST_CASE("serial port: a line longer than the port's memory is dropped") {
 
 TEST_CASE("serial port: lines that nobody reads are kept while there is room, the oldest first") {
   bench<16> on;
-  on.wire.sends("one\ntwo\nthree\nfour\nfive\n");
+  on.wire.arrive_together("one\ntwo\nthree\nfour\nfive\n");
   while (on.port.poll()) {
   }
   CHECK(on.port.stats().no_room == 2);
@@ -239,18 +263,123 @@ TEST_CASE("serial port: a line that stops in the middle is not put before the ne
   bench on;
   on.reads();
   CHECK(on.sends("12.").empty());
-  on.clock.at += vtr::serial::patience - milliseconds(1);
+  CHECK(on.port.next_deadline() == on.clock.at + milliseconds(100));
+  on.silence(milliseconds(98)); // and the next characters take less than one
   CHECK(on.sends("5\n") == lines{"12.5"});
+  CHECK(on.port.next_deadline() == vtr::time::instant::max());
   CHECK(on.sends("12.").empty());
-  on.clock.at += vtr::serial::patience;
+  on.silence(milliseconds(99));
+  CHECK(on.port.stats().unfinished == 0);
+  on.silence(milliseconds(1)); // it is told now, and not when something comes
+  CHECK(on.port.stats().unfinished == 1);
+  CHECK(on.port.next_deadline() == vtr::time::instant::max());
   CHECK(on.sends("14.5\n15.5\n") == lines{"15.5"}); // it cannot know that "14.5" is whole
   CHECK(on.port.stats().unfinished == 1);
+  CHECK(on.sends("12.").empty());
+  on.clock.at += milliseconds(100); // the loop is late, and the next line is there already
+  on.wire.arrive_together("14.5\n15.5\n");
+  CHECK(on.take() == lines{"15.5"});
+  CHECK(on.port.stats().unfinished == 2);
   on.port.stop();
+}
+
+TEST_CASE("serial port: a cable that is out for a moment glues no two lines") {
+  for (const auto out : {milliseconds(150), milliseconds(3500), milliseconds(60'000)}) {
+    bench on(true, {}, 9'600);
+    on.reads();
+    CHECK(on.sends_slowly("12.50 kg\r\n1") == lines{"12.50 kg"});
+    on.silence(out);
+    CHECK(on.sends_slowly("7.25 kg\r\n27.50 kg\r\n") == lines{"27.50 kg"}); // of 27.25
+    CHECK(on.port.stats().unfinished == 1);
+    on.port.stop();
+  }
+}
+
+TEST_CASE("serial port: a person at a terminal may think in the middle of a line") {
+  bench on(true, {.pause = seconds(10)});
+  on.reads();
+  CHECK(on.sends("ho").empty());
+  on.silence(seconds(9));
+  CHECK(on.sends("me\r") == lines{"home"});
+  CHECK(on.sends("ho").empty());
+  on.silence(seconds(10));
+  CHECK(on.port.stats().unfinished == 1);
+  on.port.stop();
+
+  bench short_one(true, {.pause = milliseconds(1)},
+                  300); // no shorter than the characters lie apart
+  short_one.reads();
+  CHECK(short_one.sends_slowly("12.5\n") == lines{"12.5"});
+  short_one.port.stop();
+}
+
+TEST_CASE("serial port: at a slow baud rate the rest of a line is one all the same") {
+  using vtr::serial::line_pause;
+  CHECK(line_pause(300) > milliseconds(140));
+  CHECK(line_pause(300) < milliseconds(150));
+  CHECK(line_pause(0) == line_pause(300)); // nobody knows it
+  CHECK(line_pause(9'600) == milliseconds(100));
+  for (const std::uint32_t baud : {300u, 600u, 1'200u}) {
+    bench on(false, {}, baud); // started behind the 1 of 12.50
+    on.reads();
+    CHECK(on.sends_slowly("2.50 kg\r\n12.75 kg\r\n") == lines{"12.75 kg"});
+    CHECK(on.port.stats().cut == 1);
+    on.port.stop();
+  }
+}
+
+TEST_CASE("serial port: with a device that is never silent, the first line after a silence goes") {
+  bench on(true, {.silence = seconds(2)}, 9'600);
+  on.reads();
+  on.silence(seconds(60)); // then the cable is plugged in behind the 1 of 12.50
+  CHECK(on.sends_slowly("2.50 kg\r\n12.75 kg\r\n") == lines{"12.75 kg"});
+  CHECK(on.port.stats().cut == 1);
+  on.silence(milliseconds(1'998));
+  CHECK(on.sends_slowly("13.00 kg\r\n") == lines{"13.00 kg"});
+  on.silence(milliseconds(1'999)); // and the first character takes one
+  CHECK(on.sends_slowly("3.25 kg\r\n") == lines{});
+  CHECK(on.port.stats().cut == 2);
+  on.silence(seconds(5));
+  CHECK(on.sends_slowly("\r\n13.50 kg\r\n") == lines{"13.50 kg"}); // only its end came
+  CHECK(on.port.stats().cut == 2);
+  on.port.stop();
+
+  bench button(true, {}, 9'600); // one that sends when a button is pressed
+  button.reads();
+  button.silence(seconds(3600));
+  CHECK(button.sends_slowly("12.50 kg\r\n") == lines{"12.50 kg"});
+  button.port.stop();
+}
+
+TEST_CASE("serial port: what came while it was stopped is lost, with the line that is on its way") {
+  bench old;
+  old.reads();
+  old.port.stop();
+  old.wire.arrive_together("10.00 kg\r\n11.00 kg\r\n"); // hours old, perhaps
+  old.port.start();
+  old.reads();
+  CHECK(old.port.stats().lost == 1);
+  CHECK(old.wire.held.empty());
+  CHECK(old.sends("12.00 kg\r\n13.00 kg\r\n") == lines{"13.00 kg"});
+  old.port.stop();
+
+  bench full; // the UART overflows in the middle of a line, whose rest comes late
+  full.reads();
+  full.port.stop();
+  full.wire.depth = 32;
+  full.wire.arrive_together("10.00 kg\r\n11.00 kg\r\n12.00 kg\r\n13.00 kg\r\n2");
+  full.port.start();
+  full.reads();
+  full.silence(seconds(1));
+  CHECK(full.sends("4.50 kg\r\n25.00 kg\r\n") == lines{"25.00 kg"});
+  CHECK(full.port.stats().lost == 1);
+  CHECK(full.port.stats().dropped() == 1);
+  full.port.stop();
 }
 
 TEST_CASE("serial port: stop ends the wait, keeps whole lines, and the next start begins anew") {
   bench on;
-  on.wire.sends("one\ntwo\nhal");
+  on.wire.arrive_together("one\ntwo\nhal");
   while (on.port.poll()) {
   }
   on.port.stop();
@@ -288,7 +417,7 @@ TEST_CASE("serial port: a token ends the wait and loses no line") {
   vtr::start_detached(on.read_until(stop.token()));
   CHECK(on.stopped);
 
-  on.wire.sends("o\n");
+  on.wire.arrive_together("o\n");
   while (on.port.poll()) {
   }
   on.reads();
@@ -330,6 +459,7 @@ struct sim_rig {
 struct silent_rig : sim_rig {
   struct silent {
     vtr::serial::testing::sim_receiver& wire;
+    std::uint32_t baud() const noexcept { return wire.baud(); }
     void listen(bool on) noexcept { wire.listen(on); }
     std::optional<vtr::serial::character> take() noexcept {
       const auto got = wire.take();
@@ -339,10 +469,25 @@ struct silent_rig : sim_rig {
   silent& uart() { return it; }
 };
 
+// One that clears the flag with its old interrupts when somebody listens.
+struct clearing_rig : sim_rig {
+  struct clearing {
+    vtr::serial::testing::sim_receiver& wire;
+    std::uint32_t baud() const noexcept { return wire.baud(); }
+    void listen(bool on) noexcept {
+      wire.untold.clear();
+      wire.listen(on);
+    }
+    std::optional<vtr::serial::character> take() noexcept { return wire.take(); }
+  } it{wire};
+  clearing& uart() { return it; }
+};
+
 // One that tells a loss before it gives the characters that it lies behind.
 struct hasty_rig : sim_rig {
   struct hasty {
     vtr::serial::testing::sim_receiver& wire;
+    std::uint32_t baud() const noexcept { return wire.baud(); }
     void listen(bool on) noexcept { wire.listen(on); }
     std::optional<vtr::serial::character> take() noexcept {
       if (wire.untold.empty())
@@ -360,7 +505,11 @@ TEST_CASE("serial port: the simulated UART keeps what a receiver promises, and o
           "about a loss, or tells it too early, does not") {
   CHECK_EQ(vtr::serial::testing::broken_promise<sim_rig>(), "");
   CHECK_EQ(vtr::serial::testing::broken_promise<silent_rig>(),
+           "a fault while nobody listens is told");
+  CHECK_EQ(vtr::serial::testing::detail::loss_broken<silent_rig>(1),
            "characters that are lost are told, once");
+  CHECK_EQ(vtr::serial::testing::broken_promise<clearing_rig>(),
+           "a fault while nobody listens is told");
   CHECK_EQ(vtr::serial::testing::broken_promise<hasty_rig>(),
            "a flaw without a place is told when the UART is empty");
 }
@@ -375,11 +524,12 @@ TEST_CASE("serial port: random streams give the lines that a plain model gives")
   };
   std::size_t given = 0, dropped = 0;
   for (int round = 0; round < 3000; ++round) {
-    constexpr std::string_view what = "abcdefghijklmnop\n\n\n\n\n\r\r||||DBL!?";
-    std::vector<std::uint8_t> input(1 + random() * 4u);
-    const unsigned good = random() % 4u; // of 4 streams one has no flaw
+    constexpr std::string_view what =
+        "0123456789012345.\n\n\n\n\n\r\r||||abcdefghIIIOSSDEBL!?"; // the last 21 are faults
+    std::vector<std::uint8_t> input(2 + random() * (round % 2 == 0 ? 4u : 1u) / 4u);
+    const unsigned good = random() % 4u; // of 4 streams one has no fault
     for (std::uint8_t& each : input)
-      each = static_cast<std::uint8_t>(what[random() % (what.size() - (good == 0 ? 5 : 0))]);
+      each = static_cast<std::uint8_t>(what[random() % (what.size() - (good == 0 ? 20 : 0))]);
     const serial_port_check::verdict got = serial_port_check::check(input);
     CHECK_EQ(got.wrong, "");
     given += got.given;
@@ -391,20 +541,61 @@ TEST_CASE("serial port: random streams give the lines that a plain model gives")
 
 TEST_CASE(
     "serial port: what comes after a loss was told is trusted again, also in the same batch") {
-  std::string text = "|";
+  std::string text = "\x03"; // at 115,200 baud
   for (int line = 0; line < 31; ++line)
-    text += "abcdefg\n";
-  text += "abcdef\n"; // 255 characters, and the loss is the last that one look takes
-  text += "!|ff\ngg\n|";
+    text += "1234567\n";
+  text += "123456\n"; // 255 characters, and the loss is the last that one look takes
+  text += "!|66\n77\n|";
   const auto* bytes = reinterpret_cast<const std::uint8_t*>(text.data());
   const serial_port_check::verdict got = serial_port_check::check({bytes, text.size()});
   CHECK_EQ(got.wrong, "");
-  CHECK_EQ(got.given, 1u); // "gg": "ff" may be the rest of what was lost
+  CHECK_EQ(got.given, 1u); // "77": "66" may be the rest of what was lost
 }
 
-TEST_CASE("serial port: the model finds a glued line") {
+TEST_CASE("serial port: the model gives the lines that the port has to, in each bad moment") {
+  struct moment {
+    std::string_view input; // the first is the baud rate, 4 more with `silence`
+    std::size_t given;
+    std::string_view why;
+  };
+  constexpr std::array moments{
+      moment{"\x02"
+             "12.50\n12.75\n",
+             2, "nothing is wrong"},
+      moment{"\x02"
+             "1Og12.50\nI7.25\n5\n",
+             1, "the cable was out in a line"},
+      moment{"\x06"
+             "OI12.50\n12.75\nh13.00\n13.25\n",
+             1, "and between two, for a long time"},
+      moment{"\x02"
+             "1SS2.50\n12.75\n",
+             1, "started in a line"},
+      moment{std::string_view("\0"
+                              "1SS2.50\n12.75\n",
+                              15),
+             1, "and at 300 baud"},
+      moment{"\x02"
+             "S10\n11\n2S4.50\n25.00\n",
+             1, "characters waited at the start"},
+      moment{"\x02"
+             "10\n1e1|\n12\n",
+             3, "a pause that a device may make"},
+  };
+  for (const auto& [input, given, why] : moments) {
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(input.data());
+    const serial_port_check::verdict got = serial_port_check::check({bytes, input.size()});
+    CHECK_EQ(got.wrong, "");
+    if (got.given != given)
+      CHECK_EQ(why, "");
+  }
+}
+
+TEST_CASE("serial port: the comparison with the model finds a glued line") {
   // What a port gives that takes no notice of a loss.
-  CHECK_EQ(serial_port_check::compare({"ab", "abcd"}, {"ab", "ef"}), "a line that nobody sent");
-  CHECK_EQ(serial_port_check::compare({"ab"}, {"ab", "ef"}), "a good line is missing");
-  CHECK_EQ(serial_port_check::compare({"ab", "ef"}, {"ab"}), "a line that nobody sent");
+  using serial_port_check::compare;
+  CHECK_EQ(compare({"ab", "abcd"}, {"ab", "ef"}), "a line that the model does not give");
+  CHECK_EQ(compare({"ab"}, {"ab", "ef"}), "a good line is missing");
+  CHECK_EQ(compare({"ab", "ef"}, {"ab"}), "a line that the model does not give");
+  CHECK(!serial_port_check::is_part_of({"abcd"}, {"ab", "cd"}));
 }

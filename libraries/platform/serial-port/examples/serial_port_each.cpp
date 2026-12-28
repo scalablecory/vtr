@@ -28,10 +28,10 @@ void log_all(serial::receiver auto& uart) {
 
 int main() {
   serial::testing::sim_receiver uart;
-  uart.sends("12.5 kg\n1");
+  uart.arrive_together("12.5 kg\n1");
   uart.arrives({'2', serial::flaw::damaged});
-  uart.sends(".5\n");
+  uart.arrive_together(".5\n");
   log_all(uart);
-  uart.sends("13.0 kg\n13.5 kg\n14.0 kg\n"); // more than it holds
+  uart.arrive_together("13.0 kg\n13.5 kg\n14.0 kg\n"); // more than it holds
   log_all(uart);
 }

@@ -54,6 +54,7 @@
 #include <vtr/raspberry_pi/computer.hpp>
 #include <vtr/sd/testing/sim_card.hpp>
 #include <vtr/sdhci/testing/sim_sdhci.hpp>
+#include <vtr/serial/testing/sim_receiver.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::raspberry_pi::testing {
@@ -261,19 +262,29 @@ public:
     bound.number = line;
   }
 
-  // What a device at the header's serial port sends from now on, at 115,200 baud: `flags` are the
-  // PL011's of a damaged character (arm::pl011::dr_fe), for all of it. This outlives it.
+  // What a device at the header's serial port sends from now on, or behind what it sends already,
+  // at the port's baud rate: `flags` are the PL011's of a damaged character (arm::pl011::dr_fe),
+  // for all of it. This outlives it.
   void serial_sends(std::string_view text, std::uint16_t flags = 0) {
-    constexpr time::duration each = time::microseconds(87);
-    time::duration at{};
+    const time::duration each = serial::testing::character_time(serial_baud());
+    if (serial_free_ < world_->now())
+      serial_free_ = world_->now();
     for (const char c : text) {
       const auto what = static_cast<std::uint16_t>(static_cast<std::uint8_t>(c) | flags);
-      world_->after(at, [this, what] {
+      serial_free_ += each;
+      world_->after(serial_free_ - world_->now(), [this, what] {
         if (serial_is_wired())
           serial.receive(what);
       });
-      at += each;
     }
+  }
+  // The baud rate that the program has set, from the firmware's clock and the PL011's divisor in
+  // 64ths (DDI 0183 3.3.6); 115,200 before it has.
+  [[nodiscard]] std::uint32_t serial_baud() const {
+    const std::uint64_t divisor = serial.reg(arm::pl011::ibrd::offset) * std::uint64_t{64} +
+                                  serial.reg(arm::pl011::fbrd::offset);
+    const std::uint64_t clock_hz = firmware.clocks[bcm2835::clock_id::uart].rate;
+    return divisor == 0 ? 115'200 : static_cast<std::uint32_t>(clock_hz * 4 / divisor);
   }
 
   // --- faults: those of the models too ---
@@ -423,7 +434,8 @@ private:
   World* world_;
   line_board lines_{};
   time::instant worked_at_{};
-  std::int64_t counted_ = 0; // the watchdog's ticks of the world's time so far
+  time::instant serial_free_{}; // when the device at the serial port has sent all of it
+  std::int64_t counted_ = 0;    // the watchdog's ticks of the world's time so far
   std::vector<std::byte> picture_{};
 };
 

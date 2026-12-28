@@ -356,9 +356,10 @@ To verify on hardware:
 - CPRMAN: programming the PLLs and their channels (the firmware owns them), the VPU,
   H264, ISP, V3D, DSI and HDMI generators.
 - The raw OTP registers; the private-key rows.
-- An interrupt-driven mini UART (it is polled); the PL011 is in `hal/arm`.
-- Firmware calls beside live work, by interrupt or by an executor's timer: a call blocks
-  the core ("Limits and frames").
+- Sending on the mini UART by its interrupt: it is polled. `mini_uart_receiver` receives
+  by its interrupt. The PL011 is in `hal/arm`.
+- Firmware calls beside live work through the plain calls, which block the core ("Limits
+  and frames"): `question` is for that.
 - FIQ routing. (The BCM2836 mailboxes are supported: `local_intc::send`, `mailbox` and
   `clear`, the inter-core doorbell `platforms/aarch64-kernel` uses.)
 - The BCM2711's RNG200 (a different block; QEMU does not model it) and its GIC-400 path

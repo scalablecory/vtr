@@ -11,6 +11,7 @@
 //     void arrives_damaged(char c);
 //     void arrives_break();
 //     void arrives_before_it_is_set_up(char c);    // then its baud rate is set again
+//     void set_up();                               // its baud rate is set again
 //   };
 //   CHECK_EQ(serial::testing::broken_promise<my_rig>(), "");
 //
@@ -84,7 +85,14 @@ std::string_view order_broken() {
 template <class Rig>
 std::string_view listening_broken() {
   Rig rig;
+  if (rig.uart().baud() == 0)
+    return "it knows the baud rate that it was set to";
+  rig.arrives('0');
+  if (rig.raised())
+    return "who has not listened yet is not interrupted";
   rig.uart().listen(true);
+  if (take_all(rig).values != "0")
+    return "what came before is kept";
   rig.uart().listen(false);
   rig.arrives('a');
   if (rig.raised())
@@ -94,6 +102,51 @@ std::string_view listening_broken() {
     return "what came before is kept";
   rig.arrives('b');
   return rig.raised() ? "" : "who listens again is interrupted";
+}
+
+// What happens while nobody listens is told to who listens next, also when `set_up` comes between.
+template <class Rig, class Fault>
+std::string_view away_broken(Fault fault, flaw what, bool set_up) {
+  Rig rig;
+  rig.uart().listen(true);
+  rig.uart().listen(false);
+  fault(rig);
+  if constexpr (requires { rig.set_up(); })
+    if (set_up) {
+      rig.set_up();
+      what = flaw::none; // it may have thrown the damaged one away
+      rig.arrives('a');
+      if (rig.raised())
+        return "who has not listened yet is not interrupted";
+    }
+  rig.uart().listen(true);
+  const batch all = take_all(rig);
+  if (all.flaws() == 0 || (what != flaw::none && all.what != what) || !all.ends)
+    return "a fault while nobody listens is told";
+  rig.arrives('b');
+  if (!rig.raised())
+    return "who listens again is interrupted";
+  const batch next = take_all(rig);
+  return next.values == "b" && next.flaws() == 0 ? "" : "a fault while nobody listens is told once";
+}
+
+template <class Rig>
+std::string_view away_broken() {
+  std::string_view broken;
+  for (const bool set_up : {false, true}) {
+    if (broken.empty())
+      broken = away_broken<Rig>(
+          [](Rig& rig) {
+            for (std::size_t i = 0; i < Rig::depth + 5; ++i)
+              rig.arrives('a');
+          },
+          flaw::lost, set_up);
+    if constexpr (requires(Rig rig) { rig.arrives_damaged('a'); })
+      if (broken.empty())
+        broken =
+            away_broken<Rig>([](Rig& rig) { rig.arrives_damaged('a'); }, flaw::damaged, set_up);
+  }
+  return broken;
 }
 
 template <class Rig>
@@ -190,6 +243,8 @@ std::string_view broken_promise() {
   std::string_view broken = detail::order_broken<Rig>();
   if (broken.empty())
     broken = detail::listening_broken<Rig>();
+  if (broken.empty())
+    broken = detail::away_broken<Rig>();
   for (const std::size_t gone : {std::size_t{1}, std::size_t{5}})
     if (broken.empty())
       broken = detail::loss_broken<Rig>(gone);

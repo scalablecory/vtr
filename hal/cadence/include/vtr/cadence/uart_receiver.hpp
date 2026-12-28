@@ -25,21 +25,28 @@ namespace vtr::cadence {
 template <regs::bus B>
 class uart_receiver : public uart<B> {
 public:
-  explicit uart_receiver(B bus) noexcept : uart<B>(bus) {}
+  explicit uart_receiver(B bus) noexcept : uart<B>(bus), r_(bus) {}
 
   // As uart::init(), which empties the FIFO: the rest of a line that waited there may come much
-  // later, so that is told as a loss.
+  // later, so that is told as a loss. One that comes in the middle of this is lost without a word:
+  // the rest of its line comes at once, which who listens next has to allow for.
   bool init(std::uint64_t clock_hz, std::uint32_t baud) noexcept {
     if (this->get() >= 0)
       flaws_ |= overrun;
-    return uart<B>::init(clock_hz, baud);
+    if (!uart<B>::init(clock_hz, baud))
+      return false;
+    baud_ = baud;
+    return true;
   }
 
+  [[nodiscard]] std::uint32_t baud() const noexcept { return baud_; }
   void listen(bool on) noexcept {
-    if (on)
-      this->enable_receive_interrupt();
-    else
-      this->disable_interrupts();
+    if (!on)
+      return r_.template write<uart_regs::idr>(uart_regs::int_all);
+    r_.template write<uart_regs::rxwm>(1); // at each character, as uart's own interrupt
+    // The flags of old interrupts are cleared with those of what went wrong, which are kept.
+    flaws_ |= this->ack() & (overrun | damaged);
+    r_.template write<uart_regs::ier>(uart_regs::int_rtrig);
   }
 
   std::optional<serial::character> take() noexcept {
@@ -63,6 +70,8 @@ private:
   // Bits of the channel interrupt status: ROVR; FRAME and PARE.
   static constexpr std::uint32_t overrun = 1u << 5, damaged = 1u << 6 | 1u << 7;
 
+  regs::block<B> r_;
+  std::uint32_t baud_ = 0;  // from init()
   std::uint32_t flaws_ = 0; // that are told once the FIFO is empty
 };
 

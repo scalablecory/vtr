@@ -85,14 +85,27 @@ auto port<Uart, Characters>::read_line(std::span<char> room, io::cancel_token st
 }
 
 template <receiver Uart, std::size_t Characters>
-void port<Uart, Characters>::start() noexcept {
+void port<Uart, Characters>::start(line_rules rules) noexcept {
   if (listening_)
     return;
   tail_ = line_ = whole_; // a line that stop() cut is none
   after_cr_ = dropping_ = false;
   settling_ = listening_ = true;
-  settled_ = clock_.now() + settle;
+  pause_ = line_pause(uart_.baud());
+  if (pause_ < rules.pause)
+    pause_ = rules.pause;
+  silence_ = rules.silence;
   uart_.listen(true);
+  // What waits came at a time that nobody knows, and there may have been more of it.
+  bool waited = false;
+  for (unsigned taken = 0; taken < most_at_once && uart_.take(); ++taken)
+    waited = true;
+  last_ = clock_.now();
+  settled_ = last_ + line_pause(uart_.baud());
+  if (waited) {
+    settling_ = false; // the line that is on its way goes, however late its end comes
+    drop(stats_.lost);
+  }
 }
 
 template <receiver Uart, std::size_t Characters>
@@ -123,9 +136,13 @@ bool port<Uart, Characters>::poll() noexcept {
       drop(reason_of(got->what));
     else
       doubt_all(reason_of(got->what));
+    if (got)
+      last_ = now;
   }
   if (empty)
     whole_ = line_;
+  if (empty && tail_ != line_ && now - last_ >= pause_)
+    drop(stats_.unfinished); // it is told now, and not when something comes
   if (settling_ && !any && now >= settled_)
     settling_ = false; // the line was silent: what comes now begins a line
   const bool resumed = resume_waiter();
@@ -136,7 +153,9 @@ template <receiver Uart, std::size_t Characters>
 time::instant port<Uart, Characters>::next_deadline() const noexcept {
   if (waiter_ != nullptr && waiter_->canceled)
     return time::instant{}; // at once
-  return settling_ ? settled_ : time::instant::max();
+  if (settling_)
+    return settled_;
+  return listening_ && tail_ != line_ ? last_ + pause_ : time::instant::max();
 }
 
 template <receiver Uart, std::size_t Characters>
@@ -151,9 +170,13 @@ void port<Uart, Characters>::add(char c, time::instant now) noexcept {
     if (!ends) // else nothing of it came: the next one is whole
       drop(stats_.cut);
   }
-  if (tail_ != line_ && now - last_ >= patience)
-    drop(stats_.unfinished);
-  last_ = now;
+  const time::duration silent = now - last_;
+  if (tail_ != line_) {
+    if (silent >= pause_)
+      drop(stats_.unfinished);
+  } else if (!ends && silence_.ns > 0 && silent >= silence_) {
+    drop(stats_.cut);
+  }
   if (ends)
     end_line();
   else if (!dropping_)

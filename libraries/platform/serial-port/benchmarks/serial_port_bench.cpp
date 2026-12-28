@@ -24,6 +24,7 @@ struct still_clock {
 struct endless {
   const std::size_t* lines;
   std::size_t at = 0;
+  std::uint32_t baud() const noexcept { return 115'200; }
   void listen(bool) noexcept {}
   std::optional<vtr::serial::character> take() noexcept {
     if (at == *lines * line.size())
@@ -45,7 +46,7 @@ BENCHMARK("serial_port: a line of 16 characters to a task that waits", n) {
   std::size_t lines = 0;
   vtr::serial::port<endless> port(clock, &lines);
   port.start();
-  clock.at += vtr::serial::settle;
+  clock.at += vtr::serial::line_pause(115'200);
   (void)port.poll();
   vtr::io::cancel_source stop;
   std::uint64_t sum = 0;

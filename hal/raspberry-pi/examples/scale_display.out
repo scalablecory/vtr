@@ -1,4 +1,15 @@
-| 12.50 kg
-| 12.75 kg
-| Is the cable loose? Bad lines so far: 1
-| 13.25 kg
+the Pi is on
+  [  ]
+a second later
+  [ 12.50 kg ]
+after a spark on the cable
+  [ 13.25 kg ]
+  | Is the cable loose? Bad lines so far: 1
+the cable is pulled
+  [ No weight for 5 s ]
+  | Is the cable loose? Bad lines so far: 1
+  | Is the cable loose? Bad lines so far: 2
+an hour later it is back
+  [ 14.75 kg ]
+  | Is the cable loose? Bad lines so far: 1
+  | Is the cable loose? Bad lines so far: 2
