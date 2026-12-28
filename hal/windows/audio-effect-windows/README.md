@@ -212,7 +212,7 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
 
 All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
 
-- `audio_effect_install_test` (14 cases): the changes in a card's keys, beside a maker's
+- `audio_effect_install_test` (15 cases): the changes in a card's keys, beside a maker's
   and back; the texts of the packages; the steps, failed and cut off at every place,
   against a computer of the test. It changes nothing.
 - `audio_effect_object_test` (40 cases): every method in the engine's order and in wrong

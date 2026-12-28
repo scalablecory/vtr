@@ -43,8 +43,8 @@ Last updated: 2026-12-28. What changed is in [plan/history.md](plan/history.md).
 | [8](plan/done/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Done; M3 declared 2026-12-09 |
 | [9](plan/done/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Done (closed 2026-12-13); what its review left is in phase 10 |
 | [10](plan/done/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | Done (closed 2026-12-14, the owner); M4 declared 2026-12-13. Its leftovers moved to 12b, 12c, 13g, 13k and 15 |
-| [11](plan/done/phase-11-http2-http3.md) | HTTP/2's remainder, QUIC and HTTP/3, for hello-web (**M5**) | Host, QEMU | Done (2026-12-27). |
-| [11b](plan/done/phase-11b-io-model.md) | One I/O model: the prototype verdict (decision 0119), source/receive adoption, and IPv6 on hosted sockets (**M5**) | Host | Done (2026-12-27). |
+| [11](plan/done/phase-11-http2-http3.md) | HTTP/2's remainder, QUIC and HTTP/3, for hello-web (**M5**) | Host, QEMU | Done (2026-12-27); M5 declared 2026-12-28. |
+| [11b](plan/done/phase-11b-io-model.md) | One I/O model: the prototype verdict (decision 0119), source/receive adoption, and IPv6 on hosted sockets (**M5**) | Host | Done (2026-12-27); M5 declared 2026-12-28. |
 | [11c](plan/phase-11c-io-backends.md) | More I/O backends: Linux epoll (M18) | Host | Not started (split from 11b, 2026-12-13); its Windows items moved to 13g (2026-12-17) |
 | [11d](plan/phase-11d-encrypted-dns.md) | Encrypted DNS in hello-web: EDNS(0), DNS over TLS, HTTPS and QUIC, used by its resolver and shown on its dashboard (**M7**) | Host, QEMU | Not started (split from 11, 2026-12-17) |
 | [11e](plan/phase-11e-http-after-showcase.md) | Pooled connections across HTTP versions with Happy Eyeballs and Alt-Svc, WebSockets, BBR (M18) | Host | Not started (split from 11, 2026-12-17) |
@@ -54,7 +54,7 @@ Last updated: 2026-12-28. What changed is in [plan/history.md](plan/history.md).
 | [12d](plan/phase-12d-application-libraries.md) | Application libraries: `compress`, `json`, `charconv`, `web` (M18; its server-sent events in 12g, its routing speed and head costs in 12h) | Host | In progress (split from 12, 2026-12-13): `uri`, the routing core, coroutine handlers, the host compositions with `vtr_app` and the run command landed and reviewed |
 | [12e](plan/phase-12e-transactional-store.md) | A transactional store: files, ordered collections and embedding collections in one optimistic transaction (M18) | Host, QEMU | Not started (added 2026-12-13; the design is decided in [design/txstore.md](design/txstore.md), the decision record is its first item) |
 | [12f](plan/phase-12f-proxies.md) | Proxies: one connection factory concept for direct, SOCKS5 and HTTP CONNECT connects (each a stream), proxy servers, and the `http` client on the factory (M18) | Host, QEMU | Started (added 2026-12-14, the owner): decision 0106 drafted and the owner's answers recorded |
-| [12g](plan/done/phase-12g-showcase.md) | The hello-web showcase: one example with every HTTP version, NTP time, JSON in and out, IPv6 and mDNS, a self-signed certificate, the event log on the console and display, and the error page with async frames, closed by a live dashboard; with what it takes from 12d and 13j (**M5**; first in the order) | Host, QEMU | Done (2026-12-28). |
+| [12g](plan/done/phase-12g-showcase.md) | The hello-web showcase: one example with every HTTP version, NTP time, JSON in and out, IPv6 and mDNS, a self-signed certificate, the event log on the console and display, and the error page with async frames, closed by a live dashboard; with what it takes from 12d and 13j (**M5**; first in the order) | Host, QEMU | Done (2026-12-28); M5 declared 2026-12-28. |
 | [12h](plan/phase-12h-showcase-performance.md) | hello-web performance and security diagnostics: pools and arenas, buffer rings and multishot, routing and head costs, benchmarks, the showcase's numbers, deferred HTTPS investigation (**M6**) | Host, QEMU | Started: decision 0113's items (a) to (h) and routing-speed work landed; remaining costs open; owner moved security-related diagnostics here for another agent (2026-12-19) |
 | [12i](plan/phase-12i-application-framework.md) | The application framework: one composition class with application services and settings, the framework's defects, filters, errors, streamed responses, an outgoing client, the clock in `ntp`, `vtr::app` below `web`, proved by a second example, the collector (**M5b**) | Host, QEMU | Not started (added 2026-12-23 from `plan/adhoc/app-host-proposal.md`, the owner placing it after M5) |
 | [12l](plan/phase-12l-usage.md) | Usage for every library: a guide and tested real-world examples for each component of `libraries/` and `hal/`, each graded shippable or informed demo by a rubric (**M5c**) | Host | In progress (added 2026-12-23, the owner): the tool, template, index and kept-current check landed (batch 0); no guide yet, three pilots are next |
@@ -93,7 +93,7 @@ fails when it is stale. The status sentences above are written by hand; a "Not s
 row over ticked items is marked here.
 
 <!-- generated by tools/plan.py: do not edit by hand -->
-37 phase files open: 670 open, 989 open sub-items, 1621 ticked. Each lists its first 3 open items (a ticked one has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.
+37 phase files open: 671 open, 1002 open sub-items, 1629 ticked. Each lists its first 3 open items (a ticked one has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.
 
 - [11c](plan/phase-11c-io-backends.md): 1 open, 0 open sub-items, 0 ticked
   - A Linux epoll backend, passing the same contract suites, with a benchmark...
@@ -137,8 +137,8 @@ row over ticked items is marked here.
   - First programs that meet something real. (3 open sub-items)
   - (ticked) Batch 0, the machinery: (1 open sub-item)
   - Batch 2, I/O and the runtime's corners: (2 open sub-items)
-- [12m](plan/phase-12m-apis-from-examples.md): 116 open, 313 open sub-items, 614 ticked (the first 3 of 157 below)
-  - Shared: a finished layer over the protocols, and a user for each layer. (66 open sub-items)
+- [12m](plan/phase-12m-apis-from-examples.md): 117 open, 326 open sub-items, 622 ticked (the first 3 of 158 below)
+  - Shared: a finished layer over the protocols, and a user for each layer. (65 open sub-items)
   - net-linux (guide):
   - web-client (guide): (4 open sub-items)
 - [12n](plan/phase-12n-board-support.md): 1 open, 4 open sub-items, 8 ticked
@@ -368,7 +368,7 @@ How the finished phases were ordered (phase 3 beside 4 and 5, 6b and 6c before 7
 | **M2: Scale and standalone releases** (declared 2026-12-09) | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists, with prepared headers and buffered requests and responses; an SNTP client and server exist; the M1-path libraries are released standalone with published benchmarks against tuned alternatives. See [M2 definition](plan/milestones.md#m2-definition). | 7 |
 | **M3: Portable and constrained** (declared 2026-12-09) | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
 | **M4: HTTPS** (declared 2026-12-13) | The M1 application serves HTTPS (TLS 1.3, the project's own stack) and plain HTTP at the same time, and a plaintext-only build contains no TLS code. See [M4 definition](plan/milestones.md#m4-definition). | 10 |
-| M5: The hello-web showcase | hello-web complete, closed by its live dashboard page; with what it needs from 11 (HTTP/3), 11b, 12d and 13j (the last two's items in 12g). Declared after the last-line run, which also stands for M4's. See [the milestones after M4](plan/milestones.md#the-milestones-after-m4-the-owner-2026-12-17) (the owner, 2026-12-17). | 12g, 11, 11b |
+| **M5: The hello-web showcase** (declared 2026-12-28) | hello-web complete, closed by its live dashboard page; with what it needs from 11 (HTTP/3), 11b, 12d and 13j (the last two's items in 12g). Declared after the last-line run, which also stands for M4's. See [the milestones after M4](plan/milestones.md#the-milestones-after-m4-the-owner-2026-12-17) (the owner, 2026-12-17). | 12g, 11, 11b |
 | M5b: The application framework | A second application, the collector, builds from one source on every host with authentication, a background job and settings, and a guide takes a newcomer to a running service; the framework's defects fixed (the owner, 2026-12-23, placing it after M5 and before M6). | 12i |
 | M5c: Usage and APIs | Every library has a usage guide and tested real-world examples, graded shippable or informed demo; each informed demo's API reshaped from its target example, or closed with its reason; every board has a generated support page; the theme studio runs the theme library in the browser; a website shows it all (the owner's phases, 2026-12-23 to 2026-12-25; placed after M5b by the lead). | 12l, 12m, 12n, 12o, 12q |
 | M6: hello-web performance and security diagnostics | hello-web and every library on its path as fast and small as the design allows, measured on each host; deferred security-related diagnostics, including the HTTPS investigation. | 12h, 12j, 12k |

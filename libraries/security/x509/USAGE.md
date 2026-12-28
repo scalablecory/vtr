@@ -221,41 +221,51 @@ struct identity {
   std::vector<std::byte> certificate;
 };
 
-// Made once, both, and read back in every run after that.
-identity who_am_i(system_source& chance) {
-  if (std::filesystem::exists("heating.key"))
-    return {own_certificate::key::from_bytes(load("heating.key")), load("heating.der")};
-  std::filesystem::remove("heating.der"); // of a first start that did not come to its end
-  const auto key = own_certificate::key::generate(chance);
-  save("heating.der", own_certificate("heating.local", key, chance).der());
-  save("heating.key", key.view()); // last: when it is there, both are
-  return {key, load("heating.der")};
+// Made once, and read back in every run after that. Both are in one file, the 32 bytes of the key
+// in front: so there is never a key without its certificate, nor one that belongs to another.
+identity who_am_i(const std::string& file, system_source& chance) {
+  constexpr std::size_t key_size = 32;
+  const auto both = secrets::read_or_make(file, [&] {
+    const auto key = own_certificate::key::generate(chance);
+    const own_certificate mine("heating.local", key, chance);
+    secrets::bytes all(key_size + mine.der().size());
+    std::ranges::copy(mine.der(), std::ranges::copy(key.view(), all.begin()).out);
+    return all;
+  });
+  const auto key = both.view().first(std::min(key_size, both.size()));
+  const auto certificate = both.view().subspan(key.size());
+  return {own_certificate::key::from_bytes(key), {certificate.begin(), certificate.end()}};
 }
 ```
 
-`load` and `save` read and write a whole file. On Linux `save` makes it readable for its
-user only, from its first moment; on Windows it has the rights of its folder. Then the
-device shows its number, and the laptop compares:
+`read_or_make` is from [`secrets`](../secrets/USAGE.md). Nobody else can read the file,
+from its first moment, and after a power cut it is whole or not there. Then the device
+shows its number, and the laptop compares:
 
 <!-- example: examples/x509_device.cpp#use -->
 ```cpp
-int main() try {
-  system_source chance;
-  const identity me = who_am_i(chance);
-  // What the device shows on its display, and a browser among the certificate's details.
-  std::println("SHA-256 {}", fingerprint(me.certificate).view());
+int main() {
+  std::string file = "heating.key";
+  try {
+    file = secrets::path_for("heating", "heating.key"); // the same place from every folder
+    system_source chance;
+    const identity me = who_am_i(file, chance);
+    // What the device shows on its display, and a browser among the certificate's details.
+    std::println("SHA-256 {}", fingerprint(me.certificate).view());
 
-  // The laptop kept this at the first visit, after somebody had compared it.
-  const fingerprint known(me.certificate);
-  const auto say = [&](std::string_view who, std::span<const std::byte> shown) {
-    std::println("{}: {}", who, fingerprint(shown) == known ? "the known certificate" : "STRANGER");
-  };
-  say("the device", me.certificate);
-  const own_certificate false_one("heating.local", own_certificate::key::generate(chance), chance);
-  say("another of that name", false_one.der());
-} catch (const std::exception& e) { // a file, or a key that is none, or no random bytes
-  std::println(stderr, "{}", e.what());
-  return 1;
+    // The laptop kept this at the first visit, after somebody had compared it.
+    const fingerprint known(me.certificate);
+    const auto say = [&](std::string_view who, std::span<const std::byte> shown) {
+      const bool same = fingerprint(shown) == known;
+      std::println("{}: {}", who, same ? "the known certificate" : "STRANGER");
+    };
+    say("the device", me.certificate);
+    const own_certificate other("heating.local", own_certificate::key::generate(chance), chance);
+    say("another of that name", other.der());
+  } catch (const std::exception& e) { // others can read it, a key that is none, no random bytes
+    std::println(stderr, "{}: {}", file, e.what());
+    return 1;
+  }
 }
 ```
 
@@ -273,12 +283,12 @@ another of that name: STRANGER
 # the same number
 # heating.key is empty
 $ x509_device
-this is no private key: is the file whole, and was it ever filled in?
+~/.local/share/heating/heating.key: the file with the secret is empty: take the copy, or remove the file if nothing was ever made with it
 ```
 
-The headers are `<vtr/x509-crypto/own_certificate.hpp>` and `<vtr/random/system.hpp>`;
-link `vtr::x509-crypto` and `vtr::random-system`. The dots stand for 32 numbers that are
-new for each device.
+The headers are `<vtr/x509-crypto/own_certificate.hpp>`, `<vtr/random/system.hpp>` and
+`<vtr/secrets/system.hpp>`; link `vtr::x509-crypto`, `vtr::random-system` and
+`vtr::secrets-system`. The dots stand for 32 numbers that are new for each device.
 
 - **Compare the number once, by another way.** On the display, on a sticker, over the
   phone: all 32, not only the first. Somebody in between who comes first is believed for
@@ -287,9 +297,9 @@ new for each device.
   is public, and a copy of it has the same number. TLS makes the device show that it has
   the key as well. Do not make such a certificate a trusted one for `verify_chain_for`: it
   is no authority, and the answer is `not_a_ca`.
-- **Keep the key and the certificate, both.** A new certificate for the old key has
-  another number, and the device would be a stranger. [Where to put 32 bytes that nobody
-  may see](../crypto/USAGE.md#keep-the-key).
+- **Keep the key and the certificate, both,** as the file above does. A new certificate
+  for the old key has another number, and the device would be a stranger. [Where to put
+  32 bytes that nobody may see](../crypto/USAGE.md#keep-the-key).
 - **Without good random bytes there is no certificate:** the call throws, and a source
   that repeats itself does not compile.
 - **It never expires,** which suits a device without a clock. It begins on 2026-01-01. If

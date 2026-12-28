@@ -256,7 +256,9 @@ def bad_message(path, root, before='HEAD', fresh=False):
         return 'cannot be read: %s' % e
     if not text:
         return 'is empty'
-    if not re.match(r'co-authored-by: \S', text.splitlines()[-1], re.I):
+    trailers = re.split(r'\n\s*\n', text)[-1].splitlines()  # another may follow the attribution
+    if not (all(re.match(r'[\w-]+: \S', t) for t in trailers)
+            and any(re.match(r'co-authored-by: ', t, re.I) for t in trailers)):
         return 'does not end with a Co-Authored-By line'
     subject = ' '.join(re.split(r'\n\s*\n', text)[0].split())  # its first paragraph, as git has it
     made, *last = (git(root, 'log', '-1', '--first-parent', '--no-merges', '--format=%ct %h %s',

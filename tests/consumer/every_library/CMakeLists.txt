@@ -55,11 +55,8 @@ endif()
 if(WIN32)
   return()
 endif()
-set(not_here
-  vtr/throw_trace/microsoft_abi.hpp         # Microsoft's C++ library
-  vtr/allocators/testing/refuse_nth.hpp     # only in a vtr_test(... REFUSES_NTH)
-  # A program's page source, as refused_frames.hpp is: a program has one of the two.
-  vtr/allocators/testing/refusing_pages.hpp)
+file(STRINGS vtr/tests/consumer/not_in_one_program.txt not_here REGEX "^vtr/")
+list(TRANSFORM not_here REPLACE " .*" "")
 set(includes "")
 set(text "")
 foreach(kind portable driver hosted)

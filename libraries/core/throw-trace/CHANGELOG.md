@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- In an image, `print_uncaught` calls the platform's `vtr_program_ends` before the first
+  word, where the platform has one: a Pico 2 lets its pins go first, since the text takes
+  milliseconds. Tested by `pico2_start_traced_qemu` of `platforms/rp2350-pico2`.
+
 - The name table's version 3: a function's row is three numbers of seven bits a byte (its
   start as the difference from the end of the one before, its size, its name) in blocks
   of 16, where version 2 took 12 bytes. `name_table` searches the blocks' first starts and

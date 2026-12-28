@@ -101,6 +101,28 @@ TEST_CASE("net linux secret file: written, read and replaced, for its user alone
   CHECK_EQ(read(path, 3), "sec");
 }
 
+TEST_CASE("net linux secret file: a folder that others can write in is not said of the file") {
+  const directory at;
+  const std::string path = at / "house.key";
+  system_network::write_secret(path, bytes_of("mine"));
+  REQUIRE(::chmod(at.path.c_str(), 0777) == 0);
+  CHECK_EQ(read(path), "mine"); // "chmod 600 house.key" would be no help there
+  REQUIRE(::chmod(path.c_str(), 0666) == 0);
+  CHECK_EQ(read(path), "mine (others too) (others can write)");
+  system_network::write_secret(path, bytes_of("new"));
+  CHECK_EQ(read(path), "new");
+}
+
+TEST_CASE("net linux secret file: a link leads to the file, for reading and for writing") {
+  const directory at, disk;
+  REQUIRE(::symlink((disk / "real.key").c_str(), (at / "house.key").c_str()) == 0);
+  std::ofstream(disk / "real.key") << "old";
+  system_network::write_secret(at / "house.key", bytes_of("new"));
+  CHECK_EQ(read(at / "house.key"), "new");
+  CHECK_EQ(read(disk / "real.key"), "new");
+  CHECK(std::filesystem::is_symlink(at / "house.key"));
+}
+
 TEST_CASE("net linux secret file: threads that write it at once each write it whole") {
   const directory at;
   const std::string path = at / "house.key";

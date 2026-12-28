@@ -5,6 +5,7 @@
 #include "../src/install_steps.hpp"
 #include <algorithm>
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 #include <vtr/audio_effect/installation.hpp>
@@ -502,6 +503,52 @@ TEST_CASE("install: a removal that fails or is cut off anywhere is ended by the 
         win::remove_from(on, {}, at);
         CHECK(on == before);
       }
+}
+
+TEST_CASE("install: a removal tells each step once and does it, whoever fails, does or is told") {
+  using enum install_step;
+  const std::vector<install_step> all{trust,  signing, volume, card,   effect,
+                                      volume, program, listed, journal};
+  constexpr std::size_t needed_again = 7; // what is behind these goes when nothing failed
+  const fake_computer before;
+  fake_computer whole;
+  (void)calls_of(whole, false);
+  fake_computer gone = whole;
+  const int calls = calls_of(gone, true);
+  constexpr int the_journal = 2; // the call that reads it
+  for (int call = -1; call < calls; ++call)
+    for (int throws_at = -1; throws_at <= int(all.size()); ++throws_at) {
+      fake_computer on = whole;
+      on.calls = 0;
+      on.fails_at = call;
+      std::vector<install_step> told;
+      // Once at one of them, and in the last round at each.
+      const auto progress = [&](install_step step) {
+        told.push_back(step);
+        if (int(told.size()) - 1 == throws_at || throws_at == int(all.size()))
+          throw 1;
+      };
+      install_step at{};
+      bool failed = false;
+      try {
+        win::remove_from(on, progress, at);
+      } catch (const vtr::io_failure& e) {
+        failed = e.is(install_error::left_over);
+      }
+      CHECK_EQ(failed, call >= 0 || throws_at >= 0);
+      CHECK(told.size() <= all.size());
+      CHECK(std::ranges::equal(told, std::span(all).first(std::min(told.size(), all.size()))));
+      CHECK(told.size() >= (call == the_journal ? 2 : needed_again));
+      if (call < 0) {
+        CHECK((!on.trusted && !on.effect && !on.card && !on.in_keys && !on.files));
+        CHECK(on.loud == before.loud);
+        CHECK((on.written.has_value() == failed || throws_at == int(all.size()) - 1));
+      }
+      on.again();
+      if (on.written)
+        win::remove_from(on, {}, at);
+      CHECK(on == before);
+    }
 }
 
 TEST_CASE("install: a failure whose taking back fails too says so, and keeps the journal") {

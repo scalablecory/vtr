@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS / 'usage'))
@@ -181,6 +182,14 @@ class Tree(unittest.TestCase):
         """{step: state} of one component, from its line."""
         line = next(x for x in self.run_status()[1] if x.split()[1:2] == [name])
         return dict(zip(usage.STEPS, line.split()[2:]))
+
+
+class ReleaseOfThisTree(unittest.TestCase):
+    def test_it_is_made_from_the_presets_and_what_they_read(self):
+        presets = usage.check_release.Presets()
+        presets.sources = {'a_test': ['a_test.cpp']}
+        with mock.patch.object(usage.readme_checks, 'matrix_scopes'):  # it reads documents
+            self.assertEqual(usage.Release(presets, {}).tree.sources, presets.sources)
 
 
 class Status(Tree):

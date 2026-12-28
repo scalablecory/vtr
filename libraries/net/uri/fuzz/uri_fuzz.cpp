@@ -27,13 +27,18 @@
 //     byte that a browser reads otherwise; the arena's form agrees;
 //   - with_query() and form: what is set is what is read back, and the rest stays;
 //     with_path(): the last segment decodes to the name;
+//   - site: it takes exactly the addresses on which "/" stays, and itself stays on it;
+//     with_host(): only the authority changes, and it takes each host with a good port;
+//     without_fragment(): no '#' is left, and an address stays one;
 //   - follow_redirect(): it gives an http or https address with a host, a port and no name,
 //     never leaves https, and says "same origin" when same_origin() does.
-// The calls checked throw for none of these inputs: every outcome of the library is a value.
+// Only `site` and with_host() throw for some of these inputs, one kind each, caught here; every
+// other outcome of the library is a value.
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 #include <vtr/arena/arena.hpp>
@@ -335,6 +340,43 @@ void fuzz_put_together(std::string_view s) {
   check(uri::normalize(deeper)->starts_with("https://a/b/"));
 }
 
+void fuzz_site(std::string_view s) {
+  std::optional<uri::site> home;
+  try {
+    home.emplace(s);
+  } catch (const vtr::invalid_argument&) {
+  }
+  check(home.has_value() == uri::resolve_same_origin(s, "/").has_value());
+  if (home) {
+    check(home->within("") == home->address() && home->within(home->address()) == home->address());
+    check(uri::same_origin(home->address(), s));
+  }
+  const auto old = uri::parse(s);
+  std::string moved;
+  try {
+    moved = uri::with_host(s, "cdn.example:81");
+  } catch (const vtr::malformed_data&) {
+  }
+  check(moved.empty() == (!old || old->host().empty()));
+  if (!moved.empty()) {
+    const auto now = uri::parse(moved);
+    check(now && now->authority == "cdn.example:81" && now->scheme == old->scheme);
+    check(now->path == old->path && now->query == old->query && now->fragment == old->fragment);
+  }
+  const auto to = uri::parse_authority(s);
+  bool taken = true;
+  try {
+    check(uri::parse(uri::with_host("https://a/b", s))->authority == s);
+  } catch (const vtr::invalid_argument&) {
+    taken = false;
+  }
+  check(taken == (to && !to->host.empty() && !to->has_userinfo &&
+                  (to->port.empty() || to->port_number().has_value())));
+  const std::string_view cut = uri::without_fragment(s);
+  check(cut.data() == s.data() && cut.find('#') == std::string_view::npos);
+  check(!old || uri::parse(cut).has_value());
+}
+
 void fuzz_redirect(std::string_view s) {
   const std::string_view half = s.substr(0, s.size() / 2), rest = s.substr(s.size() / 2);
   const std::pair<std::string_view, std::string_view> pairs[] = {
@@ -376,6 +418,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   fuzz_mistake(s);
   fuzz_same_origin(s);
   fuzz_put_together(s);
+  fuzz_site(s);
   fuzz_redirect(s);
   return 0;
 }

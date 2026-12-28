@@ -621,11 +621,19 @@ def test_units(preset, select, only=None):
                 definer = os.path.dirname(f)
                 break
             n = nodes[n].get('parent')
-        paths = [a for a in t.get('command', []) if a.startswith('/') and not a.startswith('/usr/')
-                 and not a.startswith('/proc')]
+        cmd = t.get('command', [])
+        # -o names what the command writes: a compiler test that writes its output
+        # would otherwise change its own fingerprint every time it runs.
+        written = {cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == '-o'}
+        paths = [a for a in cmd if a.startswith('/') and not a.startswith('/usr/')
+                 and not a.startswith('/proc') and a not in written]
+        # Only a test that runs Python executes tools/*.py: a change to a tool then
+        # invalidates the tests that run one, not every binary or compiler test.
+        python = any(a.endswith('.py') for a in cmd) or (
+            bool(cmd) and os.path.basename(cmd[0]).startswith('python'))
         fp = sha(dependency_fingerprint(t, bdir, definer, dir_fingerprint, stat_of),
-                 t.get('command'), t.get('properties'), [(a, stat_of(a)) for a in paths],
-                 tools_python_fp(), scope.CURRENT,
+                 cmd, t.get('properties'), [(a, stat_of(a)) for a in paths],
+                 tools_python_fp() if python else None, scope.CURRENT,
                  dir_fingerprint(definer) if definer and definer != ROOT else None)
         units.append((t['name'], fp))
     return units

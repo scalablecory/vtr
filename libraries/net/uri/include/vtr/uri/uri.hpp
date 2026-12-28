@@ -64,6 +64,12 @@ struct reference {
 // `text` does not match the grammar, a malformed or truncated percent-encoding included.
 [[nodiscard]] std::optional<reference> parse(std::string_view text) noexcept;
 
+// `address` up to its "#place" (3.5), which a browser keeps to itself: a view of the text given,
+// all of it when there is no '#'. It takes any text, and checks nothing.
+[[nodiscard]] constexpr std::string_view without_fragment(std::string_view address) noexcept {
+  return address.substr(0, address.find('#'));
+}
+
 // The kinds of host (3.2.2).
 enum class host_kind : std::uint8_t { reg_name, ipv4, ipv6, ipv_future };
 

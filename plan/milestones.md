@@ -80,6 +80,14 @@ says where they are now. Where the two differ:
   `libraries/time/stability/`) the dashboard shows. Reached when hello-web serves the
   dashboard on every host it builds for, its tests pass on the outer tier, and
   `tools/ci.sh status last-line` passes (that run also stands for M4's).
+
+  Declared by Claude on 2026-12-28: phases 11 and 11b closed 2026-12-27 and 12g
+  2026-12-28, hello-web serves the dashboard on every host it builds for, the outer tier
+  passed at the tree, and the complete last-line run
+  `20261228-082157-3346587-15ead4` (3585 s of 3600) passed every stage at it; that run
+  also stands for M4's. Its shares left units in tidy, linux-asan, linux-clang,
+  interop-runner, the fuzz build, release and packages and a few QEMU and aarch64
+  groups, which later completed runs at the tree cover in the ledgers.
 - **M5b: the application framework** (added 2026-12-23: the owner chose "All right
   after M5" among the placements of `plan/adhoc/app-host-proposal.md` put to them: B1
   and A1 in M6 with the rest after M7, the same named M7b, all in M18, or all as one

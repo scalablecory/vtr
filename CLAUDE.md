@@ -18,11 +18,12 @@ structure the invariants below protect: the core concepts, the layers, the build
   `plan/phase-*.md`, the every-phase rules in `plan/rules.md`. `tools/ci.sh status outer`
   says what a tier has left at this tree.
 - What's left in the plan: `tools/plan.py left [PHASE...] [--milestone M5] [--depth 2]`.
-- M4 is declared (2026-12-13). The owner moved the last-line validation to once M5 is
-  done, and that one run stands for both milestones: until then don't run the last line;
-  gate work on the inner and outer tiers. M5 is now the hello-web showcase, then M5b,
-  the application framework (phase 12i; the owner, 2026-12-23), then M6 to M19 as
-  `plan/milestones.md` orders them (the owner, 2026-12-17).
+- M4 (2026-12-13) and M5 (2026-12-28) are declared. The last-line validation for both
+  passed at the tree that closed 12g; `tools/ci.sh status last-line` still lists units
+  the run's shares left, which further completed last-line runs at an unchanged tree
+  cover. Next is M5b, the application framework (phase 12i; the owner, 2026-12-23), then
+  M5c (12l, 12m, 12n, 12o, 12q), then M6 to M19 as `plan/milestones.md` orders them (the
+  owner, 2026-12-17).
 - The owner's directions: Claude declares milestones; open review findings go back into
   the next phase's plan (2026-12-08). Physical hardware (phases 15 to 15h) is brought up
   one target per milestone (M10 to M17), each after the drivers it needs are done on QEMU
@@ -148,7 +149,7 @@ meaningless validation. **Inner**, under 5 minutes, while developing. **Outer**,
 minutes, before a feature is called done: the changed components' own tests on one
 compiler (linux-gcc), with format, deps, compliance and clang-tidy of what changed; a
 change to `cmake/`, `tools/ci/` or the root CMake files tests every component. **Last
-line**, under 60 minutes, only before a milestone (next: M5, standing for M4): linux-gcc's
+line**, under 60 minutes, only before a milestone (next: M5b): linux-gcc's
 whole tree (the dependents), every other compiler and preset (linux-clang, the
 sanitizers, FMA, kvm-x86_64 and the other images, cross targets), the full tidy, fuzzing,
 standalone and release checks. The libraries are tested alone well enough that one
@@ -171,7 +172,7 @@ budget and `status` reports the last run's time against it.
   measure performance only on a quiet machine, with the load recorded.
 - **Done means gated, and gates are not enough:** `check.py gate` before a library's item
   is ticked; a feature is done when `ci.sh status outer` passes, a milestone when `status
-  last-line` does (until M5, items are done on the outer tier). "Implemented", "met" and
+  last-line` does. "Implemented", "met" and
   "done" cover every input and failure in scope (`plan/rules.md`, "What implemented
   means"); less is `partial: <gap>`.
 - **Production-grade quality is the standing bar** (the owner, 2026-12-12), experimental

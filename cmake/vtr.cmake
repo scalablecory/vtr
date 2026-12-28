@@ -188,9 +188,10 @@ endif()
 # is random-linux or random-windows, which have <vtr/random/system.hpp> each, and x509-system
 # is x509-linux or x509-windows, with <vtr/x509/system_anchors.hpp> (decision 0242 items 8
 # and 15), net-system is net-linux or net-windows, with <vtr/net/system_network.hpp>
-# (decision 0261), and log-system is log-linux or log-windows, with <vtr/log/system.hpp>.
-# vtr::random-system is the target. A build without a system has none.
-set(VTR_SYSTEM_COMPONENTS random x509 net log)
+# (decision 0261), log-system is log-linux or log-windows, with <vtr/log/system.hpp>, and
+# secrets-system is secrets-linux or secrets-windows, with <vtr/secrets/system.hpp>
+# (decision 0279). vtr::random-system is the target. A build without a system has none.
+set(VTR_SYSTEM_COMPONENTS random x509 net log secrets)
 function(_vtr_component name out)
   set(${out} "${name}" PARENT_SCOPE)
   foreach(c IN LISTS VTR_SYSTEM_COMPONENTS)
