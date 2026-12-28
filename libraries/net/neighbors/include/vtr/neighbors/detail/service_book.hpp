@@ -48,6 +48,18 @@
 
 namespace vtr::net::detail {
 
+// The blocks of a service_book: a function each for all sizes, for the size of an image.
+template <alloc::allocator Memory>
+[[nodiscard, gnu::noinline, gnu::cold]] void* take_block(Memory& memory, std::size_t size,
+                                                         std::size_t align) noexcept {
+  return memory.allocate(size, align);
+}
+template <alloc::allocator Memory>
+[[gnu::noinline, gnu::cold]] void give_block(Memory& memory, void* block, std::size_t size,
+                                             std::size_t align) noexcept {
+  memory.deallocate(block, size, align);
+}
+
 template <alloc::allocator Memory>
 class service_book {
 public:
@@ -227,7 +239,7 @@ private:
   // Memory for a `T`. Throws: `out_of_space`.
   template <class T>
   [[gnu::cold]] void* room_for() {
-    void* const block = mdns::take_block(memory_, sizeof(T), alignof(T));
+    void* const block = take_block(memory_, sizeof(T), alignof(T));
     if (block == nullptr) {
       ++past_.no_memory;
       vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
@@ -237,7 +249,7 @@ private:
   template <class T>
   [[gnu::cold]] void give_back(T* gone) noexcept {
     gone->~T();
-    mdns::give_block(memory_, gone, sizeof(T), alignof(T));
+    give_block(memory_, gone, sizeof(T), alignof(T));
   }
   template <class Do>
   void in_zone(std::size_t at, Do call) noexcept {

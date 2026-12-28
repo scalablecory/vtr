@@ -99,6 +99,8 @@ void browse_table<Memory, Note>::heard_response(dns::reader r, const dns::header
         on_address(rr, now);
       else if (pass == replaced && address)
         after_addresses(rr, now);
+      else if (pass == replaced && rr.type == dns::type_nsec)
+        on_types_there(message, rr, now);
     }
   }
 }
@@ -163,6 +165,8 @@ void browse_table<Memory, Note>::on_service(std::span<const std::byte> message,
     }
     s->port = offered_at;
   }
+  if (!detail::is_goodbye(rr.ttl))
+    s->none_until = {};
   heard_again(*s, s->srv, rr.ttl, !same, now);
 }
 
@@ -193,7 +197,7 @@ template <alloc::allocator Memory, class Note>
 bool browse_table<Memory, Note>::keep_text(service& of, std::span<const std::byte> text) noexcept {
   std::byte* data = nullptr;
   if (!text.empty()) {
-    data = static_cast<std::byte*>(take_block(memory_, text.size(), 1));
+    data = static_cast<std::byte*>(detail::take_block(memory_, text.size(), 1));
     if (data == nullptr) {
       ++stats_.no_memory;
       return false;
@@ -201,7 +205,7 @@ bool browse_table<Memory, Note>::keep_text(service& of, std::span<const std::byt
     std::memcpy(data, text.data(), text.size());
   }
   if (of.text_data != nullptr)
-    give_block(memory_, of.text_data, of.text_size, 1);
+    detail::give_block(memory_, of.text_data, of.text_size, 1);
   of.text_data = data;
   of.text_size = static_cast<std::uint16_t>(text.size());
   of.text_by = {};
@@ -269,6 +273,8 @@ void browse_table<Memory, Note>::on_address(const dns::reader::record& rr,
     ++h->count;
     h->changed = true;
   }
+  if (!detail::is_goodbye(rr.ttl))
+    h->no_address[address.is_v4_mapped() ? 0 : 1] = {};
   record_life& life = a->life;
   const bool left = life.leaving;
   life.believe(rr.ttl, now);
@@ -306,6 +312,38 @@ void browse_table<Memory, Note>::after_addresses(const dns::reader::record& rr,
   arrange(*h, now);
   if (std::exchange(h->changed, false))
     tell_services(*h, now);
+}
+
+template <alloc::allocator Memory, class Note>
+void browse_table<Memory, Note>::on_types_there(std::span<const std::byte> message,
+                                                const dns::reader::record& rr,
+                                                time::instant now) noexcept {
+  const auto there = detail::types_there::read(message, rr.rdata);
+  if (!there)
+    return;
+  const time::instant until = detail::is_goodbye(rr.ttl)
+                                  ? now
+                                  : now + time::seconds(std::min(rr.ttl, detail::longest_none));
+  if (host* const h = find_host(rr.rname)) {
+    for (const std::size_t kind : {0, 1})
+      h->no_address[kind] =
+          there->has(kind == 0 ? dns::type_a : dns::type_aaaa) || h->has_kind(kind, now)
+              ? time::instant{}
+              : until;
+    arrange(*h, now);
+  }
+  service* const s = find(rr.rname);
+  if (s == nullptr || detail::is_goodbye(rr.ttl))
+    return;
+  s->none_until = there->has(dns::type_srv) || s->srv.alive(now) ? time::instant{} : until;
+  bool another = false;
+  if (!there->has(dns::type_txt) && lacks_text(*s, now)) {
+    another = s->text_size != 0; // the last one, whose time ran out
+    (void)keep_text(*s, {});     // that takes no memory
+    s->said = {};
+  }
+  if (arrange(*s, now))
+    look_whole(*s, another, now);
 }
 
 template <alloc::allocator Memory, class Note>

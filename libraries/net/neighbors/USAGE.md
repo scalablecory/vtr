@@ -209,7 +209,7 @@ down to once an hour. So one that was switched on, and whose first words the rad
 can take that long to be found.
 
 **In a network of strangers, say how many you want.** What is found is kept for as long as
-it is there, a printer that speaks four ways in 6,152 bytes. In a café somebody can
+it is there, a printer that speaks four ways in 6,264 bytes. In a café somebody can
 announce a million printers, and they are kept until memory is out. There, write
 `net::service_browser printers(net, net::kind::printers, {.most = 100})`. A printer that
 is in the list stays there, however many come after it; when it goes, the browser asks who

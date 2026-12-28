@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/dns/message.hpp>
@@ -29,6 +30,39 @@ constexpr bool of_link_alone(const io::ipv6_address& a) noexcept {
 
 // Whether a time to live is that of a goodbye (10.1); the top bit means 0 (RFC 2181 8).
 constexpr bool is_goodbye(std::uint32_t ttl) noexcept { return ttl == 0 || ttl > 0x7fffffffu; }
+
+// What an NSEC record says that its name has (6.1): a bit for each type below 256, as RFC 4034
+// 4.1.2 has them. Type 0 is none: no name has it.
+class types_there {
+public:
+  // `rdata` lies in `message`. Nothing for a record that is not of the one form that a querier has
+  // to know: a name, whichever it is, then one block, of the types below 256.
+  static std::optional<types_there> read(std::span<const std::byte> message,
+                                         std::span<const std::byte> rdata) noexcept {
+    const auto start = static_cast<std::size_t>(rdata.data() - message.data());
+    dns::reader r(message.first(start + rdata.size()));
+    r.seek(start);
+    dns::name next;
+    if (!r.read_name(next))
+      return std::nullopt;
+    const std::span<const std::byte> block = rdata.subspan(r.offset() - start);
+    if (block.size() < 3 || block.size() > 34 || block[0] != std::byte{0} ||
+        std::to_integer<std::size_t>(block[1]) != block.size() - 2)
+      return std::nullopt;
+    return types_there(block.subspan(2));
+  }
+  [[nodiscard]] bool has(std::uint16_t type) const noexcept {
+    const std::size_t at = type / 8u;
+    return at < bits_.size() && (std::to_integer<unsigned>(bits_[at]) & (0x80u >> type % 8u)) != 0;
+  }
+
+private:
+  explicit types_there(std::span<const std::byte> bits) noexcept : bits_(bits) {}
+  std::span<const std::byte> bits_; // in the message
+};
+// So long at most it is believed that a name has no record of a type: as long as the records live
+// that a host has (10), so that who missed the news of one asks for it soon.
+inline constexpr std::uint32_t longest_none = 120; // seconds
 
 // How long a record is believed, and when it is asked for again.
 struct record_life {
@@ -114,11 +148,16 @@ struct subject : hash_node, by_time, by_order {
 
   sender* from = nullptr;
   time::instant ask_missing = time::instant::max(); // for the parts that it lacks; max(): never
-  time::duration missing_wait{};                    // the pause after that question
-  std::int64_t turn = 0; // of its first question among the others; 0: none given yet
+  time::instant none_until{};    // its owner said that what it lacks is not there: not before then
+  time::duration missing_wait{}; // the pause after that question
+  std::int64_t turn = 0;         // of its first question among the others; 0: none given yet
   bool is_host = false;
   bool repeats = false; // what it lacks was asked for already
 
+  // When the question about what it lacks is due; max(): never.
+  [[nodiscard]] time::instant missing_due() const noexcept {
+    return ask_missing == time::instant::max() ? ask_missing : std::max(ask_missing, none_until);
+  }
   // It lacks a part, or (not `lacks`) no more: when that is asked for.
   void lack(bool lacks, time::instant ask) noexcept {
     if (!lacks) {
@@ -131,6 +170,11 @@ struct subject : hash_node, by_time, by_order {
     }
   }
   void asked_missing(time::instant now) noexcept {
+    // Each pause is twice the last one at least (5.2), also after one that its owner's word made
+    // longer. The question before this one went out half of missing_wait before ask_missing.
+    if (repeats && none_until > ask_missing)
+      missing_wait =
+          std::min((now - ask_missing) * 2 + missing_wait, time::duration(time::seconds(3600)));
     ask_missing = now + missing_wait;
     missing_wait = std::min(missing_wait * 2, time::seconds(3600)); // (5.2)
     repeats = true;

@@ -18,10 +18,10 @@ template <alloc::allocator Memory, class Note>
 void browse_table<Memory, Note>::put(subject& what, time::instant next, time::instant soon,
                                      time::instant now) noexcept {
   time::instant order = time::instant::max();
-  if (what.ask_missing > now) {
-    next = std::min(next, what.ask_missing);
+  if (const time::instant missing = what.missing_due(); missing > now) {
+    next = std::min(next, missing);
   } else if (what.repeats) {
-    order = {subject::repeated + what.ask_missing.ns};
+    order = {subject::repeated + missing.ns};
   } else {
     if (what.turn == 0) // behind what its sender has waiting
       what.turn = what.from->turn = std::max(what.from->turn, turn_) + 1;
@@ -121,6 +121,7 @@ void browse_table<Memory, Note>::arrange(host& h, time::instant now) noexcept {
       h.wanted != 0 && (h.addresses == nullptr || h.refused || (near_alone && h.rest_asked < 2));
   if (lacks != (h.ask_missing != never))
     h.lack(lacks, now + between_ms(20, 120));
+  h.none_until = ipv6_ ? std::min(h.no_address[0], h.no_address[1]) : h.no_address[0];
   put(h, next, h.wanted == 0 ? never : std::min(h.ask_at[0], h.ask_at[1]), now);
   if (ended)
     tell_services(h, now);
@@ -249,7 +250,7 @@ void browse_table<Memory, Note>::ask_about(host& h, detail::questions& out, bool
   bool asked = false;
   for (const std::size_t kind : {0, 1}) {
     const bool soon = h.ask_at[kind] <= now;
-    if ((!soon && !missing) || (kind == 1 && !ipv6_) ||
+    if ((!soon && (!missing || h.no_address[kind] > now)) || (kind == 1 && !ipv6_) ||
         !out.ask(h.name, kind == 0 ? dns::type_a : dns::type_aaaa))
       continue;
     asked = true;
@@ -301,7 +302,7 @@ std::size_t browse_table<Memory, Note>::write_question(std::span<std::byte> out,
           h != nullptr ? h->name.size : 1u + s->label[0] + types_[s->type].size;
       if (asked.count != 0 && w.size() + 2 * (name + 4) > out.size())
         break; // both of its questions go together
-      const bool missing = allowed && what.ask_missing <= now;
+      const bool missing = allowed && what.missing_due() <= now;
       if (missing) {
         missing_paid_ = std::max(missing_paid_, now) + question_gap;
         turn_ = std::max(turn_, what.turn);

@@ -66,8 +66,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
   contracts; the bodies: `include/vtr/mdns/detail/browse_impl.hpp` (the tables and the
   news), `include/vtr/mdns/detail/browse_heard.hpp` (the messages that come) and
   `include/vtr/mdns/detail/browse_asks.hpp` (when it asks, and what).
-- `include/vtr/mdns/detail/browse_records.hpp`: how long a record is believed, and the
-  order of questions.
+- `include/vtr/mdns/detail/browse_records.hpp`: how long a record is believed, the
+  order of questions, and what an NSEC says.
 - `include/vtr/mdns/hash_tree.hpp`: `hash_tree`, a search tree over keyed hashes, whose
   links are in the objects, and the hash and comparison of names.
 - `include/vtr/mdns/shown_text.hpp`: a stranger's name as text that is safe to show.
@@ -179,6 +179,11 @@ what to send, what is new and when to look again. A responder's observer with
   life, one of ten seconds or longer once, a shorter one never; when the time jumps over
   several of these, once. A part that is missing is asked for after a second, then after
   twice the pause each time, up to an hour.
+- What its owner says that it has not, in an NSEC record (6.1), is not asked for: an
+  address of a kind, a place, or a text, without which the service is told of at once
+  then. That is believed for as long as the record says, for two minutes at the most, and
+  never against a record that is known and alive; an NSEC of another form than the one
+  that the standard asks everybody to read is passed over.
 - A host is asked for once, however many services are there. One that said only an address
   which it gave itself (169.254.x.x, `fe80::`) is asked twice whether it has others.
 - A service is told of once it is whole: name, host, port and an address. A goodbye counts
@@ -196,8 +201,8 @@ what to send, what is new and when to look again. A responder's observer with
 - After `doubt()` (the computer slept, the cable was out) what is known ends within the
   time given unless it is heard again, and is not sent as a known answer meanwhile, so
   that who has it answers (10.4).
-- Each service takes one block of 432 bytes from `Memory`, the frame pool unless the
-  program names another, and one for its text; each host one of 496, and one for each
+- Each service takes one block of 440 bytes from `Memory`, the frame pool unless the
+  program names another, and one for its text; each host one of 520, and one for each
   address; all go back with the table. Their number has no bound but the memory, unless
   the program sets `browse_config::most`; then one source address may have more than half
   of them only until another needs one. When all are taken, the one that has been
@@ -334,7 +339,8 @@ constructor and `set_services` do not throw.
   (`tests/mdns_browse_all_test.cpp`); hosts, several types, whose question comes first
   (`tests/mdns_browse_hosts_test.cpp`); `addresses_in`; the entries of a text
   (`tests/mdns_text_test.cpp`); who gets a place or memory that is free again, and what
-  many addresses cost (`tests/mdns_browse_places_test.cpp`) (91 cases).
+  many addresses cost (`tests/mdns_browse_places_test.cpp`); what an owner says that it
+  has not (`tests/mdns_browse_none_test.cpp`) (104 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that

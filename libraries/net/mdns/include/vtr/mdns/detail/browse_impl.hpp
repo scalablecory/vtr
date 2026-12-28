@@ -44,7 +44,7 @@ browse_table<Memory, Note>::~browse_table() {
 template <alloc::allocator Memory, class Note>
 template <class T>
 T* browse_table<Memory, Note>::make() noexcept {
-  void* const block = take_block(memory_, sizeof(T), alignof(T));
+  void* const block = detail::take_block(memory_, sizeof(T), alignof(T));
   if (block == nullptr) {
     ++stats_.no_memory;
     return nullptr;
@@ -326,7 +326,7 @@ void browse_table<Memory, Note>::drop(service* s) noexcept {
   --count_;
   places_ -= s->kept ? 0 : 1;
   if (s->text_data != nullptr)
-    give_block(memory_, s->text_data, s->text_size, 1);
+    detail::give_block(memory_, s->text_data, s->text_size, 1);
   give_back(s);
 }
 
@@ -340,6 +340,7 @@ void browse_table<Memory, Note>::doubt(time::instant now, time::duration rest) n
     service* const next = s->after;
     if (host* const h = s->at; h != nullptr && &h->services.front() == s) { // each host once
       h->ask_at = {never, never};
+      h->no_address = {};
       h->rest_asked = 0;
       for (host_address* a = h->addresses; a != nullptr; a = a->next) {
         a->life.doubt(now, rest, never);
@@ -347,6 +348,7 @@ void browse_table<Memory, Note>::doubt(time::instant now, time::duration rest) n
       }
       arrange(*h, now);
     }
+    s->none_until = {};
     s->ptr.doubt(now, rest, never);
     s->srv.doubt(now, rest, s->port == 0 ? never : ask);
     s->said.doubt(now, rest, s->port == 0 ? never : ask);

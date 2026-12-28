@@ -391,8 +391,8 @@ stack) go together.
         - [ ] What is left is the work itself, or not the browser's: IGMP some 5 KB,
               `net-config`'s port of the native stack 4 KB, `when_all` 3 KB. A second
               shape of the list, for one link and one family, is not built.
-        - [ ] `mdns::take_block` and `give_block` are public and for the browser alone: to
-              `detail/`, when `browse.hpp` is next opened.
+        - [x] `mdns::take_block` and `give_block` are `browse_table`'s own, in its
+              `detail` namespace, and `neighbors` has a pair of its own.
       - [ ] A printer that speaks four ways over both families costs 6,152 bytes, one of
             one type over IPv4 1,841, for the texts and for a list over all links beside
             the tables. What less would do is not looked for.
@@ -407,8 +407,10 @@ stack) go together.
             good at the same time. More questions in less time are not allowed: RFC 6762
             5.2 has a second between the first two, and then at least twice as long
             (`neighbors_services_test` at 10 %; the guide says the rest).
-      - [ ] `partial`, RFC 6762 6.1: the browser passes an NSEC over, and so asks for an
-            address or a text whose owner has said that there is none.
+      - [x] RFC 6762 6.1: the browser reads an NSEC, and does not ask for an address, a
+            place or a text whose owner has said that there is none, for two minutes at
+            the most (`mdns_browse_none_test.cpp`). A printer without a text is told of at
+            once then, not after 1.3 s.
       - [ ] A host that has many services and many addresses costs their product when it
             changes them: one that offers 4,000 services was not looked at further.
     - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has

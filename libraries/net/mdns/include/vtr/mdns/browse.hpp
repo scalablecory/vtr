@@ -8,8 +8,9 @@
 // the pause each time, up to an hour; the instances known go with it, so that they need not
 // answer (7.1), and a question that another host has just asked is not asked again (7.3). A
 // record of a known service is asked for again before its time runs out (5.2), a part that
-// is missing at growing intervals. A goodbye is believed after a second (10.1), and a
-// record with the cache-flush bit replaces the one before it (10.2).
+// is missing at growing intervals, but not one of which its owner says that there is none
+// (6.1). A goodbye is believed after a second (10.1), and a record with the cache-flush bit
+// replaces the one before it (10.2).
 //
 // Services and hosts are two tables: a host is asked for once, however many services are
 // there, and all its addresses are kept.
@@ -191,8 +192,9 @@ struct browse_stats {
 // The Note of a table whose driver keeps nothing with the services.
 struct no_note {};
 
-// The blocks of a browse_table, and of a driver of several: a function each for all sizes, as an
-// allocator that is compiled into each place is many times the bytes of the call.
+namespace detail {
+// The blocks of a browse_table: a function each for all sizes, as an allocator that is compiled
+// into each place is many times the bytes of the call.
 template <alloc::allocator Memory>
 [[nodiscard, gnu::noinline, gnu::cold]] void* take_block(Memory& memory, std::size_t size,
                                                          std::size_t align) noexcept {
@@ -203,6 +205,7 @@ template <alloc::allocator Memory>
                                              std::size_t align) noexcept {
   memory.deallocate(block, size, align);
 }
+} // namespace detail
 
 // `Memory`: an allocator (alloc::allocator; a stateful one as alloc::allocator_ref) that the
 // blocks come from. `Note`: what a driver of several tables keeps with each service, for
@@ -348,11 +351,20 @@ private:
     std::uint32_t wanted = 0; // services that are there but for its addresses
     // When its addresses are asked for again: the IPv4 ones, and those of IPv6.
     std::array<time::instant, 2> ask_at{time::instant::max(), time::instant::max()};
+    // For so long it has none of a kind, as it said itself, and none was heard since.
+    std::array<time::instant, 2> no_address{};
     std::uint8_t rest_asked = 0; // how often, with an address, for those it might have besides
     bool changed = false;        // while a message is read: its services are to hear of it
     [[nodiscard]] bool located(time::instant now) const noexcept {
       for (const host_address* a = addresses; a != nullptr; a = a->next)
         if (a->life.alive(now))
+          return true;
+      return false;
+    }
+    // Whether it has an address of this kind: 0, IPv4; 1, IPv6.
+    [[nodiscard]] bool has_kind(std::size_t kind, time::instant now) const noexcept {
+      for (const host_address* a = addresses; a != nullptr; a = a->next)
+        if (a->address.is_v4_mapped() == (kind == 0) && a->life.alive(now))
           return true;
       return false;
     }
@@ -419,7 +431,7 @@ private:
   template <class T>
   void give_back(T* gone) noexcept {
     gone->~T();
-    give_block(memory_, gone, sizeof(T), alignof(T));
+    detail::give_block(memory_, gone, sizeof(T), alignof(T));
   }
 
   // detail/browse_heard.hpp: what others say.
@@ -451,6 +463,11 @@ private:
   void on_address(const dns::reader::record& rr, time::instant now) noexcept;
   // The message is over for the host that this address record is of.
   void after_addresses(const dns::reader::record& rr, time::instant now) noexcept;
+  // The owner of a name says which records it has, and so which it has not (6.1): those are not
+  // asked for meanwhile, and a service without a text is whole. What is known and still alive is
+  // believed rather. Comes after all other records of its message.
+  [[gnu::cold]] void on_types_there(std::span<const std::byte> message,
+                                    const dns::reader::record& rr, time::instant now) noexcept;
 
   // detail/browse_asks.hpp: what is asked, and when.
   // The service or host has changed, or its time has come: everything that follows from that.
