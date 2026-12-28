@@ -21,7 +21,8 @@ It misses: what fails only when it runs or is linked; a source that linux-gcc do
 of a header that most of the tree includes, the sources that the limit cuts. Of `core` 186 of 2036
 sources took 100 s with 3 jobs beside others, so all of them take 18 minutes, the time for the whole
 end of a batch; 51 of `net-linux` took 44 s and 15 of `parse` 6 s. With 32 jobs 1048 of the 1855
-that include `core`'s panic.hpp took 120 s (2026-12-28).
+that include `core`'s panic.hpp took 120 s (2026-12-28). A source whose `using namespace` comes from
+a header is not known as one that a new namespace can harm: it waits for its ordinary turn.
 
 It ends with 0, 1 for a source that does not compile, 2 when nothing could be told."""
 import argparse

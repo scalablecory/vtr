@@ -60,6 +60,11 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
 - **A new tool's first real result is read down to its raw log.** What looks odd in it is
   explained, or named as unexplained, without a guess at the cause. One that looks for a
   fault runs first on a tree that has it: "0 found" says nothing before.
+- **A planted fault** has its expected message written down first; look for that text, not
+  for `[FAIL]`. Ask the check itself about it before the tool that runs the check, and
+  plant one at a time: a second fault can hide it.
+- **A new step of the gate** has run inside a full gate, not skipped, before its item is
+  ticked.
 - **A check of "the change"** has a test for a merge that is not committed yet: what the
   merge brings is not its author's.
 - **That a message is absent** proves something only beside a control in which the same

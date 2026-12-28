@@ -212,7 +212,9 @@ stack) go together.
       - [ ] `web_server_bench`'s numbers, in a quiet window, for the README.
       - [ ] On Windows nobody looks whether others can read a key's file that somebody
             else has made.
-      - [ ] `kept::value` copies the key in its own frames and does not wipe it.
+      - [ ] `kept::value` copies the key in its own frames and does not wipe it. Gate
+        `kept` whole after it, and report the lines of the step `users`: no full gate has
+        run it.
     - [ ] For the Linux lead (`async-io`, `http`, `http2`, `platforms/web-host`): a server
           can stop taking connections for as long as one of its own stays open. After an
           accept without a free descriptor `io::accept_gate` waits for one of the server's

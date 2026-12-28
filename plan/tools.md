@@ -2968,6 +2968,11 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N173.** `tools/plant.py precheck COMPONENT`: plants the four faults that
+  `.claude/rules/tools.md` asks for one at a time, each with the text that must appear,
+  runs `precheck`, puts the files back, and prints `[found]`, `[not found]` or `[wrong
+  plant]` when something else failed. Two of four plants by hand were wrong. (From the
+  self-review of tools batch 27, 2026-12-28.)
 - [ ] **N172.** `mutate.py --since origin/main --near-hunks 5 --list` took 105 s, most of
   it for reading the CMake files of 14 presets. (Tools batch 27, 2026-12-28.)
 - [ ] **N171.** A tool that counts an image's calls of a runtime function for each
