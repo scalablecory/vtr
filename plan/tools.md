@@ -2849,29 +2849,41 @@ Done:
   failed under the first alone, each time, and passed 4 of 4 with `--repeat`, which
   looked like a flake. Python's own web server had said one line more; `example_net.py`
   is repaired. (A check round, 2026-12-27.)
-- [ ] **N158.** From the self-review of the kept connections (2026-12-27).
-  - [ ] `check.py test`, `build` and `gate` refuse a second `-p`, or take both: they run
-    the last one alone and say nothing. A broken test was committed so.
-  - [ ] `footprint.py diff` ends with an error when a target is unknown; it ends with 0.
-  - [ ] `--repeat N` counts the different outputs of a test by line.
-  - [ ] `check.py warm` takes a number of jobs, and leaves out what the gate named does
+  - [x] `check.py test`, `--repeat` and the gate start a test by one function,
+    `check.run_test`, with the same environment and a temporary directory of its own; and
+    `run_example.py` keeps the variable from the program that it compares.
+  - [ ] `ci.sh` and ctest by hand: `tools/ci/run.py` and `CMakePresets.json` (the Linux
+    lead's; `plan/briefs/windows-pc-notes.md` says what is needed).
+- [x] **N158.** From the self-review of the kept connections (2026-12-27).
+  - [x] `check.py test`, `build` and `gate` refuse a second `-p`, or take both: they ran
+    the last one alone and said nothing. A broken test was committed so. Refused, for each
+    option with one value, in `check.py`, `footprint.py`, `mutate.py`, `merge.py`,
+    `probe.py` and `usage.py` (`tools/once.py`).
+  - [x] `footprint.py diff` ends with an error when a target is unknown. It did (exit 2),
+    but only after the base was built; a status of 0 was not seen again. It now says so
+    within a second.
+  - [x] `--repeat N` counts the different outputs of a test by line.
+  - [x] `check.py warm` takes a number of jobs, and leaves out what the gate named does
     not build.
-  - [ ] A check that no two components define one name in one `detail` namespace:
+  - [x] A check that no two components define one name in one `detail` namespace:
     `web-client` and `web-server` both had `vtr::web::detail::line`, and no program could
-    use both.
-- [ ] **N156.** `check.py list --users NAME` says at its end that it leaves out the tests
+    use both (`tools/lint/detail_names.py`, 2 s, when a public header changed). Of 2485
+    such names none is in two components; two pairs of functions share a name and differ
+    in their parameters, and are left out. Not seen: overloads with as many parameters of
+    other types count as a clash, and names in sources are not looked at.
+- [x] **N156.** `check.py list --users NAME` says at its end that it leaves out the tests
   of other libraries, and prints the command that runs them,
   `check.py test --dependents NAME -p PRESET`. It lists compositions alone, by design
   (`tools/component_users.py`), so for `web-client` it named the fridge, and not
   `web-server`'s two tests that have a client in them, which no longer compiled.
   `--dependents web-client --plan` names all seven on linux-clang. (Self-review of the
   kept connections, 2026-12-27.)
-- [ ] **N157.** `tools/probe.py FILE --cxx clang` compiles FILE without `VTR_ASYNC_FRAMES`
-  and links it with the libraries of the preset, which have it: a coroutine's frame then
-  has two layouts in one program. One with `network-testing` ends with "assertion failed:
-  has_value" in `coro/task.hpp`. With `-p linux-clang`, or
-  `--flags=-DVTR_ASYNC_FRAMES=1`, it runs. The probe takes the definitions of the
-  libraries that it links, or refuses. (Self-review of the kept connections, 2026-12-27.)
+- [x] **N157.** `tools/probe.py FILE --cxx clang` compiles FILE with the definitions of
+  the libraries that it links, says which, and refuses a `--flags` with another value. It
+  had compiled without `VTR_ASYNC_FRAMES`, which the libraries have: a coroutine's frame
+  had two layouts in one program, and one with `network-testing` ended with "assertion
+  failed: has_value" in `coro/task.hpp`. (Self-review of the kept connections,
+  2026-12-27.)
 - [x] **N1.** `tools/probe.py` with a target's or preset's flags: `--like TARGET` (it was
   there), `-p PRESET` with the preset's own compiler and options, a cross preset too, and
   `--at DIR` for a changed header or one that no component owns yet. (From the workers'
@@ -3123,12 +3135,13 @@ Done:
     times its usual time, and names it with what it was doing (`tools/tool_tests.py`;
     nobody was told for those 80 minutes).
   - [ ] `ci.sh deps` runs `tools/ci/unit_tests.py` without that limit.
-- [ ] **N155.** From the self-review of a disk in one line (2026-12-27).
-  - [ ] `check.py gate` goes by its upper estimate when most steps are guessed: it said
+- [x] **N155.** From the self-review of a disk in one line (2026-12-27).
+  - [x] `check.py gate` goes by its upper estimate when most steps are guessed: it said
     "likely 11 min" of eight components, 39 of whose 41 steps had never run there, and was
     stopped after 29 minutes with 27 steps to start.
-  - [ ] A shorter gate for a component of which only examples and guides changed: lint,
-    release, and the changed examples on linux-asan.
+  - [x] A shorter gate for a component of which only examples and guides changed: lint,
+    release, and the changed examples on linux-asan (`--only
+    lint,release,careless,examples`, `tools/gate_examples.py`; 40 s for one of `arena`).
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
   - [x] `footprint.py diff OLD NEW --symbols --part NAME=REGEX` says what one saved image

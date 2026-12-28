@@ -78,4 +78,8 @@ def show(name, directory, root):
     elif any(len(tests) < count for _, tests, count in found):
         print('(one test of each program, and each with %r in its name; all: tools/check.py '
               'affected-tests HEADER -p PRESET --names)' % name, file=sys.stderr)
+    # web-server's two tests with a client in them no longer compiled, and this named the fridge.
+    print('tools/check.py test --dependents %s -p %s  # the tests of other libraries, none of them '
+          'above' % (name, 'windows-clang' if directory.startswith('hal/windows/') else
+                     'linux-gcc'))
     return 1 if unknown or not found else 0

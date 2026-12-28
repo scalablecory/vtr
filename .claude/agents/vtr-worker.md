@@ -36,7 +36,8 @@ the lead's messages are lost with it. This file stays.
   with `--only lint,tests,release`, a library that nothing changes any more first, while
   you go on with the rest; in the closing call whatever changed since. A component in
   which only tests changed that nothing else includes: `--only lint,release`, and its
-  tests on one compiler. A header under
+  tests on one compiler. One in which only examples and guides changed:
+  `--only lint,release,careless,examples`, which refuses any other. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.

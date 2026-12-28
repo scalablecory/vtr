@@ -1,4 +1,5 @@
 [
+ {"file": "tools/usage/run_example.py", "why": "an example prints other lines under check.py than in a reader's shell", "from": "if k != 'PYTHONUNBUFFERED'}", "to": "}", "cmd": "python3 -m unittest -q -f tools/tests/test_run_example.py"},
  {"file": "tools/usage/run_example.py", "why": "any output matches", "from": "    return len(got) in reach", "to": "    return True", "cmd": "python3 -m unittest -q -f tools/tests/test_run_example.py"},
  {"file": "tools/usage/run_example.py", "why": "lines printed after the expected ones pass", "from": "    return len(got) in reach", "to": "    return bool(reach)", "cmd": "python3 -m unittest -q -f tools/tests/test_run_example.py"},
  {"file": "tools/usage/run_example.py", "why": "a line may hold the expected text anywhere", "from": "    return re.fullmatch(rx, line) is not None", "to": "    return re.search(rx, line) is not None", "cmd": "python3 -m unittest -q -f tools/tests/test_run_example.py"},

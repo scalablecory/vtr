@@ -116,9 +116,11 @@ class PythonLint(unittest.TestCase):
 
     def test_cmd_lint_runs_it_on_the_python_files_it_picked(self):
         Path(self.dir.name, 'a.py').write_text('import os\n')
-        args = argparse.Namespace(base=None, changed=None, files=['a.py', 'notes.md'],
+        Path(self.dir.name, 'notes.md').touch()
+        args =argparse.Namespace(base=None, changed=None, files=['a.py', 'notes.md'],
                                   all=False, fix=False, format_only=True)
         with patch.object(check, 'check_touched_specs', return_value=True), \
+                patch.object(check, 'touched_specs', return_value=[]), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(check.cmd_lint(args), 1)
         self.assertIn('a.py:1: imports os', out.getvalue())
