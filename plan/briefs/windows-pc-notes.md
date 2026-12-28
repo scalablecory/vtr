@@ -34,8 +34,11 @@ Since a596484f9:
   - **Tools batch 27:** a gate whose component changed a public header compiles the
     sources that include it, two minutes at most (step `users`), and names in its last
     lines what it did not run: read these. A failed check says why in its last line.
-  - **12k's items 3 and 11:** small copies in images are loads and stores now; the
-    attempt at link-time optimization is a note, not a preset.
+  - **12k's items 3 and 11:** `format_decimal` writes its digits in place, without a
+    `memset` and a `memcpy` that were calls in an image, 30 of each a request. Nothing
+    else of item 3 was changed: what small copies cost is measured there and in
+    `platforms/x86_64-uefi/README.md`. Link-time optimization is a note in
+    `cmake/README.md`, not a preset.
 - **A secret that a program keeps** (2026-12-28, decision 0279):
   `secrets::read_or_make_key` with `secrets-linux` and `secrets-windows`,
   `crypto::passphrase_box`, BLAKE2b and Argon2id, `uri::site` and `with_host`. For you:
