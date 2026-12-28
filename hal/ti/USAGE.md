@@ -92,7 +92,7 @@ constexpr double first_limit = 30, highest_limit = 40; // degrees
 // Once a second: the lamp blinks, and stays dark only for a new temperature that is not over
 // `limit`. So one that does not blink tells that nothing works here. However this ends, by `stop`
 // or by an exception, the lamp is lit then. `dog` starts everything anew when a round takes too
-// long.
+// long. A look that failed is no such round: the lamp stays lit until the next one.
 vtr::task<void> watch(auto& time, auto& sensor, auto& lamp, const double& limit, auto& dog,
                       void (*say)(const char*), vtr::io::cancel_token stop) {
   struct lit_at_the_end {
@@ -184,11 +184,11 @@ last limit.
 power, or the board's crystal has died, which stops the program's time and the watchdog's
 too. And nobody hears a lamp: this is no smoke detector.
 
-It takes 45,386 bytes of flash, where the same lamp written by hand on the chip's drivers,
-without the text and the watchdog, takes 38,628. Memory is 1,400 bytes besides the stack
-and 1,256 bytes of coroutine frames, of which `latest` has 368. An awaited transaction on
-this bus holds the processor until it is done, 0.12 ms for a register: the button waits as
-long.
+It takes 45,426 bytes of flash, where the same lamp written by hand on the chip's drivers,
+without the text and the watchdog, takes about 38,700. Memory is 1,400 bytes besides the
+stack and 1,256 bytes of coroutine frames, of which `latest` has 368. An awaited
+transaction on this bus holds the processor until it is done, 0.12 ms for a register: the
+button waits as long.
 
 On the bench the same lamp goes through what can happen to it: the sensor is plugged in
 late, it gets warm, the button is pressed, held and then fails, and the sensor comes off.

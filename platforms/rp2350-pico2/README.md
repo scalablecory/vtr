@@ -104,7 +104,9 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
   `pico2_start_unmasked_qemu` and `pico2_start_failed_qemu`: what each panic says, and
   that the pins are at rest before it; `pico2_start_ended_qemu`: that they are after a
   return. `pico2_start_early_qemu`: a fault before the variables have their first values.
-  `pico2_start_again_qemu`: a second start without a reset, as a debugger may do.
+  `pico2_start_again_qemu`: a second start without a reset, as a debugger may do. QEMU
+  does not have the chip's NMI_MASK registers, so no test sees that the start-up clears
+  them.
 - `pico2_runtime_bench_qemu`: what the runtime costs, below.
 - `elf2uf2_test`: the writer of the file.
 - `pico2_blink_footprint`: a blinking lamp has no I2C, PIO, DMA or serial port in it.
@@ -114,10 +116,10 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
 
 ## Benchmarks
 
-Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,702 bytes of flash and 1,192 of
+Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,750 bytes of flash and 1,192 of
 memory besides the stack. Most of it is what every program has: exceptions, the allocator
-and the clocks. `pico2_heat_lamp`, with inputs, I2C, text and the watchdog, takes 45,386
-and 1,400; `pico2_cooler`, with PWM in place of the inputs, 44,658 and 1,608.
+and the clocks. `pico2_heat_lamp`, with inputs, I2C, text and the watchdog, takes 45,426
+and 1,400; `pico2_cooler`, with PWM in place of the inputs, 45,018 and 1,608.
 
 `pico2_runtime_bench`, in instructions, which QEMU counts on its `mps2-an505`
 (`tools/check.py test -p qemu-cortex-m pico2_runtime_bench_qemu` runs it). The chip's flash and

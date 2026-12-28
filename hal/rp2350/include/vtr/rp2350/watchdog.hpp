@@ -79,7 +79,8 @@ public:
   }
   void stop() noexcept { clear_bits<watchdog_regs::ctrl>(dog_, watchdog_regs::ctrl_enable); }
 
-  // Whether the watchdog is why the chip started. A reset by a debugger or by power clears it.
+  // Whether the watchdog is why the chip started, which may be the boot ROM's doing: its reboot()
+  // uses the watchdog (5.4.8.24). A reset by a debugger or by power clears it.
   [[nodiscard]] bool started_the_chip() noexcept {
     return (dog_.template read<std::uint32_t>(watchdog_regs::reason::offset) &
             watchdog_regs::reason_timer) != 0;

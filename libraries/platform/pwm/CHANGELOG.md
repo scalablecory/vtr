@@ -10,7 +10,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - The guide's board is a whole device: a fan that follows a thermometer, run on simulated
   parts, compiled for a Raspberry Pi 3, and a whole program for a Raspberry Pi Pico 2
   (`pico2_cooler`). It reads the thermometer with `ti`'s `thermometer`, and starts a
-  watchdog in each round.
+  watchdog in each round that set a speed.
 - `vtr/pwm/say.hpp`: `pulse(period, width)` and `duty(hertz, part)` make a waveform, and
   `apply` refuses what is none (decision 0243).
 - A new error, `timed_out`, from `io::within`. Breaking for a `switch` over all values.

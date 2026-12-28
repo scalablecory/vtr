@@ -13,6 +13,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   or a watchdog's. It gives pins the levels of the new program, and lets clocks run that
   were switched off.
   Usage guide unchanged: a start-up calls it, no program does.
+- Breaking: `clocks::buses` has the ring oscillator's registers too (`base::rosc`). Fixed:
+  `clocks::start` moved the chip onto that oscillator without asking whether it runs,
+  which stopped the chip for good after a program that had switched it off. It starts it
+  first, or answers with the new `clock_error::rosc_not_stable`. It also ends a rescue of
+  clk_sys (8.1.5), after clk_sys runs again, and undoes a divider of clk_peri. The guide's
+  boards pass the new registers.
+- `testing/clocks_model.hpp`: the ring oscillator can be stopped, a clock whose source
+  stops is rescued or stands still (`sys_stopped`), and `faults()` counts all of it.
 - `testing/models.hpp`: the pins' model has a reset of its blocks, after which a pad keeps
   what it was given last, as on the chip.
 - `testing/i2c_model.hpp`: a device on the bus can be a chip's own model

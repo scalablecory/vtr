@@ -334,7 +334,7 @@ TEST_CASE("pico panic lamp: it touches no pin that is still in its reset") {
       [] {
         static sim_pico board;
         board.stuck_in_reset = rp::reset_bit(rp::block_reset::pads_bank0);
-        board.at(milliseconds(50), [] { std::_Exit(board.in_reset == 0 ? 0 : 1); });
+        board.at(milliseconds(5), [] { std::_Exit(board.in_reset == 0 ? 0 : 1); });
         pico::show_panic(board.chip());
         return false;
       },

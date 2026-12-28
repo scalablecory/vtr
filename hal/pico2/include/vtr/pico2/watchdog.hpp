@@ -64,8 +64,9 @@ struct watchdog_t : wiring {
     }
     // It does nothing until the next start(). The computer's end does this too.
     void stop() noexcept { dog_.stop(); }
-    // Whether the program runs because the watchdog started the board anew, for one that says so
-    // or that begins more carefully then.
+    // Whether the program runs because the watchdog started the board anew. **Do not take it alone
+    // for a hang**: the boot ROM restarts the board by the watchdog too, as after a new program
+    // was copied to it, and what it leaves here then has not been seen on a board.
     [[nodiscard]] bool started_the_board() noexcept { return dog_.started_the_chip(); }
 
     // For the computer only (parts.hpp).

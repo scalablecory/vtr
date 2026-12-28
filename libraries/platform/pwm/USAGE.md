@@ -121,27 +121,36 @@ TMP117, a small chip on two wires ([the i2c guide](../i2c/USAGE.md)):
 
 <!-- example: examples/pwm_cooler.hpp#cool -->
 ```cpp
-// The part of its full speed at which the fan turns: 0.3 up to 30 degrees, and 1 from 50 on.
+// The part of its full speed at which the fan turns: 0.3 up to 30 degrees, and 1 from 50 on. Take
+// for 0.3 the lowest at which your fan still turns.
 constexpr double speed_at(double celsius) {
   return std::clamp(0.3 + (celsius - 30) * 0.035, 0.3, 1.0);
 }
 
-// Looks at the thermometer, a TMP117, and sets the fan, once a second until `stop`. `dog` starts
-// the board anew when a round takes too long: a fan goes on by itself, at the speed that it had.
+// Looks at the thermometer, a TMP117, and sets the fan, once a second until `stop`, which leaves
+// it at full speed. `dog` starts the board anew when no speed was set for eight seconds: a fan goes
+// on by itself, at the speed that it had.
+// A thermometer that has come loose measures the room, and keeps the fan slow. And nothing here
+// sees whether the fan turns: what overheats without it needs a cut-out of its own.
 vtr::task<void> cool(auto& time, auto& thermometer, vtr::pwm::channel auto& fan, auto& dog,
                      void (*say)(const char*), vtr::io::cancel_token stop = {}) {
+  bool was_set = true;
   while (!stop.requested()) {
-    dog.start(vtr::time::seconds(8));
+    if (was_set)
+      dog.start(vtr::time::seconds(8));
     const auto now = co_await thermometer.latest({.cycle = 2}); // four measurements a second
     if (!now)
       say(describe(now.error()));
 
     const double speed = now ? speed_at(now->celsius()) : 1; // full while nobody knows
     const auto set = co_await fan.apply(vtr::pwm::duty(25'000, speed));
-    if (!set)
+    was_set = set.has_value();
+    if (!was_set)
       say(describe(set.error())); // the fan goes on as it did
     co_await vtr::io::pause_until(time, time.now() + vtr::time::seconds(1), stop);
   }
+  if (const auto full = co_await fan.apply(vtr::pwm::duty(25'000, 1)); !full)
+    say(describe(full.error()));
 }
 ```
 
@@ -150,8 +159,9 @@ full speed, and the next look asks again. The first look finds none yet, so the 
 fast. A TMP117 that has stopped measuring still answers, with its last value: `latest`
 does not take it for a new one.
 
-When a program hangs, its fan goes on at the speed that it had. So each round starts the
-board's watchdog again, which restarts the board when eight seconds pass without one.
+When a program hangs, its fan goes on at the speed that it had. So does a fan whose timer
+refuses the new one. So each round that set a speed starts the board's watchdog again,
+which restarts the board when eight seconds pass without one.
 
 On a Raspberry Pi Pico 2 with no operating system the program names what it uses of the
 board, and starts it:
@@ -180,7 +190,7 @@ simulated one, with the thermometer. When the board does not start or the progra
 the fan turns at full speed. When the watchdog restarts the board, the pin first stands
 still, high or low, until the program starts again.
 
-It takes 44,658 bytes of flash, 1,608 bytes of memory besides the stack, and 668 bytes of
+It takes 45,018 bytes of flash, 1,608 bytes of memory besides the stack, and 772 bytes of
 coroutine frames.
 
 The same task runs on a Raspberry Pi 3 with no operating system. The fan is on GPIO 18,
@@ -193,14 +203,22 @@ using registers = vtr::regs::mmio_bus<>;
 
 struct watchdog {
   pi::pm<registers> power;
-  void start(vtr::time::duration limit) { (void)power.watchdog_start(limit); } // below 16 s
+  void start(vtr::time::duration limit) {
+    if (!power.watchdog_start(limit)) // it counts up to 16 s
+      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
+  }
 };
 
-// Returns only when a part did not start, and has said which. The fan then turns at full speed.
+// Returns only when something failed, and has said what. The fan then turns at full speed: the pin
+// lets go of the transistor however this ends.
 void cooler_on_pi(void (*say)(const char*)) try {
   pi::system_clock<registers> clock{registers(0x3f00'3000)};
   vtr::exec::executor time{vtr::time::clock_ref(clock)};
   pi::gpio_bank<registers> pins(registers(0x3f20'0000));
+  struct let_go {
+    pi::gpio_bank<registers>& pins;
+    ~let_go() { (void)pins.select(vtr::gpio::static_index<18>{}, pi::gpio_function::input); }
+  } at_the_end{pins};
 
   vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them
   // 400 MHz is the most that this chip's core runs at. If it is slower, so is the bus.
@@ -219,8 +237,8 @@ void cooler_on_pi(void (*say)(const char*)) try {
 
   watchdog dog{pi::pm(registers(0x3f10'0000))};
   vtr::exec::run(time, cool(time, thermometer, *fan, dog, say), bus, timer);
-} catch (const vtr::failure&) {
-  say("the fan's timer did not start: does something else use it?");
+} catch (const vtr::failure& e) {
+  say(e.what());
 }
 ```
 
@@ -370,6 +388,7 @@ the controller did not take the signal
 the device has nothing to read yet
 7 s: 100 %
 8 s: 58 %
+the end: 100 %
 ```
 
 ## Where it stands

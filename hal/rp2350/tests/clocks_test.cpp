@@ -13,7 +13,7 @@ using namespace vtr::rp2350;
 TEST_CASE("clocks: each error and each fault of a PLL setting has a text") {
   using vtr::testing::error_text_fault;
   CHECK_EQ(error_text_fault(pll_fault::refdiv, pll_fault::output_too_fast), "");
-  CHECK_EQ(error_text_fault(clock_error::reset_stuck, clock_error::bad_plan), "");
+  CHECK_EQ(error_text_fault(clock_error::reset_stuck, clock_error::rosc_not_stable), "");
 }
 
 using testing::clocks_model;
@@ -21,13 +21,17 @@ using testing::clocks_model;
 namespace {
 using bus = clocks_model::sp::bus_type;
 clocks<bus> driver(clocks_model& m) {
-  return clocks<bus>(
-      {m.clocks.bus(), m.xosc.bus(), m.pll_sys.bus(), m.pll_usb.bus(), m.resets.bus()});
+  return clocks<bus>({m.clocks.bus(), m.xosc.bus(), m.pll_sys.bus(), m.pll_usb.bus(),
+                      m.resets.bus(), m.rosc.bus()});
 }
 unsigned faults(const clocks_model& m) {
-  return m.clocks.faults() + m.xosc.faults() + m.pll_sys.faults() + m.pll_usb.faults() +
-         m.resets.faults() + m.clocks.alias_reads + m.xosc.alias_reads;
+  return m.faults() + m.clocks.alias_reads + m.xosc.alias_reads;
 }
+// What an earlier program wrote.
+void write(clocks_model::sp& block, std::uint32_t offset, std::uint32_t value) {
+  block.bus().write<std::uint32_t>(offset, value);
+}
+constexpr std::uint32_t rosc_stop = 0xd1efa4; // CTRL: DISABLE, and the slowest range
 } // namespace
 
 // --- PLL limits (8.6.3) --------------------------------------------------------------------
@@ -90,6 +94,82 @@ TEST_CASE("rp2350 clocks: a model with no clock on XIN never reports the XOSC st
   CHECK(c.on_rosc());
   CHECK_EQ(m.sys_hz(), clocks_model::rosc_hz);
   CHECK_EQ(m.glitches(), 0u);
+}
+
+// --- after an earlier program ----------------------------------------------------------------
+
+TEST_CASE("rp2350 clocks: a ring oscillator that an earlier program stopped is started first") {
+  clocks_model m;
+  auto c = driver(m);
+  REQUIRE(c.start(plan_12mhz).has_value());
+  write(m.rosc, 0, rosc_stop);
+  CHECK_EQ(m.rosc_now_hz(), 0u);
+  REQUIRE(c.start(plan_12mhz).has_value());
+  CHECK_EQ(m.rosc_now_hz(), clocks_model::rosc_hz);
+  CHECK_EQ(m.rosc.peek(0) & 0xfff, 0xfa4u); // the range that it had
+  CHECK_EQ(m.sys_hz(), 150'000'000u);
+  CHECK_EQ(faults(m), 0u);
+}
+
+TEST_CASE("rp2350 clocks: a ring oscillator that does not start leaves the clocks as they were") {
+  clocks_model m;
+  auto c = driver(m);
+  REQUIRE(c.start(plan_12mhz).has_value());
+  write(m.rosc, 0, rosc_stop);
+  m.rosc_never_stable = true;
+  CHECK(c.start(plan_12mhz).error() == clock_error::rosc_not_stable);
+  CHECK_EQ(m.sys_hz(), 150'000'000u);
+  CHECK_EQ(c.sys_hz(), 150'000'000u);
+  CHECK_EQ(faults(m), 0u);
+}
+
+TEST_CASE("rp2350 clocks: a rescue of clk_sys ends once clk_sys has a clock again") {
+  // clk_sys ran from the PLL and clk_ref from the ring oscillator, and the PLL was switched off.
+  clocks_model m;
+  auto c = driver(m);
+  REQUIRE(c.start(plan_12mhz).has_value());
+  write(m.clocks, clocks_regs::ref_ctrl::offset, 0);
+  write(m.clocks, clocks_regs::resus_ctrl, clocks_regs::resus_enable | 0xff);
+  write(m.pll_sys, pll_regs::pwr::offset, 0x2d);
+  REQUIRE(m.rescued);
+  CHECK_EQ(m.sys_hz(), clocks_model::rosc_hz);
+  m.glitch = {}; // the earlier program's
+  REQUIRE(c.start(plan_12mhz).has_value());
+  CHECK(!m.rescued);
+  CHECK_EQ(m.sys_hz(), 150'000'000u);
+  CHECK_EQ(m.clocks.peek(clocks_regs::resus_ctrl), 0u); // nobody expects a later rescue
+  CHECK_EQ(faults(m), 0u);
+}
+
+TEST_CASE("rp2350 clocks: the model stands still when a rescue is cleared before the repair") {
+  clocks_model m;
+  auto c = driver(m);
+  REQUIRE(c.start(plan_12mhz).has_value());
+  write(m.clocks, clocks_regs::ref_ctrl::offset, 0);
+  write(m.clocks, clocks_regs::resus_ctrl, clocks_regs::resus_enable | 0xff);
+  write(m.pll_sys, pll_regs::pwr::offset, 0x2d);
+  REQUIRE(m.rescued);
+  CHECK_EQ(m.glitch[clocks_model::sys_stopped], 0u);
+  write(m.clocks, clocks_regs::resus_ctrl, clocks_regs::resus_clear);
+  CHECK_EQ(m.sys_hz(), 0u);
+  CHECK_EQ(m.glitch[clocks_model::sys_stopped], 1u);
+}
+
+TEST_CASE("rp2350 clocks: a divided or killed clk_peri is at clk_sys's speed again") {
+  for (const bool killed : {false, true}) {
+    clocks_model m;
+    auto c = driver(m);
+    REQUIRE(c.start(plan_12mhz).has_value());
+    if (killed)
+      write(m.clocks, clocks_regs::peri_ctrl::offset,
+            clocks_regs::ctrl_enable | clocks_regs::ctrl_kill);
+    else
+      write(m.clocks, clocks_regs::peri_div::offset, 2u << clocks_regs::div_int_shift);
+    CHECK(m.peri_hz() != 150'000'000u);
+    REQUIRE(c.start(plan_12mhz).has_value());
+    CHECK_EQ(m.peri_hz(), 150'000'000u);
+    CHECK_EQ(faults(m), 0u);
+  }
 }
 
 // --- the XIN switch ------------------------------------------------------------------------
@@ -164,8 +244,10 @@ TEST_CASE("rp2350 clocks: a PLL that never locks leaves the clocks on the ROSC")
   clocks_model m;
   auto c = driver(m);
   REQUIRE(c.start(plan_12mhz).has_value());
-  m.pll_never_locks = true;
-  auto r = c.switch_reference(plan_10mhz, [&] { m.set_xin(10'000'000); });
+  auto r = c.switch_reference(plan_10mhz, [&] {
+    m.set_xin(10'000'000);
+    m.pll_never_locks = true; // from now on: clk_sys no longer runs from one
+  });
   REQUIRE(!r.has_value());
   CHECK(r.error() == clock_error::pll_sys_no_lock);
   CHECK(c.on_rosc());

@@ -14,7 +14,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   the list may name what it has in `common` with others.
 - The list says each pin's level at rest (`rest.hpp`): until the program writes, and again
   after a panic, a fault or the end. The start-up sets it, also after the watchdog's
-  restart; `started_the_board` tells whether that was the cause.
+  restart; `started_the_board` tells whether a watchdog's restart was the cause.
+- `start()` finds its way from the clocks that an earlier program left, stopped ones too.
 - Known hazards: "Two names swapped", "An unmasked interrupt", "A program that hangs still
   decides", "A pin before the program starts", "A pin while the watchdog restarts the
   board", "A crystal that dies while the program

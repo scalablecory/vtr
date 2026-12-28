@@ -63,8 +63,10 @@ on a board: QEMU has no RP2350.
    what an earlier program left running (`rp2350::end_earlier_program`): a debugger's
    restart resets the processor alone, and a DMA channel would go on writing. It writes
    whatever else outlives such a restart and matters to the program: the clocks' gates,
-   the rescue of a clock that stood still, and the two places where the boot ROM looks for
-   another program to begin.
+   and the two places where the boot ROM looks for another program to begin. The clocks
+   themselves are put right by `computer.start()`, which moves each only to one that runs:
+   it starts the ring oscillator that it passes over, and ends the chip's rescue of a
+   clock that stood still only after that clock runs again.
 8. **The start-up is tested on `mps2-an505`**, which has the same processor and finds its
    vector table at the same address: a linker symbol moves the memory. That shows the
    start, the panics, the stack's limit and the sleep. It shows nothing of the chip's own

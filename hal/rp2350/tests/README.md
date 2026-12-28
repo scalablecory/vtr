@@ -12,12 +12,16 @@ aliases (`model_bus.hpp`).
 `clocks_model.hpp` models the clock tree with its glitch rules (8.1.3.2: an aux mux
 changed while its clock runs from it, a glitchless mux moved onto a source that is not
 ready, a PLL changed under a running clock, XIN changed under the XOSC's users), PLL lock
-after a number of reads, the XOSC's STABLE and COUNT, and the resets.
+after a number of reads, the XOSC's STABLE and COUNT, and the resets. The ROSC can be
+stopped. When clk_sys loses its source, the model moves it to clk_ref if the rescue of
+8.1.5 is on, and else counts a chip that stands still.
 
 `clocks_test.cpp` covers the PLL limits; start from the boot state; the TCXO to OCXO
 switch both ways with no glitch, everything checked on the ROSC inside `change_xin`; a
-dead OCXO found by the counter, then recovery on the TCXO; a PLL that never locks; a
-stuck mux; a bad plan refused before any write.
+dead OCXO found by the counter, then recovery on the TCXO; a PLL that never locks; a stuck
+mux; a bad plan refused before any write; a start after a program that stopped the ROSC,
+that lost the PLL under clk_sys and was rescued, or that divided clk_peri; a ROSC that
+does not start.
 
 ## rp2350_timer_gpio_test
 
@@ -118,12 +122,12 @@ at once in a stopped slice (an assumption, see the README's Known hazards), the 
 divider, the outputs' levels and inversion, the wrap's interrupt. It counts a pulse that
 was cut (`cut`) and a mode that it does not have (`unmodelled`).
 
-`pwm_test.cpp` runs `pwm`'s contract suite twice, woken by the interrupt and looked at now
-and then, and covers the period and duty on the pins, a servo's slow period, a duty that
-begins with a period, a period or polarity that goes through the inactive level, an output
-switched off, one that idles high, two outputs with one period, both changed at one wrap,
-`stop()`, a channel that was moved from, the rounding of periods against its bound, and
-the pins' table.
+`rp2350_pwm_test.cpp` runs `pwm`'s contract suite twice, woken by the interrupt and looked
+at now and then, and covers the period and duty on the pins, a servo's slow period, a duty
+that begins with a period, a period or polarity that goes through the inactive level, an
+output switched off, one that idles high, two outputs with one period, both changed at one
+wrap, `stop()`, a channel that was moved from, the rounding of periods against its bound,
+and the pins' table.
 
 ## rp2350_watchdog_test
 

@@ -153,11 +153,11 @@ The watchdog takes up to 16.7 seconds.
 - `pico2_pwm_test` (13 cases): a pin's duty before, after and at the end, inverted ones
   and ones that rest high, two pins of one counter, a change that sleeps until its period
   begins; the watchdog in time, late, and with a time that it cannot count.
-- `pico2_ends_test` (12 cases): the pins after a panic, after the end, and after the
-  watchdog's restart at forty instants of a PWM signal; a debugger that holds the other
+- `pico2_ends_test` (14 cases): the pins after a panic, after the end, and after the
+  watchdog's restart at twenty instants of a PWM signal; a debugger that holds the other
   core, a timer that stands still, a start that is tried again, and one that is missing;
-  what a debugger's restart leaves running, clocks that were switched off for the sleep, a
-  second core that does not stop, and a pin that a reset has frozen.
+  what a debugger's restart leaves running, clocks that were switched off or lost their
+  source, a second core that does not stop, and a pin that a reset has frozen.
 - `pico2_crossing_runs`: the example's lights, second by second.
 - `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform.
 - The mutations: `tests/mutations.json`.

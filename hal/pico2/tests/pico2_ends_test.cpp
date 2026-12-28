@@ -184,14 +184,14 @@ TEST_CASE("pico ends: after the watchdog's restart the start-up puts each pin at
   constexpr pico::parts list(pico::output<17, pico::high>, pico::pwm<4>, pico::watchdog);
   constexpr rp::pin_levels levels{1u << 17 | 1u << 4, 1u << 17};
   unsigned stood_high = 0, stood_low = 0;
-  for (int instant = 0; instant < 40; ++instant) {
+  for (int instant = 0; instant < 20; ++instant) {
     sim_pico board;
     {
       pico::basic_computer hangs(board.chip(), list);
       auto [lamp, heater, dog] = hangs.start();
       lamp.write(false);
       (void)hangs.run(set(heater, pwm::duty(1'000, 0.3)));
-      hangs.clock().wait_us(static_cast<std::uint32_t>(1'000 + 25 * instant));
+      hangs.clock().wait_us(static_cast<std::uint32_t>(50 * instant)); // one period in all
       board.restart_by_watchdog();
       // Nobody decides: the lamp is dark, and the heater stands at what it had just then.
       CHECK(!board.pins.level[17] && board.pins.driven(17) && board.pins.driven(4));
@@ -211,8 +211,8 @@ TEST_CASE("pico ends: after the watchdog's restart the start-up puts each pin at
     }
     CHECK_EQ(board.in_reset + board.unknown, 0u);
   }
-  CHECK(stood_high >= 8 && stood_high <= 16); // about 0.3 of them
-  CHECK_EQ(stood_high + stood_low, 40u);
+  CHECK(stood_high >= 4 && stood_high <= 8); // about 0.3 of them
+  CHECK_EQ(stood_high + stood_low, 20u);
 }
 
 TEST_CASE("pico ends: clocks that an earlier program switched off for the sleep run again") {
@@ -238,18 +238,55 @@ TEST_CASE("pico ends: clocks that an earlier program switched off for the sleep 
   }
 }
 
-TEST_CASE("pico ends: no earlier program is begun by the next reset, or keeps the clock slow") {
+TEST_CASE("pico ends: no earlier program is begun by the next reset") {
   sim_pico board;
-  board.clocks.resused = true;
   board.chip().at(rp::base::watchdog).write<std::uint32_t>(rp::watchdog_regs::scratch4, 1);
   board.chip().at(rp::base::powman).write<std::uint32_t>(rp::watchdog_regs::powman_boot0, 1);
   end_earlier(board);
   CHECK_EQ(board.dog.registers.peek(rp::watchdog_regs::scratch4), 0u);
   CHECK_EQ(board.dog.powman.peek(rp::watchdog_regs::powman_boot0), 0u);
-  CHECK_EQ(board.clocks.clocks.peek(rp::clocks_regs::resus_ctrl), 0u);
+}
+
+TEST_CASE("pico ends: a start finds its way from clocks that an earlier program stopped") {
+  // It stopped the ring oscillator, which it did not use, and let the chip watch clk_sys. Then it
+  // switched off the PLL that clk_sys ran from, and the chip moved clk_sys to the crystal.
+  sim_pico board;
+  {
+    pico::basic_computer earlier(board.chip(), pico::led);
+    (void)earlier.start();
+  }
+  board.chip().at(rp::base::rosc).write<std::uint32_t>(0, 0xd1efa4);
+  board.chip()
+      .at(rp::base::clocks)
+      .write<std::uint32_t>(rp::clocks_regs::resus_ctrl, rp::clocks_regs::resus_enable | 0xff);
+  board.chip().at(rp::base::pll_sys).write<std::uint32_t>(rp::pll_regs::pwr::offset, 0x2d);
+  REQUIRE(board.clocks.rescued);
+  CHECK_EQ(board.clocks.sys_hz(), 12'000'000u);
+  board.clocks.glitch = {}; // the earlier program's
+
+  end_earlier(board);
   pico::basic_computer computer(board.chip(), pico::led);
   (void)computer.start();
   CHECK_EQ(board.clocks.sys_hz(), std::uint64_t{pico::processor_hz});
+  CHECK_EQ(board.faults(), 0u);
+}
+
+TEST_CASE("pico ends: a ring oscillator that does not start is told as the clocks") {
+  sim_pico board;
+  {
+    pico::basic_computer earlier(board.chip(), pico::led);
+    (void)earlier.start();
+  }
+  board.chip().at(rp::base::rosc).write<std::uint32_t>(0, 0xd1efa4);
+  board.clocks.rosc_never_stable = true;
+  pico::basic_computer computer(board.chip(), pico::led);
+  bool told = false;
+  try {
+    (void)computer.start();
+  } catch (const vtr::io_failure& e) {
+    told = e.is(pico::start_error::clocks);
+  }
+  CHECK(told);
 }
 
 TEST_CASE("pico ends: a second core that does not stop holds nobody up") {

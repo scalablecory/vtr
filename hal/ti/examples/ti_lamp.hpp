@@ -20,7 +20,7 @@ constexpr double first_limit = 30, highest_limit = 40; // degrees
 // Once a second: the lamp blinks, and stays dark only for a new temperature that is not over
 // `limit`. So one that does not blink tells that nothing works here. However this ends, by `stop`
 // or by an exception, the lamp is lit then. `dog` starts everything anew when a round takes too
-// long.
+// long. A look that failed is no such round: the lamp stays lit until the next one.
 vtr::task<void> watch(auto& time, auto& sensor, auto& lamp, const double& limit, auto& dog,
                       void (*say)(const char*), vtr::io::cancel_token stop) {
   struct lit_at_the_end {

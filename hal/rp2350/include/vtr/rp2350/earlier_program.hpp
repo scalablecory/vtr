@@ -52,18 +52,18 @@ struct earlier_blocks {
   typename gpio<B>::buses pins;
 };
 
-// Core 1 goes back to where it waits after a reset, the watchdog stops, no clock is switched off or
-// kept from its source any more, and every block but `blocks_in_use` is in its reset, where it
-// stays until a driver's composition releases it. The pins of `levels` are driven to them, and go
-// on so while their blocks are held; every other pin of bank 0 is as after power-on (no output,
-// pulled down).
+// Core 1 goes back to where it waits after a reset, the watchdog stops, no clock is switched off
+// any more, and every block but `blocks_in_use` is in its reset, where it stays until a driver's
+// composition releases it. The pins of `levels` are driven to them, and go on so while their blocks
+// are held; every other pin of bank 0 is as after power-on (no output, pulled down).
 //
 // Call it before the program's variables have their first values: it uses none, and until it has
 // run a DMA channel may overwrite them. It cannot fail: when core 1 does not stop within a bound,
 // it goes on.
 //
 // It leaves alone the flash's interface and its cache, the oscillators, the always-on domain, and
-// the access rules (ACCESSCTRL). What selects and divides a clock is clocks::start's.
+// the access rules (ACCESSCTRL). What selects, divides and rescues a clock is clocks::start's, and
+// the processor runs on until then at the speed that it had.
 template <regs::bus B>
 void end_earlier_program(earlier_blocks<B> chip, pin_levels levels = {}) noexcept {
   constexpr std::uint32_t io_bit = reset_bit(block_reset::io_bank0),
@@ -72,8 +72,6 @@ void end_earlier_program(earlier_blocks<B> chip, pin_levels levels = {}) noexcep
   for (const std::uint32_t gates : {clocks_regs::wake_en0, clocks_regs::wake_en1,
                                     clocks_regs::sleep_en0, clocks_regs::sleep_en1})
     chip.clocks.template write<std::uint32_t>(gates, ~std::uint32_t{0});
-  for (const std::uint32_t rescue : {clocks_regs::resus_clear, std::uint32_t{0}})
-    chip.clocks.template write<std::uint32_t>(clocks_regs::resus_ctrl, rescue);
   set_bits<psm_regs::frce_off>(chip.psm, psm_regs::proc1);
   for (unsigned polls = max_polls; polls != 0; --polls)
     if ((chip.psm.template read<std::uint32_t>(psm_regs::done::offset) & psm_regs::proc1) == 0)

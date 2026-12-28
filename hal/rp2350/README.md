@@ -34,7 +34,8 @@ Footprint gate: `rp2350_footprint`.
   750 to 1600 MHz, FBDIV 16 to 320, post dividers 1 to 7, the output's maximum);
   `checked_plan<...>()` refuses a plan outside them at compile time. `plan_12mhz` (the
   TCXO) and `plan_10mhz` (the OCXO) both give clk_sys 150 MHz and clk_usb 48 MHz.
-  `clocks<B>::start(plan)` brings the tree up from the boot ROM's state;
+  `clocks<B>::start(plan)` brings the tree up from the boot ROM's state or from an earlier
+  program's: each clock is moved only to one that runs, over the ROSC, which it starts;
   `switch_reference(plan, change_xin)` moves every clock to the ROSC through the
   glitchless muxes, stops clk_usb and clk_adc and the PLLs, calls `change_xin` (the board
   flips its XIN select), checks the new XIN with the XOSC's counter, and brings the PLLs
@@ -144,7 +145,8 @@ Footprint gate: `rp2350_footprint`.
   block but the flash's and the clocks', and lets every clock run again. Pins that a reset
   has frozen go to the levels that it is given (`pin_levels`); the others are let go.
 - `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's
-  own and for a board's twin: `testing/clocks_model.hpp`, `testing/models.hpp` (the timer
+  own and for a board's twin: `testing/clocks_model.hpp` (its longer bodies in
+  `testing/detail/clocks_model_impl.hpp`), `testing/models.hpp` (the timer
   and the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp`
   (bodies in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
   `testing/i2c_model.hpp`, `testing/dma_model.hpp`, `testing/pwm_model.hpp`,
@@ -163,18 +165,18 @@ waits for it ends `disarmed`; the bank outlives its pins.
 
 ## Limits and frames
 Every register poll (a reset's RESET_DONE, the glitchless muxes' SELECTED, a generator's
-ENABLED, the XOSC's STABLE and COUNT, a PLL's LOCK, the tick generator's RUNNING) gives up
-after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a full and
-`get` on an empty FIFO return false. An SPI transfer gives up (`timeout`) after
-`max_polls` status reads without progress; the SPI slave's calls never wait. An I2C
-transaction gives up after `max_polls` reads without progress; its abort and its disable
-are bounded the same way, and the bus recovery waits at most twenty half periods for SCL
-at each step and clocks at most nine pulses. A DMA abort and an error clear poll at most
-`max_polls` times; a running DMA channel and an SPI exchange are polled by the caller,
-whose deadline ends them (`abort`, `abort_exchange`). `gpio_bank::poll()` reads one
-register for each eight pins of which one is waited for, and none otherwise. Under
-`i2c::immediate` and `spi::immediate` a transaction holds the core until it is done. An
-`apply` of `pwm_slice` waits for a wrap without a limit: the counter runs from the
+ENABLED, the ROSC's STABLE, the XOSC's STABLE and COUNT, a PLL's LOCK, the tick
+generator's RUNNING) gives up after `max_polls` reads with an error. The PIO FIFO calls
+never wait: `put` on a full and `get` on an empty FIFO return false. An SPI transfer gives
+up (`timeout`) after `max_polls` status reads without progress; the SPI slave's calls
+never wait. An I2C transaction gives up after `max_polls` reads without progress; its
+abort and its disable are bounded the same way, and the bus recovery waits at most twenty
+half periods for SCL at each step and clocks at most nine pulses. A DMA abort and an error
+clear poll at most `max_polls` times; a running DMA channel and an SPI exchange are polled
+by the caller, whose deadline ends them (`abort`, `abort_exchange`). `gpio_bank::poll()`
+reads one register for each eight pins of which one is waited for, and none otherwise.
+Under `i2c::immediate` and `spi::immediate` a transaction holds the core until it is done.
+An `apply` of `pwm_slice` waits for a wrap without a limit: the counter runs from the
 processor's own clock. A watchdog counts up to 16.7 seconds.
 
 ## Known hazards
@@ -212,7 +214,8 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
   OUT_STICKY and inline OUT enables, and the PIO interrupt lines beyond the raw flags
   are not driven by the drivers (the model counts their use as `unsupported`).
 - Clocks: the ROSC's frequency control, the LPOSC, clk_hstx, the frequency counter, the
-  resus, dormant and sleep; clock dividers other than 1; GPIN inputs.
+  resus (which `start` switches off), dormant and sleep; clock dividers other than 1; GPIN
+  inputs.
 - GPIO: the QSPI bank, the processor 1 and dormant-wake interrupt sets, overrides other
   than the defaults. In `gpio_bank`: `pin_mux` and `pad_control` (they are `gpio`'s).
 - PWM: phase-correct counting, counting the edges of a pin, the divider's sixteenths,
@@ -227,7 +230,8 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
 Nothing has run on the chip (QEMU has no RP2350): each block is tested against a register
 model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the atomic aliases.
 - `rp2350_clocks_test`: the clock tree's glitch rules (8.1.3.2), start from the boot
-  state, the TCXO and OCXO switches, a dead OCXO, a PLL that never locks, a stuck mux.
+  state, the TCXO and OCXO switches, a dead OCXO, a PLL that never locks, a stuck mux,
+  and a start after a program that stopped the ROSC, the PLL of clk_sys or clk_peri.
 - `rp2350_timer_gpio_test`: the carry-safe count, alarms across the wrap, the isolation
   latch and output ordering, interrupts, the open-drain I2C recovery lines.
 - `rp2350_pio_test`: a cycle-by-cycle PIO model running the encoder's output, the edge

@@ -40,7 +40,8 @@ constexpr unsigned external_irqs = 52; // the RP2350's NVIC lines (datasheet 3.2
 constexpr std::uintptr_t scb_vtor = 0xe000ed08, scb_cfsr = 0xe000ed28, scb_hfsr = 0xe000ed2c,
                          scb_icsr = 0xe000ed04, scb_scr = 0xe000ed10, mpu_ctrl = 0xe000ed94,
                          systick_ctrl = 0xe000e010, nvic_disable = 0xe000e180,
-                         nvic_clear_pending = 0xe000e280;
+                         nvic_clear_pending = 0xe000e280,
+                         nmi_mask = 0xe0080000; // which lines are an NMI (Tables 368 and 369)
 
 [[nodiscard]] std::uint32_t load(std::uintptr_t at) noexcept {
   return *reinterpret_cast<const volatile std::uint32_t*>(at);
@@ -156,6 +157,8 @@ extern "C" [[gnu::naked, noreturn]] void vtr_pico2_reset() noexcept {
 // What a reset of the processor clears, for a start without one: it would end every sleep at
 // once, or have a later fault told as another one.
 static void clear_processor() noexcept {
+  store(nmi_mask, 0); // first: PRIMASK masks no NMI
+  store(nmi_mask + 4, 0);
   store(systick_ctrl, 0);
   store(scb_icsr, 1u << 27 | 1u << 25); // PendSV and SysTick pend no more
   store(scb_scr, 0);                    // WFI is the light sleep, and returns

@@ -61,4 +61,5 @@ int main() {
       cool(
           time, thermometer, *fan, dog, [](const char* text) { std::puts(text); }, stop.token()),
       world, bus, timer);
+  std::printf("the end: %.0f %%\n", 100.0 * fan->current().duty_ns / fan->current().period_ns);
 }

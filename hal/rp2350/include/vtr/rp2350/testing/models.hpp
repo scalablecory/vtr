@@ -156,6 +156,10 @@ public:
     }
   }
   gpio_model(const gpio_model&) = delete;
+  // Conflicts, and the accesses that the registers refuse.
+  [[nodiscard]] unsigned faults() const noexcept {
+    return contention + io.faults() + pads.faults() + sio.faults();
+  }
 
   void drive(unsigned pin, ext to) noexcept {
     outside[pin] = to;

@@ -233,16 +233,17 @@ ELF's entry by a debugger resets nothing at all.
 | BASEPRI | clears it | `vtr_pico2_reset`; 0 again once the variables have their values |
 | SysTick, SCR, MPU, PendSV pending, CFSR, HFSR | clears them | `clear_processor` |
 | NVIC's enables and pending lines | clears them | `clear_processor`; then `start()` enables its own |
+| NMI_MASK0 and 1, which lines come as an NMI | clears them | `clear_processor`, first of all: PRIMASK masks no NMI. No emulator has these registers |
 | NVIC's priorities, SHPR | clears them | do not matter: no handler ever runs, and WFI wakes for any line that is enabled, but for one that BASEPRI masks, which is 0 |
 | FAULTMASK, an active exception after a jump out of a handler | clears them | **not written**: a debugger that jumps out of a handler has to reset. WFI may not wake then |
 | the FPU's lazy state | clears it | does not matter: the images are soft float |
 | the Secure and Non-secure split (SAU) | clears it | does not matter: the program is Secure and never leaves it |
 | core 1 | runs on | `end_earlier_program`: off, then back in the boot ROM |
 | clock gates WAKE_EN, SLEEP_EN | stay | `end_earlier_program`: all on |
-| CLK_SYS_RESUS | stays | `end_earlier_program`: cleared and off |
-| the sources and dividers of clk_ref, clk_sys, clk_peri; XOSC; both PLLs | stay | `clocks::start`, in an order without a glitch (`pico2_computer_test`). Until then the processor runs at what it had |
+| CLK_SYS_RESUS | stays | `clocks::start`: cleared and off, **after** clk_sys is on a clock that runs (8.1.5). Until then a rescued clk_sys runs from clk_ref |
+| the sources and dividers of clk_ref, clk_sys, clk_peri; XOSC; both PLLs | stay | `clocks::start`, in an order without a glitch, each clock moved only to one that runs (`pico2_ends_test`). Until then the processor runs at what it had |
 | clk_usb, clk_adc, clk_hstx, the GPOUT clocks | stay | do not matter: no part of a list uses them. A GPOUT needs its pin's function, which is reset |
-| ROSC | stays | does not matter once the crystal runs. **An earlier program that stopped it or slowed it** has the crystal as its source, so there is a clock |
+| ROSC | stays, after the watchdog's reset too | `clocks::start` goes over it on its way, so it enables it and waits for STABLE first; four blinks when it does not come, as when it was sent to its dormant state. Its range and divider stay: the way takes longer then |
 | TICKS | stays | a part writes the generator that it uses, stopped first |
 | every block in RESETS but six | runs on | `end_earlier_program` holds it, `start()` releases what it uses |
 | the six: IO_QSPI, PADS_QSPI, PLLs, SYSCFG, JTAG | run on | the flash needs the first two; the PLLs as above. SYSCFG: **not written**; its debug and memory power bits could be wrong only by intent |
@@ -255,6 +256,10 @@ ELF's entry by a debugger resets nothing at all.
 | ACCESSCTRL | stays | **not written**: an earlier program that took blocks from the Secure side is a program of the same owner, and power-on ends it |
 | DMA's channels | run on | in the row of RESETS |
 | `.data`, `.bss` | stay | copied and cleared after all of the above |
+
+**What the start-up itself uses on its way**, before the program: the clock that it finds
+(the row of RESUS), the ROSC, the flash through QMI, the SRAM, the stack, the timer's tick
+(stopped and set by `start()`), and RESETS and PSM, which no program can switch off.
 
 The four rows "not written" need a program that did such a thing, and a debugger; pulling
 the plug ends each. After the watchdog's reset the blocks that PSM's WDSEL names are reset

@@ -85,8 +85,8 @@ its awaiter in the caller's frame. No coroutine frames of its own.
 - The mutation specs, killed by the three tests, are in `tests/mutations.json`, with one
   that no test can kill; the one that compile-time checks kill is in `tests/README.md`.
 - `pwm_pico2_test`: the guide's fan as a program for a Pico 2, on the simulated board: it
-  follows the thermometer, turns fast without one and when the clocks do not start, and
-  the watchdog ends a program that hangs.
+  follows the thermometer, turns fast without one, when it is stopped and when the clocks
+  do not start, and the watchdog ends a program that hangs or can set no speed.
 - The examples of the usage guide run as tests, but for `examples/pwm_pi.cpp`, which is
   only compiled.
 

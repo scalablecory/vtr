@@ -101,7 +101,7 @@ bool rp2350_probe_uart() {
 bool rp2350_probe_clocks() {
   rp::clocks<mmio_bus<>> c({mmio_bus<>(rp::base::clocks), mmio_bus<>(rp::base::xosc),
                             mmio_bus<>(rp::base::pll_sys), mmio_bus<>(rp::base::pll_usb),
-                            mmio_bus<>(rp::base::resets)});
+                            mmio_bus<>(rp::base::resets), mmio_bus<>(rp::base::rosc)});
   if (!c.start(rp::plan_12mhz))
     return false;
   rp::gpio<mmio_bus<>> g({mmio_bus<>(rp::base::io_bank0), mmio_bus<>(rp::base::pads_bank0),

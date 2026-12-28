@@ -154,11 +154,9 @@ public:
 
   // Everything that a correct program never causes. 0, or how many.
   [[nodiscard]] unsigned faults() const noexcept {
-    return in_reset + unknown + ticks.unknown + taken + clocks.glitches() + clocks.clocks.faults() +
-           clocks.xosc.faults() + clocks.pll_sys.faults() + clocks.pll_usb.faults() +
-           clocks.resets.faults() + pins.io.faults() + pins.pads.faults() + pins.sio.faults() +
-           pins.contention + timer.s.faults() + i2c[0].faults() + i2c[1].faults() +
-           uart[0].faults() + uart[1].faults() + pwm.registers.faults() + pwm.cut + pwm.unmodelled +
+    return in_reset + unknown + ticks.unknown + taken + clocks.faults() + pins.faults() +
+           timer.s.faults() + i2c[0].faults() + i2c[1].faults() + uart[0].faults() +
+           uart[1].faults() + pwm.registers.faults() + pwm.cut + pwm.unmodelled +
            dog.registers.faults() + dog.psm.faults() + (dog.ended ? 1 : 0);
   }
   // The interrupt lines that the program has enabled.
@@ -181,6 +179,8 @@ private:
       return act(clocks.clocks.bus(), no_reset);
     case at::xosc:
       return act(clocks.xosc.bus(), no_reset);
+    case at::rosc:
+      return act(clocks.rosc.bus(), no_reset);
     case at::pll_sys:
       return act(clocks.pll_sys.bus(), bit(block_reset::pll_sys));
     case at::pll_usb:
