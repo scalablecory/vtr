@@ -10,8 +10,10 @@ unlicensed (decision 0001).
   computer. `make` refuses a cost with which words are soon tried, unless it is given as a
   `weak_cost`; a stranger's file costs no more than the caller allows; a file that stays
   shut says whether the words were wrong, the content is damaged or its end is missing.
-  Beneath it `argon2id`
-  (RFC 9106), `argon2_cost` and `blake2b` (RFC 7693).
+  Beneath it `argon2id` (RFC 9106), `argon2_cost` and `blake2b` (RFC 7693).
+- The example `crypto_backup` keeps its key with `secrets`: in one place for its user,
+  from whatever folder it is started, on Windows for this user alone too. It says when
+  it made one, and none for a file that is not there. The box is its user's alone to read.
 - Changed: `box::lock` takes `{.name = "letter.txt", .content = text}`. With two
   arguments, name and content in the wrong order compiled, and the content was lost.
 - The example `crypto_backup` says that it cannot read a directory; it said

@@ -2276,21 +2276,36 @@ and is not changed, so nothing that is new here is used by an image yet.
             draws it (0242 item 2), and a key cannot be empty (item 1).
       - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
             `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
-      - [ ] A secret kept in a file by a program without a network. `crypto_backup` and
-            `x509_device` each have sixty lines for it (`load`, `make`, `others_can_read`,
-            `save`), and each was wrong once: a key that everybody could read for a
-            moment, a half key after a full disk. Wanted: the key read, or made and kept,
-            in one call. `vtr/net/secret_file.hpp` has the types of a network's
-            `read_secret` and `write_secret`; for these two it would need to be reachable
-            as functions that take a path and no network; a way to make a file that must
-            not be there yet, since a key that took another's place opens nothing that the
-            other has locked; the rights looked at after the file is made and before the
-            secret goes in, as a stick with FAT has none; and "not known" beside yes and
-            no, for a system that does not tell.
-      - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
-        the caller gives.
-      - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
-        missing end; a construction of its own, so with a decision record.
+      - [x] A secret kept in a file by a program without a network: `secrets`, with
+            `secrets-linux` and `secrets-windows` (decision 0279). A key is read, or made
+            and kept, in one call; `crypto_backup`, `x509_device`, and the key of a web
+            server on `net-linux` and `net-windows` are kept by it (2026-12-28).
+        - [ ] `net-windows` answers "no" to whether others can read a server's key,
+              without looking; `secrets-windows` looks. Passing it on changes what the web
+              server prints.
+        - [ ] `net-windows` has a lock of its own for each file, and `secrets::lock` one
+              for a folder, whose file stays there. One for both.
+        - [ ] The case of `secrets_windows_test` that makes symbolic links has not run: it
+              takes an administrator or Windows' developer mode.
+        - [ ] A refusal does not say which file it means (`secrets`' guide, "Where it
+              stands"): each program carries the name to its `catch` by hand.
+        - [ ] The stores that systems have for passwords (Windows' DPAPI, the Secret
+              Service of a Linux desktop).
+      - [x] A file locked with a passphrase: `passphrase_box`, over Argon2id (RFC 9106),
+            whose memory the caller can give, and BLAKE2b (decision 0279, 2026-12-28).
+        - [ ] A vault as the guide's program for it: the passphrase asked for twice when
+              the file is made, a sentence that a forgotten one cannot be recovered,
+              nothing of it on the command line or the screen, `secrets::lock` and
+              `secrets::replace` around each change; its test types carelessly too. Until
+              then the guide names `passphrase_box` and shows no program with it.
+      - [ ] A stored form of a user's password with its check at a login, one call each.
+            It is what decision 0266 item 3 (a password of one's own in the web server)
+            would need besides: `argon2id` is there; a text form with its cost and salt,
+            the check in constant time, a limit on how many run at once, since each takes
+            megabytes and up to seconds, and a place for the work where the loop does not
+            stand still are not.
+      - [ ] "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that
+            notices a missing end; a construction of its own, so with a decision record.
       - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:
             `crypto::hex` and `crypto::from_hex<N>` (0242 item 5).
       - [x] `byte_view bytes(std::string_view text)` broke 1: the functions take text as it

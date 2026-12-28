@@ -145,24 +145,30 @@ can make the one of a longer body.
 ## Lock a file before it leaves
 
 A box that only your key opens, for a disk that is not yours. The whole program is
-[crypto_backup.cpp](examples/crypto_backup.cpp); its `load` and `save` read and write
-files.
+[crypto_backup.cpp](examples/crypto_backup.cpp). The key and the files are the work of
+[`secrets`](../secrets/USAGE.md), which goes with it.
 
 <!-- example: examples/crypto_backup.cpp#key -->
 ```cpp
-// Made once, and read back in each run after that. A copy of the file belongs in a safe.
-crypto::box::key my_key(system_source& chance) {
-  if (std::filesystem::exists("backup.key"))
-    return crypto::box::key::from_bytes(load("backup.key"));
-  const auto key = crypto::box::key::generate(chance);
-  save("backup.key", key.view());
-  return key;
+// The same key in each run, from whatever folder it is started. Nobody else can read its file.
+crypto::box::key my_key(const std::string& file, system_source& chance) {
+  return secrets::read_or_make_key<crypto::box::key>(file, chance, [&] {
+    std::println("I made a new key. Put a copy of it into a safe: {}", file);
+  });
 }
 ```
 
 <!-- example: examples/crypto_backup.cpp#box -->
 ```cpp
-int main(int argc, char** argv) try {
+// All of a file, whoever else can read it: it is no secret of this program's.
+secrets::bytes load(const std::string& name) {
+  auto there = secrets::read(name, SIZE_MAX);
+  if (!there)
+    throw std::runtime_error("there is no such file");
+  return std::move(there->content);
+}
+
+int main(int argc, char** argv) {
   const std::string_view what = argc == 3 ? argv[1] : "";
   if (what != "lock" && what != "open") {
     std::println(stderr, "usage: {} lock|open FILE", argv[0]);
@@ -172,33 +178,46 @@ int main(int argc, char** argv) try {
   // The box knows its file by name, not by folder: both may move.
   const std::string name = std::filesystem::path(file).filename().string();
   if (what == "lock" && name == "backup.key") {
-    std::println("the key cannot open the box that it lies in: put a copy of it in a safe");
+    std::println("the key cannot open the box that it lies in: put a copy of it into a safe");
     return 1;
   }
-  system_source chance;
-  if (what == "lock") {
-    const crypto::box mine(my_key(chance), chance);
-    save(locked, mine.lock({.name = name, .content = load(file)}));
-    std::println("{} is ready", locked);
-  } else {
-    const crypto::box mine(crypto::box::key::from_bytes(load("backup.key")), chance);
-    const auto content = mine.open(name, load(locked));
-    if (!content) {
-      std::println("{} was changed, or is another file, or was locked with another key", locked);
-      return 1;
+  std::string at = "backup.key"; // the file that a failure is about
+  try {
+    const std::string kept = secrets::path_for("crypto_backup", "backup.key");
+    system_source chance;
+    if (what == "lock") {
+      at = file;
+      const auto content = load(file);
+      at = kept;
+      const crypto::box mine(my_key(kept, chance), chance);
+      at = locked;
+      secrets::make(locked, mine.lock({.name = name, .content = content}), secrets::if_possible);
+      std::println("{} is ready", locked);
+    } else {
+      at = locked;
+      const auto box = load(locked);
+      at = kept;
+      const crypto::box mine(secrets::read_key<crypto::box::key>(kept), chance);
+      const auto content = mine.open(name, box);
+      if (!content) {
+        std::println("{} was changed, or is another file, or was locked with another key", locked);
+        return 1;
+      }
+      at = file;
+      secrets::make(file, *content, secrets::if_possible); // never over one that is there
+      std::println("{} is back", file);
     }
-    save(file, *content);
-    std::println("{} is back", file);
+  } catch (const std::exception& e) { // a file, or a key that is none, or no random bytes
+    std::println("{}: {}", at, e.what());
+    return 1;
   }
-} catch (const std::exception& e) { // a file, or a key that is none, or no random bytes
-  std::println("{}", e.what());
-  return 1;
 }
 ```
 
 <!-- output: examples/crypto_backup.out -->
 ```text
 $ crypto_backup lock letter.txt
+I made a new key. Put a copy of it into a safe: ~/.local/share/crypto_backup/backup.key
 letter.txt.locked is ready
 $ crypto_backup open letter.txt
 letter.txt is back
@@ -212,11 +231,12 @@ $ crypto_backup open letter.txt
 letter.txt.locked was changed, or is another file, or was locked with another key
 # backup.key is empty
 $ crypto_backup open letter.txt
-this is no private key: is the file whole, and was it ever filled in?
+~/.local/share/crypto_backup/backup.key: the file with the secret is empty: take the copy, or remove the file if nothing was ever made with it
 ```
 
-The headers are `<vtr/crypto/box.hpp>` and `<vtr/random/system.hpp>`; link
-`vtr::random-system`, too. It is for Linux and Windows. For macOS there is none.
+The headers are `<vtr/crypto/box.hpp>`, `<vtr/random/system.hpp>` and
+`<vtr/secrets/system.hpp>`; link `vtr::random-system` and `vtr::secrets-system`, too. They
+are for Linux and Windows. For macOS there are none.
 
 - **A box** is 28 bytes longer than what is in it. The name is not in it, but only the
   same name opens it: nobody can pass one file off as another. Here the name is without
@@ -237,15 +257,18 @@ The headers are `<vtr/crypto/box.hpp>` and `<vtr/random/system.hpp>`; link
 Whoever reads `backup.key` can open everything, and without it nobody can.
 
 - Not beside the boxes, and not in the program: a file that only its user can read, or
-  what the system has for passwords. On Linux `save` above gives the file these rights as
-  it makes it, not after, and refuses where a disk knows no rights. On Windows the file
-  has the rights of its folder: take one that is yours alone.
+  what the system has for passwords. `read_or_make_key` makes such a file, and refuses one
+  that others can read or change, and a disk that knows no rights
+  ([more](../secrets/USAGE.md)).
+- One place for it, from whatever folder the program is started: `path_for` names it. In
+  another folder the program would make a second key, which opens none of the old boxes.
+  To open, it takes `read_key`, which never makes one.
 - A second copy where a fire does not reach the first, on paper for example.
   `crypto::hex(key.view())` writes the key as text, and `crypto::from_hex<32>` reads it.
 - `from_bytes` throws for a file that was cut or never filled in. It cannot see that a key
   is the wrong one.
-- A `box::key` is erased when it goes. The file is not, nor is a `std::vector` that held
-  the key on its way, nor the swap file.
+- A `box::key` is erased when it goes. The file is not, nor is a `std::vector` with what
+  was in the box, nor the swap file.
 
 ### What the box does not do
 
@@ -373,8 +396,9 @@ with an instruction for it.
 | Does it come from somebody who shares a secret with me? | `hmac<sha256>` |
 | Does it come from the maker, and everybody may check it? | `ed25519` |
 | Nobody else may read it | `box` |
+| The same, with a passphrase that a person knows in the place of a key | `passphrase_box` |
 | Talk to somebody over a network | not this: TLS |
-| Keep the passwords of users | not this: Argon2, from libsodium |
+| Keep the passwords of users | not this: libsodium's `crypto_pwhash_str` |
 
 `chacha20_poly1305`, `x25519`, `hkdf_expand`, ECDSA and RSA are here because TLS and
 certificates are made of them. A protocol of your own from these parts is easily one that
