@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +71,40 @@ private:
 // Appends "  WHAT, since SECONDS s" and a newline.
 void append_wait(std::string& out, std::string_view what, vtr::time::instant since);
 
+// What becomes of a message where it arrives, or why it cannot set out.
+enum class landing : std::uint8_t {
+  taken,      // it is there, for who reads it
+  nobody,     // no socket, or no card, has its address
+  queue_full, // of those that wait to be read; or to be sent, when it does not set out
+};
+// What a simulated network did with one message, for who watches a world (world::watch).
+struct passage {
+  bool frame = false;               // an Ethernet frame, else what a UDP datagram carries
+  std::uint64_t from = 0, to = 0;   // a MAC address, or an IPv4 endpoint: address << 16 | port
+  std::span<const std::byte> bytes; // as they were sent; valid during the call
+  unsigned copies = 1;              // that arrive: 0 when it is lost, 2 when it is doubled
+  vtr::time::duration late[2]{};    // each copy's time on the way
+  bool damaged = false;             // a copy arrives with a changed byte
+  // Not `taken`: it goes nowhere, for this reason, and `copies` is 0.
+  landing refused = landing::taken;
+  std::uint64_t number = 0; // from 1 in each world; world::passed gives it
+};
+// Who hears of each message that a world's networks carry.
+class watcher {
+public:
+  // A datagram was sent just now, or a frame, once for each of the segment's other ports; and
+  // once more when no port has its address, or when it is refused. True: landed() is to say
+  // what becomes of its copies.
+  virtual bool passed(const passage& message) noexcept = 0;
+  // A copy of that message has arrived just now.
+  virtual void landed(std::uint64_t number, landing how) noexcept = 0;
+  // The world ends, and with it the watching.
+  virtual void ended() noexcept = 0;
+
+protected:
+  ~watcher() = default;
+};
+
 // The simulated world: virtual time, its event queue, its randomness and its trace. The
 // devices (devices.hpp) and clocks attached to it keep a pointer to it: it must outlive
 // them.
@@ -78,6 +113,10 @@ public:
   explicit world(std::uint64_t seed = 1) : seed_(seed), rng_(seed) {}
   world(const world&) = delete;
   world& operator=(const world&) = delete;
+  ~world() {
+    if (watcher_ != nullptr)
+      watcher_->ended();
+  }
 
   [[nodiscard]] vtr::time::instant now() const noexcept { return now_; }
   rng& random() noexcept { return rng_; }
@@ -134,6 +173,21 @@ public:
     sink_ = std::move(sink);
   }
 
+  // Tells `who` of each message from now on; null ends that. It changes nothing: no draw, no
+  // event and no trace record depends on it.
+  void watch(watcher* who) noexcept { watcher_ = who; }
+  [[nodiscard]] bool watched() const noexcept { return watcher_ != nullptr; }
+  // For the devices, which call it for each message, and landed() for each copy with the
+  // number that this returned: 0 when nobody wants to hear of it.
+  std::uint64_t passed(passage message) noexcept {
+    message.number = ++passages_;
+    return watcher_ != nullptr && watcher_->passed(message) ? message.number : 0;
+  }
+  void landed(std::uint64_t number, landing how) noexcept {
+    if (watcher_ != nullptr && number != 0)
+      watcher_->landed(number, how);
+  }
+
 private:
   struct event {
     vtr::time::instant when;
@@ -155,6 +209,8 @@ private:
   std::uint64_t hash_ = 0xcbf29ce484222325ull; // FNV-1a over every trace record
   std::uint64_t trace_count_ = 0;
   wait_lister* listers_ = nullptr;
+  watcher* watcher_ = nullptr;      // set by watch()
+  std::uint64_t passages_ = 0;      // messages so far
   char last_kind_[24]{};            // the last trace record's kind, cut to fit, for stalled()
   vtr::time::instant last_trace_{}; // and its time
   std::function<void(vtr::time::instant, std::string_view, std::uint64_t, std::uint64_t)> sink_;

@@ -1213,23 +1213,40 @@ Each batch of 12l appends its components' items under its own heading below.
         platforms' demos and the applications; this lead `coro`, `executor`, `sync`,
         `storage`, `platform` and the drivers under `hal/`. `git grep` for the name lists
         the callers.
-- [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
-      true and gets the seed that breaks it, with its story. Target example:
-      examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and
-      `sim::search`, and no printing of its own.
-      - `sim::io_backend devices(world);` breaks 1: wanted `sim::test_bench bench(seed);`,
-        with the world, the clock, the devices, a network and an executor in it.
-      - `for (std::uint64_t seed = 1; seed <= 1000; ++seed) {` breaks 1: wanted
-        `sim::search(1000, evening_is_good)`.
-      - `tell(ex, "customer: a pizza, please");` breaks 4: wanted a trace that a person can
-        read; today no datagram's loss is in it (only `udp.send`).
-      - `sim::datagram_network air(devices, weather);` breaks 4: wanted a live `config()`,
-        as `ethernet_segment` has.
-      - `memory.fail_after = 0; // the pool finds none for its first message` breaks 2:
-        wanted a pool for tests that lends nothing from now on. A pool that has a page
-        lends its other buffers, so an outage in the middle of a run is none (the guide's
-        reader had 0 refusals from 25 s to 55 s).
-      - `if (!paper) { // no memory now, perhaps in a second` breaks 2: wanted a
+- [x] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must
+      be true and gets the seed that breaks it, with its story (decision 0275):
+      `sim::search`, `sim::test_bench`, `sim::trial`, `sim::buffers`, a live
+      `datagram_network::config()`. Target example:
+      `libraries/io/simulation/examples/simulation_pizza.cpp`, the guide's first program,
+      without a loop or a line of its own to print. `sd` and `usb` are tested with it (a
+      card, an adapter, that go at any moment); for `netstack` there is a patch
+      (`plan/reviews/2026-12-27-netstack-outage.patch`).
+      - [ ] The loops over seeds of our own, 117 in 36 components on 2026-12-28, take
+        `sim::search` when somebody next works on them. Not all of them should:
+
+        | Loops | Where | What to do |
+        |---|---|---|
+        | 8 | `netstack` (2 to 20 seeds) | first: the patch has an outage that they miss |
+        | 30 | `ntp` (12), `quic` (6), `http3` (4), `linklocal` (3), `mdns` (2), `neighbors` (2), `http2` (1) | convert: 3 to 200 seeds of a lossy network, most of them few |
+        | 12 | `net-config` (8), `tcp` (3), `net-config-testing` (1) | convert with a `sim::trial`; their machines are fixtures of their own |
+        | 16 | the applications' twins, `hello-web` (6) and six others | keep the few seeds, a run is long; a `sim::trial` for the story |
+        | 2 | `network-testing` | its searches end the program at a bad seed; `sim::search` need not |
+        | 30 | `block`, `drive`, `exfat`, `fat`, `kept`, `flash`, `partition` | leave: they cut the power at every write, where a seed only makes the bytes |
+        | 19 | `gpsdo`, `clocksim` and four others, `sync`, `random`, `hyperv`, `hyperv-board` | leave: numbers in, numbers out, and no messages to tell of |
+
+        And 140 files make a `virtual_clock` by hand, 73 with a loop of their own that ends
+        with their task: a `sim::test_bench` is both.
+      - [ ] A search has no limit in real time: a run that computes for ever ends with the
+        test runner's limit, and its seed is not named. 60 s for a run was considered; it
+        would be the one answer that depends on the machine.
+      - [ ] Several threads for a search: 200,000 evenings take 0.7 to 0.9 s on one thread
+        and 0.25 s on eight. A rule that adds to a variable of its test would have to
+        promise that it does not. Nobody asks for it yet.
+      - [ ] A fuzz input as the dice of a run, each byte a draw, so that coverage guides
+        it. It changes what `sim::rng` draws, on which every test's trace depends.
+      - [ ] Code that takes a `buffer_pool&` goes past `sim::buffers`, whose `try_acquire`
+        it does not call. A pool whose free buffers a test can take away would do for it.
+      - [ ] `if (!paper) { // no memory now, perhaps in a second` breaks 2: wanted a
         `receive_from` that answers `no_buffer_space` for an empty lease. Today it waits,
         and the next datagram comes truncated to nothing, a success of size 0; the
         guide's own shop baked a pizza for one. The `datagram_socket` concept does not
@@ -1240,7 +1257,11 @@ Each batch of 12l appends its components' items under its own heading below.
         browser's old spin). The network tests (dhcp, dhcp6, dns, linklocal, mdns, net-config,
         netstack, ntp, web) ran once with every simulated clock moving, by 1 ns and by 1 us a
         reading: nothing hung, and what failed asks for an exact time or an exact tie.
+      - Holds 1: a test is what it says of its program: one line for the world, one for
+        the search.
       - Holds 3: the code under test is the same over `uring::udp_socket` (run).
+      - Holds 4: the network, its weather and the memory change while a test runs, and a
+        broken run is told message by message.
       - Holds 5: a thousand runs take a few milliseconds.
       - Held by the release check: `vtr/sim/stream.hpp stream_config`.
       - Held by the release check: `vtr/sim/devices.hpp datagram_config`.

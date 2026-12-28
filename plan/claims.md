@@ -486,12 +486,12 @@ Claude's reading, the protocol both leads follow:
   recording of it, both tried on simulated devices. A new program in `examples/`, and
   additions in `libraries/media/` (not `color`, `theme`) where a measurement belongs
   there.
-- **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): one line for a
-  world with its clock, devices, network and executor, a search over seeds that names the
-  one that breaks a rule, and its story in words. New headers in
-  `libraries/io/simulation`, its examples and guide, decision 0275. In the headers that
-  are there only additions that no user notices; the simulator's datagram stays yours, and
-  what an empty lease does in `receive_from` too.
+- **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): has landed,
+  decision 0275: `sim::test_bench`, a search over seeds that names the one that breaks a
+  rule, and its story in words. What stays: corrections in those new headers, its examples
+  and guide. The simulator's datagram stays yours, and what an empty lease does in
+  `receive_from` too. Two patches wait for you in `plan/reviews/` (a netstack test, and
+  `tools/ci/run.py`): see the notes.
 - **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
   `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
   question to the firmware, a picture on the screen and a keyboard, each from the board

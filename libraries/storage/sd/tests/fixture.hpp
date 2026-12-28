@@ -3,12 +3,11 @@
 // destruction that the driver broke no card rule.
 #pragma once
 
-#include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sd/testing/sim_card.hpp>
-#include <vtr/sim/world.hpp>
+#include <vtr/sim/test_bench.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <algorithm>
@@ -42,9 +41,16 @@ task<void> settle(Op op, io::completion<std::size_t>& out) {
 }
 
 template <class Card, class Host = testing::sim_host>
-struct card_fixture {
+struct card_fixture : sim::test_bench {
   explicit card_fixture(testing::card_options o = {}, bool start = true)
       : sc(o), host(sc), card(host, ex) {
+    always(
+        [this] {
+          if (each_pass)
+            each_pass();
+          return true;
+        },
+        "each_pass");
     if (start)
       up = init().has_value();
   }
@@ -58,9 +64,7 @@ struct card_fixture {
 
   testing::sim_card sc;
   Host host;
-  sim::world world;
-  sim::virtual_clock clock{world};
-  exec::executor ex{time::clock_ref(clock)};
+  exec::executor& ex = loop;
   Card card;
   aligned_pool buffers;
   bool up = false;
@@ -74,29 +78,8 @@ struct card_fixture {
   void lose_unflushed() {}                     // nothing is volatile: what completed is on the card
   void fail_device() { host.present = false; } // every request: not_connected
 
-  bool run(task<void> t, time::duration limit = time::seconds(60)) {
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
-    const time::instant end = world.now() + limit;
-    for (int spins = 0; !hook.done; ++spins) {
-      if (spins > 2'000'000)
-        return false;
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= host.poll();
-      if (each_pass)
-        each_pass();
-      if (progress)
-        continue;
-      const time::instant d = ex.next_timer();
-      if (d == time::instant::max() || d > end)
-        return false;
-      world.wait(d);
-    }
-    return true;
+  bool run(task<void> t, time::duration within = time::seconds(60)) {
+    return try_run(std::move(t), within, host) == end::done;
   }
 
   static task<void> init_into(Card& c, io::result<void>& out) { out = co_await c.init({}); }

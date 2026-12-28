@@ -16,6 +16,7 @@ def oracle_env():
     # (tools/ci/history/record.py); this run records the verdicts.
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     env['VTR_HISTORY'] = '0'
+    env.pop('VTR_SEED', None)  # one seed of a sim::search may miss what another finds
     return env
 
 
