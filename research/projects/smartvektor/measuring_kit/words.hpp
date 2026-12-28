@@ -1,0 +1,335 @@
+// The answer in words: about the sound card, about a device, and what one device does that another
+// does not.
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "verdict.hpp"
+
+namespace kit {
+// Everything that is known of one device at one setting.
+struct result {
+  take run;
+  findings found;             // in the left channel
+  std::string right;          // the names of what is found in the right one
+  std::array<curve, 2> shape; // of each channel
+  nearest like;               // to the left one
+};
+inline result result_of(take run, const take& card) {
+  result out;
+  out.found = judge(run, card);
+  out.right = judge(run, card, 1).names();
+  for (std::size_t side = 0; side < 2; ++side)
+    out.shape[side] = compare(run.ears[side].filter, card.ears[side].filter);
+  out.like = contour_like(out.shape[0]);
+  out.run = std::move(run);
+  return out;
+}
+
+// Why the sound card, or what Windows does to the sound, is not fit for this. Empty when it is.
+inline std::vector<complaint> about_card(const take& run) {
+  std::vector<complaint> out;
+  const auto& ear = run.ears[0];
+  constexpr const char* where = "Sound settings, the output AND the input, Audio enhancements: Off";
+  double low = 1e9, high = -1e9, at_low = 0, at_high = 0;
+  for (double hz = 30; hz < 16000; hz *= 1.03) {
+    const double g = db(ear.filter.at(hz) / ear.filter.at(1000));
+    if (g < low)
+      low = g, at_low = hz;
+    if (g > high)
+      high = g, at_high = hz;
+  }
+  if (high > 1 || low < -3)
+    out.push_back({trouble::equalized,
+                   say("With the cable alone the curve should be flat, and it goes from %.1f dB "
+                       "(%.0f Hz) to %+.1f dB (%.0f Hz). An equalizer or an enhancement is on: %s.",
+                       low, at_low, high, at_high, where)});
+  double most = 0, most_hz = 0, overtones = 0;
+  for (std::size_t t = 0; t < ear.stairs.size(); ++t)
+    for (const auto& one : ear.stairs[t]) {
+      if (const double by = one.gain - ear.stairs[t].front().gain; std::fabs(by) > std::fabs(most))
+        most = by, most_hz = tones[t];
+      overtones = std::max(overtones, one.level > -20 ? one.distortion : 0);
+    }
+  if (std::fabs(most) > 0.3 && overtones > 0.5)
+    out.push_back({trouble::overloaded,
+                   say("With the cable alone a loud %.0f Hz already has %.1f %% overtones: the "
+                       "output or the input is overloaded. Turn Windows' volume down a little.",
+                       most_hz, overtones)});
+  else if (std::fabs(most) > 0.3)
+    out.push_back({trouble::follows,
+                   say("With the cable alone something already turns the sound up or down with its "
+                       "level (%+.1f dB at %.0f Hz). That is an enhancement: %s.",
+                       most, most_hz, where)});
+  else if (ear.song && ear.song->left_over > -45)
+    out.push_back({trouble::unclean,
+                   say("With the cable alone the song already differs by %.0f dB from what was "
+                       "played. Something works on the sound: %s.",
+                       ear.song->left_over, where)});
+  return out;
+}
+
+struct account {
+  std::vector<std::string> answers; // what it does beside its curve, the most telling first
+  std::vector<std::string> details;
+};
+
+namespace detail {
+// "in 80 ms", from the traces of the 1 kHz tones, which show the shortest times.
+inline std::string times_of(const ear& run) {
+  const reaction* best = nullptr;
+  for (const auto& r : run.jumps)
+    if (r.hz > 100 && std::fabs(r.moved) > 0.1 &&
+        (!best || std::fabs(r.moved) > std::fabs(best->moved)))
+      best = &r;
+  if (!best)
+    return "";
+  const auto time = [&](double ms) {
+    return ms < best->least_ms ? say("in less than %.0f ms", best->least_ms)
+                               : say("most of it in %.0f ms", ms);
+  };
+  std::string out = say(" When a sound gets 24 dB louder at once, 1 kHz goes %+.1f dB, %s",
+                        best->moved, time(best->down_ms).c_str());
+  if (std::fabs(best->returned) <= 0.1)
+    return out + ", and is not back 3 s after the end.";
+  // A gain that falls back evenly has begun after a sixth of its time.
+  if (best->waits_ms > 30 && best->waits_ms > 0.5 * best->back_ms)
+    out += say(", and afterwards waits for %.0f ms before it comes back, most of it by %.0f ms",
+               best->waits_ms, best->back_ms);
+  else
+    out += ", and comes back " + time(best->back_ms);
+  if (std::fabs(best->returned) < 0.8 * std::fabs(best->moved))
+    out += say(" (after 3 s it has come %.1f dB)", std::fabs(best->returned));
+  return out + ".";
+}
+
+inline void tell_findings(account& out, const result& it, const take& card) {
+  const auto& f = it.found;
+  const auto &ear = it.run.ears[0], &dry = card.ears[0];
+  auto& say_so = out.answers;
+  if (f.rings)
+    say_so.push_back("IT RINGS LONGER THAN THIS CAN HEAR: some pitch goes on for seconds. The "
+                     "curve below is only near there, and nothing else can be said.");
+  if (f.plain)
+    say_so.push_back(say("IT IS A PLAIN FILTER, as far as this can see. The curve alone gives the "
+                         "song but for a rest at %.0f dB, and the sound card and the noise alone "
+                         "leave one at %.0f.",
+                         f.left_over, f.expected));
+  if (f.follows) {
+    std::string text = "IT FOLLOWS THE LEVEL.";
+    if (std::fabs(f.steady) > 0.1)
+      text += say(" A steady %.0f Hz changes by %+.1f dB between soft and loud%s", f.steady_hz,
+                  f.steady,
+                  f.begins <= stairs_first + stairs_step
+                      ? ", already among the softest."
+                      : say(", and has begun to at %.0f dB.", f.begins).c_str());
+    const auto& bands = ear.song->bands;
+    text += say(" In the song the bass moves by %.1f dB, the middle by %.1f and the treble by "
+                "%.1f.",
+                bands[0].high - bands[0].low, bands[1].high - bands[1].low,
+                bands[2].high - bands[2].low);
+    say_so.push_back(text + detail::times_of(ear));
+    say_so.push_back(say("Of the song the curve alone leaves a rest at %.0f dB, a gain that moves "
+                         "in three bands one at %.0f, and the sound card alone %.0f.",
+                         ear.song->left_over, ear.song->left_after_moving, dry.song->left_over));
+  }
+  if (f.bends)
+    say_so.push_back(
+        f.soft_end
+            ? say("IT BENDS SOFT SOUNDS: a %.0f Hz at %.0f dB has %.1f %% overtones and comes out "
+                  "%.1f dB softer than a loud one.",
+                  f.bent_hz, f.bent_level, f.bent_percent, f.bent)
+            : say("IT IS OVERLOADED BY LOUD SOUNDS at this setting: a %.0f Hz at %.0f dB comes out "
+                  "%.1f dB softer than its curve and has %.1f %% overtones. Both come at once: the "
+                  "wave is bent, not turned down.",
+                  f.bent_hz, f.bent_level, f.bent, f.bent_percent));
+  if (f.overtones)
+    say_so.push_back(say("IT ADDS OVERTONES: %.2f %% to a %.0f Hz at %.0f dB.", f.most_overtones,
+                         f.overtones_hz, f.overtones_level));
+  if (f.noise)
+    say_so.push_back(say("NOISE COMES WITH THE SOUND: under many tones there is up to %.0f dB more "
+                         "of it than in silence, and it lies %.0f dB below them.",
+                         f.noise_more, -std::max(f.noise_loud, f.noise_soft)));
+  if (f.noise_hidden)
+    out.details.push_back(say("Under many loud tones something like noise lies %.0f dB below them. "
+                              "A gain that moves leaves such a trace too, so whether noise comes "
+                              "with the sound cannot be told here.",
+                              -f.noise_loud));
+  if (f.mixes) {
+    double apart = 0, apart_hz = 0;
+    for (const auto& [hz, gain] : ear.many->alone)
+      if (std::fabs(gain) > std::fabs(apart))
+        apart = gain, apart_hz = hz;
+    say_so.push_back(say("IT MIXES THE CHANNELS: of a %.0f Hz in the right one, %.0f dB comes out "
+                         "of the left (with the cable alone %.0f). So a sound in one channel alone "
+                         "has another curve than below, by up to %+.1f dB at %.0f Hz.",
+                         f.leak_hz, f.leak, std::max(-120., f.card_leak), apart, apart_hz));
+  }
+  if (f.drifts)
+    say_so.push_back(say("IT CHANGES SLOWLY: the same sound went %+.1f dB from the beginning of "
+                         "this take to its end. Either it was switched on not long ago, or its "
+                         "battery is low, or it turns the sound up after a long silence. The next "
+                         "take tells: only the last comes again.",
+                         f.drift));
+  if (f.unexplained)
+    say_so.push_back(say("SOMETHING IS LEFT UNEXPLAINED: a rest at %.0f dB of the song, where the "
+                         "sound card and the noise alone leave one at %.0f.",
+                         f.left_over, f.expected));
+}
+} // namespace detail
+
+inline account about_device(const result& it, const take& card) {
+  account out;
+  detail::tell_findings(out, it, card);
+  const auto& f = it.found;
+  const auto &ear = it.run.ears[0], &dry = card.ears[0];
+  const auto &left = it.shape[0], &right = it.shape[1];
+  auto& more = out.details;
+  const auto top = std::ranges::max_element(left.gain) - left.gain.begin();
+  more.push_back(say("Curve: %+.1f dB at %.0f Hz, against 1 kHz, which comes out %+.1f dB against "
+                     "the cable%s.",
+                     left.gain[std::size_t(top)], left.hz[std::size_t(top)], left.at_1k,
+                     left.inverted ? ", upside down" : ""));
+  more.push_back(say("Contour is nearest at bass %.2f, treble %.2f: %.2f dB apart as a rule, %+.1f "
+                     "dB at %.0f Hz.",
+                     it.like.bass, it.like.treble, it.like.typical, it.like.worst,
+                     it.like.worst_hz));
+  double turn = 0, turn_at = 0, sides = 0;
+  for (std::size_t i = 0; i < left.hz.size(); ++i) {
+    if (left.hz[i] > 28 && left.hz[i] < 12000 && std::fabs(left.excess[i]) > std::fabs(turn))
+      turn = left.excess[i], turn_at = left.hz[i];
+    sides = std::max(sides, std::fabs(left.gain[i] + left.at_1k - right.gain[i] - right.at_1k));
+  }
+  more.push_back(std::fabs(turn) < 8
+                     ? say("Phase: what a filter with this curve has, within %.0f degrees.",
+                           std::ceil(std::fabs(turn)))
+                     : say("Phase: %+.0f degrees at %.0f Hz beyond what the curve explains. Some "
+                           "pitches come later, and are not louder for it.",
+                           turn, turn_at));
+  more.push_back(say("Left and right have the same curve within %.1f dB.", sides));
+  if (it.right != f.names())
+    more.push_back("All this is of the left channel. The right one alone gives other signs: " +
+                   (it.right.empty() ? "none" : it.right) + ".");
+  if (!ear.many || !dry.many) {
+    if (!ear.at[1].empty() && !dry.at[1].empty()) {
+      double moved = 0, where = 0;
+      for (double hz = 25; hz < 16000; hz *= 1.05)
+        if (const double by =
+                db(ear.at[1].at(hz) / ear.at[0].at(hz)) - db(dry.at[1].at(hz) / dry.at[0].at(hz));
+            std::fabs(by) > std::fabs(moved))
+          moved = by, where = hz;
+      more.push_back(
+          std::fabs(moved) < 0.1
+              ? "12 dB louder, the curve is the same within 0.1 dB."
+              : say("12 dB louder, the curve is another, by %+.1f dB at %.0f Hz.", moved, where));
+    }
+    return out;
+  }
+  const auto near_1k = [](const under_many& many, const response& own) {
+    const auto it = std::ranges::min_element(
+        many.crossings, {}, [](const auto& c) { return std::fabs(std::log(c.hz / 1000)); });
+    return std::max(-120., db(std::abs(it->through) / own.at(it->hz)));
+  };
+  if (!f.mixes)
+    more.push_back(say("From the right channel into the left come %.0f dB at 1 kHz, and at most "
+                       "%.0f (with the cable alone at most %.0f).",
+                       near_1k(*ear.many, ear.filter), std::max(-120., f.leak),
+                       std::max(-120., f.card_leak)));
+  const auto& bass = ear.stairs[0];
+  more.push_back(say("Overtones of 70 Hz: %.3f %% at -48 dB, %.3f %% at -24, %.3f %% at -6 (the "
+                     "sound card alone: %.3f, %.3f, %.3f). At -6 dB the second is at %.0f dB, the "
+                     "third at %.0f.",
+                     bass[0].distortion, bass[4].distortion, bass[7].distortion,
+                     dry.stairs[0][0].distortion, dry.stairs[0][4].distortion,
+                     dry.stairs[0][7].distortion, bass[7].harmonics[0], bass[7].harmonics[1]));
+  const auto of = [](double each) { return each < -150 ? std::string("none") : say("%.0f", each); };
+  const auto& m = *ear.many;
+  more.push_back(say("Under 72 tones at once, dB below them, bass, middle, treble: made of the "
+                     "tones %s, %s, %s; noise %s, %s, %s.",
+                     of(m.loud.made[0]).c_str(), of(m.loud.made[1]).c_str(),
+                     of(m.loud.made[2]).c_str(), of(m.loud.noise[0]).c_str(),
+                     of(m.loud.noise[1]).c_str(), of(m.loud.noise[2]).c_str()));
+  more.push_back(say("Bass blows: the first is %+.2f dB and the sixth %+.2f dB against the curve.",
+                     ear.burst_first, ear.burst_last));
+  more.push_back(
+      say("Noise in silence: %.0f dB below a full 1 kHz tone (the sound card alone: "
+          "%.0f).%s",
+          db(ear.filter.at(1000)) - ear.noise, db(dry.filter.at(1000)) - dry.noise,
+          ear.hum > dry.hum + 6 && ear.hum > ear.noise - 10
+              ? say(" It hums at %.0f Hz, %.0f dB. Is it charging, or on USB?", ear.hum_hz, ear.hum)
+                    .c_str()
+              : ""));
+  return out;
+}
+
+// The curves of the left channel as a table for other programs.
+inline std::string table_of(const result& of) {
+  std::string out = "hz,db,phase_degrees,excess_degrees,contour_db\n";
+  const auto& c = of.shape[0];
+  for (std::size_t i = 0; i < c.hz.size(); ++i)
+    out += say("%.3f,%.3f,%.2f,%.2f,%.3f\n", c.hz[i], c.gain[i], c.phase[i], c.excess[i],
+               of.like.gain[i]);
+  return out;
+}
+
+// What `a` does that `b` does not, in the order of how much there is of it.
+inline std::vector<std::string> between_two(const result& a, const std::string& name_a,
+                                            const result& b, const std::string& name_b) {
+  std::vector<std::string> out;
+  double most = 0, where = 0;
+  const auto &one = a.shape[0], &two = b.shape[0];
+  for (std::size_t i = 0; i < one.hz.size(); ++i)
+    if (const double by = one.gain[i] - two.gain[i];
+        one.hz[i] < 18000 && std::fabs(by) > std::fabs(most))
+      most = by, where = one.hz[i];
+  out.push_back(std::fabs(most) < 0.5
+                    ? say("Their curves are the same within %.1f dB.", std::fabs(most))
+                    : say("Their curves are up to %.1f dB apart: at %.0f Hz %s is louder.",
+                          std::fabs(most), where, (most > 0 ? name_a : name_b).c_str()));
+  if (!a.run.whole || !b.run.whole || a.found.rings || b.found.rings)
+    return out;
+  const std::size_t about_curves = out.size();
+  const auto only = [&](const result& x, const std::string& who, const result& y,
+                        const std::string& other) {
+    const auto &f = x.found, &g = y.found;
+    const auto more = [&](bool has, bool others, double much, double others_much, double factor,
+                          const std::string& text) {
+      if (has && (!others || much > factor * others_much))
+        out.push_back(who + " " + text + (others ? ", more than " : ", and not ") + other + ".");
+    };
+    const auto swing = [](const result& r) {
+      double all = 0;
+      for (const auto& band : r.run.ears[0].song->bands)
+        all = std::max(all, band.high - band.low);
+      return all;
+    };
+    more(f.follows, g.follows, swing(x), swing(y), 1.5,
+         say("turns the sound up and down with its level, by %.1f dB in the song", swing(x)));
+    more(f.bends, g.bends, f.bent_percent, g.bent_percent, 2,
+         say("bends %s sounds, with up to %.1f %% overtones", f.soft_end ? "soft" : "loud",
+             f.bent_percent));
+    more(f.overtones, g.overtones || g.bends, f.most_overtones, g.most_overtones, 2,
+         say("adds overtones, up to %.2f %%", f.most_overtones));
+    const double loudest = std::max(f.noise_loud, f.noise_soft);
+    more(f.noise, g.noise, from_db(loudest), from_db(std::max(g.noise_loud, g.noise_soft)), 2,
+         say("has noise that comes with the sound, %.0f dB below it", -loudest));
+    more(f.mixes, g.mixes, from_db(f.leak), from_db(g.leak), 2,
+         say("mixes the channels, at %.0f dB", f.leak));
+    more(f.drifts, g.drifts, std::fabs(f.drift), std::fabs(g.drift), 2, "changes with time");
+    const auto quiet = [](const result& r) {
+      return r.run.ears[0].noise - db(r.run.ears[0].filter.at(1000));
+    };
+    if (quiet(x) > quiet(y) + 3)
+      out.push_back(say("In silence %s has %.0f dB more noise than %s.", who.c_str(),
+                        quiet(x) - quiet(y), other.c_str()));
+  };
+  only(a, name_a, b, name_b);
+  only(b, name_b, a, name_a);
+  if (out.size() == about_curves)
+    out.push_back("Beside the curves, this finds nothing that one does and the other does not.");
+  return out;
+}
+} // namespace kit

@@ -1,26 +1,68 @@
-// What the test signal has at which moment, and the signal itself. The order lets a listener stop
-// after the second sweep: noise, both channels and the curve at two levels are then recorded.
+// What the test signal has at which moment, and the signal itself. The order lets a short take end
+// after the second sweep: noise, both channels and the curve at two levels are then recorded. The
+// person's song comes last, in stereo.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
+#include <random>
 #include <span>
 #include <vector>
 
-#include "numbers.hpp"
+#include "fourier.hpp"
+#include "sweep.hpp"
 
 namespace kit {
 inline constexpr double rate = 48000;
-inline constexpr double sweep_from = 4, sweep_to = 22000, sweep_seconds = 10, tail = 1.5;
-inline constexpr double mark_seconds = 0.1, music_seconds = 20;
+inline constexpr sweep up_through_all;
+inline constexpr double tail = 1.5; // seconds after a sweep that still belong to it
+inline constexpr double mark_seconds = 0.1;
 inline constexpr double stairs_first = -48, stairs_step = 6, stair_seconds = 0.75;
 inline constexpr int stairs = 8;
 // None of them, nor their overtones, is where a mains of 50 or 60 Hz hums.
 inline constexpr double tones[]{70, 35, 1010};
 inline constexpr double soft = -30, loud = -6; // of the jumps
 
-enum class part { quiet, left, right, sweep, stairs, jump, two, bursts, music };
+using stereo = std::array<signal, 2>; // left and right, of one length
+
+// Many tones at once, half of them left and the others right. All repeat after `period` frames.
+struct many_tones {
+  static constexpr std::size_t period = 32768; // 0.68 s
+  static constexpr double before = 0.4;        // seconds until all has settled
+  static constexpr double seconds = before + 2 * period / rate + 0.05;
+  static constexpr double top_db = -6, softer_db = -40;
+  std::array<std::vector<std::size_t>, 2> places; // of each channel's tones, in a period
+  stereo one;                                     // period, at its loudest
+
+  many_tones() {
+    std::vector<std::size_t> all;
+    for (int i = 0; i < 72; ++i) {
+      const double hz = 28 * std::pow(19000. / 28, i / 71.);
+      const auto wanted = static_cast<std::size_t>(std::lround(hz * period / rate));
+      all.push_back(all.empty() ? wanted : std::max(wanted, all.back() + 5));
+    }
+    std::minstd_rand turns(3);
+    double most = 0;
+    for (std::size_t side = 0; side < 2; ++side) {
+      spectrum a(period);
+      for (std::size_t i = side; i < all.size(); i += 2) {
+        places[side].push_back(all[i]);
+        a[all[i]] = std::polar(1., 2 * pi * static_cast<double>(turns() % 1000) / 1000);
+      }
+      transform(a, true);
+      for (const auto& each : a)
+        one[side].push_back(each.real()), most = std::max(most, std::fabs(each.real()));
+    }
+    for (auto& side : one)
+      for (auto& each : side)
+        each *= from_db(top_db) / most;
+  }
+};
+
+enum class part { quiet, left, right, sweep, stairs, jump, many, bursts, song };
 struct piece {
   part what;
   double start, seconds; // in seconds of the signal
@@ -32,7 +74,7 @@ struct score {
   std::vector<double> marks; // when each begins
   double seconds = 0, enough = 0;
 
-  score() {
+  explicit score(double song_seconds = 0) {
     double now = 1;
     const auto add = [&](part what, double length, double level = 0, double hz = 0,
                          double other = 0, double after = 0) {
@@ -48,12 +90,12 @@ struct score {
     add(part::right, mark_seconds, -12, 0, 0, 0.3);
     add(part::quiet, 4);
     mark();
-    add(part::sweep, sweep_seconds, -18, 0, 0, tail);
+    add(part::sweep, up_through_all.seconds, -18, 0, 0, tail);
     mark();
-    add(part::sweep, sweep_seconds, -6, 0, 0, tail);
+    add(part::sweep, up_through_all.seconds, -6, 0, 0, tail);
     mark();
     enough = now;
-    add(part::sweep, sweep_seconds, -30, 0, 0, tail);
+    add(part::sweep, up_through_all.seconds, -30, 0, 0, tail);
     mark();
     for (const double hz : tones)
       add(part::stairs, stairs * stair_seconds, -6, hz, 0, 1.5);
@@ -61,13 +103,27 @@ struct score {
     add(part::jump, 7, loud, tones[0], tones[2], 0.6);
     add(part::jump, 7, loud, tones[2], tones[0], 0.6);
     mark();
-    add(part::two, 2.5, -8, tones[0], 7000, 0.4);
-    add(part::two, 2.5, -12, 41, 67, 0.4);
+    add(part::many, many_tones::seconds, many_tones::top_db, 0, 0, 0.3);
+    add(part::many, many_tones::seconds, many_tones::top_db + many_tones::softer_db, 0, 0, 0.3);
     add(part::bursts, 3.6, -6, 50, 0, 0.6);
     mark();
-    add(part::music, music_seconds, 0, 0, 0, 1);
-    mark();
+    if (song_seconds > 0) {
+      add(part::song, song_seconds, 0, 0, 0, 1);
+      mark();
+    }
     seconds = now + 0.5;
+  }
+  [[nodiscard]] const piece* first(part what) const {
+    const auto it = std::ranges::find(pieces, what, &piece::what);
+    return it == pieces.end() ? nullptr : &*it;
+  }
+  [[nodiscard]] std::size_t frames() const {
+    return static_cast<std::size_t>(std::lround(seconds * rate));
+  }
+  // The song that a signal of so many frames has at its end.
+  static double song_in(std::size_t frames) {
+    const double more = static_cast<double>(frames) / rate - score().seconds;
+    return more < 2 ? 0 : more - 1 - mark_seconds - 0.4;
   }
 };
 
@@ -79,90 +135,86 @@ inline double chirp(double t, double length, bool falling = false) {
   return std::sin(2 * pi * (from * t + (to - from) * t * t / (2 * length))) *
          (0.5 - 0.5 * std::cos(2 * pi * t / length));
 }
-inline double sweep_at(double t) {
-  if (t < 0 || t >= sweep_seconds)
-    return 0;
-  const double fold = sweep_seconds / std::log(sweep_to / sweep_from);
-  const double ends = std::min({1., t / 0.05, (sweep_seconds - t) / 0.005});
-  return std::sin(2 * pi * sweep_from * fold * std::expm1(t / fold)) *
-         (0.5 - 0.5 * std::cos(pi * ends));
-}
 // 0 to 1 within 10 ms around `at`.
 inline double step_at(double t, double at) {
   return 0.5 - 0.5 * std::cos(pi * std::clamp((t - at) / 0.01 + 0.5, 0., 1.));
 }
 
-// Something like a song when no file is given: a kick, a bass line, chords and a hat, four bars
-// loud, two quiet, and loud again. The same every time.
-inline signal stand_in() {
-  signal out(static_cast<std::size_t>(music_seconds * rate));
+// Something like a song, for when there is none: a kick and a bass line in the middle, chords to
+// both sides and a hat on the right; four bars loud, two quiet, and loud again. Always the same.
+inline stereo stand_in(double seconds) {
+  stereo out;
   const double beat = 60. / 112;
   constexpr double notes[]{41.2, 41.2, 49, 36.7, 41.2, 55, 61.7, 49};
   std::uint32_t seed = 1;
   double before = 0;
-  for (std::size_t i = 0; i < out.size(); ++i) {
+  for (std::size_t i = 0; i < static_cast<std::size_t>(seconds * rate); ++i) {
     const double t = static_cast<double>(i) / rate;
     const auto count = static_cast<std::size_t>(t / beat);
     const double in = t - static_cast<double>(count) * beat, half = std::fmod(t, beat / 2);
-    const double much = count / 4 == 4 || count / 4 == 5 ? 0.12 : 1;
+    const double much = count / 4 % 6 >= 4 ? 0.12 : 1;
     const double kick =
         std::exp(-in / 0.12) * std::sin(2 * pi * (48 * in + 6 * (1 - std::exp(-in / 0.03))));
     const double note = notes[count % 8];
     const double bass = std::exp(-in / 0.4) * std::min(1., in / 0.005) *
                         (std::sin(2 * pi * note * in) + 0.4 * std::sin(4 * pi * note * in));
-    double chord = 0;
-    for (const double hz : {220., 277.2, 329.6, 440., 880.})
-      chord += std::sin(2 * pi * hz * t) * (0.8 + 0.2 * std::sin(2 * pi * 0.7 * t + hz));
+    std::array<double, 2> chord{};
+    std::size_t side = 0;
+    for (const double hz : {220., 277.2, 329.6, 440., 880.}) {
+      const double one = std::sin(2 * pi * hz * t) * (0.8 + 0.2 * std::sin(2 * pi * 0.7 * t + hz));
+      chord[side] += one, chord[1 - side] += 0.3 * one;
+      side = 1 - side;
+    }
     seed = seed * 1664525 + 1013904223;
     const double noise = static_cast<double>(seed) / 2147483648. - 1;
     const double hat = (noise - before) * std::exp(-half / 0.03);
     before = noise;
-    const double ends = std::min({1., t / 0.02, (music_seconds - t) / 0.02});
-    out[i] = ends * much * (0.34 * kick + 0.2 * bass + 0.035 * chord + 0.06 * hat);
+    const double ends = std::min({1., t / 0.02, (seconds - t) / 0.02});
+    for (std::size_t c = 0; c < 2; ++c)
+      out[c].push_back(ends * much *
+                       (0.34 * kick + 0.2 * bass + 0.05 * chord[c] + (c == 0 ? 0.03 : 0.08) * hat));
   }
   return out;
 }
 
-// The whole signal, left and right side by side. `song` is 20 s of music at 48 kHz, both
-// channels made into one; empty for the stand-in.
-inline std::vector<float> perform(const score& what, signal song = {}) {
-  if (song.empty())
-    song = stand_in();
-  const auto frames = static_cast<std::size_t>(what.seconds * rate);
-  signal left(frames), right(frames);
-  const auto put = [&](double from, double length, auto&& value) {
+// The whole signal. `song` is as long as the score's, at 48 kHz.
+inline stereo perform(const score& what, const stereo& song = {}) {
+  static const many_tones many;
+  const std::size_t frames = what.frames();
+  stereo out{signal(frames), signal(frames)};
+  const auto put = [&](double from, double length, auto&& value) { // value(t, frame, channel)
     const auto first = static_cast<std::size_t>(std::lround(from * rate));
-    const auto many = static_cast<std::size_t>(std::lround(length * rate));
-    for (std::size_t i = 0; i < many && first + i < frames; ++i) {
-      const double v = value(static_cast<double>(i) / rate);
-      left[first + i] += v;
-      right[first + i] += v;
-    }
+    const auto last =
+        std::min(first + static_cast<std::size_t>(std::lround(length * rate)), frames);
+    for (std::size_t c = 0; c < 2; ++c)
+      for (std::size_t i = first; i < last; ++i)
+        out[c][i] += value(static_cast<double>(i - first) / rate, i - first, c);
   };
   for (const double at : what.marks)
-    put(at, mark_seconds, [](double t) { return from_db(-12) * chirp(t, mark_seconds); });
+    put(at, mark_seconds,
+        [](double t, std::size_t, std::size_t) { return from_db(-12) * chirp(t, mark_seconds); });
   for (const piece& p : what.pieces) {
     const double top = from_db(p.level);
-    const double ends_at = p.seconds;
     const auto ends = [&](double t) {
-      return step_at(t, 0.005) * (1 - step_at(t, ends_at - 0.005));
+      return step_at(t, 0.005) * (1 - step_at(t, p.seconds - 0.005));
+    };
+    const auto alike = [&](auto&& value) { // the same in both channels
+      put(p.start, p.seconds, [&](double t, std::size_t, std::size_t) { return value(t); });
     };
     switch (p.what) {
     case part::quiet:
       break;
     case part::left:
-    case part::right: {
-      signal& to = p.what == part::left ? left : right;
-      const auto first = static_cast<std::size_t>(std::lround(p.start * rate));
-      for (std::size_t i = 0; i < static_cast<std::size_t>(mark_seconds * rate); ++i)
-        to[first + i] += top * chirp(static_cast<double>(i) / rate, mark_seconds, true);
+    case part::right:
+      put(p.start, p.seconds, [&](double t, std::size_t, std::size_t c) {
+        return (c == 0) == (p.what == part::left) ? top * chirp(t, mark_seconds, true) : 0;
+      });
       break;
-    }
     case part::sweep:
-      put(p.start, p.seconds, [&](double t) { return top * sweep_at(t); });
+      alike([&](double t) { return top * up_through_all.at(t); });
       break;
     case part::stairs:
-      put(p.start, p.seconds, [&](double t) {
+      alike([&](double t) {
         double level = from_db(stairs_first);
         for (int i = 1; i < stairs; ++i)
           level += (from_db(stairs_first + stairs_step * i) -
@@ -172,41 +224,34 @@ inline std::vector<float> perform(const score& what, signal song = {}) {
       });
       break;
     case part::jump:
-      put(p.start, p.seconds, [&](double t) {
+      alike([&](double t) {
         const double up = step_at(t, 2) - step_at(t, 4);
         return ends(t) *
                ((from_db(soft) + up * (top - from_db(soft))) * std::sin(2 * pi * p.hz * t) +
                 from_db(soft) * std::sin(2 * pi * p.other * t));
       });
       break;
-    case part::two:
-      put(p.start, p.seconds, [&](double t) {
-        const double second = p.other > 1000 ? top / 4 : top;
-        return ends(t) *
-               (top * std::sin(2 * pi * p.hz * t) + second * std::sin(2 * pi * p.other * t));
+    case part::many:
+      put(p.start, p.seconds, [&](double t, std::size_t i, std::size_t c) {
+        return ends(t) * from_db(p.level - many_tones::top_db) *
+               many.one[c][i % many_tones::period];
       });
       break;
     case part::bursts:
-      put(p.start, p.seconds, [&](double t) {
+      alike([&](double t) {
         const double in = std::fmod(t, 0.6), length = 5 / p.hz;
         return in < length ? top * std::sin(2 * pi * p.hz * in) *
                                  (0.5 - 0.5 * std::cos(2 * pi * in / length))
                            : 0;
       });
       break;
-    case part::music:
-      put(p.start, p.seconds, [&](double t) {
-        const auto i = static_cast<std::size_t>(std::lround(t * rate));
-        return i < song.size() ? song[i] : 0;
+    case part::song:
+      put(p.start, p.seconds, [&](double, std::size_t i, std::size_t c) {
+        return i < song[c].size() ? song[c][i] : 0;
       });
       break;
     }
   }
-  std::vector<float> both(2 * frames);
-  for (std::size_t i = 0; i < frames; ++i) {
-    both[2 * i] = static_cast<float>(left[i]);
-    both[2 * i + 1] = static_cast<float>(right[i]);
-  }
-  return both;
+  return out;
 }
 } // namespace kit

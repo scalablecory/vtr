@@ -1,27 +1,78 @@
-// The result as files: numbers for a fit (OUT.csv), and a page with pictures (OUT.html) that any
-// browser opens from the disk.
+// The evening's result as one page that any browser opens from the disk: first the song in all its
+// forms, to be listened to, then what each device does in words, and the pictures.
 #pragma once
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
+#include <iterator>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
-#include "verdict.hpp"
+#include "player.hpp"
+#include "versions.hpp"
+#include "words.hpp"
 
 namespace kit {
+struct unit { // one device at one setting, as the person calls it
+  std::string name;
+  std::string how; // the setting in words, or empty
+  result of;
+  std::optional<result> softer = std::nullopt; // a short take after it, 18 dB softer
+};
+// How the curve of the softer take differs, in words.
+inline std::string about_softer(const unit& of) {
+  double most = 0, where = 0;
+  const auto &a = of.softer->shape[0], &b = of.of.shape[0];
+  for (std::size_t i = 0; i < a.hz.size(); ++i)
+    if (const double by = a.gain[i] - b.gain[i]; a.hz[i] < 16000 && std::fabs(by) > std::fabs(most))
+      most = by, where = a.hz[i];
+  return std::fabs(most) < 0.2
+             ? "18 dB softer, its curve is the same within 0.2 dB."
+             : say("18 dB softer it has another curve, by %+.1f dB at %.0f Hz.", most, where);
+}
+
+inline std::string escaped(std::string_view text) {
+  std::string out;
+  for (const char c : text)
+    switch (c) {
+    case '&':
+      out += "&amp;";
+      break;
+    case '<':
+      out += "&lt;";
+      break;
+    case '>':
+      out += "&gt;";
+      break;
+    case '"':
+      out += "&quot;";
+      break;
+    case '\'':
+      out += "&#39;";
+      break;
+    default:
+      out += c;
+    }
+  return out;
+}
+
 struct line {
   std::vector<double> x, y;
-  const char* name;
+  std::string name;
   const char* color;
   bool dashed = false;
 };
+inline constexpr std::array colors{"#0b6bcb", "#c2500a", "#2b7a3d",
+                                   "#8a3fa0", "#a01a3c", "#5a5a5a"};
+inline constexpr const char* gray = "#777";
+
 // One chart; `x` is a pitch on a logarithmic scale, or plain.
-inline std::string chart(const char* title, const std::vector<line>& lines, double x0, double x1,
-                         std::vector<double> ticks, bool pitches, const char* unit,
-                         double least_span) {
-  constexpr double wide = 760, high = 260, left = 46, bottom = 24, top = 30;
+inline std::string chart(const std::string& title, const std::vector<line>& lines, double x0,
+                         double x1, const std::vector<double>& ticks, bool pitches,
+                         const char* what, double least_span) {
+  constexpr double wide = 760, high = 260, left = 46, bottom = 24, top = 14;
   double y0 = 1e9, y1 = -1e9;
   for (const auto& l : lines)
     for (std::size_t i = 0; i < l.y.size(); ++i)
@@ -41,8 +92,13 @@ inline std::string chart(const char* title, const std::vector<line>& lines, doub
     return left + part * (wide - left - 8);
   };
   const auto py = [&](double y) { return top + (y1 - y) / (y1 - y0) * (high - top - bottom); };
-  std::string out = say("<h2>%s</h2><svg viewBox='0 0 %g %g' role='img' aria-label='%s'>", title,
-                        wide, high, title);
+  std::string out = "<h3>" + escaped(title) + "</h3><p class=names>";
+  for (const auto& l : lines)
+    out += "<span><i style='border-top:2px " + std::string(l.dashed ? "dashed " : "solid ") +
+           l.color + "'></i>" + escaped(l.name) + "</span> ";
+  out += say("<span>(%s)</span></p><svg viewBox='0 0 %g %g' role='img' aria-label='", what, wide,
+             high) +
+         escaped(title) + "'>";
   for (double y = y0; y <= y1 + step / 2; y += step)
     out += say("<path class='g' d='M%g %.1fH%g'/><text x='%g' y='%.1f' text-anchor='end'>%g</text>",
                left, py(y), wide - 8, left - 6, py(y) + 4, std::round(y * 10) / 10 + 0.);
@@ -51,12 +107,7 @@ inline std::string chart(const char* title, const std::vector<line>& lines, doub
                ? say("<text x='%.1f' y='%g' text-anchor='middle'>%gk</text>", px(x), high - 6,
                      x / 1000)
                : say("<text x='%.1f' y='%g' text-anchor='middle'>%g</text>", px(x), high - 6, x);
-  out += say("<text x='%g' y='14'>%s</text>", 4., unit);
-  double legend = left + 90;
   for (const auto& l : lines) {
-    out += say("<path d='M%g 10h22' stroke='%s' class='l%s'/><text x='%g' y='14'>%s</text>", legend,
-               l.color, l.dashed ? " d" : "", legend + 28, l.name);
-    legend += 46 + 6.6 * static_cast<double>(std::string(l.name).size());
     std::string path;
     bool down = false;
     for (std::size_t i = 0; i < l.x.size(); ++i) {
@@ -73,91 +124,164 @@ inline std::string chart(const char* title, const std::vector<line>& lines, doub
   return out + "</svg>";
 }
 
-inline bool write_page(const std::string& name, const take& run, const take& card,
-                       const curve& shape, const nearest& like,
-                       const std::vector<std::string>& lines) {
-  const auto& ear = run.ears[0];
-  const auto& dry = card.ears[0];
-  std::FILE* csv = std::fopen((name + ".csv").c_str(), "w");
-  if (!csv)
-    return false;
-  const auto at_level = [&](std::size_t i, double hz) {
-    return ear.at[i] && dry.at[i]
-               ? db(value_at(*ear.at[i], hz) / value_at(*dry.at[i], hz)) - shape.at_1k
-               : std::nan("");
-  };
-  std::fprintf(csv, "hz,db,phase_degrees,excess_degrees,db_loud,db_soft,contour_db\n");
-  std::vector<double> loudest, softest;
-  for (std::size_t i = 0; i < shape.hz.size(); ++i) {
-    loudest.push_back(at_level(1, shape.hz[i]));
-    softest.push_back(at_level(2, shape.hz[i]));
-    std::fprintf(csv, "%.3f,%.4f,%.2f,%.2f,%.4f,%.4f,%.4f\n", shape.hz[i], shape.gain[i],
-                 shape.phase[i], shape.excess[i], loudest.back(), softest.back(), like.gain[i]);
-  }
-  bool good = std::fclose(csv) == 0;
+namespace detail {
+inline const std::vector<double> pitches{20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000};
 
-  std::string page =
-      "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-      "<title>What the device does</title><style>body{font:16px/1.5 "
-      "system-ui,sans-serif;max-width:800px;"
-      "margin:2em auto;padding:0 "
-      "1em;color:#1a1a1a;background:#fff}h1{font-size:1.5em}h2{font-size:1.05em;"
-      "margin:1.6em 0 .3em}svg{width:100%;font:12px system-ui,sans-serif;fill:#555}.g{stroke:#ddd}"
-      ".l{fill:none;stroke-width:2}.d{stroke-dasharray:6 4}</style><h1>What the device does</h1>";
-  for (const auto& each : lines)
-    page += "<p>" + each + "</p>";
-  const std::vector<double> pitches{20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000};
-  constexpr const char *blue = "#0b6bcb", *orange = "#c2500a", *green = "#2b7a3d", *gray = "#777";
-  page += chart("How much louder each pitch comes out, against 1 kHz",
-                {{shape.hz, shape.gain, "device", blue},
-                 {shape.hz, like.gain, "Contour, nearest", orange, true}},
-                20, 20000, pitches, true, "dB", 3);
-  page += chart("The same at three levels",
-                {{shape.hz, softest, "soft (-30 dB)", green},
-                 {shape.hz, shape.gain, "middle (-18)", blue},
-                 {shape.hz, loudest, "loud (-6)", orange}},
-                20, 20000, pitches, true, "dB", 3);
-  page += chart("Phase",
-                {{shape.hz, shape.phase, "device", blue},
-                 {shape.hz, shape.excess, "beyond what the curve explains", gray, true}},
-                20, 20000, pitches, true, "degrees", 20);
-  if (run.whole && card.whole) {
-    std::vector<line> tones;
-    constexpr std::array names{"70 Hz", "35 Hz", "1 kHz"};
-    constexpr std::array colors{blue, green, orange};
-    for (std::size_t t = 0; t < 3; ++t) {
-      line one{{}, {}, names[t], colors[t]};
-      for (std::size_t i = 0; i < std::size_t(stairs); ++i)
-        one.x.push_back(ear.stairs[t][i].level),
-            one.y.push_back(ear.stairs[t][i].gain - dry.stairs[t][i].gain);
-      tones.push_back(one);
+inline std::string pictures_of(const result& of, const take& card) {
+  std::string out;
+  const auto& ear = of.run.ears[0];
+  const auto& dry = card.ears[0];
+  const auto& shape = of.shape[0];
+  std::vector<line> levels;
+  constexpr std::array names{"middle (-18 dB)", "loud (-6)", "soft (-30)"};
+  for (std::size_t s = 0; s < 3; ++s)
+    if (!ear.at[s].empty() && !dry.at[s].empty()) {
+      line one{shape.hz, {}, names[s], colors[s]};
+      for (const double hz : shape.hz)
+        one.y.push_back(db(ear.at[s].at(hz) / dry.at[s].at(hz)) - shape.at_1k);
+      levels.push_back(std::move(one));
     }
-    page += chart("A steady tone against the curve, by its level: flat for a plain filter", tones,
-                  -48, -6, {-48, -42, -36, -30, -24, -18, -12, -6}, false, "dB", 1);
-    std::vector<line> bands;
-    for (std::size_t b = 0; b < 3; ++b) {
-      line one{{}, ear.bands[b].gains, ear.bands[b].name, colors[b]};
-      for (std::size_t i = 0; i < one.y.size(); ++i)
-        one.x.push_back((static_cast<double>(i) + 1) * detail::breath / 2);
-      bands.push_back(one);
+  out += chart("The curve at three levels", levels, 20, 20000, pitches, true, "dB", 3);
+  out += chart("Phase",
+               {{shape.hz, shape.phase, "device", colors[0]},
+                {shape.hz, shape.excess, "beyond what the curve explains", gray, true}},
+               20, 20000, pitches, true, "degrees", 20);
+  if (!of.run.whole || !card.whole)
+    return out;
+  std::vector<line> steady, bent;
+  constexpr std::array tone_names{"70 Hz", "35 Hz", "1 kHz"};
+  for (std::size_t t = 0; t < 3; ++t) {
+    line one{{}, {}, tone_names[t], colors[t]}, two = one;
+    for (const auto& each : steps_of(ear, dry, t)) {
+      one.x.push_back(each.level), one.y.push_back(each.gain);
+      two.x.push_back(each.level), two.y.push_back(each.overtones);
     }
-    page += chart("The music against the curve, over time: flat for a plain filter", bands, 0,
-                  music_seconds, {0, 5, 10, 15, 20}, false, "dB", 1);
-    std::vector<line> overtones;
-    constexpr std::array which{"second harmonic", "third"};
-    for (std::size_t k = 0; k < 2; ++k) {
-      line one{{}, {}, which[k], colors[k]};
-      for (const auto& [hz, level] : ear.over[k])
-        one.x.push_back(hz), one.y.push_back(level);
-      overtones.push_back(one);
-    }
-    page += chart("Harmonics of a loud tone, against the tone", overtones, 20, 10000,
-                  {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000}, true, "dB", 20);
+    steady.push_back(std::move(one)), bent.push_back(std::move(two));
   }
-  std::FILE* html = std::fopen((name + ".html").c_str(), "w");
-  if (!html)
-    return false;
-  good = std::fwrite(page.data(), 1, page.size(), html) == page.size() && good;
-  return std::fclose(html) == 0 && good;
+  const std::vector<double> steps{-48, -42, -36, -30, -24, -18, -12, -6};
+  out += chart("A steady tone against the curve, by its level: flat for a plain filter", steady,
+               -48, -6, steps, false, "dB", 1);
+  out += chart("Overtones of a steady tone, by its level", bent, -48, -6, steps, false, "%", 0.5);
+  if (ear.song) {
+    std::vector<line> bands;
+    double length = 1;
+    for (std::size_t b = 0; b < 3; ++b) {
+      line one{{}, ear.song->bands[b].gains, ear.song->bands[b].name, colors[b]};
+      for (std::size_t i = 0; i < one.y.size(); ++i)
+        one.x.push_back((static_cast<double>(i) + 1) * breath / 2);
+      if (!one.x.empty())
+        length = one.x.back();
+      bands.push_back(std::move(one));
+    }
+    std::vector<double> seconds;
+    for (double t = 0; t <= length; t += 10)
+      seconds.push_back(t);
+    out += chart("The song against the curve, over time: flat for a plain filter", bands, 0, length,
+                 seconds, false, "dB; seconds", 1);
+  }
+  std::vector<line> overtones;
+  for (std::size_t k = 0; k < 2; ++k) {
+    line one{{}, {}, k == 0 ? "second" : "third", colors[k]};
+    for (const auto& each : ear.over[1][k])
+      one.x.push_back(each.hz), one.y.push_back(each.percent);
+    overtones.push_back(std::move(one));
+  }
+  return out + chart("Overtones of each pitch when it is loud (-6 dB), sound card included",
+                     overtones, 20, 10000, {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000}, true,
+                     "%", 0.5);
+}
+} // namespace detail
+
+// The song plain, through each unit that has played it, and through Contour as near as it comes to
+// each. `sent` is the signal that the units got.
+inline std::vector<version> versions_of(const std::vector<unit>& units, const take& card,
+                                        const score& what, const stereo& sent) {
+  std::vector<version> out;
+  const piece* song = what.first(part::song);
+  if (!song)
+    return out;
+  version plain{.name = "Plain", .sound = {}};
+  for (std::size_t side = 0; side < 2; ++side) {
+    const auto part = detail::cut(sent[side], song->start, song->seconds);
+    plain.sound[side].assign(part.begin(), part.end());
+  }
+  std::vector<version> contours;
+  for (const auto& each : units) {
+    if (!each.of.run.whole || !each.of.run.ears[0].song || !each.of.run.ears[1].song)
+      continue;
+    out.push_back(as_heard(each.name, each.of, card, what));
+    auto near = through_contour(plain.sound, each.of.like.bass, each.of.like.treble);
+    if (std::ranges::none_of(contours, [&](const version& v) { return v.name == near.name; }))
+      contours.push_back(std::move(near));
+  }
+  if (out.empty())
+    return out;
+  std::ranges::move(contours, std::back_inserter(out));
+  out.push_back(std::move(plain));
+  make_room(out);
+  return out;
+}
+
+// `versions` may be empty; then there is nothing to listen to.
+inline std::string page_of(const std::vector<unit>& units, const take& card,
+                           const std::vector<version>& versions) {
+  std::string page =
+      "<!doctype html><html lang=en><meta charset=utf-8>"
+      "<meta name=viewport content='width=device-width'><title>What it does to your song</title>"
+      "<style>body{font:16px/1.5 system-ui,sans-serif;max-width:800px;margin:2em auto;"
+      "padding:0 1em;color:#1a1a1a;background:#fff}h1{font-size:1.5em}h2{font-size:1.25em;"
+      "margin:2em 0 .3em}h3{font-size:1em;margin:1.4em 0 .2em}svg{width:100%;"
+      "font:12px system-ui,sans-serif;fill:#555}.g{stroke:#ddd}.l{fill:none;stroke-width:2}"
+      ".d{stroke-dasharray:6 4}.names{margin:0;font-size:.85em}.names span{margin-right:1em}"
+      ".names i{display:inline-block;width:22px;margin-right:6px;vertical-align:middle}"
+      "summary{cursor:pointer;padding:.6em 0}";
+  page += player_style;
+  page += "</style><h1>What it does to your song</h1>";
+  if (!versions.empty())
+    page += "<section id=listen><p>The same song in " + std::to_string(versions.size()) +
+            " forms, all equally loud at 1 kHz. Change while it plays.</p></section>";
+  for (const auto& each : units) {
+    const auto text = about_device(each.of, card);
+    page += "<h2>" + escaped(each.name) + "</h2>";
+    if (!each.how.empty())
+      page += "<p>" + escaped(each.how) + "</p>";
+    for (const auto& one : each.of.run.note)
+      page += "<p>Note: " + escaped(one) + "</p>";
+    for (const auto& one : text.answers)
+      page += "<p class=answer>" + escaped(one) + "</p>";
+    page += "<ul>";
+    for (const auto& one : text.details)
+      page += "<li>" + escaped(one);
+    if (each.softer)
+      page += "<li>" + escaped(about_softer(each));
+    page += "</ul>";
+  }
+  for (std::size_t a = 0; a < units.size(); ++a)
+    for (std::size_t b = a + 1; b < units.size(); ++b) {
+      page += "<h2>" + escaped(units[a].name) + " and " + escaped(units[b].name) + "</h2><ul>";
+      for (const auto& one : between_two(units[a].of, units[a].name, units[b].of, units[b].name))
+        page += "<li>" + escaped(one);
+      page += "</ul>";
+    }
+  page += "<h2>Pictures</h2>";
+  std::vector<line> curves;
+  for (std::size_t i = 0; i < units.size(); ++i) {
+    const auto& of = units[i].of;
+    curves.push_back({of.shape[0].hz, of.shape[0].gain, units[i].name, colors[i % colors.size()]});
+    curves.push_back({of.shape[0].hz, of.like.gain,
+                      say("Contour %.2f, %.2f", of.like.bass, of.like.treble),
+                      colors[i % colors.size()], true});
+  }
+  page += chart("How much louder each pitch comes out, against 1 kHz", curves, 20, 20000,
+                detail::pitches, true, "dB", 3);
+  for (const auto& each : units)
+    page += "<details><summary>More of " + escaped(each.name) + "</summary>" +
+            detail::pictures_of(each.of, card) + "</details>";
+  for (const auto& each : versions)
+    page += "<script type='text/plain' class=version data-name='" + escaped(each.name) + "'>" +
+            in_letters(each.sound) + "</script>";
+  if (!versions.empty())
+    page += "<script>" + std::string(player_script) + "</script>";
+  return page;
 }
 } // namespace kit

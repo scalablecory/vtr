@@ -1,4 +1,4 @@
-// A sound card and a device with a known answer, for the measuring kit's prototype:
+// A sound card and a device with a known answer, for the measuring kit:
 //
 //   simulate test.wav recording.wav [bass=0.8] [treble=0] [moving=0.5] [volume=-3] [allpass=80]
 //            [follow=0.3,-30,20,300] [clip=-8] [bend=0.001] [noise=-80] [hum=-70]
@@ -25,7 +25,8 @@
 #include <vtr/signal_resample/resampler.hpp>
 #include <vtr/wav/file.hpp>
 
-#include "score.hpp"
+#include "../between.hpp"
+#include "../score.hpp"
 
 namespace {
 using kit::db, kit::from_db, kit::pi;
@@ -81,6 +82,39 @@ follower follow(const std::string& text) {
           .rise = 1 - std::exp(-1000 / (v.at(2) * inside)),
           .fall = 1 - std::exp(-1000 / (v.at(3) * inside))};
 }
+// What the kit should find of a follower whose gain, in dB once a millisecond, was `gains`.
+void tell_gains(const kit::score& what, const std::vector<float>& gains) {
+  const auto mean = [&](double from, double to) {
+    double sum = 0;
+    for (auto i = std::size_t(from * 1000); i < std::size_t(to * 1000); ++i)
+      sum += gains[i];
+    return sum / (std::floor(to * 1000) - std::floor(from * 1000));
+  };
+  for (const auto& p : what.pieces) {
+    if (p.what == kit::part::sweep && p.level == -18)
+      std::printf("  truth: gain at the sweep's bass %.2f dB, at 1 kHz %.2f dB\n",
+                  mean(p.start + 2.3, p.start + 2.4), mean(p.start + 5.95, p.start + 6));
+    if (p.what == kit::part::stairs)
+      std::printf("  truth: %.0f Hz moves by %.2f dB from -36 to -6 dB\n", p.hz,
+                  mean(p.start + p.seconds - 0.5, p.start + p.seconds - 0.05) -
+                      mean(p.start + 2 * kit::stair_seconds + 0.24,
+                           p.start + 3 * kit::stair_seconds - 0.01));
+    if (p.what == kit::part::jump) {
+      const double before = mean(p.start + 1.4, p.start + 1.9),
+                   during = mean(p.start + 3.4, p.start + 3.9),
+                   after = mean(p.start + 6.3, p.start + 6.8);
+      const auto until = [&](double from, double a, double b) {
+        for (auto i = std::size_t((p.start + from) * 1000);; ++i)
+          if ((gains[i] - a) / (b - a) >= 0.632)
+            return double(i) - (p.start + from) * 1000;
+      };
+      std::printf("  truth: a jump at %.0f Hz moves it by %.2f dB in %.0f ms, and back by %.2f "
+                  "in %.0f ms\n",
+                  p.hz, during - before, until(2, before, during), after - during,
+                  until(4, during, after));
+    }
+  }
+}
 } // namespace
 
 int main(int count, char** words) {
@@ -97,7 +131,7 @@ int main(int count, char** words) {
   auto file = vtr::wav::load(words[1]);
   if (!file || file->channels != 2)
     return 1;
-  const kit::score what;
+  const kit::score what(kit::score::song_in(file->frames()));
   auto x = file->samples;
   if (is("play")) // Windows makes the device's rate of it, and the device plays that
     x = at_rate(at_rate(x, kit::rate, number("play", 0)), number("play", 0), inside);
@@ -215,38 +249,8 @@ int main(int count, char** words) {
                       {.format = number("bits", 24) == 16 ? vtr::wav::pcm16 : vtr::wav::pcm24}))
     return 1;
 
-  if (level.slope > 0) { // what the kit should find
-    const auto mean = [&](double from, double to) {
-      double sum = 0;
-      for (auto i = std::size_t(from * 1000); i < std::size_t(to * 1000); ++i)
-        sum += gains[i];
-      return sum / (std::floor(to * 1000) - std::floor(from * 1000));
-    };
-    for (const auto& p : what.pieces) {
-      if (p.what == kit::part::sweep && p.level == -18)
-        std::printf("  truth: gain at the sweep's bass %.2f dB, at 1 kHz %.2f dB\n",
-                    mean(p.start + 2.3, p.start + 2.4), mean(p.start + 5.95, p.start + 6));
-      if (p.what == kit::part::stairs)
-        std::printf("  truth: %.0f Hz moves by %.2f dB from -36 to -6 dB\n", p.hz,
-                    mean(p.start + p.seconds - 0.5, p.start + p.seconds - 0.05) -
-                        mean(p.start + 2 * kit::stair_seconds + 0.24,
-                             p.start + 3 * kit::stair_seconds - 0.01));
-      if (p.what == kit::part::jump) {
-        const double before = mean(p.start + 1.4, p.start + 1.9),
-                     during = mean(p.start + 3.4, p.start + 3.9),
-                     after = mean(p.start + 6.3, p.start + 6.8);
-        const auto until = [&](double from, double a, double b) {
-          for (auto i = std::size_t((p.start + from) * 1000);; ++i)
-            if ((gains[i] - a) / (b - a) >= 0.632)
-              return double(i) - (p.start + from) * 1000;
-        };
-        std::printf("  truth: a jump at %.0f Hz moves it by %.2f dB in %.0f ms, and back by %.2f "
-                    "in %.0f ms\n",
-                    p.hz, during - before, until(2, before, during), after - during,
-                    until(4, during, after));
-      }
-    }
-  }
+  if (level.slope > 0)
+    tell_gains(what, gains);
   if (is("truth")) {
     std::FILE* truth = std::fopen(how["truth"].c_str(), "w");
     const auto h = [&](double hz) {

@@ -1,6 +1,5 @@
-// The arithmetic of the measuring kit's prototype (plan/adhoc/scratch-measuring-kit.md): a
-// Fourier transform, a sound read at any clock, and small helpers. Hosted, for research; what of
-// it becomes a library is in that plan.
+// A Fourier transform and what is made with it: a filter of any response, one tone's strength, a
+// band of a sound. It knows nothing of the measuring kit, so that it can become a library.
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -27,15 +26,21 @@ inline std::size_t power_of_two(std::size_t least) {
   return n;
 }
 
-// In place; the length is a power of two. Forwards unscaled, backwards divided by the length.
-inline void transform(spectrum& a, bool back = false) {
-  const std::size_t n = a.size();
-  static spectrum turns(1); // of each half length, one after the other
+// The turns that a transform of up to `n` places needs, of each half length one after the other.
+// Made once for each thread, and longer when a longer one asks.
+inline const spectrum& turns_for(std::size_t n) {
+  thread_local spectrum turns(1);
   for (std::size_t half = turns.size(); half < n; half *= 2) {
     turns.resize(2 * half);
     for (std::size_t k = 0; k < half; ++k)
       turns[half + k] = std::polar(1., -pi * static_cast<double>(k) / static_cast<double>(half));
   }
+  return turns;
+}
+// In place; the length is a power of two. Forwards unscaled, backwards divided by the length.
+inline void transform(spectrum& a, bool back = false) {
+  const std::size_t n = a.size();
+  const spectrum& turns = turns_for(n);
   for (std::size_t i = 1, j = 0; i < n; ++i) {
     std::size_t bit = n >> 1;
     for (; j & bit; bit >>= 1)
@@ -77,7 +82,6 @@ inline double pitch_of(std::size_t i, std::size_t n, double rate) {
   const double place = static_cast<double>(i), all = static_cast<double>(n);
   return (i <= n / 2 ? place : place - all) * rate / all;
 }
-
 // 0 below `from`, 1 above `to`, smooth between in the logarithm.
 inline double rise(double hz, double from, double to) {
   if (hz <= from)
@@ -86,58 +90,82 @@ inline double rise(double hz, double from, double to) {
     return 1;
   return 0.5 - 0.5 * std::cos(pi * std::log(hz / from) / std::log(to / from));
 }
-// Both ends of what the sweep reaches.
-inline double audible(double hz) { return rise(hz, 6, 9) * (1 - rise(hz, 20500, 21800)); }
 
-// A sound at places between its samples: a sinc under a Kaiser window, 32 samples to each side.
-class between {
-public:
-  static constexpr int reach = 32, fine = 2048;
-  between() : table_(reach * fine + 2) {
-    const auto bessel = [](double x) {
-      double sum = 1, term = 1;
-      for (int k = 1; k < 60; ++k)
-        sum += term *= (x / (2 * k)) * (x / (2 * k));
-      return sum;
-    };
-    for (std::size_t i = 0; i < table_.size(); ++i) {
-      const double x = static_cast<double>(i) / fine, u = std::min(1., x / reach);
-      table_[i] = (i == 0 ? 1 : std::sin(pi * x) / (pi * x)) * bessel(12 * std::sqrt(1 - u * u)) /
-                  bessel(12);
+// `x` through a filter given as its response at the places of a spectrum. The filter may answer
+// for three quarters of the spectrum's length, and for the last quarter before the sound; what it
+// says after the end of `x` is dropped. The memory is that of the filter, however long `x` is.
+inline signal filtered(std::span<const double> x, spectrum response) {
+  const std::size_t length = response.size(), n = 2 * length;
+  transform(response, true);
+  spectrum kernel(n);
+  for (std::size_t i = 0; i < length; ++i)
+    kernel[i < length * 3 / 4 ? i : n - length + i] = response[i].real();
+  transform(kernel);
+  signal out(x.size());
+  // Two blocks at once: the second is the imaginary part.
+  for (std::size_t from = 0; from < x.size(); from += 2 * length) {
+    spectrum a(n);
+    for (std::size_t i = 0; i < length; ++i) {
+      const std::size_t one = from + i, two = one + length;
+      a[i] = {one < x.size() ? x[one] : 0, two < x.size() ? x[two] : 0};
+    }
+    transform(a);
+    for (std::size_t i = 0; i < n; ++i)
+      a[i] *= kernel[i];
+    transform(a, true);
+    const auto start = static_cast<std::ptrdiff_t>(from), whole = static_cast<std::ptrdiff_t>(n);
+    for (std::ptrdiff_t i = 0; i < whole; ++i) {
+      const std::ptrdiff_t at = start + (i < whole * 3 / 4 ? i : i - whole);
+      const auto put = [&](std::ptrdiff_t place, double value) {
+        if (place >= 0 && place < static_cast<std::ptrdiff_t>(out.size()))
+          out[static_cast<std::size_t>(place)] += value;
+      };
+      put(at, a[static_cast<std::size_t>(i)].real());
+      put(at + static_cast<std::ptrdiff_t>(length), a[static_cast<std::size_t>(i)].imag());
     }
   }
-  [[nodiscard]] double at(std::span<const double> x, double place) const {
-    const auto base = static_cast<std::ptrdiff_t>(std::floor(place));
-    double sum = 0;
-    for (std::ptrdiff_t i = base - reach + 1; i <= base + reach; ++i) {
-      if (i < 0 || i >= static_cast<std::ptrdiff_t>(x.size()))
-        continue;
-      const double far = std::fabs(place - static_cast<double>(i)) * fine;
-      const auto cell = static_cast<std::size_t>(far);
-      const double part = far - static_cast<double>(cell);
-      sum += x[static_cast<std::size_t>(i)] *
-             (table_[cell] + part * (table_[std::min(cell + 1, table_.size() - 1)] - table_[cell]));
-    }
-    return sum;
-  }
+  return out;
+}
 
-private:
-  signal table_;
-};
+// What of a sound lies between two pitches.
+inline signal band_of(const spectrum& all, double from, double to, double rate) {
+  spectrum part(all.size());
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    const double hz = std::fabs(pitch_of(i, all.size(), rate));
+    part[i] = all[i] * rise(hz, from / 1.1, from * 1.1) * (1 - rise(hz, to / 1.1, to * 1.1));
+  }
+  transform(part, true);
+  signal out(part.size());
+  for (std::size_t i = 0; i < out.size(); ++i)
+    out[i] = part[i].real();
+  return out;
+}
 
 // The strength and phase of one pitch in a piece of a sound, under a Hann window; `first` is the
 // piece's place in the whole, so that pieces of one tone agree.
 inline complex tone_in(std::span<const double> x, double first, double hz, double rate) {
   complex sum = 0;
   double all = 0;
+  const double once = 2 * pi / static_cast<double>(x.size()); // around the window
+  const complex step = std::polar(1., -2 * pi * hz / rate), window_step = std::polar(1., once);
+  complex turn, window;
   for (std::size_t i = 0; i < x.size(); ++i) {
     const double at = static_cast<double>(i);
-    const double w = 0.5 - 0.5 * std::cos(2 * pi * (at + 0.5) / static_cast<double>(x.size()));
-    sum += w * x[i] * std::polar(1., -2 * pi * std::fmod(hz * (first + at) / rate, 1.));
+    if (i % 256 == 0) { // the rounding of 256 steps is far below any recording's noise
+      turn = std::polar(1., -2 * pi * std::fmod(hz * (first + at) / rate, 1.));
+      window = std::polar(1., once * (at + 0.5));
+    }
+    const double w = 0.5 - 0.5 * window.real();
+    sum += w * x[i] * turn;
     all += w;
+    turn = {turn.real() * step.real() - turn.imag() * step.imag(),
+            turn.real() * step.imag() + turn.imag() * step.real()};
+    window = {window.real() * window_step.real() - window.imag() * window_step.imag(),
+              window.real() * window_step.imag() + window.imag() * window_step.real()};
   }
   return 2. * sum / all;
 }
+
 inline double power_in(std::span<const double> x) {
   double sum = 0;
   for (const double each : x)

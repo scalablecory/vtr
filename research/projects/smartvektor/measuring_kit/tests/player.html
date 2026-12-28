@@ -1,0 +1,110 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The page that plays the song</title>
+<!-- /page.html is a page that the kit has made (tests/page.py). Its AudioContext is a pretended one
+     that notes what it is told, so this opens no sound device. -->
+<iframe style="border:0;width:760px;height:900px"></iframe>
+<script type="module">
+import { report } from "/_test/page.js";
+const lines = [];
+let passed = true;
+const check = (good, what) => {
+  lines.push(`${good ? "ok" : "FAIL"} ${what}`);
+  passed &&= good;
+};
+const made = [];
+class Gain {
+  gain = {
+    value: 1,
+    cancelScheduledValues() {},
+    setValueAtTime(v) { this.value = v; },
+    linearRampToValueAtTime(v) { this.value = v; },
+  };
+  connect(to) { this.to = to; }
+}
+class Pretended {
+  sources = [];
+  gains = [];
+  currentTime = 10;
+  destination = {};
+  constructor(how) { this.how = how; made.push(this); }
+  createBuffer(channels, frames, rate) {
+    const data = Array.from({ length: channels }, () => new Float32Array(frames));
+    return { duration: frames / rate, getChannelData: (c) => data[c], data };
+  }
+  createGain() { const one = new Gain(); this.gains.push(one); return one; }
+  createBufferSource() {
+    const one = { connect(to) { this.to = to; }, start(when, at) { this.when = when; this.at = at; }, stop() { this.stopped = true; } };
+    this.sources.push(one);
+    return one;
+  }
+  async resume() {}
+}
+try {
+  const text = await (await fetch("/page.html")).text();
+  const frame = document.querySelector("iframe");
+  frame.srcdoc = text.replace("<script>", "<script>window.AudioContext = parent.Pretended;<\/script><script>");
+  window.Pretended = Pretended;
+  await new Promise((done) => { frame.onload = done; });
+  const page = frame.contentDocument;
+  const button = (words) => [...page.querySelectorAll("button")].find((b) => b.textContent === words);
+  const waited = async (is_so) => {
+    for (let i = 0; i < 400 && !is_so(); ++i) await new Promise((r) => setTimeout(r, 25));
+    return is_so();
+  };
+  check(made.length === 0, "nothing is opened before Play");
+  const names = [...page.querySelectorAll("#names button")].map((b) => b.textContent);
+  check(names.length === 5 && names[4] === "Plain", `five forms: ${names.length}`);
+  check(page.documentElement.scrollWidth <= 760, "nothing is wider than the window");
+  button(names[1]).click();
+  check(made.length === 0, "a name alone opens nothing");
+  button("Play").click();
+  check(await waited(() => made[0]?.sources.length === 5), "Play starts all forms");
+  const [sound] = made;
+  check(sound.how.sampleRate === 48000, "at the song's own rate");
+  check(sound.sources.every((s) => s.when === sound.sources[0].when && s.at === 0 && s.loop), "at one moment");
+  const heard = () => sound.gains.map((g) => g.gain.value).join("");
+  check(heard() === "01000", "the chosen one alone is heard");
+  button(names[4]).click();
+  check(heard() === "00001", "another name changes it");
+  check(sound.sources.length === 5, "without a new start");
+  const loudest = sound.sources.map((s) => s.buffer.data.map((d) => d.reduce((a, x) => Math.max(a, Math.abs(x)), 0)));
+  check(loudest.flat().every((x) => x > 0.02 && x < 0.9), "every form has sound in both channels, below the end");
+  const plain = sound.sources[4].buffer.data;
+  check(plain[0].some((x, i) => Math.abs(x - plain[1][i]) > 0.01), "in stereo");
+
+  button("Hide the names").click();
+  check(page.getElementById("names").hidden, "the names are hidden");
+  const guesses = [...page.querySelectorAll(".hidden-one")];
+  check(guesses.length === 5, "five without a name");
+  button("Tell me").click();
+  check(page.getElementById("said").textContent.startsWith("Say of each"), "it waits for all guesses");
+  // Which is which is known from what is heard.
+  guesses.forEach((one) => {
+    one.querySelector("button").click();
+    one.querySelector("select").value = sound.gains.findIndex((g) => g.gain.value === 1);
+  });
+  button("Tell me").click();
+  const said = page.getElementById("said").textContent;
+  check(said.startsWith("This time 5 of 5 were right"), "right guesses are counted");
+  check(button("Tell me").disabled, "once");
+  button("Show the names").click();
+  button("Hide the names").click();
+  [...page.querySelectorAll(".hidden-one")].forEach((one) => {
+    one.querySelector("button").click();
+    one.querySelector("select").value = (sound.gains.findIndex((g) => g.gain.value === 1) + 1) % 5;
+  });
+  button("Tell me").click();
+  check(page.getElementById("said").textContent.includes("In 2 rounds: 5 of 10"), "wrong ones too");
+  button("Show the names").click();
+  sound.currentTime += 1;
+  button("Stop").click();
+  check(sound.sources.every((s) => s.stopped), "Stop stops all");
+  button("Play").click();
+  check(await waited(() => sound.sources.length === 10), "Play goes on");
+  check(sound.sources[5].at > 0.9 && sound.sources[5].at < 1, "from where it was");
+} catch (error) {
+  check(false, String(error?.stack ?? error));
+}
+report(passed, lines.join("\n") + "\n");
+</script>

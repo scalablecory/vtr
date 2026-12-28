@@ -7,7 +7,8 @@
 #include <span>
 #include <vector>
 
-#include "numbers.hpp"
+#include "between.hpp"
+#include "fourier.hpp"
 #include "score.hpp"
 
 namespace kit {
@@ -138,12 +139,18 @@ inline alignment align(std::span<const double> x, double fs, const score& what) 
   return best;
 }
 
-// The recording as if it had been made with the signal's own clock at `rate`.
+// The recording as if it had been made with the signal's own clock at `rate`. Two clocks also
+// wander, and with `through_marks` a smooth curve through the marks follows that. But a device
+// whose bass moves shifts the marks too, a little: so the caller tries both.
 inline signal on_the_signals_clock(std::span<const double> x, const alignment& how,
-                                   const score& what, std::size_t frames) {
+                                   const score& what, std::size_t frames, bool through_marks) {
   static const between reader;
   signal out(frames);
-  // Two clocks also wander: a smooth curve through the marks follows that.
+  if (!through_marks || how.found.size() < 2) {
+    for (std::size_t i = 0; i < frames; ++i)
+      out[i] = reader.at(x, how.offset + how.pace * static_cast<double>(i) / rate);
+    return out;
+  }
   const auto mark = [&](std::size_t i) { return what.marks[how.found[i]]; };
   const auto slope = [&](std::size_t i) {
     const std::size_t a = i == 0 ? 0 : i - 1, b = std::min(i + 1, how.found.size() - 1);
