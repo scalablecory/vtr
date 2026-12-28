@@ -1014,5 +1014,6 @@
  {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart_receiver.hpp", "from": "got == 0 ? serial::flaw::damaged", "to": "got == -1 ? serial::flaw::damaged", "test": "bcm2835_uart_receiver_test", "filter": "of a BREAK", "why": "a zero is no character of a line"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart_receiver.hpp", "from": "if (this->overruns() == told_ && !lost_)", "to": "if (true)", "test": "bcm2835_uart_receiver_test", "filter": "a sender saw first", "why": "a loss is told"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart_receiver.hpp", "from": "    told_ = this->overruns();\n", "to": "", "test": "bcm2835_uart_receiver_test", "filter": "keeps what", "why": "and once"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart_receiver.hpp", "from": "on ? 0b101u : 0u", "to": "on ? 0b101u : 0b101u", "test": "bcm2835_uart_receiver_test", "why": "who does not listen is not interrupted"}
+ {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart_receiver.hpp", "from": "on ? 0b101u : 0u", "to": "on ? 0b101u : 0b101u", "test": "bcm2835_uart_receiver_test", "why": "who does not listen is not interrupted"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart.hpp", "from": "  [[nodiscard]] bool drained() noexcept { return line_status().template get<mu_regs::tx_idle>(); }", "to": "  [[nodiscard]] bool drained() noexcept { return line_status().template get<mu_regs::tx_empty>(); }", "test": "bcm2835_uart_receiver_test", "filter": "a serial sender promises", "why": "room in the FIFO is no transmitter at rest"}
 ]
