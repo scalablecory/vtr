@@ -542,8 +542,6 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           refuses a negative idle deadline"; `quic_streams_test`'s "streams_acknowledged
           waits for every octet and FIN written on any stream of its kind, not for a
           reset one's nor one with nothing written".
-      - [ ] Many addresses that each take a little before every stall deadline still
-            hold every slot (no minimum rate; a bound between writes, as nginx's).
       - [x] The stop's early close waits a closing period (three PTOs, RFC 9000 10.2's
             measure, quic's new `closing_period()`) after `answers_acknowledged()`, unless
             the client closes first, and never past `drain_timeout` (the lead's choice,

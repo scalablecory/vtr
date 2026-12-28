@@ -47,3 +47,6 @@ permessage-deflate follows 12d's `compress`.
           ACK_ECN, validation and its fallback, RFC 9000 13.4.2; CE as a congestion
           event, RFC 9002 7.1), chosen at compile time so a program without it pays
           nothing. quic's frame codec already reads ACK_ECN's counts.
+- From phase 11, A bound on a connection no request uses, and what QUIC's own stream buffer holds of a response timed:
+  - [ ] Many addresses that each take a little before every stall deadline still
+        hold every slot (no minimum rate; a bound between writes, as nginx's).
