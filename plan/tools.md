@@ -529,10 +529,16 @@ Done:
   oracle's path rather than its included files: web-host headers every twin includes made
   most of hello-web's spec count as affected (3.7 to 23.6 h). (12g j display,
   2026-12-26.)
-- [ ] **A51.** A closing selection that fits the tier:
-  `mutate.py --spec F --near-hunks N --since BASE` (entries the branch did not add whose
-  quoted line lies within N lines of a changed hunk) and `--only never-ran`, each ending
-  "M of N" with the reason for every entry left out. `--since origin/main --skip-proven`
+- [x] **A51.** A closing selection that fits the tier:
+  `mutate.py --since BASE --near-hunks N --only never-ran` (tools batch 26, 2026-12-28):
+  the entries that the branch did not add whose quoted lines lie within N lines of a
+  changed one, or whose filter names a case that changed, and those of the branch that no
+  run on this machine saw pass; each of the two options works alone. It ends "M of N",
+  after a list with the reason of every entry left out. For the change to `hal/rp2350`
+  below, `--since` selects 14,214 entries now (14,091 because of `cmake/vtr-pico2.cmake`),
+  over 14 hours, and `--near-hunks 5` 10 of them, 50 s to 3 min. An old entry that has no
+  run on this machine is not `never-ran`: this machine's record is 28 hours old, and
+  17,218 of 19,587 have none. Before it, `--since origin/main --skip-proven`
   selected all 307 of http2's entries (27 to 112 min), since per-item runs had proven
   entries at uncommitted code; a scratch script's near-hunk selection took 68 over three
   specs and found the one survivor. (Phase 11 review fixes, 2026-12-26.) Again on
@@ -545,10 +551,16 @@ Done:
 
 ## B. check.py test, build and list
 
-- [ ] **B62.** `check.py test --users NAME` runs the tests of what uses a component, those
-  that count its messages on the wire always among them. `list --users dns` does not name
-  `hello_web_now_linux`, which was red for two hours after a change to `dns`. (From the
-  self-review of what 300 bad networks found, 2026-12-27.)
+- [x] **B62.** `check.py test --users NAME [-p PRESET]` runs the tests of the programs
+  that a component is in, as `list --users` picks them, and first says how long they take
+  (41 for `dns` on linux-gcc). Both name each test whose script plays the component's peer
+  (a class or function of its own named for it, `class DnsServer`), since such a script
+  counts its messages: `list --users dns` names `hello_web_now_linux`, which was red for
+  two hours after a change to `dns`. (From the self-review of what 300 bad networks found,
+  2026-12-27; tools batch 26, 2026-12-28.)
+  - [ ] A C++ twin that counts them in one of several tests of one program is not found by
+    this: only the test with the shortest name of that program is picked. (Tools batch 26,
+    2026-12-28.)
 - [x] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and
   lists the others at the end with the presets that have them (a name that none has
   fails), and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and

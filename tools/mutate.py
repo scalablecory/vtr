@@ -6,6 +6,8 @@
     tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,A-B,new,branch] [--match RX]
     tools/mutate.py --since REV [--all-inputs] [--ignore-added]   what the changes since REV
                                                may affect, in every spec (or the --spec ones)
+    tools/mutate.py --since REV --near-hunks N --only never-ran    the end of a batch: those
+                                               near a changed line, or new without a pass
     tools/mutate.py ... --skip-proven          not what an earlier run proved at this code
     tools/mutate.py --unproven [--spec F]      the entries that no recorded run proves at
                                                this code, of every spec; runs nothing
@@ -132,6 +134,14 @@ QEMU entries were selected once because it changed); a "test"'s are its executab
 (tools/cmake_tests.py) and the non-source files beside them, or for a test with no executable (a
 script, a QEMU runner) every file of the directory whose CMake files add it, else the tests/
 directory of the entry's component. `--ignore-added`: a file added since REV is no change.
+
+For the end of a batch, when that is more than the time holds (a change of a CMake file that every
+test is built with selected 14,214 entries), tools/mutate/selection.py keeps a part of it.
+`--near-hunks N`: of the entries that the branch did not add, those within N lines of a changed line
+of their file, and those whose filter names a case that changed. `--only never-ran`: those of the
+branch that no run here saw pass, also without --since. Both together: what either takes. Each entry
+left out is listed with the reason, but with --quiet, and the count comes last; a selection of
+nothing has the exit status 1.
 `--since REV` with no --spec selects so from every tracked spec (after a merge: `--since HEAD^1`),
 and so does `--only new` or `--only branch`: every entry that this tree, or the branch, added.
 `--only N[,N...]` the entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N`
