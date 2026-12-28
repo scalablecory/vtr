@@ -192,6 +192,27 @@ TEST_CASE("rp2350 adc: the sensor is on from its attach, and is read when it has
   CHECK((b.now() - before).ns < 100'000);
 }
 
+TEST_CASE("rp2350 adc: a sensor that is attached during a series settles, however soon that ends") {
+  bench b;
+  auto input = b.block.attach(0);
+  REQUIRE(input.has_value());
+  b.pass(200'000);
+  adc::completion series;
+  done_hook hook;
+  start_detached(capture_into(*input, b.buffer(), 50, 100'000, series), &hook);
+  (void)b.block.poll();
+  b.pass(480ull * 40);
+  auto sensor = b.block.attach(4);
+  REQUIRE(sensor.has_value());
+  const time::instant attached = b.now();
+  REQUIRE(b.until(hook.done));
+  adc::result<std::uint32_t> got{std::unexpected(no_error)};
+  REQUIRE(b.run(read_into(*sensor, got, 16)));
+  CHECK((b.now() - attached).ns >= 3'000'000);
+  REQUIRE(got.has_value());
+  CHECK(std::fabs(rp2350::adc_celsius(*got, 16, 3'300'000) - 27.0f) < 0.5f);
+}
+
 TEST_CASE("rp2350 adc: a stopped capture's last sample is not the next request's") {
   // The stop at every cycle of a conversion and of the pause between two, and with a READY that is
   // up for a while after a conversion has begun.
@@ -407,14 +428,16 @@ TEST_CASE("rp2350 adc: a sample lost between the look at the FIFO and its first 
   b.pass(200'000);
   adc::completion series;
   done_hook hook;
-  start_detached(capture_into(*input, b.buffer(), 40, 100'000, series), &hook);
+  // The second look finds all that is still wanted, and says nothing of what came between.
+  start_detached(capture_into(*input, b.buffer(), 16, 100'000, series), &hook);
   (void)b.block.poll();
-  b.pass(480ull * 7 + 200); // eight are there, and the ninth comes 376 cycles from now
+  b.pass(480ull * 7 + 120); // eight are there, and the ninth comes 456 cycles from now
   REQUIRE(b.chip.lost == 0u);
   b.chip.cycles_per_access = 400; // the processor is taken away at each access
   (void)b.block.poll();
   b.chip.cycles_per_access = 1;
   REQUIRE(b.chip.lost != 0u);
+  b.pass(480ull * 9); // and it is full again
   REQUIRE(b.until(hook.done));
   CHECK(series.status.has_value());
   CHECK(series.discontinuity);

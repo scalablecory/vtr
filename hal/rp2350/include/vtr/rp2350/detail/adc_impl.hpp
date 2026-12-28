@@ -181,10 +181,11 @@ void adc_block<Bus, Clock, Depth>::end_capture(adc::result<void> how) noexcept {
     put(adc_regs::cs, idle());
     // One more conversion may have begun just now, with READY still up. When its time has passed,
     // with two counts more of a clock of microseconds, its sample is in the FIFO, which the next
-    // request empties.
-    settled_ =
+    // request empties. A sensor that was attached meanwhile may need longer.
+    const time::instant ended =
         clock_->now() + time::microseconds(2) +
         time::nanoseconds(std::int64_t{adc_conversion_cycles} * 1'000'000'000 / config_.clock_hz);
+    settled_ = settled_ < ended ? ended : settled_;
   }
   capture_ = nullptr;
   queue_.complete(capture_id_, code_of(how));
@@ -226,7 +227,10 @@ bool adc_block<Bus, Clock, Depth>::go_on() noexcept {
   const time::instant now = clock_->now();
   if (level_of(seen) != 0) {
     deadline_ = now + patience_;
-    // One that was lost after `seen` and before the first was taken.
+    // One that was lost after `seen` and before the first was taken. When all that is still wanted
+    // came between the two, this tells of a gap that is behind the series: nothing here says which
+    // side of the lost one a sample in the FIFO is from. It takes a register access that is longer
+    // than a sample.
     if (lost(get(adc_regs::fcs)))
       op.gap = true;
   }
