@@ -100,6 +100,8 @@ the lead's messages are lost with it. This file stays.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
   harness allows shell edits, and `cp` over a source is one. So is a Python script that
   writes them, which no hook sees: several small edits go in one call as several Edits.
+  An Edit whose strings end in a space loses it (`lines =[`, a mutation entry, two CMake
+  lists): end them at a word.
 - **A change to when memory goes back**, or to anything that depends on time: run the
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
@@ -560,8 +562,7 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Forks you start share your tree. Give each a set small enough to run its own checks
   (mutation specs included) before it reports, and state the edit rule in its brief:
   files change only through Write and Edit; a script may compute content into the
-  scratchpad, which the fork then Writes. An Edit whose strings end in a space loses it
-  (it broke a mutation entry and two CMake lists): end them at a word. A mutation entry is a claim until `mutate.py`
+  scratchpad, which the fork then Writes. A mutation entry is a claim until `mutate.py`
   shows it `[killed]`; commit only run entries. A bound that you loosen in a test is in
   your report, with its reason.
 - A design with two knobs or limits of one kind puts their ranges side by side and says why

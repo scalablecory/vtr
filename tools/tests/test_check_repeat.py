@@ -223,7 +223,7 @@ class CommandLine(unittest.TestCase):
         self.assertEqual((status, lines[2]), (0, '      first: 1 times in 1 run(s), not in 1 '
                                                  'run(s)'))
 
-    SETTINGS ='echo "$PYTHONUNBUFFERED <$E> $PWD $(test -w "$TMPDIR" && echo own)"; ' \
+    SETTINGS = 'echo "$PYTHONUNBUFFERED <$E> $PWD $(test -w "$TMPDIR" && echo own)"; ' \
                'touch "$TMPDIR/log"; '
 
     def settings(self, repeat, filt):

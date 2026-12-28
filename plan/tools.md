@@ -2844,6 +2844,27 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N162.** From the self-review of tools batch 24 (2026-12-27).
+  - [ ] `check.py gate NAME --price` says what the gate would take, and runs nothing.
+  - [ ] `tools/gate.py`'s steps are a table, before another step is added: each is now
+    named in some eight places of `cmd_gate`.
+- [ ] **N160.** What tools batch 24 found silent and left (2026-12-27). Unknown names and
+  options given twice were tried on `check.py`, `footprint.py`, `mutate.py`, `merge.py`
+  and `usage.py`; these four remain.
+  - [ ] `footprint.py check BINARY` without a rule says "ok". A CMake caller may pass an
+    empty list on purpose, so look at the callers first.
+  - [ ] `footprint.py` with a binary that is not there ends with a traceback (exit 1), not
+    with a line that names the file.
+  - [ ] `mutate.py --only N -p nosuch` ignores the preset for an entry with a `cmd`.
+  - [ ] `check.py test --plan` ignores `--repeat`, `--show` and `--yes`.
+- [ ] **N161.** `py_lint.py` reports an operator with a space on one side only
+  (`lines =[`). An Edit whose strings end in a space loses it: six lines of tools batch 24
+  came out so, and no lint looks at spaces. A scan by `tokenize` of the `=`, `+=`, `-=`
+  and comparison operators with both neighbors on one line finds 10 such lines in 732
+  files, each a fault, and no false alarm. Beside those six they are in
+  `libraries/time/robust/examples/robust_sensors.py`, `tools/winvm/proof.py`,
+  `tools/x509-certs/generate.py` and `research/blue-edge-in-oklch/blue_edge.py`.
+  (Self-review of tools batch 24, 2026-12-27.)
 - [ ] **N159.** A test sees the same settings however it is run. `check.py test NAME` sets
   `PYTHONUNBUFFERED` for it; `--repeat`, ctest and `ci.sh` do not. `fridge_first_runs`
   failed under the first alone, each time, and passed 4 of 4 with `--repeat`, which
@@ -2859,9 +2880,9 @@ Done:
     the last one alone and said nothing. A broken test was committed so. Refused, for each
     option with one value, in `check.py`, `footprint.py`, `mutate.py`, `merge.py`,
     `probe.py` and `usage.py` (`tools/once.py`).
-  - [x] `footprint.py diff` ends with an error when a target is unknown. It did (exit 2),
-    but only after the base was built; a status of 0 was not seen again. It now says so
-    within a second.
+  - [x] `footprint.py diff` names an unknown target within a second. This item said that
+    it ended with 0, which did not reproduce: it ended with 2, but only after the base was
+    built.
   - [x] `--repeat N` counts the different outputs of a test by line.
   - [x] `check.py warm` takes a number of jobs, and leaves out what the gate named does
     not build.

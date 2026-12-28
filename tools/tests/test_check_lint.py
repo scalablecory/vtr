@@ -69,7 +69,7 @@ class TouchedSpecs(unittest.TestCase):
         for path in (Path(self.tmp.name, f) for f in files):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
-        args =argparse.Namespace(files=files, all=False, base=None, fix=False,
+        args = argparse.Namespace(files=files, all=False, base=None, fix=False,
                                   format_only=True)
         with patch.object(check, 'run', side_effect=run), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
