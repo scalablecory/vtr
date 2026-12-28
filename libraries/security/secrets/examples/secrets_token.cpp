@@ -3,6 +3,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <vtr/core/output.hpp>
 #include <vtr/secrets/system.hpp>
 
 using namespace vtr;
@@ -38,6 +39,7 @@ int main(int argc, char** argv) {
       change_token(file);
     // Never the token itself: what a program prints is soon in a log.
     std::println("asking for the weather with a token of {} letters", token(file).size());
+    return end_of_output(); // 1 when a full disk did not take all of it
   } catch (const failure& e) {
     std::println("{}: {}", file, e.what());
     return 1;
