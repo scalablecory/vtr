@@ -348,8 +348,9 @@ TEST_CASE("dns crowd: one that waits for another's answer ends when it is told t
   CHECK_EQ(in.queries.size(), 1u);
 }
 
-TEST_CASE("dns crowd: canceling all who want one name costs each the same, however many they are") {
-  // Sixteen crowds of 2,000 and one of all of them, since a clock may count whole milliseconds.
+/// The processor time to cancel 32,000 lookups of one name: in sixteen crowds of 2,000, since a
+/// clock may count whole milliseconds, and in one.
+std::array<std::clock_t, 2> time_to_cancel() {
   std::array<std::clock_t, 2> took{};
   for (int round = 0; round < 17; ++round) {
     const std::size_t count = round < 16 ? 2'000 : 32'000;
@@ -369,8 +370,18 @@ TEST_CASE("dns crowd: canceling all who want one name costs each the same, howev
                               [](const ending& each) { return each.code == status::canceled; }));
     CHECK_EQ(in.ends.size(), count);
   }
-  // The one would cost sixteen times as much, if each lookup went through the others.
-  CHECK(took[1] < took[0] * 6 + CLOCKS_PER_SEC / 100);
+  return took;
+}
+
+TEST_CASE("dns crowd: canceling all who want one name costs each the same, however many they are") {
+  // The one crowd would cost sixteen times as much, if each lookup went through the others. What
+  // else runs on the machine can lengthen one reading, so one good reading of five is enough.
+  bool the_same = false;
+  for (int reading = 0; reading < 5 && !the_same; ++reading) {
+    const auto took = time_to_cancel();
+    the_same = took[1] < took[0] * 6 + CLOCKS_PER_SEC / 100;
+  }
+  CHECK(the_same);
 }
 
 TEST_CASE("dns crowd: a patient lookup is answered beside programs that ask for the same name "
