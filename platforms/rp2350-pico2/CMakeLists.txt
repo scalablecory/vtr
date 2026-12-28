@@ -21,6 +21,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     vtr_pico2_image(NAME pico2_blink SOURCES examples/blink.cpp)
     vtr_pico2_image(NAME pico2_hello SOURCES examples/hello.cpp
       ${VTR_ROOT}/hal/pico2/examples/pico2_hello_board.cpp)
+    vtr_pico2_image(NAME pico2_answers SOURCES examples/answers.cpp
+      ${VTR_ROOT}/hal/pico2/examples/pico2_answers_board.cpp DEPS charconv)
     vtr_pico2_image(NAME pico2_heat_lamp SOURCES examples/heat_lamp.cpp
       ${VTR_ROOT}/hal/ti/examples/ti_lamp_pico2.cpp DEPS ti gpio async-io)
     vtr_pico2_image(NAME pico2_cooler SOURCES examples/cooler.cpp
@@ -30,7 +32,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   endif()
 
   if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES)
-    foreach(image pico2_blink pico2_hello pico2_heat_lamp pico2_cooler pico2_tea_timer)
+    foreach(image pico2_blink pico2_hello pico2_answers pico2_heat_lamp pico2_cooler
+        pico2_tea_timer)
       add_test(NAME ${image}_file COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/image-builder/elf2uf2_test.py $<TARGET_FILE:${image}>
         $<TARGET_FILE_DIR:${image}>/${image}.uf2)
@@ -107,6 +110,35 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       vtr_qemu_test(NAME pico2_start_${case}_qemu IMAGE pico2_start_${case} TIMEOUT 20
         ARGS --expect-status 35
         EXPECT "pins at rest\\s+it is over\\s+terminate, with this exception:")
+    endforeach()
+    # A program for each part of a list: it has that part and none of the others.
+    set(part_adc "vtr::rp2350::adc_block")
+    set(part_spi "vtr::rp2350::spi_master")
+    set(part_text "vtr::usb_device::serial")
+    set(part_typing "vtr::usb_device::typing")
+    set(has_lamp)
+    set(has_adc adc)
+    set(has_temperature adc)
+    set(has_spi spi)
+    set(has_text text)
+    set(has_typing text typing)
+    foreach(program lamp adc temperature spi text typing)
+      vtr_mcu_image(NAME pico2_part_${program} SOURCES tests/rp2350_pico2_parts.cpp
+        DEPS rp2350-pico2 pico2 adc spi LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)
+      target_compile_definitions(pico2_part_${program} PRIVATE VTR_PART=VTR_PART_${program})
+      set(names)
+      foreach(part adc spi text typing)
+        if(part IN_LIST has_${program})
+          list(APPEND names --require "${part_${part}}")
+        else()
+          list(APPEND names --forbid "${part_${part}}")
+        endif()
+      endforeach()
+      add_test(NAME pico2_part_${program}_footprint COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:pico2_part_${program}>
+        ${names} --forbid "::testing::" --forbid "malloc" --forbid "vtr::rp2350::dma")
+      set_tests_properties(pico2_part_${program}_footprint PROPERTIES
+        LABELS "footprint;build-target:pico2_part_${program}")
     endforeach()
     # What the runtime costs in instructions, which QEMU counts: the same in every run.
     vtr_mcu_image(NAME pico2_runtime_bench SOURCES benchmarks/runtime_bench.cpp

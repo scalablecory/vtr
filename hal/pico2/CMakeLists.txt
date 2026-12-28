@@ -15,7 +15,35 @@ vtr_test(NAME pico2_usb_text_test SOURCES tests/pico2_usb_text_test.cpp
 vtr_test(NAME pico2_typing_test SOURCES tests/pico2_typing_test.cpp DEPS pico2 usb-device)
 vtr_test(NAME pico2_sound_test SOURCES tests/pico2_sound_test.cpp DEPS pico2 i2s random)
 vtr_test(NAME pico2_computer_test SOURCES tests/pico2_computer_test.cpp DEPS pico2 regs)
-vtr_test(NAME pico2_wires_test SOURCES tests/pico2_wires_test.cpp DEPS pico2 gpio i2c ti)
+vtr_test(NAME pico2_wires_test SOURCES tests/pico2_wires_test.cpp DEPS pico2 charconv gpio i2c ti)
+if(VTR_COMPILE_TESTS)
+  # A program that is wrong in one thing must not compile, with words that say what is wrong
+  # (case 0, one that is right, must compile). The include directories are the library's.
+  set(refused_1 "SCK is on GPIO 2, 6")
+  set(refused_2 "MOSI is on GPIO 3, 7")
+  set(refused_3 "belong to the chip's two SPI blocks")
+  set(refused_4 "a chip select for each chip")
+  set(refused_5 "a pin is twice in one SPI bus")
+  set(refused_6 "this_pin_is_no_chip_select_of_the_list")
+  set(refused_7 "this_pin_is_no_chip_select_of_the_list")
+  set(refused_8 "this_pin_is_no_chip_select_of_the_list")
+  set(refused_9 "no matching function|too few arguments")
+  set(refused_10 "ignoring return value")
+  set(refused_11 "not a constant expression")
+  set(refused_12 "say takes texts")
+  set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/refused_flags.rsp)
+  set(refused_includes "$<TARGET_PROPERTY:vtr_pico2,INTERFACE_INCLUDE_DIRECTORIES>")
+  file(GENERATE OUTPUT ${refused_flags} CONTENT "-I$<JOIN:${refused_includes},\n-I>\n")
+  foreach(n RANGE 12)
+    add_test(NAME pico2_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} @${refused_flags} ${CMAKE_CURRENT_SOURCE_DIR}/tests/pico2_refused.cpp)
+    set_tests_properties(pico2_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    if(NOT n EQUAL 0)
+      set_tests_properties(pico2_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "${refused_${n}}")
+    endif()
+  endforeach()
+endif()
 vtr_test(NAME pico2_pwm_test SOURCES tests/pico2_pwm_test.cpp DEPS pico2 pwm)
 vtr_test(NAME pico2_ends_test SOURCES tests/pico2_ends_test.cpp DEPS pico2 pwm i2c ti)
 vtr_benchmark(NAME pico2_bench SOURCES benchmarks/pico2_bench.cpp DEPS pico2)
@@ -23,6 +51,10 @@ vtr_example(NAME pico2_hello SOURCES examples/pico2_hello.cpp examples/pico2_hel
   DEPS pico2 OUTPUT examples/pico2_hello.out)
 vtr_example(NAME pico2_hello_board SOURCES examples/pico2_hello_board.cpp examples/pico2_hello.hpp
   DEPS pico2 BOARD arm)
+vtr_example(NAME pico2_answers SOURCES examples/pico2_answers.cpp examples/pico2_answers.hpp
+  DEPS pico2 charconv OUTPUT examples/pico2_answers.out)
+vtr_example(NAME pico2_answers_board SOURCES examples/pico2_answers_board.cpp
+  examples/pico2_answers.hpp DEPS pico2 charconv BOARD arm)
 vtr_example(NAME pico2_named SOURCES examples/pico2_named.cpp DEPS pico2 usb
   OUTPUT examples/pico2_named.out)
 vtr_example(NAME pico2_crossing SOURCES examples/pico2_crossing.cpp examples/pico2_crossing.hpp
