@@ -6,6 +6,26 @@
 
 using namespace pretended;
 
+TEST_CASE("the page says so when a song has too little at 1 kHz to make it equally loud there") {
+  const auto told = [](double hz) {
+    kit::version plain{.name = "Plain", .sound = {}};
+    for (auto& side : plain.sound)
+      for (int i = 0; i < 48000; ++i)
+        side.push_back(0.4 * std::sin(2 * std::numbers::pi * hz * i / 48000));
+    auto unit = plain;
+    unit.name = "unit";
+    for (auto& side : unit.sound)
+      for (double& x : side)
+        x /= 2;
+    std::vector all{unit, plain};
+    CHECK(kit::match_at_1k(all[0], plain.sound));
+    CHECK(std::fabs(all[0].matched - 6.02) < 0.01);
+    return kit::about_loudness(all);
+  };
+  CHECK(told(1000).starts_with("Equally loud at 1 kHz"));
+  CHECK(told(1500).starts_with("Your song has too little near 1 kHz, so the forms are equally"));
+}
+
 TEST_CASE("without a yes no device is opened and no file is made") {
   for (const char* word : {"", "no", "yes please", "gone"}) {
     fixture f("no");
