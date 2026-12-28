@@ -253,7 +253,8 @@ inline result<std::size_t> half_of(const stream_config& config,
 // channels and `invalid_argument` for a memory under two frames, before anything is played.
 // io::within plays for a time, and gives `timed_out`.
 // `fill` is called with an i2s::frames, first for the two blocks with which the sound begins.
-// After `stop` what is left of the blocks is not played, and the port stays open.
+// After `stop` what is left of the blocks is not played, and the port goes on: one port can
+// play and record at once, each from a memory of its own, and any other end stops both.
 // `port`, `memory` and what `fill` refers to outlive the task.
 // Throws: what `fill` throws, once the port is stopped; out_of_space (no_space) when there is
 // no memory for the coroutines, before anything is played.

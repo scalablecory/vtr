@@ -81,62 +81,143 @@ library.
 
 ## Put it on a board
 
-What talks to the sensor stays as it is; what the bench made, the board now makes. Here it
-is for an RP2350, the chip of a Raspberry Pi Pico 2: a delay, the clocks and blocks to
-start, the pins and the I2C controller, all set up once. The loop at the end is the
-program.
+This is a whole device: a lamp that is lit when it gets too warm, and a button for the
+limit. A short press puts the limit up by a degree, a long one puts it back to 30.
 
-<!-- example: examples/ti_board.cpp#board -->
+<!-- example: examples/ti_lamp.hpp#lamp -->
+```cpp
+constexpr double first_limit = 30; // degrees
+
+// Once a second: the lamp goes dark only for a new temperature that is not over `limit`.
+vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& lamp,
+                      const double& limit, void (*say)(const char*), vtr::io::cancel_token stop) {
+  while (!stop.requested()) {
+    const auto now = sensor.latest({.cycle = 2}); // cycle 2: four measurements a second
+    lamp.write(!now || now->celsius() > limit);
+    if (!now)
+      say(describe(now.error()));
+    co_await vtr::io::pause_until(time, time.now() + vtr::time::seconds(1), stop);
+  }
+}
+
+// A short press puts the limit up by a degree, a long one puts it back.
+vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& limit,
+                          void (*say)(const char*), vtr::io::cancel_token stop) {
+  vtr::gpio::button button(pin, time);
+  for (;;) {
+    auto got = co_await button.pressed(stop);
+    if (got)
+      got = co_await vtr::io::within(time, vtr::time::milliseconds(800), stop,
+                                     [&](auto end) { return button.released(end); });
+    if (got)
+      limit += 1;
+    else if (got.error() == vtr::gpio::error::timed_out) // it is still down
+      limit = first_limit;
+    else
+      co_return say(describe(got.error()));
+  }
+}
+
+// Both at once. A button that fails ends its own task, and the lamp goes on with the limit.
+vtr::task<void> guard(auto& time, auto& sensor, auto& pin, auto& lamp, void (*say)(const char*),
+                      vtr::io::cancel_token stop = {}) {
+  double limit = first_limit;
+  co_await vtr::when_all(watch(time, sensor, lamp, limit, say, stop),
+                         set_limit(time, pin, limit, say, stop));
+}
+```
+
+`latest` sets the sensor up when it has to, so a sensor that is plugged in later is found
+by the same line that reads it. While there is no new temperature, the lamp is lit.
+
+The board is a Raspberry Pi Pico 2 with no operating system. The sensor's SDA is on GPIO 2
+and SCL on GPIO 3, the button is between GPIO 4 and ground, and the lamp on GPIO 17:
+
+<!-- example: examples/ti_lamp_pico2.cpp#board -->
 ```cpp
 namespace rp = vtr::rp2350;
 using registers = vtr::regs::mmio_bus<>;
 
 constexpr std::uint32_t clock_hz = 150'000'000;
 
-// Sets the board up once, then shows a temperature every second. The TMP117 is at address
-// 0x48, with SDA on GPIO 2 and SCL on GPIO 3. Returns false when the board does not start.
-bool thermometer(void (*show)(std::optional<double>)) {
-  const registers resets(rp::base::resets);
+// Runs the lamp. Returns only when a part of the board did not start, and then its name.
+const char* run_guard(const registers& resets, auto& gpio, auto& pins, auto& lamp,
+                      void (*say)(const char*)) {
   rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
                                 registers(rp::base::pll_sys), registers(rp::base::pll_usb),
                                 resets});
-  if (!clocks.start(rp::plan_12mhz) || // from the board's 12 MHz crystal
-      !rp::resets<registers>(resets).release(
-          rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0) |
-          rp::reset_bit(rp::block_reset::timer0) | rp::reset_bit(rp::block_reset::i2c1)))
-    return false;
-
+  if (!clocks.start(rp::plan_12mhz)) // from the board's 12 MHz crystal
+    return "the clocks did not start";
+  if (!rp::resets<registers>(resets).release(rp::reset_bit(rp::block_reset::timer0) |
+                                             rp::reset_bit(rp::block_reset::i2c1)))
+    return "the timer or the I2C block did not start";
   rp::timer<registers> timer{registers(rp::base::timer0)};
   timer.set_source(rp::timer<registers>::source::clk_sys);
-  rp::timer_clock delay(timer, clock_hz); // the pauses that a driver asks for
+  rp::timer_clock clock(timer, clock_hz);
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
 
-  rp::gpio<registers> pins(
-      {registers(rp::base::io_bank0), registers(rp::base::pads_bank0), registers(rp::base::sio)});
   rp::i2c_master controller(registers(rp::base::i2c1), resets, rp::block_reset::i2c1,
-                            rp::gpio_i2c_lines(pins, 2, 3), delay, clock_hz, 400'000);
+                            rp::gpio_i2c_lines(gpio, 2, 3), clock, clock_hz, 400'000);
   if (!controller.open())
-    return false;
+    return "the thermometer's bus did not start";
+  vtr::serial_bus::i2c_device chip(controller, 0x48);
+  vtr::ti::tmp117::sensor sensor(chip, clock);
+  auto button = pins.template take_input<4>(vtr::gpio::pull::up);
+  if (!button)
+    return "the button's pin cannot be used";
 
-  // From here on, as on the bench.
-  vtr::serial_bus::i2c_device bus(controller, 0x48);
-  vtr::ti::tmp117::sensor sensor(bus, delay);
-  while (true) {
-    const auto found = sensor.probe(); // each time: the sensor may have been away
-    const auto reading = found ? sensor.measure() : std::unexpected(found.error());
-    show(reading ? std::optional(reading->celsius()) : std::nullopt);
-    delay.wait_us(1'000'000);
-  }
+  vtr::exec::run(time, guard(time, sensor, *button, lamp, say), pins);
+  return "the lamp's program ended";
+}
+
+// Lights the lamp before all else. It stays on when something does not start.
+[[noreturn]] void lamp_on_pico2(void (*say)(const char*)) {
+  const registers resets(rp::base::resets);
+  const bool there = rp::resets<registers>(resets).release(
+      rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0));
+  rp::gpio<registers> gpio(
+      {registers(rp::base::io_bank0), registers(rp::base::pads_bank0), registers(rp::base::sio)});
+  rp::gpio_bank pins(gpio);
+  auto lamp = pins.take_output<17>(true);
+  say(there && lamp ? run_guard(resets, gpio, pins, *lamp, say) : "the lamp's pin did not start");
+  for (;;)
+    vtr::cortex_m::cpu::wfi(); // the lamp keeps its pin
 }
 ```
 
-The build compiles this for the chip, with `vtr::rp2350` and `vtr::regs` linked too. It
-does not make an image, which also needs start-up code and a memory map, and this has not
-run on a chip yet.
+The lamp's pin comes first and is kept to the end, so the lamp is lit from the first
+moment, and stays lit when a part of the board does not start. `say` is told which.
 
-For a chip that `hal/` does not know, write two classes. `delay` has
-`wait_us(n) noexcept`. `controller` has `write_read(address, write, read) noexcept` and
-returns a `serial_bus::bus_result<void>`: it sends `write`, then a repeated start, then
-fills `read`, which is empty when there is nothing to read. It must come back with an
+The build compiles this for the chip, with `vtr::rp2350`, `vtr::cortex_m`, `vtr::gpio` and
+`vtr::executor` linked too. It does not make an image, which also needs start-up code and
+a memory map, and this has not run on a chip yet.
+
+On the bench the same lamp goes through what can happen to it: the sensor is plugged in
+late, it gets warm, the button is pressed, held and then fails, and the sensor comes off.
+
+<!-- output: examples/ti_lamp.out -->
+```text
+      nobody answers at this address: check the wiring and the address pins
+ 0 s: 25.0 C, the lamp is on
+      the device has nothing to read yet
+ 1 s: 25.0 C, the lamp is on
+ 2 s: 25.0 C, the lamp is off
+ 3 s: 30.5 C, the lamp is on
+ 4 s: 30.5 C, the lamp is off
+ 5 s: 30.5 C, the lamp is off
+ 6 s: 30.5 C, the lamp is on
+ 7 s: 25.0 C, the lamp is off
+      the pin was switched off for waiting while a task waited
+ 8 s: 25.0 C, the lamp is off
+      nobody answers at this address: check the wiring and the address pins
+ 9 s: 25.0 C, the lamp is on
+10 s: 25.0 C, the lamp is off
+```
+
+To read the sensor alone on a chip that `hal/` does not know, write two classes. `delay`
+has `wait_us(n) noexcept`. `controller` has `write_read(address, write, read) noexcept`
+and returns a `serial_bus::bus_result<void>`: it sends `write`, then a repeated start,
+then fills `read`, which is empty when there is nothing to read. It must come back with an
 error when the bus hangs, because the driver cannot end a transfer for it.
 
 What the wires need:

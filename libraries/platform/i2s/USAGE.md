@@ -111,7 +111,8 @@ the delay between your function and the ear. The memory must outlive the control
 reads it, so declare it first.
 
 `play` goes on until the port is stopped or fails, or until you request the token that you
-gave it last, and returns which. That token leaves the port open for the next sound.
+gave it last, and returns which. That token leaves the port open for the next sound, and a
+`record` that runs beside it on the same port goes on.
 
 Nothing is allocated for a block. When it starts, `play` takes the frames of five
 coroutines from the heap: about 600 bytes on a Cortex-M33, and at most 1.3 KB on a 64-bit

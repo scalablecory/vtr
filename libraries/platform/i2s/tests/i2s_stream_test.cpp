@@ -59,8 +59,19 @@ struct bench {
   }
   template <class T>
   T run(task<T> work) {
-    return exec::run(time, std::move(work), world, controller);
+    world.after(milliseconds(2000), [this, run = runs] {
+      if (run != runs)
+        return; // that one ended long ago
+      stuck = true;
+      port.stop();
+    });
+    T got = exec::run(time, std::move(work), world, controller);
+    ++runs;
+    CHECK(!stuck); // what goes on for ever is ended by the stop above
+    return got;
   }
+  int runs = 0;
+  bool stuck = false;
   // As if the program had done something else for a while.
   void busy(int ms) { controller.advance_to(controller.now() + milliseconds(ms)); }
 };
@@ -139,7 +150,7 @@ TEST_CASE("i2s stream: what is heard is shown once, in order, in 32-bit full sca
 TEST_CASE("i2s stream: a player that is late is told so once, by the next block") {
   bench b;
   std::vector<bool> gaps;
-  b.world.after(milliseconds(75), [&b] { b.stop.request_cancel(); });
+  b.world.after(milliseconds(135), [&b] { b.stop.request_cancel(); }); // each half again
   (void)b.run(i2s::play(
       b.port, b.memory,
       [&](i2s::frames block) {
@@ -148,7 +159,7 @@ TEST_CASE("i2s stream: a player that is late is told so once, by the next block"
           b.busy(30); // the other half has only 10 ms to play
       },
       b.stop.token()));
-  REQUIRE(gaps.size() >= 6);
+  REQUIRE(gaps.size() >= 9);
   int told = 0;
   for (const bool gap : gaps)
     told += gap ? 1 : 0;
@@ -182,7 +193,7 @@ TEST_CASE("i2s stream: a listener that is late is told how the block came after 
 
 TEST_CASE("i2s stream: what the function leaves out is silence, also behind a break") {
   bench b;
-  b.world.after(milliseconds(25), [&b] { b.stop.request_cancel(); });
+  b.world.after(milliseconds(35), [&b] { b.stop.request_cancel(); });
   int block_number = 0;
   (void)b.run(i2s::play(
       b.port, b.memory,
@@ -191,26 +202,27 @@ TEST_CASE("i2s stream: what the function leaves out is silence, also behind a br
         ++block_number;
         int at = 0;
         for (stereo& frame : block) {
-          if (block_number == 1)
+          if (block_number <= 2) {
             frame = {1 << 16, 1 << 16};
-          else if (at == 0)
+            continue;
+          }
+          ++at; // from the third block on, which is where the first one was: 2, nothing, 3
+          if (at == 1)
             frame = {2 << 16, 2 << 16};
-          if (block_number > 1 && ++at == 2)
+          if (at == 3) {
+            frame = {3 << 16, 3 << 16};
             break;
+          }
         }
       },
       b.stop.token()));
-  REQUIRE(b.far.played.size() >= 960);
-  int ones = 0, twos = 0, rest = 0;
-  for (std::size_t i = 0; i < 960; ++i) {
-    const std::int32_t left = b.far.played[i].left;
-    ones += left == 1 ? 1 : 0;
-    twos += left == 2 ? 1 : 0;
-    rest += left == 0 ? 1 : 0;
-  }
-  CHECK_EQ(ones, 480);
-  CHECK_EQ(twos, 1);
-  CHECK_EQ(rest, 479);
+  std::vector<stereo> wanted(960, stereo{1, 1});
+  wanted.resize(1440);
+  wanted[960] = {2, 2};
+  wanted[962] = {3, 3};
+  REQUIRE(b.far.played.size() >= wanted.size());
+  b.far.played.resize(wanted.size());
+  CHECK(b.far.played == wanted);
 }
 
 TEST_CASE("i2s stream: it ends with what ended it, and nothing is left in the port") {
@@ -254,6 +266,29 @@ TEST_CASE("i2s stream: a stop leaves the port open, and the next sound begins wi
   CHECK(b.far.played.size() > before);
 }
 
+TEST_CASE("i2s stream: a stopped player leaves the listener on the same port alone") {
+  bench b;
+  b.world.after(milliseconds(33), [&b] { b.stop.request_cancel(); });
+  io::cancel_source later;
+  b.world.after(milliseconds(95), [&later] { later.request_cancel(); });
+  error played{}, heard{};
+  int blocks = 0;
+  const auto play = [&]() -> task<void> {
+    played = co_await i2s::play(b.port, b.memory, [](i2s::frames) {}, b.stop.token());
+  };
+  const auto record = [&]() -> task<void> {
+    heard = co_await i2s::record(
+        b.port, std::span(b.bytes).last(twenty_ms), [&](i2s::heard) { ++blocks; }, later.token());
+  };
+  const auto both = [&]() -> task<int> {
+    co_await when_all(play(), record());
+    co_return blocks;
+  };
+  CHECK_EQ(b.run(both()), 9); // of 10 ms each
+  CHECK_EQ(played, error::canceled);
+  CHECK_EQ(heard, error::canceled);
+}
+
 TEST_CASE("i2s stream: nothing is asked for or played with a stop that was there before") {
   bench b;
   b.stop.request_cancel();
@@ -290,7 +325,10 @@ TEST_CASE("i2s stream: another number of channels, and a memory for one frame, a
   CHECK_EQ(four.run(i2s::play(four.port, four.memory, silent)), error::unsupported);
   CHECK_EQ(four.run(i2s::record(four.port, four.memory, [](i2s::heard) {})), error::unsupported);
   bench b;
-  CHECK_EQ(b.run(i2s::play(b.port, b.memory.first(7), silent)), error::invalid_argument);
+  int asked = 0;
+  CHECK_EQ(b.run(i2s::play(b.port, b.memory.first(7), [&](i2s::frames) { ++asked; })),
+           error::invalid_argument);
+  CHECK_EQ(asked, 0);
   b.world.after(milliseconds(1), [&b] { b.stop.request_cancel(); });
   CHECK_EQ(b.run(i2s::play(b.port, b.memory.first(8), silent, b.stop.token())), error::canceled);
 }

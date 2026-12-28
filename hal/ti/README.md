@@ -36,8 +36,10 @@ API:
 
 Examples: `examples/ti_thermometer.cpp` (a TMP117 read, waiting), `examples/ti_loop.cpp`
 (read from a program's own loop), `examples/ti_voltage.cpp` (the DAC8830 set in volts),
-`examples/ti_faults.cpp` (each failure and what to do about it), `examples/ti_board.cpp`
-(the TMP117 on an RP2350's I2C block; compiled for the chip, never run on one).
+`examples/ti_faults.cpp` (each failure and what to do about it), `examples/ti_lamp.hpp` (a
+lamp that warns of heat, with a button), `examples/ti_lamp.cpp` (on models, through its
+faults), `examples/ti_lamp_pico2.cpp` (on a Raspberry Pi Pico 2; compiled for the chip,
+never run on one).
 
 Untrusted input: the TMP117's register bytes, fuzzed by `ti_tmp117_fuzz`.
 Footprint gate: `ti_footprint`.
