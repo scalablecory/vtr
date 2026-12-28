@@ -170,9 +170,15 @@ throws. A full send queue is a value, `no_buffer_space`.
 - **An object that ends too early.** The destructor stops the device, but an exception or
   a jump past it leaves a device that writes into memory which somebody else has by then.
   Make the board and the USB port `static`.
+- **On a 3B a slow scanner can lose a digit while the program paints.** The scan is told
+  as a bad one, and never as a wrong number: whoever scans is asked to do it again.
 
 ## Not supported
 
+- To ask the scale for a weight and go on meanwhile: the UART's `put()` waits for room,
+  and the loop with it.
+- After a crash the Pi switches off, and nothing starts it again. The watchdog starts one
+  that hangs.
 - The Raspberry Pi 1, the first 2B, the Zero and the Zero W (32-bit chips), and the 4 and
   5, whose devices are elsewhere: `start()` refuses them by name.
 - The network chip of a 3B+, a LAN7800.

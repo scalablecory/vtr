@@ -281,8 +281,8 @@ lies between them. Sending is left to the UART.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `port.uart().put('S')` breaks 4: the loop stands still while the UART is full, 87
-  microseconds for each character at 115,200 baud. Wanted:
+- "Sending: the UART's own `put()`, through `uart()`, waits for room" breaks 4: the loop
+  stands still for 87 microseconds with each character at 115,200 baud. Wanted:
   `co_await port.write("S\r\n");`.
 - Nothing here has met a real UART. Wanted: the scale of the first program on a real
   cable.

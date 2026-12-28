@@ -19,7 +19,7 @@ namespace vtr::platform {
 // The start-up (above), whose contract is raspberry_pi::start_up's.
 struct raspberry_pi_start_up {
   using memory = aarch64::noncoherent_memory;
-  clock clock;
+  platform::clock clock;
   idle_source idle;
 
   static volatile void* map_registers(std::uint64_t at, std::uint64_t size) noexcept {

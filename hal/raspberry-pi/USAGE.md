@@ -31,8 +31,30 @@ Where it works today:
 
 ## A first program
 
-The parcel counter, all of it. A barcode scanner is a USB keyboard that types a number and
-presses Enter, so any keyboard will do to try it:
+The parcel counter, all of it, in two files. The first is what the Pi starts. This
+repository's own start-up is one line of it, `raspberry_pi_start_up`:
+
+<!-- example: examples/parcel_counter_pi.cpp -->
+```cpp
+// The parcel counter as the image that a Raspberry Pi's firmware starts, on this project's own
+// start-up. platforms/aarch64-kernel makes it and boots it on QEMU's raspi3b; no real Pi has.
+#include "parcel_counter.hpp"
+#include <vtr/core/failure.hpp>
+#include <vtr/platform/platform.hpp>
+#include <vtr/platform/raspberry_pi.hpp>
+
+int vtr::platform::app_main() noexcept try {
+  static pi::computer<raspberry_pi_start_up> computer;
+  parcel_counter(computer); // until the power is off
+  return 0;
+} catch (const vtr::failure& failed) { // no part of it runs yet, and there may be no screen
+  print("The parcel counter does not start: %s\n", failed.what());
+  return 1;
+}
+```
+
+The second is the device, `parcel_counter.hpp`. A barcode scanner is a USB keyboard that
+types a number and presses Enter, so any keyboard will do to try it:
 
 <!-- example: examples/parcel_counter.hpp#parcels -->
 ```cpp
@@ -180,30 +202,7 @@ buffer of 2 KB. After that, scanning allocates nothing that lasts.
 Link `vtr::raspberry-pi`, `vtr::executor` and `vtr::pools`, and for the models
 `vtr::simulation`.
 
-[In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
-library.
-
-## Boot it
-
-This is the rest of the program. This repository's own start-up is one line of it,
-`raspberry_pi_start_up`:
-
-<!-- example: examples/parcel_counter_pi.cpp#boot -->
-```cpp
-#include "parcel_counter.hpp"
-#include <vtr/core/failure.hpp>
-#include <vtr/platform/platform.hpp>
-#include <vtr/platform/raspberry_pi.hpp>
-
-int vtr::platform::app_main() noexcept try {
-  static pi::computer<raspberry_pi_start_up> computer;
-  parcel_counter(computer); // until the power is off
-  return 0;
-} catch (const vtr::failure& failed) { // no part of it runs yet, and there may be no screen
-  print("The parcel counter does not start: %s\n", failed.what());
-  return 1;
-}
-```
+### Boot it
 
 1. In `platforms/aarch64-kernel/CMakeLists.txt` stands `vtr_kernel_image(NAME
    parcel_counter_pi SOURCES parcel_counter_pi.cpp DEPS aarch64-kernel raspberry-pi)`,
@@ -240,6 +239,9 @@ four functions:
 `pi::start_up` in [`computer.hpp`](include/vtr/raspberry_pi/computer.hpp) says each in
 full, and [ours](../../platforms/aarch64-kernel/include/vtr/platform/raspberry_pi.hpp) is
 short enough to copy.
+
+[In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
+library.
 
 ## Start again when it hangs
 
