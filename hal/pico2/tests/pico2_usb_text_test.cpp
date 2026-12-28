@@ -263,7 +263,9 @@ TEST_CASE("pico usb: the program after the watchdog's restart first says why the
     pico::say("up");
     board.end_program("panic: too warm\n  at main.cpp:7", milliseconds(100));
     CHECK(board.words.kept());
+    CHECK(board.ending != nullptr);
   }
+  CHECK(board.ending == nullptr);    // the part is gone, and nobody asks it any more
   for (unsigned n = 0; n < 2; ++n) { // the second restart comes after somebody has read them
     board.restart_by_watchdog();
     text_list computer(board.chip(), pico::usb_text);
@@ -370,6 +372,22 @@ TEST_CASE("pico usb: the words of another build are told as another program's") 
   // Its own end is of more use to it.
   CHECK_EQ(seen_after({{1, "panic: of the old one"}, {2, "panic: of the new one"}}, 2),
            "[said before the board started anew:]\r\npanic: of the new one\r\n");
+}
+
+TEST_CASE("pico usb: a program whose own end replaces another's words says each once") {
+  slow_pico board;
+  board.words.begin(1);
+  board.words.add("panic: of the old one\n");
+  board.build = 2;
+  visit one;
+  sim_computer pc(board.usb);
+  pc.begin(come(pc, one));
+  text_list computer(board.chip(), pico::usb_text);
+  (void)computer.start();
+  board.end_program("panic: of the new one", milliseconds(600));
+  CHECK(pc.ended());
+  CHECK_EQ(one.seen, "panic: of the new one\r\n");
+  CHECK_EQ(board.faults(), 0u);
 }
 
 TEST_CASE("pico usb: a timer that stops while somebody reads does not hold the program") {

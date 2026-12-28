@@ -211,7 +211,7 @@ Nobody has seen these; each is an assumption of the code or a promise that is no
   text beside a sound; `stop()`, the computer's end, a panic, the watchdog's and a
   debugger's restart and a later part that fails, each in the middle of a sound; other
   pins, rates and widths; what a list refuses.
-- `pico2_usb_text_test` (20 cases): a simulated computer meets the board and reads what
+- `pico2_usb_text_test` (21 cases): a simulated computer meets the board and reads what
   was said before and after it opened the port; a slow reader, one who stops, and one
   beside a sound and a watchdog; a start that fails, and a timer that stops; a panic's
   words, read at once and after the watchdog's restart, of the first of several ends, of
