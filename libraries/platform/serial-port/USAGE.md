@@ -153,7 +153,7 @@ parcel 19: no label, the serial port sends nothing
   the other has its answer.
 - **It asks when nothing has come for a tenth of a second,** so that no rest of an answer
   is taken for the next one. A program that asks once a second does not notice. One that
-  asks as fast as it can gets about eight answers a second.
+  asks as fast as it can gets about eight answers a second, not ten or more.
 - **`write` sends all of the text, and your loop goes on meanwhile.** At 9600 baud a
   character takes a millisecond. It ends when the last one has left the pin. Two tasks may
   write: each text goes out whole, one after the other.

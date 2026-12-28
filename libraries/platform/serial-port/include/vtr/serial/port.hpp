@@ -172,9 +172,14 @@ public:
   // A question goes out only on a quiet wire that owes nothing: when the question before has its
   // answer or its patience is over, also when that one's task is gone, and when nothing has come
   // for line_pause() (or line_rules::pause). What came until then is thrown away: old lines, the
-  // second line of an answer, what a device sends behind a line's end. So it asks some eight times
-  // a second at most. The bound: the patience of the question before, then line_pause() and its own
-  // patience until the wire is quiet, then its patience again.
+  // second line of an answer, what a device sends behind a line's end.
+  //
+  // THE PAUSE LIMITS HOW OFTEN A DEVICE CAN BE ASKED: 100 ms lie between an answer and the next
+  // question, also when all was well, since the port cannot know that the answer has no second
+  // line. A device that takes 20 ms at 9600 baud is asked eight times a second at most, not ten. A
+  // program that leaves 100 ms between its questions by itself waits for nothing. The longest wait:
+  // the patience of the question before, then line_pause() and its own patience until the wire is
+  // quiet, then its patience again.
   //
   // A line has no name on it. What the port cannot tell from the answer:
   //  - a line that the device sends by itself, behind the question or while it goes out. A device
