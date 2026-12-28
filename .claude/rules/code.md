@@ -52,7 +52,11 @@ Advice, but for the bullets that name their check.
   plain functions. A new await inside a coroutine likewise costs one copy per call site of
   that coroutine: at the first build, list the largest Clang frame of a program that
   selects the feature, not only of one that does not. `tools/frames/frames.py check` holds
-  a component to its budgets (`http`'s `tests/frames.json`).
+  a component to its budgets (`http`'s `tests/frames.json`). GCC for a microcontroller
+  keeps room for every `co_await` in the code, whether or not two are ever live together:
+  a driver that reads several registers does it with one await in a loop, whose next step
+  a plain function gives (`tmp117_thermometer.hpp`: 368 bytes, not 744). That is a small
+  state machine, so only where many tasks hold the driver or memory is short.
 - A feature added to a shared hot function behind `if constexpr` adds branches; it does
   not restructure the existing code, or a build without the feature changes too. Diff the
   unselected image's footprint before testing, on linux-gcc as well as Clang: GCC at

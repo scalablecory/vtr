@@ -64,7 +64,8 @@ to 4). This file is how tests are written here.
   only by count.
 - A predicate over addresses or ranges is tested at the last value inside and the first
   outside, both placed by the test. Code that accepts a range (packet or block sizes) is
-  also run at the smallest accepted value, not only the usual ones.
+  also run at the smallest accepted value, not only the usual ones, and a limit with a
+  value that wraps to a good one in the next smaller type.
 - A test that injects a fault also checks something only the fault can cause. A test that
   something does not happen has a twin in the same fixture in which it does.
 - A call with modes has a table of modes against faults before its cases. A state that
@@ -282,8 +283,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
   its reason in `why`; `--spec` passes on it and fails once something kills it.
 - `--append-to SPEC` writes killed mutations into a spec: one given by `--from`, `--to`
   and `--why`, or a list, `--spec PROPOSED.json`, each entry with its own `why`, over one
-  baseline. `--union SPEC` resolves a merge conflict in one by keeping both sides'
-  entries.
+  baseline (`--skip-proven` appends what is proven already without a second run).
+  `--union SPEC` resolves a merge conflict in one by keeping both sides' entries.
 - `--check-spec` prints `[WARNING]` for a `to` that leaves a name unused and for a `from`
   that moved to another function; it fails nothing. Read the warnings of the specs you
   changed.

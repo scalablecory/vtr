@@ -529,13 +529,16 @@ Done:
   oracle's path rather than its included files: web-host headers every twin includes made
   most of hello-web's spec count as affected (3.7 to 23.6 h). (12g j display,
   2026-12-26.)
-- [ ] **A51.** A closing selection that fits the tier: `mutate.py --spec F --near-hunks N
-  --since BASE` (entries the branch did not add whose quoted line lies within N lines of a
-  changed hunk) and `--only never-ran`, each ending "M of N" with the reason for every entry
-  left out. `--since origin/main --skip-proven` selected all 307 of http2's entries (27 to
-  112 min), since per-item runs had proven entries at uncommitted code; a scratch script's
-  near-hunk selection took 68 over three specs and found the one survivor. (Phase 11 review
-  fixes, 2026-12-26.)
+- [ ] **A51.** A closing selection that fits the tier:
+  `mutate.py --spec F --near-hunks N --since BASE` (entries the branch did not add whose
+  quoted line lies within N lines of a changed hunk) and `--only never-ran`, each ending
+  "M of N" with the reason for every entry left out. `--since origin/main --skip-proven`
+  selected all 307 of http2's entries (27 to 112 min), since per-item runs had proven
+  entries at uncommitted code; a scratch script's near-hunk selection took 68 over three
+  specs and found the one survivor. (Phase 11 review fixes, 2026-12-26.) Again on
+  2026-12-27: a change to `hal/rp2350` and shared headers selected 14,158 entries, over 14
+  hours, and the worker chose by hand. What is left out is printed as a list. (The Pico
+  2's self-review.)
 - [ ] **A52.** `mutate.py --indices --match TEXT`: the indices of a spec's entries whose
   quoted line or oracle holds TEXT, to rerun those a split moved. (Phase 11 leftovers
   self-review, 2026-12-27.)
@@ -1014,6 +1017,9 @@ Done:
   a Pi in a screenful, 2026-12-27.)
   - [x] What takes seconds of a gate is in `precheck`, and it names every other step that the
     change needs with its command, and what it had nothing to look at for.
+- [ ] **C82.** `tools/frames/frames.py list --image PRESET TARGET` tells the frames of an
+  image. A worker compiled its object again by hand, with `-g`, several times. (From the
+  self-review of a Pico 2 in one object, 2026-12-27.)
 
 ## D. footprint.py and image sizes
 

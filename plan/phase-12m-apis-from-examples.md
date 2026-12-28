@@ -3283,6 +3283,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                   and pins running after a debugger's restart.
                   `rp2350::end_earlier_program`, which the Pico 2's start-up calls, is
                   written for both.
+            - [ ] `sim_space::add` of `regs` says `false` when its slots are full, and the
+                  Pico's models did not look: a register was missing without a word. It
+                  panics, or the answer cannot be passed over.
+            - [ ] `rp2350::clocks::buses` is a struct of buses that eight callers fill; a
+                  new field changed them all. Wanted: it is made from the chip.
             - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
             - [ ] Text over the USB cable that powers the board: the tree has no USB
                   device stack, so a program's text needs a USB-to-serial adapter.
