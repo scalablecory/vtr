@@ -135,11 +135,14 @@ public:
   // stop has begun to wait for room, since the last take.
   bool heard() noexcept {
     heard_end_ = !has_senders();
+    // Taken at each ring, so that it does not stay for a job that comes later.
+    const bool unstoppable = never_asked_.load(std::memory_order_relaxed) &&
+                             never_asked_.exchange(false, std::memory_order_relaxed);
     if (stuck_.load(std::memory_order_acquire) == 0)
       return false;
     if (ring_.full()) {
       owed_ = true; // the next take rings
-      return never_asked_.exchange(false, std::memory_order_relaxed);
+      return unstoppable;
     }
     let_in();
     return false;
@@ -173,12 +176,12 @@ private:
       const std::uint32_t before = room_.load(std::memory_order_acquire);
       if (waiting.asked_to_stop())
         return false;
-      if (waiting.never_asked())
-        never_asked_.store(true, std::memory_order_relaxed);
       stuck_.store(1, std::memory_order_release);
       const send_outcome outcome = try_send(value); // room that was made before is found here
       if (outcome != send_outcome::full)
         return outcome == send_outcome::sent;
+      if (waiting.never_asked())
+        never_asked_.store(true, std::memory_order_relaxed); // the next line's ring takes it
       ring_bell(); // the loop then knows that somebody waits
       A::wait(room_, before);
     }
@@ -193,7 +196,6 @@ private:
       A::notify_all(ringing_);
   }
   void let_in() noexcept {
-    never_asked_.store(false, std::memory_order_relaxed);
     stuck_.store(0, std::memory_order_relaxed);
     move_room();
   }

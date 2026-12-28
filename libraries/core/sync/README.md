@@ -207,7 +207,7 @@ each in the frame of its task. `run_with_copies` allocates once.
   real threads, and under TSan on linux-tsan.
 - `sync_model_test` (6 cases): the checker itself finds a lost update and a deadlock, its
   search ends when threads wait in a loop, and it refuses a scenario it cannot replay.
-- `sync_mailbox_test` (16 cases) and `sync_workers_test` (17 cases): each end, stop and
+- `sync_mailbox_test` (16 cases) and `sync_workers_test` (19 cases): each end, stop and
   failure of a box and of a crew at each moment, with real threads, also under TSan.
 - `sync_mail_model_test` (6 cases, three shards): the block that a box shares with two
   senders, in every schedule with up to 2 preemptions, also under TSO.
