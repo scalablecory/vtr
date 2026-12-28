@@ -160,7 +160,7 @@
   "why": "a receive on or pending at a closed socket throws state_conflict (closed)"
  },
  {
-  "file": "libraries/net/netstack/include/vtr/net/stack.hpp",
+  "file": "libraries/net/netstack/include/vtr/net/udp_sockets.hpp",
   "from": "      return io::raise_failures(std::move(result), &io::is_datagram_outcome);",
   "to": "      return std::move(result);",
   "test": "netstack_test",
@@ -168,7 +168,7 @@
   "why": "a send's failures throw"
  },
  {
-  "file": "libraries/net/netstack/include/vtr/net/stack.hpp",
+  "file": "libraries/net/netstack/include/vtr/net/udp_sockets.hpp",
   "from": "      return io::raise_failures(std::move(result), &io::is_datagram_outcome);",
   "to": "      return io::raise_failures(std::move(result), &io::is_outcome);",
   "test": "netstack_test",

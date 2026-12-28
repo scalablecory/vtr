@@ -28,7 +28,8 @@ program that has an operating system. [USAGE.md](USAGE.md) shows it in use.
 - Several stacks on several cores sharing one address, a frame steered to its core.
 
 API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`, `tcp_stream`, `tcp_listener`,
-`udp_socket`, `udp6_socket`, `tcp6_stream`, `tcp6_listener`), `vtr/net/stack_config.hpp`
+`tcp6_stream`, `tcp6_listener`; `udp_socket` and `udp6_socket` from
+`vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp`
 (`stack_config`, `stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`,
 `ipv6_config`), `vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`),
 `vtr/net/device.hpp` (`attach_device`, `receive_loop`, `steered_receive_loop`),
@@ -52,9 +53,11 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 
 ## Files
 
-- `include/vtr/net/stack.hpp`: `stack` for one interface, the sockets (`tcp_stream`,
-  `tcp_listener`, `udp_socket` and their IPv6 forms) and `protocol_stack`, which takes
-  the run its limits ask for from a page source.
+- `include/vtr/net/stack.hpp`: `stack` for one interface, the TCP sockets (`tcp_stream`,
+  `tcp_listener` and their IPv6 forms) and `protocol_stack`, which takes the run its
+  limits ask for from a page source.
+- `include/vtr/net/udp_sockets.hpp`: `udp_socket` and `udp6_socket`, which `stack.hpp`
+  includes.
 - `include/vtr/net/stack_config.hpp`: `stack_config`, `tcp_pools`, `stack_limits`,
   `stack_protocols` and `ipv6_config`.
 - `include/vtr/net/tcp_buffer_pools.hpp`: `tcp_buffer_pools<A>`, a stack's receive and

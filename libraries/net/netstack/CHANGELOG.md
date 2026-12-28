@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `udp_socket` and `udp6_socket` moved, unchanged, from `stack.hpp` into
+  `udp_sockets.hpp`, which `stack.hpp` includes: a program that includes `stack.hpp` sees
+  no change.
+Usage guide unchanged: the guide includes `stack.hpp`, which still gives both sockets.
+
 - Changed: an ICMP or ICMPv6 error quoting an echo request reaches the pings through the
   waiting awaiter's hooks (`detail::echo_hooks`, filled by `echo_code` in
   `src/stack_echo.cpp`), so `on_icmp_error` and `on_icmp6_error` of a composition that
