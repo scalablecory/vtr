@@ -2933,8 +2933,8 @@ Done:
     (`find_lost_values.cpp` there): 1244 of windows-clang's 1250 translation units, in 14
     minutes. One function has it, `take_back` in
     `hal/windows/audio-effect-windows/src/install_steps.cpp`: `last_`, the step last
-    announced, is lost when a part throws and then `progress` throws too. Read, not run:
-    an announcement would be missed or come twice, and nothing is undone twice.
+    announced, was lost when a part threw and then `progress` threw too. It keeps nothing
+    across a `try` any more, and the pass finds nothing there.
   - [ ] The other 6 did not compile alone: three tests of `crypto` that were renamed
     meanwhile, and `audio_effect_windows_night_install.cpp`, `tls`' `interop_peer.cpp` and
     `contour_dll.cpp`, whose generated files were not built.
