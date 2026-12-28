@@ -158,8 +158,7 @@ struct closed_window {
   std::uint32_t written = 0; // before the watched write
   io::completion<std::size_t> last{};
 };
-task<void> write_into_closed_window(stream_fixture& f, recording_watch& watch,
-                                    closed_window& out) {
+task<void> write_into_closed_window(stream_fixture& f, recording_watch& watch, closed_window& out) {
   auto [a, b] = co_await f.connect();
   watch.stream = &a;
   // The peer's receive ring and our send ring, 8192 bytes each: written until a write finds

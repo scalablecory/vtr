@@ -193,8 +193,8 @@ struct tcp_stream_source {
     return s->tcp_connect(to, t);
   }
   template <tcp_watch W> // the connect's wait for the SYN-ACK told to `watch`
-  watched_awaiter<stack::connect_awaiter, W> connect(io::ipv4_endpoint to,
-                                                     io::cancel_token token, W& watch) noexcept {
+  watched_awaiter<stack::connect_awaiter, W> connect(io::ipv4_endpoint to, io::cancel_token token,
+                                                     W& watch) noexcept {
     return s->tcp_connect(to, token, watch);
   }
 };

@@ -218,7 +218,6 @@ private:
   }
 
 public:
-
   // Over dual-stack streams, Happy Eyeballs (RFC 8305; the order and timing are
   // happy_eyeballs.hpp's): asks `host`'s AAAA and then its A records at once, the A
   // records' addresses mapped, and races connections to the addresses' `port`, each

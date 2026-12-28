@@ -389,8 +389,7 @@ struct heard {
   // Each connect wait's deadline, as the time from when it was told (`world`'s clock).
   sim::world* world = nullptr;
   std::vector<time::duration> connect_left;
-  static void connect_waiting(void* self, web::fetch_trace& trace,
-                              time::instant until) noexcept {
+  static void connect_waiting(void* self, web::fetch_trace& trace, time::instant until) noexcept {
     auto* h = static_cast<heard*>(self);
     h->calls.emplace_back(trace.id == 41 ? "connect waits" : "other wait");
     if (h->world != nullptr)
@@ -412,8 +411,7 @@ TEST_CASE("web fetch: a hook hears a get's start with its cause, its connection 
   web::fetched got;
   REQUIRE(t.sim.run(get_caused(t, "time.test", 8080, web::cause{12}, &got), seconds(120)));
   REQUIRE(got.status == web::fetch_status::ok);
-  CHECK(h.calls ==
-        std::vector<std::string>{"started", "connect waits", "connected", "ended"});
+  CHECK(h.calls == std::vector<std::string>{"started", "connect waits", "connected", "ended"});
   CHECK_EQ(h.parent.id, 12u);
   CHECK(h.host == "time.test");
   CHECK_EQ(h.port, 8080u);
