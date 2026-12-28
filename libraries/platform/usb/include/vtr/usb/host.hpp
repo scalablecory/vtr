@@ -49,11 +49,13 @@
 //  - a read that succeeds says that nothing was lost;
 //  - one that ends with io_failure and `in_doubt` no longer set says that a packet was, and the one
 //    after it too, which the controller threw away for its PID.
-// After two reads in doubt with no packet between them a success says nothing: two that were lost
-// leave the same PID as none. A read that answers "nothing to report" settles nothing. So a reader
-// that takes each io_failure for a loss is right, and one that wants to know counts them
-// (hid::keyboard). A packet that the device sends once more, since it did not hear that it was
-// taken, is no loss: its read ends with timed_out.
+// After two doubts with no packet between them a success says nothing: two that were lost leave the
+// same PID as none. A pipe that begins, or whose endpoint was halted, is one doubt by itself: the
+// device may not have gone back to DATA0. A read that answers "nothing to report" settles nothing.
+// A packet that the device sends once more, since it did not hear that it was taken, is no loss:
+// its read ends with timed_out, and sets `in_doubt`. So a reader that takes each io_failure for a
+// loss is right for a device that keeps to its toggle, and one that wants to know counts the doubts
+// (hid::keyboard).
 //
 // submit(t) never completes inline: the controller calls `t.on_complete(t)` from its
 // poll(), after which it no longer touches `t` (the callback may submit it again). At
@@ -97,6 +99,8 @@ struct pipe {
   // Interrupt IN, and the controller's too: the device may have sent a packet that nobody has, or
   // sends one again (the header comment). DWC2 only.
   bool in_doubt = false;
+  // The last packet surely came, since the pipe began or its endpoint was halted (the same).
+  bool settled = false;
 };
 
 constexpr pipe control_pipe(std::uint8_t address, std::uint16_t max_packet0,

@@ -323,6 +323,8 @@ TEST_CASE("hid: a halted endpoint is cleared and the keyboard reads on") {
   f.settle(time::milliseconds(100));
   CHECK_EQ(f.fn.halts_cleared, 1u);
   CHECK_EQ(f.kbd.stats().halts, 1u);
+  // Whether the keyboard's toggle went back: at its start, and after the halt.
+  CHECK_EQ(f.kbd.stats().doubts, 2u);
   CHECK_EQ(f.hc.toggle_mismatches, 0u); // DATA0 on both sides after the clear
   CHECK_EQ(f.typed(), "gh");
 }

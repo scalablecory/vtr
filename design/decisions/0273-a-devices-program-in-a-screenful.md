@@ -171,5 +171,6 @@ from the arrival now, and requires each undisturbed line.
 Only a real Pi can answer: whether the mailbox interrupts as the devicetree says (bank 0,
 number 1; the BCM2835 manual does not describe the mailbox); how the firmware fits 640 by
 360 to a display; how fast its memory takes a picture; the power supply's bits under load;
-a slow scanner behind the 3B's own hub; the PL011 at the header while the firmware gave it
-to the radio; the watchdog, which QEMU's Pi answers by starting again at once.
+a slow scanner behind the 3B's own hub, whether that hub gives a report in two parts, and
+what the controller then says (decision 0277); the PL011 at the header while the firmware
+gave it to the radio; the watchdog, which QEMU's Pi answers by starting again at once.

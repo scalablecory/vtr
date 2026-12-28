@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `usb::pipe::in_doubt` (decision 0277): after an interrupt read that failed, a controller
   that can tell says that perhaps nothing was lost, and the next packet settles it.
-  `hid::keyboard` counts such reads as `doubts` and no longer as `read_errors`, and
+  `hid::keyboard` counts such reads as `doubts` and no longer as `read_errors`, with one
+  for each start and each halt (whether the keyboard's data toggle went back too), and
   `usb::any_scanner` gives a line of which nothing was lost. `scanner_stats` has `doubts`.
   Usage guide unchanged: a scanner's program is the same, and asks less often.
 - `usb::any_scanner` gives a code that is scanned again after its Enter was lost

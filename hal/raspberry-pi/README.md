@@ -197,8 +197,10 @@ throws. A full send queue is a value, `no_buffer_space`.
   places, and the destructor.
 - `raspberry_pi_screen_test`: 7 cases: a picture and a page of text, the firmware's order
   of colors and length of a line, and each way in which there is none.
-- `raspberry_pi_parcels_test`: 8 cases: the example's screen over a silence, and with each
-  split transaction of a scan lost in turn, at four distances between two parcels; a
+- `raspberry_pi_random_scans_test`: 3 cases: random codes over a bus that is harmed at
+  random: no number is read that nobody scanned, and few are asked for again.
+- `raspberry_pi_parcels_test`: 11 cases: the example's screen over a silence, and with
+  each split transaction of a scan lost in turn, at four distances between two parcels; a
   parcel that is scanned again counts once; a scanner that cannot be read is told of.
   `kernel_parcel_counter_qemu` boots it on QEMU's Raspberry Pi 3B, types codes and reads
   the screen.

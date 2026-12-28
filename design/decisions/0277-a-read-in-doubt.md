@@ -28,8 +28,11 @@ the host waits for:
 | sent one, and did not hear that it was taken | no answer, or a late one | P, the same report | nothing |
 | sent one, and heard that it was taken | no answer, or a late one | the other | that one, and the next, which the controller drops for its PID |
 | sent one, and did not hear that it was taken | the report | the other, the same report | nothing: a repeat |
-| never changes its PID (it is broken) | the report | the other, a new report | that one: the first looks like a repeat, the second is told |
-| is halted | STALL | DATA0, after the halt is cleared | not known: told as lost |
+| never changes its PID (it is broken) | the report | the other, a new report | that one: the first looks like a repeat and is a doubt, each after it is told |
+| was asked, or was not: the start split overran its frame | an overrun | P, or the other | nothing, or that one and the next: the core does not say whether the split went out |
+| is halted | STALL | DATA0, if it went back when the halt was cleared | not known: told as lost |
+| is halted, and did not go back (it is broken, or refused the clear) | STALL | the other | that one: told as lost |
+| has just been plugged in, and did not begin at DATA0 (it is broken) | nothing yet | the other | that one: told as lost |
 | was pulled out | no answer | none comes | not known: a line begun is told as damaged |
 | any of the first five, twice, with no packet between | two reads that failed | P after none or two | not known: told as lost |
 
@@ -54,6 +57,12 @@ An answer of "nothing to say" between two reads settles nothing: the PID stays a
 
 ## Decision
 
+One rule: **a packet is dropped in silence only when the packet before it was surely
+received on this pipe since its last reset. Everything else is a doubt, and a doubt is
+told until a packet settles it.** In the driver it is one function, `judge`
+(`vtr/dwc2/detail/doubt.hpp`), the only writer of the pipe's `settled` and `in_doubt`.
+From it follow:
+
 - **1. A read in doubt still fails.** It ends with `io_failure`, as before, and the pipe
   says `in_doubt` beside it. A reader that knows nothing of doubts (a hub's, a network
   adapter's) treats it as a loss, which is right.
@@ -61,11 +70,16 @@ An answer of "nothing to say" between two reads settles nothing: the PID stays a
   that ends with `io_failure` and `in_doubt` no longer set: a packet was, and this one.
 - **3. Two doubts are a loss.** After two with no packet between them the PID is the same
   whether both lost one or neither did. The reader counts, since only it knows what came
-  between (`usb::typed_lines`).
-- **4. A repeat is no failure.** A packet that comes again with its old PID is dropped,
-  and its read ends as one that brought nothing. It leaves a doubt, so that a device that
-  never changes its PID is found.
-- **5. A halt ends a doubt as a loss.** Both sides begin at DATA0 after it.
+  between (`usb::typed_lines`). Two that it sees in one look count as two.
+- **4. A repeat is no failure.** After a packet that surely came, one with the other PID
+  is that one again: it is dropped, and its read ends as one that brought nothing. It
+  leaves a doubt that the reader counts, so that a device that never changes its PID is
+  found. After anything else such a packet is a loss.
+- **5. A pipe begins in doubt.** After a start, and after a halt, both sides should be at
+  DATA0, but nobody has seen that the device is. The first packet settles it. A device at
+  DATA0 costs nothing. The halt itself is told as a loss. If the device refuses to have
+  its halt cleared, it is still halted, and the next read says so, or it goes on with its
+  old PID, and the first packet says so.
 - **6. A canceled read may be in doubt too.** The pipe keeps that for the next one.
 - **7. Two readings that agree are a line.** After a scan that lost its Enter, and was
   told so, what comes next still counts as its rest (decision 0273, item 6), but for one
@@ -83,6 +97,20 @@ although it was whole.
 
 A single loss still costs what it did: the report, and the one after it.
 
+A person is still asked in vain when two reads are in doubt with no report between them,
+or when one is before a scanner's very first report. On a bus that harms one split in
+2,000, with 12 scans of 8 digits a run and 200 runs, the program asked 183 times for 1,147
+harms and took 2,274 of 2,400 scans. With the driver before this record it asked 455 times
+and took 2,017. Splits served in the interrupt handler would end only the late ones among
+what is left.
+
+A hub may give a report in two parts, when it crosses the end of a microframe: the first
+with the PID MDATA. Neither Linux's `dwc2` nor FreeBSD's `dwc_otg` looks for that on an
+interrupt endpoint, and no public text says what the core reports. If it hands over the
+first part alone, the report is short: `hid::keyboard` counts it as `bad_reports`, and
+the scan is asked for again. If it calls the PID wrong, that is a doubt or a loss. Neither
+gives a wrong number. Not handled, since nothing here can show it; a real Pi has to.
+
 Item 7 passes half a number in one case: the number is six characters or more, then what
 was lost, then the same characters again to its end, and whoever types it stops for a
 second just there. With one key lost, a number of 13 digits is so once in a million,
@@ -93,14 +121,21 @@ We revisit item 3 when a device shows that it is asked in vain too often.
 
 ## Evidence
 
-`dwc2_doubt_test` runs each row of the table, and every order of three of nine fates of a
-read, with a report or none before each of five reads: 23,328 runs, in none of which a
-report was missing without the reader knowing. `raspberry_pi_parcels_test` harms each
-split transaction of two scans in turn, singly and in pairs, with one scanner and two. In
-its case "whoever is asked once scans once more", somebody scans three parcels and scans
-again when asked: whichever split is lost or late, that is once at most.
-`usb_any_scanner_test` cuts a number of 20 digits at each of them.
+`dwc2_doubt_test` runs the rows of the table, and every order of three of eleven fates of
+a read, with a report or none before each of five reads: 42,592 runs, in none of which a
+report was missing without the reader knowing. `raspberry_pi_random_scans_test` scans
+random codes while the bus is harmed at random, halts, unplugged scanners and ones whose
+PID never goes back among it, and reads no number that nobody scanned: 60 runs in the
+test, 300 tried. An earlier form of items 4 and 5, which took a pipe to be sound at its
+start and after a halt, gave a number without its first digits at the eighth run.
+`raspberry_pi_parcels_test` harms each split transaction of two scans in turn, singly and
+in pairs, with one scanner and two. In its case "whoever is asked once scans once more",
+somebody scans three parcels and scans again when asked: whichever split is lost or late,
+that is once at most. `usb_any_scanner_test` cuts a number of 20 digits at each of them.
 
 The model of the hub had an error that hid the row "heard that it was taken": an answer
 that was lost on its way to the controller was kept for the next read, as no hub does
-(USB 2.0, 11.18: a transaction translator drops it at the frame's end).
+(USB 2.0, 11.18: a transaction translator drops it at the frame's end). It had two more: a
+scanner that was plugged in again behind the hub kept its old PID, and a control packet
+that failed between the hub and the device was gone, where a hub sends it again by itself
+(11.17.1).

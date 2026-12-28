@@ -292,8 +292,8 @@ void harm_each(bool two, fault what, vtr::time::duration gap, int second = 0) {
   CHECK(nth >= (two ? 48 : 30) - second);
   if (what == fault::late || what == fault::unanswered)
     CHECK(told >= nth / 2); // else this has harmed nothing
-  else
-    CHECK_EQ(told, 0);
+  else // the first of all may be: nobody knows yet whether the scanner began where the driver did
+    CHECK(told <= (what == fault::never_asked ? 1 : 0));
 }
 
 // One parcel after the other, each scanned until it is on the list: again only when the screen

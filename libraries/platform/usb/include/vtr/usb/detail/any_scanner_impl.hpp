@@ -42,11 +42,11 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
     of.in_doubt = false; // nothing was lost
   }
   of.packets = packets;
-  if (seen.doubts != of.doubts) {
-    stats.doubts += seen.doubts - of.doubts;
+  if (const std::uint64_t more = seen.doubts - of.doubts; more != 0) {
+    stats.doubts += more;
     of.doubts = seen.doubts;
     // After two of them the next packet's PID is the same whether both lost a report or neither.
-    if (std::exchange(of.in_doubt, true)) {
+    if (std::exchange(of.in_doubt, true) || more > 1) {
       ++stats.faults;
       fault(of, timers.now());
     }

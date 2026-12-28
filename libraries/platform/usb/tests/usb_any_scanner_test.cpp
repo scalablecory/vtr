@@ -5,8 +5,10 @@
 
 #include <array>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/any_scanner.hpp>
 
@@ -615,6 +617,64 @@ TEST_CASE("usb any_scanner: a line that fits exactly waits, one whose Enter does
     co_await on.sleep(seconds(60));
     CHECK_EQ(on.part.stats().no_room, 2u);
   }(b));
+}
+
+namespace {
+
+// A keyboard of which a test says what its driver has counted.
+struct counted_keyboard {
+  usb::hid::keyboard_stats counted{};
+  std::vector<usb::hid::key_event> keys{};
+  [[nodiscard]] const usb::hid::keyboard_stats& stats() const noexcept { return counted; }
+  std::optional<usb::hid::key_event> next() {
+    if (keys.empty())
+      return std::nullopt;
+    const auto key = keys.front();
+    keys.erase(keys.begin());
+    return key;
+  }
+  void press(std::uint8_t usage) {
+    ++counted.reports;
+    keys.push_back({usage, true, 0, 0});
+  }
+};
+struct still_clock {
+  time::instant at{};
+  [[nodiscard]] time::instant now() const noexcept { return at; }
+};
+
+} // namespace
+
+TEST_CASE("usb any_scanner: two doubts are a loss, also when both are seen in one look") {
+  constexpr std::uint8_t digit = 0x1e, line_end = 0x28;
+  for (const unsigned doubts : {1u, 2u, 3u})
+    for (const bool at_once : {false, true}) {
+      usb::typed_lines lines;
+      usb::typed_lines::part of;
+      counted_keyboard keys;
+      still_clock clock{time::instant{} + seconds(100)};
+      const auto look = [&] { lines.take(of, usb::socket{}, keys, clock); };
+      for (const std::uint8_t usage : {digit, digit}) {
+        keys.press(usage);
+        look();
+      }
+      for (unsigned n = 0; n < doubts; ++n) {
+        ++keys.counted.doubts;
+        if (!at_once)
+          look();
+      }
+      look();
+      for (const std::uint8_t usage : {digit, line_end}) {
+        keys.press(usage);
+        look();
+      }
+      std::array<char, 40> room{};
+      const auto line = lines.next(room);
+      REQUIRE(line.has_value());
+      CHECK_EQ(line->good(), doubts == 1);
+      CHECK_EQ(lines.stats.doubts, std::uint64_t{doubts});
+      lines.gone(of);
+    }
 }
 
 TEST_CASE("usb any_scanner: forget() leaves only what is typed from then on") {

@@ -25,13 +25,12 @@
 //    (sim_tt.hpp) and halts: ACK, NYET, NAK, or how the packet ended. An interrupt endpoint's
 //    waits for a microframe of ODDFRM's parity. A full- or low-speed device behind a
 //    high-speed hub that is spoken to without a split is a violation.
-// The model keeps every endpoint's data toggle as a device does (DATA0 after
-// configuration and after CLEAR_FEATURE(ENDPOINT_HALT), flipped by each packet it
-// accepts) and records a packet whose PID is not the one expected: the toggle the driver
-// tracks is checked by every transfer. A packet to a low-speed device without
-// HCCHAR.LSPDDEV (or the reverse) is a recorded violation and a transaction error.
-// Faults: `disable_port` (the port disabled with the device attached), `frozen` channels
-// (never move, halt or see CHDIS), and the switches below.
+// The model keeps every endpoint's data toggle as a device does (DATA0 after a reset, its hub
+// port's too, after configuration and after CLEAR_FEATURE(ENDPOINT_HALT), flipped by each packet it
+// accepts) and records a packet whose PID is not the one expected: the toggle the driver tracks is
+// checked by every transfer. A packet to a low-speed device without HCCHAR.LSPDDEV (or the reverse)
+// is a recorded violation and a transaction error. Faults: `disable_port` (the port disabled with
+// the device attached), `frozen` channels (never move, halt or see CHDIS), and the switches below.
 //
 // DMA addresses are host pointers; every access the model makes is checked against the
 // driver's mappings (host_dma), and a violation is recorded. Written from the core's
@@ -120,6 +119,8 @@ public:
   std::uint8_t busy_control = 0;  // the device at this address NAKs on endpoint 0
   unsigned miss_acks = 0; // the next N bulk or interrupt IN packets are sent again, with their PID:
                           // the device did not hear that they were taken
+  bool keeps_toggles = false; // no reset, configuration or CLEAR_FEATURE behind a hub sets a
+                              // device's data toggles back
   std::uint64_t packets = 0, naks = 0, toggle_mismatches = 0, halts_by_disable = 0;
   unsigned max_enabled = 0;
   std::uint64_t repeats = 0; // INs with the other data PID than the driver asked for

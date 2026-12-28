@@ -54,16 +54,17 @@ Only this model covers splits: QEMU's DWC2 ignores HCSPLT.
 
 ## dwc2_doubt_test
 
-`tests/dwc2_doubt_test.cpp`, five cases (linux-gcc, linux-clang, linux-asan), over the
+`tests/dwc2_doubt_test.cpp`, six cases (linux-gcc, linux-clang, linux-asan), over the
 same bed (`split_bed.hpp`): whether a reader of a keyboard's endpoint knows that a report
 is missing (`usb::pipe::in_doubt`; the table is in decision 0277).
 
-- Each of eight ways in which a read fails, with a report to send and with none, and with
+- Each of ten ways in which a read fails, with a report to send and with none, and with
   and without idle reads after it.
-- Every order of three of nine fates of a read, with every choice of which of five reads
-  finds a report: 23,328 runs. No report is missing without the reader knowing.
-- A device that never changes its data PID; a halted endpoint; and on the root port,
-  without a split, a broken packet and one that is sent again.
+- Every order of three of eleven fates of a read, with every choice of which of five reads
+  finds a report: 42,592 runs. No report is missing without the reader knowing.
+- A device that never changes its data PID, and one that is not where the driver begins,
+  after a halt and at the start of a pipe; and on the root port, without a split, a broken
+  packet and one that is sent again.
 
 ## dwc2_next_port_test
 

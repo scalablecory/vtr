@@ -68,11 +68,12 @@ struct tt_model {
     }
   };
   // --- faults ------------------------------------------------------------------------------
-  std::uint32_t slow = 0;      // microframes a bulk or control packet takes
-  bool never = false;          // complete splits are answered NYET for good
-  unsigned refuse_starts = 0;  // the next N bulk or control start splits get a NAK
-  unsigned lose_starts = 0;    // the next N start splits get no answer
-  unsigned lose_acks = 0;      // the next N are taken, and the answer is lost
+  std::uint32_t slow = 0;     // microframes a bulk or control packet takes
+  bool never = false;         // complete splits are answered NYET for good
+  unsigned refuse_starts = 0; // the next N bulk or control start splits get a NAK
+  unsigned lose_starts = 0;   // the next N start splits get no answer
+  unsigned lose_acks = 0;     // the next N are taken, and the answer is lost
+  unsigned overrun_acks = 0;  // the next N are taken, and the core says that they overran the frame
   unsigned lose_completes = 0; // the next N complete splits get no answer
   unsigned skip_starts = 0;    // the core sends none of the next N interrupt start splits
   // --- counts ------------------------------------------------------------------------------

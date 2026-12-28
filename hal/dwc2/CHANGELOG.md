@@ -6,9 +6,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - An interrupt read that fails says whether a packet may have been lost, and the next one
   settles it (`usb::pipe::in_doubt`, decision 0277). A packet that the device sends once
-  more, since it did not hear that it was taken, is no error any more: its read ends as one
-  that brought nothing. The register model has `miss_acks` for that, and a hub that forgets
-  an interrupt packet at its time, whoever asks for it.
+  more, since it did not hear that it was taken, is no error any more: its read ends as
+  one that brought nothing. A pipe begins in doubt, and does so again after a halt. A read
+  that overran its frame ends with `io_failure`, no longer with `timed_out`. Known hazard:
+  "A report that a hub gives in two parts may come short".
+- The register model has `miss_acks`, `overrun_acks` and `keeps_toggles`. Its hub forgets
+  an interrupt packet at its time, whoever asks for it, resets what is behind a port, and
+  sends a control packet that failed again by itself.
   Usage guide unchanged: its programs read through `usb`'s drivers, which know this.
 - Fixed: with splits, an interrupt IN packet that was lost between the hub and the
   controller was passed over in silence, and the read gave the one after the next. A key

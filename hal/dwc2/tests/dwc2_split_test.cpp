@@ -427,24 +427,27 @@ TEST_CASE("dwc2 splits: whenever something is lost, no report is missing between
   }
 }
 
-TEST_CASE("dwc2 splits: a start split that the core did not send has lost nothing") {
-  keys_fixture f;
-  f.kbd.press(0, {4});
-  f.dev.tt.skip_starts = dwc2::split_tries - 1; // it is sent again
-  waiter t(f.in, f.report());
-  REQUIRE(f.finish(t, 40));
-  REQUIRE(t.status.has_value());
-  CHECK_EQ(std::to_integer<unsigned>(t.buffer.bytes()[2]), 4u);
-  f.kbd.press(0, {5});
-  f.dev.tt.skip_starts = dwc2::split_tries;
-  waiter none(f.in, f.report());
-  REQUIRE(f.finish(none, 40));
-  REQUIRE(!none.status);
-  CHECK(none.error() == io::error::timed_out);
-  waiter later(f.in, f.report());
-  REQUIRE(f.finish(later, 24));
-  REQUIRE(later.status.has_value());
-  CHECK_EQ(std::to_integer<unsigned>(later.buffer.bytes()[2]), 5u);
+TEST_CASE("dwc2 splits: a start split that overran its frame ends the read in doubt") {
+  // Whether it went out: the core says the same, and only the next report tells.
+  for (const bool sent : {false, true}) {
+    keys_fixture f;
+    for (std::uint8_t key = 4; key < 8; ++key)
+      f.kbd.press(0, {key});
+    waiter first(f.in, f.report());
+    REQUIRE(f.finish(first, 24));
+    (sent ? f.dev.tt.overrun_acks : f.dev.tt.skip_starts) = 1;
+    waiter none(f.in, f.report());
+    REQUIRE(f.finish(none, 24));
+    REQUIRE(!none.status);
+    CHECK(none.error() == io::error::io_failure);
+    CHECK(f.in.in_doubt);
+    CHECK_EQ(f.drv.stats().frame_overruns, 1u);
+    f.turns(8); // the end of its frame
+    waiter next(f.in, f.report());
+    REQUIRE(f.finish(next, 24));
+    CHECK_EQ(next.status.has_value(), !sent);
+    CHECK(!f.in.in_doubt);
+  }
 }
 
 TEST_CASE("dwc2 splits: a driver that is always too late gives an interrupt write up") {

@@ -20,15 +20,18 @@ enum class fate : std::uint8_t {
   late,          // the driver comes when the hub has dropped the answer
   answer_lost,   // the hub's answer to the complete split does not reach the controller
   start_lost,    // the start split does not reach the hub: the device is not asked
+  overrun,       // the core finds no time for it in its frame, and does not send it
+  overrun_sent,  // it says so, and did
   broken,        // the hub hears the device's packet with an error, and does not take it
   repeated,      // the packet is taken, and the device does not hear so
   repeated_late, // both
   canceled,      // the reader gives up when the hub has the answer
   canceled_soon, // and before it was asked
 };
-constexpr std::array fates{fate::good,          fate::late,     fate::answer_lost,
-                           fate::start_lost,    fate::broken,   fate::repeated,
-                           fate::repeated_late, fate::canceled, fate::canceled_soon};
+constexpr std::array fates{fate::good,       fate::late,         fate::answer_lost,
+                           fate::start_lost, fate::overrun,      fate::overrun_sent,
+                           fate::broken,     fate::repeated,     fate::repeated_late,
+                           fate::canceled,   fate::canceled_soon};
 
 // Reads one endpoint, and knows after each report whether one before it is missing.
 struct reader {
@@ -47,6 +50,9 @@ struct reader {
     auto& tt = on->dev.tt;
     tt.lose_completes = how == fate::answer_lost;
     tt.lose_starts = how == fate::start_lost;
+    tt.skip_starts = how == fate::overrun;
+    tt.overrun_acks = how == fate::overrun_sent;
+    const bool was_in_doubt = on->in.in_doubt;
     on->dev.xacterr_next = how == fate::broken;
     on->dev.miss_acks = how == fate::repeated || how == fate::repeated_late;
     on->drv.submit(t);
@@ -63,7 +69,7 @@ struct reader {
         on->deaf = 17;
     }
     REQUIRE(on->settle(t, 60));
-    if (how == fate::canceled)
+    if (how == fate::canceled || how == fate::overrun_sent)
       on->turns(8); // the end of its frame
     tt.never = false;
     on->dev.xacterr_next = on->dev.miss_acks = 0; // the device had nothing to send
@@ -71,6 +77,8 @@ struct reader {
       if (t.error() == io::error::io_failure || t.error() == io::error::canceled) {
         doubts += on->in.in_doubt;
         lost = lost || (!on->in.in_doubt && t.error() == io::error::io_failure);
+      } else {
+        doubts += on->in.in_doubt && !was_in_doubt; // the last one again, or so it seems
       }
       return;
     }
@@ -98,8 +106,9 @@ struct reader {
 };
 
 std::string name(fate how) {
-  constexpr std::array names{"good",     "late",          "answer lost", "start lost",   "broken",
-                             "repeated", "repeated late", "canceled",    "canceled soon"};
+  constexpr std::array names{"good",          "late",         "answer lost",  "start lost",
+                             "overrun",       "overrun sent", "broken",       "repeated",
+                             "repeated late", "canceled",     "canceled soon"};
   return names[static_cast<std::size_t>(how)];
 }
 
@@ -115,6 +124,8 @@ TEST_CASE("dwc2 doubt: after one read that failed, the next report tells whether
       {fate::late, true, 2},          {fate::late, false, 0},
       {fate::answer_lost, true, 2},   {fate::answer_lost, false, 0},
       {fate::start_lost, true, 0},    {fate::start_lost, false, 0},
+      {fate::overrun, true, 0},       {fate::overrun, false, 0},
+      {fate::overrun_sent, true, 2},  {fate::overrun_sent, false, 0},
       {fate::broken, true, 0},        {fate::broken, false, 0},
       {fate::repeated, true, 0},      {fate::repeated, false, 0},
       {fate::repeated_late, true, 0}, {fate::repeated_late, false, 0},
@@ -166,9 +177,9 @@ TEST_CASE("dwc2 doubt: no report is missing unknown to the reader, whichever thr
           needless += x.needless;
           ++runs;
         }
-  CHECK(missing > runs / 4); // else this has shown nothing
-  CHECK(needless != 0);      // two in doubt cannot be told from none
-  CHECK(told < runs * 3 / 4);
+  CHECK(missing > runs / 4);   // else this has shown nothing
+  CHECK(needless != 0);        // two in doubt cannot be told from none
+  CHECK(told < runs * 9 / 10); // most of these runs have two reads in doubt
 }
 
 TEST_CASE("dwc2 doubt: a device that never changes its data PID is told as losing reports") {
@@ -181,21 +192,49 @@ TEST_CASE("dwc2 doubt: a device that never changes its data PID is told as losin
     REQUIRE(f.finish(t, 24));
     CHECK_EQ(t.status.has_value(), i == 0);
     if (i != 0) // the first time it may have been the acknowledgement
-      CHECK(t.error() == (i % 2 == 1 ? io::error::timed_out : io::error::io_failure));
+      CHECK(t.error() == (i == 1 ? io::error::timed_out : io::error::io_failure));
   }
 }
 
-TEST_CASE("dwc2 doubt: a halted endpoint keeps the doubt, and its read is an error") {
+TEST_CASE("dwc2 doubt: after a halt no packet is dropped in silence before one has come") {
+  for (const bool agree : {true, false}) {
+    keys_fixture f;
+    reader x{&f, 0x03, 0x03};
+    x.send();
+    x.read(fate::good); // the device is at DATA1
+    CHECK(f.in.settled);
+    f.kbd.halted = true;
+    waiter halt(f.in, f.report());
+    REQUIRE(f.finish(halt, 24));
+    CHECK(halt.error() == io::error::unsupported);
+    CHECK(!f.in.settled);
+    CHECK(!f.in.in_doubt);
+    f.kbd.halted = false;
+    f.in.toggle = agree; // the device is at DATA1 still
+    x.send();
+    waiter next(f.in, f.report());
+    REQUIRE(f.finish(next, 24));
+    CHECK_EQ(next.status.has_value(), agree);
+    CHECK(agree || next.error() == io::error::io_failure);
+  }
+}
+
+TEST_CASE("dwc2 doubt: a pipe that begins against a device at DATA1 tells of the first packet") {
   keys_fixture f;
   reader x{&f, 0x03, 0x03};
   x.send();
-  x.read(fate::late);
-  CHECK(f.in.in_doubt);
-  f.kbd.halted = true;
-  waiter t(f.in, f.report());
-  REQUIRE(f.finish(t, 24));
-  CHECK(t.error() == io::error::unsupported);
-  CHECK(f.in.in_doubt);
+  x.read(fate::good);
+  f.in = usb::pipe{f.in.address, 1,         usb::direction::in, usb::transfer_type::interrupt, 8,
+                   10,           f.in.speed};
+  x.send();
+  waiter first(f.in, f.report());
+  REQUIRE(f.finish(first, 24));
+  REQUIRE(!first.status);
+  CHECK(first.error() == io::error::io_failure);
+  x.send();
+  waiter second(f.in, f.report());
+  REQUIRE(f.finish(second, 24));
+  CHECK(second.status.has_value());
 }
 
 TEST_CASE("dwc2 doubt: on the root port an error loses nothing, and a repeat is dropped") {

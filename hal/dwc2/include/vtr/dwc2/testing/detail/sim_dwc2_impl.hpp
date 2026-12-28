@@ -325,6 +325,15 @@ inline void sim_dwc2::drop(tt_model::packet& k) {
 }
 
 inline void sim_dwc2::split_packet(unsigned c, const tt_model::packet& k) {
+  // The TT itself sends a bulk or control packet again after an error, three times in all, and then
+  // answers STALL (11.17.1).
+  const auto type = static_cast<usb::transfer_type>((hcchar_[c] >> bits::hcchar_eptype_shift) & 3);
+  if (type != usb::transfer_type::interrupt) {
+    const unsigned failed = std::min(xacterr_next, 3u);
+    xacterr_next -= failed;
+    if (failed == 3)
+      return halt(c, bits::hcint_stall);
+  }
   control_state& cs = control_[k.address];
   const bool data_stage = !cs.data_done;
   const std::size_t before = cs.sent;
@@ -428,7 +437,9 @@ inline void sim_dwc2::start_split(unsigned c, tt_model::packet k, std::uint8_t h
 inline void sim_dwc2::acknowledge_start(unsigned c) {
   const bool lost = tt.lose_acks > 0;
   tt.lose_acks -= lost;
-  halt(c, lost ? bits::hcint_xacterr : bits::hcint_ack);
+  const bool overran = !lost && tt.overrun_acks > 0;
+  tt.overrun_acks -= overran;
+  halt(c, lost ? bits::hcint_xacterr : overran ? bits::hcint_frmovrun : bits::hcint_ack);
 }
 
 inline void sim_dwc2::complete_split(unsigned c, const tt_model::packet& k, std::uint8_t hub,
@@ -527,12 +538,29 @@ inline bool sim_dwc2::refuse_stage(unsigned c, usb::testing::reply answer) {
 }
 
 inline void sim_dwc2::apply_request(std::uint8_t addr, const usb::setup_packet& request) {
-  // CLEAR_FEATURE(ENDPOINT_HALT) restarts the endpoint at DATA0 (9.4.5).
+  // CLEAR_FEATURE(ENDPOINT_HALT) restarts the endpoint at DATA0 (9.4.5), SET_CONFIGURATION all of
+  // them (9.1.1.5).
   if (request.request == usb::request::clear_feature &&
       request.request_type == usb::request_type::to_endpoint &&
-      request.value == usb::feature_endpoint_halt)
+      request.value == usb::feature_endpoint_halt && !keeps_toggles)
     toggles_[endpoint_key{addr, static_cast<std::uint8_t>(request.index & 0xf),
                           (request.index & 0x80) != 0}] = false;
+  const auto forget = [this](auto gone) {
+    std::erase_if(again_, [&](const auto& kept) { return gone(kept.first.address); });
+    if (!keeps_toggles)
+      std::erase_if(toggles_, [&](const auto& kept) { return gone(kept.first.address); });
+  };
+  if (request.request == usb::request::set_configuration &&
+      request.request_type == usb::request_type::to_device)
+    forget([&](std::uint8_t address) { return address == addr; });
+  // A hub resets the device on a port, with all that is behind it: nobody has their addresses now.
+  if (request.request == usb::request::set_feature &&
+      request.request_type == (usb::request_type::class_ | usb::request_type::to_other) &&
+      request.value == usb::hub_feature::port_reset) {
+    const auto absent = [&](std::uint8_t address) { return f_->find(address) == nullptr; };
+    forget(absent);
+    std::erase_if(tt.frames, [&](const auto& held) { return absent(held.first.first); });
+  }
   if (request.request == usb::request_clear_tt_buffer &&
       request.request_type == (usb::request_type::class_ | usb::request_type::to_other))
     tt.clear(addr, request.value);

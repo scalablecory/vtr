@@ -4774,7 +4774,15 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
               scan any more.
           - [ ] Two reads in doubt with no report between them cannot be settled so, and
                 count as a loss: the scan after them, within ten seconds, is asked for
-                again although it may be whole.
+                again although it may be whole. So does one before a scanner's very first
+                report. With one split in 2,000 harmed, 183 questions for 2,400 scans
+                (455 before; `raspberry_pi_random_scans_test` keeps the bound).
+          - [ ] A hub may give a report in two parts (PID MDATA) when it crosses a
+                microframe's end. Linux's and FreeBSD's drivers do not look for it, and no
+                public text says what the core reports. A part that comes alone is a short
+                report: the scan is asked for again, and is never wrong. Wanted: a look on
+                a real Pi (decision 0273's list), and the second part fetched if it needs
+                it.
         - [x] After a scan whose Enter was lost, the same code scanned once more is taken:
               two readings that agree (decision 0277, item 7; `usb_any_scanner_test`,
               `raspberry_pi_parcels_test`). A scanner's speed does not do: one that pauses

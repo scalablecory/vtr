@@ -548,20 +548,18 @@ bool host<B, Dma>::service_channel(unsigned c) noexcept {
   // A halt this driver asked for ends the transfer (the core let go of the buffer),
   // unless the transfer had completed first (a bulk or interrupt transfer: its data is
   // delivered; a control stage that completed is still cut short).
-  // For an interrupt IN pipe (usb::pipe::in_doubt): a packet with the other data PID is one that
-  // was taken already, or the one after a packet that was lost.
+  // A packet known to be lost is told even so.
   const bool polled =
       ch.stage == stage_kind::transfer && ch.in && p.type == usb::transfer_type::interrupt;
-  if (polled && pkts != 0)
-    p.in_doubt = false;
-  const bool other_pid =
-      polled && (hcint & bits::hcint_datatglerr) && !(hcint & bits::hcint_xacterr);
-  const bool packet_lost = other_pid && p.in_doubt;
+  const auto what = pkts != 0                          ? detail::heard::packet
+                    : (hcint & bits::hcint_stall)      ? detail::heard::halted
+                    : (hcint & bits::hcint_xacterr)    ? detail::heard::unknown
+                    : (hcint & bits::hcint_datatglerr) ? detail::heard::other_pid
+                    : (hcint & bits::hcint_nak)        ? detail::heard::nothing
+                                                       : detail::heard::unknown;
+  const bool packet_lost = polled && detail::judge(p, what);
   if (ch.halting && !packet_lost &&
       (ch.lost || ch.stage != stage_kind::transfer || !(hcint & bits::hcint_xfercompl))) {
-    if constexpr (translates_transactions) // the hub may have taken one from the device
-      if (polled && splitting(c) && !(hcint & bits::hcint_nak))
-        p.in_doubt = true;
     if (ch.stage == stage_kind::transfer && ch.in)
       t.buffer.commit(std::min(moved, t.buffer.tailroom()));
     if (ch.stage == stage_kind::transfer && (pkts & 1))
@@ -632,18 +630,15 @@ bool host<B, Dma>::service_channel(unsigned c) noexcept {
     ++stats_.ahb_errors;
   } else if (hcint & bits::hcint_datatglerr) {
     ++stats_.toggle_errors;
-    if (other_pid && !packet_lost)
-      e = io::error::timed_out;
+    if (polled && what == detail::heard::other_pid && !packet_lost)
+      e = io::error::timed_out; // the last packet once more
   } else if (hcint & bits::hcint_frmovrun) {
     ++stats_.frame_overruns;
-    e = io::error::timed_out;
+    if (!polled) // nothing says that the device was not asked
+      e = io::error::timed_out;
   } else {
     ++stats_.transaction_errors;
   }
-  // A packet that was sent again leaves a doubt too: a device that never changes its PID would send
-  // all others so.
-  if (polled && (other_pid || (e != io::error::timed_out && e != io::error::unsupported)))
-    p.in_doubt = !packet_lost;
   finish(c, std::unexpected(e));
   return true;
 }
