@@ -1,6 +1,6 @@
 # 0277: A read in doubt
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-28)
 - Date: 2026-12-27
 - Phase: 12m
 - Governs: `hal/dwc2/`, `hal/raspberry-pi/`, `libraries/platform/usb/`
@@ -26,6 +26,7 @@ the host waits for:
 | was never asked: the start split was lost | no answer | P | nothing |
 | sent a report that the hub heard broken | no answer, or a late one | P, the same report | nothing |
 | sent one, and did not hear that it was taken | no answer, or a late one | P, the same report | nothing |
+| did the same, and puts a newer report in its place (it is broken) | no answer, or a late one | P, the newer report | that one, and no host can see it |
 | sent one, and heard that it was taken | no answer, or a late one | the other | that one, and the next, which the controller drops for its PID |
 | sent one, and did not hear that it was taken | the report | the other, the same report | nothing: a repeat |
 | never changes its PID (it is broken) | the report | the other, a new report | that one: the first looks like a repeat and is a doubt, each after it is told |
@@ -34,7 +35,7 @@ the host waits for:
 | is halted, and did not go back (it is broken, or refused the clear) | STALL | the other | that one: told as lost |
 | has just been plugged in, and did not begin at DATA0 (it is broken) | nothing yet | the other | that one: told as lost |
 | was pulled out | no answer | none comes | not known: a line begun is told as damaged |
-| any of the first five, twice, with no packet between | two reads that failed | P after none or two | not known: told as lost |
+| any of the first six, twice, with no packet between | two reads that failed | P after none or two | not known: told as lost |
 
 An answer of "nothing to say" between two reads settles nothing: the PID stays as it is.
 
@@ -103,6 +104,10 @@ or when one is before a scanner's very first report. On a bus that harms one spl
 harms and took 2,274 of 2,400 scans. With the driver before this record it asked 455 times
 and took 2,017. Splits served in the interrupt handler would end only the late ones among
 what is left.
+
+A device has to keep a report until it hears that it was taken (USB 2.0, 8.6). One that
+does not, and sends a newer one with the same PID, loses a key that no host can tell of.
+A number has a check digit where that matters.
 
 A hub may give a report in two parts, when it crosses the end of a microframe: the first
 with the PID MDATA. Neither Linux's `dwc2` nor FreeBSD's `dwc_otg` looks for that on an
