@@ -267,24 +267,28 @@ Components:
   the other's steps. Tests `tools/tests/test_size_table.py`, mutations
   `tools/tests/size_table_mutations.json`.
 - `frames/`: coroutine frame sizes from a binary's DWARF
-  (`frames.py list BINARY [REGEX] [--members N] [--instances] [--nested [--depth N]]`: each
-  instantiation's frame, and the tree of callee frames elided into each, or its first N
-  levels, `xN` for one callee nested N times) and per-coroutine budgets (`frames.py check SPEC BINARY KEY`, the
-  `http_frames` test with `libraries/net/http/tests/frames.json`; a spec's `exclude`
-  leaves a test's elided handler frames out); `check ... --propose` prints budgets for KEY
-  (measured plus 64, rounded up to 64) in place of the verdict, and
-  `budget SPEC BINARY KEY` writes them into the spec, listing each that changed;
-  `frames.py elided BINARY [REGEX]` names each coroutine elided into a caller, with its
-  callers; `frames.py diff BEFORE AFTER [REGEX]` lists the coroutines whose frame grew or
-  shrank between two binaries, then the new and gone ones;
-  `frames.py try TARGET --copy FILE[=HEADER] [-p PRESET] [REGEX]` lists the same between a
-  program as it is and as it would be with FILE, a changed copy, in place of the tree's
-  header of that name (`frames/try_copy.py`): what includes the header is compiled again,
-  the program's sources and its libraries', and linked in `build/frames/`, so neither the
-  tree nor the preset's build changes (29 s for `porch_lamp_home`). A header that the tree
-  does not have goes along for another copy to include:
-  `--copy mine/new.hpp=vtr/x/new.hpp`; tests
-  `tools/tests/test_frames.py` and `test_try_copy.py`, mutations
+  (`frames.py list BINARY [REGEX] [--members N] [--instances] [--nested [--depth N]]`:
+  each instantiation's frame, and the tree of callee frames elided into each, or its first
+  N levels, `xN` for one callee nested N times); `list --image PRESET TARGET` tells those
+  of an image, whose build has no debug information (`frames/image.py`): each source of it
+  and of its libraries that has a coroutine is compiled again with `-g` in
+  `build/frames/`, and the frames that the linker kept are listed (8 s for a Pico 2's
+  `pico2_cooler`, 104 s for `hello_web` with 2 jobs). Per-coroutine budgets
+  (`frames.py check SPEC BINARY KEY`, the `http_frames` test with
+  `libraries/net/http/tests/frames.json`; a spec's `exclude` leaves a test's elided
+  handler frames out); `check ... --propose` prints budgets for KEY (measured plus 64,
+  rounded up to 64) in place of the verdict, and `budget SPEC BINARY KEY` writes them into
+  the spec, listing each that changed; `frames.py elided BINARY [REGEX]` names each
+  coroutine elided into a caller, with its callers; `frames.py diff BEFORE AFTER [REGEX]`
+  lists the coroutines whose frame grew or shrank between two binaries, then the new and
+  gone ones; `frames.py try TARGET --copy FILE[=HEADER] [-p PRESET] [REGEX]` lists the
+  same between a program as it is and as it would be with FILE, a changed copy, in place
+  of the tree's header of that name (`frames/try_copy.py`): what includes the header is
+  compiled again, the program's sources and its libraries', and linked in `build/frames/`,
+  so neither the tree nor the preset's build changes (29 s for `porch_lamp_home`). A
+  header that the tree does not have goes along for another copy to include:
+  `--copy mine/new.hpp=vtr/x/new.hpp`; tests `tools/tests/test_frames.py`,
+  `test_frames_image.py` and `test_try_copy.py`, mutations
   `tools/tests/frames_mutations.json`.
 - `lint/`: the source checks (`source_lint.py`, above), their C++ declaration scanner
   (`cxx.py`) and their ratchet (`ratchet.json`); `rewrap.py`, which rewraps comments,

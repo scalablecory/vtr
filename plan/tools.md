@@ -1033,9 +1033,13 @@ Done:
   a Pi in a screenful, 2026-12-27.)
   - [x] What takes seconds of a gate is in `precheck`, and it names every other step that the
     change needs with its command, and what it had nothing to look at for.
-- [ ] **C82.** `tools/frames/frames.py list --image PRESET TARGET` tells the frames of an
-  image. A worker compiled its object again by hand, with `-g`, several times. (From the
-  self-review of a Pico 2 in one object, 2026-12-27.)
+- [x] **C82.** `tools/frames/frames.py list --image PRESET TARGET` tells the frames of an
+  image: what has a coroutine is compiled again with `-g` beside the preset's build, and
+  what the linker kept is listed. `pico2_cooler` took 8 s (its largest: 368 bytes), and
+  `hello_web` on kvm-x86_64 104 s with 2 jobs. The code of `pico2_cooler` was the same
+  with `-g`; only the paths in its strings were longer. A worker compiled its object again
+  by hand several times. (From the self-review of a Pico 2 in one object, 2026-12-27;
+  tools batch 26, 2026-12-28.)
 
 ## D. footprint.py and image sizes
 
