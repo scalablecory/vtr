@@ -85,7 +85,27 @@ public:
   task<serial_bus::result<temperature>> latest(config wanted);
 
 private:
-  auto read(std::uint8_t reg) noexcept { return i2c::read_register<2>(chip_, reg); }
+  // The reads of a call, each of one register. The settings are written before `check`.
+  enum class step : std::uint8_t { look, identity, starting, check, value };
+  static constexpr std::uint8_t register_of(step at) noexcept {
+    switch (at) {
+    case step::identity:
+      return reg::device_id.number;
+    case step::starting:
+      return reg::eeprom_unlock.number;
+    case step::value:
+      return reg::temperature.number;
+    default:
+      return reg::configuration.number;
+    }
+  }
+  // What a call wants, and what its first read found.
+  struct call_state {
+    std::uint16_t settings;
+    bool set_up = false; // the sensor had the settings
+  };
+  // What is read after `done`, which gave `word`; or the call's answer, when that is an error.
+  serial_bus::result<step> after(step done, std::uint16_t word, call_state& call) noexcept;
 
   Chip chip_;
   Timers* time_;
@@ -98,56 +118,74 @@ task<serial_bus::result<temperature>> thermometer<Chip, Timers>::latest(config w
   using serial_bus::device_error;
   if (!wanted.valid())
     co_return std::unexpected(device_error::out_of_range);
-  const std::uint16_t settings = config_word(wanted, 0); // 0: continuous
+  call_state call{.settings = config_word(wanted, 0)}; // 0: continuous
+  time::instant limit{};                               // for a sensor that is just starting
 
-  const auto now = co_await read(reg::configuration.number);
-  if (!now)
-    co_return std::unexpected(detail::error_of(now.error()));
-  const bool set_up = (detail::word_of(*now) & cfg::writable) == settings;
-  owed_ = owed_ || (detail::word_of(*now) & cfg::data_ready) != 0;
-
-  if (!set_up || !known_) {
-    known_ = false;
-    const auto id = co_await read(reg::device_id.number);
-    if (!id)
-      co_return std::unexpected(detail::error_of(id.error()));
-    if ((detail::word_of(*id) & 0x0FFFu) != device_id_value)
-      co_return std::unexpected(device_error::wrong_id);
-    // The factory's settings are loaded after the power comes, and a write is ignored meanwhile.
-    const time::instant limit = time_->now() + time::microseconds(eeprom_busy_max_us);
-    for (;;) {
-      const time::instant looked = time_->now();
-      const auto unlock = co_await read(reg::eeprom_unlock.number);
-      if (!unlock)
-        co_return std::unexpected(detail::error_of(unlock.error()));
-      if ((detail::word_of(*unlock) & unlock_eeprom_busy) == 0)
-        break;
+  // One read in a loop and not one for each step: a frame has room for every await in its code.
+  for (step at = step::look;;) {
+    const time::instant looked = time_->now();
+    const auto got = co_await i2c::read_register<2>(chip_, register_of(at));
+    if (!got)
+      co_return std::unexpected(detail::error_of(got.error()));
+    if (at == step::value) {
+      owed_ = false;
+      co_return decode_temperature(std::span<const std::byte, 2>(*got));
+    }
+    const auto next = after(at, detail::word_of(*got), call);
+    if (!next)
+      co_return std::unexpected(next.error());
+    if (*next == step::starting && at != step::starting) {
+      limit = time_->now() + time::microseconds(eeprom_busy_max_us);
+    } else if (*next == step::starting) {
       if (looked >= limit)
         co_return std::unexpected(device_error::not_ready);
       co_await io::pause_until(*time_, std::min(time_->now() + time::milliseconds(1), limit), {});
+    } else if (*next == step::check) {
+      const std::array bytes{static_cast<std::byte>(call.settings >> 8),
+                             static_cast<std::byte>(call.settings)};
+      const auto written = co_await i2c::write_register(chip_, reg::configuration.number, bytes);
+      if (!written)
+        co_return std::unexpected(detail::error_of(written.error()));
     }
-    known_ = true;
+    at = *next;
   }
-  if (!set_up) {
-    owed_ = false;
-    const std::array bytes{static_cast<std::byte>(settings >> 8), static_cast<std::byte>(settings)};
-    const auto written = co_await i2c::write_register(chip_, reg::configuration.number, bytes);
-    if (!written)
-      co_return std::unexpected(detail::error_of(written.error()));
-    const auto back = co_await read(reg::configuration.number);
-    if (!back)
-      co_return std::unexpected(detail::error_of(back.error()));
-    if ((detail::word_of(*back) & cfg::writable) != settings)
-      co_return std::unexpected(device_error::verify_failed);
+}
+
+template <i2c::chip Chip, io::timer_service Timers>
+serial_bus::result<typename thermometer<Chip, Timers>::step>
+thermometer<Chip, Timers>::after(step done, std::uint16_t word, call_state& call) noexcept {
+  using serial_bus::device_error;
+  switch (done) {
+  case step::look:
+    call.set_up = (word & cfg::writable) == call.settings;
+    owed_ = owed_ || (word & cfg::data_ready) != 0;
+    if (call.set_up && known_)
+      break;
+    known_ = false;
+    return step::identity;
+  case step::identity:
+    if ((word & 0x0FFFu) != device_id_value)
+      return std::unexpected(device_error::wrong_id);
+    return step::starting;
+  case step::starting:
+    // The factory's settings are loaded after the power comes, and a write is ignored meanwhile.
+    if ((word & unlock_eeprom_busy) != 0)
+      return step::starting;
+    known_ = true;
+    if (call.set_up)
+      break;
+    owed_ = false; // from before it lost its settings
+    return step::check;
+  case step::check:
+    if ((word & cfg::writable) != call.settings)
+      return std::unexpected(device_error::verify_failed);
+    break;
+  case step::value:
+    break;
   }
   if (!owed_)
-    co_return std::unexpected(device_error::empty);
-
-  const auto value = co_await read(reg::temperature.number);
-  if (!value)
-    co_return std::unexpected(detail::error_of(value.error()));
-  owed_ = false;
-  co_return decode_temperature(std::span<const std::byte, 2>(*value));
+    return std::unexpected(device_error::empty);
+  return step::value;
 }
 
 } // namespace vtr::ti::tmp117
