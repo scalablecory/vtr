@@ -20,6 +20,25 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A secret that a program keeps** (2026-12-28, decision 0279):
+  `secrets::read_or_make_key` with `secrets-linux` and `secrets-windows`,
+  `crypto::passphrase_box`, BLAKE2b and Argon2id, `uri::site` and `with_host`. For you:
+  `crypto::box::lock` takes `{.name = ..., .content = ...}`, since two texts in the wrong
+  order compiled and lost the content (nobody in `tls`, `web` or `http` calls it).
+  `net-linux` and `net-windows` keep a server's key through `secrets`: `net-linux` follows
+  a link when it writes a key.
+- **Clang 20 for Windows can run a destructor's work twice** (LLVM #230940, known there;
+  [`bug-reports/clang/003`](../../bug-reports/clang/003-value-lost-between-exception-pads/)):
+  a value changed between two throwing calls in a `try` whose handlers don't take the
+  exception is lost on its way out. A search of windows-clang's 1,250 units found one
+  place, repaired. A guard with an `on = false` in such a `try` is the pattern to avoid.
+- **A Pico 2 with sound and with text over its own USB cable** (2026-12-28, decisions 0278
+  and 0280): `pico2::i2s_out`, `pico::usb_text`, the library `usb-device`. In your
+  `throw-trace`, one weak function: `uncaught.cpp` calls `vtr_program_ends` before its
+  first word, 20 bytes in an image that calls `print_uncaught` and nothing in the others.
+- **`mutate.py --near-hunks N`** (tools batch 26) runs only the entries within N lines of
+  a change; `check.py gate --price` counts the presets that are not built. A commit
+  message may have another trailer after `Co-Authored-By`; `commit_checks.py` refused it.
 - **A Raspberry Pi 3 that loses no scan, and a serial port that is asked** (2026-12-28,
   decision 0277, 0273 items 13 and 14): a packet of a keyboard or scanner whose read
   failed is in doubt until the next one's PID settles it (`usb::pipe::in_doubt`), and
