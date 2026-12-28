@@ -103,7 +103,7 @@ struct layout {
                 root_cluster = 0, serial = 0;
   std::uint16_t revision = 0, flags = 0;
   std::uint8_t num_fats = 1, active_fat = 0, percent_in_use = 0xff;
-  bool from_backup = false; // the main boot region is damaged: mounted from the backup
+  bool from_backup = false; // the main boot region is not usable: mounted from the backup
 
   [[nodiscard]] std::uint64_t cluster_sector(std::uint32_t c) const noexcept {
     return heap_offset + (std::uint64_t{c - 2} << (cluster_shift - sector_shift));
@@ -313,9 +313,13 @@ public:
   D& device() const noexcept { return *dev_; }
 
   // --- mount and unmount -------------------------------------------------------------------
-  // Uses the main boot region, or the backup when the main one is damaged and its first sector
-  // still has exFAT's name. A sector 0 without that name fails with not_exfat: it may be another
-  // file system's or a partition table, over a device whose old exFAT backup is still there.
+  // Uses the main boot region, or the backup when the main one cannot be read, or is damaged and
+  // its first sector still has exFAT's name. A sector 0 without that name fails with not_exfat: it
+  // may be another file system's or a partition table, over a device whose old exFAT backup is
+  // still there. The backup does not say whether the volume was dirty (3.1: its VolumeFlags are
+  // stale), and the mark has its place in the main region: so a volume mounted from it
+  // (layout::from_backup) counts as dirty and needs_repair(), and repair() (check.hpp) writes the
+  // main region again first.
   // `upcase`: room for the up-case table's mappings (upcase_room entries is enough for the
   // recommended table); more mappings than room fails with unsupported.
   task<result<void>> mount(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
@@ -479,6 +483,10 @@ private:
   // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
+  // A sector could not be read, and a repair goes on without it: first the device shows that it is
+  // the sector, and that it still answers from the same medium (drive/detail/window.hpp), by a
+  // read of `lba`, which could be read before.
+  task<result<void>> answers(std::uint64_t lba);
 
   // Takes the answer to a flush: afterwards all that was written is safe, or waits in the
   // cache to be written again (io), or is lost (writes_lost).
@@ -513,6 +521,11 @@ private:
   void require_repair() noexcept {
     needs_repair_ = true;
     set_dirty_flag_ = false;
+  }
+  // After a sync: what is read next comes from the device.
+  void empty_cache() noexcept {
+    for (cache_entry& e : cache_)
+      e = {};
   }
 
   // --- the boot region ---------------------------------------------------------------------

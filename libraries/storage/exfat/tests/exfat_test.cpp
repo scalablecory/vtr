@@ -700,8 +700,15 @@ TEST_CASE("exfat: a failing device gives io, and a read-only mount refuses write
   }
   {
     fs f(d);
-    d.dev.fail_next(1);
+    d.dev.fail_reads(0, small_blocks);
     CHECK(f.mount().error() == exfat::error::io);
+    d.dev.fail_reads(0, 0);
+    // A read of the first sector that fails once is tried again, and the main region used.
+    d.dev.fail_next(1);
+    REQUIRE(f.mount());
+    CHECK(!f.vol.geometry().from_backup);
+    CHECK(!f.vol.needs_repair());
+    REQUIRE(f.unmount());
   }
   {
     fs f(d);
@@ -889,18 +896,22 @@ std::vector<versions> workload_files(std::uint32_t cb) {
   return out;
 }
 
-// Whether `f` holds what `w` allows (see versions).
+// Whether `f` holds what `w` allows (see versions). `end_unsure`: a repair_note names it, so it may
+// be longer than its version, and what follows that is nobody's promise (README, point 9).
 template <class F>
-bool fits(F& f, const versions& w) {
+bool fits(F& f, const versions& w, bool end_unsure) {
   auto got = f.get(w.path);
   if (!got)
     return got.error() == exfat::error::not_found;
   bool sized = false;
-  for (const auto& v : w.v)
+  std::size_t sure = end_unsure ? w.v.front().size() : got->size();
+  for (const auto& v : w.v) {
     sized |= v.size() == got->size();
-  if (!sized)
+    sure = std::min(sure, end_unsure ? v.size() : got->size());
+  }
+  if (end_unsure ? got->size() < sure : !sized)
     return false;
-  for (std::size_t i = 0; i < got->size(); ++i) {
+  for (std::size_t i = 0; i < sure; ++i) {
     bool ok = (*got)[i] == std::byte{0};
     for (const auto& v : w.v)
       ok |= i < v.size() && v[i] == (*got)[i];
@@ -1023,7 +1034,7 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       const auto refused = f.remove("/work/old.txt");
       CHECK(!refused && refused.error() == exfat::error::needs_repair);
       const auto r = f.check();
-      // Never: a cluster in use the bitmap calls free, a broken chain, a bad boot region,
+      // Never: a cluster in use the bitmap calls free, two broken chains, a bad boot region,
       // damage to a file not touched; a cross-link only as two sets naming one chain (the
       // renamed file's two names, or a growing directory's two sets: point 3), one at most.
       const bool twins = f.stat(long_name) && f.stat(moved_name);
@@ -1033,7 +1044,8 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       if (twins)
         CHECK_EQ(r.cross_links, 1u);
       CHECK_EQ(r.unallocated_in_use, 0u);
-      CHECK_EQ(r.bad_chains, 0u);
+      // One link torn within its four bytes: behind the last cluster of the file that grew.
+      CHECK(r.bad_chains <= 1u);
       CHECK_EQ(r.bad_boot_regions, 0u);
       CHECK_EQ(r.bad_hashes, 0u);
       CHECK_EQ(r.too_deep, 0u);
@@ -1049,14 +1061,21 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       t.clean += r.clean();
       // Repaired: clean, every file the workload touched holds one of its versions.
       exfat::repair_report fixed;
-      REQUIRE(f.repair(&fixed));
+      std::array<exfat::repair_note, 8> notes{};
+      REQUIRE(f.repair(&fixed, notes));
+      REQUIRE(fixed.notes <= notes.size());
+      const auto noted = [&](const versions& w) {
+        return std::ranges::any_of(std::span(notes).first(fixed.notes), [&](const auto& note) {
+          return !note.removed && w.path.ends_with("/" + std::string(note.name_view()));
+        });
+      };
       t.repaired += fixed.changed();
       CHECK(!f.vol.needs_repair());
       expect_clean(f.check());
       CHECK(!(f.stat(long_name) && f.stat(moved_name)));
       keep_intact(f);
       for (const auto& w : files)
-        CHECK(fits(f, w));
+        CHECK(fits(f, w, noted(w)));
       // Writes after the cut: the renamed file's first name goes (as an application
       // finishing the rename would), what is freed is reused, and nothing else changes.
       if (f.stat(moved_name))
@@ -1070,7 +1089,7 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       CHECK(same(f.get("/work/after.bin"), std::vector<std::byte>(9 * cb, std::byte{0xee})));
       for (const auto& w : files)
         if (w.path != "/work/old.txt" && w.path != "/work/big.bin")
-          CHECK(fits(f, w));
+          CHECK(fits(f, w, noted(w)));
       CHECK(f.unmount());
     }
 }

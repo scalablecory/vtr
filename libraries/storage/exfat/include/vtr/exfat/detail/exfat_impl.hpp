@@ -17,6 +17,14 @@ constexpr bool names_exfat(std::span<const std::byte> s) noexcept {
       return false;
   return true;
 }
+// Whether it is a boot sector with FAT32's BS_FilSysType, as each system that formats writes it.
+constexpr bool names_fat32(std::span<const std::byte> s) noexcept {
+  constexpr char name[] = "FAT32   ";
+  bool same = s[510] == std::byte{0x55} && s[511] == std::byte{0xaa};
+  for (std::size_t i = 0; i < 8; ++i)
+    same = same && s[82 + i] == static_cast<std::byte>(name[i]);
+  return same;
+}
 } // namespace detail
 
 constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::uint32_t block_size,
@@ -108,21 +116,37 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   l_ = {};
   ro_ = true; // nothing is written before the volume is checked
   label_size_ = 0;
-  // The main boot region. The backup, when that is damaged and still says that it is exFAT's:
-  // what formats or partitions a device writes sector 0, and may leave an old sector 12.
-  std::uint64_t base = 0;
-  result<layout> parsed = co_await boot_region(base, g.block_count);
-  if (!parsed && parsed.error() == error::not_exfat && g.block_count >= 24) {
-    auto first = co_await sector(0, kind::boot, access::read);
-    if (!first)
-      co_return std::unexpected(first.error());
-    if (detail::names_exfat({*first, ss_}))
-      base = 12;
-  }
-  if (base != 0)
+  // The main boot region. The backup, when that cannot be read, a second time neither, or is
+  // damaged and still says that it is exFAT's: what formats or partitions a device writes sector
+  // 0, and may leave an old sector 12.
+  result<layout> parsed = std::unexpected(error::not_exfat);
+  error why = error::not_exfat; // what is wrong with the main one
+  bool again = true;
+  for (std::uint64_t base = 0;;) {
     parsed = co_await boot_region(base, g.block_count);
+    if (parsed || base != 0)
+      break;
+    why = parsed.error();
+    if (why == error::io && std::exchange(again, false))
+      continue;
+    if (why != error::io && why != error::not_exfat)
+      break;
+    if (why == error::io) {
+      // A FAT32 that was written over an exFAT can leave that one's backup, and has its own here.
+      auto sixth = co_await sector(6, kind::boot, access::read);
+      if (sixth && detail::names_fat32({*sixth, ss_}))
+        break;
+    } else {
+      auto first = co_await sector(0, kind::boot, access::read);
+      if (!first || !detail::names_exfat({*first, ss_}))
+        break;
+    }
+    base = 12;
+  }
   if (!parsed)
-    co_return std::unexpected(parsed.error());
+    co_return std::unexpected(why);
+  if (parsed->from_backup && parsed->num_fats != 1) // which FAT is in use only the main one says
+    co_return std::unexpected(error::unsupported);
   l_ = *parsed;
   // The root directory's size is its chain's length.
   root_ = {};
@@ -147,15 +171,18 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
     time_ = o.time;
   next_free_ = 2;
   alloc_tried_ = 0;
-  was_dirty_ = (l_.flags & volume_flag::dirty) != 0;
+  // Whether it was dirty the backup cannot say, so it is taken for that; and the main region, where
+  // the mark is, has to be whole before anything is written.
+  was_dirty_ = (l_.flags & volume_flag::dirty) != 0 || l_.from_backup;
   needs_repair_ = !ro_ && was_dirty_;
   if (!ro_ && !was_dirty_) {
     // The clusters of the bitmap, the up-case table and the root are allocated: one the
     // bitmap calls free would go to the next file, and mkdir zeroes what it takes (P12S-20).
+    // A bitmap that cannot be read needs a repair too, which makes it anew.
     auto ok = co_await system_clusters_allocated();
-    if (!ok)
+    if (!ok && ok.error() != error::io)
       co_return std::unexpected(ok.error());
-    needs_repair_ = !*ok;
+    needs_repair_ = !ok || !*ok;
   }
   if (!ro_ && !needs_repair_) {
     // The last step: a mount that fails before it leaves the volume clean. One that asks for a

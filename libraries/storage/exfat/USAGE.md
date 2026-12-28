@@ -291,7 +291,7 @@ formatted with FAT since:
     it is a FAT card: use vtr::fat
 never formatted:
     no exFAT volume was found here: the disk may be empty, or hold another file system
-with a sector that broke:
+with a start that broke:
     the disk failed to read or write: see that it is still connected, and try again
 ```
 
@@ -628,6 +628,9 @@ the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
 - **`not_exfat`** is also the answer for a card that something else formatted or
   partitioned since, even when an old exFAT backup is still on it. A mount that used the
   backup there would write into the new contents.
+- **`io` from `repair`,** again after a second try, means that the card can no longer keep
+  what is written to one of its own sectors. Everything on it can still be read: copy the
+  files off, and take another card.
 - **`corrupt` for a file, on a card that needs a repair,** means that the file is there and
   its entry is half written. Repair, and look again. It is not `not_found`: do not make a
   new file in its place.

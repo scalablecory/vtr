@@ -51,6 +51,8 @@ struct drive_system {
                             std::uint64_t /*blocks*/) noexcept {
     return detail::names_exfat(block);
   }
+  // Where a volume keeps a copy of its first block (3.1).
+  static constexpr std::uint32_t first_block_copy = 12;
   template <class V, class D>
   static task<result<void>> mount(V& volume, D& device, std::span<std::byte> memory,
                                   bool read_only) {

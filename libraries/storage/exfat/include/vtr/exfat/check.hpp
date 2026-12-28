@@ -4,23 +4,22 @@
 // (arithmetic for NoFatChain, the FAT otherwise), each cluster marked in a caller-supplied
 // bitmap, and the allocation bitmap compared with what was found.
 //
-// Errors (check_report::clean() is false with any): a boot region whose checksum or boot
-// sector is wrong (bad_boot_regions); an entry set whose checksum, stream or name entries
-// are wrong (bad_sets) and secondary entries of no set (orphan_entries: past a benign
-// primary's SecondaryCount, or after a critical primary but a file); a NameHash that does
-// not match the up-cased name (bad_hashes); a cluster out of range, or a chain that ends in
-// something other than end of chain (bad_chains); a cluster reached twice (cross_links,
-// which also stops directory loops), whether or not both entry sets start at it: two sets
-// naming the same clusters are one file under two names (what a rename or a directory's
-// growth cut by power loss leaves) or two files sharing their clusters, which the
-// structures cannot tell apart, and either way removing one frees clusters the other uses;
-// a data length whose cluster count is not the chain's, a valid data length past the data
-// length, a directory whose length is not a whole number of clusters (size_mismatches); a
-// cluster in use whose bitmap bit is clear (unallocated_in_use); clusters the bitmap marks
-// that nothing reaches (lost_clusters); directories deeper than max_check_depth (too_deep,
-// not walked); a directory other than the root holding a critical primary entry other than
-// a file (invalid_directories, 8.2; one the root holds unknown fails the mount). Not an
-// error: VolumeDirty (`dirty`).
+// Errors (check_report::clean() is false with any): a boot region whose checksum or boot sector is
+// wrong or that cannot be read (bad_boot_regions); an entry set whose checksum, stream or name
+// entries are wrong (bad_sets) and secondary entries of no set (orphan_entries: past a benign
+// primary's SecondaryCount, or after a critical primary but a file); a NameHash that does not match
+// the up-cased name (bad_hashes); a cluster out of range, or a chain that ends in something other
+// than end of chain (bad_chains); a cluster reached twice (cross_links, which also stops directory
+// loops), whether or not both entry sets start at it: two sets naming the same clusters are one
+// file under two names (what a rename or a directory's growth cut by power loss leaves) or two
+// files sharing their clusters, which the structures cannot tell apart, and either way removing one
+// frees clusters the other uses; a data length whose cluster count is not the chain's, a valid data
+// length past the data length, a directory whose length is not a whole number of clusters
+// (size_mismatches); a cluster in use whose bitmap bit is clear (unallocated_in_use); clusters the
+// bitmap marks that nothing reaches (lost_clusters); directories deeper than max_check_depth
+// (too_deep, not walked); a directory other than the root holding a critical primary entry other
+// than a file (invalid_directories, 8.2; one the root holds unknown fails the mount). Not an error:
+// VolumeDirty (`dirty`).
 //
 // repair() fixes what a power cut can leave (README "Crash consistency") and what a damaged volume
 // shows in the same shapes, so that check() then finds it clean: an entry set whose first cluster
@@ -31,9 +30,12 @@
 // it; an empty file loses a first cluster; a wrong NameHash is recomputed; broken sets and orphan
 // secondary entries are deleted (a benign primary's SecondaryCount secondaries are its set, kept),
 // and so is a critical primary that makes a subdirectory invalid (its files keep; its secondaries
-// are orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed. A
-// damaged boot region is left (the mount already chose the good one), and a volume whose root holds
-// an unknown critical primary does not mount, so repair never deletes an entry a newer
+// are orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed; a
+// sector of the bitmap that cannot be read is made anew from the sets. A main boot region that the
+// mount could not use is written again from the backup, before anything else, and read back: with
+// one that stays bad repair() fails with io. The backup region is only reported, never written
+// (3: "implementations should not modify the contents of the Backup Boot region"). A volume whose
+// root holds an unknown critical primary does not mount, so repair never deletes an entry a newer
 // implementation may need. It needs the whole tree: with a directory deeper than max_check_depth it
 // changes nothing and fails with unsupported. It fails with corrupt, changing nothing, for a
 // contiguous file whose valid data length is more than the volume holds too: nothing says where it
@@ -166,7 +168,16 @@ struct checker {
   bool marked(std::uint32_t c) const noexcept { return (bits[c / 64] >> (c % 64)) & 1; }
   void mark(std::uint32_t c) noexcept { bits[c / 64] |= std::uint64_t{1} << (c % 64); }
 
+  // Whether the bitmap marks `c`. Repairing, a sector of the bitmap that cannot be read counts as
+  // all marked, and is written so: what no set has is freed at the end like any lost cluster.
   task<result<bool>> allocated(std::uint32_t c);
+  [[gnu::noinline]] task<result<void>> all_used(std::uint32_t cluster, std::uint64_t lba);
+  // Repairing: writes the main boot region again from the backup that the mount used, marked dirty,
+  // and reads it back; io when it is still not whole, and then nothing else is written.
+  [[gnu::noinline]] task<result<void>> restore_boot_region();
+  // Repairing, after the last sync: whether the bitmap can be read now.
+  [[gnu::noinline]] task<result<void>> read_bitmap_back();
+  bool remade_ = false; // all_used() wrote a sector of the bitmap
 
   // Repairing: clusters two sets claim, found by the survey.
   bool contested(std::uint32_t cluster) const noexcept {

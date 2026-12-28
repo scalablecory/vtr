@@ -93,6 +93,18 @@ task<result<std::byte*>> volume<D, CacheSectors>::sector(std::uint64_t lba, kind
 }
 
 template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::answers(std::uint64_t lba) {
+  auto slot = co_await victim();
+  if (!slot)
+    co_return std::unexpected(slot.error());
+  cache_[*slot].valid = false;
+  ++stats_.sector_reads;
+  const bool filled =
+      co_await block::transfer(*dev_, block::direction::read, lba, 1, {memory(*slot), ss_});
+  co_return filled ? result<void>{} : std::unexpected(error::io);
+}
+
+template <io::block_device D, std::size_t CacheSectors>
 std::uint32_t volume<D, CacheSectors>::run_at(file& f, std::uint64_t pos, std::uint32_t cluster,
                                               std::uint64_t lba, std::span<const std::byte> buffer,
                                               block::direction way) noexcept {
@@ -166,20 +178,23 @@ task<result<layout>> volume<D, CacheSectors>::boot_region(std::uint64_t base,
       if (load_le32(p + k) != sum)
         co_return std::unexpected(error::not_exfat);
   }
-  parsed->from_backup = base != 0;
+  if (base != 0) { // 3.1.13 and 3.1.18: in the backup these two fields are stale
+    parsed->from_backup = true;
+    parsed->flags = 0;
+    parsed->active_fat = 0;
+    parsed->percent_in_use = 0xff;
+  }
   co_return parsed;
 }
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::write_flags(std::uint16_t flags) {
-  if (l_.from_backup) { // the main region is damaged: do not write into it
-    l_.flags = flags;
-    co_return result<void>{};
-  }
   auto s = co_await sector(0, kind::boot, access::write);
   if (!s)
     co_return std::unexpected(s.error());
   store_le16(*s + 106, flags);
+  (*s)[112] = std::byte{0xff}; // 3.1.18: how full it is changes from here on, and nobody counts
+  l_.percent_in_use = 0xff;
   l_.flags = flags;
   for (std::size_t i = 0; i < CacheSectors; ++i)
     if (cache_[i].valid && cache_[i].lba == 0 && cache_[i].dirty)

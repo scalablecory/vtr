@@ -6,6 +6,15 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a card that was switched off while it saved did not open any more when the drive
+  could not read the sector being written: sector 0, or one of the allocation bitmap. It
+  opens, and `repair()` writes that sector again.
+- Fixed: a volume mounted from the backup boot region took writes and did not say on the
+  disk that it was in use, so a cut in that time was never noticed. It now asks for a
+  repair, which restores the main region first. A backup with two FATs is `unsupported`.
+- Changed: a mount for writing sets PercentInUse to "not available" (3.1.18), as nobody
+  counts it. New: `check_report::bad_boot_regions` counts one that cannot be read. New
+  hazard: "A sector that cannot be read and has no copy is gone".
 - Changed: `exfat_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: `read()` past the valid data of a file whose damaged length needs more clusters
