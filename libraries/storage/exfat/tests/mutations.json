@@ -180,8 +180,8 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp",
-  "from": "i + 1 < f.clusters ? f.first_cluster + i + 1 : c);",
-  "to": "i + 1 < f.clusters ? f.first_cluster + i + 1 : fat_eoc);",
+  "from": "!fat_poke(last, c, miss))",
+  "to": "!fat_poke(last, fat_eoc, miss))",
   "test": "exfat_test",
   "filter": "contiguous files become FAT chains",
   "why": "converting a contiguous file to a chain links its last cluster to the new one"
@@ -641,6 +641,8 @@
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp", "from": "  if (!n && n.error() == error::io && pass_over_ != nullptr)", "to": "  if (!n && n.error() == error::io && pass_over_ != nullptr && false)", "test": "exfat_lost_test", "filter": "a root directory of one cluster", "why": "the FAT sector of the root's chain does not take every file"},
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp", "from": "  if (!n && n.error() == error::io && pass_over_ != nullptr)", "to": "  if (!n && n.error() == error::io)", "test": "exfat_lost_test", "filter": "a root directory of one cluster", "why": "only who asked for the files gets a volume whose root nobody can follow"},
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp", "from": "  if (bm_.clusters != 0 && (l_", "to": "  if ((bm_.clusters != 0 || true) && (l_", "test": "exfat_lost_test", "filter": "do not take the other names", "why": "a bitmap that nobody could find is not asked whether the backup is this disk's"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp", "from": "    if (!fat_poke(c, next, m)) //", "to": "    if (!fat_poke(c, next, m) || true) //", "test": "exfat_stack_test", "filter": "takes no more stack", "why": "a file that becomes a chain starts no task for each of its clusters"},
+ {"file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp", "from": "    if (bit_poke(c, false, m) != step::ok) // as", "to": "    if (bit_poke(c, false, m) != step::ok || true) // as", "test": "exfat_stack_test", "filter": "takes no more stack", "why": "a file that is cut or removed starts no task for each of its clusters"},
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp", "from": "      contiguous = f == &upf_;", "to": "      contiguous = false;", "test": "exfat_lost_test", "filter": "without its FAT sector", "why": "a table of letters whose chain is lost is tried as one piece"},
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp", "from": "  if (!may_write) // it stays", "to": "  if (!may_write && false) // it stays", "test": "exfat_lost_test", "expect": "survives", "why": "the look before a repair has no other dirty sector, so this one is not evicted, and a refusal drops the cache: it would only be written after the boot region, as the repair does anyway"},
  {"file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp", "from": "  if (map_lost_ && !r.clean())", "to": "  if (map_lost_ && !r.clean() && false)", "test": "exfat_lost_test", "filter": "without the map nothing is written", "why": "with the map lost no other fault may be on a card whose first sector is written again"},

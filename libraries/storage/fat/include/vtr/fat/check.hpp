@@ -244,7 +244,6 @@ struct checker {
     bool directory = false;
     bool operator==(const claim&) const = default;
   };
-  task<result<std::uint32_t>> fat_next(std::uint32_t cluster); // the FAT's entry of `cluster`
   // The claim of the short entry `entry` in the directory `in`.
   claim claim_of(const frame& in, const std::byte* entry) const noexcept {
     const bool directory = (std::to_integer<unsigned>(entry[11]) & attr::directory) != 0;

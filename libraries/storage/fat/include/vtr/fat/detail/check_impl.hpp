@@ -387,8 +387,9 @@ task<result<check_report>> checker<V, Job>::run() {
     } else if (!marked(c)) {
       ++r.lost_clusters;
       if (fix) {
-        if (auto x = co_await v.fat_put(c, 0); !x)
-          co_return std::unexpected(x.error());
+        if (!v.fat_poke(c, 0, m))
+          if (auto x = co_await v.fat_put(c, 0); !x)
+            co_return std::unexpected(x.error());
         ++fixed.clusters_freed;
         ++r.free_clusters;
       }

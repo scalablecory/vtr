@@ -256,7 +256,7 @@ volume object it fits again), and so is every call on a volume that is not mount
 with `write = false`, or of a file marked read-only, gives a handle whose writes and
 truncates fail with `read_only`. Nothing else is allocated, but coroutine frames come from
 the default pool (the deepest chain is a create in a growing directory: `open`,
-`create_entry`, `free_run`, `grow_dir`, `grow`, `extend`, `attach`, `fat_put`, `load`,
+`create_entry`, `free_run`, `grow_dir`, `grow`, `extend`, `to_chain`, `fat_put`, `load`,
 `sector`, `victim`, `sync`, `write_back`, the device's awaiter; `search`, `put_set` and
 `grow_dir` hold a 608-byte set each).
 

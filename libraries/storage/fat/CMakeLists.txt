@@ -28,6 +28,7 @@ vtr_test(NAME fat_unreadable_test SOURCES tests/fat_unreadable_test.cpp
   DEPS fat block simulation)
 vtr_test(NAME fat_copies_test SOURCES tests/fat_copies_test.cpp DEPS fat block)
 vtr_test(NAME fat_lost_directory_test SOURCES tests/fat_lost_directory_test.cpp DEPS fat block)
+vtr_test(NAME fat_stack_test SOURCES tests/fat_stack_test.cpp DEPS fat block)
 vtr_test(NAME fat_repair_check_test SOURCES tests/fat_repair_check_test.cpp DEPS fat block)
 # The coroutine frames in fat_test, as linux-gcc and linux-clang build it, against
 # tests/frames.json. Mirrored in libraries/storage/exfat/CMakeLists.txt: change both.

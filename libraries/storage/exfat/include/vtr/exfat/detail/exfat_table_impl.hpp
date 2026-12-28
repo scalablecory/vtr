@@ -1,8 +1,8 @@
-// The bodies of exfat::volume's sector cache (fast, write_back, sector, victim), the boot
-// region (boot_region, write_flags, load_upcase), the FAT and the allocation bitmap,
-// allocation (take_step, alloc_step, grow, extend, attach, release_tail) and chain walks.
-// Their declarations and contracts are in `../exfat.hpp`, which includes this file at its
-// end; included first, it includes exfat.hpp, which then finishes this file's definitions.
+// The bodies of exfat::volume's sector cache (fast, write_back, sector, victim), the boot region
+// (boot_region, write_flags, load_upcase), the FAT and the allocation bitmap, allocation
+// (take_step, alloc_step, grow, extend, to_chain, attach_step, release_tail) and chain walks. Their
+// declarations and contracts are in `../exfat.hpp`, which includes this file at its end; included
+// first, it includes exfat.hpp, which then finishes this file's definitions.
 #pragma once
 
 #include <vtr/exfat/exfat.hpp> // IWYU pragma: keep
@@ -479,9 +479,22 @@ task<result<void>> volume<D, CacheSectors>::extend(file& f, std::uint32_t need, 
         }
       }
     }
-    if (auto r = co_await attach(f, c); !r) {
+    result<void> attached;
+    if (f.clusters != 0 && f.contiguous && c != f.first_cluster + f.clusters)
+      attached = co_await to_chain(f);
+    while (attached) {
+      std::uint64_t m = 0;
+      const step st = attach_step(f, c, m);
+      if (st == step::ok)
+        break;
+      if (st == step::miss)
+        attached = co_await load(m, kind::alloc);
+      else
+        attached = std::unexpected(error::corrupt);
+    }
+    if (!attached) {
       (void)co_await bit_put(c, false); // not the file's yet: give it back
-      co_return r;
+      co_return attached;
     }
     if (zero)
       for (std::uint32_t i = 0; i < l_.sectors_per_cluster; ++i)
@@ -493,42 +506,38 @@ task<result<void>> volume<D, CacheSectors>::extend(file& f, std::uint32_t need, 
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::attach(file& f, std::uint32_t c) {
+task<result<void>> volume<D, CacheSectors>::to_chain(file& f) {
+  // The entries go out with the bitmap, before the entry set drops NoFatChain.
+  ++stats_.conversions;
+  const std::uint32_t last = f.first_cluster + f.clusters - 1;
+  for (std::uint32_t c = f.first_cluster; c <= last; ++c) {
+    const std::uint32_t next = c < last ? c + 1 : fat_eoc;
+    std::uint64_t m = 0;
+    if (!fat_poke(c, next, m)) // a task for each cluster would nest on the stack at -O0 and -Og
+      if (auto r = co_await fat_put(c, next); !r)
+        co_return r;
+  }
+  f.contiguous = false;
+  f.cached_index = f.clusters - 1;
+  f.cached_cluster = last;
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+auto volume<D, CacheSectors>::attach_step(file& f, std::uint32_t c, std::uint64_t& miss) noexcept
+    -> step {
   if (f.clusters == 0) {
     f.first_cluster = c;
     f.contiguous = true;
-  } else if (f.contiguous && c != f.first_cluster + f.clusters) {
-    // Not consecutive: the file becomes a chain. Its FAT entries are written now (they go
-    // out with the bitmap, before the entry set drops NoFatChain).
-    ++stats_.conversions;
-    for (std::uint32_t i = 0; i < f.clusters; ++i)
-      if (auto r = co_await fat_put(f.first_cluster + i,
-                                    i + 1 < f.clusters ? f.first_cluster + i + 1 : c);
-          !r)
-        co_return r;
-    if (auto r = co_await fat_put(c, fat_eoc); !r)
-      co_return r;
-    f.contiguous = false;
-    f.cached_index = f.cached_cluster = 0;
   } else if (!f.contiguous) {
     std::uint32_t last = 0;
-    for (;;) {
-      std::uint64_t m = 0;
-      const step st = cluster_step(f, f.clusters - 1, last, m);
-      if (st == step::ok)
-        break;
-      if (st != step::miss)
-        co_return std::unexpected(error::corrupt);
-      if (auto r = co_await load(m, kind::alloc); !r)
-        co_return r;
-    }
-    if (auto r = co_await fat_put(c, fat_eoc); !r)
-      co_return r;
-    if (auto r = co_await fat_put(last, c); !r)
-      co_return r;
+    if (const step st = cluster_step(f, f.clusters - 1, last, miss); st != step::ok)
+      return st;
+    if (!fat_poke(c, fat_eoc, miss) || !fat_poke(last, c, miss))
+      return step::miss;
   }
   ++f.clusters;
-  co_return result<void>{};
+  return step::ok;
 }
 
 template <io::block_device D, std::size_t CacheSectors>
@@ -555,8 +564,10 @@ task<result<void>> volume<D, CacheSectors>::release_tail(file& f, std::uint32_t 
       prev = c;
       continue;
     }
-    if (auto r = co_await bit_put(c, false); !r)
-      co_return r;
+    std::uint64_t m = 0;
+    if (bit_poke(c, false, m) != step::ok) // as in to_chain()
+      if (auto r = co_await bit_put(c, false); !r)
+        co_return r;
   }
   if (!f.contiguous && prev != 0)
     if (auto r = co_await fat_put(prev, fat_eoc); !r)

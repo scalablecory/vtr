@@ -630,8 +630,10 @@ private:
   [[gnu::noinline]] task<result<void>> grow(file& f, std::uint32_t need, bool zero);
   task<result<void>> extend(file& f, std::uint32_t need, bool zero);
 
-  // Links the taken cluster `c` after `f`'s last and counts it.
-  task<result<void>> attach(file& f, std::uint32_t c);
+  // Writes a contiguous file's clusters as a chain in the FAT: the next one is not behind them.
+  task<result<void>> to_chain(file& f);
+  // Links the taken cluster `c` after `f`'s last and counts it: ok, miss, corrupt.
+  step attach_step(file& f, std::uint32_t c, std::uint64_t& miss) noexcept;
 
   // Frees `f`'s clusters from chain index `keep` on (a chain is ended at keep - 1), and
   // leaves `f` with `keep` clusters.

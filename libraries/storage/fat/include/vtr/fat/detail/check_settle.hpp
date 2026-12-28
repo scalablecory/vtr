@@ -11,12 +11,14 @@ task<result<std::uint32_t>> checker<V, Job>::length(std::uint32_t first) {
   std::uint32_t n = 0;
   for (std::uint32_t c = first;
        v.l_.valid_cluster(c) && !marked(c) && !reserved(c) && n < v.l_.cluster_count; ++n) {
-    auto next = co_await fat_next(c);
-    if (!next)
-      co_return std::unexpected(next.error());
-    if (*next == 0 || *next == v.l_.bad())
+    std::uint32_t next = 0;
+    std::uint64_t m = 0;
+    while (!v.fat_peek(c, next, m))
+      if (auto x = co_await v.load(m, kind::fat); !x)
+        co_return std::unexpected(x.error());
+    if (next == 0 || next == v.l_.bad())
       break;
-    c = *next; // an end of chain is no valid cluster
+    c = next; // an end of chain is no valid cluster
   }
   co_return n;
 }
@@ -159,10 +161,12 @@ task<result<void>> checker<V, Job>::give_way(const found_file& at)
         co_return x;
       }
     }
-    auto next = co_await fat_next(c);
-    if (!next)
-      co_return std::unexpected(next.error());
-    c = *next;
+    std::uint32_t next = 0;
+    std::uint64_t m = 0;
+    while (!v.fat_peek(c, next, m))
+      if (auto x = co_await v.load(m, kind::fat); !x)
+        co_return std::unexpected(x.error());
+    c = next;
   }
   if (auto x = co_await set_entry(at.entry, first, at.what.size); !x)
     co_return x;

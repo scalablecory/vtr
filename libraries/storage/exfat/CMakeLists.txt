@@ -23,6 +23,7 @@ vtr_test(NAME exfat_unreadable_test SOURCES tests/exfat_unreadable_test.cpp
   DEPS exfat block simulation)
 vtr_test(NAME exfat_copies_test SOURCES tests/exfat_copies_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_lost_test SOURCES tests/exfat_lost_test.cpp DEPS exfat block)
+vtr_test(NAME exfat_stack_test SOURCES tests/exfat_stack_test.cpp DEPS exfat block)
 # The guide's programs on cards that show why each of their steps is there.
 vtr_test(NAME exfat_records_test SOURCES tests/exfat_records_test.cpp DEPS exfat block partition)
 vtr_test(NAME exfat_clips_test SOURCES tests/exfat_clips_test.cpp DEPS exfat block)
