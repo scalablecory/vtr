@@ -103,9 +103,23 @@ instead, and 12k runs one worker.
         | hello-web, `/dashboard.js` (3 frames), 1 connection | not counted | 1.002 | 6.30 |
         | hello-web, `/dashboard.js`, 24 connections | not counted | 0.049 | 0.55 |
         | web app on Hyper-V's synthetic timer, 1 connection | 1.004 | not counted | 4.02 |
-  - [ ] Calls of `memcpy`, `memset` and `memcmp` of up to 16 octets, each per request: not
-        counted. They need counters in a measuring build of the runtime; item 3 is what
-        the number is for.
+  - [x] Calls of `memcpy`, `memmove`, `memset` and `memcmp`, per request (2026-12-28, the
+        PC): hello_web on KVM, 4 s of `wrk` for each row, a counter for each return
+        address and size in a runtime that is not committed. "Constant" is a size of up to
+        16 octets that the compiler knew. `/` is the plain text; `/dashboard.js` has 3.4
+        KB, the largest kind of answer tried. In brackets, after item 3's change to
+        `charconv`:
+
+        | | All | Up to 8 octets | 9 to 16 | 17 to 64 | Constant |
+        |---|---|---|---|---|---|
+        | HTTP `/`, 1 connection | 125 (66) | 106 (47) | 3 | 11 | 25 |
+        | HTTP `/dashboard.js`, 1 | 165 (103) | 130 (68) | 10 | 13 | 53 |
+        | HTTPS `/`, 1 | 162 (101) | 126 (67) | 14 | 11 | 41 |
+        | HTTPS `/dashboard.js`, 1 | 208 (145) | 160 (98) | 15 | 14 | 69 |
+        | HTTP `/`, 24 connections | 106 (63) | 90 (46) | 3 | 10 | 24 |
+        | HTTPS `/dashboard.js`, 24 | 181 (130) | 144 (96) | 12 | 12 | 65 |
+        | HTTP `/`, a connection for each | 221 (123) | 187 (93) | 6 | 15 | 74 |
+        | HTTPS `/`, a handshake for each | 1202 (975) | 546 (384) | 235 | 307 | 477 |
   - [x] `bench::hide` (`tools/bench/include/vtr/bench/bench.hpp`) hides an input from the
         compiler, which `do_not_optimize` does not: past it `40 + 2` is still 42 at
         compile time, on both compilers (2026-12-23). `virtio_bench`'s bursts use it, and
@@ -161,8 +175,45 @@ instead, and 12k runs one worker.
   - **Given up:** a second GHASH loop to maintain. Eight blocks, AVX2 and ciphering and
     hashing in one pass are left until these numbers ask for them.
 
-- [ ] 3. Memory functions in images (WR-H16, WR-H4).
-  - **Defect, two parts.** (a) The freestanding toolchain files compile with
+- [x] 3. Small calls of the memory functions in images are counted and timed; the
+      toolchains and the runtimes stay, and `charconv` makes two fewer for each number
+      (WR-H16, WR-H4).
+  - **Result** (2026-12-28, the PC). Both parts of the defect are real, neither is worth
+    its change. (a) Clang 20 makes the calls too: hello_web on kvm-x86_64 has 1,512 call
+    sites, 640 of them with a constant size of up to 16 octets. A request makes 24 to 69
+    such calls (item 1's table), about 2 ns each. (b) `memset` takes 4.9 ns for no octets,
+    8.5 for 16 and 19.3 for 64, `memcpy` 2.0, 2.0 and 2.7 (provisional: load 14, the
+    fastest of 5 rounds). But about 30 of the 32 to 35 small `memset`s of a request had
+    no octets at all, the empty padding of `charconv`'s `format_decimal`.
+  - **What landed:** `format_decimal` writes a number's digits in place, with no `memset`
+    and no `memcpy`: 59 to 62 calls fewer for a kept-alive request at one connection, 43
+    to 52 at 24. hello_web's `.text` is 32 bytes smaller on kvm-x86_64 and the same on
+    qemu-aarch64. One to six `memset`s a request are left, so (b) has nothing to gain.
+  - **(a), a forced header, tried in a scratch build:** `memcpy`, `memmove` and `memset`
+    over their builtins take 21 to 58 calls from a request, by estimate 0.05 to 0.1 us of
+    about 10 at 24 connections; two rounds of requests a second, in turn with main,
+    showed no difference beyond the noise. hello_web's `.text` grew by 4,136 bytes, over
+    the budget. Such a definition must go through a second inline function: Clang leaves
+    out one that calls its own builtin.
+  - **The trap:** with `memcmp` in that header, the image was 120 KB smaller and panicked
+    at boot (mDNS could not join its group: a comparison had become "different"). Clang
+    has no intrinsic for `memcmp`, so `__builtin_memcmp` becomes a call of `memcmp`, which
+    is the inline definition itself. Claude's reading: that is no fault of Clang's. Its
+    manual says that a freestanding program provides the four functions, which its code
+    generation needs. So a `memcmp` written with the builtin calls itself without end,
+    which has no defined meaning; Clang's own guard against it sees only the direct form,
+    not the one through a second function. Nothing was reported.
+  - **Flags instead of a header:** `-fbuiltin` after `-ffreestanding` does nothing in
+    Clang (`.text` and call sites the same). In GCC it works: two Cortex-M images change
+    by -756 and -228 bytes, two RV32 ones by +148 and +69. Clang as a hosted compiler with
+    `__STDC_HOSTED__` set to 0 makes hello_web 32 KB (1.9%) smaller, and `hello_web_qemu`
+    passes, but loops become calls: 34 to 78 more a request at one connection.
+  - **The other runtimes:** `mps2-an505`, `riscv32-virt` and `rp2350-pico2` work octet by
+    octet, chosen for size, and have no start-up cost like `rep stosb`'s; the calls of (a)
+    are in their images too. `aarch64-kernel` shares the UEFI runtime's file.
+  - [ ] `runtime_bench`'s new table (18 sizes from 0 to 4 KiB, on a cache line and one
+        octet past it) goes into `platforms/x86_64-uefi/README.md` from a quiet machine.
+  - **Defect, two parts (before).** (a) The freestanding toolchain files compile with
     `-ffreestanding` (`cmake/toolchains/x86_64-freestanding.cmake:18`,
     `aarch64-freestanding.cmake:22`, `cortex-m33-freestanding.cmake:27`,
     `riscv32-freestanding.cmake:33`), which implies `-fno-builtin`. A `std::memcpy` of two

@@ -177,7 +177,7 @@ boundary.
 - `charconv_values_qemu` (every no-OS preset; `tests/freestanding/charconv_values.cpp`
   at the root): 145 reads, 176 writes and 146 fixed
   writes on the image's soft float and libgcc division, answers from exact rationals.
-- `charconv_test` (20 cases) and `charconv_format_test` (10): integer limits and
+- `charconv_test` (20 cases) and `charconv_format_test` (11): integer limits and
   grammar, ties, interval ends on short decimals, 200,000 random doubles; cross-checked
   against `std::to_chars` (the layout's reference), `strtod` and `snprintf("%.*f")`. On
   Windows, whose long double is a double, three tie cases of `charconv_test` are left out;
@@ -229,7 +229,9 @@ floats, under the table, are of a later run the same day (load 0.94 to 1.14).
 
 A text that is a value costs no measurable time over the call that writes into an array.
 
-`format_integer` takes 200 instructions to `to_chars`'s 105 (`tools/perf/insn.py
-charconv_bench --filter "int64_t> -1234567"`), which bears out that it takes about twice
-as long. `charconv_bench_counts` holds the instructions of eight cases within 5 %
+`format_integer` takes 171 instructions to `to_chars`'s 105
+(`tools/perf/insn.py charconv_bench --filter "int64_t> -1234567"`). It took 201 when the
+tables above were measured: the digits are written in place now, without a call of
+`memset` and `memcpy` for each number, which in an image are calls of the runtime's own.
+`charconv_bench_counts` holds the instructions of eight cases within 5 %
 (`benchmarks/counts.json`).
