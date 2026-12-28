@@ -215,5 +215,27 @@ buffers the copies before it had changed, so past the first size both versions s
 at the first difference (64 KiB in 338 ns). The benchmark now refills them before each
 size.
 
+Small sizes, and `memset`, on the Ryzen 9 5950X under KVM in WSL2 (2026-12-28, load 1.0,
+fastest of 5 rounds). ns per call with the buffers on a cache line; in brackets one byte
+past it, where that differs by over 5%:
+
+| Size | memcpy | memcmp (equal) | memset |
+|---|---|---|---|
+| 0 B | 1.9 | 1.4 | 4.7 |
+| 1 B | 2.1 | 1.4 | 4.9 |
+| 4 B | 2.3 | 2.1 | 5.3 |
+| 8 B | 1.7 | 1.2 | 6.3 |
+| 16 B | 1.9 | 1.4 | 8.0 |
+| 32 B | 2.3 | 1.9 | 11.6 |
+| 64 B | 2.5 | 2.7 | 18.2 |
+| 128 B | 3.1 (4.2) | 4.7 | 13.8 (23.4) |
+| 256 B | 4.4 (7.0) | 9.7 (9.2) | 14.6 (24.4) |
+| 512 B | 11.0 (12.6) | 19.7 | 16.3 (26.2) |
+| 1 KiB | 14.4 (16.3) | 44.6 | 19.8 (29.6) |
+| 4 KiB | 34.8 (37.1) | 164.7 | 40.0 (49.8) |
+
+`memset` is `rep stosb` at every size, which costs 5 ns before its first byte. A request
+to hello_web makes one to six small ones, so it has no path of its own for them.
+
 rep movsb has a fixed start-up cost (about 13 ns), so copies under 512 bytes go a word at a
 time; backward rep movsb is microcoded and an order of magnitude slower than a word loop.

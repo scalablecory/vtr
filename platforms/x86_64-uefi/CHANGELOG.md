@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `runtime_bench` times `memset`, and `memcpy` and `memcmp` at 18 sizes from 0 to 4 KiB,
+  on a cache line and one byte past it. It also checks that `memset` writes its bytes and
+  no others.
 - Every image names the frames of its panics and of `print_trace()` itself, from its
   function-name table (`../uefi-common/src/frame_names.cpp`, decision 0107 item 10), unless
   it says `NO_TRACE_NAMES` (`fault_demo`, gated by `fault_demo_footprint_no_names`). Every

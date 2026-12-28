@@ -231,7 +231,8 @@ A text that is a value costs no measurable time over the call that writes into a
 
 `format_integer` takes 171 instructions to `to_chars`'s 105
 (`tools/perf/insn.py charconv_bench --filter "int64_t> -1234567"`). It took 201 when the
-tables above were measured: the digits are written in place now, without a call of
+tables above were measured, and 9.4 ns; now it takes 7.7 ns (2026-12-28, the same machine,
+load 1.0, the fastest of 3 runs). The digits are written in place now, without a call of
 `memset` and `memcpy` for each number, which in an image are calls of the runtime's own.
 `charconv_bench_counts` holds the instructions of eight cases within 5 %
 (`benchmarks/counts.json`).
