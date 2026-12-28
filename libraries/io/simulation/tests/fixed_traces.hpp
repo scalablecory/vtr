@@ -43,6 +43,34 @@ std::uint64_t traced(vtr::sim::world& world, vtr::io::cancel_source& stop, Send 
   return hash;
 }
 
+inline task<void> send_to(vtr::sim::datagram_socket& from, lease paper, vtr::io::ipv4_endpoint to) {
+  (void)co_await from.send_to(std::move(paper), to);
+}
+inline task<void> take_datagrams(vtr::sim::datagram_socket& to, pool& buffers,
+                                 vtr::io::cancel_token token) {
+  while ((co_await to.receive_from(buffers.try_acquire(), token)).status)
+    ;
+}
+inline task<void> transmit(vtr::sim::packet_port& from, lease paper) {
+  (void)from.try_transmit(std::move(paper));
+  co_return;
+}
+inline task<void> take_frames(vtr::sim::packet_port& to, pool& buffers,
+                              vtr::io::cancel_token token) {
+  while ((co_await to.receive(buffers.try_acquire(), token)).status)
+    ;
+}
+inline task<void> write(vtr::sim::stream& out, lease paper) {
+  (void)co_await out.write(std::move(paper));
+}
+inline task<void> read_all(vtr::sim::stream& in, pool& buffers, vtr::io::cancel_token token) {
+  for (;;) {
+    const auto got = co_await in.read(buffers.try_acquire(), token);
+    if (!got.status || *got.status == 0)
+      co_return;
+  }
+}
+
 inline std::uint64_t datagrams(vtr::sim::world& world, bool foul) {
   pool buffers;
   vtr::sim::io_backend devices(world);
@@ -57,12 +85,8 @@ inline std::uint64_t datagrams(vtr::sim::world& world, bool foul) {
   auto to = vtr::sim::datagram_socket::bind(net, at(2));
   vtr::io::cancel_source stop;
   return traced(
-      world, stop,
-      [&](int i) -> task<void> { (void)co_await from.send_to(message(buffers, i), at(2)); },
-      [&](vtr::io::cancel_token token) -> task<void> {
-        while ((co_await to.receive_from(buffers.try_acquire(), token)).status)
-          ;
-      });
+      world, stop, [&](int i) { return send_to(from, message(buffers, i), at(2)); },
+      [&](vtr::io::cancel_token token) { return take_datagrams(to, buffers, token); });
 }
 
 inline std::uint64_t frames(vtr::sim::world& world, bool foul) {
@@ -80,15 +104,8 @@ inline std::uint64_t frames(vtr::sim::world& world, bool foul) {
       three(cable, {{2, 0, 0, 0, 0, 3}});
   vtr::io::cancel_source stop;
   return traced(
-      world, stop,
-      [&](int i) -> task<void> {
-        (void)(i % 2 != 0 ? one : two).try_transmit(message(buffers, i));
-        co_return;
-      },
-      [&](vtr::io::cancel_token token) -> task<void> {
-        while ((co_await three.receive(buffers.try_acquire(), token)).status)
-          ;
-      });
+      world, stop, [&](int i) { return transmit(i % 2 != 0 ? one : two, message(buffers, i)); },
+      [&](vtr::io::cancel_token token) { return take_frames(three, buffers, token); });
 }
 
 inline std::uint64_t bytes(vtr::sim::world& world, bool foul) {
@@ -100,15 +117,8 @@ inline std::uint64_t bytes(vtr::sim::world& world, bool foul) {
   auto [from, to] = vtr::sim::make_stream_pair(devices, config);
   vtr::io::cancel_source stop;
   return traced(
-      world, stop,
-      [&, &out = from](int i) -> task<void> { (void)co_await out.write(message(buffers, i)); },
-      [&, &in = to](vtr::io::cancel_token token) -> task<void> {
-        for (;;) {
-          const auto got = co_await in.read(buffers.try_acquire(), token);
-          if (!got.status || *got.status == 0)
-            co_return;
-        }
-      });
+      world, stop, [&, &out = from](int i) { return write(out, message(buffers, i)); },
+      [&, &in = to](vtr::io::cancel_token token) { return read_all(in, buffers, token); });
 }
 
 using run = std::uint64_t (*)(vtr::sim::world&, bool foul);
