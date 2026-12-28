@@ -91,18 +91,20 @@ task<void> any_drive<D, Clock>::open(drive::open_options how) {
 }
 
 template <io::block_device D, class Clock>
-task<void> any_drive<D, Clock>::open_from_copies() {
+task<any_opened> any_drive<D, Clock>::open_from_copies() {
   co_await turns_.wait();
   const call now(turns_);
+  any_opened answer;
   auto asking = held(false);
   std::optional<kind> on = co_await std::move(asking);
-  if (!on) {
+  // One that this call opened before is chosen again: the answer is to be the same.
+  if (!on || fat_.opened_from_copies() || exfat_.opened_from_copies()) {
     fat_.forget();
     exfat_.forget();
     auto looking = fat_.template look<exfat::drive_system>(false, true);
     const drive::volumes_there there = co_await std::move(looking);
     if (is_unsure(there)) {
-      auto choosing = choose_damaged();
+      auto choosing = choose_damaged(answer.other_may_have_ours);
       on = co_await std::move(choosing);
     } else {
       on = there.other != 0 ? kind::exfat : kind::fat;
@@ -110,6 +112,7 @@ task<void> any_drive<D, Clock>::open_from_copies() {
   }
   auto opening = *on == kind::fat ? fat_.open_from_copies() : exfat_.open_from_copies();
   co_await std::move(opening);
+  co_return answer;
 }
 
 template <io::block_device D, class Clock>
@@ -135,7 +138,7 @@ auto any_drive<D, Clock>::has_ours(Drive& on) -> task<std::optional<bool>> {
 }
 
 template <io::block_device D, class Clock>
-auto any_drive<D, Clock>::choose_damaged() -> task<kind> {
+auto any_drive<D, Clock>::choose_damaged(bool& out_unsure) -> task<kind> {
   std::optional<bool> fat_has = false, exfat_has = false;
   if (ours_.size() != 0) {
     auto first = has_ours(fat_);
@@ -147,6 +150,7 @@ auto any_drive<D, Clock>::choose_damaged() -> task<kind> {
     raise<invalid_argument>(drive::error::which_partition);
   // One of them has the file, or it alone may have it.
   const bool takes_fat = fat_has == true || (!fat_has && exfat_has == false);
+  out_unsure = takes_fat ? !exfat_has : !fat_has;
   co_return takes_fat ? kind::fat : kind::exfat;
 }
 

@@ -426,7 +426,11 @@ TEST_CASE("beside a volume that has lost its directory the files are still read"
       r.in.lost = fat_is_lost ? 2048 + fat_root : 2048 + 4096 + exfat_root;
       CHECK(!r.append("x").ok());
       CHECK(!r.run(r.on.repair_from_copies()).ok());
-      REQUIRE(r.run(r.on.open_from_copies()).ok());
+      for (int time = 0; time < 2; ++time) { // on a drive that is open so, too
+        const auto opened = r.run(r.on.open_from_copies());
+        REQUIRE(opened.ok());
+        CHECK_EQ(opened.value->other_may_have_ours, other_has);
+      }
       if (other_has)
         CHECK(r.load() == "old\n");
       else // it is said, and not that there is none
@@ -468,6 +472,7 @@ TEST_CASE("of two whole volumes open_from_copies() takes the one with the progra
         CHECK(!r.on.is_open());
       } else {
         REQUIRE(opened.ok());
+        CHECK(!opened.value->other_may_have_ours);
         CHECK(r.load() == "old\n");
       }
     }
