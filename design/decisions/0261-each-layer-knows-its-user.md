@@ -398,15 +398,22 @@ and a request waits for the first good time, within its limit. Without the two o
 - **What an answer is:** `status()`, `ok()` for 200 to 299, `reason()`, `field(name)`,
   `text(limit)` (1 MiB unless told; more is thrown, not cut), `read()`. A `text()` on an
   answer that is about to go does not compile, since the view would outlive it. An answer
-  that is not read to its end closes its connection.
-- **Memory:** the client is 400 bytes and holds no resolver and no authorities: both are
+  that is not read to its end closes its connection, unless what is left is short and of a
+  known length: the next request to that server reads it.
+- **What is kept:** each connection, plain or secure, until 90 seconds after its last
+  request (`.keep_for`), or for as long as the server's `Keep-Alive` field says when that
+  is less, ten minutes in all, and no longer than its certificate is good. What must not
+  be sent twice goes over one only within a second, or within that field's time: a server
+  that hangs up just then leaves nobody knowing whether it arrived, and the failure says
+  so (`maybe_done`).
+- **Memory:** the client is 272 bytes and holds no resolver and no authorities: both are
   made for a connection and go when it stands, so an idle client costs nothing but its
-  plain connections, and a changed system file is seen at the next one. An answer is a
-  pointer to its request, about 1,780 bytes in the pool, with 16 KiB while a head or a
-  body comes and two such buffers while a request goes out. A TLS connection takes 64 KiB
-  of pages, too much for one that is idle (item 9). So the first version closes an HTTPS
-  connection after its answer and keeps only plain ones; it keeps both once an idle
-  `tls-stream` can give its buffers back. An answer between two reads holds no frame. The
+  connections, and a changed system file is seen at the next one. An answer is a pointer
+  to its request, about 1,780 bytes in the pool, with 16 KiB while a head or a body comes
+  and two such buffers while a request goes out. A TLS connection takes 64 KiB of pages,
+  also while it is kept: that is the price of the next request without a handshake, for a
+  minute and a half, and who has no memory to spare says `.keep_for = 0_s`. When memory or
+  sockets run out, the kept ones go first. An answer between two reads holds no frame. The
   guide of `web-client` counts the allocations.
 - **Not twice:** this is `web::client` of 12i's B2, which replaces the fetcher, and
   `http::fetch(url)` of 12m's `http` item, which `http` cannot have (it may know no TCP or

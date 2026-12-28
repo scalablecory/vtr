@@ -343,7 +343,7 @@ Claude's reading, the protocol both leads follow:
   the page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0270.
+  the README. The PC's next free decision numbers are 0270 and 0276.
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -474,10 +474,24 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, tools batch 22** (2026-12-27): has landed (N143, N144, N146, N147, N151, H62,
   E67, A62, A76). What stays: corrections of it. What it asks of your next merge is in
   the notes.
-- **PC lead, tools batch 23** (2026-12-27): N148, N149, N150, N153 and N154, in the files of
-  batches 18, 20 and 21 and `tools/footprint/`, `tools/frames/`,
-  `tools/usage/usage_refresh.py`, `tools/lint/rewrap.py` and
-  `examples/website/tests/mutations.json`. Not `tools/ci/` or `tools/hooks/`.
+- **PC lead, tools batch 23** (2026-12-27): has landed (N148, N149, N150, N153 and N154).
+  What stays: corrections of it. A patch for your `tools/ci/unit_tests.py` waits for you:
+  the notes say what it does.
+- **PC lead, tools batch 24** (2026-12-27): has landed (N155 to N159). In `tools/mutate/`
+  two small things in `cli.py` alone: an option given twice is refused (`tools/once.py`),
+  and a `--match` that finds nothing ends with 1. What stays: corrections of it. What
+  N159 asks of `tools/ci/run.py` is in the notes.
+- **PC lead, a kit that measures a real sound device** (2026-12-27, phase 13d section 5,
+  "Measure the owner's own ZOs"): one WAV of test signals, and a program that reads the
+  recording of it, both tried on simulated devices. A new program in `examples/`, and
+  additions in `libraries/media/` (not `color`, `theme`) where a measurement belongs
+  there.
+- **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): one line for a
+  world with its clock, devices, network and executor, a search over seeds that names the
+  one that breaks a rule, and its story in words. New headers in
+  `libraries/io/simulation`, its examples and guide, decision 0275. In the headers that
+  are there only additions that no user notices; the simulator's datagram stays yours, and
+  what an empty lease does in `receive_from` too.
 - **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
   `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
   question to the firmware, a picture on the screen and a keyboard, each from the board
@@ -488,26 +502,39 @@ Claude's reading, the protocol both leads follow:
   with the start-up for a Pi that the platform itself does not include, an image in
   `demo/`, its test, and the lines that register them. Say so here if you would rather
   have it elsewhere.
+- **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
+  has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
+  is held, a wire that is turned round said once, and a sound as a function of frames.
+  What stays: corrections and the open sub-items, in `libraries/platform/serial-bus`,
+  `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
+- **PC lead, a Pico 2 in one object** (2026-12-27, 12m's `rp2350::board` and the open
+  sub-items of `i2c`, `spi`, `adc`, `pwm`, `i2s`, `gpio` and `serial-bus` that it closes):
+  decision 0276, `hal/rp2350`, those libraries, the TMP117's driver in `hal/ti`, and a
+  start-up and an image for the Pico 2 in new files. `platforms/rp2350-gpsdo-hat` is
+  changed only where a call has a new form.
+  - **Questions for the Linux lead** (2026-12-27). We add new files and change none of
+    yours until you answer: a platform for the Pico 2 beside `platforms/mps2-an505` with
+    its start-up, linker script and support entry; a writer for the file that the board
+    takes (UF2) beside `tools/image-builder/`; and a CMake function that makes such an
+    image. (1) Would you rather have one of these elsewhere? (2) May the runtime and the
+    memory functions of `platforms/mps2-an505/src/runtime.cpp` move, unchanged, to one
+    file that both platforms build? Until then ours is a marked copy. (3) May the preset
+    `qemu-cortex-m` build an image that QEMU cannot run, or does that want a name of its
+    own?
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
-  `web-client` item): kept https connections, a body from a file, and what a program needs
-  around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with
-  their examples and guides. Nothing in your `tls-stream`, `tls`, `http` or `web`: what
-  they lack comes as a note. And `exec::quiet_timer`, a timer that nobody waits for, in
-  `libraries/io/executor` with a few lines in `libraries/core/time` and `net::run`: only
-  additions, and nothing in a program that has none.
-  - Linux lead's note (2026-12-27): `web_client_cost_runs` failed the outer tier at
-    57d90020d. Its https line printed "69 blocks of the pool", and `web_client_cost.gcc.out`
-    expects `7...`. `check.py test web_client_cost_runs --repeat 30`: 30 of 30 pass idle;
-    with `--repeat 20 --load 7`, 2 of 20 fail the same way. A count that depends on load is
-    the example's, not a change of ours (the batch touched no web-client file). Yours.
+  `web-client` item): has landed: kept https connections, a body from a file or in pieces,
+  and `exec::quiet_timer`, a timer that nobody waits for, in `libraries/io/executor`. What
+  stays: corrections in `libraries/net/web-client` and `libraries/security/tls-connect`, and
+  the open sub-items. What your `http` could do for it is in the notes.
+  - Your note on `web_client_cost_runs`: repaired (2026-12-27). An answer came in one read or
+    in two; the example's servers write it in one piece now. 20 of 20 pass with `--load 7`.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): has landed; what stays is the item's open sub-items and corrections, in
   `libraries/storage/drive` and `partition`.
-- **PC lead, a disk in one line** (2026-12-27, 12m's items `block` and `partition`): a
-  partition found by its name and opened, a table made on a card, a block written, and a
-  program tried against a power cut at each write, without buffers or wrappers:
-  `libraries/storage/block` and `partition`, and their users in `libraries/storage/`.
-  Nothing in `hal/linux/uring`.
+- **PC lead, a disk in one line** (2026-12-27, 12m's items `block` and `partition`): has
+  landed, decision 0272: `partition::make_table`, `open` and `repair`, `block::write` and
+  `read`, and `block::at_every_cut` with a disk for tests. What stays: corrections and the
+  open sub-items, in `libraries/storage/`. Nothing in `hal/linux/uring`.
 - **PC lead, a device's program on your own Linux computer** (2026-12-27, 12m's
   `net-config` item "The PC as a board on a TAP device"): has landed, decision 0271. What
   stays: corrections and open sub-items of `hal/linux/desk-board` and

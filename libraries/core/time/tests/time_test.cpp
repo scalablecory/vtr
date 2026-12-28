@@ -285,6 +285,23 @@ TEST_CASE("time: insert arms a node; next is the earliest deadline") {
   CHECK_EQ(h.size(), 3u);
 }
 
+TEST_CASE("time: a node that is left out of the count is in the heap all the same") {
+  timer_heap h;
+  timer_node a, b;
+  a.when = instant{10};
+  b.when = instant{20};
+  h.insert(a);
+  h.leave_out_one();
+  CHECK_EQ(h.size(), 0u);
+  CHECK(!h.empty());
+  CHECK(h.next() == instant{10});
+  h.insert(b);
+  CHECK_EQ(h.size(), 1u);
+  CHECK(h.pop_expired(instant{10}) == &a);
+  h.count_one_again(); // it has gone, so the count is of the others
+  CHECK_EQ(h.size(), 1u);
+}
+
 TEST_CASE("time: pop_expired returns only nodes due at now, earliest first") {
   timer_heap h;
   timer_node a, b;

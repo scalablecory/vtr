@@ -3,16 +3,13 @@
 #include <array>
 #include <cstdio>
 #include <optional>
-#include <span>
-#include <string>
 #include <string_view>
-#include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/at_every_cut.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/fat/drive.hpp>
 
-using card_type = vtr::block::memory_device<>;
+using card_type = vtr::block::simulated_disk;
 using drive_type = vtr::fat::drive<card_type>;
 
 // guide: station
@@ -47,11 +44,11 @@ vtr::task<bool> try_work(drive_type& drive, std::string_view wanted, int& done) 
 
 // guide: test
 // What a call has written is there once the call has returned, and until then the old is.
-vtr::task<bool> right(drive_type& drive, std::string_view before, std::string_view wanted,
-                      int done) {
+vtr::task<bool> right(card_type& card, int done) {
+  drive_type drive(card, {.ours = settings});
   std::array<char, 64> memory;
   const std::optional<std::string_view> found = co_await drive.load(settings, memory);
-  if (!found || (*found != wanted && (*found != before || done >= 2)))
+  if (!found || (*found != "21 degrees\n" && (*found != "20 degrees\n" || done >= 2)))
     co_return false;
   const std::string_view lines = (co_await drive.load(log, memory)).value_or("");
   const std::string_view safe = done == 0  ? ""
@@ -65,24 +62,19 @@ vtr::task<void> prepare(drive_type& drive) {
   co_await drive.keep(settings, "20 degrees\n");
 }
 
-// `media`: a card, `cache`: what it shows, `waiting`: what it has not saved yet.
-void cut_the_power(std::span<std::byte> media, std::span<std::byte> cache,
-                   std::span<std::byte> waiting) {
-  int cuts = 0, wrong = 0;
-  bool finished = false;
-  for (unsigned write = 1; !finished; ++write)    // the power goes during this write
-    for (unsigned seed = 0; seed < 100; ++seed) { // and this decides what it leaves
-      card_type card({}, media, cache, waiting);
-      drive_type drive(card, {.ours = settings});
-      vtr::exec::run(prepare(drive), card);
-      card.cut_power_after_writes(write, {.seed = seed});
-      int done = 0;
-      finished = vtr::exec::run(try_work(drive, "21 degrees\n", done), card);
-      card.power_on();
-      cuts += !finished;
-      wrong += !vtr::exec::run(right(drive, "20 degrees\n", "21 degrees\n", done), card);
-    }
-  std::printf("%d power cuts, something lost %d times\n", cuts, wrong);
+vtr::task<void> one_start(card_type& card, int& done) {
+  drive_type drive(card, {.ours = settings});
+  done = 0;
+  co_await work(drive, "21 degrees\n", done);
+}
+
+void cut_the_power(const card_type& prepared) {
+  int done = 0;
+  const auto tried = vtr::block::at_every_cut(
+      prepared.visible(), [&](auto& card) { return one_start(card, done); },
+      [&](auto& card) { return right(card, done); });
+  std::printf("%d power cuts, something lost %d times\n", static_cast<int>(tried.cuts),
+              static_cast<int>(tried.wrong));
 }
 // guide: end
 
@@ -121,14 +113,15 @@ void tell(drive_type& drive) {
 // guide: end
 
 int main() {
-  std::vector<std::byte> media(4096 * 512), cache(4096 * 512), waiting(4096 * 512);
-  cut_the_power(media, cache, waiting);
-
-  card_type card({}, media, cache, waiting); // as the last run left it
+  card_type card({.blocks = 4096});
   drive_type drive(card, {.ours = settings});
-  vtr::exec::run(make_room(drive), card);
+  vtr::exec::run(prepare(drive), card);
+  cut_the_power(card);
 
   int done = 0;
+  vtr::exec::run(try_work(drive, "21 degrees\n", done), card);
+  vtr::exec::run(make_room(drive), card);
+
   card.cut_power_after_writes(3, {.seed = 1});
   vtr::exec::run(try_work(drive, "22 degrees\n", done), card);
   card.power_on();

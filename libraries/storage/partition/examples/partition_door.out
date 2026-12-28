@@ -1,0 +1,26 @@
+-- a blank card
+$ partition_door card.img
+openings so far: 1
+$ partition_door card.img
+openings so far: 2
+-- a few bytes of the table are lost
+$ partition_door card.img
+the first copy of the partition table was damaged, and is written anew
+openings so far: 3
+$ partition_door card.img
+openings so far: 4
+-- a program lies on the first copy of the table
+$ partition_door card.img
+not repaired: something else lies where the damaged copy of the partition table was, perhaps a boot loader: nothing was written. The other copy is sound, and read_table() finds the partitions
+the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew, or says why not. What is in the partitions is still there, and read_table() finds them
+$ partition_door card.img --read
+openings so far: 4
+-- a card with photos
+$ partition_door photos.img
+this disk is not blank: something is on it, or was, and a table is made only on a new one
+$ partition_door photos.img --erase
+this card is the door's
+$ partition_door photos.img
+openings so far: 1
+$ partition_door nowhere.img
+nowhere.img: I/O failure

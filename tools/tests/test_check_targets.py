@@ -147,6 +147,7 @@ class TidyBuildsNothing(unittest.TestCase):
                                   base=None, fix=False, format_only=False)
         with patch.object(check, 'run', return_value=(0, '', 0.0)), \
                 patch.object(check, 'lint_source', return_value=True), \
+                patch.object(check, 'named_sources', side_effect=lambda f: f), \
                 patch.object(check, 'tidy_units', side_effect=lambda f: f), \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'run_parallel', return_value=(0, '', 0.0)), \

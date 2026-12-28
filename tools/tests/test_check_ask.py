@@ -256,6 +256,7 @@ class TidyOnly(unittest.TestCase):
                                       all=False, base=None, fix=True, tidy_only=True)
             with patch.object(check, 'run', side_effect=AssertionError), \
                     patch.object(check, 'lint_source', side_effect=AssertionError), \
+                    patch.object(check, 'named_sources', side_effect=lambda f: f), \
                     patch.object(check, 'check_touched_specs', side_effect=AssertionError), \
                     patch.object(check, 'lint_python', side_effect=AssertionError), \
                     patch.object(check, 'tidy_units', side_effect=lambda f: f), \

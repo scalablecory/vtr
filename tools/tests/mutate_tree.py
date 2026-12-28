@@ -16,7 +16,7 @@ def make(root):
     """Makes `root` a repository with a copy of the tool as its one commit; its mutate.py."""
     git(root, 'init', '-q')
     Path(root, 'tools', 'size').mkdir(parents=True)
-    for f in ('mutate.py', 'cmake_tests.py', 'merge_base.py', 'size/size_check.py'):
+    for f in ('mutate.py', 'cmake_tests.py', 'merge_base.py', 'once.py', 'size/size_check.py'):
         Path(root, 'tools', f).write_text((TOOLS / f).read_text())
     shutil.copytree(TOOLS / 'mutate', Path(root, 'tools', 'mutate'),
                     ignore=shutil.ignore_patterns('__pycache__'))

@@ -24,17 +24,15 @@ A jukebox counts its coins, and remembers how loud it was:
 // A jukebox counts its coins and remembers its volume, on a small card with FAT and on a large one
 // with exFAT. The program is the same. The cards are pieces of memory here.
 #include <array>
-#include <cstddef>
 #include <cstdio>
 #include <string_view>
-#include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/exfat/drive.hpp>
 #include <vtr/fat/drive.hpp>
 
-using card_type = vtr::block::memory_device<>;
+using card_type = vtr::block::simulated_disk;
 
 // Names that no other program gives a file.
 constexpr const char* coins = "/jukebox-coins.txt";
@@ -57,9 +55,7 @@ vtr::task<void> evening(auto& drive, const char* card) {
 }
 
 int main() {
-  std::vector<std::byte> small(1 << 20), large(1 << 20);
-  card_type small_card({.volatile_cache = false}, small, {}, {});
-  card_type large_card({.volatile_cache = false}, large, {}, {});
+  card_type small_card({.blocks = 2048}), large_card({.blocks = 2048});
 
   vtr::fat::drive fat(small_card, {.ours = coins});
   vtr::exfat::drive exfat(large_card, {.ours = coins});
@@ -243,17 +239,15 @@ there:
 // Several disks, and one of them is the program's: it takes the one that has its file. The
 // others are left as they are.
 #include <array>
-#include <cstddef>
 #include <cstdio>
 #include <optional>
 #include <string_view>
-#include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/fat/drive.hpp>
 
-using disk_type = vtr::block::memory_device<>;
+using disk_type = vtr::block::simulated_disk;
 using drive_type = vtr::fat::drive<disk_type>;
 
 constexpr const char* diary = "/cellar-diary.txt"; // a name that no other program gives
@@ -283,8 +277,7 @@ vtr::task<void> prepare(disk_type& disk, const char* file) {
 // A disk made of memory, and the drive on it.
 struct bay {
   const char* name;
-  std::vector<std::byte> memory = std::vector<std::byte>(2048 * 512);
-  disk_type disk{{.volatile_cache = false}, memory, {}, {}};
+  disk_type disk{{.blocks = 2048}};
   drive_type drive{disk, {.ours = diary}};
 };
 
@@ -415,14 +408,13 @@ coroutines take turns with a `vtr::sync::mutex` around both.
 
 ## Testing your program
 
-The card in the examples is `vtr::block::memory_device`, a disk in memory, and
-`card.cut_power_after_writes(n, {.seed = s})` cuts its power in the middle of the `n`-th
-write, with other damage for each seed. After `card.power_on()` your program starts again.
-The examples say `.volatile_cache = false`: such a card loses nothing that it had
-answered. A real one does, until a flush. For that leave it out, and give two vectors of
-bytes as large as the disk in place of the two `{}`, as
-[`exfat_drive.cpp`](../exfat/examples/exfat_drive.cpp) does. It cuts at each write. For a
-card that is pulled out there is [sd](../sd/USAGE.md#testing-your-program)'s, in a slot.
+The card in the examples is `vtr::block::simulated_disk`, a disk in memory, which like a
+real one loses in a power cut what was not flushed. `vtr::block::at_every_cut` runs your
+program on it, cuts the power at each of its writes, a hundred times with other damage,
+and asks you each time whether what is left is right:
+[`exfat_drive.cpp`](../exfat/examples/exfat_drive.cpp) is a camera that is tested so, and
+[block](../block/USAGE.md) explains it. For a card that is pulled out there is
+[sd](../sd/USAGE.md#testing-your-program)'s, in a slot.
 
 Write the code that you test as `evening` is, with `auto& drive`, and run it over both.
 

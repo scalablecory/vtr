@@ -61,18 +61,13 @@ The questions are in `card_facts.hpp`, beside it, and are the same for a real ca
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vtr/block/read_write.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/sd/card.hpp>
 
 namespace card_facts {
-
-// The memory for a block starts at a multiple of 4. The alignment is the type's: GCC 14
-// ignores an alignas on a variable of a coroutine.
-struct alignas(4) sector {
-  std::array<std::byte, 512> bytes;
-};
 
 // `card`: an sd::card or an sd::high_speed_card. `print` takes what printf takes.
 template <class Card, class Print>
@@ -87,11 +82,10 @@ vtr::task<void> show(Card& card, Print print) {
   print("%u MB, %u MB a second at most\n", static_cast<unsigned>(info.blocks * 512 / 1'000'000),
         info.clock_hz / 8 * info.bus_width / 1'000'000);
 
-  sector first;
+  std::array<std::byte, 512> first;
   try {
-    const auto read = co_await card.read_blocks(0, 1, vtr::lease::borrow(first.bytes));
-    read.status.value();
-    const bool marked = first.bytes[510] == std::byte{0x55} && first.bytes[511] == std::byte{0xaa};
+    co_await vtr::block::read(card, 0, first); // block 0; as many as `first` holds
+    const bool marked = first[510] == std::byte{0x55} && first[511] == std::byte{0xaa};
     print("%s\n", marked ? "it has a partition table or a file system"
                          : "block 0 has no mark: it is new, or damaged");
   } catch (const vtr::failure& e) {
@@ -124,11 +118,10 @@ the card, the slot is empty. Many slots have none, as on every Raspberry Pi, and
 MMC card, which is silent to an SD card's commands, gives the same answer. So ask the
 person: is a card in, and is it an SD card?
 
-`init` and `read_blocks` return their errors in two ways: the first in its result, the
-second by a throw. `read_blocks` takes the first block, how many, at most 128, and the
-memory that you `borrow` it. That memory starts at a multiple of 4, because controllers
-move words of 4 bytes, and the card refuses it otherwise. One from the heap does. Link
-`vtr::sd`, `vtr::executor` and, for the simulated time, `vtr::simulation`.
+`init` returns its error, and `block::read` throws. That one, from
+[block](../block/USAGE.md), takes the first block and your memory, which may lie anywhere,
+and reads as many blocks as fill it. `block::write` is the other direction. Link
+`vtr::sd`, `vtr::block`, `vtr::executor` and, for the simulated time, `vtr::simulation`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -234,16 +227,11 @@ while things happen to the card:
 
 <!-- example: examples/sd_trouble.cpp#read -->
 ```cpp
-struct alignas(4) sector { // not a variable with alignas: GCC 14 ignores that in a coroutine
-  std::array<std::byte, 512> bytes;
-};
-
 vtr::task<void> read(card_type& card, const char* when) {
-  sector block;
+  std::array<std::byte, 512> bytes;
   const char* said = "read";
   try {
-    const auto done = co_await card.read_blocks(7, 1, vtr::lease::borrow(block.bytes));
-    done.status.value();
+    co_await vtr::block::read(card, 7, bytes);
   } catch (const vtr::failure& e) {
     said = e.what();
   }
@@ -257,7 +245,7 @@ vtr::task<void> read(card_type& card, const char* when) {
 
 <!-- output: examples/sd_trouble.out -->
 ```text
-before init():             closed
+before init():             not connected
   so init():               a card
 a good card:               read
 a bit lost on the way:     I/O failure
@@ -271,7 +259,7 @@ and then:                  read
 no card:                   timed out
 again:                     not found
   so init():               not connected
-a card again:              closed
+a card again:              not connected
   so init():               a card
 and then:                  read
 ```
@@ -285,8 +273,8 @@ and then:                  read
   only after the first. Whatever you know of the old card, a file system for one, is of no
   use now: throw it away without writing.
 - **No card** looks the same as another one, and `init` fails until there is one. After
-  such an `init` the requests say `closed`, and `exchanged()` is false again. This is why
-  the program asks `ready()`: it calls `init` until a card is there.
+  such an `init` a read says `not connected`, and `exchanged()` is false again. This is
+  why the program asks `ready()`: it calls `init` until a card is there.
 
 The number is the card's own, from its maker. Some cheap cards of one kind have the same
 one, and count as one card.
@@ -381,23 +369,25 @@ a `vtr::failure` with a text.
 - **`timed out`**: no answer, at most after a second: the card was pulled out, or stays
   busy.
 - **`I/O failure`**: the bytes came damaged, or the card says that it failed.
-- **`not connected`**: no card answers. The slot is empty, or an MMC card is in it.
+- **`not connected`**: no card answers. The slot is empty, or an MMC card is in it. From
+  `block::read` and `write` also: no `init` has found a card yet.
 - **`not found`**: the card is gone, or another one is there.
 - **`unsupported`**, from `init`: a card answers, and cannot be used here.
-- **`closed`**: the last `init` did not succeed, or is still running.
-- **`invalid argument`**: past the end, no blocks or more than 128, too little memory, or
-  memory that does not start at a multiple of 4.
+- **`closed`**: an `init` is still running, or the controller was shut down. The card's
+  own `read_blocks` says it too where `block::read` says `not connected`.
+- **`invalid argument`**: past the end, or bytes that do not fill whole blocks of 512.
 
 After a read that threw, do not use what is in the memory. After a write that threw, its
 blocks may be old, new or some of each. A finished write is on the card: this library asks
 it until it is done. There is no cache in between to flush.
 
-One request at a time: a second one gets `no_buffer_space` in its `status`, at once. This
-is returned, not thrown, and so is `canceled`. `.value()` on them throws
-`std::bad_expected_access`, which a `catch` for `vtr::failure` does not see.
+One request at a time: a second one gets `no_buffer_space`, at once.
 
-`alignas(4)` in front of a variable in a coroutine does nothing with GCC 14. Put it on a
-type, as `sector` in `card_facts.hpp`.
+**With memory of your own**, for a driver or a file system that wants no copy: the card's
+`read_blocks` and `write_blocks` take at most 128 blocks and a `vtr::lease`. The memory
+starts at a multiple of 4, or the card refuses it, because controllers move words of 4
+bytes. (GCC 14 ignores `alignas(4)` on a variable of a coroutine: put it on a type.) They
+return `no_buffer_space` and `canceled` in `status`, and throw the rest.
 
 ## What it costs
 
@@ -430,8 +420,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `if (const auto found = co_await card.init({}); !found) {` breaks 2: this returns its
   error, and the read below it throws. Wanted: `co_await card.init();`, which throws.
-- `struct alignas(4) sector {` breaks 1: the reader has to know what the controller wants.
-  Wanted: a card that takes any memory, or a buffer from it.
 - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks 4:
   a program that uses the card without a drive asks after each failure. Wanted:
   `co_await card.changed()`, as a drive has it.

@@ -16,6 +16,11 @@
 using namespace vtr;
 using namespace fixture;
 
+// The page heap keeps its chunks for the next program, and at the end only its free pages, which
+// AddressSanitizer has poisoned, may point to one: that is no leak. No other build calls it.
+extern "C" const char* __lsan_default_options(); // NOLINT(bugprone-reserved-identifier)
+extern "C" const char* __lsan_default_options() { return "use_poisoned=1"; } // NOLINT
+
 namespace {
 
 // Until it goes there are no pages, and in the pool no block of `size` bytes. It still has those
@@ -93,6 +98,68 @@ TEST_CASE("web client: no memory at any step is told at once, and the next reque
   CHECK(refused >= 3); // it was short of memory in more than one place
   CHECK(answered >= 1);
   CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
+}
+
+TEST_CASE("web client: a POST that ran out of memory says whether a server may have it") {
+  plain_server server;
+  int before_it_went = 0, behind = 0;
+  net::run([&](auto& net) {
+    return [](auto& on, plain_server& there, int& not_sent, int& maybe) -> task<void> {
+      const auto post = [](auto& web, std::string_view address) -> task<std::string> {
+        try {
+          auto page = co_await web.post(address, "x", {.within = time::seconds(5)});
+          co_return "answered";
+        } catch (const vtr::failure& e) {
+          co_return e.is(web::error::maybe_done) ? "maybe done" : "not sent";
+        }
+      };
+      // Takes the memory once the server has the request, and until `over`; then it answers.
+      const auto starve = [](auto& loop, plain_server& at, int heard, std::size_t size,
+                             const bool& over, bool& gone) -> task<void> {
+        while (at.heard == heard)
+          (void)co_await loop.sleep_for(time::milliseconds(1));
+        {
+          const little_memory rest(size);
+          at.thinks = false;
+          while (!over)
+            (void)co_await loop.sleep_for(time::milliseconds(1));
+        }
+        gone = true;
+      };
+      web::client web(on);
+      for (std::size_t size = 32; size <= 16384; size += size / 8) {
+        for (const bool later : {false, true}) {
+          auto work = post(web, there.address);
+          CHECK_EQ(co_await get(web, there.address), "hello");
+          const int heard = there.heard;
+          std::string end;
+          if (later) {
+            bool over = false, gone = false;
+            there.thinks = true;
+            on.loop().spawn(starve(on.loop(), there, heard, size, over, gone));
+            end = co_await std::move(work);
+            over = true;
+            // Here and not in a coroutine of its own: there is no memory for its frame yet.
+            const bool& is_over = gone; // the other task sets it, which clang-tidy does not see
+            while (!is_over)
+              (void)co_await on.loop().sleep_for(time::milliseconds(1));
+          } else {
+            const little_memory rest(size);
+            end = co_await std::move(work);
+          }
+          CHECK_EQ(co_await get(web, there.address), "hello"); // its server is done with the POST
+          if (there.heard - heard == 2) {
+            CHECK(end == "answered" || end == "maybe done");
+            maybe += end == "maybe done" ? 1 : 0;
+          } else {
+            not_sent += end == "not sent" ? 1 : 0;
+          }
+        }
+      }
+    }(net, server, before_it_went, behind);
+  });
+  CHECK(before_it_went >= 1);
+  CHECK(behind >= 1);
 }
 
 TEST_CASE("web client: no socket left is told at once, and the next request works") {

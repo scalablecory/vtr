@@ -26,11 +26,14 @@ native_socket take(native_socket door) {
   return ::accept(static_cast<int>(door), nullptr, nullptr);
 }
 
-void answer(native_socket client, std::string_view said) {
-  const int to = static_cast<int>(client);
+bool hear(native_socket client) {
   char heard[4096];
-  if (::recv(to, heard, sizeof(heard), 0) > 0)
-    (void)::send(to, said.data(), said.size(), MSG_NOSIGNAL);
+  return ::recv(static_cast<int>(client), heard, sizeof(heard), 0) > 0;
+}
+
+void end_with(native_socket client, std::string_view said) {
+  const int to = static_cast<int>(client);
+  (void)::send(to, said.data(), said.size(), MSG_NOSIGNAL);
   ::close(to);
 }
 

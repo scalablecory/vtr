@@ -1,6 +1,6 @@
 # 0273: A Raspberry Pi program in a screenful
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-27)
 - Date: 2026-12-27
 - Phase: 12m (batches 14 and 15)
 - Governs: `hal/raspberry-pi/`, `hal/bcm2835/`, `hal/arm/`, `hal/cadence/`,

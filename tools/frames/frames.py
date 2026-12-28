@@ -400,6 +400,10 @@ def cmd_budget(args):
         print(__doc__, file=sys.stderr)
         return 2
     path, binary, key = args
+    if key.endswith('-async'):
+        print(f'frames: the key is {key[:-6]}: a binary built with VTR_ASYNC_FRAMES gets its '
+              '-async by itself', file=sys.stderr)
+        return 2
     with open(path) as fh:
         spec = json.load(fh)
     pattern, exclude = spec['pattern'], spec.get('exclude')

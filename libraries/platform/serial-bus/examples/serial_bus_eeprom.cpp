@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/serial_bus/serial_bus.hpp>
+#include <vtr/serial_bus/driver.hpp>
 #include <vtr/serial_bus/sim.hpp>
 
 namespace sb = vtr::serial_bus;
@@ -18,19 +18,21 @@ public:
   static constexpr std::size_t size = 4096, page = 32;
   at24c32(Bus& bus, Delay& delay) : bus_(bus), delay_(delay) {}
 
+  // After an error the pages before it are stored, and the one under way may hold a part of its
+  // new bytes.
   [[nodiscard]] sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {
     if (address > size || data.size() > size - address)
       return std::unexpected(sb::device_error::out_of_range);
     while (!data.empty()) {
       // Past the end of a page the chip goes on at its start, so stop there.
-      const std::size_t count = std::min(data.size(), page - address % page);
-      std::array<std::uint8_t, 2 + page> out{byte(address >> 8), byte(address)};
-      std::ranges::copy(data.first(count), out.begin() + 2);
-      if (const auto sent = when_ready([&] { return bus_.write(std::span(out).first(2 + count)); });
-          !sent)
-        return sent;
-      address += count;
-      data = data.subspan(count);
+      const auto part = data.first(std::min(data.size(), page - address % page));
+      const auto stored = sb::when_ready(delay_, storing, [&] {
+        return sb::write<page>(bus_, sb::bytes(address >> 8, address), part);
+      });
+      if (!stored)
+        return stored;
+      address += part.size();
+      data = data.subspan(part.size());
     }
     return {};
   }
@@ -38,22 +40,13 @@ public:
   [[nodiscard]] sb::result<void> read(std::size_t address, std::span<std::uint8_t> data) {
     if (address > size || data.size() > size - address)
       return std::unexpected(sb::device_error::out_of_range);
-    const std::array<std::uint8_t, 2> from{byte(address >> 8), byte(address)};
-    return when_ready([&] { return bus_.write_read(from, data); });
+    return sb::when_ready(delay_, storing,
+                          [&] { return bus_.write_read(sb::bytes(address >> 8, address), data); });
   }
 
 private:
-  static std::uint8_t byte(std::size_t v) { return static_cast<std::uint8_t>(v); }
-
-  // While it stores a page the chip refuses its address, for 10 ms at most (t_WR).
-  sb::result<void> when_ready(auto transaction) {
-    for (int ms = 0;; ++ms) {
-      const sb::bus_result<void> done = transaction();
-      if (done || done.error() != sb::bus_error::nak_address || ms == 10)
-        return done.transform_error(sb::to_device_error);
-      delay_.wait_us(1000);
-    }
-  }
+  // While it stores a page the chip refuses its address, for this long at most (t_WR).
+  static constexpr auto storing = vtr::time::milliseconds(10);
 
   Bus& bus_;
   Delay& delay_;
@@ -125,7 +118,7 @@ int main() {
   // guide: faults
   // The wire comes off in the second page, after the two address bytes and ten more.
   bus.inject(
-      {.transaction = bus.transactions() + 6, .at_byte = 12, .error = sb::bus_error::timeout});
+      {.transaction = bus.transactions() + 6, .at_byte = 12, .error = sb::device_error::timeout});
   keep(memory, 20, "A TEXT THAT GOES ON IN THE NEXT PAGE");
 
   keep(memory, 4090, "too long");

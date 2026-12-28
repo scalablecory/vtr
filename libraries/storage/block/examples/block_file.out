@@ -1,5 +1,5 @@
 $ block_file disk.img 2045 system.img
-the image does not fit there, or this is a real disk
+disk.img: out of range
 $ block_file disk.img 100 odd.img
 not written: the image has no whole number of blocks, or more than the disk
 $ block_file nowhere.img 100 system.img

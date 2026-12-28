@@ -9,6 +9,10 @@
 
     tools/merge.py -C DIR ...        in another checkout of this repository
 
+    tools/merge.py builds [--delete NAME...]     after it: which worktrees' presets can go from
+                                     their build/, the sizes and the free space; or deletes
+                                     those of the worktrees named (tools/worktree_builds.py)
+
 `start` names what the branch's worktree holds that its commits do not: an uncommitted or untracked
 file stops it (--stray-ok goes on), one that git ignores is only named. A conflict inside a
 generated block (GENERATED below) is settled by regenerating it, and one in a ratchet file whose
@@ -82,7 +86,9 @@ from merge_state import (GOOD, MAIN, REFUSED, base_of, code_of, commit_of,  # no
                          content, git, load, names, out, save, say, status, to_the_end)
 import merge_tests  # noqa: E402
 from mutate import proven  # noqa: E402
+import once  # noqa: E402  an option given twice
 from plan import resolve  # noqa: E402  conflict hunks
+import worktree_builds  # noqa: E402
 
 # The generated files: their paths, and the tool that writes them. A page of the boards is
 # generated from its first line to its end, the others between two markers.
@@ -413,9 +419,12 @@ def main(argv=None, root=ROOT):
     p = sub.add_parser('push')
     p.add_argument('commit', nargs='?')
     p.add_argument('--dry-run', action='store_true')
-    a = ap.parse_args(argv)
+    p = sub.add_parser('builds')
+    p.add_argument('--delete', nargs='+', metavar='NAME')
+    a = once.refuse_two(ap).parse_args(argv)
     steps = {'start': start, 'check': check_step, 'tests': merge_tests.tests, 'push': push,
-             'commit': commit_step}
+             'commit': commit_step,
+             'builds': lambda root, args: worktree_builds.builds(root, args, strays)}
     try:
         return steps[a.step](os.path.abspath(a.root), a)
     except (RuntimeError, proven.Unreadable, cmake_tests.Unsupported) as e:

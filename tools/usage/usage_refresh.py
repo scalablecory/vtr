@@ -37,13 +37,11 @@ def runs(tests, examples):
 
 
 def write_output(expected, command, props, out):
-    """Runs one example and writes what it printed; one with `...` in its output is compared
-    instead. Whether that went well."""
+    """Runs one example and writes what it printed, with each `...` that still has its place, and
+    says which has not. Whether that went well."""
     before = run_example.read(expected)
-    by_hand = before is not None and run_example.ANY in before
-    if not by_hand:
-        at = next(i for i, w in enumerate(command) if w.endswith('run_example.py'))
-        command = command[:at + 1] + ['--write'] + command[at + 1:]
+    at = next(i for i, w in enumerate(command) if w.endswith('run_example.py'))
+    command = command[:at + 1] + ['--write'] + command[at + 1:]
     try:
         p = subprocess.run(command, cwd=props.get('WORKING_DIRECTORY'), text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -53,11 +51,13 @@ def write_output(expected, command, props, out):
         return False
     if p.returncode:
         out(p.stdout.rstrip('\n'))
-        out('usage: %s: %s' % (expected.name, 'it holds `%s`: edit it by hand' % run_example.ANY
-                               if by_hand else 'not written'))
+        out('usage: %s: not written' % expected.name)
         return False
-    if not by_hand and run_example.read(expected) != before:
+    if run_example.read(expected) != before:
         out('usage: %s is new: read it before you commit it' % expected)
+    for line in p.stdout.splitlines():
+        if line.startswith(run_example.LOST):
+            out(line)
     return True
 
 

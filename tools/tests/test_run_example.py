@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -56,6 +57,12 @@ class Program(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             status = rx.main([*options, str(self.expected), '--', sys.executable, '-c', code])
         return status, out.getvalue()
+
+    def test_the_command_sees_a_reader_s_settings_whoever_runs_the_test(self):
+        self.expected.write_text('None 1\n')
+        code = "import os; print(os.environ.get('PYTHONUNBUFFERED'), os.environ['OTHER'])"
+        with mock.patch.dict(rx.os.environ, PYTHONUNBUFFERED='1', OTHER='1'):
+            self.assertEqual(self.run_it(code), (0, 'None 1\n'))
 
     def test_the_output_and_the_exit_status_must_both_be_right(self):
         self.expected.write_text('hello\n')
@@ -114,10 +121,28 @@ class Program(unittest.TestCase):
         self.assertEqual(self.run_it('print("bad"); raise SystemExit(1)', '--write')[0], 1)
         self.assertEqual(self.expected.read_text(), 'new\n')
 
-    def test_write_leaves_a_file_with_dots_alone(self):
-        self.expected.write_text('took ... us\n')
-        self.assertEqual(self.run_it('print("took 3 us")', '--write')[0], 2)
-        self.assertEqual(self.expected.read_text(), 'took ... us\n')
+    def test_write_keeps_the_dots_that_still_have_their_place(self):
+        old = 'a\n...\nb\n... s: hello\nc\n... s: gone\nend\n'
+        for printed, new, lost in (
+                # As before, but for what the dots stand for: not a byte changes.
+                ('a 1 2 b,1 s: hello,c,2 s: gone,end', None, []),
+                # Other lines came, one of them went, and one says something else.
+                ('new,a 1 2 b,1 s: hello,mid,2 s: lost,end',
+                 'new\na\n...\nb\n... s: hello\nmid\n2 s: lost\nend\n', ['... s: gone']),
+                # A line beside the dots changed: what they stood for is shown whole.
+                ('a 1 2 B,1 s: hello,c,2 s: gone,end',
+                 'a\n1\n2\nB\n... s: hello\nc\n... s: gone\nend\n', ['...']),
+                # They stood for nothing this time.
+                ('a b,1 s: hello,c,2 s: gone,tail',
+                 'a\n...\nb\n... s: hello\nc\n... s: gone\ntail\n', [])):
+            with self.subTest(printed):
+                self.expected.write_text(old)
+                lines = printed.replace('a ', 'a,', 1).replace('1 2 ', '1,2,').split(',')
+                status, out = self.run_it('print(%r)' % '\n'.join(lines), '--write')
+                self.assertEqual((status, self.expected.read_text()), (0, new or old))
+                self.assertEqual([line.split('place: ')[1] for line in out.splitlines()
+                                  if 'lost its place' in line], lost)
+                self.assertEqual(self.run_it('print(%r)' % '\n'.join(lines))[0], 0)
 
     def test_a_difference_shows_a_matched_pattern_as_equal(self):
         diff = rx.difference('t=...\nb\n', 't=5\nc\n')

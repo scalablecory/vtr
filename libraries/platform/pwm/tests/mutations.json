@@ -1,4 +1,13 @@
 [
+ {"file": "libraries/platform/pwm/examples/pwm_cooler.hpp", "from": "  bool started = false;", "to": "  bool started = true;", "test": "pwm_cooler_runs", "why": "the value that an earlier program left behind is believed"},
+ {"file": "libraries/platform/pwm/examples/pwm_cooler.hpp", "from": "!started || (state->front() & new_value) == std::byte{}", "to": "!started || (state->front() & new_value) == std::byte{1}", "test": "pwm_cooler_runs", "why": "the last value of a thermometer that measures no more is believed for ever"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/inverted.hpp", "from": "wave.polarity == polarity::normal ? polarity::inverted : polarity::normal", "to": "polarity::inverted", "test": "pwm_inverted_test", "filter": "asks for the other polarity", "why": "a waveform that is inverted at the far end is inverted at the pin too"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/inverted.hpp", "from": "pin_(pin.apply(flip(wave), stop))", "to": "pin_(pin.apply(wave, stop))", "test": "pwm_inverted_test", "filter": "the pin is low for the part", "why": "the pin is not turned"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/inverted.hpp", "from": "pin_(pin.apply(flip(wave), stop))", "to": "pin_(pin.apply(flip(wave), (void(stop), io::cancel_token{})))", "test": "pwm_inverted_test", "filter": "a stop ends an apply", "why": "a stop does not reach the channel"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/inverted.hpp", "from": "return flip(pin_.await_resume());", "to": "return pin_.await_resume();", "test": "pwm_inverted_test", "filter": "pass the contract", "why": "apply answers with the pin's waveform, not the far end's"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/inverted.hpp", "from": "return flip(pin_.quantize(flip(wave)));", "to": "return pin_.quantize(flip(wave));", "test": "pwm_inverted_test", "filter": "pass the contract", "why": "quantize answers with the pin's waveform"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/inverted.hpp", "from": "return flip(pin_.current());", "to": "return pin_.current();", "test": "pwm_inverted_test", "filter": "off is low at the far end", "why": "current() says what the pin does"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/inverted.hpp", "from": "polarity::inverted}); !can)", "to": "polarity::inverted}); false)", "test": "pwm_inverted_test", "filter": "a timer that cannot invert", "why": "a timer that cannot invert is told only by the first apply"},
  {
   "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
   "from": "if (a->seq_ == current_.seq)\n      a->took_effect_ = true;",

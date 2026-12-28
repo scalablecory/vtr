@@ -102,9 +102,9 @@ could not tell them from a sleeping coroutine of the program's.
 
 ## Verification
 
-- `network_test` (16 cases), on `net-linux`'s and `net-windows`' networks: what `run`
-  gives and throws, that it waits for what was left, and its panic; a network that works
-  too; coroutines that nobody counts when a network goes; which types need the network;
+- `network_test` (17 cases), on `net-linux`'s and `net-windows`' networks: what `run`
+  gives and throws, that it waits for what was left but for a quiet timer, and its panic;
+  a network that works too; coroutines that nobody counts when a network goes; which types need the network;
   `connect` to an address of either family, each error, the machine's own trouble in place
   of one, and a stop during the lookup; a sleep, told from two clocks.
 - `network_run_refused_0` to `_2`: a program that returns a part of the network that `run`

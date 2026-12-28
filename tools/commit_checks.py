@@ -10,8 +10,10 @@
 With --message the message is looked at first, and nothing runs when git would not take the file,
 when it does not end with a Co-Authored-By line, or when it has the subject of the branch's last
 commit (merges aside): the text of that one, most likely, as the new one was not written.
---commit looks at it too, and commits when every check passed: the changes of the PATHs (files or
-directories, new and deleted files included) and nothing else, or without one what is staged.
+--commit looks at it too, refuses a file last written before that commit was made (it is the text
+of another one: write it again), and commits when every check passed: the changes of the PATHs
+(files or directories, new and deleted files included) and nothing else, or without one what is
+staged.
 The mutation specs are then checked as the commit will hold them, in a checkout of that (4 s
 more), so an unfinished item's entries do not refuse a finished one's commit. The other checks
 still read the whole tree: two commits can come from one state of it, and a part that needs the
@@ -53,9 +55,10 @@ tests take a minute, and are of no use before the repair. -k waits for all.
                                                  nothing builds
   boards       tools/boards.py check             the board pages, for code of a component; a
                                                  change of the plan alone leaves it to deps
-  tool-tests  tools/ci/unit_tests.py --of       the tests that import or name a changed
+  tool-tests   tools/tool_tests.py --of          the tests that import or name a changed
                                                  tool; one that reaches it through another
-                                                 tool runs only in `ci.sh deps`
+                                                 tool runs only in `ci.sh deps`. A test that
+                                                 takes ten times its usual time is ended
 
 Everything runs when git cannot tell what changed, or when nothing did. The checks read the
 working tree: a [note] says when a commit of what is staged would hold less. No ctest test
@@ -147,7 +150,7 @@ CHECKS = (
     ('lines', ['tools/lint/added_lines.py', '{rev}'], lambda f: True),
     ('deps', ['tools/check-deps/check_deps.py', '--commit', '{files}'], is_cxx),
     ('boards', ['tools/boards.py', 'check'], shows_on_boards),
-    ('tool-tests', ['tools/ci/unit_tests.py', '{of}'], for_tool_tests),
+    ('tool-tests', ['tools/tool_tests.py', '{of}'], for_tool_tests),
 )
 OF_SPECS = ('check-spec', 'mutants')  # of a commit of a part, these two read that part alone
 
@@ -241,10 +244,12 @@ def tell(name, cmd, status, out, seconds):
     sys.stdout.flush()
 
 
-def bad_message(path, root, before='HEAD'):
+def bad_message(path, root, before='HEAD', fresh=False):
     """Why `git commit -F path` would fail, make a commit without its attribution or repeat the
-    subject of the last commit of the branch up to `before`, or None."""
+    subject of the last commit of the branch up to `before`, or None. With `fresh` also when the
+    file is older than that commit."""
     try:
+        written = int(os.stat(path).st_mtime)  # git keeps whole seconds
         with open(path, encoding='utf-8') as f:
             text = f.read().strip()
     except (OSError, ValueError) as e:
@@ -254,10 +259,13 @@ def bad_message(path, root, before='HEAD'):
     if not re.match(r'co-authored-by: \S', text.splitlines()[-1], re.I):
         return 'does not end with a Co-Authored-By line'
     subject = ' '.join(re.split(r'\n\s*\n', text)[0].split())  # its first paragraph, as git has it
-    last = (git(root, 'log', '-1', '--first-parent', '--no-merges', '--format=%h %s', before) or
-            '').split()
+    made, *last = (git(root, 'log', '-1', '--first-parent', '--no-merges', '--format=%ct %h %s',
+                       before) or '0').split()
     if last[1:] == subject.split():
         return 'has the subject of the commit before, %s: write the new one\'s text into it' % (
+            ' '.join(last))
+    if fresh and written < int(made):
+        return 'is older than the commit before, %s: write this one\'s text into it' % (
             ' '.join(last))
     return None
 
@@ -359,7 +367,8 @@ def main(argv=None, root=ROOT, checks=CHECKS):
             print('[FAIL] --amend: %s; nothing was checked' % why)
             return 2
         a.since = 'HEAD~'
-    why = message is not None and bad_message(message, root, a.since if a.amend else 'HEAD')
+    why = message is not None and bad_message(
+        message, root, a.since if a.amend else 'HEAD', a.commit is not None)
     if why:
         print('[FAIL] the message file %s %s; nothing was checked' % (message, why))
         return 2

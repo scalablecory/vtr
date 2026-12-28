@@ -298,5 +298,5 @@ TEST_CASE("i2s: sample helpers sign-extend and mask") {
 }
 
 TEST_CASE("i2s: each error has a text of its own") {
-  CHECK_EQ(testing::error_text_fault(error::canceled, error::fault), "");
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::timed_out), "");
 }

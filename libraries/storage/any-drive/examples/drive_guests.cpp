@@ -1,15 +1,13 @@
 // A museum's guest book. In the morning somebody puts a card in, and nobody asks of which kind it
 // is: the cards of two days are here, pieces of memory.
-#include <cstddef>
 #include <cstdio>
 #include <string_view>
-#include <vector>
 #include <vtr/any_drive/any_drive.hpp>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 
-using card_type = vtr::block::memory_device<>;
+using card_type = vtr::block::simulated_disk;
 
 constexpr const char* book = "/guest-book.txt"; // a name that no other program gives a file
 
@@ -28,10 +26,8 @@ vtr::task<void> sign(card_type& card, std::string_view guest) {
 }
 
 int main() {
-  std::vector<std::byte> first(1 << 20), second(1 << 20), third(1 << 20);
-  card_type monday({.volatile_cache = false}, first, {}, {});
-  card_type tuesday({.volatile_cache = false}, second, {}, {});
-  card_type wednesday({.volatile_cache = false}, third, {}, {}); // nobody has formatted it
+  card_type monday({.blocks = 2048}), tuesday({.blocks = 2048});
+  card_type wednesday({.blocks = 2048}); // nobody has formatted it
 
   vtr::fat::drive small(monday);
   vtr::exfat::drive large(tuesday);

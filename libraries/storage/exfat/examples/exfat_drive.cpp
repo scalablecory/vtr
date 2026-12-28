@@ -4,13 +4,11 @@
 #include <cstdio>
 #include <optional>
 #include <string_view>
-#include <vector>
-#include <vtr/block/memory_device.hpp>
-#include <vtr/core/failure.hpp>
+#include <vtr/block/at_every_cut.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/exfat/drive.hpp>
 
-using card_type = vtr::block::memory_device<>;
+using card_type = vtr::block::simulated_disk;
 using drive_type = vtr::exfat::drive<card_type>;
 
 // guide: camera
@@ -20,7 +18,9 @@ constexpr const char* settings = "/foxcam-settings.txt";
 constexpr const char* log = "/foxcam-log.txt";
 
 // `done` counts the calls that have returned.
-vtr::task<void> night(drive_type& drive, std::string_view wanted, int& done) {
+vtr::task<void> night(card_type& card, std::string_view wanted, int& done) {
+  drive_type drive(card, {.ours = settings});
+  done = 0;
   co_await drive.open(); // until close(); it repairs the card if the power went the last time
   co_await drive.append(log, "19:02 armed\n");
   ++done;
@@ -32,18 +32,9 @@ vtr::task<void> night(drive_type& drive, std::string_view wanted, int& done) {
 }
 // guide: end
 
-vtr::task<bool> try_night(drive_type& drive, std::string_view wanted, int& done) {
-  try {
-    co_await night(drive, wanted, done);
-    co_return true;
-  } catch (const vtr::failure&) { // the power is off
-  }
-  drive.forget();
-  co_return false;
-}
-
 // Whether the next start finds what the night had written when `done` of its calls had returned.
-vtr::task<bool> right(drive_type& drive, std::string_view wanted, int done) {
+vtr::task<bool> right(card_type& card, std::string_view wanted, int done) {
+  drive_type drive(card, {.ours = settings});
   co_await drive.open();
   std::array<char, 8192> memory;
   const std::optional<std::string_view> now = co_await drive.load(settings, memory);
@@ -56,26 +47,19 @@ vtr::task<bool> right(drive_type& drive, std::string_view wanted, int done) {
   co_return kept ? lines.starts_with(safe) : false;
 }
 
-vtr::task<void> prepare(drive_type& drive) {
+vtr::task<void> prepare(card_type& card) {
+  drive_type drive(card, {.ours = settings});
   co_await drive.erase_and_format({.label = "FOXCAM"});
   co_await drive.keep(settings, "wide\n");
 }
 
 int main() {
-  std::vector<std::byte> media(1 << 20), cache(media.size()), waiting(media.size());
-  int cuts = 0, wrong = 0;
-  bool finished = false;
-  for (unsigned write = 1; !finished; ++write)    // the power goes during this write
-    for (unsigned seed = 0; seed < 100; ++seed) { // and this decides what it leaves
-      card_type card({}, media, cache, waiting);
-      drive_type drive(card, {.ours = settings});
-      vtr::exec::run(prepare(drive), card);
-      card.cut_power_after_writes(write, {.seed = seed});
-      int done = 0;
-      finished = vtr::exec::run(try_night(drive, "close\n", done), card);
-      card.power_on();
-      cuts += !finished;
-      wrong += !vtr::exec::run(right(drive, "close\n", done), card);
-    }
-  std::printf("%d power cuts, something lost %d times\n", cuts, wrong);
+  card_type prepared({.blocks = 2048});
+  vtr::exec::run(prepare(prepared), prepared);
+  int done = 0;
+  const auto tried = vtr::block::at_every_cut(
+      prepared.visible(), [&](auto& card) { return night(card, "close\n", done); },
+      [&](auto& card) { return right(card, "close\n", done); });
+  std::printf("%d power cuts, something lost %d times\n", static_cast<int>(tried.cuts),
+              static_cast<int>(tried.wrong));
 }

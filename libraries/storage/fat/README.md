@@ -288,10 +288,10 @@ on names, which a program has once.
 
 | the program | code | constants |
 |---|---|---|
-| mounts, makes and writes a file, unmounts | 84,256 | 4,744 |
-| and calls `mkdir` | +6,640 | +80 |
-| or lists a directory | +2,160 | +160 |
-| or calls `remove` | +6,144 | +80 |
+| mounts, makes and writes a file, unmounts | 84,624 | 2,260 |
+| and calls `mkdir` | +6,624 | +96 |
+| or lists a directory | +2,160 | +16 |
+| or calls `remove` | +6,144 | +96 |
 | takes `all_letters`, not `ascii_letters` | +224 | +728 |
 
 The table of capitals is linked with `all_letters` only.

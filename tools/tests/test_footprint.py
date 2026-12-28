@@ -371,6 +371,48 @@ class SymbolDiff(unittest.TestCase):
 REAL_RUN = footprint.subprocess.run
 
 
+class Parts(unittest.TestCase):
+    BEFORE = [('tcp::send<a>(int)', 100), ('tcp::send<b>(int)', 60), ('log::line()', 40)]
+    AFTER = [('tcp::send<a>(int)', 90), ('udp::send(int)', 30), ('log::line()', 45)]
+
+    def run_it(self, *args):
+        """(status, output) of the command with two binaries that hold BEFORE and AFTER."""
+        said = io.StringIO()
+        with patch.object(footprint, 'sized_symbols', lambda binary, types=None: getattr(
+                self, binary.upper())), \
+                patch.object(footprint, 'sections', lambda binary: {'.text': 1}), \
+                contextlib.redirect_stdout(said):
+            status = footprint.main(list(args))
+        return status, said.getvalue()
+
+    def test_a_symbol_counts_for_the_first_part_that_finds_it_or_for_the_rest(self):
+        status, out = self.run_it('diff', 'before', 'after', '--symbols', '--part', 'sends=send',
+                                  '--part', 'udp=^udp', '--part', 'two=x=y')
+        self.assertEqual(status, 0)
+        self.assertEqual([' '.join(line.split()) for line in out.splitlines()[-4:]], [
+            'part sends -40 160 -> 120 in 2 -> 2 symbols',
+            'part udp +0 0 -> 0 matches nothing',
+            'part two +0 0 -> 0 matches nothing',
+            'part the rest +5 40 -> 45 in 1 -> 1 symbols'])
+        self.assertIn('symbols: 200 -> 165 bytes (-35)', out)  # the diff itself comes first
+        self.assertNotIn('part ', self.run_it('diff', 'before', 'after', '--symbols')[1])
+
+    def test_a_part_without_a_name_or_a_regex_is_a_usage_error(self):
+        for args in (('--symbols', '--part', 'send'), ('--symbols', '--part', 'a=('),
+                     ('--part', 'a=b')):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.run_it('diff', 'before', 'after', *args)
+
+    def test_repeats_are_the_names_that_differ_in_template_arguments_alone(self):
+        self.IMAGE = [('f<a>()', 50), ('f<b<c>>()', 30), ('f<d>(int)', 99), ('g<a>()', 10),
+                      ('g<b>()', 10), ('g<c>()', 15), ('h()', 500), ('i<a>()', 0), ('i<b>()', 0)]
+        self.assertEqual(self.run_it('repeats', 'image'), (
+            0, '2 names occur more than once: 115 bytes, 50 of them beyond the largest of each\n'
+            '      80  x2    largest 50      f<>()\n'
+            '      35  x3    largest 15      g<>()\n'))
+        self.assertIn('\n(1 more; --top N)\n', self.run_it('repeats', 'image', '--top', '1')[1])
+
+
 class BaseDiff(unittest.TestCase):
     """`diff --symbols [--base REV] TARGET`: the merge base, check.py and ninja are mocked;
     the two "builds" copy two real objects into place."""
@@ -484,8 +526,8 @@ class BaseDiff(unittest.TestCase):
         self.assertIn('use()', out)
         self.assertIn('\nsections: .text ', out)
         self.assertIn('base cccccccccccc, linux-clang: built img', out)
-        self.assertEqual(self.built, [('base', 'linux-clang', 'img'),
-                                      ('head', 'linux-clang', 'img')])
+        self.assertEqual(self.built, [('head', 'linux-clang', 'img'),
+                                      ('base', 'linux-clang', 'img')])
         code, again = self.diff('img', '--same')
         self.assertEqual(code, 1)
         self.assertEqual(self.built, [('head', 'linux-clang', 'img')])
@@ -520,9 +562,14 @@ class BaseDiff(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn('a did not build here', out)
         self.assertIn('\n== b linux-clang\nsections: ', out)
+        self.assertEqual(self.built[-1], ('base', 'linux-clang', 'b'))
+        code, out = self.diff('a')  # an unknown one: no base is built for it
+        self.assertEqual((code, self.built), (2, [('head', 'linux-clang', 'a')]))
+        self.assertNotIn('footprint: base ', out)
         self.fail = {'base'}
         code, out = self.diff('c')
-        self.assertEqual((code, self.built), (2, [('base', 'linux-clang', 'c')]))
+        self.assertEqual((code, self.built), (2, [('head', 'linux-clang', 'c'),
+                                                  ('base', 'linux-clang', 'c')]))
         self.assertIn('x.cpp:1: error', out)
         log = out.split('log: ')[1].strip()
         self.assertEqual(Path(log).read_text(), 'the log')
@@ -607,6 +654,22 @@ class BaseDiff(unittest.TestCase):
         self.assertIn('y.cpp:2: error', out)
         self.assertEqual(Path(out.split('log: ')[1].split('\n')[0]).read_text(), 'the log')
         self.assertIn('1 names differ', out)  # the other preset is shown
+
+    def test_an_option_that_this_form_does_not_read_is_refused(self):
+        import io
+        from contextlib import redirect_stderr
+        a, b = self.objs['base'], self.objs['head']
+        for argv, why in (([a, b, '--same'], '--same goes with --symbols'),
+                          ([a, b, '--top', '3', '--all'],
+                           '--top goes with --symbols; --all goes with --symbols'),
+                          ([a, b, '--ignore', 'x'], '--ignore goes with --symbols'),
+                          ([a, b, '--symbols', '--lines', '3'], '--lines goes with --disasm'),
+                          ([a, b, '--symbols', '-p', 'linux-gcc'], '--preset goes with a target'),
+                          ([a, b, '--symbols', '--workdir', '/x'], '--workdir goes with a target')):
+            with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as end:
+                footprint.main(['diff', *argv])
+            self.assertEqual(end.exception.code, 2)
+            self.assertIn(why, err.getvalue())
 
     def test_a_base_wants_symbols_and_a_target(self):
         import io

@@ -4,10 +4,12 @@ test or what the word was meant to be. Mutations: tools/tests/check_show_mutatio
 import argparse
 import contextlib
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -27,6 +29,26 @@ class Excerpt(unittest.TestCase):
         text = '7: ==9==ERROR: AddressSanitizer: x\n7: READ of size 1\n7:     #0 0x1 in f\n'
         self.assertEqual(check.test_excerpt(text), [
             '7: ==9==ERROR: AddressSanitizer: x', '7:     #0 0x1 in f'])
+
+    def test_the_last_output_of_a_test_that_timed_out_is_shown_beside_what_else_is(self):
+        said = '7: qemu_run: boots\n' + ''.join('7: step %d\n' % n for n in range(20))
+        end = '1/1 Test #7: a ...***%s 2.00 sec\n\nErrors while running CTest\nOther\n'
+        self.assertEqual(check.test_excerpt(said + end % 'Timeout'),
+                         ['7: qemu_run: boots', 'its last output:'] +
+                         ['7: step %d' % n for n in range(12, 20)])
+        self.assertEqual(check.test_excerpt(said + end % 'Failed'), ['7: qemu_run: boots'])
+
+    def test_a_script_that_is_ended_at_its_limit_has_told_what_it_printed(self):
+        script = "import time\nprint('asks the server')\ntime.sleep(30)\n"
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(
+                check, 'test_command', return_value=(
+                    [sys.executable, '-c', script], None, None, 2)), \
+                mock.patch.object(check, 'log_path', return_value=os.path.join(d, 'log')), \
+                mock.patch.dict(os.environ, clear=False) as env:
+            env.pop('PYTHONUNBUFFERED', None)
+            status, out, *_ = check.started(None, 'linux-gcc', None, 'a', [], {})
+        self.assertEqual(status, 124)
+        self.assertIn('asks the server', check.test_excerpt(out))
 
     def test_the_failed_checks_left_out_are_counted(self):
         text = ''.join('a.cpp:%d: check failed: x\n    values: %d, 0\n' % (n, n)

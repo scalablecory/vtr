@@ -33,8 +33,8 @@
  },
  {
   "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
-  "from": "      if (v[0] == ready_value) {",
-  "to": "      if (true) {",
+  "from": "      return v[0] == ready_value;",
+  "to": "      return true;",
   "test": "skyworks_test",
   "filter": "never becomes ready",
   "why": "DEVICE_READY is polled until it reads ready"
@@ -49,8 +49,8 @@
  },
  {
   "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
-  "from": "      page_known_ = false;\n      return std::unexpected(sb::to_device_error(x.error()));",
-  "to": "      return std::unexpected(sb::to_device_error(x.error()));",
+  "from": "    if (!done)\n      page_known_ = false;\n    return done;",
+  "to": "    return done;",
   "test": "skyworks_test",
   "filter": "a bus error forgets the page",
   "why": "a bus error forgets the page"

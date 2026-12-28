@@ -74,18 +74,22 @@ class Users(unittest.TestCase):
         status, out, err = self.show('big-bus', 'hal/big-bus')
         self.assertEqual(out, [
             'tools/check.py test -p linux-gcc app_run,app_sim_big_bus_host  # of 4',
-            'tools/check.py test -p kvm-x86_64 app_qemu'])
+            'tools/check.py test -p kvm-x86_64 app_qemu',
+            'tools/check.py test --dependents big-bus -p linux-gcc  # the tests of other '
+            'libraries, none of them above'])
         self.assertEqual(status, 1)  # one preset could not be read
         self.assertIn('[INCOMPLETE] windows-clang: x() is not known', err)
         self.assertIn('one test of each program', err)
 
     def test_what_no_composition_has(self):
         self.tests = {'linux-gcc': {'app_other': ('examples/app', 'other')}}
-        self.assertEqual(self.show('near', 'libraries/net/near'),
-                         (1, [], 'no composition has near\n'))
+        status, [command], err = self.show('near', 'libraries/net/near')
+        self.assertEqual((status, err), (1, 'no composition has near\n'))
+        self.assertIn('test --dependents near -p linux-gcc ', command)
+        self.assertIn(' -p windows-clang ', self.show('near', 'hal/windows/near')[1][-1])
 
     def test_list_takes_a_component_by_its_name(self):
-        args = argparse.Namespace(users='near', tests=None)
+        args = argparse.Namespace(users='near', tests=None, substr=None, preset='linux-gcc')
         with patch.object(listing.check, 'component_dir', {'near': 'n/near'}.get), \
                 patch.object(component_users, 'show', return_value=0) as show, \
                 contextlib.redirect_stderr(io.StringIO()):
@@ -93,6 +97,16 @@ class Users(unittest.TestCase):
             show.assert_called_once_with('near', 'n/near', listing.check.ROOT)
             args.users = 'nera'
             self.assertEqual(listing.cmd_list(args), 2)
+
+    def test_list_refuses_what_it_would_leave_out_in_silence(self):
+        for given, why in (({'users': 'near', 'substr': 'x'}, 'beside it: x, --users near'),
+                           ({'users': 'near', 'tests': 'y'}, '--tests y, --users near'),
+                           ({'substr': 'x', 'preset': 'nosuch'}, "no preset 'nosuch'; there are")):
+            args = argparse.Namespace(**{'users': None, 'tests': None, 'substr': None,
+                                         'preset': 'linux-gcc', **given})
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(listing.cmd_list(args), 2)
+            self.assertIn(why, err.getvalue())
 
 
 if __name__ == '__main__':

@@ -1,0 +1,15 @@
+      nobody answers at this address: check the wiring and the address pins
+ 0 s: 25.0 C, the lamp is on
+      the device has nothing to read yet
+ 1 s: 25.0 C, the lamp is on
+ 2 s: 25.0 C, the lamp is off
+ 3 s: 30.5 C, the lamp is on
+ 4 s: 30.5 C, the lamp is off
+ 5 s: 30.5 C, the lamp is off
+ 6 s: 30.5 C, the lamp is on
+ 7 s: 25.0 C, the lamp is off
+      the pin was switched off for waiting while a task waited
+ 8 s: 25.0 C, the lamp is off
+      nobody answers at this address: check the wiring and the address pins
+ 9 s: 25.0 C, the lamp is on
+10 s: 25.0 C, the lamp is off

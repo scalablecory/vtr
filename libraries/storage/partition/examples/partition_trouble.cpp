@@ -1,16 +1,16 @@
-// Disks that were damaged, copied to one of another size, or never had a table, and what the
-// library says of each.
+// Disks that were damaged, copied to one of another size, or never had a table: what read_table()
+// finds on each, and what open() says.
 #include "partition_list.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <vector>
-#include <vtr/block/legacy.hpp>
-#include <vtr/coro/detached.hpp>
+#include <vtr/block/simulated_disk.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/partition/build.hpp>
 
 namespace partition = vtr::partition;
-using disk_type = vtr::block::legacy::memory_device<>;
 using image_type = std::vector<std::byte>;
 
 image_type good_disk() {
@@ -24,13 +24,25 @@ image_type good_disk() {
   return image;
 }
 
-void show(const char* what, image_type image, std::uint64_t bad_block = ~std::uint64_t{0}) {
-  std::printf("-- %s\n", what);
-  disk_type disk({.volatile_cache = false}, image, {}, {});
-  disk.fail_reads(bad_block, 1);
-  vtr::start_detached(listing::show(disk));
-  while (disk.poll()) {
+vtr::task<void> look(vtr::io::block_device auto& disk) {
+  try {
+    co_await listing::show(disk);
+  } catch (const vtr::failure& e) {
+    std::printf("no list: %s\n", e.what());
   }
+  try {
+    (void)co_await partition::open(disk, "data");
+    std::puts("open: yes");
+  } catch (const vtr::failure& e) {
+    std::printf("open: %s\n", e.what());
+  }
+}
+
+void show(const char* what, const image_type& image, std::uint64_t bad_block = ~std::uint64_t{0}) {
+  std::printf("-- %s\n", what);
+  vtr::block::simulated_disk disk(image);
+  disk.fail_reads(bad_block, 1);
+  vtr::exec::run(look(disk), disk);
 }
 
 int main() {

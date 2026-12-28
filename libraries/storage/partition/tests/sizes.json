@@ -1,0 +1,12 @@
+{
+  "programs": "partition_size",
+  "rows": [
+    {"part": 1, "over": 0, "text": "calls `open()`"},
+    {"part": 2, "over": 1, "text": "and calls `make_table()`"},
+    {"part": 5, "over": 2, "text": "which prepares its partitions"},
+    {"part": 3, "over": 2, "text": "or calls `repair()` too"},
+    {"part": 4, "over": 1, "text": "calls `open()` and `erase_whole_disk()`"},
+    {"part": 6, "over": 0, "text": "calls `read_table(disk)` alone"},
+    {"part": 7, "over": 0, "text": "calls `read_table(disk, buffer)` alone"}
+  ]
+}

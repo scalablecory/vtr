@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/io/concepts.hpp>
 
@@ -21,7 +22,7 @@ public:
   // Whether nobody can put another medium in (vtr/drive/drive.hpp): as the inner device says.
   static constexpr bool medium_stays = requires { requires D::medium_stays; };
 
-  // [first, first + count) must lie within the inner device.
+  // [first, first + count) must lie within the inner device, or it panics: slice_of() throws.
   slice(D& inner, std::uint64_t first, std::uint64_t count) noexcept
       : inner_(&inner), first_(first), count_(count) {
     const std::uint64_t total = inner.geometry().block_count;
@@ -58,5 +59,16 @@ private:
   D* inner_;
   std::uint64_t first_, count_;
 };
+
+// The `count` blocks of `disk` from `first` on as a disk of its own, for a program to whom somebody
+// has said where. `disk` outlives it. Throws: `invalid_argument` (out_of_range) when there is no
+// block, or the disk does not have all of them.
+template <io::block_device D>
+[[nodiscard]] slice<D> slice_of(D& disk, std::uint64_t first, std::uint64_t count) {
+  const std::uint64_t all = disk.geometry().block_count;
+  if (count == 0 || first >= all || count > all - first)
+    vtr::raise<vtr::invalid_argument>(errc::out_of_range);
+  return slice<D>(disk, first, count);
+}
 
 } // namespace vtr::block

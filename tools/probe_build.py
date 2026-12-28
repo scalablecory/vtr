@@ -248,6 +248,25 @@ class Libraries:
                 todo += self.below.get(lib, ())
         return out
 
+    def defined(self, libs):
+        """{macro: value} that each object of one of LIBS was compiled with. A program that has
+        others can have another layout of the same class. NDEBUG is not among them: no header of
+        the tree reads it, and it would take the asserts out of a scratch source."""
+        with open(os.path.join(self.dir, 'compile_commands.json'), encoding='utf-8') as f:
+            units = {os.path.relpath(os.path.join(u['directory'], u['output']), self.dir): u
+                     for u in json.load(f) if u.get('output')}
+        out, whose = {}, {}
+        for lib in libs:
+            each = [definitions(shlex.split(units[o]['command'])).items()
+                    for o in self.made_of[lib] if o in units]
+            for name, value in sorted(set.intersection(*map(set, each)) if each else ()):
+                if out.setdefault(name, value) != value:
+                    raise Stop('%s has %s=%s and %s has %s=%s: no one program links both' % (
+                        whose[name], name, out[name], lib, name, value))
+                whose.setdefault(name, lib)
+        out.pop('NDEBUG', None)
+        return out
+
     def reading(self, libs, header):
         """Those of LIBS with an object that the compiler read HEADER for."""
         out = []
@@ -289,6 +308,16 @@ class Libraries:
         return found, len(built)
 
 
+def definitions(command):
+    """{macro: value} of a compiler's COMMAND; no value for one that it takes away (-U)."""
+    out = {}
+    for word, after in zip(command, [*command[1:], '']):
+        if word[:2] in ('-D', '-U'):
+            name, given, value = (word[2:] or after).partition('=')
+            out[name] = None if word[1] == 'U' else value if given else '1'
+    return out
+
+
 def target_of(lib):
     return re.sub(r'^lib|\.\w+$', '', os.path.basename(lib))
 
@@ -303,9 +332,22 @@ def runs_here(preset):
     return links(preset) and preset != 'linux-aarch64'
 
 
+def without(way, wanted):
+    """The options that WAY needs to have the macros WANTED, {macro: value}; refuses when it has
+    one with another value."""
+    has = definitions(way.command)
+    for name, value in wanted.items():
+        if has.get(name, value) != value:
+            raise Stop('its libraries were compiled with -D%s=%s, and it is compiled with %s: two '
+                       'layouts of one class in one program' % (
+                           name, value, '-U' + name if has[name] is None else
+                           '-D%s=%s' % (name, has[name])))
+    return ['-D%s=%s' % (n, v) for n, v in wanted.items() if n not in has]
+
+
 def program(way, source, exe, headers, more):
-    """Makes the program EXE of SOURCE; the components whose libraries it links, those of MORE
-    among them."""
+    """Makes the program EXE of SOURCE; (the components whose libraries it links, those of MORE
+    among them, the options that it was compiled with because these were)."""
     obj = exe + '.o'
     for old in (exe, obj):  # what fails leaves no program of an earlier time
         if os.path.exists(old):
@@ -316,22 +358,31 @@ def program(way, source, exe, headers, more):
             raise Stop('%s is not built, so nothing is linked like it' % way.program.target)
     read = way.compile(source, obj, headers)
     if way.program:
-        return like(way, obj, exe, headers, read, more)
+        like(way, obj, exe, headers, read, more)
+        return [], []
     if way.preset == WINDOWS:
         way = Way(way.name, [*way.command, '-fuse-ld=lld'], way.preset, way.directory)
     if not more:  # most need no library, and then no preset either
         try:
             run([*way.command, obj, '-o', exe], way.directory)
-            return []
+            return [], []
         except Failed:
             pass
     configured(way.preset)
-    libraries = Libraries(way.preset)
-    first = [lib for c in dict.fromkeys(map(component_of, read)) if c for lib in libraries.of(c)]
-    first += named(libraries, more)
-    if any(component_of(p) == 'testing' for p in read) and not has_main(obj):
-        first.append(next(lib for lib in libraries.made_of if '_testing_main.' in lib))
-    libs = libraries.closure(first)
+    libraries, added = Libraries(way.preset), []
+    while True:
+        first = [lib for c in dict.fromkeys(map(component_of, read)) if c
+                 for lib in libraries.of(c)]
+        first += named(libraries, more)
+        if any(component_of(p) == 'testing' for p in read) and not has_main(obj):
+            first.append(next(lib for lib in libraries.made_of if '_testing_main.' in lib))
+        libs = libraries.closure(first)
+        lacking = without(way, libraries.defined(libs))
+        if not lacking:
+            break
+        added += lacking  # with them it can read more headers, and so need more libraries
+        way = Way(way.name, [*way.command, *lacking], way.preset, way.directory)
+        read = way.compile(source, obj, headers)
     unchanged(way.preset, headers, read, lambda h: libraries.reading(libs, h))
     paths = libraries.files(libs, headers)
     if way.preset == WINDOWS:
@@ -341,7 +392,7 @@ def program(way, source, exe, headers, more):
             way.compile(os.path.join(ROOT, GUARD), guard, Headers())
             paths.insert(0, guard)
     link(way, [*way.command, obj, *grouped(way, paths), '-o', exe], libraries, way.directory)
-    return list(dict.fromkeys(lib.split('/')[-2] for lib in libs))
+    return list(dict.fromkeys(lib.split('/')[-2] for lib in libs)), added
 
 
 def grouped(way, paths):
@@ -394,7 +445,6 @@ def like(way, obj, exe, headers, read, more):
     others = [lib for lib in libraries.closure(named(libraries, more)) if lib not in has]
     command = way.program.link(exe, {way.program.objects[0]: obj})
     link(way, [*command, *libraries.files(others, headers)], libraries, way.program.dir)
-    return []
 
 
 def link(way, command, libraries, directory):

@@ -380,6 +380,10 @@ one that ends by itself and catches what it throws. `run` waits for it before it
 so a loop that nobody stops keeps the program running. `spawn` does not throw when there
 is no memory: it returns `false`, and the task never began. So look at what it returns.
 
+A library that gives something back after a pause, such as a connection that it kept, uses
+an `exec::quiet_timer` (`vtr/exec/quiet_timer.hpp`): it is due like every other timer, but
+no program has to wait for it at its end.
+
 ## Know what it allocates
 
 <!-- example: examples/executor_cost.cpp#tasks -->
