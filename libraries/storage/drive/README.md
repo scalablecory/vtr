@@ -354,7 +354,7 @@ tests are the same cases over exFAT.
 - `drive_files_test` (26 cases): the three calls, a write or flush that fails, a full
   card, and power cuts at each write in two shapes of a torn sector: the file is the old
   one or the new one, with each line of an earlier call. (Too short to show FAT's hazard
-  above.) `drive_flush_test` (5 cases): what a failed flush lost, with each other call
+  above.) `drive_flush_test` (6 cases): what a failed flush lost, with each other call
   between it and the next change, a cut while it is put right, and another card.
 - `drive_tree_test` (19 cases): `list`, `read`, directories, `remove`, dates, turns, 720
   to 1,760 power cuts for each call that writes.

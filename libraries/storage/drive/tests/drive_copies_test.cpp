@@ -143,6 +143,20 @@ TEST_CASE("the call that a refusal names gives the file") {
       CHECK_EQ(changed->files_by_copy, 1u);
     }
   }
+  // The same old copy, and the last program was cut off: open() cannot repair that.
+  std::vector<std::byte> bytes = made();
+  store_le32(bytes.data() + (first + both + 1) * 512 + 4 * 50, 0x0fffffff);
+  for (const std::size_t table : {first, first + both}) {
+    std::byte* const mark = bytes.data() + table * 512 + 4;
+    store_le32(mark, load_le32(mark) & ~0x08000000u);
+  }
+  worn disk(bytes);
+  disk.lose(first + 1);
+  user<slot> r(disk.one);
+  REQUIRE(run(r.in, r.on.open()).ok());
+  CHECK(r.load(ours) == "1\n");
+  CHECK(r.append(ours, "2\n").is(drive_error::copy_unproven));
+  CHECK(disk.one.bytes() == bytes);
 #endif
 }
 
@@ -261,8 +275,13 @@ TEST_CASE("a card whose repairs have failed is repaired by a later call, and ano
   other.lose(static_cast<std::size_t>(bad));
   one.dev.fail_reads(bad, 1);
   user<slot> r(one);
-  for (int i = 0; i < 7; ++i)
+  unsigned reads[7]{};
+  for (unsigned& of_this : reads) {
+    const unsigned before = r.in.reads;
     CHECK(!r.append(ours, "2\n").ok());
+    of_this = r.in.reads - before;
+  }
+  CHECK(reads[6] < reads[1]); // which tried a repair
   r.in.put(other.one);
   CHECK(r.append(ours, "2\n").ok());
   CHECK(r.load(ours) == "1\n2\n");

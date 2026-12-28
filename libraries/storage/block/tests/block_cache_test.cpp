@@ -153,9 +153,9 @@ TEST_CASE("block: the list of sectors that no flush covered is in order, has non
     CHECK(block::kind_at<part>(list[i]) == (i == 2 ? part::directory : part::table));
   }
   CHECK_EQ(block::take_unflushed(all, part::note, list, count), 3u);
-  cache = {sent(8, part::directory),
-           sent(7, part::table),
+  cache = {sent(7, part::table),
            sent(9, part::directory),
+           sent(8, part::directory),
            sent(1, part::table),
            sector{},
            sector{}};

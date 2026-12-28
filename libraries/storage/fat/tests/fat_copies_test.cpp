@@ -438,7 +438,13 @@ TEST_CASE("fat copies: two power cuts one after the other do not take both table
 // The card asks for a repair, and the program asks the person. They take the card to a PC first,
 // which formats it, and say yes when it is back.
 TEST_CASE("fat copies: a repair writes nothing to a card that was formatted since the mount") {
-  for (const unsigned failing : {0u, 1u, 2u, 3u}) {
+  using type = fat::format_options::type_choice;
+  // With another shape, and with the same one, where only the volume's number is new.
+  const fat::format_options formats[] = {
+      {.type = type::fat16, .sectors_per_cluster = 8, .label = "PC"},
+      {.type = type::fat32, .sectors_per_cluster = 1, .volume_id = 77}};
+  for (unsigned round = 0; round < 8; ++round) {
+    const unsigned failing = round % 4;
     disk d(empty_card(), false);
     {
       fs<> f(d);
@@ -452,9 +458,7 @@ TEST_CASE("fat copies: a repair writes nothing to a card that was formatted sinc
     REQUIRE(f.vol.needs_repair());
     {
       disk pc(d.media, false);
-      REQUIRE(format(pc, {.type = fat::format_options::type_choice::fat16,
-                          .sectors_per_cluster = 8,
-                          .label = "PC"}));
+      REQUIRE(format(pc, formats[round / 4]));
       fs<> w(pc);
       REQUIRE(w.mount());
       REQUIRE(w.put("/photo.jpg", pattern(77, 300 * 512)));
@@ -607,6 +611,20 @@ TEST_CASE("fat copies: on a card that was put away the second table must be exac
       {true, // nobody has counted
        [](bytes_of card, const fat::layout& on) {
          store_le32(card.data() + std::size_t{on.fsinfo_sector} * 512 + 488, 0xffffffff);
+       }},
+      {false, // nobody has counted, and a cluster is in use that no file has
+       [](bytes_of card, const fat::layout& on) {
+         store_le32(card.data() + std::size_t{on.fsinfo_sector} * 512 + 488, 0xffffffff);
+         store_le32(entry(card, 125), 0x0fffffff);
+       }},
+      {false, // nor counted, and the film is longer than it says
+       [](bytes_of card, const fat::layout& on) {
+         store_le32(card.data() + std::size_t{on.fsinfo_sector} * 512 + 488, 0xffffffff);
+         std::uint32_t last = 3;
+         while (load_le32(entry(card, last)) == last + 1)
+           ++last;
+         store_le32(entry(card, last), 125);
+         store_le32(entry(card, 125), 0x0fffffff);
        }},
   };
   for (const difference& one : all) {

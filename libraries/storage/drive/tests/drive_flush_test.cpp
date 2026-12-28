@@ -17,20 +17,27 @@ std::string picture() { return std::string(5000, 'p'); }
 // The changes of a card whose directory takes several sectors, so that a file's old name, its new
 // one and the one beside it are not written together.
 enum class changing : unsigned { append, keep, remove, count };
+std::vector<std::byte> numbered(std::uint32_t volume) {
+  card one(4096);
+  bare_volume v(one);
+  kit::system::format_options how{.label = "OTHER"};
+#if defined(DRIVE_TESTS_EXFAT)
+  how.serial = volume;
+#else
+  how.volume_id = volume;
+#endif
+  REQUIRE(run(v.dev, kit::system::format(v.blocks, v.memory, how)).value->has_value());
+  REQUIRE(v.mount());
+  v.put(ours, "one\n");
+  v.put(photo, picture());
+  v.put(settings, had);
+  for (unsigned number = 0; number < 12; ++number)
+    v.put("/a file with a name of its own " + std::to_string(number), "x");
+  REQUIRE(v.unmount());
+  return v.bytes;
+}
 const std::vector<std::byte>& with_many_names() {
-  static const std::vector<std::byte> bytes = [] {
-    card one(4096);
-    bare_volume v(one);
-    v.format();
-    REQUIRE(v.mount());
-    v.put(ours, "one\n");
-    v.put(photo, picture());
-    v.put(settings, had);
-    for (unsigned number = 0; number < 12; ++number)
-      v.put("/a file with a name of its own " + std::to_string(number), "x");
-    REQUIRE(v.unmount());
-    return v.bytes;
-  }();
+  static const std::vector<std::byte> bytes = numbered(1);
   return bytes;
 }
 constexpr std::size_t names = 15;
@@ -238,14 +245,38 @@ TEST_CASE("the next card gets nothing of what the last one lost") {
 // A device without a number cannot say whether the card is the same: README, "After a call that
 // threw because the disk failed".
 TEST_CASE("a device that cannot tell its cards apart gets nothing written again") {
-  card one(with_many_names());
-  user<slot> r(one);
-  REQUIRE(run(r.in, r.on.open()).ok());
-  REQUIRE(r.breaks_off(changing::remove, 4));
-  card control(one.bytes());
-  user<slot> other(control);
-  const unsigned written = r.in.writes;
-  CHECK(run(r.in, r.on.append(ours, "two\n")).ok());
-  CHECK(run(other.in, other.on.append(ours, "two\n")).ok());
-  CHECK_EQ(r.in.writes - written, other.in.writes);
+  for (unsigned at = 1;; ++at) {
+    card one(with_many_names());
+    user<slot> r(one);
+    REQUIRE(run(r.in, r.on.open()).ok());
+    if (!r.breaks_off(changing::remove, at)) {
+      CHECK(at > 4);
+      break;
+    }
+    card control(one.bytes());
+    user<slot> other(control);
+    const unsigned written = r.in.writes;
+    CHECK(run(r.in, r.on.append(ours, "two\n")).ok());
+    CHECK(run(other.in, other.on.append(ours, "two\n")).ok());
+    CHECK_EQ(r.in.writes - written, other.in.writes);
+  }
+}
+
+// The device is the same and so is the card, but somebody has written another volume to it.
+TEST_CASE("a volume that somebody else made meanwhile gets nothing written again") {
+  const std::vector<std::byte> theirs = numbered(77);
+  for (unsigned at = 1;; ++at) {
+    card one(with_many_names()), next(theirs), control(theirs);
+    user<counting_slot> r(one), other(control);
+    REQUIRE(run(r.in, r.on.open()).ok());
+    if (!r.breaks_off(changing::append, at)) {
+      CHECK(at > 8);
+      break;
+    }
+    r.in.swap_unnoticed(next);
+    CHECK(run(r.in, r.on.append(ours, "two\n")).ok());
+    CHECK(run(other.in, other.on.append(ours, "two\n")).ok());
+    CHECK(next.bytes() == control.bytes());
+    CHECK_EQ(next.dev.stats().writes, control.dev.stats().writes);
+  }
 }
