@@ -23,7 +23,7 @@
 // **A port that sends back what it gets** (Linux, before a terminal has switched its echo off)
 // would give the program its own words as commands, and what is shown here would go in circles. So
 // each opening begins with serial.hpp's question. Until its echo has come, or nothing has for
-// serial::answered_within, all that comes is kept back, neither shown nor given. After an echo it
+// `answered_within`, all that comes is kept back, neither shown nor given. After an echo it
 // is thrown away, and so is all else until the port is opened again; the terminal is told. Without
 // one it counts. An echo that comes later than that is still known, until a line that began after
 // that time has ended: from then on somebody types, and the two characters mean nothing.
@@ -43,6 +43,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/usb_device/controller.hpp>
+#include <vtr/usb_device/serial.hpp>
 
 namespace vtr::usb_device {
 
@@ -93,7 +94,7 @@ private:
 };
 
 // The reader of what is typed (above). One task reads at a time.
-class typing {
+class typing : detail::listener {
   struct waiter;
 
 public:
@@ -101,13 +102,17 @@ public:
   static constexpr time::duration patience = time::seconds(5);
   // The longest time between two characters that wait here, however much the program says.
   static constexpr time::duration slowest = time::milliseconds(20);
+  // An answer that has not begun so long after the computer took the question is none, for now.
+  static constexpr time::duration answered_within = time::milliseconds(100);
+  // The same for a computer that does not take the question: it takes no text either.
+  static constexpr time::duration asked_within = time::seconds(1);
 
   // The await of one read. `What` is typed_line or char; with a token it gives an optional, empty
   // when it was stopped.
   template <class What, bool Stops>
   class reading;
 
-  typing() noexcept = default;
+  constexpr typing() noexcept : listener{.told = &hear} {}
   typing(const typing&) = delete;
   typing& operator=(const typing&) = delete;
   // The tasks end first.
@@ -126,6 +131,9 @@ public:
   bool resume() noexcept;
   // As it was made, for another `text`. No task waits.
   void begin_anew() noexcept;
+  // The program has ended, and a task that waits is not resumed. serve() goes on: it throws away
+  // what still comes, or the computer would wait with it.
+  void no_more() noexcept;
 
 private:
   struct waiter {
@@ -137,7 +145,22 @@ private:
   };
   // Within an escape sequence, as an arrow key sends it.
   enum class escape : std::uint8_t { none, begun, bracket, one_more };
+  // A port was opened or closed at this place: what came until then is another program's.
+  // `doubtful`: that may have been the board's own text, sent back.
+  struct border {
+    bool here = false, doubtful = false;
+  };
+  // The question of this opening. While it is open, an echo may still come; while it is also not
+  // quiet, all that comes may be one. `after_text`: other text may have gone out before it.
+  struct asking {
+    bool open = false, quiet = false, after_text = false;
+    bool counted = false; // it is quiet, and before_ was set then
+  };
+  // Linux sends a control character back as '^' and a letter.
+  static constexpr std::string_view question_shown = "^A^B";
 
+  static void hear(detail::listener& who, sign what, time::instant now) noexcept;
+  void mark_border() noexcept;
   void begin_or_end(auto& text) noexcept;
   bool take(auto& text, auto& cable) noexcept;
   void look_for_echo(auto& text, std::size_t from) noexcept;
@@ -147,20 +170,28 @@ private:
   void give(auto& text, char c, bool fresh) noexcept;
   void edit(auto& text, char c, bool fresh) noexcept;
   bool in_escape(char c) noexcept;
-  void end(auto& text, bool fresh) noexcept;
+  void end(bool fresh) noexcept;
   void drop_line(auto& text) noexcept;
   void tell(auto& text, std::string_view what) noexcept;
   [[nodiscard]] std::size_t left() const noexcept { return size_ - at_; }
 
   waiter* waiter_ = nullptr;
-  time::instant given_at_{}; // the last character that was used
+  time::instant listens_until_{}; // the past: nobody wants what comes
+  time::instant asked_at_{};      // when it was to be asked, was taken, or something came since
+  time::instant given_at_{};      // the last character that was used
+  // The border behind what is here, and the one behind the packet that waits.
+  border border_{}, next_border_{};
+  asking asked_{};
+  bool heard_ = false;     // `text` tells of what happens
+  bool open_ = false;      // somebody has the port open, as far as it was told
+  bool deaf_ = false;      // this opening's port sends back what it gets
+  bool told_deaf_ = false; // and one since the computer met the device did
   // What came and is not used: from at_ to size_. Room for a packet beside as much again.
   std::array<char, 2 * packet_bytes> came_{};
   std::uint8_t at_ = 0, size_ = 0;
   std::uint8_t echoed_ = 0; // the last characters of it that may begin the question's echo
   std::uint8_t before_ = 0; // the first ones, that came before the question was quiet
-  bool quiet_ = false;      // that it is quiet was seen, and before_ set
-  bool wanted_ = false;     // `text` was told that somebody reads
+  bool wanted_ = false;     // listens_until_ is that of a read
   bool gone_ = false;       // something was thrown away, and nobody was told
   bool skipping_ = false;   // to the end of the line
   bool after_cr_ = false;   // an LF now belongs to the CR before it

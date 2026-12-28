@@ -588,6 +588,27 @@ TEST_CASE("usb-device typing: the same when the program first listens with such 
     }
 }
 
+TEST_CASE(
+    "usb-device typing: such a port that opens while nobody reads is known at the next read") {
+  desk d;
+  moment work;
+  d.run(read_and_compute(d, work));
+  REQUIRE(d.plug_in());
+  (void)d.open_terminal();
+  CHECK(d.type("go\r"));
+  d.host.idle(6000 * ticks_per_ms); // what is typed now is thrown away
+  CHECK(d.dtr(false) == ending::done);
+  CHECK(d.dtr(true) == ending::done);
+  echoing port{.board = &d, .lag = ticks_per_ms, .packet = 1};
+  port.run(500);
+  work.end();
+  d.text.add("lamp on\n");
+  port.run(500);
+  CHECK(d.lines == all{"go"});
+  CHECK(port.back.empty());
+  CHECK(port.seen.ends_with(std::string(echo_text) + "lamp on\r\n"));
+}
+
 TEST_CASE("usb-device typing: a second opening by the cure makes such a port heard") {
   // `stty -echo` opens the port beside the terminal, which stays: DTR rises again.
   desk d;

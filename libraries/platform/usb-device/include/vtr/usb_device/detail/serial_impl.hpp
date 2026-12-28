@@ -67,10 +67,7 @@ void serial<Kept>::close() noexcept {
   came_back();
   reader_ = reader::away;
   asleep_ = uses_dtr_ = port_closed_ = empty_first_ = watching_ = false;
-  waits_ = 0; // the controller has forgotten it
-  mark_border();
-  asked_ = {};
-  to_ask_ = said_ = deaf_ = told_deaf_ = false;
+  tell(detail::listener::sign::reset);
 }
 
 template <std::size_t Kept>
@@ -110,18 +107,14 @@ reply serial<Kept>::request(auto& cable, const usb::setup_packet& what) noexcept
     // program.
     if ((what.value & 1) != 0) {
       uses_dtr_ = true;
-      mark_border();
-      deaf_ = false;
       reader_came(cable);
-      ask();
+      tell(detail::listener::sign::opened);
     } else if (uses_dtr_) {
       reader_left(cable);
       port_closed_ = true;
       early_ = 0;
       lay_at_ = clock_.now();
-      mark_border();
-      asked_ = {};
-      to_ask_ = said_ = deaf_ = false;
+      tell(detail::listener::sign::closed);
     }
     return {.what = reply::kind::done};
   }
@@ -166,10 +159,8 @@ void serial<Kept>::taken(auto& cable) noexcept {
   // One that DTR told of, and that was only slow, is asked once.
   const bool another = !uses_dtr_ || port_closed_;
   reader_came(cable);
-  if (another) {
-    deaf_ = false;
-    ask();
-  }
+  if (another)
+    tell(detail::listener::sign::came);
 }
 
 template <std::size_t Kept>
@@ -183,10 +174,8 @@ void serial<Kept>::sent(auto& cable, std::uint8_t endpoint) noexcept {
       taken(cable);
     return;
   }
-  if (what == packet::ask && reader_ == reader::there) { // and not one who came meanwhile
-    to_ask_ = false;
-    asked_at_ = clock_.now();
-  }
+  if (what == packet::ask && reader_ == reader::there) // and not one who came meanwhile
+    tell(detail::listener::sign::asked);
   if (what == packet::none || what == packet::ask)
     return;
   in_a_line_ = flying_in_a_line_;
@@ -200,69 +189,20 @@ template <std::size_t Kept>
 void serial<Kept>::received(auto& cable, std::uint8_t endpoint, std::uint8_t size) noexcept {
   if (endpoint != detail::serial_out)
     return;
-  waits_ = size;
-  if (size == 0)
-    cable.receive(detail::serial_out);
-}
-
-template <std::size_t Kept>
-void serial<Kept>::listen_until(time::instant end) noexcept {
-  listens_until_ = end;
-  if (asks_)
+  if (listener_ != nullptr && size != 0) {
+    listener_->waits = size;
     return;
-  asks_ = true;
-  if (reader_ != reader::away)
-    ask();
-}
-
-template <std::size_t Kept>
-void serial<Kept>::ask() noexcept {
-  if (!asks_)
-    return;
-  to_ask_ = true;
-  asked_ = {.open = true, .quiet = false, .after_text = said_};
-  asked_at_ = clock_.now();
-}
-
-// What waits came before it.
-template <std::size_t Kept>
-void serial<Kept>::mark_border() noexcept {
-  const bool doubtful = asked_.open && !asked_.quiet && asked_.after_text;
-  border& at = waits_ != 0 ? next_border_ : border_;
-  at = {.here = true, .doubtful = at.doubtful || doubtful};
-  gone_.last = '\n'; // a line does not go on behind it
-}
-
-template <std::size_t Kept>
-void serial<Kept>::take(auto& cable, std::span<std::byte> out) noexcept {
-  cable.read(detail::serial_out, out.first(waits_));
-  waits_ = 0;
-  border_ = std::exchange(next_border_, {});
-  if (!asked_.quiet)
-    asked_at_ = clock_.now();
+  }
+  unheard_ = unheard_ || size != 0;
   cable.receive(detail::serial_out);
 }
 
 template <std::size_t Kept>
-bool serial<Kept>::deafen() noexcept {
-  asked_ = {};
-  deaf_ = true;
-  gone_ = {}; // it was an echo too
-  return !std::exchange(told_deaf_, true);
-}
-
-// What nobody wants goes, and a question that has no answer by now is quiet.
-template <std::size_t Kept>
-void serial<Kept>::hear(auto& cable) noexcept {
-  if (waits_ != 0 && (deaf_ || !listening())) {
-    std::array<std::byte, packet_bytes> unwanted;
-    const std::size_t much = waits_;
-    take(cable, unwanted);
-    if (!deaf_)
-      gone_ = {.any = true, .last = border_.here ? '\n' : static_cast<char>(unwanted[much - 1])};
-  }
-  if (asked_.open && !asked_.quiet && waits_ == 0)
-    asked_.quiet = clock_.now() - asked_at_ >= (to_ask_ ? asked_within : answered_within);
+bool serial<Kept>::hear_with(detail::listener& who) noexcept {
+  listener_ = &who;
+  if (reader_ != reader::away)
+    tell(reader_ == reader::there ? detail::listener::sign::there : detail::listener::sign::came);
+  return unheard_;
 }
 
 template <std::size_t Kept>
@@ -274,16 +214,14 @@ void serial<Kept>::go_on(auto& cable) noexcept {
   if (reader_ == reader::there && flying_ != packet::none && !asleep_ &&
       clock_.now() - sent_at_ >= taken_within)
     reader_left(cable);
-  hear(cable);
   if (flying_ == packet::none)
     send_next(cable);
   // Each millisecond while time matters: for the pause, for a packet that nobody takes, for the
-  // next empty one, for the question's answer, and for a packet that is thrown away soon.
+  // next empty one, and for who listens.
   const bool watch = reader_ == reader::opening ||
                      (reader_ == reader::there && flying_ != packet::none) ||
                      (reader_ == reader::away && flying_ == packet::none && may_come()) ||
-                     (asked_.open && !asked_.quiet && waits_ == 0) ||
-                     (waits_ != 0 && listens_until_ != time::instant::max());
+                     (listener_ != nullptr && listener_->needs_time);
   if (watch != watching_)
     cable.watch_frames(watch);
   watching_ = watch;
@@ -299,17 +237,14 @@ void serial<Kept>::send_next(auto& cable) noexcept {
     empty_first_ = false;
     flying_ = packet::knock;
     cable.send(detail::serial_in, {});
-  } else if (to_ask_) {
+  } else if (listener_ != nullptr && listener_->to_ask) {
     flying_ = packet::ask;
     cable.send(detail::serial_in, std::as_bytes(std::span(question)));
   } else if (!first_.empty()) {
-    said_ = true;
     send_first(cable);
   } else if (missing_ != 0) {
-    said_ = true;
     send_note(cable);
   } else if (head_ != tail_) {
-    said_ = true;
     send_text(cable);
   } else {
     return;

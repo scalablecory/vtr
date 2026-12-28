@@ -123,7 +123,7 @@ struct usb_text_t : wiring {
     }
     bool poll() noexcept {
       move();
-      return hears_ != nullptr && !over_ && hears_(*this);
+      return hears_ != nullptr && hears_(*this);
     }
     static void stop() noexcept {}
 
@@ -156,6 +156,8 @@ struct usb_text_t : wiring {
       return keys();
     }
     static bool hear(part& me) noexcept {
+      if (me.over_)
+        keys().no_more();
       const bool moved = keys().serve(me.text_, me.usb_);
       if (moved)
         me.move(); // shows it
@@ -208,8 +210,6 @@ struct usb_text_t : wiring {
       if (me.over_)
         return;
       me.over_ = true;
-      if (me.hears_ != nullptr)
-        me.text_.listen_until({}); // nobody reads any more, and a terminal can close
       // When a program ends again and again, its first end that nobody has read is the cause.
       me.keeps_ = !me.words().kept() || me.words().who != me.chip_.build();
       if (me.keeps_) {

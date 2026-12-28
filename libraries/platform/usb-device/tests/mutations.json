@@ -39,8 +39,8 @@
   },
   {
     "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
-    "from": "      deaf_ = false;\n      reader_came(cable);",
-    "to": "      deaf_ = false;\n      if (reader_ == reader::away)\n        reader_came(cable);",
+    "from": "      reader_came(cable);\n      tell(detail::listener::sign::opened);",
+    "to": "      if (reader_ == reader::away)\n        reader_came(cable);\n      tell(detail::listener::sign::opened);",
     "test": "usb_device_serial_test",
     "filter": "each request that sets DTR begins the pause",
     "why": "DTR that is set again begins no pause"
@@ -63,8 +63,8 @@
   },
   {
     "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
-    "from": "    asked_at_ = clock_.now();\n  cable.receive(detail::serial_out);",
-    "to": "    asked_at_ = clock_.now();",
+    "from": "  unheard_ = unheard_ || size != 0;\n  cable.receive(detail::serial_out);",
+    "to": "  unheard_ = unheard_ || size != 0;\n  (void)cable;",
     "test": "usb_device_serial_test",
     "filter": "what the computer sends is taken for ever",
     "why": "one packet of the computer is taken, and then none"
