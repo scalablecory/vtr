@@ -216,8 +216,8 @@ each in the frame of its task. `run_with_copies` allocates once.
 - `sync_threads_refused_0` to `_24`: what is written wrongly does not compile, and why.
 - The examples' output, compared line for line.
 
-Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
-`tests/mutations.json`.
+Per-test evidence is in `tests/README.md`; the mutation specs, each killed but for one
+guard that no loop here reaches, are in `tests/mutations.json`.
 
 ## Benchmarks
 

@@ -205,7 +205,7 @@ TEST_CASE("sync mailbox: a thread that waits for room in another box is let go t
 TEST_CASE("sync mailbox: a stop ends the wait, and leaves what is in the box for the next") {
   exec::run([](exec::program& here) -> task<void> {
     sync::mailbox<int> box(here);
-    auto out = box.make_sender();
+    std::optional out(box.make_sender());
     io::cancel_source stop;
     co_await exec::with_scope([&](exec::open_scope& scope) {
       scope.start([](auto& from, io::cancel_token asked) -> task<void> {
@@ -213,7 +213,8 @@ TEST_CASE("sync mailbox: a stop ends the wait, and leaves what is in the box for
       }(box, stop.token()));
       stop.request_cancel();
     });
-    CHECK(out.try_send(7) == sync::send_outcome::sent);
+    CHECK(out->try_send(7) == sync::send_outcome::sent);
+    out.reset();
     CHECK(!co_await box.receive(stop.token())); // a sender that never rests cannot hold it up
     CHECK_EQ(co_await box.receive(), std::optional(7));
   });
