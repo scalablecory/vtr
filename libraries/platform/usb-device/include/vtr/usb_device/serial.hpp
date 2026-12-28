@@ -82,11 +82,13 @@ inline constexpr auto serial_parts = configuration<2>(
 // reads does not have.
 struct listener {
   enum class sign : std::uint8_t {
-    opened, // DTR rose, perhaps again
+    opened, // DTR rose
+    again,  // it was set, and is set once more
     came,   // a reader without DTR
-    there,  // there is one already, when the listener comes
+    there,  // the port is open already, when the listener comes
     closed, // DTR fell
     reset,  // the controller has forgotten all
+    slept,  // the computer fell asleep or woke up
     asked,  // the computer has taken the question
   };
   // Called within device::poll(). It uses neither the function nor the controller.
@@ -145,9 +147,15 @@ public:
   }
   static constexpr std::size_t kept = Kept;
 
+  // What came while nobody listened: whether there was anything, and whether it ended within a line
+  // that may go on.
+  struct unheard {
+    bool any = false, cut = false;
+  };
   // For typing.hpp only. `who` hears from now on what the computer sends, and outlives the last
-  // poll. True when something was thrown away before.
-  bool hear_with(detail::listener& who) noexcept;
+  // poll.
+  unheard hear_with(detail::listener& who) noexcept;
+  [[nodiscard]] bool asleep() const noexcept { return asleep_; }
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
 
   // For device.hpp only (device_function).
@@ -211,12 +219,12 @@ private:
   reader reader_ = reader::away;
   packet flying_ = packet::none;
   bool asleep_ = false;
-  bool uses_dtr_ = false;    // the computer has set DTR since it chose the configuration
+  bool dtr_ = false;         // as the computer has set it
   bool port_closed_ = false; // DTR fell, and nobody was seen to read since
   std::uint8_t early_ = 0;   // then: the empty packets that were taken at once
   bool empty_first_ = false; // a packet was taken back, and none was sent since
   bool watching_ = false;    // the frames
-  bool unheard_ = false;     // the computer sent something while listener_ was null
+  unheard unheard_{};        // while listener_ was null
   detail::listener* listener_ = nullptr;
   // The rate and so on that the computer has set (PSTN 1.2, table 17): 115,200 baud, 8 bits. It
   // means nothing on this cable, and a computer reads back what it wrote. A new one arrives in

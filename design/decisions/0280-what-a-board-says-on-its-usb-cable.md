@@ -101,6 +101,74 @@ the program can do nothing any more.
     - Of several ends that nobody has read, the first is kept: it is the cause.
     - They carry the first four bytes of the image's build id. Another build says them as
       another program's, and its own end replaces them.
+12. **What somebody types is given as a line, by value, or as a key.** `read_line()` gives
+    up to 80 characters with no room from the caller, `read()` a byte. `serial::port` (a
+    UART) gives its lines into room that the caller has: its user speaks to a chip or a
+    program whose lines have a known length, and holds several buffers. Here a person
+    types, so 80 is enough for everybody, and a view of a room that is used again is the
+    mistake that a beginner makes. A line is 82 bytes in the task's frame.
+    - The board shows what is typed, since a terminal shows nothing by itself. A password
+      cannot be hidden, and nothing promises it.
+    - A line that is too long is told at once and never given in part. An empty one is
+      given: "press Enter to go on" is a program.
+    - The part that says and the part that hears are one, `usb_text`, for it is one cable
+      and one port, and a list with two parts would let somebody choose the second alone.
+      The hearing is called through a pointer that the first read sets, so a program that
+      only says has 312 bytes for it and no reader. The alternative, a second part
+      `usb_keys` beside `usb_text`, would make that 0, and "why does it not hear me?" the
+      first question of whoever forgot it.
+13. **The port is asked whether it sends back what it gets**, by a program that reads, at
+    each opening: SOH and STX, which no terminal shows and no person types. Linux opens a
+    port with its echo on. The board's own words would come back as commands, and what the
+    board shows of them would go in circles. The other way, to hear nothing for a time
+    after an opening, does not know how late an echo is; and to compare what comes with
+    what was said takes away what somebody types who repeats the board's word.
+14. **Two rules say what is lost, and nothing else is.**
+    - Nothing is heard before the question of this opening is answered, whoever was away
+      meanwhile. By an echo: the port is deaf until it is opened again. By 100 ms without
+      one, and 20 ms without a packet: it is heard, with what came until then.
+    - Whatever throws a byte away makes its line one that has lost something. It is not
+      given, however much of it comes later, and only its end or a port that closed ends
+      that: "do not delete" never becomes "delete".
+15. **What is typed waits for 5 s after the last read ended**, and then is thrown away and
+    told. A program computes between two reads, and a computer waits up to 30 s with the
+    end of a terminal whose text nobody took (Linux). What is older when the next read
+    begins is thrown away then: a program that computes for 20 s without a look at the
+    cable does not obey a command that was forgotten meanwhile.
+
+The states of what is typed. The port is *closed*, *asked* (no answer yet), *heard* or
+*deaf* (it sends back). A line is *whole* or *cut* (it has lost something). "Told" is a
+line in the terminal, at the next read.
+
+| Event | Port | What is thrown away, and what is told |
+| --- | --- | --- |
+| opened, by DTR or by an empty packet that was taken | closed | nothing; the port is asked |
+| DTR set again, no closing | asked, heard | nothing; no new question, and the line goes on |
+| the same | deaf | the port is asked again; all until the answer goes, told if there is none |
+| the answer comes (an echo) | asked | all that came; told, with the cure; the port is deaf |
+| no answer | asked | nothing: what waited is given |
+| no answer, the port was deaf | asked again | what came since is told as lost; the line may be cut |
+| more comes than waits (64) | asked, nothing said before | nothing: it was typed, and is given |
+| the same | asked, text was said before | all of it, told: it may be the board's own |
+| the computer does not take the question | asked | after 1 s as "no answer", when nothing was said before; else it waits |
+| closed | heard | whole lines are given; the beginning of one goes, untold: nobody is there |
+| closed | asked, nothing said before | the same |
+| closed | asked after text, deaf | all, told at the next opening unless it was an echo |
+| reset of the bus | any | as closed; the packet that waited too, told |
+| the computer sleeps | any | nothing; the question's time begins anew |
+| the first read, port open | - | what came before is gone; told; its line is cut when it had no end |
+| a read ends, another begins within 5 s | any | nothing, also when the first was stopped |
+| 5 s without a read | any | what is here and what comes; told; the line is cut |
+| a read after more than 5 s without a poll | any | the same, up to a pause of 50 ms in what comes |
+| `read()` in a line that `read_line()` began | heard | that line; told; its Enter ends it |
+| a line of more than 80 | heard | that line, to its Enter; told at once |
+| the program ends or panics | any | all that comes, untold |
+| room again for what is shown | heard | nothing: the computer waited |
+| a halt of the endpoint is cleared | any | nothing |
+
+What stays unseen: an echo that comes after a whole line was typed; an echo that is
+switched on in an open port; and without DTR a program that leaves in the middle of a
+line, which the next one ends.
 
 ## Consequences
 
@@ -114,7 +182,12 @@ the program can do nothing any more.
 - Item 11 assumes that the RP2350's memory keeps its content over the watchdog's reset and
   that the boot ROM leaves that place alone. The datasheet says neither. When it is wrong,
   the sum does not fit and nothing is said.
-- What somebody types is thrown away: hearing it needs an answer to a port that echoes.
+- A program that keeps a port open with its echo on (`cat /dev/ttyACM0` after a start of
+  the computer) makes the port deaf, for a script that writes beside it too, until
+  `stty -F /dev/ttyACM0 raw -echo`. The terminal is told so. A script alone that writes a
+  line and closes the port is heard: it has gone before the question.
+- The two bytes of the question stand in the text of whoever reads the port with a program
+  of their own, once for each opening, when the board's program reads.
 
 ## Evidence
 
@@ -129,5 +202,9 @@ the program can do nothing any more.
   `pico2_start_panicked_qemu`, `pico2_start_kept_qemu`, `pico2_start_traced_qemu`, and
   with a part that is broken `pico2_start_faulty_qemu` and `pico2_start_failing_qemu`.
   `pico2_blink_footprint`: a program without it has none.
+- Items 12 to 15: `usb_device_typing_test` and `usb_device_typing_states_test`, the
+  table's rows; `usb_device_typing_random_test`, all events mixed, against a model that
+  knows of each byte who sent it and whether there was a cause to lose it;
+  `pico2_typing_test`, whole programs.
 - `usb_device_fuzz`: a host that does anything, and each character read or counted.
 - USB 2.0 chapters 5, 8 and 9; USB CDC 1.2; PSTN 1.2.

@@ -13,21 +13,33 @@
 // `typed_line` holds is dropped to its end, and the terminal is told at once; the read goes on.
 // read() shows nothing. It gives each byte but NUL, an arrow key as its three, and Enter as '\n'.
 //
+// **A line is given whole or not at all.** When anything of it is lost, the rest up to its Enter
+// goes too. Only that Enter, or a port that closes, ends this: what comes then begins anew. A port
+// that is opened once more while it is open (another program beside the terminal) ends no line.
+//
 // **Nothing is lost without a word.** What the program has not read yet waits in the computer, for
 // `patience` after the last read ended: a program computes, and asks again. After that, and before
 // the first read, what comes is thrown away, for a computer waits up to 30 s with the end of a
 // terminal whose text nobody took (Linux). The next read tells the terminal. A read that is stopped
-// or destroyed keeps what was typed of its line for the next read_line(). A port that is closed or
-// opened ends a line that has no end.
+// or destroyed keeps what was typed of its line for the next read_line(). The beginning of a line
+// whose port closes goes without a word: who typed it is not there any more.
 //
 // **A port that sends back what it gets** (Linux, before a terminal has switched its echo off)
 // would give the program its own words as commands, and what is shown here would go in circles. So
-// each opening begins with serial.hpp's question. Until its echo has come, or nothing has for
-// `answered_within`, all that comes is kept back, neither shown nor given. After an echo it
-// is thrown away, and so is all else until the port is opened again; the terminal is told. Without
-// one it counts. An echo that comes later than that is still known, until a line that began after
-// that time has ended: from then on somebody types, and the two characters mean nothing.
-// What this cannot see: an echo that is later than a whole line that was typed meanwhile.
+// each opening begins with serial.hpp's question, and nothing is given before its answer. Until its
+// echo has come, or nothing has for `answered_within`, all that comes waits here, neither shown nor
+// given. After an echo it is thrown away, and so is all else until the port is opened again; the
+// terminal is told. Without one it counts. An echo that comes later than that is still known, until
+// a line has ended after that time: from then on somebody types, and the two characters mean
+// nothing.
+//
+// Two cases where not all can wait. When there is no room for more before the answer, and the board
+// has said nothing in this opening, what is there was typed, and is given. When it has said
+// something, that may be its own words: it is thrown away, and told.
+//
+// What this cannot see: an echo that is later than a whole line that was typed meanwhile; an echo
+// that is switched on in an open port; and a computer without DTR, whose program may leave in the
+// middle of a line that the next one ends.
 #pragma once
 
 #include <array>
@@ -76,15 +88,22 @@ public:
     text_[size_++] = next;
     return true;
   }
-  // The last character, of UTF-8 all its bytes. False: there was none.
+  // The last character: of UTF-8 all its bytes, and of what is none, one. False: there was none.
   bool take_back() noexcept {
     if (size_ == 0)
       return false;
-    bool more = true;
-    while (more && size_ != 0) {
-      more = (static_cast<unsigned char>(text_[--size_]) & 0xc0) == 0x80;
-      text_[size_] = '\0';
-    }
+    const auto byte = [this](std::size_t back) {
+      return static_cast<unsigned char>(text_[size_ - back]);
+    };
+    std::size_t much = 1;
+    while (much < 4 && much < size_ && (byte(much) & 0xc0) == 0x80)
+      ++much;
+    const unsigned char first = byte(much);
+    const std::size_t whole = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1;
+    if (much > whole)
+      much = 1;
+    for (; much != 0; --much)
+      text_[--size_] = '\0';
     return true;
   }
 
@@ -100,11 +119,18 @@ class typing : detail::listener {
 public:
   // How long a program may be busy between two reads before what is typed is thrown away.
   static constexpr time::duration patience = time::seconds(5);
+  // Then the computer may still hold some of it. A pause of so long is the end of that.
+  static constexpr time::duration backlog_ends = time::milliseconds(50);
   // The longest time between two characters that wait here, however much the program says.
   static constexpr time::duration slowest = time::milliseconds(20);
+  // What one key sends comes at once: after so long the Esc key was pressed, and then another.
+  static constexpr time::duration within_a_key = time::milliseconds(50);
   // An answer that has not begun so long after the computer took the question is none, for now.
   static constexpr time::duration answered_within = time::milliseconds(100);
-  // The same for a computer that does not take the question: it takes no text either.
+  // But while more comes without such a pause, the answer may be behind it.
+  static constexpr time::duration answer_pause = time::milliseconds(20);
+  // The same for a computer that does not take the question, in an opening in which the board has
+  // said nothing: nothing can have come back.
   static constexpr time::duration asked_within = time::seconds(1);
 
   // The await of one read. `What` is typed_line or char; with a token it gives an optional, empty
@@ -116,9 +142,10 @@ public:
   typing(const typing&) = delete;
   typing& operator=(const typing&) = delete;
   // The tasks end first.
-  ~typing() { VTR_ASSERT(waiter_ == nullptr); }
+  ~typing() { VTR_ASSERT(waiter_ == nullptr && ended_ == nullptr); }
 
-  // The next line, and the next key. Panics when another task waits in either.
+  // The next line, and the next key. Panics when another task waits in either, unless that one was
+  // stopped.
   [[nodiscard]] reading<typed_line, false> read_line() noexcept;
   [[nodiscard]] reading<typed_line, true> read_line(io::cancel_token stop) noexcept;
   [[nodiscard]] reading<char, false> read() noexcept;
@@ -127,7 +154,7 @@ public:
   // For the part of the board, after each device::poll(): takes what came to `text`, a serial, and
   // shows it there. True when the device wants to be polled again for it.
   bool serve(auto& text, auto& cable) noexcept;
-  // Resumes the task whose read has ended, if there is one. From the program's loop only.
+  // Resumes a task whose read has ended, if there is one. From the program's loop only.
   bool resume() noexcept;
   // As it was made, for another `text`. No task waits.
   void begin_anew() noexcept;
@@ -139,16 +166,23 @@ private:
   struct waiter {
     std::coroutine_handle<> task{};
     typed_line* line = nullptr; // where the line goes, or null for a key
+    waiter* next = nullptr;     // of those that have ended
     char key = '\0';
     bool done = false;
     bool canceled = false; // set by the token's callback
   };
-  // Within an escape sequence, as an arrow key sends it.
-  enum class escape : std::uint8_t { none, begun, bracket, one_more };
-  // A port was opened or closed at this place: what came until then is another program's.
-  // `doubtful`: that may have been the board's own text, sent back.
+  // What is known of the line that is coming. `cut`: something of it is lost. `refused`: it was too
+  // long, and the terminal was told.
+  enum class part : std::uint8_t { whole, cut, refused };
+  // Within an escape sequence, as an arrow key sends it. `words`: up to a BEL.
+  enum class escape : std::uint8_t { none, begun, bracket, one_more, words };
+  // A port was closed at this place: what came until then is another program's.
   struct border {
-    bool here = false, doubtful = false;
+    bool here = false;
+    bool doubtful = false; // that may have been the board's own text, sent back
+    bool deaf = false;     // it was: that port did so
+    bool echo = false;     // the echo of its question may be in it
+    bool lost = false;     // the end of it was lost in a reset
   };
   // The question of this opening. While it is open, an echo may still come; while it is also not
   // quiet, all that comes may be one. `after_text`: other text may have gone out before it.
@@ -160,13 +194,20 @@ private:
   static constexpr std::string_view question_shown = "^A^B";
 
   static void hear(detail::listener& who, sign what, time::instant now) noexcept;
+  void make_place() noexcept;
+  void forget(const waiter& who) noexcept;
   void mark_border() noexcept;
-  void begin_or_end(auto& text) noexcept;
+  [[nodiscard]] bool echo_may_come() const noexcept;
+  void see_whether_quiet(auto& text) noexcept;
+  void begin(auto& text) noexcept;
   bool take(auto& text, auto& cable) noexcept;
   void look_for_echo(auto& text, std::size_t from) noexcept;
+  void sends_back(auto& text) noexcept;
   bool step(auto& text) noexcept;
   void pass_border(auto& text) noexcept;
   bool throw_away(auto& text) noexcept;
+  void cut(auto& text) noexcept;
+  void lose(char c) noexcept;
   void give(auto& text, char c, bool fresh) noexcept;
   void edit(auto& text, char c, bool fresh) noexcept;
   bool in_escape(char c) noexcept;
@@ -175,26 +216,32 @@ private:
   void tell(auto& text, std::string_view what) noexcept;
   [[nodiscard]] std::size_t left() const noexcept { return size_ - at_; }
 
-  waiter* waiter_ = nullptr;
-  time::instant listens_until_{}; // the past: nobody wants what comes
-  time::instant asked_at_{};      // when it was to be asked, was taken, or something came since
-  time::instant given_at_{};      // the last character that was used
+  waiter* waiter_ = nullptr;     // the read that goes on
+  waiter* ended_ = nullptr;      // those whose tasks have not been resumed yet
+  time::instant wanted_until_{}; // without a read what comes is kept until then
+  time::instant asked_at_{};     // when the question was to be asked, or was taken
+  time::instant came_at_{};      // the last packet
+  time::instant given_at_{};     // the last character that was used
   // The border behind what is here, and the one behind the packet that waits.
   border border_{}, next_border_{};
   asking asked_{};
-  bool heard_ = false;     // `text` tells of what happens
-  bool open_ = false;      // somebody has the port open, as far as it was told
-  bool deaf_ = false;      // this opening's port sends back what it gets
-  bool told_deaf_ = false; // and one since the computer met the device did
+  bool begins_ = false;  // a read has begun since the last serve()
+  bool reads_ = false;   // one went on when that ended
+  bool backlog_ = false; // what comes is older than `patience`
+  bool heard_ = false;   // `text` tells of what happens
+  bool open_ = false;    // somebody has the port open, as far as it was told
+  // This opening's port sends back what it gets. While the question is open too, it is asked again.
+  bool deaf_ = false;
+  bool dropped_ = false; // since then something was thrown away
   // What came and is not used: from at_ to size_. Room for a packet beside as much again.
   std::array<char, 2 * packet_bytes> came_{};
   std::uint8_t at_ = 0, size_ = 0;
   std::uint8_t echoed_ = 0; // the last characters of it that may begin the question's echo
   std::uint8_t before_ = 0; // the first ones, that came before the question was quiet
-  bool wanted_ = false;     // listens_until_ is that of a read
-  bool gone_ = false;       // something was thrown away, and nobody was told
-  bool skipping_ = false;   // to the end of the line
-  bool after_cr_ = false;   // an LF now belongs to the CR before it
+  bool lost_ = false;       // something was thrown away, and nobody was told
+  part part_ = part::whole;
+  bool skipped_ = false;  // characters of a line that is cut went since that was told
+  bool after_cr_ = false; // an LF now belongs to the CR before it
   escape escape_ = escape::none;
   typed_line line_{}; // as far as it was typed
 };
@@ -209,20 +256,21 @@ public:
   }
   reading(const reading&) = delete;
   reading& operator=(const reading&) = delete;
-  ~reading() {
-    if (from_->waiter_ == this)
-      from_->waiter_ = nullptr;
-  }
+  ~reading() { from_->forget(*this); }
 
+  // Awaited once more, it is another read.
   bool await_ready() noexcept {
+    from_->make_place();
     if (from_->waiter_ != nullptr)
       vtr::panic("usb text: two tasks read what is typed: let one read, and tell the other");
+    this->done = false;
     this->canceled = stop_.requested();
     return this->canceled;
   }
   void await_suspend(std::coroutine_handle<> who) noexcept {
     this->task = who;
     from_->waiter_ = this;
+    from_->begins_ = true;
     if constexpr (Stops) {
       told_.whom = this;
       (void)stop_.register_callback(told_, [](io::cancel_registration* self) noexcept {
@@ -231,9 +279,11 @@ public:
     }
   }
   std::conditional_t<Stops, std::optional<What>, What> await_resume() noexcept {
-    if constexpr (Stops)
+    if constexpr (Stops) {
+      told_.unregister();
       if (!this->done)
         return std::nullopt;
+    }
     if constexpr (std::is_same_v<What, typed_line>)
       return value_;
     else

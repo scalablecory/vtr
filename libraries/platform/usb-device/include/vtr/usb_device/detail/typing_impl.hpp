@@ -6,31 +6,57 @@
 
 namespace vtr::usb_device {
 
-inline bool typing::resume() noexcept {
+// --- the tasks ------------------------------------------------------------------------------
+
+// A read that has ended leaves the place, and its task waits for resume().
+inline void typing::make_place() noexcept {
   if (waiter_ == nullptr || !(waiter_->done || waiter_->canceled))
+    return;
+  waiter_->next = std::exchange(ended_, waiter_);
+  waiter_ = nullptr;
+}
+
+inline void typing::forget(const waiter& who) noexcept {
+  if (waiter_ == &who)
+    waiter_ = nullptr;
+  for (waiter** at = &ended_; *at != nullptr; at = &(*at)->next)
+    if (*at == &who) {
+      *at = who.next;
+      return;
+    }
+}
+
+inline bool typing::resume() noexcept {
+  make_place();
+  if (ended_ == nullptr)
     return false;
-  std::exchange(waiter_, nullptr)->task.resume();
+  waiter& first = *ended_;
+  ended_ = first.next;
+  first.task.resume();
   return true;
 }
 
 inline void typing::begin_anew() noexcept {
-  VTR_ASSERT(waiter_ == nullptr);
+  VTR_ASSERT(waiter_ == nullptr && ended_ == nullptr);
   static_cast<detail::listener&>(*this) = {.told = &hear};
+  wanted_until_ = asked_at_ = came_at_ = given_at_ = {};
   border_ = next_border_ = {};
   asked_ = {};
-  deaf_ = told_deaf_ = open_ = heard_ = false;
-  listens_until_ = given_at_ = {};
+  begins_ = reads_ = heard_ = open_ = deaf_ = dropped_ = false;
+  backlog_ = lost_ = skipped_ = after_cr_ = false;
   at_ = size_ = echoed_ = before_ = 0;
-  wanted_ = gone_ = skipping_ = after_cr_ = false;
+  part_ = part::whole;
   escape_ = escape::none;
   line_ = {};
 }
 
 inline void typing::no_more() noexcept {
-  waiter_ = nullptr;
-  wanted_ = false;
-  listens_until_ = {};
+  waiter_ = ended_ = nullptr;
+  begins_ = reads_ = backlog_ = false;
+  wanted_until_ = {};
 }
+
+// --- the port -------------------------------------------------------------------------------
 
 // What happens on the cable, in the middle of its poll.
 inline void typing::hear(detail::listener& who, sign what, time::instant now) noexcept {
@@ -39,77 +65,116 @@ inline void typing::hear(detail::listener& who, sign what, time::instant now) no
   case sign::asked:
     me.to_ask = false;
     me.asked_at_ = now;
+    me.asked_.quiet = me.asked_.counted = false; // it may be so late that it had been given up
+    return;
+  case sign::slept:
+    me.asked_at_ = now;
     return;
   case sign::reset:
-    me.waits = 0;
-    me.told_deaf_ = false;
-    [[fallthrough]];
+    me.mark_border();
+    if (me.waits != 0) { // the controller has forgotten that packet
+      me.waits = 0;
+      const border behind = std::exchange(me.next_border_, {});
+      if (!me.border_.here)
+        me.border_ = behind;
+      me.border_.lost = me.border_.lost || !behind.deaf;
+    }
+    break;
   case sign::closed:
     me.mark_border();
-    me.asked_ = {};
-    me.to_ask = me.deaf_ = me.open_ = false;
-    return;
-  case sign::opened:
-    me.mark_border();
+    break;
+  case sign::again:
+    if (!me.deaf_) // its question stands, or has its answer
+      return;
     break;
   case sign::there:
     me.open_ = true;
     break;
+  case sign::opened:
   case sign::came:
     break;
   }
-  me.deaf_ = false;
+  if (what == sign::reset || what == sign::closed) {
+    me.asked_ = {};
+    me.to_ask = me.deaf_ = me.open_ = false;
+    return;
+  }
   me.to_ask = true;
   me.asked_ = {.open = true, .quiet = false, .after_text = me.open_, .counted = false};
   me.asked_at_ = now;
+  me.dropped_ = false;
   me.open_ = true;
 }
 
 // What waits came before it.
 inline void typing::mark_border() noexcept {
-  const bool doubtful = asked_.open && !asked_.quiet && asked_.after_text;
   border& at = waits != 0 ? next_border_ : border_;
-  at = {.here = true, .doubtful = at.doubtful || doubtful};
+  at = {.here = true,
+        .doubtful = at.doubtful || (asked_.open && !asked_.quiet && asked_.after_text),
+        .deaf = at.deaf || deaf_,
+        .echo = at.echo || asked_.open,
+        .lost = at.lost};
 }
 
+// Whether the question's echo may be in what is taken next, or go on behind what is here.
+inline bool typing::echo_may_come() const noexcept {
+  if (border_.here)
+    return false;
+  return next_border_.here ? next_border_.echo : asked_.open;
+}
+
+inline void typing::see_whether_quiet(auto& text) noexcept {
+  const bool never = to_ask && asked_.after_text; // the board's own words may still come back
+  const time::instant now = text.now();
+  if (!asked_.open || asked_.quiet || waits != 0 || never || text.asleep() ||
+      now - came_at_ < answer_pause || now - asked_at_ < (to_ask ? asked_within : answered_within))
+    return;
+  asked_.quiet = true;
+  if (std::exchange(deaf_, false))
+    lost_ = lost_ || dropped_;
+}
+
+// --- what comes -----------------------------------------------------------------------------
+
 inline bool typing::serve(auto& text, auto& cable) noexcept {
-  begin_or_end(text);
+  if (waiter_ != nullptr && std::exchange(begins_, false))
+    begin(text);
+  else if (reads_ && waiter_ == nullptr)
+    wanted_until_ = text.now() + patience;
   bool moved = false;
-  // What nobody wants goes, so that the computer is rid of it. An echo among it is seen.
-  if (waits != 0 && (deaf_ || text.now() >= listens_until_)) {
-    (void)throw_away(text);
-    if (border_.here)
-      pass_border(text);
-    (void)take(text, cable);
-    if (deaf_)
-      at_ = size_ = 0;
-    (void)throw_away(text);
-    moved = true;
-  }
-  if (asked_.open && !asked_.quiet && waits == 0)
-    asked_.quiet = text.now() - asked_at_ >= (to_ask ? asked_within : answered_within);
   for (bool more = true; more; moved = moved || more) {
-    more = take(text, cable);
+    see_whether_quiet(text);
+    const bool old = waiter_ == nullptr && text.now() >= wanted_until_;
+    more = (deaf_ || backlog_ || old) && throw_away(text);
+    more = take(text, cable) || more;
     more = step(text) || more;
   }
+  if (backlog_ && text.now() - came_at_ >= backlog_ends) {
+    backlog_ = false;
+    moved = true;
+  }
+  reads_ = waiter_ != nullptr;
+  if (reads_)
+    wanted_until_ = text.now() + patience;
   const bool needed = needs_time;
-  needs_time = (asked_.open && !asked_.quiet && waits == 0) ||
-               (waits != 0 && listens_until_ != time::instant::max());
+  needs_time = backlog_ || (waits != 0 && waiter_ == nullptr) ||
+               (waits == 0 && asked_.open && !asked_.quiet && !(to_ask && asked_.after_text));
   return moved || needs_time != needed;
 }
 
-// When somebody begins to read, and when nobody does any more.
-inline void typing::begin_or_end(auto& text) noexcept {
-  const bool wanted = waiter_ != nullptr;
-  if (wanted == wanted_)
+// A read begins. What was typed too long before it is old: a command would be obeyed when it is
+// forgotten. The computer may hold more of it, when the program did not poll all that time.
+inline void typing::begin(auto& text) noexcept {
+  if (!std::exchange(heard_, true)) {
+    const auto [lost, cut] = text.hear_with(*this);
+    lost_ = lost;
+    part_ = cut ? part::cut : part::whole;
+  }
+  if (text.now() < wanted_until_)
     return;
-  if (!std::exchange(heard_, true))
-    gone_ = text.hear_with(*this);
-  // What nobody has read for so long is old: a command would be obeyed when it is forgotten.
-  if (wanted && text.now() >= listens_until_)
-    (void)throw_away(text);
-  wanted_ = wanted;
-  listens_until_ = wanted ? time::instant::max() : text.now() + patience;
+  (void)throw_away(text);
+  backlog_ = waits != 0;
+  came_at_ = text.now();
 }
 
 // The packet that waits, when there is room for it. One from behind a border waits until what came
@@ -117,6 +182,7 @@ inline void typing::begin_or_end(auto& text) noexcept {
 inline bool typing::take(auto& text, auto& cable) noexcept {
   if (waits == 0 || border_.here || left() > came_.size() - packet_bytes)
     return false;
+  const bool look = echo_may_come();
   std::copy(came_.begin() + at_, came_.begin() + size_, came_.begin());
   size_ = static_cast<std::uint8_t>(size_ - at_);
   at_ = 0;
@@ -125,10 +191,9 @@ inline bool typing::take(auto& text, auto& cable) noexcept {
   size_ = static_cast<std::uint8_t>(from + waits);
   waits = 0;
   border_ = std::exchange(next_border_, {});
-  if (!asked_.quiet)
-    asked_at_ = text.now();
+  came_at_ = text.now();
   cable.receive(detail::serial_out);
-  if (asked_.open)
+  if (look)
     look_for_echo(text, from);
   return true;
 }
@@ -148,30 +213,39 @@ inline void typing::look_for_echo(auto& text, std::size_t from) noexcept {
   for (std::size_t n = from; n < size_; ++n) {
     const std::size_t begun = n - std::min<std::size_t>(n, shown.size() - 1);
     const std::string_view so_far(&came_[begun], n + 1 - begun);
-    if (so_far.ends_with(shown) || so_far.ends_with(plain)) {
-      at_ = size_ = echoed_ = before_ = 0;
-      drop_line(text);
-      skipping_ = gone_ = false;
-      asked_ = {};
-      deaf_ = true;
-      if (!std::exchange(told_deaf_, true))
-        tell(text, "[this port sends back what the board says: what you type here is not heard]");
-      return;
-    }
     echoed_ = static_cast<std::uint8_t>(matched(so_far));
+    if (so_far.ends_with(shown) || so_far.ends_with(plain))
+      return sends_back(text);
   }
+}
+
+// The echo has come.
+inline void typing::sends_back(auto& text) noexcept {
+  echoed_ = 0;
+  if (border_.here) { // to an opening that has ended: nobody is there to be told
+    border_.deaf = true;
+    return;
+  }
+  asked_ = {};
+  deaf_ = true;
+  (void)throw_away(text);
+  lost_ = false; // this says it too
+  tell(text, "[this port sends back what the board says, so nothing that is typed here is heard. "
+             "On Linux this ends it: stty -F /dev/ttyACM0 raw -echo]");
 }
 
 // One character, or one thing that stands between two. False: nothing is to do now.
 inline bool typing::step(auto& text) noexcept {
-  if (border_.here && (left() == 0 || (border_.doubtful && throw_away(text)))) {
+  if (border_.here && (border_.doubtful || border_.deaf))
+    (void)throw_away(text);
+  if (border_.here && left() == 0) {
     pass_border(text);
     return true;
   }
-  if (waiter_ == nullptr || waiter_->done)
+  if (waiter_ == nullptr || waiter_->done || deaf_ || backlog_)
     return false;
   // Before a border there is no question any more: it was that of the opening before.
-  const bool open = asked_.open && !border_.here;
+  const bool open = asked_.open && !border_.here && !next_border_.here;
   if (open && asked_.quiet && !std::exchange(asked_.counted, true))
     before_ = static_cast<std::uint8_t>(left());
   if (open && !asked_.quiet) {
@@ -180,18 +254,23 @@ inline bool typing::step(auto& text) noexcept {
     if (asked_.after_text) // it may be the board's own, and the answer comes behind it
       return throw_away(text);
   }
-  if (std::exchange(gone_, false)) {
-    tell(text, "[what was typed while the program did not listen is gone]");
+  if (std::exchange(lost_, false)) {
+    tell(text, part_ == part::cut
+                   ? "[some of what was typed is lost: press Enter, then type it again]"
+                   : "[some of what was typed is lost: type it again]");
     return true;
   }
-  if (left() <= (open ? echoed_ : 0))
+  if (left() <= (echo_may_come() ? echoed_ : 0))
     return false;
   // Who pastes much waits until the computer has read what is shown of it. Who types to a program
   // that says more than the computer reads is heard all the same.
   const time::instant now = text.now();
-  if (text.heard() && text.room() < text.kept / 2 && now - given_at_ < slowest)
+  const time::duration since = now - given_at_;
+  if (text.heard() && text.room() < text.kept / 2 && since < slowest)
     return false;
   given_at_ = now;
+  if (since >= within_a_key)
+    escape_ = escape::none;
   const bool fresh = open && asked_.quiet && before_ == 0;
   if (before_ != 0)
     --before_;
@@ -200,30 +279,57 @@ inline bool typing::step(auto& text) noexcept {
 }
 
 inline void typing::pass_border(auto& text) noexcept {
+  lost_ = lost_ || border_.lost;
   border_ = {};
   drop_line(text);
-  skipping_ = after_cr_ = false;
+  part_ = part::whole;
+  skipped_ = after_cr_ = false;
   at_ = size_ = echoed_ = before_ = 0;
 }
 
-// All that is here. True, for step().
+// --- what is thrown away --------------------------------------------------------------------
+
+// All that is here, but for the beginning of an echo that goes on in the next packet. False: there
+// was nothing.
 inline bool typing::throw_away(auto& text) noexcept {
-  if (left() == 0 && line_.empty())
-    return true;
-  const char last = left() == 0 ? ' ' : came_[size_ - 1];
-  gone_ = true;
-  skipping_ = last != '\n' && last != '\r';
-  after_cr_ = last == '\r';
-  at_ = size_ = before_ = 0;
-  drop_line(text);
-  // An echo that has begun goes on in the next packet.
-  if (asked_.open && echoed_ != 0) {
-    const std::string_view begun =
-        last == '\x01' ? std::string_view("\x01") : question_shown.substr(0, echoed_);
-    size_ = static_cast<std::uint8_t>(begun.copy(came_.data(), begun.size()));
-  }
-  return true;
+  const bool typed = !line_.empty();
+  if (typed)
+    cut(text);
+  const std::size_t stays = echo_may_come() ? echoed_ : 0;
+  const bool any = left() > stays;
+  while (left() > stays)
+    lose(came_[at_++]);
+  if (any)
+    before_ = 0;
+  return typed || any;
 }
+
+// The line has lost what is here of it.
+inline void typing::cut(auto& text) noexcept {
+  drop_line(text);
+  part_ = part::cut;
+  lost_ = true;
+}
+
+inline void typing::lose(char c) noexcept {
+  if ((std::exchange(after_cr_, c == '\r') && c == '\n') || c == '\0')
+    return;
+  const bool ends = c == '\r' || c == '\n';
+  const bool refused = part_ == part::refused; // the terminal knows of this line
+  if (ends)
+    skipped_ = false;
+  if (ends || !refused)
+    part_ = ends ? part::whole : part::cut;
+  if (refused)
+    return;
+  // What an echoing port sent is the board's own, as far as anybody can tell.
+  if (border_.here ? border_.deaf : deaf_)
+    dropped_ = dropped_ || !border_.here;
+  else
+    lost_ = true;
+}
+
+// --- a line ---------------------------------------------------------------------------------
 
 inline void typing::give(auto& text, char c, bool fresh) noexcept {
   if (std::exchange(after_cr_, c == '\r') && c == '\n')
@@ -234,22 +340,36 @@ inline void typing::give(auto& text, char c, bool fresh) noexcept {
     return;
   if (waiter_->line != nullptr)
     return edit(text, c, fresh);
+  if (!line_.empty()) // of a read_line() that was stopped: it goes on with this key
+    cut(text);
+  if (c == '\n') {
+    part_ = part::whole;
+    skipped_ = false;
+  }
   waiter_->key = c;
   end(fresh);
 }
 
 inline void typing::edit(auto& text, char c, bool fresh) noexcept {
+  constexpr char backspace = '\b', del = '\x7f';
   if (c == '\n') {
     escape_ = escape::none;
-    if (std::exchange(skipping_, false))
+    const bool more = std::exchange(skipped_, false);
+    const part was = std::exchange(part_, part::whole);
+    if (was != part::whole) {
+      lost_ = lost_ || (more && was == part::cut);
       return;
+    }
     text.add("\n");
     *waiter_->line = std::exchange(line_, {});
     return end(fresh);
   }
-  if (skipping_ || in_escape(c))
+  if (in_escape(c))
     return;
-  constexpr char backspace = '\b', del = '\x7f';
+  if (part_ != part::whole) {
+    skipped_ = skipped_ || (static_cast<unsigned char>(c) > ' ' && c != del);
+    return;
+  }
   if (c == backspace || c == del) {
     if (line_.take_back())
       text.add("\b \b");
@@ -262,26 +382,45 @@ inline void typing::edit(auto& text, char c, bool fresh) noexcept {
   if (line_.add(c))
     return text.add({&c, 1});
   static_assert(typed_line::most == 80);
+  drop_line(text);
   tell(text, "[a line has at most 80 characters: this one is not taken]");
-  skipping_ = true;
+  part_ = part::refused;
 }
 
-// ESC, '[' and what follows up to a letter or '~'; or ESC, 'O' and one more.
+// ESC, '[' and what follows up to a letter or '~' (the console of Linux sends a second '[' and one
+// more); ESC, 'O' and one more; ESC, one of "]P_" and all up to BEL, or to ESC and one more.
 inline bool typing::in_escape(char c) noexcept {
   const escape was = std::exchange(escape_, escape::none);
   if (c == '\x1b') {
-    escape_ = escape::begun;
+    escape_ = was == escape::words ? escape::one_more : escape::begun;
     return true;
   }
-  if (was == escape::none || static_cast<unsigned char>(c) < ' ')
+  const bool control = static_cast<unsigned char>(c) < ' ';
+  switch (was) {
+  case escape::none:
     return false;
-  if (was == escape::begun) {
-    escape_ = c == '[' ? escape::bracket : c == 'O' ? escape::one_more : escape::none;
+  case escape::begun:
+    if (c == '[')
+      escape_ = escape::bracket;
+    else if (c == 'O')
+      escape_ = escape::one_more;
+    else if (c == ']' || c == 'P' || c == '_')
+      escape_ = escape::words;
     return escape_ != escape::none;
+  case escape::bracket:
+    if (c == '[')
+      escape_ = escape::one_more;
+    else if (!control && (c < '@' || c > '~'))
+      escape_ = escape::bracket;
+    return !control;
+  case escape::one_more:
+    return !control;
+  case escape::words:
+    if (c != '\a')
+      escape_ = escape::words;
+    return true;
   }
-  if (was == escape::bracket && (c < '@' || c > '~'))
-    escape_ = escape::bracket;
-  return true;
+  return false;
 }
 
 inline void typing::end(bool fresh) noexcept {
@@ -298,11 +437,13 @@ inline void typing::drop_line(auto& text) noexcept {
   escape_ = escape::none;
 }
 
-// A line of its own, in the place of one that is being typed.
+// A line of its own. One that is being typed is shown again behind it.
 inline void typing::tell(auto& text, std::string_view what) noexcept {
-  drop_line(text);
+  if (!line_.empty())
+    text.add("\n");
   text.add(what);
   text.add("\n");
+  text.add(line_.view());
 }
 
 } // namespace vtr::usb_device

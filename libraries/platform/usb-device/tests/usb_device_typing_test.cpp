@@ -1,97 +1,22 @@
 // usb_device::typing, what somebody types at the computer: what is a line and what the terminal
 // shows of it, what waits and what is thrown away, whose line it is when ports open and close, and
 // a port that sends back all that it gets, at every lag and in every size of its packets.
-#include <coroutine>
 #include <cstddef>
-#include <cstdint>
-#include <deque>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <vector>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb_device/typing.hpp>
 
-#include "usb_device_bench.hpp"
+#include "usb_device_desk.hpp"
 
 using namespace usb_device_tests;
 using vtr::usb_device::typed_line;
-using vtr::usb_device::typing;
-
-namespace {
-
-// A program that reads, on the bench's device.
-struct desk : bench {
-  typing keys{};
-  std::vector<std::string> lines{}; // that the program was given
-  std::string pressed{};            // and the keys
-  std::string answer{};             // what it says to each line; the line comes behind it
-  vtr::task<void> program{};
-
-  desk() {
-    also = [this] {
-      if (keys.serve(text, chip))
-        device.poll();
-      (void)keys.resume();
-    };
-  }
-  void run(vtr::task<void> what) {
-    program = std::move(what);
-    program.handle().resume();
-  }
-  vtr::task<void> read_lines() {
-    for (;;) {
-      const auto line = co_await keys.read_line();
-      lines.emplace_back(line.view());
-      if (!answer.empty()) {
-        text.add(answer);
-        text.add(line);
-        text.add("\n");
-      }
-    }
-  }
-  vtr::task<void> read_keys() {
-    for (;;)
-      pressed.push_back(co_await keys.read());
-  }
-  // The computer sends, a packet at a time, and waits when the device does not take one. False:
-  // some of it is still in the computer after `patience_ms`.
-  bool type(std::string_view what, std::size_t packet = 64, unsigned patience_ms = 20) {
-    std::uint64_t end = cable.now() + patience_ms * ticks_per_ms;
-    while (!what.empty()) {
-      const std::string_view part = what.substr(0, packet);
-      if (host.out(2, std::as_bytes(std::span(part))) == answer_ack) {
-        what.remove_prefix(part.size());
-        end = cable.now() + patience_ms * ticks_per_ms;
-      } else if (cable.now() >= end) {
-        return false;
-      }
-      host.idle(50 * ticks_per_us);
-    }
-    return true;
-  }
-  static constexpr auto answer_ack = vtr::usb_device::testing::answer::ack;
-  // A terminal without an echo, until the board listens: the question goes out and has no answer.
-  std::string open_terminal() { return open_and_read(250); }
-  // The program reads lines, and a terminal is open.
-  bool ready() {
-    run(read_lines());
-    return plug_in() && open_terminal() == "\x01\x02";
-  }
-};
-
-using all = std::vector<std::string>;
-constexpr std::string_view gone_text =
-    "[what was typed while the program did not listen is gone]\r\n";
-constexpr std::string_view echo_text =
-    "[this port sends back what the board says: what you type here is not heard]\r\n";
-
-} // namespace
 
 TEST_CASE("usb-device typing: a line is shown while it is typed, and the program gets it") {
   desk d;
@@ -234,30 +159,6 @@ TEST_CASE("usb-device typing: a key and lines are read in turn from one packet")
   CHECK(d.program.done());
 }
 
-namespace {
-
-// The time that a program computes, until the test ends it.
-struct moment {
-  bool busy = true;
-  std::coroutine_handle<> waits{};
-  [[nodiscard]] bool await_ready() const noexcept { return !busy; }
-  void await_suspend(std::coroutine_handle<> who) noexcept { waits = who; }
-  void await_resume() const noexcept {}
-  void end() {
-    busy = false;
-    waits.resume();
-  }
-};
-// Reads one line, is busy for `work`, and reads on.
-vtr::task<void> read_and_compute(desk& d, moment& work) {
-  const auto first = co_await d.keys.read_line();
-  d.lines.emplace_back(first.view());
-  co_await work;
-  co_await d.read_lines();
-}
-
-} // namespace
-
 TEST_CASE("usb-device typing: what is typed while the program computes waits for it") {
   desk d;
   moment work;
@@ -295,9 +196,9 @@ TEST_CASE("usb-device typing: after five seconds without a reader nothing makes 
   CHECK(!d.chip.watching());                           // and the processor can sleep
   CHECK_EQ(d.read(5), "");
   work.end();
-  CHECK_EQ(d.read(5), gone_text); // once
-  CHECK(d.type("n\rlamp off\r")); // the rest of a line whose beginning is gone is none
-  CHECK_EQ(d.read(5), "lamp off\r\n");
+  CHECK_EQ(d.read(5), cut_text);  // once
+  CHECK(d.type("n\rlamp off\r")); // the rest of a line whose beginning is lost is none
+  CHECK_EQ(d.read(5), std::string(lost_text) + "lamp off\r\n");
   CHECK(d.lines == (all{"go", "lamp off"}));
   CHECK_EQ(d.wrong(), "");
 }
@@ -311,7 +212,7 @@ TEST_CASE("usb-device typing: before the first read all is thrown away, and then
   CHECK_EQ(d.read(5), "ready\r\n");
   d.run(d.read_lines());
   CHECK(d.type("on\r"));
-  CHECK_EQ(d.read(250), "\x01\x02" + std::string(gone_text) + "on\r\n");
+  CHECK_EQ(d.read(250), "\x01\x02" + std::string(lost_text) + "on\r\n");
   CHECK(d.lines == all{"on"});
 }
 
@@ -386,18 +287,15 @@ TEST_CASE("usb-device typing: two tasks that read are a panic") {
 }
 
 TEST_CASE("usb-device typing: a line whose terminal closes before its end is none") {
-  for (const bool falls : {true, false}) { // some programs open the port and never clear DTR
-    desk d;
-    REQUIRE(d.ready());
-    CHECK(d.type("lamp o"));
-    if (falls)
-      CHECK(d.dtr(false) == ending::done);
-    CHECK(d.dtr(true) == ending::done);
-    CHECK(d.type("fan on\r"));
-    (void)d.read(300);
-    CHECK(d.lines == all{"fan on"});
-    CHECK_EQ(d.wrong(), "");
-  }
+  desk d;
+  REQUIRE(d.ready());
+  CHECK(d.type("lamp o"));
+  CHECK(d.dtr(false) == ending::done);
+  CHECK(d.dtr(true) == ending::done);
+  CHECK(d.type("fan on\r"));
+  (void)d.read(300);
+  CHECK(d.lines == all{"fan on"});
+  CHECK_EQ(d.wrong(), "");
 }
 
 TEST_CASE("usb-device typing: whole lines of a terminal that has closed still count") {
@@ -488,59 +386,6 @@ TEST_CASE("usb-device typing: a key closes the question as a line does") {
   CHECK(d.type("y\x01\x02z", 1));
   CHECK_EQ(d.pressed, "y\x01\x02z");
 }
-
-namespace {
-
-// A port of Linux before a terminal has set it up: what the board says comes back, as the line
-// discipline shows it (n_tty.c: ECHO, ECHOCTL, ICRNL, ONLCR), or as it is.
-struct echoing {
-  desk* board;
-  std::uint64_t lag;  // ticks until it is sent back
-  std::size_t packet; // the most in one packet
-  bool shows = true;  // a control character as '^' and a letter
-  std::string seen{};
-  std::uint64_t sent_back = 0;
-  struct piece {
-    std::uint64_t due;
-    char what;
-  };
-  std::deque<piece> back{};
-
-  void give_back(char c) {
-    const auto push = [&](char one) { back.push_back({board->cable.now() + lag, one}); };
-    if (!shows)
-      return push(c);
-    if (c == '\r' || c == '\n') {
-      push('\r');
-      return push('\n');
-    }
-    if (static_cast<unsigned char>(c) < ' ' || c == '\x7f') {
-      push('^');
-      return push(static_cast<char>(c ^ 0x40));
-    }
-    push(c);
-  }
-  void run(unsigned ms) {
-    const std::uint64_t end = board->cable.now() + ms * ticks_per_ms;
-    while (board->cable.now() < end) {
-      for (const char c : board->take_one()) {
-        seen.push_back(c);
-        give_back(c);
-      }
-      std::string due;
-      for (const piece& one : back)
-        if (one.due <= board->cable.now() && due.size() < packet)
-          due.push_back(one.what);
-      if (!due.empty() && board->host.out(2, std::as_bytes(std::span(due))) == desk::answer_ack) {
-        back.erase(back.begin(), back.begin() + static_cast<std::ptrdiff_t>(due.size()));
-        sent_back += due.size();
-      }
-      board->host.idle(250 * ticks_per_us);
-    }
-  }
-};
-
-} // namespace
 
 TEST_CASE("usb-device typing: a port that sends all back gives no command and no circle") {
   for (const bool shows : {true, false})

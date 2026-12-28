@@ -10,6 +10,10 @@ vtr_test(NAME usb_device_test SOURCES tests/usb_device_test.cpp DEPS usb-device)
 vtr_test(NAME usb_device_serial_test SOURCES tests/usb_device_serial_test.cpp DEPS usb-device)
 vtr_test(NAME usb_device_typing_test SOURCES tests/usb_device_typing_test.cpp
   DEPS usb-device async-io)
+vtr_test(NAME usb_device_typing_states_test SOURCES tests/usb_device_typing_states_test.cpp
+  DEPS usb-device async-io)
+vtr_test(NAME usb_device_typing_random_test SOURCES tests/usb_device_typing_random_test.cpp
+  DEPS usb-device async-io)
 vtr_test(NAME usb_device_fuzz_check_test SOURCES tests/usb_device_fuzz_check_test.cpp
   DEPS usb-device)
 vtr_fuzz(NAME usb_device_fuzz SOURCES fuzz/usb_device_fuzz.cpp DEPS usb-device

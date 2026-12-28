@@ -239,3 +239,169 @@ TEST_CASE("pico typing: a second computer object in one program hears nothing of
   }
   CHECK(got == std::vector<std::string>{"end"});
 }
+
+namespace {
+
+vtr::task<void> read_compute_read(sim_pico& board, auto& text, std::vector<std::string>& got,
+                                  bool says) {
+  const auto first = co_await text.read_line();
+  got.emplace_back(first.view());
+  for (unsigned n = 0; n < 20; ++n) { // without a co_await
+    board.compute(seconds(1));
+    if (says)
+      pico::say("busy");
+  }
+  co_await answer_lines(text, got);
+}
+vtr::task<void> type_and_wait(sim_computer& it, std::string& seen) {
+  person one{.types = "go\r", .reads = milliseconds(20)};
+  co_await sit_down(it, one);
+  (void)co_await it.type("heater on\r", 1, seconds(30)); // most of it waits in the computer
+  (void)co_await it.read(seconds(1));
+  (void)co_await it.type("end\r", 1);
+  seen = co_await it.read(milliseconds(50));
+}
+
+} // namespace
+
+TEST_CASE("pico typing: what was typed while a program computed for long is not obeyed") {
+  for (const bool says : {false, true}) {
+    slow_pico board;
+    std::string seen;
+    sim_computer pc(board.usb);
+    pc.begin(type_and_wait(pc, seen));
+    text_list computer(board.chip(), pico::usb_text);
+    auto [text] = computer.start();
+    std::vector<std::string> got;
+    computer.run(read_compute_read(board, text, got, says));
+    CHECK(got == (std::vector<std::string>{"go", "end"}));
+    computer.run(pause(computer.time(), milliseconds(100)));
+    CHECK_EQ(seen, "end\r\n");
+  }
+}
+
+namespace {
+
+// A port of Linux with its echo on. From 400 ms to 600 ms nobody takes what the board says.
+vtr::task<void> echo_with_a_pause(sim_computer& it, std::string& seen, unsigned& sent) {
+  co_await it.wait(milliseconds(50));
+  (void)co_await it.meet();
+  (void)co_await it.open();
+  seen = co_await it.read(milliseconds(300));
+  co_await it.wait(milliseconds(300));
+  for (unsigned n = 0; n < 1500; ++n) {
+    const std::string got = co_await it.read(milliseconds(1));
+    std::string back;
+    for (const char c : got) {
+      if (c == '\r' || c == '\n') {
+        back += "\r\n";
+      } else if (static_cast<unsigned char>(c) < ' ') {
+        back += '^';
+        back += static_cast<char>(c ^ 0x40);
+      } else {
+        back += c;
+      }
+    }
+    seen += got;
+    if (!back.empty()) {
+      (void)co_await it.type(back);
+      sent += static_cast<unsigned>(back.size());
+    }
+  }
+}
+vtr::task<void> say_then_answer(auto& computer, auto& text, std::vector<std::string>& got) {
+  co_await computer.time().sleep_for(milliseconds(500));
+  pico::say("Type lamp on");
+  pico::say("lamp on");
+  co_await computer.time().sleep_for(milliseconds(100));
+  vtr::exec::task_scope reader(computer.time());
+  vtr::io::cancel_source stop;
+  CHECK(reader.spawn(stop_after(computer.time(), seconds(3), stop)));
+  while (const auto line = co_await text.read_line(stop.token())) {
+    got.emplace_back(line->view());
+    pico::say("the lamp is on");
+  }
+  co_await reader.join();
+}
+
+} // namespace
+
+TEST_CASE("pico typing: a program that first reads in a pause of an echoing port hears nothing") {
+  slow_pico board;
+  std::string seen;
+  unsigned sent = 0;
+  sim_computer pc(board.usb);
+  pc.begin(echo_with_a_pause(pc, seen, sent));
+  text_list computer(board.chip(), pico::usb_text);
+  auto [text] = computer.start();
+  std::vector<std::string> got;
+  computer.run(say_then_answer(computer, text, got));
+  CHECK(got.empty());
+  CHECK(seen.contains("[this port sends back what the board says"));
+  CHECK(sent < 300); // each of its words once
+  CHECK_EQ(board.faults(), 0u);
+}
+
+namespace {
+
+vtr::task<void> type_on(sim_computer& it, person& who, person& then) {
+  co_await sit_down(it, who);
+  then.sent = co_await it.type(then.types, 64);
+  then.seen = co_await it.read(milliseconds(100));
+}
+
+} // namespace
+
+TEST_CASE("pico typing: a panic while a task reads makes no terminal wait") {
+  slow_pico board;
+  person one{.types = "lam", .reads = milliseconds(20)};
+  person after{.types = "p on\r" + std::string(1000, 'x') + "\r"};
+  sim_computer pc(board.usb);
+  pc.begin(type_on(pc, one, after));
+  text_list computer(board.chip(), pico::usb_text);
+  auto [text] = computer.start();
+  std::vector<std::string> got;
+  auto reader = answer_lines(text, got);
+  reader.handle().resume();
+  computer.run(pause(computer.time(), milliseconds(380)));
+  board.end_program("it is over\n", milliseconds(600)); // the reader is not resumed any more
+  CHECK(pc.ended());
+  CHECK(after.sent);
+  CHECK(got.empty());
+  CHECK((one.seen + after.seen).contains("it is over\r\n"));
+  CHECK_EQ(board.faults(), 0u);
+}
+
+namespace {
+
+vtr::task<void> clear_a_halt(sim_computer& it, std::string& seen) {
+  person one{.types = "go\r", .reads = milliseconds(20)};
+  co_await sit_down(it, one);
+  (void)co_await it.type("lamp", 64); // it waits in the controller
+  co_await it.wait(milliseconds(5));
+  (void)co_await it.control(vtr::usb::clear_halt(0x02));
+  (void)co_await it.type(" on\rend\r", 1, seconds(2));
+  seen = co_await it.read(milliseconds(50));
+}
+vtr::task<void> read_wait_read(auto& computer, auto& text, std::vector<std::string>& got) {
+  const auto first = co_await text.read_line();
+  got.emplace_back(first.view());
+  co_await computer.time().sleep_for(milliseconds(500));
+  co_await answer_lines(text, got);
+}
+
+} // namespace
+
+TEST_CASE("pico typing: a halt that is cleared while something waits loses nothing of it") {
+  slow_pico board;
+  std::string seen;
+  sim_computer pc(board.usb);
+  pc.begin(clear_a_halt(pc, seen));
+  text_list computer(board.chip(), pico::usb_text);
+  auto [text] = computer.start();
+  std::vector<std::string> got;
+  computer.run(read_wait_read(computer, text, got));
+  CHECK(got == (std::vector<std::string>{"go", "lamp on", "end"}));
+  CHECK_EQ(pc.wrong(), "");
+  CHECK_EQ(board.faults(), 0u);
+}
