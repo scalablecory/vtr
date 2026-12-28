@@ -517,7 +517,7 @@ exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames 
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
 the root ports. `usb_sockets_test` (15 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`.
-`usb_any_keyboard_test` (6 cases) and `usb_any_scanner_test` (19 cases): the two alone,
+`usb_any_keyboard_test` (6 cases) and `usb_any_scanner_test` (20 cases): the two alone,
 and each way in which a scanned line could come out wrong. The examples
 of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and
 `kernel_guides_note_qemu` (`platforms/aarch64-kernel`) type on the two for a Pi. The cases

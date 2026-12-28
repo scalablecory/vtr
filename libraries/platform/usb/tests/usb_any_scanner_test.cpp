@@ -227,6 +227,14 @@ TEST_CASE("usb any_scanner: the way up of the last Enter that is lost is not tol
     type(on.first, "78\n"); // and is not any more
     got = co_await on.lines();
     CHECK_EQ(got, "78");
+    CHECK_EQ(on.part.stats().faults, 2u);  // for whoever repairs the box
+    for (int more = 0; more < 5; ++more) { // a cable that is dying, and nobody scans
+      on.first.press(0, {});
+      on.first.lose_next = 1;
+      got = co_await on.line(seconds(3));
+      CHECK_EQ(got, "(none)");
+    }
+    CHECK_EQ(on.part.stats().faults, 7u);
   }(b));
 }
 
@@ -249,6 +257,20 @@ TEST_CASE("usb any_scanner: reads that fail after a line was given are no cut sc
     type(on.first, "34\n"); // so long after it a line that begins is whole
     got = co_await on.lines();
     CHECK_EQ(got, "34");
+  }(b));
+}
+
+TEST_CASE("usb any_scanner: what was missed while nobody reads meanwhile is told before the next "
+          "line") {
+  scan_bench b;
+  b.run([](scan_bench& on) -> task<void> {
+    type(on.first, "12\n");
+    on.first.lose_next = static_cast<unsigned>(on.first.reports.size());
+    co_await on.sleep(usb::typed_lines::patience + seconds(2)); // the program is busy
+    type(on.first, "34\n");
+    co_await on.sleep(seconds(1));
+    const std::string got = co_await on.lines();
+    CHECK_EQ(got, "(missed) 34");
   }(b));
 }
 
@@ -338,9 +360,11 @@ TEST_CASE("usb any_scanner: a code without an Enter is told, each time, and neve
     CHECK((on.time.now() - scanned).ns >= usb::typed_lines::patience.ns);
     CHECK((on.time.now() - scanned).ns < (usb::typed_lines::patience + seconds(1)).ns);
     type(on.first, "34");
+    const time::instant rest = on.time.now();
     got = co_await on.line(seconds(30));
     CHECK_EQ(got, "(damaged)");
-    type(on.first, "\n78\n"); // it is told already
+    CHECK((on.time.now() - rest).ns < seconds(2).ns); // nothing good can come of it
+    type(on.first, "\n78\n");                         // it is told already
     got = co_await on.lines();
     CHECK_EQ(got, "78");
     CHECK_EQ(on.part.stats().unfinished, 1u);

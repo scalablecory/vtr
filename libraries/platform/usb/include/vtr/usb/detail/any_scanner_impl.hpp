@@ -33,6 +33,7 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
   const std::uint64_t faults =
       seen.bad_reports + seen.phantom + seen.read_errors + seen.events_dropped;
   if (faults != of.faults) { // a key may be missing: before this one, or before the next
+    stats.faults += faults - of.faults;
     of.faults = faults;
     fault(of, timers.now());
   }
@@ -49,7 +50,7 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
       lose(of.why());
       intrusive_list<part>::erase(of);
     }
-    of.begun = of.damaged = of.told = false;
+    of.damaged = false;
   }
   if (of.untouched) {
     of.untouched = false;

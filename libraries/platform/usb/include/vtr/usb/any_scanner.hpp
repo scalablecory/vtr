@@ -37,8 +37,8 @@
 // that was lost of it: the Enter may be what was lost. What follows up to the next Enter is taken
 // for the rest of it, so two lines of which the first lost its Enter are told as one. A report that
 // is lost while nobody types counts against the line that begins within `patience` of it, as its
-// first character may be what it was. While a scanner cannot be read at all, that is told again
-// every `patience`.
+// first character may be what it was. If none begins then, only stats().faults tells of it. While a
+// scanner cannot be read at all, that is told again every `patience`.
 //
 // Backspace takes a character back. An Enter with nothing before it is nothing. The characters are
 // those of a US layout, and a number pad's.
@@ -115,6 +115,9 @@ struct scanner_stats {
   std::uint64_t unfinished = 0;
   std::uint64_t no_room = 0;
   std::uint64_t missed = 0;  // times that there may have been one: not among dropped()
+  std::uint64_t faults = 0;  // reports that were lost or in error, one by one: also those that hid
+                             // no line and that nobody is told of. If it grows for days, look at
+                             // the cable
   std::uint64_t retries = 0; // starts of a scanner that failed, or had no memory
 
   // The lines that somebody typed and nobody gets.

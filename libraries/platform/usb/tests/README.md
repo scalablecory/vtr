@@ -199,7 +199,7 @@ entries are in `keyboards_mutations.json`.
 waits that `close()` ends, ten starts one after the other, a start without memory or a
 buffer, buffers of its own. The mutation entries are in `any_keyboard_mutations.json`.
 
-`tests/usb_any_scanner_test.cpp`, 19 cases of `any_scanner`: every line is given as it was
+`tests/usb_any_scanner_test.cpp`, 20 cases of `any_scanner`: every line is given as it was
 typed, or told as lost in its turn. Up to 18 reports in a row are lost, from each of the
 20 reports of two scans on, or a whole scan, or every report for a minute; one scanner is
 pulled out in a line and at rest, twelve times; two type at once; no Enter comes; a line
