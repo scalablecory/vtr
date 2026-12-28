@@ -112,6 +112,7 @@ public:
   // What was seen.
   std::vector<std::string> heard; // the requests
   std::vector<int> over;          // the connection that each came over, from 1
+  std::vector<std::string> came;  // every byte of each connection, also behind a request's part
   std::vector<std::string> asked; // the names that were looked up
   int connections = 0, goodbyes = 0;
   std::string host;
@@ -129,6 +130,7 @@ public:
   std::string run(act client) {
     heard.clear();
     over.clear();
+    came.clear();
     asked.clear();
     connections = goodbyes = 0;
     Network own;
@@ -191,6 +193,7 @@ private:
             co_return;
           }
           request += *more;
+          w.came[static_cast<std::size_t>(number - 1)] += *more;
         }
         w.heard.push_back(std::exchange(request, {}));
         w.over.push_back(number);
@@ -244,6 +247,7 @@ private:
       if (!stream)
         co_return;
       const int number = ++w.connections;
+      w.came.emplace_back();
       w.net->loop().spawn(safe ? secure(w, std::move(*stream), number, stop)
                                : plain(w, std::move(*stream), number, stop));
     }
