@@ -153,16 +153,19 @@ public:
     update();
   }
   // What a reset of the blocks leaves (RESETS): IO_BANK0's functions, edges and interrupts, and
-  // PADS_BANK0's pads, isolated without an output. SIO keeps its registers.
+  // PADS_BANK0's registers. That sets each pad's ISO, so a pad keeps what it was given before: an
+  // output drives on, and one that was isolated already stays as it was (9.3, 9.7). When both are
+  // reset at once, the pad is taken to close first. SIO keeps its registers.
   void reset(bool io_bank, bool pads_bank) noexcept {
     for (unsigned p = 0; p < gpio_count; ++p) {
-      if (io_bank)
-        io.poke(gpio_regs::ctrl(p), 0x1f);
       if (pads_bank) {
+        if (!(pad_was_[p] & gpio_regs::pad_iso))
+          latched_[p] = live(p);
         pads.poke(gpio_regs::pad(p), 0x116);
         pad_was_[p] = 0x116;
-        latched_[p] = pad_latch{false, false, false, true};
       }
+      if (io_bank)
+        io.poke(gpio_regs::ctrl(p), 0x1f);
     }
     for (std::uint32_t bank = 0; io_bank && bank < edges_.size(); ++bank) {
       edges_[bank] = 0;
@@ -194,7 +197,11 @@ private:
   struct pad_latch {
     bool oe, out, pue, pde;
   };
-  std::array<pad_latch, gpio_count> latched_{};
+  std::array<pad_latch, gpio_count> latched_ = [] { // after power-on: pulled down
+    std::array<pad_latch, gpio_count> all{};
+    all.fill({false, false, false, true});
+    return all;
+  }();
   std::array<std::uint32_t, 6> edges_{};
 
   [[nodiscard]] pad_latch live(unsigned p) const noexcept {

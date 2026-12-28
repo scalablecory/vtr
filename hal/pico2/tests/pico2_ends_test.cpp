@@ -9,6 +9,7 @@
 #include <vtr/pico2/panic_lamp.hpp>
 #include <vtr/pico2/testing/sim_pico.hpp>
 #include <vtr/pwm/pwm.hpp>
+#include <vtr/rp2350/earlier_program.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/ti/tmp117.hpp>
@@ -106,6 +107,80 @@ TEST_CASE("pico ends: an I2C transaction ends also when the timer stands still")
         return !computer.run(read(chip));
       },
       60));
+}
+
+// As the start-up of an image does it (platforms/rp2350-pico2/src/board.cpp).
+static void end_earlier(sim_pico& board) {
+  const auto chip = board.chip();
+  rp::end_earlier_program(chip.at(rp::base::resets), chip.at(rp::base::psm),
+                          chip.at(rp::base::watchdog), chip.at(rp::base::sio),
+                          chip.at(rp::base::pads_bank0));
+}
+
+TEST_CASE("pico ends: what an earlier program left running ends when a debugger starts a new one") {
+  using rp::block_reset;
+  sim_pico board;
+  const auto chip = board.chip();
+  // The earlier program, whose end nobody ran: a debugger reset its processor alone.
+  pico::basic_computer earlier(chip, pico::pwm<16>, pico::output<12, pico::high>, pico::watchdog);
+  (void)earlier.start();
+  (void)earlier.run(set(earlier[pico::pwm<16>], pwm::duty(1'000, 0.5)));
+  earlier[pico::watchdog].start(seconds(8));
+  board.dog.core1_runs = true;
+  rp::gpio<sim_pico::registers> pins(
+      {chip.at(rp::base::io_bank0), chip.at(rp::base::pads_bank0), chip.at(rp::base::sio)});
+  (void)pins.input(10);
+  chip.at(rp::base::io_bank0)
+      .write<std::uint32_t>(rp::gpio_regs::proc0_inte0 + 4, 1u << 8); // GPIO 10 is low
+  rp::resets<sim_pico::registers> held(chip.at(rp::base::resets));
+  (void)held.release(rp::reset_bit(block_reset::dma));
+
+  end_earlier(board);
+  CHECK(!board.dog.core1_runs);
+  CHECK_EQ(board.dog.psm.peek(rp::psm_regs::frce_off::offset), 0u); // it waits, and is not off
+  CHECK(!board.dog.enabled());
+  CHECK(held.in_reset(block_reset::dma) && held.in_reset(block_reset::pwm));
+  CHECK(held.in_reset(block_reset::timer1) && held.in_reset(block_reset::usbctrl));
+  for (const block_reset used : {block_reset::io_qspi, block_reset::pads_qspi, block_reset::pll_sys,
+                                 block_reset::pll_usb, block_reset::syscfg, block_reset::jtag})
+    CHECK_EQ(rp::blocks_to_hold & rp::reset_bit(used), 0u);
+  CHECK(!board.pins.driven(16) && !board.pins.driven(12));
+  CHECK_EQ(board.pins.sio.peek(rp::gpio_regs::sio_oe), 0u);
+
+  pico::basic_computer computer(chip, pico::input<4>);
+  (void)computer.start();
+  board.sleeps = 0;
+  computer.run(pause(computer.time(), seconds(10)));
+  CHECK(board.sleeps <= 2); // what was pending before may end one
+  CHECK(!board.dog.ended);
+}
+
+// The watchdog resets the pads and their functions at once, and a pad keeps what it had.
+TEST_CASE("pico ends: a pin that a reset has frozen is let go") {
+  sim_pico board;
+  const auto chip = board.chip();
+  rp::gpio<sim_pico::registers> pins(
+      {chip.at(rp::base::io_bank0), chip.at(rp::base::pads_bank0), chip.at(rp::base::sio)});
+  pico::basic_computer earlier(chip, pico::output<12, pico::high>);
+  (void)earlier.start();
+  (void)pins.output(40, true); // of the chip's larger package
+  rp::resets<sim_pico::registers> blocks(chip.at(rp::base::resets));
+  blocks.hold(rp::reset_bit(rp::block_reset::io_bank0) |
+              rp::reset_bit(rp::block_reset::pads_bank0));
+  CHECK(board.pins.level[12] && board.pins.level[40]);
+  end_earlier(board);
+  CHECK(!board.pins.driven(12) && !board.pins.driven(40));
+  CHECK(!board.pins.level[12] && !board.pins.level[40]); // pulled down
+}
+
+TEST_CASE("pico ends: a second core that does not stop holds nobody up") {
+  sim_pico board;
+  const auto chip = board.chip();
+  board.dog.core1_runs = board.dog.core1_stuck = true;
+  end_earlier(board);
+  pico::basic_computer computer(chip, pico::led);
+  (void)computer.start();
+  CHECK_EQ(board.faults(), 0u);
 }
 
 TEST_CASE("pico ends: a start that is tried again sends the last words first") {

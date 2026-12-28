@@ -173,10 +173,11 @@ part of the board do not start, or the program panics, the lamp is lit and the b
 lamp blinks. One thing leaves it as it was: a crystal that dies while the program runs
 stops the program's time and the watchdog's.
 
-It takes 43,538 bytes of flash, where the same lamp written by hand on the chip's drivers,
-without the text, takes 38,628. Memory is 1,396 bytes besides the stack and 1,140 bytes of
-coroutine frames, of which `latest` has 368. An awaited transaction on this bus holds the
-processor until it is done, 0.12 ms for a register: the button waits as long.
+It takes 44,930 bytes of flash, where the same lamp written by hand on the chip's drivers,
+without the text and the watchdog, takes 38,628. Memory is 1,416 bytes besides the stack
+and 1,220 bytes of coroutine frames, of which `latest` has 368. An awaited transaction on
+this bus holds the processor until it is done, 0.12 ms for a register: the button waits as
+long.
 
 On the bench the same lamp goes through what can happen to it: the sensor is plugged in
 late, it gets warm, the button is pressed, held and then fails, and the sensor comes off.

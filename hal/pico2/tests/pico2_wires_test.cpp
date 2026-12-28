@@ -307,6 +307,20 @@ TEST_CASE("pico i2c: an address that is taken, or that no chip can have, panics 
   });
   CHECK(outside);
   CHECK(outside_text.find("between 0x08 and 0x77") != std::string::npos);
+  const auto [failed, failed_text] = vtr::testing::panics_with([] {
+    sim_pico board;
+    pico::basic_computer computer(board.chip(), pico::i2c<2, 3>);
+    auto [bus] = computer.start();
+    auto one = bus.chip(0x48);
+    // The clock is held low, and the reset by which the driver answers that does not end.
+    board.i2c[1].model.scl_stuck = true;
+    board.pins.drive(3, ext::low);
+    board.stuck_in_reset = rp::reset_bit(rp::block_reset::i2c1);
+    (void)computer.run(read_word(one, 0x0f));
+    (void)bus.chip(0x49);
+  });
+  CHECK(failed);
+  CHECK(failed_text.find("failed in an earlier transaction") != std::string::npos);
 }
 
 // --- text ------------------------------------------------------------------------------------
@@ -404,4 +418,13 @@ TEST_CASE("pico list: two buses on one block, and text beside them, are seen") {
   CHECK(apart(one::blocks, other::blocks, decltype(pico::text<0>)::blocks));
   CHECK(!apart(one::pins, decltype(pico::text<2>)::pins));
   CHECK(!apart(one::pins, decltype(pico::input<3>)::pins));
+}
+
+TEST_CASE("pico list: a second text is seen, and an I2C rate that the chip cannot run at") {
+  using here = decltype(pico::text<0>);
+  using there = decltype(pico::text<4>);
+  CHECK(!pico::detail::one_speaks<here, decltype(pico::input<9>), there>());
+  CHECK(pico::detail::one_speaks<decltype(pico::input<9>), there>());
+  CHECK(rp::i2c_timing_for(pico::processor_hz, 1'374).ok); // the numbers of i2c.hpp's refusals
+  CHECK(!rp::i2c_timing_for(pico::processor_hz, 1'373).ok);
 }

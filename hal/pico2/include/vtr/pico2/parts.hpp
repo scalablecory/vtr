@@ -76,8 +76,14 @@ consteval bool apart(Mask... masks) {
   ((good = good && (all & masks) == 0, all |= masks), ...);
   return good;
 }
+// Two would each take `say` for themselves (text_sink.hpp).
+template <class... W>
+consteval bool one_speaks() {
+  return (0 + ... + (W::speaks ? 1 : 0)) <= 1;
+}
 template <class... W>
 consteval bool check_apart() {
+  static_assert(one_speaks<W...>(), "a list has one text at the most: `say` goes to one pin");
   static_assert(apart(W::pins...), "a pin is in the list twice");
   static_assert(apart(W::blocks...),
                 "two parts of the list need the same block of the chip: other pins have another");

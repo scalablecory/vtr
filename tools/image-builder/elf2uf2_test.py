@@ -21,7 +21,7 @@ FLASH = 0x10000000
 RAM = 0x20000000
 
 
-def elf(segments, machine=40, bits=1):
+def elf(segments, machine=40, bits=1, kind_of_file=2):
     """An ELF32 file of (kind, virtual address, physical address, bytes, size in memory)."""
     offset = 52 + 32 * len(segments)
     headers, body = b'', b''
@@ -30,7 +30,7 @@ def elf(segments, machine=40, bits=1):
                                memory, 7, 4)
         body += data
     ident = b'\x7fELF' + bytes([bits, 1, 1]) + bytes(9)
-    return (ident + struct.pack('<HHIIIIIHHHHHH', 2, machine, 1, FLASH, 52, 0, 0, 52, 32,
+    return (ident + struct.pack('<HHIIIIIHHHHHH', kind_of_file, machine, 1, FLASH, 52, 0, 0, 52, 32,
                                 len(segments), 40, 0, 0) + headers + body)
 
 
@@ -91,13 +91,17 @@ class Refused(unittest.TestCase):
         self.refused(b'hello' * 20, 'not a little-endian ELF32')
         self.refused(elf([code(b'a')], bits=2), 'not a little-endian ELF32')
         self.refused(elf([code(b'a')], machine=243), 'not for an Arm')
+        self.refused(elf([code(b'a')], kind_of_file=1), 'not a linked program')
         self.refused(elf([]), 'loads nothing')
         self.refused(elf([code(b'a' * 9)])[:-1], 'a segment lies outside')
         self.refused(elf([code(b'a')])[:60], 'program headers lie outside')
 
     def test_what_does_not_belong_into_the_flash(self):
         self.refused(elf([code(b'a' * 4), code(b'b', RAM)]), 'at 0x20000000')
-        self.refused(elf([code(b'a' * 4), code(b'b' * 5, 0x11FFFFFC)]), 'not in the flash')
+        self.refused(elf([code(b'a' * 4), code(b'b' * 5, 0x103FFFFC)]), 'not in the flash')
+        self.refused(elf([code(b'a' * 4), code(b'b', 0x10400000)]), 'not in the flash')
+        last = elf2uf2.convert(elf([code(b'a' * 4), code(b'b' * 4, 0x103FFFFC)]))
+        self.assertEqual(len(last), 2 * 4 * 1024 * 1024)
 
     def test_an_image_that_does_not_begin_where_the_boot_rom_looks(self):
         self.refused(elf([code(b'a', FLASH + 256)]), 'where the boot ROM starts')
@@ -105,17 +109,21 @@ class Refused(unittest.TestCase):
     def test_two_segments_in_one_place(self):
         self.refused(elf([code(b'a' * 9), code(b'b', FLASH + 8)]), 'share the address')
 
-    def test_the_program_says_so_and_writes_no_file(self):
+    def test_the_program_says_so_and_leaves_no_file(self):
         with tempfile.TemporaryDirectory() as d:
             source, target = os.path.join(d, 'a.elf'), os.path.join(d, 'a.uf2')
             with open(source, 'wb') as f:
                 f.write(b'nothing')
-            run = subprocess.run([sys.executable, os.path.join(HERE, 'elf2uf2.py'), source,
-                                  target], capture_output=True, text=True, check=False)
-            self.assertEqual(run.returncode, 1)
-            self.assertIn('not a little-endian ELF32', run.stderr)
-            self.assertNotIn('Traceback', run.stderr)
-            self.assertFalse(os.path.exists(target))
+            for old in False, True:  # without and with the file of an earlier build
+                if old:
+                    with open(target, 'wb') as f:
+                        f.write(b'an earlier one')
+                run = subprocess.run([sys.executable, os.path.join(HERE, 'elf2uf2.py'), source,
+                                      target], capture_output=True, text=True, check=False)
+                self.assertEqual(run.returncode, 1)
+                self.assertIn('not a little-endian ELF32', run.stderr)
+                self.assertNotIn('Traceback', run.stderr)
+                self.assertFalse(os.path.exists(target))
 
 
 def check_image(elf_path, uf2_path):
@@ -124,12 +132,15 @@ def check_image(elf_path, uf2_path):
         got = blocks(f.read())
     image = b''.join(b[5] for b in got)
     with open(elf_path, 'rb') as f:
-        for address, data in elf2uf2.loaded(f.read()):
-            assert image[address - FLASH:address - FLASH + len(data)] == data
+        elf_bytes = f.read()
+    for address, data in elf2uf2.loaded(elf_bytes):
+        assert image[address - FLASH:address - FLASH + len(data)] == data
     assert [b[1] for b in got] == [FLASH + 256 * n for n in range(len(got))]
     stack, reset = struct.unpack_from('<II', image)
     assert stack == RAM + 512 * 1024, hex(stack)
     assert reset & 1 and FLASH < reset < FLASH + len(image), hex(reset)
+    # A debugger starts at the ELF's entry, the boot ROM through the table: the same code.
+    assert struct.unpack_from('<I', elf_bytes, 24)[0] | 1 == reset, hex(reset)
     # The one IMAGE_DEF in the first 4 KB: a loop of itself (datasheet 5.9.5.1).
     block = struct.pack('<5I', 0xFFFFDED3, 0x10210142, 0x000001FF, 0, 0xAB123579)
     assert image[:4096].count(block) == 1 and image[:4096].count(block[:4]) == 1

@@ -3213,6 +3213,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                   (`pico2_wires_test`), and the lamp of `ti`'s guide as a whole program,
                   `pico2_heat_lamp` (`ti_lamp_pico2_test`). Not on a board.
             - [ ] PWM, the watchdog and sound as parts of the list.
+            - [ ] The GPSDO HAT's start-up leaves an earlier program's DMA, second core
+                  and pins running after a debugger's restart.
+                  `rp2350::end_earlier_program`, which the Pico 2's start-up calls, is
+                  written for both.
             - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
             - [ ] Text over the USB cable that powers the board: the tree has no USB
                   device stack, so a program's text needs a USB-to-serial adapter.

@@ -90,7 +90,8 @@ volatile std::uint32_t cleared;             // .bss
 } // namespace
 
 int vtr::platform::app_main() noexcept {
-  expect(loaded == 0x1234abcd && cleared == 0, "the variables have their first values");
+  expect(begun(), "an earlier program was ended");
+  expect(loaded == 0x1234abcd && cleared == 0, "the variables have their first values after it");
   expect(frame_pool_bytes() > 400 * 1024, "the rest of the memory can be allocated");
 #if defined(VTR_CASE_ok)
   sleeps();

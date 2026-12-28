@@ -3,8 +3,8 @@
 // first 4 KiB of flash, sees no ENTRY_POINT or VECTOR_TABLE item in it, and enters through the
 // vector table at the image's start: the stack pointer at +0, reset at +4 (RP2350 datasheet
 // 5.9.5). Written from the datasheet; it has not run on a board.
-// The table, the block and reset() are mirrored in platforms/rp2350-gpsdo-hat/src/startup.cpp:
-// change both.
+// The table, the block and the copying in vtr_pico2_reset() are mirrored in
+// platforms/rp2350-gpsdo-hat/src/startup.cpp: change both.
 #include <cstdint>
 #include <vtr/platform/platform.hpp>
 
@@ -16,7 +16,10 @@ extern void (*__init_array_start[])();
 extern void (*__init_array_end[])();
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept;
 void vtr_pico2_fault() noexcept;
-void vtr_pico2_rest() noexcept; // board.cpp
+[[noreturn]] void vtr_pico2_reset() noexcept; // the ELF's entry too (link.ld)
+// board.cpp: what ends an earlier program, and what the pins do when this one ends.
+void vtr_pico2_begin() noexcept;
+void vtr_pico2_rest() noexcept;
 }
 
 namespace vtr::platform::detail {
@@ -36,7 +39,6 @@ constexpr std::uintptr_t scb_vtor = 0xe000ed08, scb_cfsr = 0xe000ed28, scb_hfsr 
   return *reinterpret_cast<const volatile std::uint32_t*>(at);
 }
 
-[[noreturn]] void reset() noexcept;
 // A pico2::computer polls and has no handler, so interrupts stay masked in the whole program.
 void unmasked() noexcept {
   vtr_panic_handler("an interrupt was taken: a program for the Pico 2 keeps them masked", "", 0);
@@ -51,7 +53,7 @@ struct vector_table {
 constexpr vector_table make_table() noexcept {
   vector_table t{};
   t.stack = __stack_top;
-  t.core[0] = &reset;
+  t.core[0] = &vtr_pico2_reset;
   // 2 to 7 are the NMI and the faults. While interrupts are masked every fault arrives as 3, the
   // HardFault, which nothing masks.
   for (unsigned e = 2; e <= 15; ++e)
@@ -108,8 +110,7 @@ extern "C" [[gnu::naked]] void vtr_pico2_fault() noexcept {
                "b vtr_pico2_fault_report");
 }
 
-namespace {
-[[noreturn]] void reset() noexcept {
+extern "C" [[noreturn]] void vtr_pico2_reset() noexcept {
   asm volatile("cpsid i" ::: "memory");
   // The stack's limit: an overflow faults instead of overwriting what lies below.
   asm volatile("msr msplim, %0" ::"r"(__stack_bottom));
@@ -117,6 +118,9 @@ namespace {
   // value is 0, the boot ROM's table.
   *reinterpret_cast<volatile std::uint32_t*>(scb_vtor) =
       reinterpret_cast<std::uintptr_t>(&vtr_vectors);
+  // Before the variables have their first values: a DMA channel of an earlier program may still
+  // write to them.
+  vtr_pico2_begin();
   // The compiler may turn these loops into memcpy and memset calls; both are code in .text that
   // uses no data.
   for (std::uint32_t *s = __data_load, *d = __data_start; d < __data_end;)
@@ -128,4 +132,3 @@ namespace {
     (*f)();
   vtr::platform::finish(vtr::platform::app_main());
 }
-} // namespace

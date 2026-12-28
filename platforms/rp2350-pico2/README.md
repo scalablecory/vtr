@@ -36,10 +36,11 @@ a file yet): hold BOOTSEL while you plug the board in, and copy `blink.uf2` onto
 `RP2350` that appears. By the datasheet the board then starts the program by itself, and
 again each time it has power.
 
-If the board's lamp blinks in groups with a pause between them, `start()` failed: 2 pins,
-3 crystal, 4 clocks, 5 a part of the chip, 6 timer, 7 an I2C block. A fast blink without a
-pause is any other panic. With `text<0>` in the program's list, 7 and every later panic
-are also said in words, on GPIO 0 at 115,200 baud. 2 to 6 come before the port works.
+If the board's lamp blinks in groups with a pause between them, `start()` failed: 3
+crystal, 4 clocks, 5 a part of the chip, 6 timer, 7 an I2C block, 8 the watchdog. A fast
+blink without a pause is any other panic. With `text<0>` in the program's list, 7, 8 and
+every later panic are also said in words, on GPIO 0 at 115,200 baud. 3 to 6 come before
+the port works.
 
 Untrusted input: none
 Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
@@ -93,7 +94,9 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
   `pico2_heat_lamp`'s is run by `ti_lamp_pico2_test`.
 - `pico2_blink_file` and `pico2_heat_lamp_file`: the `.uf2` file read back and compared
   with the program, its vectors, and the boot ROM's block within the first 4 KB.
-- `pico2_start_ok_qemu`: variables, constructors, tasks and the sleep, on `mps2-an505`.
+- `pico2_start_ok_qemu`: variables, constructors, tasks and the sleep, on `mps2-an505`;
+  and that an earlier program is ended before the variables have their first values. What
+  ends it is tried on the simulated Pico 2 (`pico2_ends_test`).
   `pico2_start_uncaught_qemu`, `pico2_start_overflow_qemu`, `pico2_start_fault_qemu`,
   `pico2_start_unmasked_qemu` and `pico2_start_failed_qemu`: what each panic says, and
   that the pins are at rest before it; `pico2_start_ended_qemu`: that they are after a
@@ -106,9 +109,10 @@ that the program's list gives it (`vtr/pico2/rest.hpp`), before a word is said.
 
 ## Benchmarks
 
-Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 22,766 bytes of flash and 1,172 of
+Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,398 bytes of flash and 1,192 of
 memory besides the stack. Most of it is what every program has: exceptions, the allocator
-and the clocks. `pico2_heat_lamp`, with inputs, I2C and text, takes 43,538 and 1,396.
+and the clocks. `pico2_heat_lamp`, with inputs, I2C, text and the watchdog, takes 44,930
+and 1,416.
 
 `pico2_runtime_bench`, in instructions, which QEMU counts on its `mps2-an505`
 (`tools/check.py test -p qemu-cortex-m pico2_runtime_bench_qemu` runs it). The chip's flash and

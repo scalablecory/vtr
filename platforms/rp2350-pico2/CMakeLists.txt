@@ -41,7 +41,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     endforeach()
     vtr_qemu_test(NAME pico2_start_ok_qemu IMAGE pico2_start_ok TIMEOUT 20
       ARGS --forbid WRONG
-      EXPECT "before the sleep ends it: ok" "comes in the sleep ends it: ok"
+      EXPECT "earlier program was ended: ok" "first values after it: ok"
+      "before the sleep ends it: ok" "comes in the sleep ends it: ok"
       "is pending again: ok" "cause is gone: ok" "end it for good: ok" "start-up ok")
     # Each end puts the pins at rest first, and says why after it.
     vtr_qemu_test(NAME pico2_start_uncaught_qemu IMAGE pico2_start_uncaught TIMEOUT 20
@@ -73,7 +74,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       --forbid "vtr::cortex_m::" --forbid "vtr::designware::" --forbid "vtr::arm::"
       --forbid "vtr::ti::" --forbid "vtr::rp2350::pio" --forbid "vtr::rp2350::dma"
       --forbid "vtr::rp2350::spi" --forbid "::testing::" --forbid "malloc"
-      --require "vtr::pico2::" --require "vtr::rp2350::" --require "vtr::exec::")
+      --require "vtr::pico2::" --require "vtr::rp2350::" --require "vtr::exec::"
+      --require "vtr_pico2_begin" --require "vtr_pico2_rest")
     set_tests_properties(pico2_blink_footprint PROPERTIES
       LABELS "footprint;build-target:pico2_blink")
     add_test(NAME pico2_heat_lamp_footprint COMMAND ${Python3_EXECUTABLE}

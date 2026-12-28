@@ -329,6 +329,18 @@ TEST_CASE("pico panic lamp: a failed start blinks its number, another panic goes
   CHECK_EQ(round(3), std::string("#._.#._.#._.") + "........");
 }
 
+TEST_CASE("pico panic lamp: it touches no pin that is still in its reset") {
+  CHECK(vtr::testing::holds_in_child(
+      [] {
+        static sim_pico board;
+        board.stuck_in_reset = rp::reset_bit(rp::block_reset::pads_bank0);
+        board.at(milliseconds(50), [] { std::_Exit(board.in_reset == 0 ? 0 : 1); });
+        pico::show_panic(board.chip());
+        return false;
+      },
+      20));
+}
+
 TEST_CASE("pico panic lamp: it works in a chip that was never started, and moves no other pin") {
   CHECK(vtr::testing::holds_in_child(
       [] {

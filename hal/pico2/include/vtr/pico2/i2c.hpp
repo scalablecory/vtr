@@ -70,8 +70,9 @@ struct i2c_t : wiring {
   static_assert(Scl % 2 == 1, "SDA is on an even GPIO, SCL on an odd one");
   static_assert(Sda / 2 % 2 == Scl / 2 % 2,
                 "SDA and SCL belong to the chip's two I2C blocks: take the GPIO after SDA");
-  static_assert(rp2350::i2c_timing_for(processor_hz, Hz).ok,
-                "the chip's I2C cannot run at this rate: the most is 1,000,000");
+  static_assert(Hz <= 1'000'000, "the chip's I2C cannot run as fast: the most is 1,000,000");
+  static_assert(Hz > 1'000'000 || rp2350::i2c_timing_for(processor_hz, Hz).ok,
+                "the chip's I2C cannot run as slowly: the least is 1,374");
   static constexpr bool second = Sda / 2 % 2 == 1; // I2C1
   static constexpr rp2350::block_reset block =
       second ? rp2350::block_reset::i2c1 : rp2350::block_reset::i2c0;
@@ -102,7 +103,8 @@ struct i2c_t : wiring {
     // first transaction. One transaction carries 64 bytes at the most, the register's number
     // among them. The part outlives it.
     //
-    // Panics for an address outside 0x08 to 0x77, and for one that is taken already.
+    // Panics for an address outside 0x08 to 0x77, for one that is taken already, and when the
+    // chip's I2C block has failed for good.
     [[nodiscard]] vtr::i2c::attached_chip<typename controller_type::device_type,
                                           vtr::paged_buffer_pool<>>
     chip(std::uint8_t address) noexcept {
@@ -110,6 +112,8 @@ struct i2c_t : wiring {
       if (!attached)
         vtr::panic(attached.error() == vtr::i2c::error::in_use
                        ? "pico2: two chips at one I2C address"
+                   : attached.error() == vtr::i2c::error::fault
+                       ? "pico2: the I2C block failed in an earlier transaction and stays off"
                        : "pico2: an I2C address lies between 0x08 and 0x77");
       return *std::move(attached);
     }

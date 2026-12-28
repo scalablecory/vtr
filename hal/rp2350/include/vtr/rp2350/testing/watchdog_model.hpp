@@ -1,6 +1,6 @@
-// Register model of the RP2350's watchdog (datasheet 12.9) with what it resets (PSM's WDSEL,
-// 7.4), for tests and examples on a host. Not for images. Time is told by tick(); the ticks
-// themselves come from the TICKS block, which is not here.
+// Register model of the RP2350's watchdog (datasheet 12.9) with what it resets, and of core 1 as
+// PSM forces it off (WDSEL, FRCE_OFF, DONE: 7.4), for tests and examples on a host. Not for images.
+// Time is told by tick(); the ticks themselves come from the TICKS block, which is not here.
 //
 // Not modelled: a trigger by the program and the pause for a debugger, whose bits are kept, and
 // the scratch registers: an access to one is a fault of `registers`.
@@ -22,6 +22,9 @@ public:
 
   // Whether the count reached its end. The chip would have started anew then; the model stands.
   bool ended = false;
+  // Whether core 1 runs a program, and does not wait as it does after a reset; and whether it is
+  // stuck, so that PSM never says that it is off.
+  bool core1_runs = false, core1_stuck = false;
 
   watchdog_model() {
     namespace dog = watchdog_regs;
@@ -29,6 +32,8 @@ public:
     registers.add(dog::load::offset, 4, regs::access::wo, 0, nullptr, &on_load, this);
     registers.add<dog::reason>();
     psm.add<psm_regs::wdsel>();
+    psm.add(psm_regs::frce_off::offset, 4, regs::access::rw, 0, nullptr, &on_force, this);
+    psm.add(psm_regs::done::offset, 4, regs::access::ro, 0, &on_done, nullptr, this);
   }
   watchdog_model(const watchdog_model&) = delete;
 
@@ -55,6 +60,16 @@ public:
   }
 
 private:
+  static void on_force(void* of, sp::slot&, std::uint64_t value) noexcept {
+    auto& self = *static_cast<watchdog_model*>(of);
+    if ((value & psm_regs::proc1) != 0 && !self.core1_stuck)
+      self.core1_runs = false;
+  }
+  static std::uint64_t on_done(void* of, sp::slot&) noexcept {
+    const auto& self = *static_cast<watchdog_model*>(of);
+    const std::uint64_t off = self.core1_stuck ? 0 : self.psm.peek(psm_regs::frce_off::offset);
+    return psm_regs::everything & ~off;
+  }
   static std::uint64_t on_ctrl(void* of, sp::slot& reg) noexcept {
     return (reg.value & ~std::uint64_t{watchdog_regs::load_most}) |
            static_cast<watchdog_model*>(of)->left_;

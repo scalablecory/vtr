@@ -10,13 +10,18 @@ between them are written as zeros.
 
 usage: elf2uf2.py input.elf output.uf2
 """
+import contextlib
+import os
 import struct
 import sys
 
 PT_LOAD = 1
+ET_EXEC = 2
 EM_ARM = 40
 
-FLASH = range(0x10000000, 0x12000000)  # both of the chip's flash windows (datasheet 2.2.3)
+# The flash of a Pico 2, 4 MB (its datasheet), in the chip's first window (RP2350 datasheet 2.2.3).
+# The boot ROM would write what lies beyond it over the start again.
+FLASH = range(0x10000000, 0x10400000)
 PAGE = 256
 MAGIC = 0x0A324655, 0x9E5D5157
 MAGIC_END = 0x0AB16F30
@@ -34,6 +39,8 @@ def loaded(elf):
         raise Error('not a little-endian ELF32 file')
     if struct.unpack_from('<H', elf, 18)[0] != EM_ARM:
         raise Error('not for an Arm processor')
+    if struct.unpack_from('<H', elf, 16)[0] != ET_EXEC:
+        raise Error('not a linked program')
     table, = struct.unpack_from('<I', elf, 28)
     size, count = struct.unpack_from('<HH', elf, 42)
     if size < 32 or table + size * count > len(elf):
@@ -85,6 +92,9 @@ def main(argv):
     try:
         uf2 = convert(elf)
     except Error as e:
+        # A file of an earlier build would be taken for this one's.
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(argv[2])
         sys.exit('elf2uf2: %s: %s' % (argv[1], e))
     with open(argv[2], 'wb') as f:
         f.write(uf2)

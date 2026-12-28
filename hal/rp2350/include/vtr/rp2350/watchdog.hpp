@@ -35,9 +35,13 @@ inline constexpr std::uint32_t ctrl_pause_dbg1 = 1u << 26; // core 1 held by a d
 inline constexpr std::uint32_t load_most = 0xffffff;
 inline constexpr std::uint32_t reason_timer = 1u << 0;
 } // namespace watchdog_regs
-// What the watchdog resets of the power-on state machine (7.4, Table 564).
+// The power-on state machine (7.4, Tables 563 to 565): what is forced off, what the watchdog
+// resets, and what runs.
 namespace psm_regs {
+struct frce_off : regs::reg<0x04, std::uint32_t, regs::access::rw> {};
 struct wdsel : regs::reg<0x08, std::uint32_t, regs::access::rw> {};
+struct done : regs::reg<0x0c, std::uint32_t, regs::access::ro> {};
+inline constexpr std::uint32_t proc1 = 1u << 24;
 inline constexpr std::uint32_t rosc = 1u << 2, xosc = 1u << 3, everything = 0x1ff'ffff;
 } // namespace psm_regs
 

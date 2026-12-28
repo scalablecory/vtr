@@ -1,7 +1,7 @@
 // What a Pico 2 shows after a panic: its own lamp blinks for ever (decision 0276). For those who
 // write a start-up; platforms/rp2350-pico2's panic calls it.
 //
-//   a start that failed    as many blinks as start_error says (2 to 7), then a pause
+//   a start that failed    as many blinks as its error's number (3 to 8), then a pause
 //   any other panic        on and on, without a pause
 //
 // It works before the clocks run, so a blink has no exact length: it is counted in turns of an
@@ -40,7 +40,9 @@ template <class Chip>
   using namespace rp2350;
   using registers = typename Chip::registers;
   resets<registers> held(chip.at(base::resets));
-  (void)held.release(reset_bit(block_reset::io_bank0) | reset_bit(block_reset::pads_bank0));
+  // Without its pins the board shows nothing: start_error::pins is for a debugger alone.
+  while (!held.release(reset_bit(block_reset::io_bank0) | reset_bit(block_reset::pads_bank0))) {
+  }
   rest_pins(chip);
   auto pins = detail::gpio_of(chip);
   (void)pins.output(led_pin, false);

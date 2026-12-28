@@ -54,8 +54,32 @@ inline constexpr std::uintptr_t timer_value = timer + 4, timer_reload = timer + 
 
 } // namespace an505
 
-// What src/board.cpp does with a Pico 2, which this board is not: it is said instead. One
-// translation unit of an image includes this header.
+extern "C" {
+extern std::uint32_t __data_start[], __data_end[], __bss_start[], __bss_end[]; // link.ld
+extern std::uint32_t __stack_bottom[];
+}
+
+namespace an505 {
+// At the stack's far end, which no variable's first value overwrites.
+inline constexpr std::uint32_t begun_mark = 0x600df00d;
+[[nodiscard]] inline bool begun() noexcept {
+  return *const_cast<const volatile std::uint32_t*>(__stack_bottom) == begun_mark;
+}
+} // namespace an505
+
+// What src/board.cpp does with a Pico 2, which this board is not. One translation unit of an
+// image includes this header.
+//
+// This one does what an earlier program's DMA might until it is stopped: it writes over every
+// variable. A start-up that has given them their first values before is found out by that.
+extern "C" void vtr_pico2_begin() noexcept {
+  for (volatile std::uint32_t* word = __data_start; word < __data_end; word = word + 1)
+    *word = 0xdeadbeef;
+  for (volatile std::uint32_t* word = __bss_start; word < __bss_end; word = word + 1)
+    *word = 0xdeadbeef;
+  *const_cast<volatile std::uint32_t*>(__stack_bottom) = an505::begun_mark;
+}
+// This one is said instead.
 extern "C" void vtr_pico2_rest() noexcept {
   an505::to_uart("pins at rest\n", 13);
   if (an505::end_is_good)

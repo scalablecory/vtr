@@ -3,8 +3,9 @@
    IMAGE_DEF block, data in the chip's striped SRAM (512 KB). .data is loaded with the code and
    copied at reset. The two 4 KB banks after the striped SRAM are left alone.
    Mirrored in platforms/mps2-an505/link.ld but for the addresses and .image_def: change both. */
-/* The boot ROM reads the reset vector from the table; the ELF entry only names the image. */
-ENTRY(vtr_vectors)
+/* The boot ROM reads the reset vector from the table. The ELF's entry is for a debugger that
+   starts a program there. */
+ENTRY(vtr_pico2_reset)
 MEMORY
 {
   CODE (rx)  : ORIGIN = 0x10000000, LENGTH = 4M

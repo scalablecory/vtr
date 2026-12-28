@@ -131,21 +131,22 @@ The watchdog takes up to 16.7 seconds.
 
 ## Verification
 
-- `pico2_computer_test` (15 cases): blinking to the microsecond, the clocks, an output before
-  the clocks, each failure of a start and the start after it, the parts that are stopped when
-  a later one fails, what an earlier program left behind, waits around the time that arming
-  takes, sleeps longer than the alarm's reach, one that nothing can end, the panics, and the
-  lamp's blinks.
-- `pico2_wires_test` (18 cases): `input` through the GPIO contract, presses in a sleep and
+- `pico2_computer_test` (16 cases): blinking to the microsecond, the clocks, an output
+  before the clocks, each failure of a start and the start after it, the parts that are
+  stopped when a later one fails, what an earlier program left behind, waits around the
+  time that arming takes, sleeps longer than the alarm's reach, one that nothing can end,
+  the panics, and the lamp's blinks.
+- `pico2_wires_test` (19 cases): `input` through the GPIO contract, presses in a sleep and
   while the core is held; `i2c` at several pins and two rates in the time that the bus
   takes, a chip that is absent, two at once, a clock held low; `text` out of each of its
   pins, in time, and a failed start that is said.
 - `pico2_pwm_test` (13 cases): a pin's duty before, after and at the end, inverted ones
   and ones that rest high, two pins of one counter, a change that sleeps until its period
   begins; the watchdog in time, late, and with a time that it cannot count.
-- `pico2_ends_test` (6 cases): the pins after a panic and after the end; a debugger that
+- `pico2_ends_test` (9 cases): the pins after a panic and after the end; a debugger that
   holds the other core, a timer that stands still, a start that is tried again, and one
-  that is missing.
+  that is missing; what a debugger's restart leaves running, a second core that does not
+  stop, and a pin that a reset has frozen.
 - `pico2_crossing_runs`: the example's lights, second by second.
 - `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform.
 - The mutations: `tests/mutations.json`.

@@ -45,17 +45,19 @@ on a board: QEMU has no RP2350.
 5. **A panic blinks the board's lamp**, since most boards have nothing else to say it
    with: a start that failed as many times as its error's number says, anything else on
    and on. What is common to every program (`start_error`: pins, crystal, clocks, blocks,
-   timer) fails before a serial port works, so the count is all there is. A part has an
-   error and a text of its own, so that a program holds only the texts of its parts, and
-   `text` starts before the other parts and says them. All other pins go to their levels
-   of item 3 first.
+   timer) fails before a serial port works, so the count is all there is; for the pins
+   there is not even that, since the lamp is on one. A part has an error and a text of its
+   own, so that a program holds only the texts of its parts, and `text` starts before the
+   other parts and says them. All other pins go to their levels of item 3 first.
 6. **A program runs in a test as it is.** `basic_computer` is a template over the chip, and
    `testing::sim_pico` is one made of the register models of `hal/rp2350`, with a time that
    passes and a processor that sleeps. The list is a constant (`pico::parts`) and the tasks
    are templates in a header, which the image and the test include.
 7. **The start-up is a platform of its own**, `platforms/rp2350-pico2`, whose runtime is a
    marked copy of parts of `platforms/mps2-an505`. Its fault report goes on below the
-   program's stack, so no second stack is kept back.
+   program's stack, so no second stack is kept back. Before it copies a variable it ends
+   what an earlier program left running (`rp2350::end_earlier_program`): a debugger's
+   restart resets the processor alone, and a DMA channel would go on writing.
 8. **The start-up is tested on `mps2-an505`**, which has the same processor and finds its
    vector table at the same address: a linker symbol moves the memory. That shows the
    start, the panics, the stack's limit and the sleep. It shows nothing of the chip's own
