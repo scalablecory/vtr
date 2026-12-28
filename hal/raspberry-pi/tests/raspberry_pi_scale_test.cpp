@@ -24,7 +24,7 @@ struct shop {
   pi::serial_port<computer_type> scale{computer, 9600};
   std::vector<std::string> tops{}; // each text of the top line, one after another
 
-  void sends(int at_ms, const char* line) {
+  void sends(int at_ms, std::string_view line) {
     on.after(milliseconds(at_ms), [this, line] { on.chip.serial_sends(line); });
   }
   void run(int seconds_long) {
@@ -64,6 +64,14 @@ TEST_CASE("pi scale: a cable that is plugged in later shows no rest of a weight"
   at.sends(3900, "12.50 kg\r\n");
   at.run(5);
   CHECK(at.tops == std::vector<std::string>{"12.50 kg"});
+}
+
+TEST_CASE("pi scale: control characters from the wire are drawn, and do nothing to the screen") {
+  shop at;
+  for (int second = 1; second < 6; ++second)
+    at.sends(second * 1000, std::string_view("E\x1b[2J\0R\r\n", 9));
+  at.run(6);
+  CHECK(at.showed("No weight for 4 s. The scale says: E?[2J?R")); // "?" is what is no letter
 }
 
 TEST_CASE("pi scale: an empty scale that shows less than nothing is well") {

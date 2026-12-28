@@ -200,8 +200,9 @@ throws. A full send queue is a value, `no_buffer_space`.
 - `raspberry_pi_serial_port_test`: 10 cases: lines by the interrupt and without it, the
   pins, damage and loss, lines cut by the start, the cable or a stop, at four baud rates,
   starts that fail, a shutdown.
-- `raspberry_pi_scale_test`: 4 cases: the scale's display while the cable is out between
-  two lines, twice, or plugged in later, a weight below zero, and lines that are none.
+- `raspberry_pi_scale_test`: 5 cases: the scale's display while the cable is out between
+  two lines, twice, or plugged in later, a weight below zero, lines that are none, and
+  control characters from the wire.
   `kernel_scale_display_qemu` boots it on QEMU's Raspberry Pi 3B, and reads that a weight
   goes when the scale is silent.
 - `raspberry_pi_watchdog_test`: 5 cases: a loop that stands still, one that goes round, a

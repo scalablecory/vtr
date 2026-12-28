@@ -3280,9 +3280,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `co_await keys.pressed(stop)` gives the next key of every keyboard, which may
             come and go meanwhile (`usb::keyboards`, decision 0246, item 13;
             `usb_keyboards_test`).
-      - `beside.spawn(usb.run(end.token())); // meets who is plugged in, and tells who is gone`
-        breaks 1: a program with one keyboard runs two objects, and ends both in the right
-        order. Wanted `usb::keyboards` that needs nothing beside it.
+      - [x] A program with keyboards or scanners alone needs one object:
+            `usb::any_keyboard` and `usb::any_scanner`, whose `read_line()` gives whole
+            lines and says when one was lost (decision 0273; `usb_any_keyboard_test`,
+            `usb_any_scanner_test`, `usb_scanner_runs`). `usb::sockets` runs a taker that
+            has work of its own (`runs_in_sockets`).
+        - [ ] No real scanner has been used with it.
+        - [ ] A keyboard beside a stick still runs two objects, and ends both in the right
+              order: `beside.spawn(usb.run(end.token()));`. To put the sockets into
+              `usb::keyboards` made `close()` 352 bytes larger there (a prototype).
       - [x] A request that outlives the library's own limit says `timed_out`, not
         `canceled`, and the guides' programs no longer tell the two apart themselves.
       - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
@@ -4248,18 +4254,23 @@ does not follow. Not `color`, `theme` and `text-grid`.
         shortened it without a word.
       - [x] After a lost answer one question waits for it, and the next ones are refused at
         once; a second `firmware` object with a buffer of its own can ask meanwhile.
-      - `while (power.watchdog_start(10'000)) // milliseconds; each call begins again`
-        breaks 2: wanted a duration.
+      - [x] `watchdog_start` takes a duration, never fires before it, and `pi::watchdog`
+            has it without an address (decision 0273, `raspberry_pi_watchdog_test`).
+        - [ ] QEMU's Pi starts again at once when it is started, so no image has tried it.
       - `mast::work_guarded(power, work);` breaks 4: after a crash `finish(1)` calls
         `pm::power_off()`, which replaces the running watchdog's count and boots the halt
         partition. Wanted: the restart designed under `aarch64`, above; here `reset()`
         goes through `pm::reset()`.
       - [x] The models are in `vtr/bcm2835/testing/`, for a program's own tests.
-      - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
-        the mailbox's interrupt.
-      - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
-        Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
-        already (from the batch's intent review).
+      - [x] A question to the firmware is awaited, and ended by the mailbox's interrupt:
+            `co_await computer.temperature()` and `power_supply()` of a `pi::computer`
+            (decision 0273, item 3; `raspberry_pi_computer_test`).
+      - [x] A picture on the HDMI screen: `pi::screen` and `pi::text_screen`, in the guide
+            of `raspberry-pi` (`raspberry_pi_screen_test`, `kernel_parcel_counter_qemu`).
+      - No guide shows `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work (from the
+        batch's intent review).
+      - [ ] The mini UART gives lines through `serial::port` (`mini_uart_receiver`), but
+            it has no object like `pi::serial_port`, and tells no damage but a BREAK.
       - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
         `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
         `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,
@@ -4530,8 +4541,15 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] `describe(started.error())` says why the controller does not start, the model is
             `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
             has `valid()`.
-      - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
-        `co_await port.read_line(line)`, for every serial port.
+      - [x] `co_await port.read_line(room)`, for every serial port: `vtr::serial-port`
+            over the receivers of the PL011, the mini UART and the Cadence UART (decision
+            0273, items 7 to 10; `serial_port_test`, `serial_port_fuzz`, `cadence_test`,
+            `kernel_scale_display_qemu` on the PL011).
+        - [ ] Sending holds the loop while the UART is full, a millisecond for each
+              character at 9600 baud. Wanted `co_await port.write("S\r\n");`.
+        - [ ] A loop that stands still while a cable goes out and comes back in a line
+              does not see the pause, and gives a line without its middle.
+        - [ ] No real UART has been read with it, and the Cadence one in no image.
       - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
 - [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
       finds its chip, its address and its cable by itself.
@@ -4547,10 +4565,10 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
         - [ ] It asks a `pi::board` for the address, so an adapter with a LAN9500 on another
               board still needs the driver, a path and a keeper of its own.
       - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: wanted `pi::interrupts`, as for `raspberry-pi`.
-      - `co_await vtr::exec::when_any(done, sockets.run(done.token()), network.run(done.token()),`
-        breaks 1: the program runs two tasks for its network, beside its own. Wanted one that
-        `usb::sockets` runs for its takers.
+        breaks 1: `pi::computer` does both (decision 0273). Wanted: this example on it.
+      - [x] `usb::sockets` runs the network socket, so a program awaits `sockets.run()`
+            alone (`runs_in_sockets`, decision 0273, item 5;
+            `raspberry_pi_network_socket_test`).
       - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
         plugged in without a hub has no path. Wanted the finder as a parameter, as
         `hub_path` has it.
@@ -4583,9 +4601,19 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             on one hub, on the simulated Pi with the chip's model and on QEMU's with a
             CDC-ECM adapter (`raspberry_pi_network_socket_test`,
             `kernel_guides_library_qemu`: a DHCP address and two web requests).
-      - `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-        breaks 1: each program repeats three lines about interrupts, and binds the numbers.
-        Wanted `pi::interrupts`, which does both.
+      - [x] A device's program in a screenful (decision 0273): `pi::computer` has the loop
+            and its parts' interrupts, and with a screen, a barcode scanner, the box's
+            heat, a serial port and a watchdog no program names an address or an interrupt
+            (`raspberry_pi_parcels_test`, `raspberry_pi_scale_test`,
+            `kernel_parcel_counter_qemu`, `kernel_scale_display_qemu`).
+        - [ ] It has run in QEMU and on models only. The record lists what a real Pi has
+              to answer.
+        - [ ] After a crash the Pi switches off and the screen stays dark. Wanted: the
+              restart designed under `aarch64`.
+        - [ ] The images of the desk and of the library's desk, and the Pi examples of
+              `dwc2`, `sdhci`, `lan95xx` and `usb`, still have a loop of their own and
+              `board_lines`. Wanted: `pi::computer`, where the example is not about the
+              driver itself.
       - [ ] A paint can cost a scan. A slow scanner behind the 3B's hub is read by split
             transactions, whose second half may come 250 µs late at most; after that the
             report is lost, and the scan is asked for again. The loop that serves them

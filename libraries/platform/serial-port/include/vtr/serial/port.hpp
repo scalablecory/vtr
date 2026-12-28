@@ -17,10 +17,9 @@
 //               port was started when characters waited in the UART already, whose time nobody
 //               knows. That can cost several lines, and is counted once.
 //   too_long    it is longer than `room`, or than the port's own memory.
-//   unfinished  it stopped in the middle for line_pause(): its cable was pulled, or the device
-//   makes
-//               such a pause in each line and needs line_rules::pause. What follows is taken for
-//               the rest of it.
+//   unfinished  it stopped in the middle for line_pause(). Its cable was pulled, or this device
+//               makes such a pause in each line and needs line_rules::pause. What follows is
+//               taken for the rest of it.
 //   no_room     the port's memory was full of lines that nobody has read.
 // After a dropped line the port begins anew behind the next line end, never in the middle. So a
 // fault at the end of a line costs the next one too, however late that comes: a damaged LF behind a
