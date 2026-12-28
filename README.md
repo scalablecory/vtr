@@ -139,7 +139,9 @@ tools/run.py hello-web --host uefi-x86_64 --port 8080
 curl localhost:8080          # in another terminal
 ```
 
-It answers `Hello from vtr!`, and shows a dashboard to a browser. Beyond the tools above
+It answers `Hello from vtr!`, and shows a dashboard to a browser. Its screen and the
+dashboard show each operation as it runs, and what it waits on: "offer, 3.2 s left".
+Beyond the tools above
 it needs OVMF, `mtools` and `dosfstools`; the first script names at its top what QEMU is
 built with. [The walk-through](showcases/hello-web.md) explains the program part by part.
 

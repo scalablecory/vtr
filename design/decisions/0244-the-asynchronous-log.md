@@ -332,6 +332,53 @@ the names are proposals until the first build fixes them.
   text log leaves out; the console and text_grid's log sinks leave it out, so a busy link
   writes no console line per wait.
 
+What the first builds fixed:
+
+- **Names.** Each library names its own struct and concept rather than one `wait_watch`:
+  - `dhcp::wait` (`offer`, `answer`, `check_timer`) and `dhcp::wait_host`, members of the
+    client's host;
+  - `mdns::wait` (`probe_timer`) and the responder's observer, with `waiting` and
+    `waited`;
+  - `dns::lookup_wait` (`answer`, the server, the deadline) and `dns::lookup_watch`, a
+    parameter of `resolver::resolve(host, type, token, watch)`.
+
+  The log's side is `op.wait<S>(until, args...)`, `op.wait<S>(args...)` and `op.waited()`,
+  a site marked `wait_mark::until`, `amount` or `over`.
+- **The call is a statement of its own** under `if constexpr`. A helper that returned the
+  deadline, used inside a `co_await`, grew `dhcp_cost`'s GCC frame by 16 bytes for a host
+  without the hook.
+- **The hosts write no record at `waited`.** The operation's next record (its progress,
+  its end or another wait) takes the wait away on the display and the dashboard. A
+  "resumed" line per wait filled `/log`'s ring with lines no later reader needs. The
+  log's `op.waited()` stays for an operation whose next record may be long in coming.
+- **A wait is told once its cause has happened**: mDNS's after the probe's send, DNS's
+  after the query has left. A wait told before the send was taken away at once by the
+  probe's own progress.
+- **Not built yet** (phase 12g, the item's open sub-items): TCP's window and SYN-ACK,
+  HTTP/2's and HTTP/3's credit, and TLS's record and flight.
+
+Evidence for A4:
+
+- The library without a watch:
+  - `dhcp_cost_runs` and `dns_cost_runs` print the same frames on linux-gcc and
+    linux-clang.
+  - hello_minimal and web_app_uefi are +0 bytes on kvm-x86_64 and qemu-aarch64 against
+    the merge base 6cecdd276cf6. fridge_uefi, which links the resolver without the event
+    log, is +0 on kvm-x86_64.
+  - hello_web_events, whose fetcher's lookups take no watch, is +69 bytes in
+    `lease_resolver::resolve`: Clang inlines `lookup`'s ramp there, and the resolver's
+    own code keeps its sizes.
+- hello_web, which takes every wait, grew 5,820 bytes on kvm-x86_64 and 6,700 on
+  qemu-aarch64.
+- The deadline shown is the armed one:
+  - `dns_test` compares each wait's deadline with the server's log of the query.
+  - dhcp's `dhcp_lease_times_test` and `dhcp_refusal_test`, and mdns's `mdns6_test`, ask
+    for each deadline.
+  - `canvas_wait_test` and `hello_web_dashboard_waits` show no time under a millisecond
+    or past the deadline.
+- On kvm-x86_64, `hello_web_qemu_no_rtc` reads "offer, 5.0 s left" from the lease's
+  screen row before any DHCP server answers.
+
 ## Evidence
 
 - The token is at most 24 bytes on both pointer widths: `static_assert`s in
