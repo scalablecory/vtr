@@ -316,6 +316,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token)
     in_error_ = io::error::io_failure;
     co_return std::unexpected(io::error::io_failure);
   }
+  if constexpr (read_wait_hook<Hook>) // decision 0244 amendment A4
+    hook_.reading(read_wait_now());
   reading_ = true;
   auto c = co_await transport_read(vtr::lease::borrow(in_.subspan(in_len_)), token);
   reading_ = false;
@@ -335,6 +337,19 @@ auto stream_state<Conn, Inner, Frames, Hook>::drop_input(std::size_t count) noex
     return;
   std::memmove(in_.data(), in_.data() + count, in_len_ - count);
   in_len_ -= count;
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::read_wait_now() const noexcept -> read_wait {
+  read_wait wait{.what = read_wait::on::next_record, .have = in_len_, .need = 0};
+  if (in_len_ >= record_header_size) // the record's length, in its header (RFC 8446 5.1)
+    wait.need = record_header_size + ((std::to_integer<std::size_t>(in_[3]) << 8) |
+                                      std::to_integer<std::size_t>(in_[4]));
+  if (!conn_->connected())
+    wait.what = read_wait::on::peer_flight;
+  else if (in_len_ != 0)
+    wait.what = read_wait::on::record_rest;
+  return wait;
 }
 
 template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>

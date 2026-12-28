@@ -10,6 +10,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   Usage guide unchanged: no call of it changes.
 - The guide's examples use `raspberry-pi`'s `pi::network_socket` (decision 0246), on the
   simulated Pi and for a real one, and sleep between interrupts. The USB sockets run it.
+  The program for a board is on a `pi::computer`, and runs on the simulated Pi.
 - The driver compiles for 32-bit targets, which it did not. Nothing else in it changed.
 - The model of the chip is public, for a program's own tests:
   `vtr/lan95xx/testing/sim_lan95xx.hpp`.

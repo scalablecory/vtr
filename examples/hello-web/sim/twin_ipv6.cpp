@@ -356,8 +356,11 @@ TEST_CASE("hello-web IPv6 twin: mDNS answers vtr.local's AAAA with the SLAAC add
   for (const std::string& line : t.logged_lines("I mdns "))
     seen +=
         (line.starts_with("I mdns vtr.local serving ") ? "I mdns vtr.local serving" : line) + "\n";
-  const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n"
-                            "I mdns ~ probe 2 of 3\nI mdns ~ probe 3 of 3\n"
+  // Each probe waits the probe interval for the next step (decision 0244 amendment A4),
+  // which the next line ends.
+  const std::string waits = "I mdns = timer, 250 ms left\n";
+  const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n" + waits +
+                            "I mdns ~ probe 2 of 3\n" + waits + "I mdns ~ probe 3 of 3\n" + waits +
                             "I mdns ~ announcing\n";
   CHECK_EQ(seen, "I mdns vtr.local advertises 10.0.0.2 (1 of 1, added)\n" + round +
                      "I mdns vtr.local advertises 10.0.0.2 (1 of 3)\n"

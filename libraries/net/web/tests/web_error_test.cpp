@@ -466,10 +466,13 @@ using classed_page_t = web::basic_error_page<classed_symbols>;
 struct running_symbols : classed_symbols {
   static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
                                       std::uintptr_t& out_offset) noexcept {
-    // The other coroutines' functions may lie within the range that is taken for this one's.
+    // The other coroutines' functions may lie within the range that is taken for this one's:
+    // its destroy function ends it, AddressSanitizer's instrumentation stretching the resume
+    // function past a fixed bound.
     const std::string_view known = classed_symbols::function_at(pc, out, out_offset);
-    if (!known.empty() || one_deep_resume == 0 || pc <= one_deep_resume ||
-        pc >= one_deep_resume + 1024)
+    const std::uintptr_t end =
+        awaited_functions[0] > one_deep_resume ? awaited_functions[0] : one_deep_resume + 1024;
+    if (!known.empty() || one_deep_resume == 0 || pc <= one_deep_resume || pc >= end)
       return known;
     out_offset = pc - one_deep_resume;
     return "one_deep(sleeper&)";

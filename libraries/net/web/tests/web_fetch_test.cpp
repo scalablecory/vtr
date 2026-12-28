@@ -386,7 +386,16 @@ struct heard {
     h->ended_id = trace.id;
     h->ended_status = got != nullptr ? std::optional(got->status) : std::nullopt;
   }
-  web::fetch_hook hook() noexcept { return {this, &started, &stepped, &ended}; }
+  // Each connect wait's deadline, as the time from when it was told (`world`'s clock).
+  sim::world* world = nullptr;
+  std::vector<time::duration> connect_left;
+  static void connect_waiting(void* self, web::fetch_trace& trace, time::instant until) noexcept {
+    auto* h = static_cast<heard*>(self);
+    h->calls.emplace_back(trace.id == 41 ? "connect waits" : "other wait");
+    if (h->world != nullptr)
+      h->connect_left.push_back(until - h->world->now());
+  }
+  web::fetch_hook hook() noexcept { return {this, &started, &stepped, &ended, &connect_waiting}; }
 };
 task<void> get_caused(lab& t, const char* host, std::uint16_t port, web::cause parent,
                       web::fetched* out) {
@@ -402,7 +411,7 @@ TEST_CASE("web fetch: a hook hears a get's start with its cause, its connection 
   web::fetched got;
   REQUIRE(t.sim.run(get_caused(t, "time.test", 8080, web::cause{12}, &got), seconds(120)));
   REQUIRE(got.status == web::fetch_status::ok);
-  CHECK(h.calls == std::vector<std::string>{"started", "connected", "ended"});
+  CHECK(h.calls == std::vector<std::string>{"started", "connect waits", "connected", "ended"});
   CHECK_EQ(h.parent.id, 12u);
   CHECK(h.host == "time.test");
   CHECK_EQ(h.port, 8080u);
@@ -456,6 +465,28 @@ TEST_CASE("web fetch: a reported get gives its connect its own operation, the lo
   REQUIRE(u.sim.run(get_through(plain, u, web::cause{12}, &plain_got), seconds(120)));
   CHECK_EQ(static_cast<int>(plain_got.status), static_cast<int>(web::fetch_status::ok));
   CHECK(unhooked.given == std::vector<std::uint32_t>{none_given});
+}
+
+TEST_CASE("web fetch: a reported get's connect is its watch: the hook hears the SYN-ACK's wait "
+          "until the initial RTO; a connector without connect_watched tells none") {
+  lab t;
+  heard h;
+  h.world = &t.sim.w;
+  t.hooked.report_to(h.hook());
+  web::fetched got;
+  REQUIRE(t.sim.run(get_caused(t, "time.test", 80, web::cause{12}, &got), seconds(120)));
+  REQUIRE(got.status == web::fetch_status::ok);
+  CHECK(h.connect_left == std::vector<time::duration>{tcp::config{}.rto_initial});
+
+  lab u; // context_connector has no connect_watched: nothing to watch
+  heard other;
+  context_connector connector{&u.connector, {}};
+  web::basic_fetcher<context_connector, exec::executor, web::fetch_hook> hooked{connector, u.sim.ex,
+                                                                                u.client_pool};
+  hooked.report_to(other.hook());
+  web::fetched other_got;
+  REQUIRE(u.sim.run(get_through(hooked, u, web::cause{12}, &other_got), seconds(120)));
+  CHECK(other.calls == std::vector<std::string>{"started", "connected", "ended"});
 }
 
 TEST_CASE("web fetch: a get that never connects is heard to start and end, with no step") {

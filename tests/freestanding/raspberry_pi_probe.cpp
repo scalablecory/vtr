@@ -16,6 +16,7 @@
 #include <vtr/raspberry_pi/serial_port.hpp>
 #include <vtr/raspberry_pi/usb_port.hpp>
 #include <vtr/sd/card.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/usb/sockets.hpp>
 
 namespace {
@@ -35,6 +36,14 @@ vtr::task<void> take_lines(Port& port) {
   while (co_await port.read_line(room, {}))
     ;
   (void)co_await port.read_line(room);
+}
+
+template <class Port>
+vtr::task<void> ask_a_scale(Port& port, vtr::exec::executor& time) {
+  std::array<char, 32> room;
+  if (co_await port.ask(time, "S\r\n", room, vtr::time::seconds(2)))
+    co_await port.write(time, "thank you\r\n");
+  (void)co_await port.write(time, "\r\n", {});
 }
 
 } // namespace
@@ -58,7 +67,7 @@ extern "C" bool vtr_freestanding_serial_port(vtr::exec::executor& time,
   static pi::serial_port port(board, 115'200);
   port.start();
   vtr::exec::on_line line(lines, 2, port);
-  return line.poll() && time.spawn(take_lines(port));
+  return line.poll() && time.spawn(take_lines(port)) && time.spawn(ask_a_scale(port, time));
 }
 
 extern "C" bool vtr_freestanding_network_socket(vtr::exec::executor& time,

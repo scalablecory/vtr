@@ -404,11 +404,15 @@ class SaidTest(Tree):
     def test_a_failure_of_any_kind_names_what_did_not_arrive(self):
         self.file('in.html', '<!DOCTYPE html><script src="no.js"></script>')
         for ends in ('report(false, "two");', 'throw Error("two");'):
-            # The frame may be there before the module is.
+            # The frame may be there before the module is, and the browser notes what the frame
+            # did not get after the frame's load event: the failure waits for that note.
             said = self.says('<!DOCTYPE html><iframe src="in.html" onload="window.there = true">'
                              '</iframe><script type="module">'
                              'import { report, until } from "/_test/page.js";'
-                             'await until(() => window.there, "the frame");' + ends + '</script>')
+                             'await until(() => window.there && frames[0].performance'
+                             '.getEntriesByType("resource")'
+                             '.some((each) => each.name.endsWith("/no.js")), "the frame");'
+                             + ends + '</script>')
             self.assertRegex(said, r'two(.|\n)*\n/no\.js did not arrive \(404\)\nnot found: ')
 
     def test_an_error_on_the_console_is_shown_when_no_report_comes(self):

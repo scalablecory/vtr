@@ -95,7 +95,7 @@ import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ci import cost, dependents, scope, stale  # noqa: E402
+from ci import cost, dependents, scope, stale, tidy_contracts  # noqa: E402
 from mutate import held  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -104,6 +104,41 @@ LOGS = os.path.join(ROOT, 'build', 'ci-logs')
 # A stage is not started with less time than this left: it would only be killed.
 MIN_START = 15
 JOBS = os.cpu_count() or 8
+
+
+def physical_cores(path='/proc/cpuinfo'):
+    """The physical cores this machine's threads share, from PATH's /proc/cpuinfo format
+    ((physical id, core id) pairs); None when it names none (another OS, a VM that does
+    not report them)."""
+    try:
+        pairs, phys, core = set(), None, None
+        with open(path) as f:
+            for line in f:
+                if not line.strip():
+                    if phys is not None and core is not None:
+                        pairs.add((phys, core))
+                    phys = core = None
+                    continue
+                key, sep, value = line.partition(':')
+                if not sep:
+                    continue
+                if key.strip() == 'physical id':
+                    phys = value.strip()
+                elif key.strip() == 'core id':
+                    core = value.strip()
+        return len(pairs) or None
+    except OSError:
+        return None
+
+
+def ctest_jobs():
+    """The `-j N` of a ctest run: one job per physical core, at most JOBS. Two tests on
+    one core's threads run slower than one each: on a 4-core, 8-thread machine 8 at once
+    timed out the last line's whole-tree heaviest (fat_torn_test, kept_power_test), and
+    at 4 the tree's tests take about as long. Empty when the kernel names no cores: the
+    preset's own jobs then stand."""
+    cores = physical_cores()
+    return ['-j', str(min(JOBS, cores))] if cores else []
 
 NUMERIC = ('^(fmath|linalg|color|wide|stability|timebase|robust|estimation|servo|clocksim'
            '|gpsdo)_test$')
@@ -638,7 +673,8 @@ def run_ctest(preset):
 
 def run_selected(preset, tests, select):
     """The exit status of one ctest run of `select`, whose `tests` ctest listed."""
-    rc, out = ctest_streamed(['ctest', '--preset', preset, '--no-tests=error'] + select)
+    rc, out = ctest_streamed(['ctest', '--preset', preset] + ctest_jobs() +
+                             ['--no-tests=error'] + select)
     record_history(lambda record: record.from_ctest_output(ROOT, preset, out))
     if rc == 0:
         return 0
@@ -739,8 +775,9 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None, tag=None):
     if os.path.exists(junit):
         os.remove(junit)
     stop = time.strftime('%H:%M:%S', time.localtime(time.time() + dl.left() - 5))
-    run_cmd(['ctest', '--preset', preset, '--tests-from-file', lst, '--stop-time', stop,
-             '--output-junit', junit], log, dl.left() + 30)
+    run_cmd(['ctest', '--preset', preset] + ctest_jobs() +
+            ['--tests-from-file', lst, '--stop-time', stop, '--output-junit', junit],
+            log, dl.left() + 30)
     passed, failed, skipped, left = 0, [], [], []
     seen, timed_out = set(), set()
     try:
@@ -1779,10 +1816,12 @@ def stage_shared(preset, listed, names, dl):
     """PRESET's tests NAMES (of its ctest LISTED) within its share of the last line: by
     owner (test_groups), nearest the dependency root first (the manifest's order, then
     the applications by name), in rounds of what dependents.choose predicts to fit, as
-    linux-gcc-dependents does. When nothing fits at the first round, the cheapest group
-    runs, inside the tier's deadline, so each preset runs something. A round's work ends
-    dependents.STOP seconds before its share does. The groups not reached are the
-    result's `unreached`, as PRESET:GROUP."""
+    linux-gcc-dependents does. On linux-clang the compiler-contract tests run first, in
+    a round of their own (tidy's prerequisite, tidy_contracts.ast_sources). When nothing
+    fits at the first round, the cheapest group runs, inside the tier's deadline, so
+    each preset runs something. A round's work ends dependents.STOP seconds before its
+    share does. The groups not reached are the result's `unreached`, as
+    PRESET:GROUP."""
     bdir, select = os.path.join(ROOT, 'build', preset), selection(preset)
     try:
         with open(os.path.join(bdir, 'vtr-manifest.json')) as stream:
@@ -1796,6 +1835,17 @@ def stage_shared(preset, listed, names, dl):
         if mine:
             groups[g] = mine
     order = dependents.candidates(groups, manifest, ROOT, set(), True, lambda a, d: True)
+    # tidy's prerequisite (linux-clang alone; tidy_contracts.ast_sources): a source
+    # outside the compile database is compiled by the tests taking it as an argument
+    # (tidy_contracts.required), so those tests go first, in a round of their own: a
+    # share that ends before the scope does still leaves the tidy them. The round runs
+    # them alone, not the whole groups holding them: the groups' other tests are the
+    # share's to fit.
+    contracts = set()
+    if preset == 'linux-clang':
+        srcs = tidy_groups(tidy_sources()).get('linux-clang', [])
+        contracts = tidy_contracts.required(bdir, srcs, listed.get('tests', []))
+    due = {g for g in order if contracts.intersection(groups[g])}
     mine = share(preset, dl)
     sdl = Deadline(max(0, min(mine, dl.left()) - dependents.STOP))
     ledger = Ledger('test-' + preset)
@@ -1811,6 +1861,10 @@ def stage_shared(preset, listed, names, dl):
         left = [g for g in left if work[g][0] or work[g][1]]
         priced = {c: prices.of(c) for cmds, _ in work.values() for c in cmds}
         taken, rest = dependents.choose(left, work, priced, sdl.left(), JOBS)
+        contract_round = not rounds and any(g in due for g in left)
+        if contract_round:
+            taken = [g for g in left if g in due]
+            rest = [g for g in left if g not in due]
         rdl = sdl
         if not taken and not rounds and left:
             def guess_of(g):
@@ -1825,9 +1879,11 @@ def stage_shared(preset, listed, names, dl):
             break
         rounds += 1
         tests = {n for g in taken for n in groups[g]}
+        if contract_round:
+            tests &= contracts
         guess = dependents.ROUND + dependents.predict(
-            {c for g in taken for c in work[g][0]}, [s for g in taken for s in work[g][1]],
-            priced, JOBS)
+            {c for g in taken for c in work[g][0]},
+            [s for g in taken for s in work[g][1] if s in tests], priced, JOBS)
         began = time.monotonic()
         r = as_result(stage_preset(preset, select, rdl, False, only=tests, tag=preset))
         timing.append('%.0f s predicted, %.0f s taken' % (guess, time.monotonic() - began))
@@ -1838,6 +1894,16 @@ def stage_shared(preset, listed, names, dl):
             return r
         ledger = Ledger('test-' + preset)  # as the round left it, at its new binaries
         fps.update(dict(test_units(preset, select, set(names)) or []))
+        if contract_round:
+            # Only their contract tests ran: a group whose tests are all contracts and
+            # passed is done; the others come back for their remaining tests.
+            finished = [g for g in taken if all(n in contracts and ledger.done(n, fps.get(n))
+                                                for n in groups[g])]
+            done += finished
+            left = [g for g in order if g in (set(rest) | set(taken)) - set(finished)]
+            if r.state == 'left':
+                break
+            continue
         if r.state == 'left':  # stopped at its share: what did not pass is not reached
             cut = [g for g in taken if any(not ledger.done(n, fps.get(n)) for n in groups[g])]
             done += [g for g in taken if g not in cut]
@@ -2054,8 +2120,8 @@ def inner(components, budget):
         f.write('\n'.join(names) + '\n')
     stop = time.strftime('%H:%M:%S', time.localtime(time.time() + dl.left() - 5))
     t0 = time.monotonic()
-    rc, late = run_cmd(['ctest', '--preset', preset, '--tests-from-file', lst, '--stop-time', stop],
-                       log, dl.left() + 30)
+    rc, late = run_cmd(['ctest', '--preset', preset] + ctest_jobs() +
+                       ['--tests-from-file', lst, '--stop-time', stop], log, dl.left() + 30)
     summary = [l for l in open(log, errors='replace').read().splitlines() if 'tests passed' in l]
     if rc and dl.left() < 10:
         # ctest stopped the rest at the deadline: the module's tests are too slow for the

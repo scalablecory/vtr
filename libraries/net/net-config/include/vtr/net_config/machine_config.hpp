@@ -45,8 +45,10 @@ struct machine_config {
   // What the DHCP server may list the machine as: letters, digits, hyphens and dots, 63 at most.
   // Copied. Null: no name.
   const char* hostname = nullptr;
-  // How long a connect or a lookup waits for an address or a name server.
-  time::duration patience = time::seconds(30);
+  // How long a connect or a lookup waits for an address or a name server. A DHCP server is asked
+  // the fourth time after 25 to 31 s, and 5 more go by until its address can be used: so three
+  // lost messages do not end a program's start. Where no server is, this is what it costs.
+  time::duration patience = time::seconds(40);
   // How long the cable may be out before what is open ends. A card needs some 3 s of it to
   // agree with the other end once the cable is back.
   time::duration cable_patience = time::seconds(10);

@@ -12,7 +12,11 @@
 // one-shot event; its start time, category, label (the start's message), current state (the last
 // progress's message, then the end's, less the label when the message starts with it, and a
 // progress after the end added past a comma: a sent response's acknowledgment), and its duration,
-// ticking while live. The newest lines fill a zone from its foot; a live line older than those is
+// ticking while live; while a live operation waits (a wait record, decision 0244 A4), what it
+// waits on after its state ("probe 2 of 3 · timer, 180 ms left", or the wait alone when both do
+// not fit the state's column), its deadline counted down at each paint the row has anyway and
+// gone once past ("timer"), the whole wait gone at its end. The newest lines fill a zone from
+// its foot; a live line older than those is
 // pinned at the foot until it ends, so nothing in flight scrolls away. With
 // zoned_config::scan_code, a QR code at the bottom right of the last row of zones, the host's
 // caption under it. Statuses differ in shape and lightness, never only in hue.
@@ -67,6 +71,9 @@ inline constexpr std::size_t lane_bars = 48;
 // character's boundary and ends in an ellipsis (U+2026) within them.
 inline constexpr std::size_t label_bytes = 64;
 inline constexpr std::size_t state_bytes = 48;
+// The bytes a line keeps of what it waits on (a wait record's message, decision 0244 A4), cut
+// so; its countdown is written at each paint, not kept.
+inline constexpr std::size_t wait_bytes = 32;
 // A waterfall bar's least width in pixels at scale 1, so a short operation is a mark.
 inline constexpr std::int32_t bar_min_width = 8;
 // The sub-rows a lane stacks overlapping bars in. A bar takes the lowest sub-row free when it
@@ -239,6 +246,7 @@ struct zoned_stats {
   std::uint64_t frames = 0;           // paint() calls that drew anything
   std::uint64_t still = 0;            // paint() calls that found nothing to draw
   std::uint64_t rows_drawn = 0;       // zone rows redrawn
+  std::uint64_t waits_drawn = 0;      // of them, rows drawn with what their operation waits on
   std::uint64_t pixels_presented = 0; // pixels copied to the framebuffer
   std::uint64_t copies = 0;           // rectangles copied (adjacent parts of a frame joined)
   std::uint64_t untracked = 0;        // operations started when every slot of a zone was live
@@ -321,6 +329,9 @@ public:
     bool chain = false; // in the newest request's chain (zoned_config::chain)
     bool you = false;   // the visitor's own (zoned_config::visitor_key)
     std::string_view start, category, label, text;
+    std::string_view wait; // what its live operation waits on (empty: nothing)
+    bool deadline = false; // the wait has one: `until`, which the row counts down to
+    time::instant until{};
   };
   // Row `row` (0 at the top) of zone `zone` as the last paint showed it.
   [[nodiscard]] row_view shown(std::size_t zone, std::size_t row) const noexcept;
@@ -342,6 +353,13 @@ private:
     char label[label_bytes];
     char text[state_bytes]; // the current state: a progress's or the end's message
     char start[13];         // the start time as written (`HH:MM:SS.mmm`, `+S.mmm`, ...)
+    // What the live operation waits on now (a wait record, decision 0244 A4), shown after
+    // its state; wait_used 0: none. Set by a wait, cleared by its end (`waited`), by the
+    // next progress and by the operation's end. `until`: its deadline when `deadline`.
+    std::uint8_t wait_used = 0;
+    bool deadline = false;
+    char wait[wait_bytes];
+    time::instant until{};
   };
   struct bar {
     std::uint32_t id = 0; // its operation's; 0: a free slot

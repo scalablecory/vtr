@@ -56,6 +56,20 @@ void state_into(Line& entry, const log::record& rec) noexcept {
       text.remove_prefix(1);
   }
   entry.text_used = keep(entry.text, text);
+  entry.wait_used = 0; // a new state, or the end: the operation is no longer waiting
+}
+// A wait record (decision 0244 A4) into `entry`: its message as what the operation waits on,
+// and its deadline (the record's instant plus the time left it carries); its end clears it.
+template <class Line>
+void wait_into(Line& entry, const log::record& rec) noexcept {
+  if (rec.where->wait == log::wait_mark::over) {
+    entry.wait_used = 0;
+    return;
+  }
+  char whole[message_bytes];
+  entry.wait_used = keep(entry.wait, log::format_message(rec, whole));
+  entry.deadline = rec.where->wait == log::wait_mark::until;
+  entry.until = entry.deadline ? rec.at + rec.wait_left() : time::instant{};
 }
 // `rec`'s message after `entry`'s state, past a comma: a progress after its end (a sent
 // response's acknowledgment, "200, acked at 82.000 ms"), cut by keep when it does not fit.
@@ -344,6 +358,7 @@ void zoned_sink::lose_open(time::instant at) noexcept {
         entry.state = line_state::unknown;
         entry.ended = at;
         entry.text_used = keep(entry.text, "unknown: records were lost");
+        entry.wait_used = 0; // its wait, unknown too
       }
   for (std::size_t lane = 0; lane < config_.lanes.size(); ++lane)
     for (bar& b : bars_[lane])
@@ -373,10 +388,14 @@ void zoned_sink::write(const log::record& rec) noexcept {
       ++stats_.orphans;
       return;
     }
-    if (entry->state == line_state::live || entry->state == line_state::unknown)
+    if (rec.where->wait != log::wait_mark::none) {
+      if (entry->state == line_state::live) // a wait of an ended line is over
+        wait_into(*entry, rec);
+    } else if (entry->state == line_state::live || entry->state == line_state::unknown) {
       state_into(*entry, rec);
-    else
+    } else {
       append_into(*entry, rec); // after its end: added to what the end said
+    }
     changed_ = true;
   } else {
     end(rec, what == log::kind::done     ? line_state::done
@@ -429,7 +448,10 @@ zoned_sink::row_view zoned_sink::shown(std::size_t zone, std::size_t row) const 
           .start = {entry.start, entry.start_used},
           .category = kind(entry.lane, entry.member).name,
           .label = {entry.label, entry.label_used},
-          .text = {entry.text, entry.text_used}};
+          .text = {entry.text, entry.text_used},
+          .wait = {entry.wait, entry.wait_used},
+          .deadline = entry.wait_used != 0 && entry.deadline,
+          .until = entry.until};
 }
 
 } // namespace vtr::canvas

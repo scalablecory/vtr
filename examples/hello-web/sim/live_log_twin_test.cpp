@@ -237,6 +237,35 @@ TEST_CASE("hello-web events twin: the live log's sink writes an aside the consol
   CHECK(text.find("streaming") == std::string::npos);
 }
 
+TEST_CASE("hello-web events twin: the live log's sink writes a wait, and no line and no ring "
+          "slot for the wait's end") {
+  twin t;
+  web::log_feed feed(t.sim.ex, 4);
+  web::host_view view;
+  view.show_live_log(feed);
+  still_clock clock;
+  using sink = web_host::log_feed_sink<false>;
+  log::logger<log::config, log::sinks<sink>> lg{time::clock_ref(clock),
+                                                log::sinks<sink>(sink(feed, time::instant{}))};
+  auto request = lg.start<log::cat::http, "GET /">();
+  request.wait<"peer's window">(time::instant{1'200'000'000});
+  request.waited();
+  request.done<"200">();
+  (void)lg.drain_some(8);
+  stalled_out out(t.sim.ex);
+  out.stalled = false;
+  t.sim.ex.spawn(stream_to(out, view));
+  (void)t.sim.run_until([&] { return out.flushes >= 1 && feed.streams() == 1; }, seconds(1));
+  (void)t.sim.run_until([] { return false; }, milliseconds(1));
+  const std::string text = out.text;
+  out.stop_source.request_cancel();
+  (void)t.sim.run_until([&] { return feed.streams() == 0; }, seconds(1));
+  // Three lines: the start, the wait and the end; the wait's end is none.
+  CHECK_EQ(feed.next(), 3u);
+  CHECK(text.find("peer's window, 200 ms left") != std::string::npos);
+  CHECK(text.find("resumed") == std::string::npos);
+}
+
 TEST_CASE("hello-web events twin: a Last-Event-ID of the feed's last line sends nothing until "
           "the next line") {
   twin t;

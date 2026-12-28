@@ -1,7 +1,7 @@
 # Tidy result reporting self-review
 
 Date: 2026-12-19. Author: the worker for `codex/m5-tidy-result`.
-Plan item: [phase 12g, M5 validation](../phase-12g-showcase.md#m5-validation),
+Plan item: [phase 12g, M5 validation](../done/phase-12g-showcase.md#m5-validation),
 "Repair the outer tier's runtime and MCU tidy failures (2026-12-18)".
 Implementation: `05998e07`; reviewed merge: `e35d8e07`, with generated PLAN refresh
 `d888538b`. Main was merged before this review. The lead reported no conflicts or

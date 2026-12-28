@@ -335,12 +335,12 @@ build:
 <!-- output: examples/dns_cost.gcc.out -->
 ```text
 $ dns_cost
-the first one:  found, frames: 3 of 2312 bytes together, other allocations: 1
-asked again:    found, frames: 3 of 2312 bytes together, other allocations: 0
-from the cache: found, frames: 2 of 1016 bytes together, other allocations: 0
+the first one:  found, frames: 3 of 2672 bytes together, other allocations: 1
+asked again:    found, frames: 3 of 2672 bytes together, other allocations: 0
+from the cache: found, frames: 2 of 1376 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
 the resolver: 3120 bytes, without a cache 600
-a connect:      made, frames: 8, at most 5912 bytes at once, from elsewhere: 2
+a connect:      made, frames: 8, at most 6712 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
 
@@ -349,12 +349,12 @@ Clang 20 in its optimized one:
 <!-- output: examples/dns_cost.clang.out -->
 ```text
 $ dns_cost
-the first one:  found, frames: 1 of 1424 bytes together, other allocations: 1
-asked again:    found, frames: 1 of 1424 bytes together, other allocations: 0
-from the cache: found, frames: 1 of 1424 bytes together, other allocations: 0
+the first one:  found, frames: 1 of 1576 bytes together, other allocations: 1
+asked again:    found, frames: 1 of 1576 bytes together, other allocations: 0
+from the cache: found, frames: 1 of 1576 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
 the resolver: 3120 bytes, without a cache 600
-a connect:      made, frames: 3, at most 5392 bytes at once, from elsewhere: 2
+a connect:      made, frames: 3, at most 5776 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
 
@@ -364,10 +364,10 @@ buffers at once: 2 of 2048 bytes
   a lookup is the buffer pool's, when it takes its first memory. A connect has a second:
   the frame in which the Linux sockets wait for TCP comes from the default pool, whatever
   you gave.
-- **What does a lookup need?** A little over two kilobytes of frames while it waits for a
-  server. Clang, when it optimizes, makes one frame of the three, of 1.3 kilobytes.
+- **What does a lookup need?** Some two and a half kilobytes of frames while it waits for
+  a server. Clang, when it optimizes, makes one frame of the three, of 1.5 kilobytes.
   `yours` is counted in both. And one of your buffers.
-- **What does a connect need?** Between five and six kilobytes of frames and two buffers,
+- **What does a connect need?** Some six and a half kilobytes of frames and two buffers,
   because it looks for both kinds of addresses at once. Each further address that it tries
   while the ones before are still silent adds a frame.
 - **How large is the resolver?** Three kilobytes, nearly all of it for the eight answers
@@ -382,13 +382,13 @@ server with bad manners:
 <!-- output: examples/dns_trouble.out -->
 ```text
 an honest server:                  ok             after 0.0 s
-it says nothing:                   timed_out      after 6.0 s
+it says nothing:                   timed_out      after 10.0 s
 it fails:                          server_failure after 0.0 s
 its answer is cut short:           server_failure after 0.0 s
-it sends garbage:                  timed_out      after 6.0 s
+it sends garbage:                  timed_out      after 10.0 s
 five forged answers, then its own: ok             after 0.0 s
-a thousand forged ones a second:   timed_out      after 6.0 s
-two servers, both say nothing:     timed_out      after 12.0 s
+a thousand forged ones a second:   timed_out      after 10.0 s
+two servers, both say nothing:     timed_out      after 20.0 s
 with a second, honest server
 the first says nothing:            ok             after 2.0 s
   and the next name:               ok             after 2.0 s
@@ -401,18 +401,22 @@ no buffer is free:                 no_resources   after 0.0 s
 you cancel after 1.5 s:            canceled       after 1.5 s
 ```
 
-- **Silence takes six seconds.** A server gets 2 seconds, and in a second round 4; each
-  further silent server adds as much. `config::timeout` and `config::attempts` (three
-  rounds at most) change that, or give `resolve` a limit for the whole.
+- **Silence takes ten seconds.** A server gets 2 seconds, then 4 and 4 more; each further
+  silent server adds as much. It is asked three times because packets get lost: on a
+  network that loses one in ten, one lookup in some 150 fails, and with two times it would
+  be one in 28. `config::timeout` and `config::attempts` (one to three rounds) change
+  that, or give `resolve` a limit for the whole.
 - **`timed_out` is not always silence.** It means that no usable answer came in time. The
   servers may have sent garbage, or more than eight aliases one after the other, or your
   network interface is down and no question got out.
 - **A dead first server slows every new name.** The resolver always starts with the first
   one and does not remember that it was silent. With `dns::silent_last` as its sixth
   template argument, which the finished forms have, it does: two lookups pay, and then the
-  dead one is asked last for five minutes.
+  dead one is asked last for five minutes. "No such name" from another server is not sure,
+  since the first may know names that the others do not. So it is remembered as a failure
+  is, for a second and then longer each time, to half a minute, and no more than that.
 - **Forged answers are dropped.** To be believed, an answer needs the server's address,
-  the question, and two numbers that are drawn at random for each query: its ID and the
+  the question, and two numbers that are drawn at random for each question: its ID and the
   port it was sent from. A stranger who guesses is right once in almost two billion tries,
   with the ports that Linux uses by default. If you ask for one name a hundred times at
   once, a hundred queries go out, and he is right a hundred times as often: let one
@@ -422,7 +426,8 @@ you cancel after 1.5 s:            canceled       after 1.5 s
 - **`no_resources` is on your side**: no socket or no buffer was free. It comes at once,
   so pause before you try again.
 - **`server_failure`** means that a server answered with an error or with too much, and
-  that no other did better.
+  that no other did better. It comes at once when none was silent: a server that has just
+  said that it cannot answer is not asked again.
 - **A failure is remembered.** Ask again within a second and you get the same failure at
   once, with `found.from_cache` true, and no server is troubled. While the name goes on
   failing the time doubles, to half a minute: `found.expires` says until when, and

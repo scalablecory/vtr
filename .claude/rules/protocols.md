@@ -34,6 +34,8 @@ other side is a stranger to a client too.
   the second throw away what the first gave?
 - For each error: who reads it, and can they do what it says?
 - Is each number in the documents the bound of the whole, or of one step?
+- What does a program pay that asks once a second for an hour while one server is dead?
+  Measure it before and after each change of a wait or of what is remembered.
 - Where does each secret lie after its last use?
 - Is a name compared in the same form in which it is used?
 - What is on a list of blocked things: in how many other forms does it still work?

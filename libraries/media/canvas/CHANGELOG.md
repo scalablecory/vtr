@@ -6,6 +6,15 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Added: a live line shows what its operation waits on (a wait record, decision 0244
+  amendment A4) after its state, or alone when both do not fit the state's column, its
+  deadline counted down at each paint and no time once under a millisecond; the wait goes
+  at its end (`waited`), at the next progress and at the operation's end. `row_view` gains
+  `wait`, `deadline` and `until`; `wait_bytes` (32) bounds the wait's text. `zoned_sink`
+  is 41,856 bytes on x86-64 (36,736 before) and 41,808 on Cortex-M: 40 bytes a line.
+  Usage guide unchanged: a sink shows waits from the records a host writes; its examples
+  write none.
+
 - Changed: the host gives its `scan_corner` to each paint (`zoned_sink::paint(now,
   corner)`, `zoned_sink::dirty(corner)`, `canvas::paint(sink, timers, status, stop,
   corner)`) in place of `zoned_sink::scan_code(corner)`, which is gone: the sink holds no

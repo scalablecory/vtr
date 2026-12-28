@@ -287,6 +287,12 @@ depend on `charconv`.
 
 Each item is one worker's batch. Item 2 can be dropped without stopping item 3.
 
+- From phase 12g, hex digits written by loops in other components:
+  - [ ] Other code writes hex digits with loops of its own, which
+    `charconv::format_hex` could do: `json`'s writer, `http`'s request head and
+    server response, `web`'s error page, `log`'s text form, `core`'s printf and
+    the UEFI runtime. `core` is below `charconv` and keeps its own.
+
 ## What the review of simd-charconv found
 
 Version 0.8, not under git. It only writes numbers: JSON and Content-Length reading gain

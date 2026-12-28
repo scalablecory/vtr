@@ -22,6 +22,14 @@
 // A halted endpoint (a read answered with STALL) is cleared, CLEAR_FEATURE(ENDPOINT_HALT)
 // with the toggle back to DATA0 (USB 2.0 9.4.5), and read again the next period. A clear with
 // no memory for its coroutine frame is counted, and tried again after the next read.
+//
+// A read that fails may have lost a report or none. Where the controller can tell from the next
+// packet (host.hpp, "in_doubt"), stats() counts it as a doubt first: one doubt and then a report
+// is no loss, and what was lost is a read error. After two doubts with no report between them
+// nobody can say. start() counts one, and so does a halt beside its read error: the first packet
+// after them settles whether the keyboard's toggle went back too. (A keyboard that refuses
+// CLEAR_FEATURE is either still halted, and the next read says so, or goes on with its old
+// toggle, and that packet says so.) With any other controller each read that fails is a read error.
 // Endpoints of 8 to 64 bytes are taken (a boot report is 8; the read buffer holds 64).
 #pragma once
 
@@ -159,9 +167,12 @@ struct keyboard_stats {
   std::uint64_t halts = 0;       // halted endpoints cleared
   std::uint64_t events = 0;
   std::uint64_t events_dropped = 0; // the ring was full
-  std::uint64_t read_errors = 0;    // interrupt reads that failed (not NAKs)
-  std::uint64_t idle_refused = 0;   // SET_IDLE stalled
-  std::uint64_t no_memory = 0;      // run() was refused a coroutine frame (tried again later)
+  std::uint64_t read_errors = 0;    // reads that failed with a report lost, or perhaps lost
+  // Reads that failed and may have lost none (pipe::in_doubt), starts and halts. Counted once: what
+  // the next packet says of it is a report, or one more in read_errors.
+  std::uint64_t doubts = 0;
+  std::uint64_t idle_refused = 0; // SET_IDLE stalled
+  std::uint64_t no_memory = 0;    // run() was refused a coroutine frame (tried again later)
 };
 
 template <host_controller H, io::timer_service T, std::size_t Events = 32>
@@ -212,6 +223,7 @@ public:
       ++stats_.idle_refused;
     }
     in_ = endpoint_pipe(d.address, f.in, d.speed);
+    ++stats_.doubts; // whether the keyboard begins at DATA0 too
     dev_ = &d;
     in_address_ = f.in.address;
     poll_period = time::milliseconds(f.in.interval == 0 ? 1 : f.in.interval);
@@ -251,15 +263,18 @@ public:
       // One packet per read: a report fills a packet, so a longer request would run on
       // into the next report. (start() took only endpoints of at most 64 bytes.)
       buffer.clear(buffer.capacity() - in_.max_packet);
+      const bool was_in_doubt = in_.in_doubt;
       auto c = co_await submit(*h_, in_, std::move(buffer), stop);
       buffer = std::move(c.buffer);
       if (c.status) {
         take(buffer.bytes());
       } else if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed) {
+        stats_.doubts += in_.in_doubt; // for another run()
         break;
       } else if (c.status.error() == io::error::unsupported) { // halted: clear it (9.4.5)
         ++stats_.read_errors;
-        in_.toggle = false;
+        ++stats_.doubts;
+        in_.toggle = false; // the keyboard's own goes back too, if it does as it should
         try {
           auto r = co_await control(*h_, *timers_, dev_->ep0, clear_halt(in_address_), vtr::lease{},
                                     stop);
@@ -269,7 +284,10 @@ public:
           ++stats_.no_memory;
         }
       } else if (c.status.error() != io::error::timed_out) {
-        ++stats_.read_errors;
+        ++(in_.in_doubt && c.status.error() != io::error::not_connected ? stats_.doubts
+                                                                        : stats_.read_errors);
+      } else if (in_.in_doubt && !was_in_doubt) { // the last report once more, or so it seems
+        ++stats_.doubts;
       }
       read();
       // Every read waits the period: a failing endpoint is not a spin.

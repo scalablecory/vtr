@@ -23,8 +23,8 @@ int main() {
   on.after(seconds(21), [] { on.chip.mailbox.late = false; });
   on.after(seconds(40), [&] { look("it answers again"); });
   on.after(seconds(41), [] {
-    on.scanner.lose_next = 1; // a digit, on its way to the Pi
     on.scan("8712345678906");
+    on.chip.usb.tt.lose_completes = 1; // the first digit, between the Pi's hub and the Pi
   });
   on.after(seconds(44), [] { on.scan("9771234567003"); }); // to be sure
   on.after(seconds(45), [] { on.scan("8712345678906"); });

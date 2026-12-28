@@ -5,7 +5,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## Unreleased
 
 - `uart_receiver` (`vtr/cadence/uart_receiver.hpp`): the UART for `serial::port`, which
-  gives a program whole lines (decision 0273).
+  gives a program whole lines and sends its texts (decision 0273). `uart::drained()`:
+  whether the last character has left the pin.
+  Usage guide unchanged: `serial-port`'s guide shows how to send.
 - The example for a board sleeps between the controller's interrupts. It gives the
   controller to `exec::on_line` as it is, which calls `acknowledge()`.
 - `describe(gem_init_error)`: why the controller does not start, in words for the person who

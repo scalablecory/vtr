@@ -234,3 +234,72 @@ TEST_CASE("hello-web events h2 twin: each HTTP/2 request ends when its own respo
   CHECK(small.done_at < conn.done_at);
   CHECK(big.done_at < conn.done_at);
 }
+
+TEST_CASE("hello-web events h2 twin: an HTTP/2 response its client's window holds back tells "
+          "once, on its request, what it waits for and when it is reset") {
+  // The client's stream window is 1,000 bytes and it returns none: /big's response sends that
+  // much and waits for the stream's window until the server resets it, HTTP/1.1's write_timeout
+  // later. / fits and tells no wait.
+  twin t;
+  REQUIRE(t.started == 0);
+  hello_tls::h2_seen seen;
+  REQUIRE(
+      t.sim.run(hello_tls::h2_frames(
+                    t.sim.hosts[3]->net, *t.tls_side, io::ipv4_endpoint{addr(2), 443},
+                    {hello_tls::h2_get("vtr.local", "/big"), hello_tls::h2_get("vtr.local", "/")},
+                    {}, 2, &seen, 1000),
+                seconds(120)));
+  REQUIRE(seen.h2);
+  REQUIRE(seen.first(http2::frame_type::rst_stream, 1) < seen.frames.size());
+  (void)t.sim.run_until([] { return false; }, milliseconds(400));
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const stream_ops big = ops_of(ops, "I http > 10.0.0.4 GET /big HTTP/2");
+  const stream_ops small = ops_of(ops, "I http > 10.0.0.4 GET / HTTP/2");
+  REQUIRE(big.start.id != 0);
+  REQUIRE(small.start.id != 0);
+  std::vector<std::string> big_waits, small_waits;
+  for (const hello_twin::logged_op& op : ops) {
+    if (op.what != log::kind::progress || !op.aside)
+      continue;
+    if (op.id == big.start.id)
+      big_waits.push_back(op.line);
+    if (op.id == small.start.id)
+      small_waits.push_back(op.line);
+  }
+  CHECK_EQ(big_waits.size(), 1u);
+  REQUIRE(!big_waits.empty());
+  CHECK_EQ(big_waits[0], "I http = stream's window, 30.0 s left"); // the host's write_timeout
+  CHECK(small_waits.empty());
+}
+
+TEST_CASE("hello-web events h2 twin: an HTTP/2 response whose window the client reopens tells "
+          "its wait's end once, when its DATA goes again, before its own end") {
+  // As above, but the client returns 64 KiB to /big's stream once it has spent its 1,000
+  // bytes: the response's wait ends at the DATA after that update, a round trip on, and the
+  // response ends unreset. A link of 40 ms each way.
+  constexpr duration one_way = milliseconds(40);
+  twin t(sim::link_config{.latency = one_way});
+  REQUIRE(t.started == 0);
+  hello_tls::h2_seen seen;
+  REQUIRE(t.sim.run(
+      hello_tls::h2_frames(t.sim.hosts[3]->net, *t.tls_side, io::ipv4_endpoint{addr(2), 443},
+                           {hello_tls::h2_get("vtr.local", "/big")}, {}, 1, &seen, 1000, 65536),
+      seconds(120)));
+  REQUIRE(seen.h2);
+  CHECK(seen.first(http2::frame_type::rst_stream, 1) == seen.frames.size()); // never reset
+  (void)t.sim.run_until([] { return false; }, milliseconds(400));
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const stream_ops big = ops_of(ops, "I http > 10.0.0.4 GET /big HTTP/2");
+  REQUIRE(big.start.id != 0);
+  REQUIRE(big.ended);
+  std::vector<hello_twin::logged_op> waits;
+  for (const hello_twin::logged_op& op : ops)
+    if (op.id == big.start.id && op.what == log::kind::progress && op.aside)
+      waits.push_back(op);
+  REQUIRE(waits.size() == 2u);
+  CHECK_EQ(waits[0].line, "I http = stream's window, 30.0 s left");
+  CHECK_EQ(waits[1].line, "I http = resumed");
+  CHECK(waits[1].elapsed >= waits[0].elapsed + one_way * 2); // the update's round trip
+  CHECK(waits[1].elapsed <= big.done.elapsed);
+  CHECK(big.done.line.starts_with("I http 10.0.0.4 GET /big HTTP/2 200 "));
+}

@@ -43,6 +43,7 @@
 namespace vtr::web_host {
 
 class connection_watch; // <vtr/web_host/delivery.hpp>
+struct wait_resumed;    // <vtr/web_host/delivery.hpp>
 
 // What a request report is given; every member is called on the server's core.
 template <class E>
@@ -335,6 +336,26 @@ public:
   {
     if (conn_ != nullptr)
       events_->response_written(*conn_, stream);
+  }
+  // Its stream's response waits for flow-control window (http2::window_wait, from the server's
+  // window_waiting), passed to the events (event_log.hpp's, which write it on the request's
+  // operation).
+  template <class Wait>
+  void window_waiting(std::uint32_t stream, const Wait& wait) noexcept
+    requires requires(Events& e, connection_watch& c) { e.window_waiting(c, stream, wait); }
+  {
+    if (conn_ != nullptr)
+      events_->window_waiting(*conn_, stream, wait);
+  }
+  // That wait's end (the server's window_waited), passed on as a wait_resumed. A template
+  // so that the type, declared here alone, is complete where it is called (the events
+  // include delivery.hpp).
+  template <class End = wait_resumed>
+  void window_waited(std::uint32_t stream) noexcept
+    requires requires(Events& e, connection_watch& c) { e.window_waiting(c, stream, End{}); }
+  {
+    if (conn_ != nullptr)
+      events_->window_waiting(*conn_, stream, End{});
   }
   // For an HTTP/3 server's calls (h3_handshakes.hpp's h3_told): the connection the next call
   // serves (null: one the events do not follow) and its stream's held-end key.

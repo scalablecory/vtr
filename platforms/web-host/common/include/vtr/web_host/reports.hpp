@@ -7,6 +7,8 @@
 //                                               operation; `op`, the token it returns, is
 //                                               kept until its end, the next line); a
 //                                               get's lookup adds its cause (dns_hook)
+//   lookup_waiting(op, server, until)           the lookup waits for a server's answer
+//                                               (lookup_waits.hpp; not through dns_hook)
 //   answered(op, name, type, answer)            a lookup's answer (dns::result)
 //   op = handshake_started(peer)                a TLS handshake begins
 //   handshake(op, server_name, alpn)            a TLS handshake that completed
@@ -30,9 +32,10 @@
 //                                               operation held as its parts (operation_parts)
 //   mdns_claim_step(claim, state)               announcing
 //   mdns_probed(claim, round, rounds)           each probe sent
+//   mdns_claim_waiting(claim, until)            the probe interval's timer after a probe
 //   mdns_claimed(claim, hostname, renamed)      serving: the claim's end
 //   mdns_claim_failed(claim, why)               probing again, or no address: its end
-// The mDNS part's observer (mdns_reports.hpp) calls the five only with the event log.
+// The mDNS part's observer (mdns_reports.hpp) calls the six only with the event log.
 //   mdns_addresses(change, hostname)            the addresses the responder advertises changed
 //   ipv6_address(address, usable)               an IPv6 address became usable or went
 //   ipv6_dns(server)                            DHCPv6 named a DNS server (web::ipv6)
@@ -151,6 +154,10 @@ struct events_reports {
   [[nodiscard]] auto lookup_started(const Args&... args) const noexcept {
     return events->lookup_started(args...);
   }
+  template <class Op, class... Args>
+  void lookup_waiting(Op& op, const Args&... args) const noexcept {
+    events->lookup_waiting(op, args...);
+  }
   template <class... Args>
   [[nodiscard]] auto ntp_query_started(const Args&... args) const noexcept {
     return events->ntp_query_started(args...);
@@ -178,6 +185,10 @@ struct events_reports {
   template <class... Args>
   void mdns_probed(operation_parts& claim, const Args&... args) const noexcept {
     events->mdns_probed(claim, args...);
+  }
+  template <class... Args>
+  void mdns_claim_waiting(operation_parts& claim, const Args&... args) const noexcept {
+    events->mdns_claim_waiting(claim, args...);
   }
   template <class... Args>
   void mdns_claimed(operation_parts& claim, const Args&... args) const noexcept {
@@ -291,6 +302,9 @@ template <class Hook, class Events>
   hook.ended = [](void* self, auto& trace, const auto* got) noexcept {
     static_cast<Events*>(self)->fetch_ended(trace, got);
   };
+  hook.connect_waiting = [](void* self, auto& trace, auto until) noexcept {
+    fetch_connect_waiting(*static_cast<Events*>(self), trace, until); // tcp_waits.hpp
+  };
   return hook;
 }
 
@@ -306,6 +320,18 @@ inline constexpr bool reports_anything = !std::is_same_v<Reports, no_reports>;
 // hooks alone (a host's diagnostics) does not give.
 template <class Reports>
 inline constexpr bool reports_events = requires(const Reports& reports) { reports.events; };
+// The type of `Reports`' events pointer (reports_events), or void* for a Reports without one,
+// so that a type naming it builds for every Reports.
+template <class Reports>
+struct reports_events_of {
+  using type = void*;
+};
+// A Reports with events: their pointer's own type.
+template <class Reports>
+  requires reports_events<Reports>
+struct reports_events_of<Reports> {
+  using type = decltype(std::declval<Reports&>().events);
+};
 
 // The fetcher's resolver's report (the header comment): unset, nothing is reported.
 // A lookup's operation crosses it as the token's parts (operation_parts), which the lookup

@@ -3,7 +3,7 @@
 ## Header
 
 Date: 2026-12-19. Author: Codex worker. Task: M5 cold checks bootstrap, under
-[Prepare Tidy's prerequisites](../phase-12g-showcase.md). Branch:
+[Prepare Tidy's prerequisites](../done/phase-12g-showcase.md). Branch:
 `codex/m5-cold-tidy-ci`. Implementation commits: `4010162a`, `2d3c0f12`,
 `4a57cde7`. Lead merge: `e63b3eae`; lead phase/PLAN evidence: `dc38ee93`.
 No merge conflicts or lead code fixes. Main was merged before this review.

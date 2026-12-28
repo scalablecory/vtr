@@ -33,6 +33,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/web/cause.hpp>
 
 namespace vtr::web {
@@ -102,14 +103,20 @@ enum class fetch_step : std::uint8_t {
 // tested before its call, so the type of web::fetcher does not depend on the host's event
 // log. `started` at the get's start, with the cause the handler gave (cause.hpp), the host,
 // port and target; `stepped` at each fetch_step; `ended` once, with what the get gave, or
-// null when it ended by a throw or by its frame's destruction. All noexcept, on the get's
-// core. A fetcher with this hook that was never given one pays a test of `started` per get.
+// null when it ended by a throw or by its frame's destruction; `connect_waiting` when a
+// connect attempt waits for the SYN-ACK, with its retransmission deadline (`until`, on the
+// timers' clock), where the connector offers connect_watched and its streams a watched
+// connect (dns::connector over netstack's: decision 0244 amendment A4). All noexcept, on
+// the get's core. A fetcher with this hook that was never given one pays a test of
+// `started` per get.
 struct fetch_hook {
   void* context = nullptr;
   fetch_trace (*started)(void* context, cause parent, const char* host, std::uint16_t port,
                          std::string_view target) noexcept = nullptr;
   void (*stepped)(void* context, fetch_trace& trace, fetch_step step) noexcept = nullptr;
   void (*ended)(void* context, fetch_trace& trace, const fetched* got) noexcept = nullptr;
+  void (*connect_waiting)(void* context, fetch_trace& trace,
+                          time::instant until) noexcept = nullptr;
 };
 
 // A fetcher that reports nothing (basic_fetcher's default): no hook in the object, no test
@@ -197,6 +204,14 @@ private:
         hook->ended(hook->context, trace, got);
       ended = true;
     }
+    // The watch a watched connect is given (net::tcp_watch: `Wait` is net::tcp_wait, a
+    // template so this header does not include netstack's).
+    template <class Wait>
+    void waiting(const Wait& wait) noexcept {
+      if (hook->connect_waiting != nullptr)
+        hook->connect_waiting(hook->context, trace, wait.until);
+    }
+    void waited() noexcept {}
   };
   using trace_type = std::conditional_t<reports, traced, untraced>;
 
@@ -274,11 +289,16 @@ private:
   };
 
   // The connector's connect for a get: a reported get's operation is its context, when the
-  // connector takes one (dns::connector passes it to its lookups); else none is given.
+  // connector takes one (dns::connector passes it to its lookups); else none is given. A
+  // reported get is also the watch of a connector that takes one (connect_watched), which
+  // must outlive the connect: the get's frame holds it.
   template <class Trace>
-  auto connect_for(const char* host, std::uint16_t port, io::cancel_token stop,
-                   const Trace& trace) {
-    if constexpr (requires { connector_->connect(host, port, stop, cause{trace.trace.id}); })
+  auto connect_for(const char* host, std::uint16_t port, io::cancel_token stop, Trace& trace) {
+    if constexpr (reports && requires {
+                    connector_->connect_watched(host, port, stop, trace, cause{trace.trace.id});
+                  })
+      return connector_->connect_watched(host, port, stop, trace, cause{trace.trace.id});
+    else if constexpr (requires { connector_->connect(host, port, stop, cause{trace.trace.id}); })
       return connector_->connect(host, port, stop, cause{trace.trace.id});
     else
       return connector_->connect(host, port, stop);

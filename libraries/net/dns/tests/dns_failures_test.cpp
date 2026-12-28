@@ -1,6 +1,7 @@
 // A lookup that failed is remembered (RFC 9520 3.2, decision 0236): how long, what ends it, what
 // is no failure, and what a stranger's names can push out. Then how often a server is asked
 // (3.1). On the native stack over a simulated segment.
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -24,6 +25,14 @@ namespace {
 using sockets = net::legacy::udp_socket_source;
 template <std::size_t Slots>
 using slotted = dns::resolver<sockets, exec::executor, Slots>;
+template <class Order>
+using ordered =
+    dns::resolver<sockets, exec::executor, 8, alloc::default_pool, dns::no_streams, Order>;
+
+void each_order(auto check) {
+  check(dns::as_given{});
+  check(dns::silent_last{});
+}
 
 // Host 1 asks hosts 2 and 3, who know www.test and mail.test.
 struct failing_lab {
@@ -118,7 +127,7 @@ TEST_CASE("dns failures: while a lookup goes on failing it is remembered twice a
 }
 
 TEST_CASE("dns failures: a program that asks ten times a second for an hour of failures sends a "
-          "server some 250 queries") {
+          "server some 125 queries") {
   failing_lab t;
   dns::resolver asked(t.source, t.sim.ex, t.pool, t.cfg);
   t.use_servers(asked);
@@ -126,9 +135,9 @@ TEST_CASE("dns failures: a program that asks ten times a second for an hour of f
     CHECK(t.resolve(asked).code == dns::status::server_failure);
     t.wait(milliseconds(100));
   }
-  // Two a lookup: five while the time grows to 30 s, then one in 30 s.
-  CHECK(t.scripts[0].queries >= 240);
-  CHECK(t.scripts[0].queries <= 250);
+  // One a lookup: five lookups while the time grows to 30 s, then one in 30 s.
+  CHECK(t.scripts[0].queries >= 120);
+  CHECK(t.scripts[0].queries <= 125);
 }
 
 TEST_CASE("dns failures: an answer ends the memory, one with TTL 0 too: the next failure is held "
@@ -172,7 +181,7 @@ TEST_CASE("dns failures: flush and set_servers forget a failure, also one of a l
     forget();
     std::optional<dns::result> out; // forgotten while it waits for the last answer
     t.sim.ex.spawn(failing_lab::look(asked, "www.test", dns::type_a, {}, &out));
-    t.wait(milliseconds(590));
+    t.wait(milliseconds(990));
     CHECK(!out.has_value());
     forget();
     t.wait(milliseconds(20));
@@ -286,6 +295,163 @@ TEST_CASE("dns failures: a server is asked three times at most for a lookup, one
   CHECK(t.resolve(asked).code == dns::status::timed_out);
   CHECK_EQ(t.scripts[0].queries, 3u);
   CHECK_EQ(t.scripts[1].queries, 3u);
+}
+
+TEST_CASE("dns failures: a \"no\" of the second server, for want of the first one's word, is held "
+          "as a failure is, whether there is no such name or no address of the kind") {
+  each_order([](auto order) {
+    for (const reply first : {reply::silent, reply::server_failure})
+      for (const bool no_name : {true, false}) {
+        failing_lab t(reply::answer);
+        t.scripts[0].mode = first;
+        t.scripts[1].negative_ttl = 3600;
+        ordered<decltype(order)> asked(t.source, t.sim.ex, t.pool, t.cfg);
+        t.use_servers(asked);
+        const char* const host = no_name ? "nowhere.test" : "www.test";
+        const std::uint16_t type = no_name ? dns::type_a : dns::type_aaaa;
+        std::string held;
+        for (unsigned i = 1; i <= 7; ++i) {
+          const auto said = t.resolve(asked, host, type);
+          CHECK(said.code == (no_name ? dns::status::no_such_name : dns::status::no_data));
+          CHECK(!said.from_cache);
+          held += std::to_string(t.held(said) / 1000) + " ";
+          const auto again = t.resolve(asked, host, type);
+          CHECK(again.code == said.code);
+          CHECK(again.from_cache);
+          CHECK(again.expires == said.expires);
+          CHECK_EQ(t.scripts[1].queries, i);
+          CHECK_EQ(asked.stats().negative_hits, i);
+          t.wait(said.expires - t.sim.ex.now());
+        }
+        CHECK_EQ(asked.stats().failure_hits, 0u);
+        CHECK_EQ(held, std::string("1 2 4 8 16 30 30 "));
+      }
+  });
+}
+
+TEST_CASE("dns failures: a \"no\" held as a failure is kept no longer than its server allows") {
+  each_order([](auto order) {
+    for (const std::uint32_t ttl : {0u, 1u, 3u}) {
+      failing_lab t(reply::answer);
+      t.scripts[0].mode = reply::server_failure;
+      t.scripts[1].negative_ttl = ttl;
+      ordered<decltype(order)> asked(t.source, t.sim.ex, t.pool, t.cfg);
+      t.use_servers(asked);
+      std::int64_t longest = 0;
+      for (int i = 0; i < 4; ++i) {
+        const auto said = t.resolve(asked, "nowhere.test");
+        CHECK(!said.from_cache);
+        longest = std::max(longest, t.held(said));
+        t.wait(said.expires - t.sim.ex.now());
+      }
+      CHECK(longest <= ttl * 1000);
+      CHECK(longest + 10 >= ttl * 1000); // but for the way of the packets
+      if (ttl == 0) {                    // it ends the memory of a failure, as each answer does
+        t.scripts[1].mode = reply::server_failure;
+        CHECK_EQ(t.held(t.resolve(asked, "nowhere.test")), 1000);
+      }
+    }
+  });
+}
+
+TEST_CASE("dns failures: a \"no\" held as a failure ends when a server before the one that said it "
+          "is heard, and not when that one or a later one is") {
+  each_order([](auto order) {
+    failing_lab t(reply::answer);
+    t.scripts[0].hosts[2] = {"inside.test", addr(81), 300};
+    t.scripts[1].negative_ttl = 3600;
+    t.scripts[0].mode = reply::silent;
+    ordered<decltype(order)> asked(t.source, t.sim.ex, t.pool, t.cfg);
+    t.use_servers(asked);
+    CHECK(t.resolve(asked, "inside.test").code == dns::status::no_such_name);
+    CHECK(t.resolve(asked, "mail.test").code == dns::status::ok); // the second's
+    CHECK(t.resolve(asked, "inside.test").from_cache);
+    t.scripts[0].mode = reply::answer;
+    t.scripts[1].mode = reply::silent;
+    // Of two silent servers, or as they were given, the first is asked and heard.
+    CHECK(t.resolve(asked, "www.test").code == dns::status::ok);
+    t.scripts[1].mode = reply::answer;
+    const auto found = t.resolve(asked, "inside.test");
+    CHECK(found.code == dns::status::ok);
+    CHECK(!found.from_cache);
+  });
+}
+
+TEST_CASE("dns failures: other servers, and flush, end a \"no\" that is held as a failure") {
+  each_order([](auto order) {
+    for (const bool by_flush : {false, true}) {
+      failing_lab t(reply::answer);
+      t.scripts[0].mode = reply::server_failure;
+      t.scripts[1].negative_ttl = 3600;
+      ordered<decltype(order)> asked(t.source, t.sim.ex, t.pool, t.cfg);
+      t.use_servers(asked);
+      CHECK(t.resolve(asked, "nowhere.test").code == dns::status::no_such_name);
+      by_flush ? asked.flush() : t.use_servers(asked);
+      const auto again = t.resolve(asked, "nowhere.test");
+      CHECK(!again.from_cache);
+      CHECK_EQ(t.held(again), 1000);
+    }
+  });
+}
+
+TEST_CASE(
+    "dns failures: of two lookups of a name at once the one that was told more is remembered: "
+    "an address before a \"no\" that is not sure, and that before a failure") {
+  using dns::status;
+  // What each is told, and what is remembered.
+  constexpr std::array<std::array<status, 3>, 5> cases{{
+      {status::timed_out, status::no_such_name, status::no_such_name},
+      {status::no_such_name, status::timed_out, status::no_such_name},
+      {status::no_such_name, status::no_such_name, status::no_such_name},
+      {status::ok, status::no_such_name, status::ok},
+      {status::ok, status::timed_out, status::ok},
+  }};
+  for (const auto& [first, second, remembered] : cases) {
+    failing_lab t(reply::silent);
+    t.scripts[1].negative_ttl = 3600;
+    dns::resolver asked(t.source, t.sim.ex, t.pool, t.cfg);
+    t.use_servers(asked);
+    const auto says = [&t](status what) {
+      t.scripts[1].mode = what == status::timed_out ? reply::silent : reply::answer;
+      t.scripts[1].hosts[2] = {what == status::ok ? "new.test" : nullptr, addr(81), 300};
+    };
+    // The one asks the second server last after 800 ms, and the other after 1050.
+    std::array<std::optional<dns::result>, 2> out;
+    t.sim.ex.spawn(failing_lab::look(asked, "new.test", dns::type_a, {}, &out[0]));
+    t.wait(milliseconds(250));
+    t.sim.ex.spawn(failing_lab::look(asked, "new.test", dns::type_a, {}, &out[1]));
+    t.wait(milliseconds(500));
+    says(first);
+    t.wait(milliseconds(275));
+    says(second);
+    REQUIRE(t.sim.run_until([&] { return out[0] && out[1]; }, seconds(5)));
+    CHECK(out[0]->code == first);
+    CHECK(out[1]->code == second);
+    const auto kept = t.resolve(asked, "new.test");
+    CHECK(kept.from_cache);
+    CHECK(kept.code == remembered);
+    if (remembered == status::no_such_name) { // for the second that began with the first of them
+      CHECK(out[0]->expires == out[1]->expires);
+      CHECK(kept.expires == out[0]->expires);
+      t.wait(kept.expires - t.sim.ex.now());
+      CHECK_EQ(t.held(t.resolve(asked, "new.test")), 2000);
+    }
+  }
+}
+
+TEST_CASE("dns failures: a \"no\" that ended long ago begins to be held anew, though a server "
+          "before the one that said it was heard meanwhile") {
+  failing_lab t(reply::answer);
+  t.scripts[0].broken = "nowhere.test";
+  t.scripts[0].hosts[0].ttl = 0; // which takes no place in the memory
+  t.scripts[1].negative_ttl = 3600;
+  dns::resolver asked(t.source, t.sim.ex, t.pool, t.cfg);
+  t.use_servers(asked);
+  CHECK_EQ(t.held(t.resolve(asked, "nowhere.test")), 1000);
+  t.wait(seconds(29));
+  CHECK(t.resolve(asked, "www.test").code == dns::status::ok);
+  t.wait(seconds(3));
+  CHECK_EQ(t.held(t.resolve(asked, "nowhere.test")), 1000);
 }
 
 TEST_CASE("dns failures: a config outside its ranges is refused, and says which field") {

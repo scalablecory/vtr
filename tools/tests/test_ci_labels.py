@@ -209,8 +209,8 @@ class EmptySelections(unittest.TestCase):
         self.fake_ctest(['executor_test'])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(run.run_ctest('linux-tsan'), 0)
-        self.assertEqual(self.calls[-1], ['ctest', '--preset', 'linux-tsan', '--no-tests=error'] +
-                         run.selection('linux-tsan'))
+        self.assertEqual(self.calls[-1], ['ctest', '--preset', 'linux-tsan'] + run.ctest_jobs() +
+                         ['--no-tests=error'] + run.selection('linux-tsan'))
 
     def test_ctest_streamed_prints_and_keeps_the_output(self):
         run.ctest_streamed = self.saved[4]
@@ -226,6 +226,26 @@ class EmptySelections(unittest.TestCase):
                                                           run.Deadline(60), True))
         r = run.stage_preset('linux-tsan', ['-R', 'x'], run.Deadline(60), False)
         self.assertEqual(r.state, 'FAIL')
+
+
+class TestJobs(unittest.TestCase):
+    """A ctest run gets one job per physical core, at most JOBS: two tests on one core's
+    threads are slower each than one each, and 8 at once timed out the last line's
+    whole-tree heaviest on a 4-core, 8-thread machine."""
+
+    def test_one_job_per_physical_core_at_most_the_jobs(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, 'cpuinfo')
+            path.write_text(''.join('processor\t: %d\nphysical id\t: %d\ncore id\t\t: %d\n\n'
+                                    % (n, 0, n % 2) for n in range(4)))  # 2 cores, 4 threads
+            self.assertEqual(run.physical_cores(str(path)), 2)
+            path.write_text('processor\t: 0\n\n')  # a kernel that names no cores
+            self.assertIsNone(run.physical_cores(str(path)))
+        self.assertIsNone(run.physical_cores('/nonexistent/cpuinfo'))
+        with mock.patch.object(run, 'JOBS', 8):
+            for cores, words in ((2, ['-j', '2']), (16, ['-j', '8']), (None, [])):
+                with mock.patch.object(run, 'physical_cores', lambda cores=cores: cores):
+                    self.assertEqual(run.ctest_jobs(), words)
 
 
 if __name__ == '__main__':

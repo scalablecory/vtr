@@ -548,7 +548,17 @@ bool host<B, Dma>::service_channel(unsigned c) noexcept {
   // A halt this driver asked for ends the transfer (the core let go of the buffer),
   // unless the transfer had completed first (a bulk or interrupt transfer: its data is
   // delivered; a control stage that completed is still cut short).
-  if (ch.halting &&
+  // A packet known to be lost is told even so.
+  const bool polled =
+      ch.stage == stage_kind::transfer && ch.in && p.type == usb::transfer_type::interrupt;
+  const auto what = pkts != 0                          ? detail::heard::packet
+                    : (hcint & bits::hcint_stall)      ? detail::heard::halted
+                    : (hcint & bits::hcint_xacterr)    ? detail::heard::unknown
+                    : (hcint & bits::hcint_datatglerr) ? detail::heard::other_pid
+                    : (hcint & bits::hcint_nak)        ? detail::heard::nothing
+                                                       : detail::heard::unknown;
+  const bool packet_lost = polled && detail::judge(p, what);
+  if (ch.halting && !packet_lost &&
       (ch.lost || ch.stage != stage_kind::transfer || !(hcint & bits::hcint_xfercompl))) {
     if (ch.stage == stage_kind::transfer && ch.in)
       t.buffer.commit(std::min(moved, t.buffer.tailroom()));
@@ -620,9 +630,12 @@ bool host<B, Dma>::service_channel(unsigned c) noexcept {
     ++stats_.ahb_errors;
   } else if (hcint & bits::hcint_datatglerr) {
     ++stats_.toggle_errors;
+    if (polled && what == detail::heard::other_pid && !packet_lost)
+      e = io::error::timed_out; // the last packet once more
   } else if (hcint & bits::hcint_frmovrun) {
     ++stats_.frame_overruns;
-    e = io::error::timed_out;
+    if (!polled) // nothing says that the device was not asked
+      e = io::error::timed_out;
   } else {
     ++stats_.transaction_errors;
   }

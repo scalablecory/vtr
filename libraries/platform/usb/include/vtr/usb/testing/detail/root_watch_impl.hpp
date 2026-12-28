@@ -46,9 +46,16 @@ watch_case<Bed>::watch_case(Bed& b) : bed(&b), watcher(b.controller(), b.ex, sin
 
 template <class Bed>
 watch_case<Bed>::~watch_case() {
+  end();
+}
+
+template <class Bed>
+bool watch_case<Bed>::end() {
   stop.request_cancel();
   linger = {};
-  go(milliseconds(2000));
+  for (int ms = 0; ms < 2000 && !all_ended(); ++ms)
+    go(1);
+  return all_ended();
 }
 
 template <class Bed>
@@ -91,9 +98,11 @@ void watch_case<Bed>::go(time::duration span, Each each) {
     progress |= bed->ex.run_ready(64) > 0;
     progress |= bed->poll();
     if constexpr (requires { Bed::turn; }) {
-      while (bed->ex.run_ready(64) > 0) {
-      }
-      bed->world.wait(bed->ex.now() + Bed::turn);
+      while (bed->ex.run_ready(64) > 0)
+        progress = true;
+      const time::instant now = bed->ex.now(), next = now + Bed::turn;
+      bed->world.wait(progress ? next
+                               : std::clamp(bed->ex.next_timer(), next, now + milliseconds(1)));
       continue;
     }
     if (progress && ++spins < 100'000)
@@ -170,6 +179,7 @@ std::string watch_on(Make& make, const std::string& name, Body body) {
   const auto bed = make();
   watch_case<typename std::invoke_result_t<Make&>::element_type> x(*bed);
   body(x);
+  x.expect(x.end(), "a stop ends run()");
   unsigned collisions = 0;
   for (const auto& d : x.devices)
     collisions += d.collisions;
@@ -434,6 +444,31 @@ void halted(Case& x, int runs, std::int64_t at) {
   x.expect(x.count(told_event::failed, 0) == 0, "and no device is blamed");
 }
 
+template <class Case>
+void nothing_after(Case& x, int runs, std::int64_t at, bool halts) {
+  x.start(runs);
+  x.plug(0);
+  x.go(at);
+  if (halts)
+    x.bed->halt();
+  else
+    x.stop.request_cancel();
+  for (int ms = 0; ms < 1000 && !x.all_ended(); ++ms)
+    x.go(1);
+  x.expect(x.all_ended(), "run() ends");
+  const std::size_t told = x.events.size();
+  const unsigned asked = x.devices[0].seen;
+  const auto tries = x.watcher.stats().tries;
+  x.expect(x.bed->ex.next_timer() == time::instant::max(), "no timer is left after run()");
+  x.unplug(0); // news, for whoever still looks
+  x.go(1000);
+  x.plug(0);
+  x.go(1000);
+  x.expect(x.events.size() == told, "the sink is told nothing after run()");
+  x.expect(x.devices[0].seen == asked && x.watcher.stats().tries == tries,
+           "no device is asked after run()");
+}
+
 template <class Empty, class Case>
 bool no_frames(Case& x, int runs, int at, bool going) {
   x.start(runs);
@@ -507,11 +542,15 @@ std::string root_watch_contract(Make make, int runs) {
     on("a stop at " + std::to_string(at), [&](auto& x) { detail::stopped(x, runs, at); });
     on("a halt at " + std::to_string(at), [&](auto& x) { detail::halted(x, runs, at); });
   }
+  // The other cases end with their run()s, and see nothing that comes later.
+  for (const bool halts : {false, true})
+    for (const std::int64_t at : {50, 150, 200, 500})
+      on("after a run that ended at " + std::to_string(at),
+         [&](auto& x) { detail::nothing_after(x, runs, at, halts); });
   for (const bool going : {false, true}) {
-    constexpr int apart = requires { bed_type::turn; } ? 7 : 1; // such a bed has many turns
     bool reached = true;
     int at = 0;
-    for (; reached && failed.empty(); at += apart)
+    for (; reached && failed.empty(); ++at)
       on("no frames from turn " + std::to_string(at) + (going ? " of a loss" : " of a try"),
          [&](auto& x) { reached = detail::no_frames<Empty>(x, runs, at, going); });
     if (failed.empty() && at < 50)

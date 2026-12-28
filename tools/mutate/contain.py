@@ -72,7 +72,9 @@ def stop(*_):
 
 
 def descendants():
-    """The PIDs of the processes below this one that have not ended."""
+    """The PIDs of the processes below this one that are still in /proc: the living and
+    the zombies not yet reaped (end_descendants reaps those before it returns, so that
+    nothing of a command is found in /proc once its run has ended)."""
     children = {}
     for d in os.listdir('/proc'):
         if d.isdigit():
@@ -87,7 +89,7 @@ def descendants():
     while todo:
         for pid, state in children.get(todo.pop(), ()):
             todo.append(pid)
-            if state not in 'ZX':
+            if state not in 'X':
                 out.append(pid)
     return out
 

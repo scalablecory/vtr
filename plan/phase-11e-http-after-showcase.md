@@ -50,3 +50,12 @@ permessage-deflate follows 12d's `compress`.
 - From phase 11, A bound on a connection no request uses, and what QUIC's own stream buffer holds of a response timed:
   - [ ] Many addresses that each take a little before every stall deadline still
         hold every slot (no minimum rate; a bound between writes, as nginx's).
+- From phase 12g, what a live operation waits on:
+  - [ ] HTTP/3 flow-control credit: partial, not built. The route, agreed with
+        the lead:
+        - a quic accessor for a stream's send credit, stream versus connection
+          (quic tells only `unacknowledged(id)`);
+        - a "no progress across a sweep" rule, so that there is one record per
+          wait (`expire_stalled` restarts its deadline at every octet taken);
+        - the server comparing before and after per stream, so that no field is
+          added to `stall_sweep` for HTTP/3 users who do not want it.

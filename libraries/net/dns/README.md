@@ -10,9 +10,9 @@ recursive resolver or a server. [USAGE.md](USAGE.md) shows it in use.
 
 - The message codec (RFC 1035): names with bounded compression, questions, records, a
   bounds-checked writer.
-- A resolver asking up to three servers in turn, each query on a fresh socket on a random
-  ephemeral port with a random ID (RFC 5452), with positive and negative caching, and a
-  failed lookup remembered for a while (RFC 9520).
+- A resolver asking up to three servers in turn, each question on a fresh socket on a
+  random ephemeral port with a random ID (RFC 5452), with positive and negative caching,
+  and a failed lookup remembered for a while (RFC 9520).
 - Optional TCP retry of a truncated answer (RFC 7766) through a stream source; without
   one, none of its code or fields.
 - A connect by name: over IPv4 the name's addresses tried in turn, over a dual-stack
@@ -30,7 +30,8 @@ API:
   `status` with `describe`, `family`,
   `named_endpoint` (a service's endpoint by name), `named_pool` (every address of a name,
   an NTP pool's), `located_set`, `dns::build_query`, `dns::parse_response`.
-- `vtr/dns/server_order.hpp`: `as_given` and `silent_last`, the resolver's `Order`.
+- `vtr/dns/server_order.hpp`: `as_given`, `silent_last` and `silent_last_renewed`,
+  the resolver's `Order`.
 - `vtr/dns/hosts.hpp`: `find_in_hosts`, `known_here`. `vtr/dns/hosts_table.hpp`:
   `hosts_table`, for a long text.
 - `vtr/dns/search_list.hpp`: `search_list`. `vtr/dns/either_family.hpp`:
@@ -61,8 +62,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
   stream source concepts, `named_endpoint`, `named_pool`, declared with their contracts.
 - `include/vtr/dns/detail/resolver_impl.hpp`: the bodies of `parse_response` and of
   `resolver`'s, `named_endpoint`'s and `named_pool`'s member functions.
-- `include/vtr/dns/detail/in_turn_impl.hpp`: the round over the servers of a resolver with
-  `silent_last`.
+- `include/vtr/dns/detail/in_turn_impl.hpp`: a lookup, which asks the servers in turn.
+- `include/vtr/dns/detail/next_question.hpp`: `step_after`, the rule that says whom a
+  lookup asks next, and what a "no such name" is worth.
 - `include/vtr/dns/server_order.hpp`: `silent_last`, which of its servers were silent.
 - `include/vtr/dns/host_text.hpp`: `host_text`, a name copied at the call, or made of a
   short one and a suffix.
@@ -98,16 +100,17 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
 
 ## Ownership, cancellation, allocation
 The resolver borrows the socket source, timer service and buffer pool (and the stream
-source, with TCP); a socket lives for one query, a TCP connection for one retry, and its
-lease holds the query and then the answer. A canceled token ends the lookup's wait at once
-(the send and the receive both take it), and the lookup returns `status::canceled`. It
-allocates nothing but its coroutine frames. The connector borrows the resolver, the stream
-source and the timer service. A dual-stack connect owns its lookups and attempts: their
-state is in its frame, it cancels them once the race is over (or the caller's token is),
-and returns only after each has ended, so a canceled attempt's socket is closed after its
-terminal completion and a stream that connected after the win is closed by the connect. It
-must be awaited to its end (destroying it while children run is a contract violation,
-asserted).
+source, with TCP); a socket lives until its question has a reply, another server is asked
+or the lookup ends, and a lookup has one at a time; a TCP connection lives for one retry.
+A lease holds the query and then the answer. A canceled token ends the lookup's wait at
+once (the send and the receive both take it), and the lookup returns `status::canceled`.
+It allocates nothing but its coroutine frames. The connector borrows the resolver, the
+stream source and the timer service. A dual-stack connect owns its lookups and attempts:
+their state is in its frame, it cancels them once the race is over (or the caller's token
+is), and returns only after each has ended, so a canceled attempt's socket is closed after
+its terminal completion and a stream that connected after the win is closed by the
+connect. It must be awaited to its end (destroying it while children run is a contract
+violation, asserted).
 
 A resolver and a connector serve any number of coroutines of one thread at once, and have
 no locks for a second one.
@@ -116,7 +119,12 @@ no locks for a second one.
 `resolve(host, family)` asks for A or AAAA records. It copies the name at the call and
 takes a limit, a cancel token or both; `timed_out` is the limit's end.
 `resolve(host, type, token)` is the form that `connector` calls: it reads the name at the
-`co_await`.
+`co_await`. `resolve(host, type, token, watch)` is the same, and `watch` (a
+`lookup_watch`) is told what the lookup waits on (decision 0244 amendment A4): each
+server's answer and the deadline armed for it, as a `lookup_wait`, once the query has left
+over UDP, and each wait's end. A host shows them as "answer from 10.0.0.1, 2.0 s left".
+Only a lookup given a watch holds one in its frames, and nothing is stored in the
+resolver.
 
 - An address as the host ("192.0.2.1", "2001:db8::1") is its own answer for its type,
   `max_ttl` long, and no data for the other (RFC 1123 2.1): no server is asked, or needed.
@@ -124,9 +132,13 @@ takes a limit, a cancel token or both; `timed_out` is the limit's end.
 - Otherwise each server set by `set_servers` is asked in order, each with its own socket,
   so its own ephemeral port drawn at random by the socket source, and a random ID (RFC
   5452 9.2, 10; from a generator keyed by `config::seed`, which has no default), waiting
-  `timeout` (2 s), doubling every round, for `attempts` (2) rounds, three at most (RFC
-  9520 3.1; a server given twice counts as one). Every receive has its deadline (arming
-  one cannot fail, decision 0093).
+  `timeout` (2 s) in the first round and twice that in each later one, for `attempts` (3)
+  rounds, the most that RFC 9520 3.1 allows (a server given twice counts as one). So a
+  lone silent server costs 10 s, and each further one as much. Every receive has its
+  deadline (arming one cannot fail, decision 0093).
+- A server that has not replied and is the next to be asked, as a lone one is, gets the
+  same packet again: same socket, same ID. So its answer to the first packet counts when
+  it comes after the second was sent.
 - An answer counts only from the address and port the query went to (the server's
   configured port, 53 when given as 0), with the ID and question repeated (RFC 5452 9.1).
 - SERVFAIL, REFUSED, FORMERR or NOTIMP moves to the next server, as does an empty NOERROR
@@ -134,6 +146,31 @@ takes a limit, a cancel token or both; `timed_out` is the limit's end.
   server that does not recurse (RA clear: a lame server; RFC 2308 2.2, RFC 1034 5.3.3). An
   empty NOERROR without an SOA or NS records from a recursive server is no data (RFC 2308
   2.2, type 3), not cached.
+- A lookup fails when no server of the list as it is now may still say something. One that
+  replied with a failure is asked again only when another was silent since: at once it
+  would say the same. So servers that all replied with one end it `server_failure`.
+- "No such name", or no address of the kind, is sure only when the first server of the
+  list said it: a company's first server knows names that its second does not. When
+  another one says it, a server before that one is asked first when it has not been, or
+  once more when it was silent. When it failed, or was silent to the end, the no is given,
+  and held as a failure is (below): for `failure_ttl` (1 s), doubling to `max_failure_ttl`
+  (30 s) while the name is asked for again, and never longer than the no's own time. One
+  that is known as silent at that moment is not asked for it, and the no is given at once
+  and held so too; for `as_given` that is one that missed a question of this lookup. The
+  no ends early when a server before the one that said it answers any question, and with
+  `set_servers` and `flush`.
+
+  What a program meets while the first server is dead: with `as_given` a name that does
+  not exist, and the IPv6 address of a name that has none, cost 2 s when they are asked
+  for, then nothing for 1, 2, 4, 8, 16 and at last 30 s, and 2 s again. A program that
+  asks once a second for an hour sends 117 questions to each server. With `silent_last`
+  such a question goes to the second server at once and takes no time.
+- A server that no query can be sent to, for want of a way there, costs no time: the next
+  one is asked at once. Only a round of which no query could leave takes its 2 or 4 s.
+- A lookup sees each `set_servers` before its next question: a server that is new comes
+  next, with three questions of its own; one that is gone is asked no more, and what it
+  said does not count; with none it goes on with those that it has. Nine questions are the
+  most.
 - No socket or no buffer, at any step, ends the lookup at once with `no_resources`, and no
   further server is asked (decision 0124 item 3); counted as `no_socket` and `no_buffer`.
 - CNAME chains in the answer are followed (up to eight links; an answer with a loop or a
@@ -156,11 +193,9 @@ takes a limit, a cancel token or both; `timed_out` is the limit's end.
 
 With `silent_last` as its `Order` a resolver asks the servers in another order when one is
 dead: after two questions in a row without a reply a server is asked last for five
-minutes, then one lookup tries it in its place. "No such name" from a server that stands
-in for a silent earlier one is given and not remembered, because the earlier one may know
-more. When all are silent the order is the given one. A server that no query can be sent
-to, for want of a way there, costs no time: the next one is asked at once. Only a round of
-which no query could leave takes its 2 or 4 s. `set_servers` and `flush` forget it.
+minutes, then one lookup tries it in its place. When all are silent the order is the given
+one. `flush` forgets which were silent; `set_servers` keeps it of those that stay.
+`silent_last_renewed` has `look_before_each` too, for whoever must look for the servers.
 With `as_given`, the default, none of this is in the program.
 
 `known_here(name, family, hosts, now)` answers what no server is asked for, in this order:
@@ -228,6 +263,11 @@ chosen at compile time) it is Happy Eyeballs (RFC 8305):
 - NXDOMAIN or a bad name with no address yet ends it at once (RFC 8020). With no address
   the status is the first failed lookup's (AAAA's before A's), or `name_not_found` when
   each said the name has none (`local_name` for one under `.local`).
+
+Over IPv4, `connector::connect_watched(host, port, token, watch)` is `connect` with
+`watch` given to each attempt's connect, for a stream source that takes one (netstack's
+`tcp_stream_source`, whose `net::tcp_watch` is told the wait for the SYN-ACK and its
+deadline). The dual-stack race takes no watch.
 
 ### Errors
 `resolver::resolve` returns every outcome as a `status` in its `result`, and
@@ -322,17 +362,22 @@ Count other than one.
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
-contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (11 cases) takes
+contracts, the parser's limits, `named_pool`, and a watched lookup's waits.
+`dns_exhaustion_test` (12 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
-their types. `dns_failures_test` (14 cases) checks what is remembered of a failure and for
-how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
-its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
-`dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
-`dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
+their types. `dns_failures_test` (20 cases) checks what is remembered of a failure, and of
+a "no" that is not sure, and for how long, and the config's ranges. `dns_sweep_test` (9
+cases) stops a lookup, or changes its servers, at every 5 ms; destroys its task at every
+10; refuses each frame; floods it with forgeries; asks for a year; and cuts an answer that
+comes late. `dns_late_test` (4 cases) has a slow server and a silent one: late answers,
+and the waits. `dns_order_test` (35 cases) lets servers die, come back and change under
+`silent_last`, `dns_rule_test` (3 cases) compares what a lookup says with a plain model
+over 52,871 cases of what two and three servers do, how their list changes and who else
+asks, `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 `dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
-(18 cases) connects by name over IPv4, `dns_connect_dual_test` (27 cases) over dual-stack
+(19 cases) connects by name over IPv4, a watched connect's watch told the SYN-ACK's wait, `dns_connect_dual_test` (27 cases) over dual-stack
 streams, with the races over timed lookups and simulated connections, and in each a
 connect's context given to its lookups; `dns_happy_eyeballs_test` (15 cases) checks the
 decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,

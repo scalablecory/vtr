@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `legacy_stream_source::connect(to, token, watch)`, the old form of a source's
+  connect that takes a watch (netstack's `tcp_stream_source` and `net::tcp_watch`), for a
+  source that has one.
+Usage guide unchanged: a pass-through for a source's own overload.
 - Added (decision 0265): `must(request)` (`must.hpp`), for a request whose failure ends
   the task. It throws `canceled` and `no_buffer_space` too, and gives a `finished<T>`,
   whose value and buffer are there.

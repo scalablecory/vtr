@@ -319,6 +319,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
           capture on the switch would tell.
   - [x] The runner's `screenshot` keeps Hyper-V's picture, and `hv_run.py` makes a PNG file of
         it: the whole length in four bytes, then the pixels (`tools/hyperv/README.md`).
+- From phase 12g, netvsc's idle waits timed:
+  - [ ] netvsc's loop times its idle waits too, but no QEMU test runs it (QEMU offers
+        no network adapter on its VMBus): its mutation entry is an expected
+        survivor in `platforms/hyperv-x86_64/tests/mutations.json`.
 
 ## Windows I/O backends (from phase 11c)
 

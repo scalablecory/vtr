@@ -32,7 +32,11 @@ name, type and value. [USAGE.md](USAGE.md) shows it in use.
   its `aside` a progress record the console prints only with `console_options::asides`
   (a feed's), for a step too frequent for the console's reader. The logger's `aside_at`
   makes an event that is an aside, stamped with the instant it is given: a step taken
-  before the logger could record it (a host's boot steps, category `boot`).
+  before the logger could record it (a host's boot steps, category `boot`). Its `wait` is
+  an aside marked `site::wait` naming what it waits on now (decision 0244 A4), with a
+  deadline (the record carries the time left at its instant, `record::wait_left`) or an
+  amount its message names, and `waited` its end: a sink that draws the line counts
+  down at each paint; the console prints neither, a feed prints `= #41 ..., 1.8 s left`.
 - Compile-time filtering: a level below `min_level`, a category `enabled<C>` refuses, or
   a logger with no sink costs no code at the call site (a footprint gate proves it); an
   operation whose start is compiled out is an empty token that writes nothing.
@@ -241,6 +245,9 @@ the wait, and unregistered however the wait ends.
   `__int128` is refused.
 - `log_operation_test`: an operation's records and what ties them, its token's ends, a
   drop while it is open, the run-time levels, and the console's operation lines.
+- `log_wait_test`: a wait's deadline as the time left, an amount, a past deadline, its
+  end, the feed's lines and none on the console, and nothing from a closed, off or
+  compiled-out token.
 - `log_refused_0` to `_9`: a malformed message, and an operation's message of six fields,
   do not compile.
 - `log_call_site_footprint`: a compiled-out call, and a compiled-out operation's start,

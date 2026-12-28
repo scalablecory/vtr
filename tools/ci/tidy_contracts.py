@@ -36,6 +36,33 @@ def dependency_fingerprint(test, bdir, definer, fingerprint, stat):
             [(f, stat(f)) for f in responses])
 
 
+def absent(bdir, sources):
+    """[(source, path)] of SOURCES (repository-relative) absent from BDIR's compile
+    database, PATH its real path."""
+    with open(os.path.join(bdir, 'compile_commands.json')) as stream:
+        compiled = {os.path.realpath(os.path.join(e['directory'], e['file']))
+                    for e in json.load(stream)}
+    root = os.path.dirname(os.path.dirname(bdir))
+    out = []
+    for source in sources:
+        path = os.path.realpath(os.path.join(root, source))
+        if path not in compiled:
+            out.append((source, path))
+    return out
+
+
+def owners_of(path, tests):
+    """The tests taking PATH as an absolute argument: those that compile it themselves."""
+    return [t for t in tests if path in
+            [os.path.realpath(a) for a in t.get('command', []) if os.path.isabs(a)]]
+
+
+def required(bdir, sources, tests):
+    """The names of the tests that compile SOURCES absent from BDIR's compile database:
+    ast_sources' prerequisite, every test taking one of them as an argument."""
+    return {t['name'] for _, path in absent(bdir, sources) for t in owners_of(path, tests)}
+
+
 def ast_sources(bdir, sources, test_units, ledger):
     """Return AST sources and the count of current, passed compiler contract tests.
 
@@ -43,11 +70,7 @@ def ast_sources(bdir, sources, test_units, ledger):
     argument to declare ownership with a compiler-contract label. The normal test stage
     executes these tests; its dependency-aware ledger must be current before tidy.
     """
-    with open(os.path.join(bdir, 'compile_commands.json')) as stream:
-        compiled = {os.path.realpath(os.path.join(e['directory'], e['file']))
-                    for e in json.load(stream)}
-    root = os.path.dirname(os.path.dirname(bdir))
-    missing = [s for s in sources if os.path.realpath(os.path.join(root, s)) not in compiled]
+    missing = absent(bdir, sources)
     if not missing:
         return sources, 0
     result = subprocess.run(['ctest', '--show-only=json-v1'], cwd=bdir,
@@ -57,10 +80,8 @@ def ast_sources(bdir, sources, test_units, ledger):
     tests = json.loads(result.stdout)['tests']
     fingerprints = dict(test_units('linux-clang', []) or [])
     covered = set()
-    for source in missing:
-        path = os.path.realpath(os.path.join(root, source))
-        owners = [t for t in tests if path in
-                  [os.path.realpath(a) for a in t.get('command', []) if os.path.isabs(a)]]
+    for source, path in missing:
+        owners = owners_of(path, tests)
         if not owners:
             raise ValueError('no compile command or compiler contract for ' + source)
         for test in owners:
@@ -76,4 +97,4 @@ def ast_sources(bdir, sources, test_units, ledger):
                     ledger.data.get(name, {}).get('outcome') != 'passed'):
                 raise ValueError('compiler contract not current: ' + name + '; run linux-clang')
             covered.add(name)
-    return [s for s in sources if s not in missing], len(covered)
+    return [s for s in sources if s not in {source for source, _ in missing}], len(covered)

@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `stack::tcp_connect(to, token, watch)`, `tcp_stream::write(lease, token, option,
+  watch)` (and `tcp6_stream`'s), `tcp_stream_source::connect(to, token, watch)` and
+  `tcp_stream::send_wait()` (`tcp_waits.hpp`: `tcp_wait`, `tcp_watch`), which tell what a
+  connect or write waits on and until when (decision 0244 amendment A4).
+Usage guide unchanged: the guide's programs show no waits; the forms without a watch are
+as before.
+- `udp_socket` and `udp6_socket` moved, unchanged, from `stack.hpp` into
+  `udp_sockets.hpp`, which `stack.hpp` includes: a program that includes `stack.hpp` sees
+  no change.
+Usage guide unchanged: the guide includes `stack.hpp`, which still gives both sockets.
+
 - Changed: an ICMP or ICMPv6 error quoting an echo request reaches the pings through the
   waiting awaiter's hooks (`detail::echo_hooks`, filled by `echo_code` in
   `src/stack_echo.cpp`), so `on_icmp_error` and `on_icmp6_error` of a composition that

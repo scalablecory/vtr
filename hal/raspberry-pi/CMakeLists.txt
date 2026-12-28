@@ -37,6 +37,9 @@ endif()
 vtr_test(NAME raspberry_pi_parcels_test SOURCES tests/raspberry_pi_parcels_test.cpp
   examples/parcel_bench.hpp examples/parcel_counter.hpp
   DEPS raspberry-pi executor pools simulation)
+vtr_test(NAME raspberry_pi_random_scans_test SOURCES tests/raspberry_pi_random_scans_test.cpp
+  examples/parcel_bench.hpp
+  DEPS raspberry-pi executor pools simulation)
 vtr_test(NAME raspberry_pi_scale_test SOURCES tests/raspberry_pi_scale_test.cpp
   examples/parcel_bench.hpp examples/scale_display.hpp
   DEPS raspberry-pi executor pools simulation)
@@ -57,6 +60,9 @@ vtr_example(NAME parcel_counter SOURCES examples/parcel_counter.cpp examples/par
 vtr_example(NAME scale_display SOURCES examples/scale_display.cpp examples/scale_display.hpp
   examples/parcel_bench.hpp
   DEPS raspberry-pi executor pools simulation OUTPUT examples/scale_display.out)
+vtr_example(NAME parcel_scale SOURCES examples/parcel_scale.cpp examples/parcel_scale.hpp
+  examples/parcel_bench.hpp
+  DEPS raspberry-pi executor pools simulation OUTPUT examples/parcel_scale.out)
 vtr_example(NAME raspberry_pi_guard SOURCES examples/raspberry_pi_guard.cpp
   DEPS raspberry-pi executor simulation OUTPUT examples/raspberry_pi_guard.out)
 # Booted by kernel_guides_desk_qemu and kernel_guides_library_qemu (platforms/aarch64-kernel).

@@ -187,29 +187,40 @@ private:
 };
 
 // The DHCP host of a service set with web::event_log: `Base` (console_dhcp_host or
-// link_local_dhcp_host) following the client's exchange (dhcp::state_host), each change
-// passed to the event-log part once it is built (report_to; until then, none is). The set
-// names it as its dhcp_host only with the event log, so other images build no call.
+// link_local_dhcp_host) following the client's exchange (dhcp::state_host) and what it
+// waits on (dhcp::wait_host), each passed to the event-log part once it is built (report_to;
+// until then, none is). The set names it as its dhcp_host only with the event log, so other
+// images build no call.
 template <class Base>
 class reported_dhcp_host : public Base {
 public:
   using changed_fn = void (*)(void* target, dhcp::state from, dhcp::state to,
                               io::ipv4_address address) noexcept;
+  // A wait that starts.
+  using waits_fn = void (*)(void* target, const dhcp::wait& started) noexcept;
   // `st` must outlive this.
   explicit reported_dhcp_host(net::stack& st) noexcept : Base(st) {}
-  // Where the changes go from now on; `target` must outlive the client's run.
-  void report_to(void* target, changed_fn changed) noexcept {
+  // Where the changes and waits go from now on; `target` must outlive the client's run.
+  void report_to(void* target, changed_fn changed, waits_fn waits) noexcept {
     target_ = target;
     changed_ = changed;
+    waits_ = waits;
   }
   void state_changed(dhcp::state from, dhcp::state to, io::ipv4_address address) noexcept {
     if (changed_ != nullptr)
       changed_(target_, from, to, address);
   }
+  void waiting(const dhcp::wait& started) noexcept {
+    if (waits_ != nullptr)
+      waits_(target_, started);
+  }
+  // A wait's end: the state change that ends it reports itself (state_changed).
+  void waited() noexcept {}
 
 private:
   void* target_ = nullptr;       // the event-log part; set by report_to
-  changed_fn changed_ = nullptr; // its hook; null until report_to
+  changed_fn changed_ = nullptr; // its hooks; null until report_to
+  waits_fn waits_ = nullptr;
 };
 
 // The DHCP client over the host `Host` (console_dhcp_host or link_local_dhcp_host).

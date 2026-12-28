@@ -215,17 +215,51 @@ The order is the close-out's ("Limitations and recommended order of further work
     - [ ] The owner has not heard the library's own yellow, orange and red.
     - [ ] The phase and a gain that follows the level were never measured on the unit; the
           next item has it.
-  - [ ] Measure the owner's own ZOs. The owner (2026-12-25): "i still have my ZO devices and
-        could attach them on a local loopback (line out -> zo -> line in) on the PC for
-        comparison. not immediately, but down the road." It waits for them to connect one.
-        To have ready by then (Claude's list): one WAV of test signals and a program that
-        reads the recording of it, both tried on a simulated device first. The signals:
-        sweeps at several levels for magnitude and phase; steady tones at 30, 60 and 1000 Hz
-        at several levels, for harmonics and for a gain that depends on the level; two tones
-        at once; bursts of bass; silence, for noise; a passage of music. The order: the
-        loopback without a device first, then the ZO2 2.3 at steps 1, 4, 8, 16 and 32, then
-        the ZO3 at like settings, each with headphones on a splitter as the load and without.
-        The owner starts each playback, or allows it for that session.
+  - [ ] Measure the owner's own ZOs. The owner (2026-12-25): "i still have my ZO devices
+        and could attach them on a local loopback (line out -> zo -> line in) on the PC
+        for comparison. not immediately, but down the road." It waits for them to connect
+        one. The first list of what to have ready (Claude's; the kit below has replaced
+        it): one WAV of test signals and a program that reads the recording of it, both
+        tried on a simulated device first. The signals: sweeps at several levels for
+        magnitude and phase; steady tones at 30, 60 and 1000 Hz at several levels, for
+        harmonics and for a gain that depends on the level; two tones at once; bursts of
+        bass; silence, for noise; a passage of music. The order: the loopback without a
+        device first, then the ZO2 2.3 at steps 1, 4, 8, 16 and 32, then the ZO3 at like
+        settings, each with headphones on a splitter as the load and without. The owner
+        starts each playback, or allows it for that session.
+    - [x] The kit is written and tried on simulated devices
+          (`research/projects/smartvektor/measuring_kit/README.md`; the design is
+          `plan/adhoc/scratch-measuring-kit.md`). Claude's design: one program for the
+          evening, whose end is the owner's song through the unit, through Contour and
+          plain, to change while it plays.
+    - [ ] The evening itself: the owner starts `measure.exe`. The WASAPI part
+          (`windows_card.hpp`) was compiled and linked and has never run, so its first run
+          is theirs.
+    - [ ] The unit under the headphones' load. The kit measures into a line input alone: a
+          splitter would have put headphones into the unit while the test plays, and the
+          kit never plays with headphones on. A resistor of the headphones' impedance in
+          their place would tell most of it (Claude's idea).
+    - [x] Three blind trials by another author. In the last one, of 18 devices with new
+          numbers 15 were told right, 2 wrong and 1 in a way that misleads; 14 plain ones
+          were all called plain; of six kinds that the kit had never met none was fully
+          right. They are known now, the kit was mended with them, and its tests
+          try them all. What it cannot tell stands on its page.
+    - [ ] A gain that rises a little after a long silence is told as "changes slowly",
+          with a used battery and a cold start as other reasons: the signal has only one
+          long silence. A second one near its end would tell them apart.
+    - [ ] Noise that comes with loud sounds alone is not told from the trace of a gain
+          that moves, when a device has both; the kit says so.
+    - [ ] An echo is called a plain filter, which is true and misleads; clicks and short
+          breaks from a worn plug may get any name; a narrow peak in the bass may be 2 dB
+          higher than drawn. The page says all three.
+    - [ ] After the evening, the kit's `fourier.hpp`, `sweep.hpp` and `between.hpp` become
+          libraries (Claude's names: `signal-spectrum`, `signal-response`; `between` may
+          be a way into `signal-resample`), with an example for anybody who has a sound
+          device. Learned here: a response in the bass needs seconds of window, and the
+          treble a short one, or noise covers it; the clock of two devices must be taken
+          out before anything is subtracted, but a clock fitted through marks takes a
+          device's own changes for a clock; a verdict needs what is left over, not only
+          signs.
   - [ ] The treble knob's reference is the owner's ZO FS (2026-12-26: "that review is for
         the ZO2. i also have a ZO FS."). By its guide it has separate bass and treble
         settings; the ZO2 2.3 has no treble control. Until it is measured, the shape of

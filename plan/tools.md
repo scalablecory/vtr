@@ -545,6 +545,10 @@ Done:
 
 ## B. check.py test, build and list
 
+- [ ] **B62.** `check.py test --users NAME` runs the tests of what uses a component, those
+  that count its messages on the wire always among them. `list --users dns` does not name
+  `hello_web_now_linux`, which was red for two hours after a change to `dns`. (From the
+  self-review of what 300 bad networks found, 2026-12-27.)
 - [x] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and
   lists the others at the end with the presets that have them (a name that none has
   fails), and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
@@ -1293,6 +1297,10 @@ Done:
   - [ ] **Not recorded:** `check.py test --repeat` runs, `run.py`'s "passed alone"
     reruns of QEMU timeouts, and imported results before a snapshot existed (they count
     as runs and times, not as runs at a known code).
+  - [ ] **A sample can spend its budget building:** `tools/ci.sh sample 5m` at a tree
+    whose preset trees were cold (after 12g's `VTR_ASYNC_FRAMES` change, 2026-12-28)
+    picked 198 tests, predicted 267 s, spent 305 s building them and ran none: the build
+    is not held to a share of the budget beside the picks it serves.
   - [x] **Wiring into the tiers** (the Linux lead, 2026-12-27): outside them. The lead
     runs `tools/ci.sh sample 5m` after each merge whose outer tier passed, while no
     build-heavy worker runs, and `sample 20m` when the machine is otherwise idle
@@ -1302,6 +1310,13 @@ Done:
     E30 self-review); the price ratio above and the idle 20-minute samples are what
     shorten it.
 
+- [ ] **E31.** After a tree-wide change (`cmake/vtr.cmake` and the like), the dependents
+  stage takes every component in manifest order, so the components whose own files changed
+  since the last completed run (the branch's) can sit behind unrelated ones: 66 of 180
+  were tested and the changed `dns`, `web-host`, `hello_web`, `tls-stream` and `http2`
+  groups were left among the 114 unreached. Take distance-0 components (their own files
+  changed) first, then the rest by distance and manifest order. (From the live-waits
+  self-review, 2026-12-28.)
 - [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
   target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
   for a ninja target named `crypto:`, but the library's target is `vtr_crypto:`, so it took
@@ -1835,9 +1850,9 @@ Done:
       shares: linux-asan 3 (...)"); they are not a backlog and the stage passes. What
       the shares leave out is the libraries' own tests on that preset, which the gates
       run per component (`check.py gate`: linux-gcc, linux-clang, linux-asan). The
-      `Share` cases of `tools/tests/test_ci_dependents.py` (12; a two-stage last line
-      under `main()`); `tools/tests/ci_dependents_mutations.json`, 25, 24 killed and one
-      equivalent kept as `"expect": "survives"`.
+      `Share` cases of `tools/tests/test_ci_dependents.py` (13; a two-stage last line
+      under `main()`); `tools/tests/ci_dependents_mutations.json`, 24 entries for them,
+      23 killed and one equivalent kept as `"expect": "survives"`.
       - [x] Tidy, fuzz and the tree stages run on their shares too (the lead,
         2026-12-24): `under_share` in `tools/ci/run.py` gives each of them (tidy,
         boot-netns, release, packages, standalone, fuzz, interop-runner) the deadline of
@@ -1868,6 +1883,38 @@ Done:
         folded into the deadline. (From the tiers self-review, 2026-12-24.)
       - [ ] Not run cold on the tree (the batch had no build slot): only the fixture
         tests show the shares; the first last line is its first real run.
+      - [x] Two fixes from M5's first real last line (2026-12-28; `ctest_jobs`,
+        `physical_cores` and `stage_shared` in `tools/ci/run.py`; `TestJobs` in
+        `tools/tests/test_ci_labels.py`). ctest runs one job per physical core
+        (`ctest_jobs`; 4 here, where 8 at once timed out `fat_torn_test` and
+        `kept_power_test`, 35 and 41 s alone and 77 and 85 CPU-s at load 12, and
+        `fat_exfat_format_test`, `gpsdo_days_runs` and `website_make_test`). And on
+        linux-clang the compiler-contract tests go first, in a round of their own: `tidy`
+        fails until they are passed on the linux-clang ledger
+        (`tidy_contracts.ast_sources`), which a share that ends before the scope does
+        cannot be relied on to reach. The round runs only the tests that compile sources
+        outside the compile database (`tidy_contracts.required`; 236 here, not the 272
+        labelled: 36 labelled `theme_refused` tests compile a source the database has),
+        and only on linux-clang. `Share` cases
+        `test_linux_clang_runs_its_compiler_contract_tests_first_in_a_round_of_their_own`
+        and `test_other_presets_do_not_take_a_contract_round`; 3 mutations, killed.
+      - [x] Three fixes from the first full last line (2026-12-28 05:16, 3585 s of 3600,
+        failed: tidy, linux-aarch64; deps-full 430 s, linux-gcc 1198 s with 2655 of 2655
+        passed at 4 jobs, linux-clang's 283 s share). The contract round of that run
+        forced whole groups first (552 tests, 238 s) and cut 4; now it is as above. (1)
+        `tidy` failed before any unit: 7 sources outside the compile database had owners
+        without the `compiler-contract:` label (28 tests: `random_dropped`,
+        `random_predictable`, `crypto_dropped`, `crypto_predictable`,
+        `x509_crypto_dropped`, `x509_crypto_refused`, `random_linux_dropped`); their
+        CMakeLists set it (`hal/linux/random-linux`, `libraries/core/random`,
+        `libraries/security/crypto`, `libraries/security/x509-crypto`). (2)
+        linux-aarch64's `throw_trace_needs_capture` linked the preset's aarch64 archive
+        with the host target: its probe command takes
+        `--target=${CMAKE_CXX_COMPILER_TARGET}` when set
+        (`libraries/core/throw-trace/CMakeLists.txt`). (3) `throw_trace_print_test`'s
+        handler case saw QEMU user mode's own abort message after the handler's line under
+        the emulated preset: it checks the handler's line is the last the program wrote,
+        QEMU's line after it allowed.
     - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
       dominates these compiles; unmeasured, and the probe build failed on file-local
       names in charconv, http, web, x509, http3, hyperv, the netstack test variants, the
@@ -2845,6 +2892,12 @@ Done:
 - [ ] **M10.** Each toolchain file sets a `VTR_ALLOC_MAX_CPUS` CMake variable, so the
   cxxabi-state gate stops parsing `CMAKE_CXX_FLAGS`. (From the 13j E6 self-review,
   2026-12-14.)
+- [ ] **M12.** `cmake_tests.py`'s stale-tree check (`ctest_stale`) reads only timestamps,
+  so a preset configured with an option value other than its preset's (linux-clang with
+  `VTR_ASYNC_FRAMES=OFF` where the preset says ON) compares as current and `ci.sh deps`
+  fails on the tests the preset adds (`coro_off_*`). Compare the cached option values with
+  the preset's and name the one that differs. (From the live-waits self-review,
+  2026-12-28.)
 
 Done:
 
@@ -2872,6 +2925,14 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
+  - [ ] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
+    break a rule and the first three stories. A shell loop with a process for each seed
+    did it eight times.
+  - [ ] `check.py gate --price` counts a preset that is not built in minutes, inside its
+    estimate (8 min 55 s to 18 min 44 s were told, 20 min 13 s it took), and proposes no
+    part that the gate itself then refuses (`bcm2835,dwc2,usb`).
+  - [ ] Its number for `tests linux-asan bcm2835` is 2 min 50 s, and it took 5 min 0 s.
 - [ ] **N165.** From the self-review of tools batch 25 (2026-12-27). At a load above 20
   `check.py precheck` takes 86 to 127 s, and that is when it is used.
   - [ ] It leaves the usage guides to its release check when that one runs, once it is

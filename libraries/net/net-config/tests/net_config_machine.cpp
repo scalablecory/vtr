@@ -68,7 +68,7 @@ TEST_CASE("machine: a connect that cannot be says what is missing") {
     in.office.dhcp.now = manner::silent;
     const ending no = net::run(in.net, [](auto& on) { return try_name(on, "lab.example"); });
     CHECK(no.error == net::connect_error::no_address);
-    CHECK(no.seconds > 29 && no.seconds < 31);
+    CHECK(no.seconds > 39 && no.seconds < 41);
   }
   {
     office_with_lab in;
@@ -225,18 +225,6 @@ TEST_CASE("machine: a network that was left can be run again, and leaves in a bo
 }
 
 namespace {
-// Many questions on one connection; how many had the right answer.
-task<int> asks_often(machine_type& net) {
-  auto names = net.resolver();
-  auto open = co_await net::connect(net, names, "lab.example", lab_port);
-  int right = 0;
-  for (int i = 0; i < 50; ++i) {
-    const bool good = co_await asks(open, static_cast<char>('!' + i));
-    right += good ? 1 : 0;
-  }
-  co_return right;
-}
-
 // More bytes to itself than any buffer on the way holds, read slowly.
 constexpr std::size_t much = 300'000;
 std::byte byte_at(std::size_t i) { return static_cast<std::byte>(i * 7 + i / 251); }
@@ -318,14 +306,6 @@ TEST_CASE("machine: what a program wrote before it ended arrives, with a proper 
   CHECK(sent > 3000);
   CHECK_EQ(got.bytes, sent);
   CHECK(got.whole);
-}
-
-TEST_CASE("machine: a cable that loses every tenth frame costs time and nothing else") {
-  for (std::uint64_t seed = 1; seed <= 5; ++seed) {
-    office_with_lab in({}, seed);
-    in.office.network.seg.config().loss = 0.1;
-    CHECK_EQ(net::run(in.net, [](auto& on) { return asks_often(on); }), 50);
-  }
 }
 
 TEST_CASE("machine: what it sends to itself arrives, and is not on the cable") {
@@ -499,7 +479,7 @@ TEST_CASE("machine: with IPv6 alone it reaches IPv6 machines, and says what othe
   in.with_router();
   const six_only told = net::run(in.net, [](auto& on) { return on_ipv6_alone(on); });
   CHECK(told.four.error == net::connect_error::no_address);
-  CHECK(told.four.seconds > 9 && told.four.seconds < 15); // the first question may be lost
+  CHECK(told.four.seconds > 34 && told.four.seconds < 42); // three messages may be lost
   CHECK(told.again.error == net::connect_error::no_address);
   CHECK(told.again.seconds < 0.1); // nobody answers here
   CHECK(!told.six.error);

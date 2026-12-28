@@ -134,11 +134,29 @@ struct breaking_socket : net::legacy::udp_socket {
   }
 };
 
+// The stack's adapter, keeping what the client said it waits on (dhcp::wait_host): each
+// wait with when it was told.
+struct waits_host : net::dhcp_host_adapter {
+  struct told {
+    dhcp::wait wait;
+    instant at;
+  };
+  // `stack` and `clock` must outlive this.
+  waits_host(net::stack& stack, const exec::executor& clock) noexcept
+      : dhcp_host_adapter(stack), clock_(&clock) {}
+  void waiting(const dhcp::wait& w) noexcept { waits.push_back({w, clock_->now()}); }
+  void waited() noexcept {}
+  std::vector<told> waits; // in the order told
+
+private:
+  const exec::executor* clock_;
+};
+
 // The server at 10.0.0.1 and a running client on a host without an address, with `stored`
 // as the lease it remembers. With `starts` false the client does not run yet.
 struct refusal_world {
-  using client_type = dhcp::client<breaking_socket, exec::executor, net::dhcp_host_adapter,
-                                   slot_store, vtr::testing::counting_frames>;
+  using client_type = dhcp::client<breaking_socket, exec::executor, waits_host, slot_store,
+                                   vtr::testing::counting_frames>;
   explicit refusal_world(refusing_server script = {}, std::optional<dhcp::stored_lease> stored = {},
                          duration initial_delay_max = {}, bool releases = true, bool starts = true)
       : server(std::move(script)), slot(stored), initial_delay(initial_delay_max),
@@ -202,7 +220,7 @@ struct refusal_world {
   fixed_buffer_pool<2048, 8> pool;
   bool broken = false;
   breaking_socket socket{*net::legacy::udp_bind(client_host.net, dhcp::client_port), &broken};
-  net::dhcp_host_adapter host{client_host.net};
+  waits_host host{client_host.net, network.ex};
   io::cancel_source stop, server_stop;
   bool client_ended, client_threw = false;
   vtr::testing::counting_frames frames;

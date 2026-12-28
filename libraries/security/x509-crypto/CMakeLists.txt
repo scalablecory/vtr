@@ -36,7 +36,8 @@ if(TARGET x509_crypto_test AND VTR_COMPILE_TESTS)
     add_test(NAME x509_crypto_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_crypto_dropped.cpp)
-    set_tests_properties(x509_crypto_dropped_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(x509_crypto_dropped_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_crypto_dropped.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(x509_crypto_dropped_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "nodiscard")
@@ -49,7 +50,8 @@ if(TARGET x509_crypto_test AND VTR_COMPILE_TESTS)
     add_test(NAME x509_crypto_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_crypto_refused.cpp)
-    set_tests_properties(x509_crypto_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(x509_crypto_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_crypto_refused.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(x509_crypto_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "${refused_${n}}")
