@@ -158,6 +158,53 @@ def careless(names):
         merge_base.with_main(ROOT)[0], '--bad', '--seconds', str(CARELESS_SECONDS * len(names))])
 
 
+class Shared:
+    """A step that a gate makes once for all its components, after their own."""
+
+    def __init__(self, runs, idle='', left_out='', builds=''):
+        # [(what the gate calls it, a function that says whether it passed)], none when nothing
+        # needs it.
+        self.runs = runs
+        # Without a run: why, said before the gate's first step, or in this one's place.
+        self.idle, self.left_out = '' if runs else idle, left_out
+        # What the last lines call it when each run is a build on the preset that its name ends
+        # with: the first that fails ends the gate.
+        self.builds = builds
+
+
+def shared_steps(steps, names, dirs, changed, tested, sized, examples, probes, probe_skip):
+    """The Shared ones of a gate with `steps`, in their order: the one place that knows them. A new
+    one is a row here, a name in gate.GATE_STEPS and a row of early_checks.LEFT. `changed`: the
+    files that the branch changed; `tested`: the presets of this gate's tests, and `sized`: those
+    that they have when none is left out; `examples`: gate.example_tests' answer; `probes`: the
+    presets to build the link probe on, and `probe_skip`: why on none."""
+    def of(step, needs):
+        return needs() if step in steps else []
+    changed_examples = of('careless', lambda: careless_names(names, dirs, changed))
+    new = of('consumer', lambda: new_headers(names, dirs, changed))
+    reached = of('models', lambda: model_tests(names, dirs, changed, tested))
+    compared = of('sizes', lambda: size_steps(names, dirs, changed, sized))
+
+    def one(step, needed, run, idle):
+        return Shared([(step, run)] if needed else [], step in steps and step + ': ' + idle)
+    return [
+        one('consumer', new, lambda: consumer(), 'no public header here is new since main'),
+        one('models', reached, lambda: models(reached), 'no testing/ header here changed that '
+            'reaches a test of another preset alone'),
+        one('sizes', compared, lambda: sizes(compared), 'no test of another component compares a '
+            'size of a program with a change here in it'),
+        one('careless', changed_examples, lambda: careless(changed_examples),
+            'no example of a library or driver here changed since main'),
+        Shared([('examples ' + preset, lambda preset=preset, some=some: gate.gate_script(
+            'examples ' + preset, [sys.executable, 'tools/check.py', 'test', ','.join(some),
+                                   '-p', preset])) for preset, some in examples]),
+        # Every freestanding profile (decisions 0036, 0038, 0041); the probe links every library, so
+        # one build covers all the components.
+        Shared([('link probe ' + preset, lambda preset=preset: check.build(preset, list(PROBES)))
+                for preset in probes], builds='the link probe',
+               left_out=probe_skip and 'freestanding link probe: ' + probe_skip)]
+
+
 def contract_sources(preset):
     """The sources that a test on `preset` compiles itself, by its `compiler-contract:` label
     (tools/ci/tidy_contracts.py)."""
