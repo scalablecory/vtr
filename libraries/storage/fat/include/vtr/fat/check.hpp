@@ -453,7 +453,7 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 // repair_bitmap_words(vol.geometry()) words. What it found is in the check_report (as check()
 // counts it, before the fixes), what it changed in `out`. Run it when was_dirty()
 // (volume::needs_repair()): until it succeeds, a volume found dirty refuses writes, and so does
-// one it failed on, which stays marked dirty.
+// one it failed on. That one stays marked dirty, unless a clean one was refused with reads_copy.
 //
 // `most_proven`: on a volume with more clusters, a lost sector of the first FAT is reads_copy as
 // soon as both FATs were looked through once, as each repair does. To make sure of the second one

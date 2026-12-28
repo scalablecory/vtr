@@ -629,6 +629,33 @@ TEST_CASE("fat copies: on a card that was put away the second table must be exac
   }
 }
 
+// The mount marks both tables itself when the sector with the marks can be read. That is no sign of
+// a cut, also not for a second repair, or one after the next mount.
+TEST_CASE("fat copies: this mount's own mark does not make the second table good enough") {
+  std::vector<std::byte> card = card_with_files();
+  const fat::layout on = layout_of(card);
+  std::byte* const unused = table(card, 1).data() + 255 * 4;
+  REQUIRE(load_le32(unused) == 0);
+  store_le32(unused, 0x0fffffff); // in use, and no file has it
+  disk d(card, false);
+  std::vector<block_health> health(fat32_blocks, block_health::sound);
+  health[on.reserved + 1] = block_health::unreadable;
+  d.dev.torn_blocks_fail(health);
+  for (int mounts = 0; mounts < 2; ++mounts) {
+    fs<> f(d);
+    REQUIRE(f.mount());
+    CHECK(!f.vol.needs_repair());
+    for (int tries = 0; tries < 2; ++tries) {
+      const auto mended = repair(f);
+      REQUIRE(!mended);
+      CHECK(mended.error() == fat::error::reads_copy);
+    }
+    CHECK(!f.put("/new.txt", note()));
+    REQUIRE(f.unmount());
+    CHECK(d.media == card);
+  }
+}
+
 // The card was put away, and the next mount was cut between the marks of the two tables. A sector
 // that no file needs was lost with it.
 TEST_CASE("fat copies: a mark in one table alone does not keep the volume from its repair") {

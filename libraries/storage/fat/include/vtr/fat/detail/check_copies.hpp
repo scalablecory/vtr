@@ -117,8 +117,8 @@ task<result<bool>> checker<V, Job>::proven()
     }
   }
   if (geo.from_backup && others != 0)
-    co_return false; // and which copy is in use, only sector 0 said
-  bool clean = false;
+    co_return false;          // and which copy is in use, only sector 0 said
+  bool clean = !v.was_dirty_; // and then what the tables say now is the mark of this mount
   for (std::uint8_t k = is_lost(geo.reserved) ? 1 : 0; k < std::min<std::uint8_t>(geo.num_fats, 2);
        ++k) {
     copy.take(k);

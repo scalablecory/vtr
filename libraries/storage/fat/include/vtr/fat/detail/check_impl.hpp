@@ -314,6 +314,7 @@ task<result<check_report>> checker<V, Job>::run() {
         of.tells_copy_ = true;
     }
   } until_repaired{v};
+  [[maybe_unused]] const bool was_marked = v.set_dirty_flag_;
   if (fix)
     v.require_repair();
   if (auto s = co_await v.sync(); !s)
@@ -321,7 +322,10 @@ task<result<check_report>> checker<V, Job>::run() {
   if constexpr (fix)
     if (!std::exchange(looked_, true))
       if (auto s = co_await take_copies(); !s) {
+        // Nothing was written. A volume that was clean is so again after unmount(): left dirty, it
+        // would have the next repair believe that a cut has made the second FAT differ.
         v.unproven_ = s.error() == error::reads_copy;
+        v.set_dirty_flag_ = v.unproven_ && was_marked;
         co_return std::unexpected(s.error());
       }
   // What the mount read as dirty may be in the device's cache only, after a flush that failed.
