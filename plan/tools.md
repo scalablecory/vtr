@@ -2852,6 +2852,20 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N-new.** From the self-review of a test that finds its seed (2026-12-27).
+  - [ ] `tools/traces.py --base REV`: builds the simulated tests at REV and here, runs
+    both with `VTR_TRACE_OUT`, and prints "N worlds in M programs, K programs differ",
+    each with how many of its worlds. A program that differs from itself from one start to
+    the next is named as that. It was a scratch script of 40 lines and 18 minutes with 8
+    jobs; it is the proof for any change to the simulator, the executor or a clock.
+  - [ ] `tools/more_seeds.py FILE:LINE --seeds 300`: runs a test's loop over seeds in a
+    changed copy, each seed in a process of its own, and lists the seeds that fail with
+    the first line of each. By hand it took three tries: a loop without braces, a build
+    that failed and old programs that ran in its place. 5 of 19 loops failed. Once a loop
+    is a `sim::search` it needs only the number.
+  - [ ] `check.py gate testing` says that there is no such component, and not what does
+    test `tools/testing`: its tests' names, on windows-clang too, and
+    `affected-tests` of its headers.
 - [ ] **N162.** From the self-review of tools batch 24 (2026-12-27).
   - [ ] `check.py gate NAME --price` says what the gate would take, and runs nothing.
   - [ ] `tools/gate.py`'s steps are a table, before another step is added: each is now
