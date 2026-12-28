@@ -34,8 +34,8 @@ if(VTR_FREESTANDING)
     # report_to_hub names the browser in its type, and is the program's own with its web::client.
     set(search "vtr::mdns::|service_book|service_browser|stack_ears|browsers_port|mdns_port")
     set(search "^(?!.*report_to_hub).*(${search})")
-    set(search_bytes_x86_64 46600)
-    set(search_bytes_aarch64 44700)
+    set(search_bytes_x86_64 48800)
+    set(search_bytes_aarch64 46800)
     add_test(NAME fridge_home_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:fridge_home_uefi>
       --require "browse_table.*::heard" --require "service_book.*::arrange"

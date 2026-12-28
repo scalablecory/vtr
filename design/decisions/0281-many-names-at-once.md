@@ -155,7 +155,7 @@ It costs an image 2.2 KB.
 
 **The question's frame** comes from the pool that all coroutine frames come from, the
 default one, when the first lookup for a name begins, and goes back when the question
-ends. In `fridge_uefi` (Clang, `kvm-x86_64`) it has 3,928 bytes. 3,416 of them are the
+ends. In `fridge_uefi` (Clang, `kvm-x86_64`) it has 3,992 bytes. 3,480 of them are the
 frame of the resolver's lookup, which Clang puts inside and which each lookup had before;
 the rest is mostly the copy of the name. A lookup that only waits has a frame of 512 bytes
 for that. GCC makes the resolver's frames one by one. Without memory for the question's
@@ -166,19 +166,19 @@ others it is asked anew, at once, so with no memory at all each of them throws i
 same moment.
 
 **What an image pays.** `fridge_uefi` (`kvm-x86_64`) looks up one name now and then. It
-grows by 14.8 KB of code (506,626 to 521,394 bytes) and 0.5 KB of constants, and by
-nothing in `.data` and `.bss`. By function:
+grows by 16.2 KB of code (506,626 to 522,786 bytes; `qemu-aarch64` 14.5 KB) and 0.5 KB of
+constants, and by nothing in `.data` and `.bss`. By function:
 
 | part | bytes | used with one lookup at a time |
 |---|---|---|
 | one question for one name (`put`, `ask`, `same_questions`) | 5,500 | yes, but for `threw` (195) |
-| places on ports, the turn to read (`shared_ports`) | 3,022 | yes; the handing on finds nobody |
-| the places, the turns and the pace in `resolver::ask` | 3,019 | in part |
-| listening in the pace's line (`listen_in_line`, `keep`) | 2,122 | **no** |
+| places on ports, the turn to read (`shared_ports`) | 3,646 | yes; the handing on finds nobody |
+| the places, the turns and the pace in `resolver::ask` | 3,621 | in part |
+| listening in the pace's line (`listen_in_line`, `keep`) | 2,320 | **no** |
 | a turn in that line (`turn::leave`, its end) | 231 | leaves at once |
-| constructors, the number of ports, `take_servers` | 705 | yes |
+| constructors, the number of ports, `take_servers`, the rest | 662 | yes |
 
-Of the search for services nothing is in it. So 2.1 KB are linked and never run unless
+Of the search for services nothing is in it. So 2.3 KB are linked and never run unless
 more than 64 questions leave at once: whether a program will do that is not known when it
 is compiled. A `net::resolver` with a compile-time choice for "one at a time" would save
 them and is not built: it would be a limit to know of.

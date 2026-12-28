@@ -1291,8 +1291,11 @@ Each batch of 12l appends its components' items under its own heading below.
             as much. By a sum none would fail then, and a lookup alone would pay nothing.
             It needs a way from the lookup that joins into the wait inside
             `resolver::ask`, and a server must not count as silent after 0.5 s.
-          - [ ] `neighbors` has a copy of `mdns`' `take_block` and `give_block`: about 1
-            KB more in an image with both (`fridge_home_uefi`).
+          - [ ] `neighbors` has a copy of `mdns`' `take_block` and `give_block`: 1,034
+            bytes more in an image with both (`fridge_home_uefi`), half of what its
+            search's limit was raised by; the rest is the NSEC records. One pair in
+            `allocators` would give them back. Then the limits in
+            `examples/fridge/CMakeLists.txt` go down by as much.
         - [ ] A router without a line that gives an address of its own for every name:
           nothing in the answer tells it from a right one, and a machine remembers it for
           as long as it says. Is there a router that does so, and with what TTL? Not
