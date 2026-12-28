@@ -906,11 +906,17 @@ function(vtr_fuzz)
   endif()
 endfunction()
 
-# Writes <build>/vtr-manifest.json once at the end of the top-level configure.
+# Writes <build>/vtr-manifest.json once at the end of the top-level configure, and only
+# when its content changes: the footprint tests name it, so its stat is in their
+# fingerprints, and a rewrite with the same bytes would stale them at the next stage's
+# configure.
 function(vtr_write_manifest)
   get_property(entries GLOBAL PROPERTY VTR_MANIFEST_ENTRIES)
   string(REPLACE ";" ",\n" body "${entries}")
-  file(WRITE "${CMAKE_BINARY_DIR}/vtr-manifest.json" "[\n${body}\n]\n")
+  set(A_m "${CMAKE_BINARY_DIR}/vtr-manifest.json")
+  file(WRITE "${A_m}.tmp" "[\n${body}\n]\n")
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${A_m}.tmp" "${A_m}")
+  file(REMOVE "${A_m}.tmp")
 endfunction()
 
 # A guest has no use for it, but for the footprint gates of vtr's own tests.
