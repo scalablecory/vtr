@@ -95,6 +95,16 @@ What a `machine` does when its cable is out, or its address goes:
 | The card has another hardware address (`changing_card`) | all end with `connection_aborted` | nothing goes out from the old one; addresses are asked for at once, and a `machine_name` is asked for again |
 | A lease ends with the cable in | those of that address end | those over IPv6 go on |
 
+A home router that was switched on with the machine gives it an address at once, and its
+name server says SERVFAIL or REFUSED until the router's own line is up. So a `machine`
+does not believe that at first: as long as no name server of this network has given an
+address or said "no such name", a lookup that ends `server_failure` asks again after 1, 2,
+4, 8 and 16 s, within `patience` after the start or the cable's return. Lookups that wait
+at the same time take turns, and all go on when one has its answer. From then on a
+`server_failure` is believed at once, until the machine is in another network. So a name
+that is broken for good costs up to 40 s only when it is the first that a program asks
+for.
+
 "The server" is the DHCP server. A machine with IPv6 alone asks the routers, and keeps its
 address when one tells of its network again. The routers are asked in each case, and what
 they told before holds for 10 s more unless they repeat it. Those begin again at each
@@ -248,14 +258,15 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (59 cases): `net::network`'s contract on `machine`, and the names
+`net_machine_test` (69 cases): `net::network`'s contract on `machine`, and the names
 contract of `neighbors` on its `machine_name`; `neighbors`' list of printers on it, with
 and without a cable and beside a name, and a browser when the cable was out for a moment
 and when its card has another address; a card whose hardware address changes, seen by a
 look at the cable or not, with IPv4, with IPv6 alone and with a name, what a DHCPv6 server
 knows it by, and when its neighbors follow; forged frames, what a connect says without a
 cable, an address, a name server or an answer, each family alone and one after the other,
-who waits for a DHCP server that is silent or never confirms and who does not,
+who waits for a DHCP server that is silent or never confirms and who does not, a name
+server that cannot say until its router's line is up,
 every way that the cable and the address go, a loose plug, a check with the cable out,
 another network after each time without the cable and what goes out there, a name asked
 for in the last one, 900 starts with one frame in a hundred lost, which all connect, and

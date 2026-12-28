@@ -493,7 +493,17 @@ vtr::task<std::optional<located_set>> named_pool<Resolver>::resolve_all(std::spa
         any = true;
       }
   }
-  const auto four = co_await r_->resolve(host_, type_a, stop);
+  // One that has addresses does not wait until a machine has an address of the other family.
+  constexpr bool may_wait = requires { r_->resolve_more(host_, type_a, stop); };
+  result four;
+  if constexpr (v6 && may_wait) {
+    if (got.count != 0)
+      four = co_await r_->resolve_more(host_, type_a, stop);
+    else
+      four = co_await r_->resolve(host_, type_a, stop);
+  } else {
+    four = co_await r_->resolve(host_, type_a, stop);
+  }
   if (four.code == status::ok)
     for (std::size_t i = 0; i < four.count && got.count < out.size(); ++i) {
       if constexpr (v6)

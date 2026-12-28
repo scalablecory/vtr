@@ -49,9 +49,11 @@ struct server_script {
     silent,         // nothing: the resolver times out
     truncated,      // TC set and no records: over UDP alone, a server failure
     server_failure, // SERVFAIL
+    refused,        // REFUSED, as dnsmasq says while it knows no server to ask itself
   };
   std::array<host_record, max_hosts> hosts{};
   reply mode = reply::answer;
+  const char* broken = nullptr; // a name for which it says SERVFAIL, whatever its mode
   // A round-robin pool (pool.ntp.org's servers answer so): at most `answer_max` records an
   // answer, and with `rotate` each answer for a name starts one entry later than the last.
   unsigned answer_max = max_hosts;
@@ -83,6 +85,12 @@ struct server_script {
       n += names(i, asked) && hosts[i].has(type) ? 1 : 0;
     return n;
   }
+  // How it replies to a query for `asked`.
+  [[nodiscard]] reply reply_for(const name& asked) const noexcept {
+    name n;
+    const bool is_broken = broken != nullptr && n.assign(broken) && equal(n, asked);
+    return is_broken ? reply::server_failure : mode;
+  }
 };
 
 // Builds the reply to query `id` asking `question`, by `sc`, into `out`: its size, 0 when
@@ -90,37 +98,40 @@ struct server_script {
 inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
                                const reader::question& question,
                                std::span<std::byte> out) noexcept {
-  const auto& q = question;
-  const unsigned named = sc.count(q.qname); // any type: NXDOMAIN without one
-  const unsigned known = sc.count(q.qname, q.type);
-  const bool hit = known > 0 && sc.mode == server_script::reply::answer;
+  const name& asked = question.qname;
+  const unsigned named = sc.count(asked); // any type: NXDOMAIN without one
+  const unsigned known = sc.count(asked, question.type);
+  const auto how = sc.reply_for(asked);
+  const bool hit = known > 0 && how == server_script::reply::answer;
   std::uint16_t flags = flag_qr | flag_rd | flag_ra;
-  if (sc.mode == server_script::reply::truncated)
+  if (how == server_script::reply::truncated)
     flags |= flag_tc;
-  else if (sc.mode == server_script::reply::server_failure)
+  else if (how == server_script::reply::server_failure)
     flags |= static_cast<std::uint16_t>(rcode::server_failure);
+  else if (how == server_script::reply::refused)
+    flags |= static_cast<std::uint16_t>(rcode::refused);
   else if (named == 0)
     flags |= static_cast<std::uint16_t>(rcode::name_error);
   const unsigned records = known < sc.answer_max ? known : sc.answer_max;
-  const bool soa = known == 0 && sc.mode == server_script::reply::answer && sc.negative_ttl != 0;
+  const bool soa = known == 0 && how == server_script::reply::answer && sc.negative_ttl != 0;
   writer w(out);
   w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? records : 0),
                   static_cast<std::uint16_t>(soa ? 1 : 0), 0});
-  w.write_question(q.qname, q.type, class_in);
+  w.write_question(asked, question.type, class_in);
   // The matches in table order, from the `first`-th, wrapping.
   const unsigned first = sc.rotate && known > 0 ? sc.turn % known : 0;
   for (unsigned k = 0; hit && k < records; ++k) {
     unsigned want = (first + k) % known;
     for (std::size_t i = 0; i < server_script::max_hosts; ++i) {
-      if (!sc.names(i, q.qname) || !sc.hosts[i].has(q.type) || want-- != 0)
+      if (!sc.names(i, asked) || !sc.hosts[i].has(question.type) || want-- != 0)
         continue;
-      if (q.type == type_aaaa) {
-        w.write_record(q.qname, type_aaaa, class_in, sc.hosts[i].ttl,
+      if (question.type == type_aaaa) {
+        w.write_record(asked, type_aaaa, class_in, sc.hosts[i].ttl,
                        std::as_bytes(std::span(sc.hosts[i].address6.bytes)));
       } else {
         std::byte a[4];
         store_be32(a, sc.hosts[i].address.value);
-        w.write_record(q.qname, type_a, class_in, sc.hosts[i].ttl, a);
+        w.write_record(asked, type_a, class_in, sc.hosts[i].ttl, a);
       }
       break;
     }
@@ -161,7 +172,7 @@ vtr::task<void> serve(Socket& sock, buffer_pool& pool, server_script& sc, io::ca
     if (n == 0)
       continue;
     out.commit(static_cast<std::uint32_t>(n));
-    if (sc.mode == server_script::reply::answer && sc.count(q.qname, q.type) > 0)
+    if (sc.reply_for(q.qname) == server_script::reply::answer && sc.count(q.qname, q.type) > 0)
       ++sc.turn;
     const auto to = c.status->source;
     c.buffer = {};

@@ -593,7 +593,7 @@
   "test": "hello_web_twin", "filter": "a native host's stack limits add web::ipv6's address table",
   "why": "web::ipv6's address table is summed into the stack's limits"},
  {"file": "libraries/net/dns/include/vtr/dns/testing/server.hpp",
-  "from": "      if (q.type == type_aaaa) {",
+  "from": "      if (question.type == type_aaaa) {",
   "to": "      if (false) {",
   "test": "hello_web_twin", "filter": "on an IPv6-only link the pool's name resolves AAAA",
   "why": "the scripted server answers AAAA with the entries' IPv6 addresses"},

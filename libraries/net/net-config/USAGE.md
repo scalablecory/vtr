@@ -593,6 +593,9 @@ the words below.
   family that is missing fails at once, except in the first 40 seconds after the start or
   the cable's return (`.patience`), when the answer may still be on its way. A server that
   answers under the family that is there is reached without that wait.
+- **A power cut ends, and the router starts with your machine.** For a minute or so its
+  name server says that it cannot answer. The first lookup asks it again for up to 40
+  seconds, and fails with `names_failed` when the router needs longer: ask again later.
 - **What was open when the cable went for long** ends with an error, and never hangs.
 
 The parts tell more. The network never makes `run` of an address object throw or give up.

@@ -15,6 +15,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   meanwhile as its next question, and goes on when the address goes; another that begins
   without an address says so at once. New hazard: A bad cable can end a program's first
   connect.
+- On a `machine` a name server that cannot say (SERVFAIL, REFUSED) is asked again for up
+  to `patience`, as long as none of this network has said anything: a router that was
+  switched on with the machine says so until its line is up, and a program's first connect
+  failed at once. After the first answer it is believed at once, as before.
+- `machine::resolver_type::resolve_more`, for who has an address of the host already: it
+  does not wait until this one can be connected to. `dns::named_pool` calls it, so an NTP
+  pool that has IPv6 addresses no longer waits up to 40 s for an IPv4 one.
 - `net::board` says what a device's program may ask of a board: `off()`, the token of its
   switch (decision 0271).
 Usage guide unchanged: its fridge ends by itself; `desk-board`'s guide has a device that

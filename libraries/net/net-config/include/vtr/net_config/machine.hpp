@@ -31,6 +31,7 @@
 #include <utility>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/resolver.hpp>
@@ -208,6 +209,21 @@ private:
   [[nodiscard]] bool may_come(needed what) const noexcept;
   void check_place(const io::ipv6_address& at) const;
 
+  // A lookup whose name servers could not say, before any has said anything in this network. Such
+  // lookups ask again one at a time, in turn; one that ends, or is destroyed, is off the list.
+  struct name_turn : auto_unlink_hook {
+    bool asking = false; // it is the first of the list then
+  };
+  enum class name_retry : std::uint8_t { stopped, believed, now };
+  task<name_retry> ask_names_again(name_turn& mine, time::instant held_until,
+                                   io::cancel_token stop);
+  static void leave_name_turns(name_turn& mine) noexcept {
+    if (mine.linked())
+      intrusive_list<name_turn>::erase(mine);
+    mine.asking = false;
+  }
+  void begin_with_names() noexcept;
+
   machine_config config_;
   exec::executor* loop_;
   random::entropy_ref chance_;
@@ -248,6 +264,13 @@ private:
   std::uint32_t leases_before_ = 0;
   std::uint64_t told_before_ = 0;
   v6::link_watch link_; // the stack's, of the same cable
+  // Whether a name server of this network has said something of a name: then it has a line, and
+  // one that cannot say is believed. Until then, the lookups that wait, when the next one asks,
+  // and how long after that the one after it.
+  bool names_heard_ = false;
+  intrusive_list<name_turn> name_turns_;
+  time::instant next_name_question_{};
+  time::duration name_pause_{};
 };
 template <board Board>
 machine(Board&) -> machine<typename Board::card_type>;
@@ -255,7 +278,10 @@ template <board Board>
 machine(Board&, const machine_config&) -> machine<typename Board::card_type>;
 
 // Finds names as net::resolver does, and before the machine knows a name server waits for one,
-// three seconds longer than for an address at most.
+// three seconds longer than for an address at most. A home router that was switched on with the
+// machine gives it an address at once, and says SERVFAIL or REFUSED until its own line is up. So
+// as long as no name server of this network has said anything of a name, such a lookup asks again
+// after 1, 2, 4, 8 and 16 s, within `patience` after the start or the cable's return.
 template <machine_card Card>
 class machine<Card>::resolver_type : public machine_names {
   friend typename detail::resolver_sockets<true>::resolver;
@@ -266,11 +292,20 @@ public:
                       on.six_),
         machine_(&on), network_(on.network_) {}
 
+  // For who has another address of `host`: gives this one also when it cannot be connected to
+  // yet, and so does not wait for that.
+  task<dns::result> resolve_more(const char* host, std::uint16_t type, io::cancel_token stop) {
+    return look_up(dns::host_text(host), type, stop, false);
+  }
+
 private:
-  task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop) {
+  task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop,
+                            bool to_connect = true) {
     const time::instant began = machine_->loop_->now();
     dns::result found{.code = dns::status::no_servers};
     std::uint32_t asked_in = 0; // the network of this lookup's last try: another may look up beside
+    name_turn turn;
+    bool again = false;
     do {
       if (!this->known(host, type, {})) {
         const bool waited = co_await machine_->until(needed::name_server, stop);
@@ -284,13 +319,29 @@ private:
         this->flush();
       }
       asked_in = network_;
+      const std::uint64_t answers = this->stats().answers;
       found = co_await machine_names::look_up(host, type, stop);
-      // A server of a network that the machine has left meanwhile could not answer.
-    } while (asked_in != machine_->network_ && found.code != dns::status::ok &&
-             found.code != dns::status::canceled);
+      if (asked_in != machine_->network_) {
+        // A server of a network that the machine has left meanwhile could not answer.
+        again = found.code != dns::status::ok && found.code != dns::status::canceled;
+        continue;
+      }
+      machine_->names_heard_ |= this->stats().answers != answers;
+      again = false;
+      if (found.code == dns::status::server_failure && !machine_->names_heard_) {
+        const auto then = co_await machine_->ask_names_again(turn, found.expires, stop);
+        if (then == name_retry::stopped)
+          co_return dns::result{.code = dns::status::canceled};
+        again = then == name_retry::now;
+        // Another lookup has shown that the line is up, so that failure is no news any more.
+        if (again && machine_->names_heard_ && machine_->loop_->now() < found.expires)
+          this->flush();
+      }
+    } while (again);
+    machine_->leave_name_turns(turn);
     // An address that cannot be used yet is not given yet: who gets it connects at once, with
     // less patience than a DHCP server needs.
-    if (found.code == dns::status::ok && found.count != 0) {
+    if (found.code == dns::status::ok && found.count != 0 && to_connect) {
       const auto its_own = type == dns::type_a ? needed::ipv4 : needed::ipv6;
       const bool waited = co_await machine_->until(its_own, stop);
       if (!waited)

@@ -1247,6 +1247,17 @@ Each batch of 12l appends its components' items under its own heading below.
           was asked twice, and a DHCP server had 30 s. Of 9000 starts now 1 in 75 fails at
           10 % with IPv4 alone and 1 in 700 at 5 %; with IPv6 beside it 1 in 1100 and 1 in
           9000 (`net_config_machine_lossy.cpp`, 900 starts at 1 % and 900 at 10 %).
+        - [x] Beside it, by a reader of the repair: "no such name" was remembered though
+          the first name server had not said it. One function decides now
+          (`dns/detail/next_question.hpp`), held against a model over 35,676 small cases
+          (`dns_rule_test`; 3464 of them were wrong before).
+        - [x] After a power cut a home router gives an address at once and says SERVFAIL
+          or REFUSED until its line is up: a program's first connect failed after 5 s. A
+          `machine` asks again within its `patience`
+          (`net_config_machine_line.cpp`).
+        - [ ] A router without a line that gives an address of its own for every name:
+          nothing in the answer tells it from a right one, and a machine remembers it for
+          as long as it says. Is there a router that does so, and with what TTL?
         - [ ] What is left of these: "nobody answers there" in 1 to 3 starts of 1000 at 10
           %. `dns::connector`'s `attempt_timeout` of 5 s is three SYNs for an address.
         - [ ] `web::client`'s `within` is 30 s and begins with the call; a machine's first

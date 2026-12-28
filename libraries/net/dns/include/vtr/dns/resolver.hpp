@@ -550,7 +550,9 @@ struct located_set {
 // `host` and writes every address it gives (at most max_addresses per record type, and
 // `out.size()`) with `port` into `out`: A records for IPv4 endpoints; AAAA then A, mapped,
 // for IPv6 ones (a dual-stack socket reaches both). nullopt when no lookup gave an
-// address (each failure is the resolver's status: no such name, a timeout, ...).
+// address (each failure is the resolver's status: no such name, a timeout, ...). A resolver that
+// waits until an address can be connected to has `resolve_more` too, which does not: the A
+// records are asked for with it when there are AAAA ones.
 template <class Resolver>
 class named_pool {
 public:

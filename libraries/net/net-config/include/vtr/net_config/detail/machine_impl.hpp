@@ -18,6 +18,9 @@ namespace vtr::net {
 namespace detail {
 // How often a machine looks whether what it waits for has come. Nothing looks while nobody waits.
 inline constexpr time::duration machine_look_period = time::milliseconds(20);
+// After this a lookup asks again that no name server could answer, and after twice as long each
+// time. A failure is remembered as long at least (RFC 9520 3.2).
+inline constexpr time::duration machine_name_pause = time::seconds(1);
 // How long a DHCP server has to say that an address still holds, before the machine takes it that
 // it is in another network. With IPv6 alone a router has it, which may answer the second question,
 // 5 s on, after 3.5 s more: MIN_DELAY_BETWEEN_RAS and MAX_RA_DELAY_TIME (RFC 4861 6.2.6).
@@ -133,6 +136,7 @@ void machine<Card>::start() {
   cable_moved_ = asking_since_;
   ended_all_ = false;
   confirm_until_.reset();
+  begin_with_names();
   const bool again = std::exchange(has_run_, true);
   try {
     begin(receiving_, receive_loop(stack_, guarded_, frames_, stop_receiving_->token()),
@@ -261,6 +265,7 @@ void machine<Card>::forget_network() noexcept {
   four_.cable_in();
   six_.cable_in();
   asking_since_ = loop_->now();
+  begin_with_names();
   ++network_;
   cable_ = in;
 }
@@ -432,6 +437,48 @@ task<bool> machine<Card>::until(needed what, io::cancel_token stop, io::ipv6_add
     (void)co_await loop_->sleep_for(detail::machine_look_period, stop);
   }
   co_return false;
+}
+
+// Nothing is known of the name servers of this network yet.
+template <machine_card Card>
+void machine<Card>::begin_with_names() noexcept {
+  names_heard_ = false;
+  next_name_question_ = {};
+  name_pause_ = detail::machine_name_pause;
+}
+
+// Waits until the lookup of `mine`, which no name server could answer just now, asks again: when
+// its turn has come, or at once when another lookup has shown that the line is up. A failure is
+// remembered until `held_until` (RFC 9520 3.2), and nobody is asked before. It is believed when
+// the next turn would come after the machine's patience.
+template <machine_card Card>
+auto machine<Card>::ask_names_again(name_turn& mine, time::instant held_until,
+                                    io::cancel_token stop) -> task<name_retry> {
+  const std::uint32_t here = network_;
+  const time::instant rested = loop_->now() + detail::machine_name_pause;
+  leave_name_turns(mine);
+  name_turns_.push_back(mine);
+  next_name_question_ = std::max({next_name_question_, held_until, rested});
+  for (; !stop.requested(); (void)co_await loop_->sleep_for(detail::machine_look_period, stop)) {
+    const time::instant now = loop_->now();
+    const bool elsewhere = network_ != here || phase_ != phase::working || given_up_on_cable();
+    if (elsewhere || (names_heard_ && now >= rested)) {
+      leave_name_turns(mine);
+      co_return name_retry::now;
+    }
+    // While another asks, its answer decides for all.
+    if (names_heard_ || name_turns_.front().asking)
+      continue;
+    if (next_name_question_ - asking_since_ > config_.patience)
+      co_return name_retry::believed;
+    if (&name_turns_.front() == &mine && now >= next_name_question_) {
+      mine.asking = true;
+      name_pause_ = name_pause_ * 2;
+      next_name_question_ = now + name_pause_;
+      co_return name_retry::now;
+    }
+  }
+  co_return name_retry::stopped;
 }
 
 // --- connections and sockets --------------------------------------------------------------------

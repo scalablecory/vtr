@@ -27,6 +27,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the first had only missed one question.
 - Changed: with `as_given` too a server that no query can be sent to costs no time, and a
   lookup sees that the servers changed.
+- `named_pool` asks for its IPv4 addresses with the resolver's `resolve_more`, if it has
+  one, when it has IPv6 ones already: `net::machine`'s does not wait for an address then.
+- `testing::server_script`: `reply::refused`, and `broken`, a name that it cannot say.
 - With `silent_last`, `set_servers` keeps what is known of a silent server that stays;
   `flush` forgets it, and so does a time without servers. A lookup under way asks a server
   that `set_servers` brings as its next question, also when a stand-in has said "no such
