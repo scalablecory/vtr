@@ -3,6 +3,7 @@
 // When a lookup waits for that, when it does not, and how often it asks.
 #include "machine_lab.hpp"
 #include <coroutine>
+#include <vector>
 #include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/dns/resolver.hpp>
@@ -146,6 +147,86 @@ TEST_CASE("machine: lookups that wait for a name server's line at the same time 
   CHECK(asked_by(true) <= alone + 5u);
 }
 
+namespace {
+struct one_look {
+  const char* name = nullptr;
+  looked got{};
+  bool over = false;
+};
+task<void> looks_later(machine_type& net, one_look& it, time::duration after) {
+  (void)co_await net.loop().sleep_for(after);
+  it.got = co_await looks_up(net, it.name);
+  it.over = true;
+}
+// So many lookups of a name that is broken for good, one after the other, and behind them, after
+// `then`, one of a good name. How that one ended, and the questions that were asked.
+struct behind {
+  looked good;
+  unsigned questions = 0;
+};
+behind good_behind(int broken, time::duration then, time::duration up) {
+  office_with_lab in;
+  in.office.name_server.broken = "broken.example";
+  in.office.name_server.mode = reply::server_failure;
+  in.office.loop.spawn(line_comes_up(in, up));
+  const looked good = net::run(in.net, [&](auto& on) -> task<looked> {
+    return [](machine_type& net, int count, time::duration after) -> task<looked> {
+      std::vector<one_look> all(static_cast<std::size_t>(count), one_look{"broken.example"});
+      all.push_back({"lab.example"});
+      for (std::size_t i = 0; i < all.size(); ++i)
+        net.loop().spawn(looks_later(net, all[i],
+                                     time::milliseconds(static_cast<int>(i)) +
+                                         (i + 1 == all.size() ? after : 0_s)));
+      for (const one_look& each : all)
+        while (!each.over)
+          (void)co_await net.loop().sleep_for(10_ms);
+      co_return all.back().got;
+    }(on, broken, then);
+  });
+  return {good, in.office.name_server.queries};
+}
+} // namespace
+
+TEST_CASE("machine: a good name is found however many broken ones wait for the name server's line "
+          "before it") {
+  for (const auto up : {4_s, 7_s, 12_s, 34_s})
+    for (const int broken : {1, 3, 5, 8, 12}) {
+      const behind told = good_behind(broken, 0_s, up);
+      CHECK_EQ(told.good.code, dns::status::ok);
+      CHECK(told.good.seconds < 37);
+      // Each asks at the start, in the last turn and once more when the line is known to be up,
+      // and there are four turns before the last.
+      CHECK(told.questions <= 3 * (static_cast<unsigned>(broken) + 1) + 4);
+    }
+}
+
+TEST_CASE("machine: a lookup that has asked less than the others has its turn before them") {
+  // Three broken ones have had a turn each when the good one comes, some 13 s after the start.
+  const behind told = good_behind(3, 13_s, 14_s);
+  CHECK_EQ(told.good.code, dns::status::ok);
+  CHECK(told.good.seconds < 8); // at the turn after some 20 s, and not at the last
+}
+
+TEST_CASE("machine: a name server's line that comes up after the last question, some 36 s after "
+          "the start, is missed, and a lookup after that finds its name") {
+  office_with_lab in;
+  in.office.name_server.mode = reply::server_failure;
+  in.office.loop.spawn(line_comes_up(in, 38_s));
+  net::run(in.net, [](auto& on) -> task<void> {
+    return [](machine_type& net) -> task<void> {
+      const looked first = co_await looks_up(net, "lab.example");
+      CHECK_EQ(first.code, dns::status::server_failure);
+      CHECK(first.seconds > 34);
+      CHECK(first.seconds < 38);
+      (void)co_await net.loop().sleep_for(20_s);
+      const looked second = co_await looks_up(net, "lab.example");
+      CHECK_EQ(second.code, dns::status::ok);
+      CHECK(second.seconds < 1);
+    }(on);
+  });
+  CHECK(in.office.name_server.queries <= 8u);
+}
+
 TEST_CASE("machine: a lookup that waits for a name server's line ends at once when it is stopped, "
           "and one beside it has its turn") {
   office_with_lab in;
@@ -215,22 +296,27 @@ TEST_CASE("machine: a lookup that is destroyed while it waits for a name server'
 }
 
 TEST_CASE("machine: in another network its name server's line may not be up yet either") {
-  office_with_lab in;
-  const auto told = net::run(in.net, [&in](auto& on) -> task<looked> {
-    return [](machine_type& net, office_with_lab& all) -> task<looked> {
-      const looked before = co_await looks_up(net, "lab.example");
-      CHECK_EQ(before.code, dns::status::ok);
-      net.card().unplug();
-      (void)co_await net.loop().sleep_for(15_s);
-      all.office.name_server.mode = reply::server_failure;
-      net.card().plug_in();
-      all.office.loop.spawn(line_comes_up(all, 10_s));
-      (void)co_await net.loop().sleep_for(1_s); // until the machine has seen it
-      co_return co_await looks_up(net, "lab.example");
-    }(on, in);
-  });
-  CHECK_EQ(told.code, dns::status::ok);
-  CHECK(told.seconds > 9);
+  // The first network's server had said something, or could not for longer than anybody waited.
+  for (const bool said : {true, false}) {
+    office_with_lab in;
+    in.office.name_server.mode = said ? reply::answer : reply::server_failure;
+    const auto told = net::run(in.net, [&in, said](auto& on) -> task<looked> {
+      return [](machine_type& net, office_with_lab& all, bool ok) -> task<looked> {
+        const looked before = co_await looks_up(net, "lab.example");
+        CHECK_EQ(before.code, ok ? dns::status::ok : dns::status::server_failure);
+        net.card().unplug();
+        (void)co_await net.loop().sleep_for(15_s);
+        all.office.name_server.mode = reply::server_failure;
+        net.card().plug_in();
+        all.office.loop.spawn(line_comes_up(all, 10_s));
+        (void)co_await net.loop().sleep_for(1_s); // until the machine has seen it
+        co_return co_await looks_up(net, "lab.example");
+      }(on, in, said);
+    });
+    CHECK_EQ(told.code, dns::status::ok);
+    CHECK(told.seconds > 9);
+    CHECK(told.seconds < 20);
+  }
 }
 
 TEST_CASE("machine: a lookup that waits for a name server's line ends when the cable is out for "

@@ -1249,12 +1249,22 @@ Each batch of 12l appends its components' items under its own heading below.
           9000 (`net_config_machine_lossy.cpp`, 900 starts at 1 % and 900 at 10 %).
         - [x] Beside it, by a reader of the repair: "no such name" was remembered though
           the first name server had not said it. One function decides now
-          (`dns/detail/next_question.hpp`), held against a model over 35,676 small cases
-          (`dns_rule_test`; 3464 of them were wrong before).
+          (`dns/detail/next_question.hpp`), held against a model over 52,871 small cases
+          (`dns_rule_test`; of the first 35,676 of them 3464 were wrong before). A "no"
+          that is not sure is held as a failure is, 1 s doubling to 30 s
+          (`dns_failures_test.cpp`): with a dead first server a program that asks for a
+          missing name each second waits 2 s 117 times in an hour. Before, it waited once
+          and then had an answer that could be wrong for an hour.
         - [x] After a power cut a home router gives an address at once and says SERVFAIL
           or REFUSED until its line is up: a program's first connect failed after 5 s. A
           `machine` asks again within its `patience`
           (`net_config_machine_line.cpp`).
+        - [ ] A hundred lookups at once on a `machine`: 14 names are found and 86 lookups
+          end at once with "this machine has no socket or buffer free", with a healthy
+          router too, and as it was before these repairs. Each question has a UDP socket
+          of its own, `stack_limits::udp_sockets` (`net/stack_config.hpp`) is 16 when
+          nobody says otherwise, and the machine keeps two for DHCP. `INTENT.md`,
+          "Limits": "If nobody configures a limit, there is none".
         - [ ] A router without a line that gives an address of its own for every name:
           nothing in the answer tells it from a right one, and a machine remembers it for
           as long as it says. Is there a router that does so, and with what TTL?

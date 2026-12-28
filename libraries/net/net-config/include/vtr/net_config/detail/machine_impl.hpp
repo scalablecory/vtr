@@ -442,20 +442,34 @@ task<bool> machine<Card>::until(needed what, io::cancel_token stop, io::ipv6_add
 // Nothing is known of the name servers of this network yet.
 template <machine_card Card>
 void machine<Card>::begin_with_names() noexcept {
-  names_heard_ = false;
+  names_heard_ = last_name_turn_ = false;
   next_name_question_ = {};
   name_pause_ = detail::machine_name_pause;
 }
 
+template <machine_card Card>
+auto machine<Card>::next_to_ask() noexcept -> const name_turn* {
+  const name_turn* least = nullptr;
+  for (const name_turn& each : name_turns_) {
+    if (each.asking)
+      return nullptr;
+    if (least == nullptr || each.turns < least->turns)
+      least = &each;
+  }
+  return least;
+}
+
 // Waits until the lookup of `mine`, which no name server could answer just now, asks again: when
 // its turn has come, or at once when another lookup has shown that the line is up. A failure is
-// remembered until `held_until` (RFC 9520 3.2), and nobody is asked before. It is believed when
-// the next turn would come after the machine's patience.
+// remembered until `held_until` (RFC 9520 3.2), and nobody is asked before. The turn after which
+// the next would come later than the machine's patience is everybody's who waits, and a failure
+// after it is believed.
 template <machine_card Card>
 auto machine<Card>::ask_names_again(name_turn& mine, time::instant held_until,
                                     io::cancel_token stop) -> task<name_retry> {
   const std::uint32_t here = network_;
   const time::instant rested = loop_->now() + detail::machine_name_pause;
+  const bool has_a_turn = !last_name_turn_;
   leave_name_turns(mine);
   name_turns_.push_back(mine);
   next_name_question_ = std::max({next_name_question_, held_until, rested});
@@ -466,15 +480,23 @@ auto machine<Card>::ask_names_again(name_turn& mine, time::instant held_until,
       leave_name_turns(mine);
       co_return name_retry::now;
     }
-    // While another asks, its answer decides for all.
-    if (names_heard_ || name_turns_.front().asking)
+    if (names_heard_)
       continue;
-    if (next_name_question_ - asking_since_ > config_.patience)
-      co_return name_retry::believed;
-    if (&name_turns_.front() == &mine && now >= next_name_question_) {
+    if (last_name_turn_ && has_a_turn) {
       mine.asking = true;
+      co_return name_retry::now;
+    }
+    const name_turn* const next = next_to_ask();
+    if (next == nullptr) // while another asks, its answer decides for all
+      continue;
+    if (next_name_question_ - asking_since_ > config_.patience) // as after the last turn
+      co_return name_retry::believed;
+    if (next == &mine && now >= next_name_question_) {
+      mine.asking = true;
+      ++mine.turns;
       name_pause_ = name_pause_ * 2;
       next_name_question_ = now + name_pause_;
+      last_name_turn_ = next_name_question_ - asking_since_ > config_.patience;
       co_return name_retry::now;
     }
   }

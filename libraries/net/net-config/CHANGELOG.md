@@ -18,7 +18,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - On a `machine` a name server that cannot say (SERVFAIL, REFUSED) is asked again for up
   to `patience`, as long as none of this network has said anything: a router that was
   switched on with the machine says so until its line is up, and a program's first connect
-  failed at once. After the first answer it is believed at once, as before.
+  failed at once. After the first answer it is believed at once, as before. Lookups that
+  wait at the same time take turns, and in the last turn, some 36 s after the start, each
+  asks for itself: names that are broken for good are not in a good one's way.
 - `machine::resolver_type::resolve_more`, for who has an address of the host already: it
   does not wait until this one can be connected to. `dns::named_pool` calls it, so an NTP
   pool that has IPv6 addresses no longer waits up to 40 s for an IPv4 one.

@@ -210,10 +210,14 @@ private:
   void check_place(const io::ipv6_address& at) const;
 
   // A lookup whose name servers could not say, before any has said anything in this network. Such
-  // lookups ask again one at a time, in turn; one that ends, or is destroyed, is off the list.
+  // lookups ask again one at a time, who has asked least first, and all together at the last turn
+  // that is within the machine's patience: a name that is broken for good is then in nobody's
+  // way. One that ends, or is destroyed, is off the list.
   struct name_turn : auto_unlink_hook {
-    bool asking = false; // it is the first of the list then
+    bool asking = false;
+    std::uint8_t turns = 0; // that it had
   };
+  [[nodiscard]] const name_turn* next_to_ask() noexcept; // nullptr while one is asking
   enum class name_retry : std::uint8_t { stopped, believed, now };
   task<name_retry> ask_names_again(name_turn& mine, time::instant held_until,
                                    io::cancel_token stop);
@@ -266,8 +270,9 @@ private:
   v6::link_watch link_; // the stack's, of the same cable
   // Whether a name server of this network has said something of a name: then it has a line, and
   // one that cannot say is believed. Until then, the lookups that wait, when the next one asks,
-  // and how long after that the one after it.
+  // how long after that the one after it, and whether the last turn has come.
   bool names_heard_ = false;
+  bool last_name_turn_ = false;
   intrusive_list<name_turn> name_turns_;
   time::instant next_name_question_{};
   time::duration name_pause_{};
@@ -281,7 +286,8 @@ machine(Board&, const machine_config&) -> machine<typename Board::card_type>;
 // three seconds longer than for an address at most. A home router that was switched on with the
 // machine gives it an address at once, and says SERVFAIL or REFUSED until its own line is up. So
 // as long as no name server of this network has said anything of a name, such a lookup asks again
-// after 1, 2, 4, 8 and 16 s, within `patience` after the start or the cable's return.
+// after 1, 2, 4, 8 and 16 s, within `patience` after the start or the cable's return: the last time
+// some 36 s after it.
 template <machine_card Card>
 class machine<Card>::resolver_type : public machine_names {
   friend typename detail::resolver_sockets<true>::resolver;

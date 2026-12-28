@@ -100,10 +100,14 @@ name server says SERVFAIL or REFUSED until the router's own line is up. So a `ma
 does not believe that at first: as long as no name server of this network has given an
 address or said "no such name", a lookup that ends `server_failure` asks again after 1, 2,
 4, 8 and 16 s, within `patience` after the start or the cable's return. Lookups that wait
-at the same time take turns, and all go on when one has its answer. From then on a
-`server_failure` is believed at once, until the machine is in another network. So a name
-that is broken for good costs up to 40 s only when it is the first that a program asks
-for.
+at the same time take turns, who has asked least first, and all go on when one has its
+answer. In the last turn, some 36 s after the start, each asks for itself. From then on,
+and once a server has said something, a `server_failure` is believed at once, until the
+machine is in another network. So a name that is broken for good costs up to 40 s only
+when it is the first that a program asks for. A line that comes up after the last turn is
+missed by the lookups that waited for it, and the next one finds its name: a failure may
+be asked about again only after a time that grows while it lasts (RFC 9520 3.2), and the
+question after the one at 36 s would come at 68 s.
 
 "The server" is the DHCP server. A machine with IPv6 alone asks the routers, and keeps its
 address when one tells of its network again. The routers are asked in each case, and what
@@ -258,7 +262,7 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (69 cases): `net::network`'s contract on `machine`, and the names
+`net_machine_test` (72 cases): `net::network`'s contract on `machine`, and the names
 contract of `neighbors` on its `machine_name`; `neighbors`' list of printers on it, with
 and without a cable and beside a name, and a browser when the cable was out for a moment
 and when its card has another address; a card whose hardware address changes, seen by a
