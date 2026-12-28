@@ -12,3 +12,10 @@ it answers again:
   | 1  4006381333931
   | 2  5901234123457
   | 3  9771234567003
+a digit was lost, and the parcel scanned again:
+  | 47 °C
+  | 1  4006381333931
+  | 2  5901234123457
+  | 3  9771234567003
+  | Please scan that again: a part of it was lost
+  | 4  8712345678906

@@ -31,7 +31,9 @@
 //   no_room     `room` characters of lines were waiting already, and nobody read them.
 //
 // A damaged line is told at its Enter, or once nothing more of it has come for `settle`: the Enter
-// may be what was lost. What follows up to the next Enter is taken for the rest of it.
+// may be what was lost. What follows up to the next Enter is taken for the rest of it. A report
+// that is lost while nobody types counts against the line that begins within `patience` of it, as
+// its first character may be what it was.
 //
 // Backspace takes a character back. An Enter with nothing before it is nothing. The characters are
 // those of a US layout, and a number pad's.

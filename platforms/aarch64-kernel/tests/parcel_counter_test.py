@@ -68,8 +68,8 @@ def main():
         if not well:
             print('FAIL: no heat on the screen:', seen)
             return 1
-        # What is typed within a second of the scanner's start may be the rest of a code, and is
-        # none: hence the first wait.
+        # What is typed within a second of the scanner's start may be the rest of a code: the screen
+        # would ask for it again. Hence the first wait.
         time.sleep(4)
         for number, code in enumerate(CODES, 1):
             for key in code:

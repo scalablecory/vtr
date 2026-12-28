@@ -85,13 +85,20 @@ struct mailbox_model {
   space s;
   std::uint8_t* ram = nullptr; // the test's memory as the VideoCore sees it
   std::uint64_t ram_bus = 0, ram_size = 0;
-  std::deque<std::uint32_t> to_arm;          // mailbox 0
-  unsigned busy_reads = 0;                   // status1 reads that report full before the write
-  bool never_empty = false;                  // status0 never says that mailbox 0 is empty
-  bool answer = true;                        // the firmware answers at all: else it loses them
-  bool late = false;                         // it leaves them where they are, until answer_held()
-  std::deque<std::uint32_t> held;            // those
-  bool answer_tags = true;                   // it knows the tags
+  std::deque<std::uint32_t> to_arm; // mailbox 0
+  unsigned busy_reads = 0;          // status1 reads that report full before the write
+  bool never_empty = false;         // status0 never says that mailbox 0 is empty
+  bool answer = true;               // the firmware answers at all: else it loses them
+  bool late = false;                // it leaves them where they are, until answer_held()
+  std::deque<std::uint32_t> held;   // those
+  // It has stopped: what is written stays in mailbox 1, which is then full, until go_on(). The
+  // manual does not say how many messages it holds; QEMU's holds more.
+  static constexpr std::size_t places = 8;
+  bool stopped = false;
+  std::deque<std::uint32_t> unread;
+  bool refuse = false;        // it answers with the code for a request that it could not read
+  unsigned lose_messages = 0; // the next N answers are written, and their messages lost
+  bool answer_tags = true;    // it knows the tags
   std::vector<std::uint32_t> foreign_before; // messages on other channels queued first
   std::uint32_t revision = 0xa02082, arm_mem = 0x3c000000, clock = 48'000'000;
   std::uint32_t calls = 0;
@@ -113,6 +120,8 @@ struct mailbox_model {
   void answer_to(std::uint32_t msg);
   // It answers those that it held, in their order, or the first `most` of them.
   void answer_held(std::size_t most = ~std::size_t{0});
+  // It runs again, and reads what waited, as it does each message.
+  void go_on();
   // Whether the interrupt's line is held: the ARM wants it, and a message waits.
   [[nodiscard]] bool interrupts() const;
 

@@ -96,6 +96,8 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `thermal.hpp`: the on-chip temperature sensor.
 - `mailbox.hpp`: the VideoCore mailbox and the firmware's property channel on it.
 - `firmware.hpp`: the property channel as calls, over a request buffer the caller owns.
+- `question.hpp`: one repeated question to the firmware that does not hold the core, and
+  that recovers from a silence.
 - `framebuffer.hpp`: a framebuffer through the property channel's framebuffer tags.
 - `revision.hpp`: board and SoC detection from the board revision code.
 

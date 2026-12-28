@@ -27,6 +27,9 @@
 // firmware has just come back. The next question is a new one each time: nothing has to be
 // restarted after a silence, and an answer that comes too late harms none.
 //
+// The computer and its parts are static, as above: they live as long as the program. The firmware
+// writes its answers into the computer, a late one too, so to destroy it while one is due panics.
+//
 // It allocates nothing. A program that asks nothing has no code for the questions, but the 400
 // bytes that they need are in the object.
 #pragma once
@@ -79,7 +82,9 @@ inline constexpr interrupt mailbox_interrupt{0, 1};
 //   bind(source, bank, number, line) // from now on the interrupt handler answers the chip's
 //                            // interrupt `number` of `bank`, as a devicetree numbers them, with
 //                            // source.raise(line), and shuts it, since the device holds it until
-//                            // it is served. It begins shut. False if it cannot
+//                            // it is served. It may begin open. `source` is the same at every
+//                            call,
+//                            // and lives as long as the computer. False if it cannot
 //   static open(line)        // opens a line that the handler shut
 //
 // The handler does nothing else: no lock, no memory, no part of the program.
@@ -191,6 +196,9 @@ public:
   void ask(one& which, answer_waiter& who) noexcept;
   bool poll() noexcept;
   [[nodiscard]] time::instant next_deadline() noexcept;
+  // The end: the mailbox interrupts no more. True when the firmware may still write an answer here.
+  // No code of it is in a program that never asked.
+  [[nodiscard]] bool stop() noexcept { return stop_ != nullptr && stop_(*this); }
 
   one temperature{bcm2835::tag::temperature, 2};
   one power_supply{bcm2835::tag::throttled, 1};
@@ -208,8 +216,9 @@ private:
   bool tell(one& which) noexcept;
 
   Computer* computer_;
-  std::uint64_t dropped_ = 0;   // the mailbox's foreign(), as last seen
-  time::instant rests_until_{}; // the mailbox is not read before
+  bool (*stop_)(firmware_questions&) noexcept = nullptr; // from the first question on
+  std::uint64_t dropped_ = 0;                            // the mailbox's foreign(), as last seen
+  time::instant rests_until_{};                          // the mailbox is not read before
   bool rests_ = false;
   seat seat_{}; // from the first question on
 };
@@ -280,6 +289,8 @@ public:
   // Throws: `invalid_argument` (unsupported) if the start-up cannot map them.
   template <class... Args>
   explicit computer(Args&&... args);
+  // Panics while the firmware owes an answer, which it would write into what comes after.
+  ~computer();
 
   // The program's timers: `co_await computer.time().sleep_for(seconds(5))`.
   [[nodiscard]] exec::executor& time() noexcept { return this->time_; }
@@ -295,8 +306,11 @@ public:
   }
 
   // Runs the program until `work` has ended, and gives what that returned: the parts that were
-  // started, or are meanwhile, the timers, and `more`, further sources such as a network stack's.
-  // An exception that leaves `work` panics with its text.
+  // started, or are meanwhile, the timers, and `more`, further sources such as a network stack's. A
+  // driver of your own for a device of the chip is a part and takes a place (take(), below): the
+  // interrupt handler raises one source, the computer's, and one in `more` would hear nothing. An
+  // exception that leaves `work` panics, with the name of its type and no more unless the program
+  // links the throw trace. A program that wants to say why catches it in `work`.
   template <class T, io::event_source... More>
   T run(task<T> work, More&... more) {
     return exec::run(time(), std::move(work), start_up_facts().idle, *this, more...);

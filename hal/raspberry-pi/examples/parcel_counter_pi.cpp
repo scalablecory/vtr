@@ -10,7 +10,7 @@ int vtr::platform::app_main() noexcept try {
   static pi::computer<raspberry_pi_start_up> computer;
   parcel_counter(computer); // until the power is off
   return 0;
-} catch (const vtr::failure& failed) { // to the serial port: there may be no screen
+} catch (const vtr::failure& failed) { // no part of it runs yet, and there may be no screen
   print("The parcel counter does not start: %s\n", failed.what());
   return 1;
 }

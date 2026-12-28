@@ -20,7 +20,8 @@
 // While a copy may still be with the VideoCore the request is not written again, because its
 // answer could land in the middle of the new one. After an answer to a request that was sent more
 // than once, the next one therefore waits until mailbox_wait has passed since then: it comes up to
-// a second later, once after each silence.
+// a second later, once after each silence. An answer is whatever the firmware put in the place of
+// the request's code, an error too: such a buffer is never sent again as it is.
 //
 // The firmware answers in order. An answer that somebody else's blocking call dropped
 // (mailbox::take) is in the buffer when that call returns: look() finds it.
@@ -61,6 +62,7 @@ public:
   void ask(time::instant now) noexcept {
     if (asked_)
       return;
+    (void)look(now); // the message of an answer to the last one may be lost
     asked_ = true;
     sent_ = false;
     begins_ = !request_ && again_ && now < quiet_ ? quiet_ : now;
@@ -92,12 +94,9 @@ public:
   // ends the question. An answer that comes when nobody asks any more is read too: then the buffer
   // is this object's again.
   bool look(time::instant now) noexcept {
-    if (!posted_)
+    if (!posted_ || unanswered())
       return false;
-    Memory::invalidate(std::as_writable_bytes(std::span(buffer_)));
     const auto found = property_buffer::find_in(buffer_, id_, count_);
-    if (!found && found.error() == property_error::not_answered)
-      return false;
     request_ = posted_ = false;
     quiet_ = now + mailbox_wait;
     if (!asked_)
@@ -114,10 +113,13 @@ public:
     return true;
   }
 
-  // Ends the question when it was not answered in time. True when that ends it.
+  // Ends the question when it was not answered in time. True when that ends it. An answer whose
+  // message was lost is found here.
   bool expire(time::instant now) noexcept {
     if (!asked_ || now < end())
       return false;
+    if (look(now))
+      return true;
     asked_ = false;
     answer_ =
         std::unexpected(firmware_error::of(sent_ ? mailbox_error::no_answer : mailbox_error::busy));
@@ -128,12 +130,25 @@ public:
   [[nodiscard]] time::instant begins() const noexcept { return begins_; }
   [[nodiscard]] bool sent() const noexcept { return sent_; }
 
+  // The firmware may still write into the buffer, at any time and long after expire() too: the
+  // object has to stay.
+  [[nodiscard]] bool out(time::instant now) noexcept {
+    return unanswered() || (again_ && !posted_ && now < quiet_);
+  }
+
   // How the last one ended.
   [[nodiscard]] const std::expected<words, firmware_error>& answer() const noexcept {
     return answer_;
   }
 
 private:
+  // Reads the buffer. Any code but the request's own is an answer.
+  bool unanswered() noexcept {
+    if (!posted_)
+      return false;
+    Memory::invalidate(std::as_writable_bytes(std::span(buffer_)));
+    return buffer_[1] == property_buffer::request;
+  }
   void write() noexcept {
     property_buffer request(buffer_);
     (void)request.add(id_, std::span<const std::uint32_t>(&value_, 1), count_); // it fits

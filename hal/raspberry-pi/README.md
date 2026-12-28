@@ -57,6 +57,12 @@ Footprint gate: `raspberry-pi_footprint`.
 - `include/vtr/raspberry_pi/board.hpp`: `model`, `pi3`, the interrupts and register
   blocks, `board`, `mapped_chip`, the errors of the firmware and of another board. Bodies
   in `include/vtr/raspberry_pi/detail/board_impl.hpp`.
+- `include/vtr/raspberry_pi/computer.hpp`: `computer`, `start_up`, the answers `heat` and
+  `supply`. Bodies in `include/vtr/raspberry_pi/detail/computer_impl.hpp`.
+- `include/vtr/raspberry_pi/seat.hpp`: a part's place in the computer's loop.
+- `include/vtr/raspberry_pi/screen.hpp`: `screen`, a picture at the HDMI socket. Bodies in
+  `include/vtr/raspberry_pi/detail/screen_impl.hpp`.
+- `include/vtr/raspberry_pi/text_screen.hpp`: `text_screen`, a page of text on it.
 - `include/vtr/raspberry_pi/card_slot.hpp`: `card_slot`, `slot_error`. Bodies in
   `include/vtr/raspberry_pi/detail/card_slot_impl.hpp`.
 - `include/vtr/raspberry_pi/usb_port.hpp`: `usb_port`. Bodies in
@@ -153,6 +159,13 @@ throws. A full send queue is a value, `no_buffer_space`.
 
 - `raspberry_pi_board_test`: 7 cases: the addresses, each board's number, a refusal by
   name, a firmware that is silent, wrong or damaged, and the caches.
+- `raspberry_pi_computer_test`: 17 cases: the firmware's answers by interrupt and without,
+  its silence, its refusals and its return, the parts' places, and the destructor.
+- `raspberry_pi_screen_test`: 6 cases: a picture and a page of text, the firmware's order
+  of colors and length of a line, and each way in which there is none.
+- `raspberry_pi_parcels_test`: 5 cases: the example's screen over a silence, and with each
+  split transaction of a scan lost in turn. `kernel_parcel_counter_qemu` boots it on
+  QEMU's Raspberry Pi 3B, types codes and reads the screen.
 - `raspberry_pi_card_slot_test`: 9 cases on the simulated Pi: a card met, written and
   read; the interrupt, a dead line, a busy card; no card, one pulled out, a start that
   fails half way, a shutdown.

@@ -115,12 +115,15 @@ TEST_CASE("pi computer: a silent firmware is not known, and known again when it 
   desk one;
   one.computer.run([](desk& on) -> task<void> {
     CHECK((co_await on.computer.temperature()).known());
-    on.chip.mailbox.answer = false;
-    for (int each = 0; each < 40; ++each) { // more often than a mailbox has places
+    on.chip.mailbox.stopped = true;
+    constexpr int places = static_cast<int>(bcm2835::testing::mailbox_model::places);
+    for (int each = 0; each < 3 * places; ++each) { // until it is full, and on
       const auto began = on.now();
       const auto heat = co_await on.computer.temperature();
       CHECK(!heat.known());
-      CHECK_EQ(std::string(heat.why()), bcm2835::describe(mailbox_error::no_answer));
+      CHECK_EQ(
+          std::string(heat.why()),
+          bcm2835::describe(each < places / 2 ? mailbox_error::no_answer : mailbox_error::busy));
       CHECK(on.now() - began == bcm2835::mailbox_wait);
       const auto supply = co_await on.computer.power_supply();
       CHECK(!supply.known());
@@ -128,8 +131,8 @@ TEST_CASE("pi computer: a silent firmware is not known, and known again when it 
       CHECK(!supply.was_weak());
       co_await on.computer.time().sleep_for(seconds(5));
     }
-    on.chip.mailbox.answer = true;
     on.chip.firmware.temperature_mc = 61'000;
+    on.chip.mailbox.go_on();
     const auto back = co_await on.computer.temperature();
     CHECK(back.known());
     CHECK_EQ(back.degrees(), 61);
@@ -142,6 +145,39 @@ TEST_CASE("pi computer: a silent firmware is not known, and known again when it 
     CHECK((co_await on.computer.temperature()).known());
     CHECK(on.now() - again < milliseconds(1));
   }(one));
+}
+
+TEST_CASE("pi computer: it is not destroyed while the firmware may still write into it") {
+  // Asked, and not answered in time; and by a part's question, which holds the core.
+  for (const bool held : {false, true}) {
+    const auto [ended, why] = vtr::testing::panics_with([held] {
+      const auto one = std::make_unique<desk>();
+      one->chip.mailbox.late = true;
+      if (held)
+        (void)end_of([&] { (void)one->computer.check(); });
+      else
+        CHECK(!one->computer.run([](desk& on) -> task<bool> {
+          const auto heat = co_await on.computer.temperature();
+          co_return heat.known();
+        }(*one)));
+    });
+    CHECK(ended);
+    CHECK(why.contains("still owes it an answer"));
+  }
+  // Once it has answered, late as it was, the mailbox interrupts no more.
+  sim::world world;
+  sim_chip chip(world);
+  {
+    computer_type computer(chip);
+    chip.mailbox.late = true;
+    computer.run([](computer_type& on) -> task<void> {
+      const auto heat = co_await on.temperature();
+      CHECK(!heat.known());
+    }(computer));
+    chip.mailbox.answer_held();
+  }
+  CHECK(!chip.mailbox.to_arm.empty());
+  CHECK(!chip.mailbox.interrupts());
 }
 
 TEST_CASE("pi computer: a late answer to a question that nobody asks any more is no answer") {

@@ -103,7 +103,7 @@ TEST_CASE("bcm2835 question: a firmware that lost it ends it after a second, and
   rig r;
   auto fw = r.fw();
   r.hw.answer = false;
-  for (int again = 0; again < 12; ++again) { // more often than a mailbox has places
+  for (int again = 0; again < 12; ++again) {
     r.ask();
     CHECK_EQ(r.round(fw.channel()), 0);
     r.now += mailbox_wait - milliseconds(1);
@@ -120,6 +120,88 @@ TEST_CASE("bcm2835 question: a firmware that lost it ends it after a second, and
   r.ask();
   CHECK_EQ(r.round(fw.channel()), 1);
   CHECK_EQ(r.degrees(), 61u);
+}
+
+TEST_CASE("bcm2835 question: a firmware that stopped fills the mailbox, and that is said") {
+  rig r;
+  auto fw = r.fw();
+  r.hw.stopped = true;
+  constexpr std::size_t places = m::mailbox_model::places;
+  for (std::size_t again = 0; again < 3 * places; ++again) {
+    r.ask();
+    CHECK_EQ(r.round(fw.channel()), 0);
+    CHECK_EQ(r.heat->sent(), again < places);
+    r.now += mailbox_wait;
+    CHECK_EQ(r.round(fw.channel()), 1);
+    CHECK(r.failed(
+        firmware_error::of(again < places ? mailbox_error::no_answer : mailbox_error::busy)));
+    r.now += seconds(5);
+  }
+  CHECK_EQ(r.hw.unread.size(), places);
+  CHECK(r.heat->out(r.now));
+  r.vc.temperature_mc = 61'000;
+  r.hw.go_on(); // and answers all of them
+  r.ask();
+  while (r.heat->asked()) {
+    (void)r.round(fw.channel());
+    r.now += milliseconds(100);
+  }
+  CHECK_EQ(r.degrees(), 61u);
+  CHECK(!r.heat->out(r.now));
+}
+
+TEST_CASE("bcm2835 question: a firmware that refuses it ends it at once, each time, and the next "
+          "request is a new one") {
+  rig r;
+  auto fw = r.fw();
+  for (int again = 0; again < 20; ++again) {
+    r.hw.refuse = true;
+    r.ask();
+    CHECK_EQ(r.round(fw.channel()), 1);
+    CHECK(r.failed(firmware_error::of(property_error::not_answered)));
+    CHECK(!r.heat->out(r.now));
+  }
+  r.hw.refuse = false;
+  std::uint32_t code = ~0u;
+  r.hw.firmware = [&](std::uint32_t* w, std::uint32_t n) {
+    code = w[1];
+    r.vc(w, n);
+  };
+  r.ask();
+  CHECK_EQ(r.round(fw.channel()), 1);
+  CHECK_EQ(code, property_buffer::request);
+  CHECK_EQ(r.degrees(), 47u);
+}
+
+TEST_CASE("bcm2835 question: an answer whose message is lost is found at the end of its second, or "
+          "before the next question") {
+  rig r;
+  auto fw = r.fw();
+  r.hw.lose_messages = 1;
+  r.ask();
+  CHECK_EQ(r.round(fw.channel()), 0);
+  r.now += mailbox_wait;
+  CHECK_EQ(r.round(fw.channel()), 1);
+  CHECK_EQ(r.degrees(), 47u);
+  // Late, refused, and its message is lost too: the buffer is written anew.
+  r.hw.late = true;
+  r.ask();
+  CHECK_EQ(r.round(fw.channel()), 0);
+  r.now += mailbox_wait;
+  CHECK_EQ(r.round(fw.channel()), 1);
+  r.hw.refuse = true;
+  r.hw.lose_messages = 1;
+  r.hw.answer_held();
+  r.hw.late = r.hw.refuse = false;
+  std::uint32_t code = ~0u;
+  r.hw.firmware = [&](std::uint32_t* w, std::uint32_t n) {
+    code = w[1];
+    r.vc(w, n);
+  };
+  r.ask();
+  CHECK_EQ(r.round(fw.channel()), 1);
+  CHECK_EQ(code, property_buffer::request);
+  CHECK_EQ(r.degrees(), 47u);
 }
 
 TEST_CASE("bcm2835 question: an answer that comes late gives the buffer back, and is not used") {
@@ -145,44 +227,44 @@ TEST_CASE("bcm2835 question: an answer that comes late gives the buffer back, an
 
 TEST_CASE(
     "bcm2835 question: while a copy may still be answered, the request is not written again") {
-  rig r;
-  auto fw = r.fw();
-  r.hw.late = true;
+  rig one;
+  auto fw = one.fw();
+  one.hw.late = true;
   for (int again = 0; again < 3; ++again) { // three copies are out
-    r.ask();
-    (void)r.round(fw.channel());
-    r.now += again < 2 ? mailbox_wait : milliseconds(10);
-    (void)r.round(fw.channel());
+    one.ask();
+    (void)one.round(fw.channel());
+    one.now += again < 2 ? mailbox_wait : milliseconds(10);
+    (void)one.round(fw.channel());
   }
-  CHECK_EQ(r.hw.held.size(), 3u);
+  CHECK_EQ(one.hw.held.size(), 3u);
   const unsigned cleans = m::test_memory::cleans;
-  r.vc.temperature_mc = 45'000;
-  r.hw.answer_held(1);
-  CHECK_EQ(r.round(fw.channel()), 1);
-  CHECK_EQ(r.degrees(), 45u);
+  one.vc.temperature_mc = 45'000;
+  one.hw.answer_held(1);
+  CHECK_EQ(one.round(fw.channel()), 1);
+  CHECK_EQ(one.degrees(), 45u);
   // Two are left: the next question waits, for a second after that answer.
-  const time::instant answered = r.now;
-  r.now += milliseconds(100);
-  r.ask();
-  CHECK(r.heat->begins() == answered + mailbox_wait);
-  CHECK_EQ(r.round(fw.channel()), 0);
+  const time::instant answered = one.now;
+  one.now += milliseconds(100);
+  one.ask();
+  CHECK(one.heat->begins() == answered + mailbox_wait);
+  CHECK_EQ(one.round(fw.channel()), 0);
   CHECK_EQ(m::test_memory::cleans, cleans);
-  CHECK_EQ(r.hw.held.size(), 2u);
-  r.hw.answer_held();
-  CHECK_EQ(r.round(fw.channel()), 0); // they are answers to the old request
-  CHECK(r.heat->asked());
-  r.now = answered + mailbox_wait;
-  CHECK_EQ(r.round(fw.channel()), 0);
+  CHECK_EQ(one.hw.held.size(), 2u);
+  one.hw.answer_held();
+  CHECK_EQ(one.round(fw.channel()), 0); // they are answers to the old request
+  CHECK(one.heat->asked());
+  one.now = answered + mailbox_wait;
+  CHECK_EQ(one.round(fw.channel()), 0);
   CHECK_EQ(m::test_memory::cleans, cleans + 1);
-  CHECK_EQ(r.hw.held.size(), 1u);
-  r.vc.temperature_mc = 46'000;
-  r.now += mailbox_wait - milliseconds(1); // it has its whole second from there
-  r.hw.answer_held();
-  CHECK_EQ(r.round(fw.channel()), 1);
-  CHECK_EQ(r.degrees(), 46u);
+  CHECK_EQ(one.hw.held.size(), 1u);
+  one.vc.temperature_mc = 46'000;
+  one.now += mailbox_wait - milliseconds(1); // it has its whole second from there
+  one.hw.answer_held();
+  CHECK_EQ(one.round(fw.channel()), 1);
+  CHECK_EQ(one.degrees(), 46u);
   // That was one copy with one answer: nothing waits any more.
-  r.ask();
-  CHECK(r.heat->begins() == r.now);
+  one.ask();
+  CHECK(one.heat->begins() == one.now);
 }
 
 TEST_CASE("bcm2835 question: its message without an answer in the buffer is no answer") {

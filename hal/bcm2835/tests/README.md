@@ -20,6 +20,19 @@ count refused, the running one left alone; the mini UART's FIFOs cleared by `ini
 models check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO
 flags).
 
+## bcm2835_question_test
+
+A question that is asked again and again (`question.hpp`), against the mailbox's model,
+which holds eight messages, may stop, answer late, refuse, or lose a message.
+
+- It ends after a second without an answer, and works again when the firmware does. A
+  request that may still be answered is not written again, and an answer to an old copy is
+  not taken for a new one.
+- A firmware that stopped fills the mailbox, and `why()` is then `busy`. Each error code
+  of the firmware ends the question at once with its reason, and the next one is new.
+- An answer whose message was lost, or which a blocking call dropped, is found in the
+  buffer.
+
 ## bcm2835_gpio_test and bcm2835_gpio_asm_check
 
 `bcm2835_gpio_test` against `testing/gpio_model.hpp` (a GPIO block with per-pin wire,

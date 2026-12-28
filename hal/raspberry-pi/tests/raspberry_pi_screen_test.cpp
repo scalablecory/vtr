@@ -9,6 +9,8 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/raspberry_pi/computer.hpp>
 #include <vtr/raspberry_pi/screen.hpp>
+#include <vtr/raspberry_pi/text_screen.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/text_grid/grid.hpp>
 
 using namespace pi_tests;
@@ -55,6 +57,35 @@ TEST_CASE("pi screen: a picture for a text grid, which draws all of it") {
   CHECK(one.byte(0, 5, 0) > 100);
   CHECK_EQ(one.byte(0, 5, 2), one.byte(0, 5, 1));
   CHECK_EQ(one.chip.mailbox.s.faults(), 0u);
+}
+
+TEST_CASE("pi text screen: its page is there from its start on, and each start begins a new one") {
+  sim::world world;
+  sim_chip chip(world);
+  sim_chip::computer_type computer(chip);
+  pi::text_screen<640, 360> screen(computer);
+  const auto [ended, why] = vtr::testing::panics_with([&] { (void)screen.page(); });
+  CHECK(ended);
+  CHECK(why.contains("before start()"));
+  screen.start();
+  text_grid::grid& page = screen.page();
+  const auto painted = [&] { // the first dot of a letter that has one in its corner
+    page.paint();
+    return page.at(1, 0).glyph != 0;
+  };
+  CHECK(!painted());
+  page.write("T", {text_grid::color::white});
+  CHECK(painted());
+  CHECK_EQ(page.view().width, 640u);
+  screen.start();
+  CHECK(&screen.page() == &page);
+  CHECK(!painted());
+  // A start that fails leaves no page that would draw into memory which is not the screen's.
+  page.write("T", {text_grid::color::white});
+  chip.firmware.fb_out_of_memory = true;
+  CHECK_EQ(end_of([&] { screen.start(); }).words, bcm2835::describe(fb_error::no_memory));
+  const auto [again, after] = vtr::testing::panics_with([&] { (void)screen.page(); });
+  CHECK(again);
 }
 
 TEST_CASE("pi screen: the order of the colors and the length of a line are the firmware's") {

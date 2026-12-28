@@ -10,4 +10,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   adapter with CDC-ECM, as a packet device beside keyboards and sticks on one hub. It
   starts its chip by itself, and again after a failure. `usb::sockets` runs it: a program
   that awaits its `run()` as well panics.
+- `computer` (`vtr/raspberry_pi/computer.hpp`): the whole Pi as one object with its
+  interrupts, timers and loop, and the firmware's heat and power supply to await (decision
+  0273). To destroy it while the firmware owes it an answer panics.
+- `screen` and `text_screen`: a picture, or a page of text, at the HDMI socket.
 - Known hazards: "A second board", "An object that ends too early".

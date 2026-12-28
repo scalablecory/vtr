@@ -5,11 +5,11 @@
 #include <array>
 #include <string_view>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/io/cancel.hpp>
-#include <vtr/pools/paged_buffer_pool.hpp>
-#include <vtr/raspberry_pi/screen.hpp>
+#include <vtr/raspberry_pi/text_screen.hpp>
 #include <vtr/raspberry_pi/usb_port.hpp>
 #include <vtr/text_grid/grid.hpp>
 #include <vtr/time/time.hpp>
@@ -19,14 +19,20 @@
 namespace pi = vtr::raspberry_pi;
 namespace text = vtr::text_grid;
 
-// Shows each parcel that is scanned, and which one it is since the start.
+// Shows each parcel that is scanned with its number since the start, or that it has to be scanned
+// again.
 vtr::task<void> count_parcels(auto& scanner, text::grid& page, vtr::io::cancel_token stop) {
-  std::array<char, 40> room;
+  std::array<char, 48> room; // the longest code on a parcel
   int parcels = 0;
   while (const auto code = co_await scanner.read_line(room, stop)) {
-    page.write(vtr::charconv::digits(++parcels), {text::color::bright_green});
-    page.write("  ", {});
-    page.write(*code, {text::color::bright_white});
+    if (code->good()) {
+      page.write(vtr::charconv::digits(++parcels), {text::color::bright_green});
+      page.write("  ", {});
+      page.write(code->text(), {text::color::bright_white});
+    } else {
+      page.write("Please scan that again: ", {text::color::bright_red});
+      page.write(describe(code->why()), {text::color::bright_red});
+    }
     page.end_line();
     page.paint();
   }
@@ -44,24 +50,26 @@ vtr::task<void> watch_box(auto& computer, text::grid& page, vtr::io::cancel_toke
 }
 
 vtr::task<void> work(auto& computer, auto& scanner, text::grid& page, vtr::io::cancel_token stop) {
-  co_await vtr::exec::when_all(
-      stop, [&](auto until) { return count_parcels(scanner, page, until); },
-      [&](auto until) { return watch_box(computer, page, until); });
+  try {
+    co_await vtr::exec::when_all(
+        stop, [&](auto until) { return count_parcels(scanner, page, until); },
+        [&](auto until) { return watch_box(computer, page, until); });
+  } catch (const vtr::failure& failed) { // it stays on the screen, for the person at the box
+    page.status(failed.what(), {text::color::bright_white, text::color::red});
+    page.paint();
+  }
   co_await scanner.close();
 }
 
-// Runs until `stop`, which a device does without. Throws vtr::failure, whose what() says why.
+// Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
 void parcel_counter(auto& computer, vtr::io::cancel_token stop = {}) {
-  static pi::screen<640, 360> screen(computer); // the HDMI socket
+  static pi::text_screen<640, 360> screen(computer); // at the HDMI socket
   static pi::usb_port usb(computer);
-  static vtr::paged_buffer_pool<> buffers{2048};
-  static vtr::usb::any_scanner scanner(usb, computer.time(), buffers); // in any USB socket
-  static std::array<text::cell, screen.cells> cells;
+  static vtr::usb::any_scanner scanner(usb, computer.time()); // in any USB socket
 
   screen.start();
   usb.start();
   scanner.start();
-  static text::grid page(screen.view(), cells);
-  computer.run(work(computer, scanner, page, stop));
+  computer.run(work(computer, scanner, screen.page(), stop));
 }
 // guide: end

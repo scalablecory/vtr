@@ -18,6 +18,13 @@ void firmware_questions<Computer>::ask(one& which, answer_waiter& who) noexcept 
     // Without the interrupt an answer is seen at the next look, and is not lost.
     (void)computer_->take(seat_, *this, mailbox_interrupt);
     mailbox.interrupt(true);
+    stop_ = [](firmware_questions& self) noexcept {
+      self.computer_->firmware().channel().interrupt(false);
+      const time::instant end = self.computer_->time().now();
+      bool out = false;
+      self.each([&](one& each) { out |= each.asked.out(end); });
+      return out;
+    };
   }
   const time::instant now = computer_->time().now();
   which.waiting.push_back(who);
@@ -95,6 +102,12 @@ computer<StartUp>::computer(Args&&... args)
   const volatile void* at = begun::start_up_.map_registers(pi3.registers, detail::registers_size);
   if (reinterpret_cast<std::uintptr_t>(at) != pi3.registers)
     vtr::raise<vtr::invalid_argument>(start_up_error::no_registers);
+}
+
+template <class StartUp>
+computer<StartUp>::~computer() {
+  if (questions_.stop() || this->firmware().channel().abandoned())
+    vtr::panic("pi::computer: it is destroyed while the firmware still owes it an answer");
 }
 
 template <class StartUp>

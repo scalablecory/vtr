@@ -44,6 +44,8 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
   if (count == 0)
     return;
   const time::instant now = timers.now();
+  if (!of.begun && now - of.last >= patience) // what was lost then is no part of this line
+    of.damaged = false;
   if (of.untouched) {
     of.untouched = false;
     if (now < of.settled)

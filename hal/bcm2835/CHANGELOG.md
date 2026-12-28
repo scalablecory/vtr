@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `question` (`vtr/bcm2835/question.hpp`): a question to the firmware that is asked again
+  and again and does not hold the core. It ends within a second, any code but 0 in the
+  buffer is an answer, and it works again after a silence.
+- `testing::mailbox_model` holds eight messages, and can stop, refuse and lose a message.
 - `bsc` takes the bus's two wires as an optional last argument (`bus_lines`, in
   `bsc_lines.hpp`): it looks at them before each START and after each STOP, and one that
   stays low is `bus_stuck` (decision 0243). A program that gives none is unchanged. Known

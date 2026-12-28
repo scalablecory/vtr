@@ -22,7 +22,13 @@ int main() {
   on.after(seconds(20), [&] { look("the firmware is silent"); });
   on.after(seconds(21), [] { on.chip.mailbox.late = false; });
   on.after(seconds(40), [&] { look("it answers again"); });
-  on.after(seconds(41), [] { on.stop.request_cancel(); });
+  on.after(seconds(41), [] {
+    on.scanner.lose_next = 1; // a digit, on its way to the Pi
+    on.scan("8712345678906");
+  });
+  on.after(seconds(44), [] { on.scan("8712345678906"); });
+  on.after(seconds(46), [&] { look("a digit was lost, and the parcel scanned again"); });
+  on.after(seconds(47), [] { on.stop.request_cancel(); });
 
   static decltype(on.chip)::computer_type computer(on.chip);
   try {

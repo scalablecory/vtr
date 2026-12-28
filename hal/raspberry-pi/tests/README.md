@@ -18,6 +18,33 @@ block that is not there, and that no memory is still mapped for the USB controll
 - The question is cleaned out of the caches, and the answer is read past them.
 - Each error of the firmware keeps its words through a `failure`, and has a code.
 
+## raspberry_pi_computer_test
+
+- The heat and the power supply, asked with an interrupt for each answer, and without one.
+- A firmware that is silent, refuses, or answers wrong is "not known", with the reason,
+  and is known again when it answers. The mailbox of a stopped one fills up.
+- Tasks that ask at once, one that ends while it asks, and a part that starts meanwhile.
+- A part sits in the loop from its start to its shutdown. A start-up that cannot do what a
+  part needs is named by that part.
+- To destroy the computer while the firmware owes it an answer panics, as the answer would
+  be written into memory that somebody else has by then.
+
+## raspberry_pi_screen_test
+
+- A picture that a text grid fills, in both orders of colors, with a longer line than it
+  asked for. `text_screen` has no page before its start, nor after one that failed.
+- Each way in which there is no picture has its words, and gives back what it took.
+
+## raspberry_pi_parcels_test
+
+The usage guide's parcel counter, by what its screen shows.
+
+- A firmware that is silent for a while: no old heat, and no parcel lost.
+- Each split transaction of a scan in turn comes late, or stays without an answer, with
+  one scanner and with two that type at once. Every scan is on the screen as it was, or
+  the person is asked to scan again. Nothing else is there.
+- A scanner that cannot be read any more: why stays on the screen.
+
 ## raspberry_pi_card_slot_test
 
 - A card met, written and read, with interrupts and with a line that never fires, and the

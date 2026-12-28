@@ -208,12 +208,21 @@ TEST_CASE("usb any_scanner: the way up of the last Enter that is lost is not tol
     CHECK_EQ(got, "12");
     CHECK_EQ(on.first.reports.size(), 1u);
     on.first.lose_next = 1;
-    got = co_await on.lines();
-    CHECK_EQ(got, "");
+    got = co_await on.line(seconds(9));
+    CHECK_EQ(got, "(none)");
     CHECK_EQ(on.first.lose_next, 0u);
     type(on.first, "34\n56\n"); // the first digit may be what was lost
+    got = co_await on.line();
+    CHECK_EQ(got, "(damaged)");
+    got = co_await on.line();
+    CHECK_EQ(got, "56");
+    on.first.lose_next = 1;
+    got = co_await on.line(seconds(11));
+    CHECK_EQ(got, "(none)");
+    CHECK_EQ(on.first.lose_next, 0u);
+    type(on.first, "78\n"); // and is not any more
     got = co_await on.lines();
-    CHECK_EQ(got, "(damaged) 56");
+    CHECK_EQ(got, "78");
   }(b));
 }
 
@@ -262,11 +271,14 @@ TEST_CASE("usb any_scanner: a code without an Enter is told, each time, and neve
 TEST_CASE("usb any_scanner: a number that is typed by hand, with a key every five seconds") {
   scan_bench b;
   b.run([](scan_bench& on) -> task<void> {
-    for (const char c : std::string_view("1234\n")) {
+    std::string got;
+    for (const char c : std::string_view("1234")) {
       type(on.first, std::string_view(&c, 1));
-      co_await on.sleep(seconds(5));
+      got = co_await on.line(seconds(5)); // somebody waits, who would be told
+      CHECK_EQ(got, "(none)");
     }
-    std::string got = co_await on.lines();
+    type(on.first, "\n");
+    got = co_await on.lines();
     CHECK_EQ(got, "1234");
     type(on.first, "1");
     on.first.type(backspace); // nothing is left of it: nobody is told
