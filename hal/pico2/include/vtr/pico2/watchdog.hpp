@@ -13,7 +13,10 @@
 //
 // The board begins again as after its power came on: every pin lets go, and the program starts
 // from its main. A panic is seen for as long as the time that was left, and then the board
-// starts anew as well.
+// starts anew as well. So it does after a return from main.
+//
+// **It does not help when the board's crystal dies**: its count comes from the crystal, as the
+// program's timers do. Then the program sleeps for ever, its pins as it left them.
 #pragma once
 
 #include <cstdint>

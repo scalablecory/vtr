@@ -366,7 +366,7 @@ TEST_CASE("pico text: it starts first, and says why another part did not start")
   }
   CHECK_EQ(unsigned{pico::detail::blinks}, 7u);
   CHECK(pico::console != nullptr);
-  computer.clock().wait_us(10'000);
+  pico::detail::pause{board.chip()}.wait_us(10'000);
   CHECK(board.heard(0).find("an I2C block does not answer") != std::string::npos);
 
   // Tried again, it is silent until it has started anew: its UART goes through a reset.

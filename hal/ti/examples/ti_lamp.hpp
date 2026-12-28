@@ -5,34 +5,40 @@
 
 #include <algorithm>
 #include <vtr/coro/task.hpp>
-#include <vtr/coro/when_all.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/gpio/button.hpp>
 #include <vtr/gpio/gpio.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/ti/tmp117_thermometer.hpp>
+#include <vtr/time/time.hpp>
 
 // guide: lamp
 constexpr double first_limit = 30, highest_limit = 40; // degrees
 
-// Once a second: the lamp goes dark only for a new temperature that is not over `limit`. When
-// nobody watches any more it is lit.
-vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& lamp,
-                      const double& limit, void (*say)(const char*), vtr::io::cancel_token stop) {
+// Once a second: the lamp goes dark only for a new temperature that is not over `limit`. However
+// this ends, by `stop` or by an exception, the lamp is lit then. `dog` starts everything anew when
+// a round takes too long.
+vtr::task<void> watch(auto& time, auto& sensor, auto& lamp, const double& limit, auto& dog,
+                      void (*say)(const char*), vtr::io::cancel_token stop) {
+  struct lit_at_the_end {
+    decltype(lamp) of;
+    ~lit_at_the_end() { of.write(true); }
+  } last{lamp};
   while (!stop.requested()) {
+    dog.start(vtr::time::seconds(8));
     const auto now = co_await sensor.latest({.cycle = 2}); // four measurements a second
     lamp.write(!now || now->celsius() > limit);
     if (!now)
       say(describe(now.error()));
     co_await vtr::io::pause_until(time, time.now() + vtr::time::seconds(1), stop);
   }
-  lamp.write(true);
 }
 
 // A short press puts the limit up by a degree, up to the highest, a long one puts it back.
-vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& limit,
-                          void (*say)(const char*), vtr::io::cancel_token stop) {
+vtr::task<void> set_limit(auto& time, auto& pin, double& limit, void (*say)(const char*),
+                          vtr::io::cancel_token stop) {
   vtr::gpio::button button(pin, time);
   for (;;) {
     auto got = co_await button.pressed(stop);
@@ -48,11 +54,14 @@ vtr::task<void> set_limit(auto& time, vtr::gpio::edge_input auto& pin, double& l
   }
 }
 
-// Both at once. A button that fails ends its own task, and the lamp goes on with the limit.
-vtr::task<void> guard(auto& time, auto& sensor, auto& pin, auto& lamp, void (*say)(const char*),
+// Both at once. A button that fails ends its own task, and the lamp goes on with the limit. An
+// exception in one stops the other, and comes out here.
+vtr::task<void> guard(auto& time, auto& sensor, vtr::gpio::edge_input auto& pin,
+                      vtr::gpio::digital_output auto& lamp, auto& dog, void (*say)(const char*),
                       vtr::io::cancel_token stop = {}) {
   double limit = first_limit;
-  co_await vtr::when_all(watch(time, sensor, lamp, limit, say, stop),
-                         set_limit(time, pin, limit, say, stop));
+  co_await vtr::exec::when_all(
+      stop, [&](auto end) { return watch(time, sensor, lamp, limit, dog, say, end); },
+      [&](auto end) { return set_limit(time, pin, limit, say, end); });
 }
 // guide: end

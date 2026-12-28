@@ -114,10 +114,19 @@ public:
     return part<W>();
   }
 
-  // The program's timers: `co_await computer.time().sleep_for(...)`.
-  [[nodiscard]] exec::executor& time() noexcept { return time_; }
-  // Counts microseconds from start() on, and has a pause that holds the core.
-  [[nodiscard]] rp2350::timer_clock<registers>& clock() noexcept { return clock_; }
+  // The program's timers: `co_await computer.time().sleep_for(...)`. Panics before start().
+  [[nodiscard]] exec::executor& time() noexcept {
+    if (!started_)
+      vtr::panic("pico2: time() before start()");
+    return time_;
+  }
+  // Counts microseconds from start() on, and has a pause that holds the core. Panics before
+  // start().
+  [[nodiscard]] rp2350::timer_clock<registers>& clock() noexcept {
+    if (!started_)
+      vtr::panic("pico2: clock() before start()");
+    return clock_;
+  }
 
   // Runs one task to its end, with what it starts, and gives back what it returned. The
   // processor sleeps while nothing is to be done. Panics before start(), and when an exception
@@ -248,6 +257,8 @@ void basic_computer<Chip, Wires...>::begin_chip() {
   if (!start_timer_tick(chip_.at(base::ticks), ticks_regs::timer0, plan_12mhz.xin_hz / 1'000'000))
     detail::refuse(start_error::timer);
   timer<registers> counter(chip_.at(base::timer0));
+  // A debugger may leave the other core stopped, and the timer would stand still with it.
+  counter.run_through_debug();
   counter.set_source(timer<registers>::source::tick);
   counter.enable_interrupt(alarm, true);
 }

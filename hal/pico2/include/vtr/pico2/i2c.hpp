@@ -35,7 +35,6 @@
 #include <vtr/rp2350/i2c.hpp>
 #include <vtr/rp2350/rp2350.hpp>
 #include <vtr/rp2350/timer.hpp>
-#include <vtr/rp2350/timer_clock.hpp>
 
 namespace vtr::pico2 {
 
@@ -47,13 +46,19 @@ constexpr auto errors_of(i2c_error) noexcept {
 }
 
 namespace detail {
-// A pause that holds the core, on the computer's own timer.
+// A pause that holds the core, on the computer's own timer. For the driver's microseconds alone.
 template <class Chip>
 struct pause {
   [[no_unique_address]] Chip chip;
   void wait_us(std::uint32_t microseconds) const noexcept {
-    rp2350::timer_clock clock(rp2350::timer(chip.at(rp2350::base::timer0)), 1'000'000);
-    clock.wait_us(microseconds);
+    // A turn reads the timer three times, which takes more than six of the processor's cycles. So
+    // a pause is never too short, and it ends too when the timer stands still.
+    constexpr std::uint32_t turns_per_us = processor_hz / 1'000'000 / 6;
+    rp2350::timer timer(chip.at(rp2350::base::timer0));
+    const std::uint64_t from = timer.count();
+    for (std::uint32_t turns = (microseconds + 1) * turns_per_us; turns != 0; --turns)
+      if (timer.count() - from > microseconds)
+        return;
   }
 };
 } // namespace detail

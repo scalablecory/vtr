@@ -60,5 +60,9 @@ int main() {
   vtr::io::cancel_source stop;
   at(10'900, [&] { stop.request_cancel(); });
   const auto say = [](const char* text) { std::printf("      %s\n", text); };
-  vtr::exec::run(time, guard(time, sensor, *button, *lamp, say, stop.token()), world, pins, bus);
+  struct {
+    void start(vtr::time::duration) {}
+  } dog; // models hang nobody up
+  vtr::exec::run(time, guard(time, sensor, *button, *lamp, dog, say, stop.token()), world, pins,
+                 bus);
 }

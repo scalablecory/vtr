@@ -15,4 +15,4 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - The list says each pin's level at rest (`rest.hpp`): until the program writes, and again
   after a panic, a fault or the end.
 - Known hazards: "Two names swapped", "An unmasked interrupt", "A program that hangs still
-  decides", "A wait that holds the core".
+  decides", "A crystal that dies while the program runs", "A wait that holds the core".

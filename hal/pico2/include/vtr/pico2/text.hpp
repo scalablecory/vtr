@@ -52,8 +52,16 @@ struct text_t : wiring {
     // The end of the computer, and not stop(): what a failed start throws is still said.
     ~part() { hush(); }
 
-    // For the computer only (parts.hpp). A start that is tried again resets the UART.
-    void first() noexcept { hush(); }
+    // For the computer only (parts.hpp). A start that is tried again resets the UART: what was said
+    // after the last one goes out first, some 3 ms at the most.
+    void first() noexcept {
+      if (speaking == this) {
+        auto uart = port();
+        for (unsigned polls = 4 * arm::pl011::max_polls; polls != 0 && !uart.drained(); --polls) {
+        }
+      }
+      hush();
+    }
     void start(auto&) noexcept {
       (void)port().open(processor_hz, text_baud); // the rate is checked above
       rp2350::pad_config pad;

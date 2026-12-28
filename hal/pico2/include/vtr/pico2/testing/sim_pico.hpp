@@ -131,7 +131,7 @@ public:
 
   // --- faults to plant ---------------------------------------------------------------------
   // The crystal is `clocks.xin_hz = 0`, a clock that does not settle `clocks.pll_never_locks`.
-  std::uint32_t stuck_in_reset = 0;   // blocks that never come out, as bits of RESETS
+  std::uint32_t stuck_in_reset = 0;   // blocks that, once in, never come out, as bits of RESETS
   rp2350::testing::ticks_model ticks; // `ticks.timer0.dead`: the timer's does not start
 
   // --- what was seen -----------------------------------------------------------------------
@@ -204,8 +204,10 @@ private:
       ++unknown;
     }
   }
+  [[nodiscard]] std::uint32_t stuck() const noexcept { return stuck_in_reset & went_in_; }
+  std::uint32_t went_in_ = ~std::uint32_t{0}; // the blocks that are in their reset, or stuck there
   [[nodiscard]] bool held(unsigned bit) const noexcept {
-    return bit < 32 && (((clocks.resets.peek(0) | stuck_in_reset) >> bit) & 1u) != 0;
+    return bit < 32 && (((clocks.resets.peek(0) | stuck()) >> bit) & 1u) != 0;
   }
 
   std::uint32_t read(std::uintptr_t block, std::uint32_t offset) noexcept {
@@ -224,7 +226,7 @@ private:
       }
       value = bus.template read<std::uint32_t>(offset);
       if (block == rp2350::base::resets && offset == rp2350::resets_regs::reset_done::offset)
-        value &= ~stuck_in_reset;
+        value &= ~stuck();
     });
     return value;
   }
@@ -246,6 +248,7 @@ private:
   }
   // What is in its reset has lost its state. Only the PLLs keep theirs, which the chip's do not.
   void forget() noexcept {
+    went_in_ = stuck() | static_cast<std::uint32_t>(clocks.resets.peek(0));
     using rp2350::block_reset;
     const auto lost = [&](block_reset block, unsigned n = 0) {
       return held(static_cast<unsigned>(block) + n);

@@ -115,6 +115,9 @@ The watchdog takes up to 16.7 seconds.
 - **A program that hangs still decides**: its pins stay as it left them, and a PWM pin
   goes on by itself, so a heater stays as warm as it was set. Put `watchdog` in the list
   and start it in the task whose work matters.
+- **A crystal that dies while the program runs** takes the program's timer along, and the
+  watchdog, which counts by the same crystal: the program sleeps for ever, its pins as it
+  left them. What must not go on then needs a guard outside the chip.
 - **A wait that holds the core**: `clock().wait_us` and a long computation keep every
   other task waiting. So does each I2C transaction, although it is awaited: 0.12 ms for a
   register of two bytes at 400 kHz. A `say` holds it while its text is longer than the 32

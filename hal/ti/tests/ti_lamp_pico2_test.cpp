@@ -2,10 +2,12 @@
 // (examples/ti_lamp_pico2.hpp), on the simulated board.
 #include "../examples/ti_lamp_pico2.hpp"
 
+#include <cstdlib>
 #include <string>
 #include <vtr/core/failure.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/pico2/testing/sim_pico.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/ti/testing/tmp117_model.hpp>
 
@@ -48,6 +50,27 @@ TEST_CASE("lamp on a pico 2: warm, the button, and a thermometer that comes off 
                                        "the address pins\r\n"
                                        "canceled\r\n"));
   CHECK_EQ(board.faults(), 0u);
+}
+
+TEST_CASE("lamp on a pico 2: when its time stands still the watchdog ends it") {
+  CHECK(vtr::testing::holds_in_child(
+      [] {
+        static sim_pico board;
+        static vtr::ti::testing::tmp117_model part(board.chips_time);
+        board.connect(2, 3, 0x48, part);
+        part.celsius = 25;
+        pico::basic_computer computer(board.chip(), heat_lamp::wires);
+        board.at(milliseconds(20'500), [] { // for 20 seconds all was well
+          if (board.dog.ended || board.pins.level[17])
+            std::_Exit(1);
+          board.ticks.timer0.dead = true;
+        });
+        // Nothing wakes the program any more. The chip would start anew, and the lamp be lit.
+        board.at(milliseconds(29'000), [] { std::_Exit(board.dog.ended ? 0 : 2); });
+        heat_lamp::run(computer);
+        return false;
+      },
+      20));
 }
 
 TEST_CASE("lamp on a pico 2: it is lit when the clocks do not start") {

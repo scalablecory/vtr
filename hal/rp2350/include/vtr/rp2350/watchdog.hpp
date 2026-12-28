@@ -9,8 +9,11 @@
 //   }
 //
 // At its end the whole chip goes through its start-up but for the two oscillators (7.3, 7.4):
-// the pins lose what the program set, and the boot ROM loads the program again. A debugger that
-// holds a core stops the count, as after the chip's reset.
+// the pins lose what the program set, and the boot ROM loads the program again.
+//
+// What it does not see: its ticks come from the crystal, through the reference clock (8.5). **When
+// the crystal dies the count stops too.** A debugger that holds core 0, which runs the program,
+// stops it as well; one that holds core 1 does not.
 //
 // `Bus` is a regs::bus. Context: any; one core.
 #pragma once
@@ -28,6 +31,7 @@ struct ctrl : regs::reg<0x00, std::uint32_t, regs::access::rw> {};
 struct load : regs::reg<0x04, std::uint32_t, regs::access::wo> {};
 struct reason : regs::reg<0x08, std::uint32_t, regs::access::ro> {};
 inline constexpr std::uint32_t ctrl_enable = 1u << 30;
+inline constexpr std::uint32_t ctrl_pause_dbg1 = 1u << 26; // core 1 held by a debugger stops it
 inline constexpr std::uint32_t load_most = 0xffffff;
 inline constexpr std::uint32_t reason_timer = 1u << 0;
 } // namespace watchdog_regs
@@ -50,7 +54,8 @@ public:
   // Stops it, says what it resets, and gives it its microsecond: `cycles` of the reference
   // clock. False when that does not tick; the watchdog would then never end.
   [[nodiscard]] bool prepare(std::uint32_t cycles) noexcept {
-    stop();
+    clear_bits<watchdog_regs::ctrl>(dog_,
+                                    watchdog_regs::ctrl_enable | watchdog_regs::ctrl_pause_dbg1);
     psm_.template write<std::uint32_t>(psm_regs::wdsel::offset,
                                        psm_regs::everything & ~(psm_regs::rosc | psm_regs::xosc));
     return start_timer_tick(ticks_, ticks_regs::watchdog, cycles);

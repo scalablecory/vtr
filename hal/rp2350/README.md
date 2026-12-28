@@ -137,7 +137,8 @@ Footprint gate: `rp2350_footprint`.
   enabled. It raises its interrupt only while an apply waits for a wrap.
 - `vtr/rp2350/watchdog.hpp`: `watchdog<B>` (12.9), a countdown that starts the whole chip
   anew but for its oscillators. `prepare` sets its tick and stops one that already runs,
-  `start` begins the count again, `started_the_chip` says whether it was the cause.
+  `start` begins the count again, `started_the_chip` says whether it was the cause. Its
+  count comes from the crystal, and stops with it.
 - `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's
   own and for a board's twin: `testing/clocks_model.hpp`, `testing/models.hpp` (the timer
   and the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp`
@@ -212,8 +213,9 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
   than the defaults. In `gpio_bank`: `pin_mux` and `pad_control` (they are `gpio`'s).
 - PWM: phase-correct counting, counting the edges of a pin, the divider's sixteenths,
   slices 8 to 11, PWM's DMA requests and its second interrupt line.
-- Watchdog: its scratch registers, a reset of single blocks (RESETS' WDSEL), pausing it
-  for a debugger other than as the chip's reset leaves it.
+- Watchdog: its scratch registers, a reset of single blocks (RESETS' WDSEL), and a choice
+  of what pauses it: a debugger that holds core 0 or uses JTAG does, one at core 1 does
+  not.
 - An object for a board, which is [pico2](../pico2/README.md)'s: a program names the
   addresses, the reset bits and the clocks itself.
 

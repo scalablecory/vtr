@@ -285,10 +285,24 @@ TEST_CASE("pico computer: what comes before the start, or twice, panics with its
   const auto [run, run_text] = panics_with([] {
     sim_pico board;
     pico::basic_computer computer(board.chip(), pico::led);
-    computer.run(rest(computer.time(), seconds(1)));
+    computer.run([]() -> vtr::task<void> { co_return; }());
   });
   CHECK(run);
   CHECK(run_text.find("run() before start()") != std::string::npos);
+  const auto [time, time_text] = panics_with([] {
+    sim_pico board;
+    pico::basic_computer computer(board.chip(), pico::led);
+    computer.run(rest(computer.time(), seconds(1)));
+  });
+  CHECK(time);
+  CHECK(time_text.find("time() before start()") != std::string::npos);
+  const auto [clock, clock_text] = panics_with([] {
+    sim_pico board;
+    pico::basic_computer computer(board.chip(), pico::led);
+    computer.clock().wait_us(1);
+  });
+  CHECK(clock);
+  CHECK(clock_text.find("clock() before start()") != std::string::npos);
   const auto [twice, twice_text] = panics_with([] {
     sim_pico board;
     pico::basic_computer computer(board.chip(), pico::led);

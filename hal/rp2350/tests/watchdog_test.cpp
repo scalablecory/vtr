@@ -43,6 +43,8 @@ TEST_CASE("watchdog: its end starts the whole chip anew, but for the oscillators
   CHECK(board.model.resets_all());
   CHECK_EQ(board.ticks.peek(ticks_at::watchdog + ticks_at::cycles), 12u);
   CHECK(!board.model.enabled()); // it waits for start()
+  // Of the three things that pause it after a reset, a debugger at core 1 is one no more.
+  CHECK_EQ(board.model.registers.peek(rp2350::watchdog_regs::ctrl::offset) >> 24, 3u);
   CHECK_EQ(board.faults(), 0u);
 }
 
