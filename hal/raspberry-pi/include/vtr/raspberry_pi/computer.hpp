@@ -289,7 +289,9 @@ public:
   // Throws: `invalid_argument` (unsupported) if the start-up cannot map them.
   template <class... Args>
   explicit computer(Args&&... args);
-  // Panics while the firmware owes an answer, which it would write into what comes after.
+  // Panics while the firmware owes an answer, which it would write into what comes after. What it
+  // cannot see is a second copy of a question that is held for more than a second after the first
+  // was answered (bcm2835/question.hpp).
   ~computer();
 
   // The program's timers: `co_await computer.time().sleep_for(seconds(5))`.

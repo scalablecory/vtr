@@ -17,11 +17,14 @@
 // copy is answered, late or not, the answer is one to this question. No restart and no other
 // state is needed.
 //
-// While a copy may still be with the VideoCore the request is not written again, because its
-// answer could land in the middle of the new one. After an answer to a request that was sent more
-// than once, the next one therefore waits until mailbox_wait has passed since then: it comes up to
-// a second later, once after each silence. An answer is whatever the firmware put in the place of
-// the request's code, an error too: such a buffer is never sent again as it is.
+// While a copy may still be with the VideoCore the request is not written again, because its answer
+// could land in the middle of the new one. After an answer to a request that was sent more than
+// once, the next one therefore waits until mailbox_wait has passed since then: it comes up to a
+// second later, once after each silence. That is a time and no count, since the message of a copy
+// can be lost: a firmware that holds an older copy for longer than that after it answered another
+// finds it written over, or half written, and may answer with an error. An answer is whatever the
+// firmware put in the place of the request's code, an error too: such a buffer is never sent again
+// as it is.
 //
 // The firmware answers in order. An answer that somebody else's blocking call dropped
 // (mailbox::take) is in the buffer when that call returns: look() finds it.
@@ -131,7 +134,8 @@ public:
   [[nodiscard]] bool sent() const noexcept { return sent_; }
 
   // The firmware may still write into the buffer, at any time and long after expire() too: the
-  // object has to stay.
+  // object has to stay. False from mailbox_wait after an answer on, although an older copy that is
+  // held for longer would not be seen (above).
   [[nodiscard]] bool out(time::instant now) noexcept {
     return unanswered() || (again_ && !posted_ && now < quiet_);
   }

@@ -49,6 +49,8 @@ struct scan_bench : bench_of<usb::any_scanner<host, exec::executor>> {
       return "unfinished";
     case usb::line_loss::no_room:
       return "no room";
+    case usb::line_loss::missed:
+      return "missed";
     }
     return "?";
   }
@@ -106,15 +108,17 @@ TEST_CASE("usb any_scanner: one that is pulled out takes its half line with it, 
       type(on.first, "456\n789\n"); // it goes on where it was
       got = co_await on.lines();
       CHECK_EQ(got, "(damaged) 789");
+      const auto missed = on.part.stats().missed;
       on.hub.unplug(1); // with nothing begun: its last reads fail as those of a lost scan do
       got = co_await on.line();
-      CHECK_EQ(got, "(damaged)");
+      CHECK_EQ(got, "(missed)");
+      CHECK_EQ(on.part.stats().missed, missed + 1);
       on.hub.plug(1, &on.first);
       co_await on.sleep(seconds(5)); // whoever begins later begins a number
       type(on.first, "42\n");
       got = co_await on.lines();
       CHECK_EQ(got, "42");
-      CHECK_EQ(on.part.stats().damaged, before + 3);
+      CHECK_EQ(on.part.stats().damaged, before + 2);
     }
   }(b));
 }
@@ -185,9 +189,9 @@ TEST_CASE("usb any_scanner: reads that fail one after the other, anywhere in two
         const bool first = got.starts_with("1234"), second = got.ends_with("5678");
         // Whatever is no line was told: one report that is missing after the first scan's Enter is
         // the key's way up, and hides nothing.
-        const bool told = got.contains("(damaged)");
+        const bool told = got.contains("(damaged)") || got.contains("(missed)");
         std::string rest = got;
-        for (const std::string_view known : {"1234", "5678", "(damaged)", " "})
+        for (const std::string_view known : {"1234", "5678", "(damaged)", "(missed)", " "})
           for (std::size_t i; (i = rest.find(known)) != std::string::npos;)
             rest.erase(i, known.size());
         if (!rest.empty() || (!(first && second) && !told))
@@ -223,6 +227,82 @@ TEST_CASE("usb any_scanner: the way up of the last Enter that is lost is not tol
     type(on.first, "78\n"); // and is not any more
     got = co_await on.lines();
     CHECK_EQ(got, "78");
+  }(b));
+}
+
+TEST_CASE("usb any_scanner: reads that fail after a line was given are no cut scan, only a chance "
+          "that one was missed") {
+  scan_bench b;
+  b.run([](scan_bench& on) -> task<void> {
+    type(on.first, "12\n");
+    std::string got = co_await on.line();
+    CHECK_EQ(got, "12");
+    type(on.first, "34\n");
+    on.first.lose_next = static_cast<unsigned>(on.first.reports.size()); // all of it
+    const time::instant scanned = on.time.now();
+    got = co_await on.line();
+    CHECK_EQ(got, "(missed)");
+    CHECK((on.time.now() - scanned).ns < seconds(2).ns);
+    CHECK_EQ(on.part.stats().missed, 1u);
+    CHECK_EQ(on.part.stats().dropped(), 0u); // nobody knows of a line
+    co_await on.sleep(usb::typed_lines::patience);
+    type(on.first, "34\n"); // so long after it a line that begins is whole
+    got = co_await on.lines();
+    CHECK_EQ(got, "34");
+  }(b));
+}
+
+TEST_CASE("usb any_scanner: one of which each read fails is told at once, and every ten seconds") {
+  for (const std::string_view before : {"", "12"}) { // at rest, and in the middle of a scan
+    scan_bench b;
+    b.run([](scan_bench& on, std::string_view begun) -> task<void> {
+      type(on.first, begun);
+      co_await on.sleep(milliseconds(500));
+      on.first.lose_next = 1'000'000;
+      const time::instant from = on.time.now();
+      const auto fail = [&] { // the wire is bad, whether somebody scans or not
+        while (on.first.reports.size() < 20'000)
+          on.first.press(0, {});
+      };
+      fail();
+      std::string got = co_await on.line();
+      CHECK_EQ(got, begun.empty() ? "(missed)" : "(damaged)");
+      CHECK((on.time.now() - from).ns < milliseconds(1500).ns);
+      for (int more = 0; more < 5; ++more) {
+        fail();
+        const time::instant last = on.time.now();
+        got = co_await on.line(seconds(12));
+        CHECK_EQ(got, "(missed)");
+        CHECK((on.time.now() - last).ns >= seconds(9).ns);
+      }
+      CHECK(on.first.lose_next > 0);
+      on.first.lose_next = 0;
+      on.first.reports.clear();
+      got = co_await on.line(seconds(12)); // the last of it
+      co_await on.sleep(usb::typed_lines::patience);
+      type(on.first, begun.empty() ? "34\n" : "\n34\n"); // what was begun ends with an Enter
+      got = co_await on.lines();
+      CHECK_EQ(got, "34");
+    }(b, before));
+  }
+}
+
+TEST_CASE("usb any_scanner: what is typed after a fault is told in time, whoever waits already") {
+  scan_bench b;
+  b.run([](scan_bench& on) -> task<void> {
+    on.first.press(0, {});
+    on.first.press(0, {});
+    on.first.press(0, {});
+    on.first.lose_next = 2;
+    std::string got = co_await on.line();
+    CHECK_EQ(got, "(missed)");
+    on.first.press(0, {});
+    on.first.lose_next = 1; // from here it would be told in ten seconds
+    on.world.after(milliseconds(500), [&on] { type(on.first, "12"); });
+    const time::instant from = on.time.now();
+    got = co_await on.line(seconds(20));
+    CHECK_EQ(got, "(damaged)");
+    CHECK((on.time.now() - from).ns < seconds(2).ns);
   }(b));
 }
 

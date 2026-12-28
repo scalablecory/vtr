@@ -44,8 +44,13 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
   if (count == 0)
     return;
   const time::instant now = timers.now();
-  if (!of.begun && now - of.last >= patience) // what was lost then is no part of this line
-    of.damaged = false;
+  if (!of.typed && now - of.last >= patience) { // what was lost then is no part of this line
+    if (of.linked()) {
+      lose(of.why());
+      intrusive_list<part>::erase(of);
+    }
+    of.begun = of.damaged = of.told = false;
+  }
   if (of.untouched) {
     of.untouched = false;
     if (now < of.settled)
@@ -57,20 +62,27 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
 }
 
 // A fault while nothing of a line has come may have taken the release of the last Enter. One that
-// follows soon after it has taken more.
+// follows soon after it has taken more. What is to be told already is not put off by one more: a
+// scanner may fail at every read.
 inline void typed_lines::fault(part& of, time::instant now) noexcept {
-  const bool lost = of.lost();
-  if (of.damaged && now - of.last < settle)
-    of.begun = true;
+  const time::instant was_due = of.due;
+  if (of.told) {
+    of.due = now + patience;
+  } else if (!of.begun) {
+    of.begun = of.damaged && now - of.last < settle;
+    of.due = of.last + settle;
+  } else if (!of.lost()) {
+    of.due = now + settle;
+  }
   of.damaged = true;
   of.last = now;
-  went_on(of, lost);
+  went_on(of, was_due);
 }
 
 // `clear` when its place among the others is known.
 inline void typed_lines::type(part& of, char c, bool clear) noexcept {
   constexpr char escape = '\x1b';
-  const bool lost = of.lost();
+  const time::instant was_due = of.due;
   if (!clear || c == 0 || c == escape)
     of.damaged = true;
   if (c == '\n') {
@@ -85,12 +97,13 @@ inline void typed_lines::type(part& of, char c, bool clear) noexcept {
   } else {
     of.text[of.length++] = c;
   }
-  of.begun = of.length != 0 || of.lost();
-  went_on(of, lost);
+  of.begun = of.typed = of.fresh = of.length != 0 || of.lost();
+  of.due = of.last + (of.lost() ? settle : patience);
+  went_on(of, was_due);
 }
 
-// Whoever waits has to look again only if it was lost with this: otherwise there is more time.
-inline void typed_lines::went_on(part& of, bool was_lost) noexcept {
+// Whoever waits has to look again only if it is due sooner than it was.
+inline void typed_lines::went_on(part& of, time::instant was_due) noexcept {
   of.told = false;
   if (of.begun != of.linked()) {
     if (of.begun)
@@ -99,7 +112,7 @@ inline void typed_lines::went_on(part& of, bool was_lost) noexcept {
       intrusive_list<part>::erase(of);
     news_ = true;
   }
-  news_ = news_ || of.lost() != was_lost;
+  news_ = news_ || of.due < was_due;
 }
 
 inline void typed_lines::finish(part& of) noexcept {
@@ -116,8 +129,8 @@ inline void typed_lines::finish(part& of) noexcept {
     ++stats.lines;
   }
   of.length = 0;
-  of.damaged = of.too_long = of.begun = false;
-  went_on(of, false);
+  of.damaged = of.too_long = of.begun = of.typed = of.fresh = false;
+  went_on(of, of.due);
 }
 
 // Without a place it is told with the one before it: only a loss takes the last place.
@@ -125,6 +138,7 @@ inline void typed_lines::lose(line_loss why) noexcept {
   ++(why == line_loss::too_long     ? stats.too_long
      : why == line_loss::damaged    ? stats.damaged
      : why == line_loss::unfinished ? stats.unfinished
+     : why == line_loss::missed     ? stats.missed
                                     : stats.no_room);
   if (count_ != places)
     put(static_cast<char>(why));
@@ -132,14 +146,14 @@ inline void typed_lines::lose(line_loss why) noexcept {
 
 inline void typed_lines::gone(const part& of) noexcept {
   if (of.begun && !of.told)
-    lose(line_loss::damaged);
+    lose(of.fresh ? line_loss::damaged : line_loss::missed);
 }
 
 inline time::instant typed_lines::due() noexcept {
   time::instant first = time::instant::max();
   open_.for_each([&](const part& of) {
-    if (of.due() < first)
-      first = of.due();
+    if (of.due < first)
+      first = of.due;
   });
   return first;
 }
@@ -149,15 +163,14 @@ inline void typed_lines::look(time::instant now) noexcept {
   for (;;) {
     part* late = nullptr;
     open_.for_each([&](part& of) {
-      if (of.due() <= now)
+      if (of.due <= now)
         late = &of;
     });
     if (late == nullptr)
       return;
-    lose(late->damaged    ? line_loss::damaged
-         : late->too_long ? line_loss::too_long
-                          : line_loss::unfinished);
+    lose(late->why());
     late->damaged = late->told = true; // what still comes is the rest of it
+    late->fresh = false;
     intrusive_list<part>::erase(*late);
   }
 }
@@ -165,7 +178,7 @@ inline void typed_lines::look(time::instant now) noexcept {
 inline std::optional<scanned_line> typed_lines::next(std::span<char> into) noexcept {
   if (count_ == 0)
     return std::nullopt;
-  constexpr char last_loss = static_cast<char>(line_loss::no_room);
+  constexpr char last_loss = static_cast<char>(line_loss::missed);
   if (const char lost = text_[first_]; lost > 0 && lost <= last_loss) { // no key types these
     first_ = (first_ + 1) % places;
     --count_;

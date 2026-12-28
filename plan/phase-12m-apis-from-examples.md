@@ -4608,6 +4608,10 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
           own, with the sweep of `dwc2_split_test` once more (an estimate, from reading
           the code). It takes away the scans asked for again without need, not those of
           which a part was lost.
+        - After a scan whose Enter was lost the first one after it is refused as well,
+          since it may be the rest of that one: the person scans three times. A scanner's
+          own speed would tell the two apart (its keys come within milliseconds), but a
+          person at a number pad is slow, and half a number must not pass for a whole one.
         - Dearer: the splits served in the interrupt handler, which ends both. A paint in
           slices does not do alone: the smallest, one line of text, is near the limit.
       - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.

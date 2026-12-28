@@ -26,8 +26,9 @@ int main() {
     on.scanner.lose_next = 1; // a digit, on its way to the Pi
     on.scan("8712345678906");
   });
-  on.after(seconds(44), [] { on.scan("8712345678906"); });
-  on.after(seconds(46), [&] { look("a digit was lost, and the parcel scanned again"); });
+  on.after(seconds(44), [] { on.scan("9771234567003"); }); // to be sure
+  on.after(seconds(45), [] { on.scan("8712345678906"); });
+  on.after(seconds(46), [&] { look("a digit was lost, and the last two parcels scanned again"); });
   on.after(seconds(47), [] { on.stop.request_cancel(); });
 
   static decltype(on.chip)::computer_type computer(on.chip);

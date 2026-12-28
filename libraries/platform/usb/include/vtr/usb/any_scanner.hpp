@@ -22,18 +22,23 @@
 //   damaged     a report was lost or in error; a key that types no character that is known here, or
 //               one with Control, Alt or the like held (some scanners type a character's number
 //               so); two keys in one report, whose order nobody can tell; a scanner that was pulled
-//               out in the middle, or at rest too, since its last reads fail as those of a scan
-//               that is lost whole do; and the first line of one that began to type within `settle`
-//               of being plugged in, or of start(): it may be the rest of a number, even if it is
-//               only an Enter.
+//               out in the middle; and the first line of one that began to type within `settle` of
+//               being plugged in, or of start(): it may be the rest of a number, even if it is only
+//               an Enter.
 //   unfinished  no Enter came within `patience` of the last character. A scanner has to be set to
 //               send one after each code, as most are when they are new.
 //   no_room     `room` characters of lines were waiting already, and nobody read them.
+//   missed      there may have been a line, or several, of which nothing came: two reports and more
+//               were lost while nobody was known to type. Often there was none: the line before it
+//               is whole and was given, and a scanner that is pulled out at rest looks like this
+//               too. A program that asks for the last lines again must know those that it has.
 //
-// A damaged line is told at its Enter, or once nothing more of it has come for `settle`: the Enter
-// may be what was lost. What follows up to the next Enter is taken for the rest of it. A report
-// that is lost while nobody types counts against the line that begins within `patience` of it, as
-// its first character may be what it was.
+// A damaged line is told at its Enter, or `settle` after its last character or the first report
+// that was lost of it: the Enter may be what was lost. What follows up to the next Enter is taken
+// for the rest of it, so two lines of which the first lost its Enter are told as one. A report that
+// is lost while nobody types counts against the line that begins within `patience` of it, as its
+// first character may be what it was. While a scanner cannot be read at all, that is told again
+// every `patience`.
 //
 // Backspace takes a character back. An Enter with nothing before it is nothing. The characters are
 // those of a US layout, and a number pad's.
@@ -66,20 +71,22 @@
 namespace vtr::usb {
 
 // Why a line is not given (above).
-enum class line_loss : std::uint8_t { none, too_long, damaged, unfinished, no_room };
-// `why` in words for the person who scans.
+enum class line_loss : std::uint8_t { none, too_long, damaged, unfinished, no_room, missed };
+// `why` in words for the person who scans. "One" is a scan: more than one can be meant.
 [[nodiscard]] constexpr const char* describe(line_loss why) noexcept {
   switch (why) {
   case line_loss::none:
     break;
   case line_loss::too_long:
-    return "it is longer than this program takes";
+    return "one was too long";
   case line_loss::damaged:
-    return "a part of it was lost";
+    return "a part of one was lost";
   case line_loss::unfinished:
-    return "no Enter came after it";
+    return "no Enter came after one";
   case line_loss::no_room:
     return "too many were waiting";
+  case line_loss::missed:
+    return "one may have been missed";
   }
   return "";
 }
@@ -107,6 +114,7 @@ struct scanner_stats {
   std::uint64_t damaged = 0;
   std::uint64_t unfinished = 0;
   std::uint64_t no_room = 0;
+  std::uint64_t missed = 0;  // times that there may have been one: not among dropped()
   std::uint64_t retries = 0; // starts of a scanner that failed, or had no memory
 
   // The lines that somebody typed and nobody gets.
@@ -130,16 +138,24 @@ public:
   // The line that a scanner is typing, in its task.
   struct part : auto_unlink_hook { // of open_, while somebody is still to be told of it
     [[nodiscard]] bool lost() const noexcept { return damaged || too_long; }
-    [[nodiscard]] time::instant due() const noexcept { return last + (lost() ? settle : patience); }
+    // Why it is one that nobody gets.
+    [[nodiscard]] line_loss why() const noexcept {
+      return !damaged ? (too_long ? line_loss::too_long : line_loss::unfinished)
+             : fresh  ? line_loss::damaged
+                      : line_loss::missed;
+    }
 
     std::array<char, most_characters> text{};
     std::uint8_t length = 0;
     bool untouched = true; // no key came since it was plugged in
     bool begun = false;    // something came of it: a character, or two faults close together
-    bool told = false;     // as lost, and nothing came of it since
+    bool typed = false;    // a character came of it: then `begun` is set too
+    bool fresh = false;    // one came since it was told as lost: then `typed` is set too
+    bool told = false;     // as lost, and nothing came since, not even a fault
     bool damaged = false, too_long = false;
     time::instant settled{};  // from then on a line that begins is a new one
     time::instant last{};     // when something of it, or a fault, came last
+    time::instant due{};      // while it is in open_: when it is told without an Enter
     std::uint64_t faults = 0; // of its keyboard, that were seen
   };
 
@@ -168,7 +184,7 @@ private:
   void put(char c) noexcept { text_[(first_ + count_++) % places] = c; }
   void fault(part& of, time::instant now) noexcept;
   void type(part& of, char c, bool clear) noexcept;
-  void went_on(part& of, bool was_lost) noexcept;
+  void went_on(part& of, time::instant was_due) noexcept;
   void finish(part& of) noexcept;
   void lose(line_loss why) noexcept;
 

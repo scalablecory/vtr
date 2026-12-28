@@ -43,11 +43,16 @@ The usage guide's parcel counter, by what its screen shows.
 
 - A firmware that is silent for a while: no old heat, and no parcel lost.
 - Each split transaction of a scan in turn comes late, or stays without an answer, with
-  one scanner and with two that type at once. Every scan is on the screen as it was, or
-  the person is asked to scan again. Nothing else is there.
-- A poll that is lost while nobody scans: the next scan is asked for again though it was
-  good, and counts once when it comes again.
-- A scanner that cannot be read any more: why stays on the screen.
+  one scanner and with two that type at once, and with 0.3 to 3 s between two parcels.
+  Every scan is on the screen as it was, or the person is asked for the last ones again.
+  Nothing else is there. Whoever then scans all of them again, as long as the screen asks,
+  has each on the list once.
+- A poll that is lost while nobody scans, and two reads that fail after a parcel was
+  counted: nothing is counted twice.
+- A scanner whose reads all fail, and a loop that is late at each of them: the screen says
+  so within two seconds, and again every ten.
+- A scanner that is closed: why stays on the screen, and the program goes on, since at its
+  end the Pi switches off.
 
 ## raspberry_pi_card_slot_test
 

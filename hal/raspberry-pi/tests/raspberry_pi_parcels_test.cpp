@@ -13,6 +13,7 @@
 #include <vector>
 #include <vtr/testing/testing.hpp>
 
+using vtr::time::milliseconds;
 using vtr::time::seconds;
 
 namespace {
@@ -103,7 +104,9 @@ struct harm {
   fault what;
   int nth;
   keyboard_model* other = nullptr;
-  bool resting = false; // it is to harm one while nobody scans
+  vtr::time::duration gap = seconds(2); // between the two scans
+  bool resting = false;                 // it is to harm one while nobody scans
+  bool every = false;                   // and all that come after it
   bool scanning = false, was_out = false, done = false;
 
   bool poll() noexcept {
@@ -111,7 +114,7 @@ struct harm {
     const bool counts = (scanning || resting) && out && !was_out;
     if (!out) // the hub takes a report as the split begins
       scanning = !on->scanner.reports.empty() || (other != nullptr && !other->reports.empty());
-    if (counts && !done && nth-- == 0) {
+    if (counts && (done ? every : nth-- == 0)) {
       done = true;
       if (what == fault::unanswered)
         on->chip.usb.tt.lose_completes = 1;
@@ -127,29 +130,65 @@ struct harm {
 };
 
 constexpr std::string_view first_code = "1234567", next_code = "7654321", other_code = "2222222";
-constexpr std::string_view again = "Please scan that again: a part of it was lost";
+constexpr std::string_view again = "Please scan the last parcels again: ";
 
-vtr::task<void> scans(parcel_bench& on, computer_type& computer, keyboard_model* other) {
+std::vector<std::string> list_of(const parcel_bench& on) {
+  std::vector<std::string> lines;
+  for (std::size_t row = 1; row < 22 && !on.line(row).empty(); ++row)
+    lines.push_back(on.line(row));
+  return lines;
+}
+
+// The list after the scans, and after the person did what it says.
+struct lists {
+  std::vector<std::string> before, after;
+};
+
+vtr::task<void> scans(parcel_bench& on, computer_type& computer, harm& it, lists& out) {
   co_await computer.time().sleep_for(seconds(3));
   type(on.scanner, first_code);
-  if (other != nullptr)
-    type(*other, other_code);
-  co_await computer.time().sleep_for(seconds(2));
+  if (it.other != nullptr)
+    type(*it.other, other_code);
+  co_await computer.time().sleep_for(it.gap);
   type(on.scanner, next_code);
   co_await computer.time().sleep_for(seconds(2));
+  out.before = list_of(on);
+  // Again and again, as long as it asks: also the parcels that it has.
+  std::size_t asked = 0;
+  for (const std::string& line : out.before)
+    asked += line.starts_with(again);
+  for (int round = 0; round < 4 && asked != 0; ++round) {
+    for (const std::string_view code : {first_code, next_code, other_code}) {
+      if (code != other_code)
+        type(on.scanner, code);
+      else if (it.other != nullptr)
+        type(*it.other, code);
+      co_await computer.time().sleep_for(milliseconds(700));
+    }
+    co_await computer.time().sleep_for(seconds(2));
+    std::size_t now = 0;
+    for (const std::string& line : list_of(on))
+      now += line.starts_with(again);
+    if (now == asked)
+      break;
+    asked = now;
+  }
+  out.after = list_of(on);
   on.stop.request_cancel();
 }
 
 vtr::task<void> shop(parcel_bench& on, computer_type& computer, auto& scanner, text::grid& page,
-                     keyboard_model* other) {
+                     harm& it, lists& out) {
+  parcel_list list;
   co_await vtr::exec::when_all(
-      vtr::io::cancel_token{}, [&](auto) { return count_parcels(scanner, page, on.stop.token()); },
-      [&](auto) { return scans(on, computer, other); });
+      vtr::io::cancel_token{},
+      [&](auto) { return count_parcels(scanner, page, list, on.stop.token()); },
+      [&](auto) { return scans(on, computer, it, out); });
   co_await scanner.close();
 }
 
-// What the screen shows after two scans with one scanner, and one with `two`, with that harm.
-std::vector<std::string> harmed(bool two, harm& it, parcel_bench& on) {
+// What the list shows with two scans of one scanner, and one of another with `two`, with that harm.
+lists harmed(bool two, harm& it, parcel_bench& on) {
   keyboard_model other{vtr::usb::speed::low};
   if (two) {
     on.hub.plug(3, &other);
@@ -162,54 +201,78 @@ std::vector<std::string> harmed(bool two, harm& it, parcel_bench& on) {
   screen.start();
   usb.start();
   scanner.start();
-  computer.run(shop(on, computer, scanner, screen.page(), it.other), it);
+  lists out;
+  computer.run(shop(on, computer, scanner, screen.page(), it, out), it);
   usb.shutdown();
-  std::vector<std::string> lines;
-  for (std::size_t row = 1; row < 22 && !on.line(row).empty(); ++row)
-    lines.push_back(on.line(row));
-  return lines;
+  return out;
 }
 
-// Harms each split transaction of the scans in turn. Every scan is on the screen as it was, or the
-// person was asked to scan again; nothing else is.
-void harm_each(bool two, fault what) {
+// What a list says: whether each parcel on it was scanned and has the next number, once; how many
+// it lacks, and how often it asks for the last ones.
+struct reading {
+  bool right = true;
+  std::size_t missing = 0, asked = 0;
+};
+reading read(const std::vector<std::string>& lines, bool two) {
+  reading out;
+  int count = 0;
+  std::vector<std::string_view> left{first_code, next_code}, on_it;
+  if (two)
+    left.push_back(other_code);
+  for (const std::string& line : lines) {
+    if (line.starts_with(again)) {
+      ++out.asked;
+      continue;
+    }
+    if (std::ranges::any_of(on_it, [&](std::string_view each) {
+          return line == std::string(each) + " is on the list already";
+        }))
+      continue;
+    const std::string number = std::to_string(++count) + "  ";
+    const auto code = std::ranges::find_if(
+        left, [&](std::string_view each) { return line == number + std::string(each); });
+    if (code == left.end()) {
+      out.right = false;
+    } else {
+      on_it.push_back(*code);
+      left.erase(code);
+    }
+  }
+  out.missing = left.size();
+  return out;
+}
+
+// Harms each split transaction of the scans in turn. Every scan is on the list as it was, or the
+// person is asked for the last ones again; who does that has every parcel on it, once.
+void harm_each(bool two, fault what, vtr::time::duration gap) {
   int told = 0, nth = 0;
   for (;; ++nth) {
     parcel_bench on;
     harm it{&on, what, nth};
-    const std::vector<std::string> lines = harmed(two, it, on);
+    it.gap = gap;
+    const lists lines = harmed(two, it, on);
     if (!it.done)
       break;
-    int good = 0, asked = 0;
-    bool right = true;
-    std::vector<std::string_view> left{first_code, next_code};
-    if (two)
-      left.push_back(other_code);
-    const std::size_t scans = left.size();
-    for (const std::string& line : lines) {
-      if (line == again) {
-        ++asked;
-        continue;
-      }
-      const std::string number = std::to_string(++good) + "  ";
-      const auto code = std::ranges::find_if(
-          left, [&](std::string_view each) { return line == number + std::string(each); });
-      right = right && code != left.end();
-      if (code != left.end())
-        left.erase(code);
-    }
-    right = right && static_cast<std::size_t>(good + asked) >= scans && asked <= 2;
+    const reading before = read(lines.before, two), after = read(lines.after, two);
+    const bool right = before.right && (before.missing == 0 || before.asked != 0) &&
+                       before.asked <= 2 && after.right && after.missing == 0;
     CHECK(right);
     if (!right) {
-      std::fprintf(stderr, "  split %d:\n", nth);
-      for (const std::string& line : lines)
-        std::fprintf(stderr, "    | %s\n", line.c_str());
+      std::fprintf(stderr, "  split %d, %lld ms:\n", nth,
+                   static_cast<long long>(gap.ns / 1'000'000));
+      for (const auto* list : {&lines.before, &lines.after})
+        for (const std::string& line : *list)
+          std::fprintf(stderr, "    %c %s\n", list == &lines.before ? '|' : '>', line.c_str());
     }
-    told += asked != 0;
+    told += before.asked != 0;
   }
   CHECK(nth >= (two ? 48 : 32)); // a report for each key and each release, of each scan
   CHECK(told >= nth / 2);        // else this has harmed nothing
 }
+
+// Between two parcels: at once, before a lost Enter is told, just after that, and later.
+constexpr vtr::time::duration gaps[] = {milliseconds(300), milliseconds(700), milliseconds(1100),
+                                        seconds(3)};
 
 // A scanner of which nothing can be read any more.
 struct broken_scanner {
@@ -228,16 +291,18 @@ struct broken_scanner {
 } // namespace
 
 TEST_CASE("pi parcels: a split that comes late costs a scan at most, and that is said") {
-  harm_each(false, fault::late);
+  for (const auto gap : gaps)
+    harm_each(false, fault::late, gap);
 }
 
 TEST_CASE("pi parcels: a split without an answer costs a scan at most, and that is said") {
-  harm_each(false, fault::unanswered);
+  for (const auto gap : gaps)
+    harm_each(false, fault::unanswered, gap);
 }
 
 TEST_CASE("pi parcels: the same with two scanners that type at once") {
-  harm_each(true, fault::late);
-  harm_each(true, fault::unanswered);
+  harm_each(true, fault::late, milliseconds(700));
+  harm_each(true, fault::unanswered, seconds(2));
 }
 
 TEST_CASE("pi parcels: a good scan that is asked for again counts once") {
@@ -250,10 +315,55 @@ TEST_CASE("pi parcels: a good scan that is asked for again counts once") {
       it.resting = true;
       it.done = false;
     });
-    on.after(seconds(6), [&] { type(on.scanner, next_code); }); // as the screen asks
-    const std::vector<std::string> lines = harmed(false, it, on);
+    const lists lines = harmed(false, it, on);
     CHECK(it.done);
-    CHECK(lines == std::vector<std::string>{"1  1234567", std::string(again), "2  7654321"});
+    const std::string lost = std::string(again) + "a part of one was lost";
+    CHECK(lines.before == std::vector<std::string>{"1  1234567", lost});
+    CHECK(lines.after == std::vector<std::string>{"1  1234567", lost,
+                                                  "1234567 is on the list already", "2  7654321"});
+  }
+}
+
+TEST_CASE("pi parcels: a parcel that was counted before the scanner failed counts once") {
+  parcel_bench on;
+  harm it{&on, fault::unanswered, 0};
+  it.gap = seconds(3);
+  it.done = true;
+  on.after(seconds(4), [&] { on.chip.usb.tt.lose_completes = 2; }); // the first one is on the list
+  const lists lines = harmed(false, it, on);
+  REQUIRE(lines.before.size() == 3u);
+  CHECK_EQ(lines.before[0], "1  1234567");
+  CHECK_EQ(lines.before[1], std::string(again) + "one may have been missed");
+  const reading after = read(lines.after, false);
+  CHECK(after.right);
+  CHECK_EQ(after.missing, 0u);
+}
+
+TEST_CASE("pi parcels: a scanner that cannot be read, or a loop that is always late, is told again "
+          "and again") {
+  for (const fault what : {fault::late, fault::unanswered}) {
+    parcel_bench on;
+    harm it{&on, what, 0};
+    it.done = true;
+    it.gap = seconds(40);
+    on.after(seconds(4), [&] {
+      it.resting = it.every = true;
+      it.done = false;
+    });
+    std::vector<std::size_t> asked;
+    for (int second = 6; second < 40; second += 11)
+      on.after(seconds(second), [&] { asked.push_back(read(list_of(on), false).asked); });
+    on.after(seconds(38), [&] { it.resting = it.every = false; });
+    const lists lines = harmed(false, it, on);
+    REQUIRE(asked.size() == 4u);
+    CHECK_EQ(asked[0], 1u);
+    for (std::size_t at = 1; at < asked.size(); ++at) {
+      CHECK(asked[at] > asked[at - 1]); // whoever scans meanwhile hears of it
+      CHECK(asked[at] <= asked[at - 1] + 2);
+    }
+    const reading after = read(lines.after, false);
+    CHECK(after.right);
+    CHECK_EQ(after.missing, 0u);
   }
 }
 
@@ -263,7 +373,14 @@ TEST_CASE("pi parcels: why the program cannot go on stays on the screen") {
   pi::text_screen<640, 360> screen(computer);
   screen.start();
   broken_scanner scanner;
-  computer.run(work(computer, scanner, screen.page(), {}));
+  parcel_list list;
+  bool runs = false; // a program that has ended switches the Pi off, and the screen with it
+  on.after(seconds(3600), [&] {
+    runs = !scanner.closed;
+    on.stop.request_cancel();
+  });
+  computer.run(work(computer, scanner, screen.page(), list, on.stop.token()));
+  CHECK(runs);
   CHECK(scanner.closed);
   CHECK_EQ(on.line(0), std::string(vtr::state_conflict(vtr::errc::closed).what()));
   CHECK(on.paper(0)[0] > on.paper(0)[2]); // red

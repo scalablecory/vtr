@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `usb::any_scanner` (`vtr/usb/any_scanner.hpp`, decision 0273): whole lines from barcode
   scanners and number pads, with nothing beside it. A line of which something was lost is
-  never given: `read_line()` says in its turn that there was one, and why.
+  never given: `read_line()` says in its turn that there was one, and why; or that one may
+  have been missed (`line_loss::missed`), when reads failed and nobody was known to scan.
   `usb::any_keyboard` (`vtr/usb/any_keyboard.hpp`): the keys of every keyboard so.
 - Fixed: a device put back into a hub's port while the sink was told of its loss was not
   met until it was plugged in once more.
