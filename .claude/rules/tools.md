@@ -55,7 +55,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
 - **A tool that deletes** has a test of what it leaves, and a fresh reader twice: the second
   look is for the repairs of the first.
 - **A new tool's first real result is read down to its raw log.** What looks odd in it is
-  explained, or named as unexplained, without a guess at the cause.
+  explained, or named as unexplained, without a guess at the cause. One that looks for a
+  fault runs first on a tree that has it: "0 found" says nothing before.
 - **A check of "the change"** has a test for a merge that is not committed yet: what the
   merge brings is not its author's.
 - **That a message is absent** proves something only beside a control in which the same

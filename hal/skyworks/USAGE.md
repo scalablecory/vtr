@@ -269,7 +269,7 @@ public:
   clock_keeper(Chip& chip, std::span<const si534x::reg_write> plan) : chip_(&chip), plan_(plan) {}
 
   // Once per turn of the loop. True when the chip has just been started: its trim is gone. A
-  // call takes as long as the bus does for its part, and at most 22 ms more when the chip has
+  // call takes as long as the bus does for its part, and at most 20 ms more when the chip has
   // just got its power.
   bool poll(std::uint64_t now_ms) {
     if (now_ms < next_ms_)
@@ -439,8 +439,8 @@ start("wrong plan:", whole); // the export's preamble is still in it
 ```text
 healthy:     it has locked (412 ms)
 not there:   nobody answers at this address: check the wiring and the address pins (0 ms)
-not ready:   the device did not get ready in time (22 ms)
-no lock:     the device did not get ready in time (814 ms)
+not ready:   the device did not get ready in time (20 ms)
+no lock:     the device did not get ready in time (812 ms)
 wrong plan:  the device does not accept this value (0 ms)
 ```
 

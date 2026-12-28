@@ -141,6 +141,16 @@ def cmd_list(args):
     """Names, so nobody guesses them: components (directory, include path, namespace),
     ctest tests, test cases and headers containing SUBSTR (with --exact, SUBSTR's own:
     exact_match, and the tests the component SUBSTR adds). Never configures."""
+    if args.preset not in check.preset_names():
+        print('list: no preset %r; there are: %s' % (args.preset, ', '.join(
+            check.preset_names())), file=sys.stderr)
+        return check.DID_NOT_RUN
+    kinds = [o for o in ('tests', 'users') if getattr(args, o, None)]
+    if len(kinds) + bool(args.substr) > 1:
+        print('list: one at a time, and nothing beside it: %s' % ', '.join(
+            ([args.substr] if args.substr else []) + [
+                '--%s %s' % (o, getattr(args, o)) for o in kinds]), file=sys.stderr)
+        return check.DID_NOT_RUN
     if getattr(args, 'tests', None):
         return cmd_list_tests(args.tests, args.preset)
     if getattr(args, 'users', None):

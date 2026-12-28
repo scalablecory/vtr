@@ -1,6 +1,6 @@
 # pwm
 
-Status: experimental (0.1.0). Decisions 0088, 0243.
+Status: experimental (0.1.0). Decisions 0088, 0243, 0274.
 
 Names: target `vtr::pwm`, include `<vtr/pwm/...>`, namespace `vtr::pwm`.
 
@@ -17,6 +17,7 @@ suite on their register models. [USAGE.md](USAGE.md) shows it in use.
 - `update_slot`, `apply_awaiter`: the requested, loaded and in-effect waveforms of one
   channel and the applies waiting on them, which every driver shares.
 - `channel` (`quantize`, `apply`, `current`) and `controller` (`attach`) concepts.
+- `attach_inverted(timer, index)`: a channel whose wire is turned round on its way.
 - `describe(error)`: an error in words, for the person who runs the program.
 - `sim::controller<Channels>`: counters, double-buffered registers, an output level to
   sample, virtual time and faults.
@@ -29,6 +30,7 @@ Footprint gate: `pwm_footprint`.
 - `include/vtr/pwm/pwm.hpp`: errors, `waveform`, quantization, `update_slot`,
   `apply_awaiter`, the concepts; the semantics are at its top.
 - `include/vtr/pwm/say.hpp`: `pulse` and `duty`.
+- `include/vtr/pwm/inverted.hpp`: `attach_inverted` and its channel, `inverted`.
 - `include/vtr/pwm/sim.hpp`: the simulated controller.
 - `include/vtr/pwm/testing/contract.hpp`: the contract suite.
 
@@ -72,18 +74,15 @@ its awaiter in the caller's frame. No coroutine frames of its own.
   quantization; start from disabled; taking effect at the boundary; supersede; cancel
   before, while pending, after the load and behind a loaded apply; disable to the inactive
   level; two channels; invalid requests; an injected load error), with a 100 MHz counter,
-  one that takes no load back, and a 19.2 MHz one that cannot invert. It also tests:
-  rounding and range at compile time; the output level and inversion; completion exactly
-  at the end of the period the load was in; a cancel after the load restoring the old
-  waveform; a cancel after the boundary reporting the new one; a newer apply superseding a
-  loaded one; the update slot stepped by hand (a cancel completing only once the restore
-  is loaded, a boundary before the restore winning over the cancel, and nothing
-  withdrawing a committed apply); what is due before a boundary, and a cancel due at once
-  (`next_due()`); an abandoned apply taking effect; a slot destroyed under its waiter; a
-  load error; a stopped counter timing out.
+  one that takes no load back, and a 19.2 MHz one that cannot invert. It also tests
+  rounding, completion at the period's end, a cancel before and after a boundary, the
+  update slot stepped by hand, `next_due()`, an abandoned apply, a slot destroyed under
+  its waiter and a stopped counter.
 - `pwm_say_test`: `pulse` and `duty` to the nanosecond, at the ends of their range, and
   one step past each.
-- The mutation specs, killed by the two tests, are in `tests/mutations.json`, with one
+- `pwm_inverted_test`: turned channels pass the contract suite; the pin against the far
+  end, off, a timer that cannot invert, and the errors.
+- The mutation specs, killed by the three tests, are in `tests/mutations.json`, with one
   that no test can kill; the one that compile-time checks kill is in `tests/README.md`.
 - The examples of the usage guide run as tests, but for `examples/pwm_pi.cpp`, which is
   only compiled.

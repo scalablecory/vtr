@@ -37,6 +37,16 @@ Since a596484f9:
     retransmission timer after the first timeout still passes the 20 uploads; the new case
     breaks at seed 1, with 41,944 of 2,097,152 bytes received. It is no hole in your
     tests: at least seven of `tcp`'s own cases fail with that fault.
+- **A test sees the same settings however it is run, but for `ci.sh`** (2026-12-27, tools
+  batch 24, N159). `check.py test`, `--repeat` and the gate now start ctest through one
+  function, `check.run_test`: unbuffered Python output and a temporary directory of the
+  test's own. `tools/ci/run.py` starts it with neither (its ctest commands of the preset
+  stages, `ctest_streamed`, and the rerun of a failed test alone), and so does `ctest` by
+  hand. A failure under one of them alone looks like a flake. Not changed, as it is yours:
+  `"environment": {"PYTHONUNBUFFERED": "1"}` in the `base` test preset of
+  `CMakePresets.json` would cover every `ctest --preset`, and `test_tmp.given` gives the
+  directory. In `tools/mutate/cli.py` two things are changed: an option given twice is
+  refused (`tools/once.py`), and `--match` that finds no entry fails.
 - **Tools for many worktrees on one disk** (2026-12-27, tools batch 23, after a full disk
   stopped this PC). `tools/merge.py builds` lists whose build folders can go and why the
   others stay, `--delete NAME` deletes one's; `tools/half_written.py` finds what a crash

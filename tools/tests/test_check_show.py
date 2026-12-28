@@ -41,7 +41,8 @@ class Excerpt(unittest.TestCase):
     def test_a_script_that_is_ended_at_its_limit_has_told_what_it_printed(self):
         script = "import time\nprint('asks the server')\ntime.sleep(30)\n"
         with tempfile.TemporaryDirectory() as d, mock.patch.object(
-                check, 'test_command', return_value=([sys.executable, '-c', script], None, 2)), \
+                check, 'test_command', return_value=(
+                    [sys.executable, '-c', script], None, None, 2)), \
                 mock.patch.object(check, 'log_path', return_value=os.path.join(d, 'log')), \
                 mock.patch.dict(os.environ, clear=False) as env:
             env.pop('PYTHONUNBUFFERED', None)

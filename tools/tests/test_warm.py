@@ -59,6 +59,24 @@ class Warm(unittest.TestCase):
         self.assertIn('[ok] warm k: the probe (', out)
         self.assertTrue(out.endswith('warm a,b: built; tools/check.py gate a,b\n'))
 
+    def test_it_builds_no_more_than_the_gate_of_the_same_steps(self):
+        status, out, ran = self.warm('a,b', only='lint,tests,release')
+        self.assertEqual((status, ran), (0, [(['a', '--one', 'p'], '6'),
+                                             (['a,b', '--one', 'q'], '6')]))
+        self.assertTrue(out.endswith(
+            'built; tools/check.py gate a,b --only lint,tests,release\n'), out)
+        self.assertEqual([words[2] for words, _ in self.warm('a', only='probe')[2]], ['k', 'q'])
+        with patch.object(warm.gate_checks, 'PROBE_32_BIT', ('q',)):
+            self.assertEqual([words[2] for words, _ in self.warm('a', only='early')[2]], ['q'])
+        for only, why in (('lint', 'builds no test and no probe of a'), ('tset', 'tset')):
+            status, out, ran = self.warm('a', only=only)
+            self.assertEqual((status, ran), (check.DID_NOT_RUN, []))
+            self.assertIn(why, out)
+
+    def test_a_number_of_jobs_is_for_all_presets_together(self):
+        self.assertIn('2 at a time with 5 job(s) each', self.warm('a,b', presets='p,q', jobs=10)[1])
+        self.assertEqual({jobs for _, jobs in self.warm('a,b', jobs=3)[2]}, {'3'})
+
     def test_no_probe_for_an_application_or_for_given_presets(self):
         self.assertEqual(self.warm('app')[2], [(['app', '--one', 'p'], '12')])
         self.assertEqual(self.warm('a,b', presets='q')[2], [(['a,b', '--one', 'q'], '12')])
@@ -109,6 +127,9 @@ class Warm(unittest.TestCase):
             self.assertEqual(warm.note(times, each), (
                 '[note] p, q may still have to be built, one after another: side by side with '
                 'tools/check.py warm a,b'))
+            more = warm.options(argparse.Namespace(only='tests', presets='p,q'))
+            self.assertTrue(warm.note(times, each, more).endswith(
+                'tools/check.py warm a,b --only tests --presets p,q'))
             built['q'] = ['a']  # not b
             self.assertIn(' p, q may ', warm.note(times, each))
             built['q'] = ['a', 'b']

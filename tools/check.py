@@ -27,8 +27,9 @@
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
-  tools/check.py warm COMPONENT[,COMPONENT...]       builds what their gate needs, the presets
-                                                     side by side (tools/warm.py)
+  tools/check.py warm [-j N] [--only STEP[,STEP]] COMPONENT[,COMPONENT...]
+                                                     builds what their gate (with the same --only)
+                                                     needs, presets side by side (tools/warm.py)
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
   tools/check.py list  --tests NAME|DIR|REGEX [-p PRESET]      test names for `test`
   tools/check.py includers HEADER[,..] [-p PRESET[,..]]        what a header change reaches,
@@ -42,8 +43,9 @@ date`), and fails when a dry run still finds a compile or link of a named target
 date. The exit status is 0 only if every step passed; it is 2 when nothing was built or run
 (a refusal, wrong usage) and 1 for a failure. A test that this machine is known to skip
 (tools/known_skips.json) is `[SKIP]` with the reason, and `test` ends with 4 when nothing else
-kept it from passing; any other skip is a failure. The output is already short: don't filter it
-through grep or tail (a filter once hid a failure).
+kept it from passing; any other skip is a failure. An option that takes one value and is given two
+is a usage error (tools/once.py): several presets go with a comma. The output is already short:
+don't filter it through grep or tail (a filter once hid a failure).
 
 TEST is a ctest name (`check.py list` finds them), exact; several are separated by commas.
 FILTER is a substring of test-case names (not a glob or regex) for in-tree harness
@@ -127,9 +129,12 @@ reach them, each named with its reason (tools/gate_reach.py): it is for a batch 
 a finished item needs `gate NAME`. `precheck` runs what a gate fails late or often on and no test.
 `--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, consumer, models,
 sizes, careless and probe (naming standalone runs it whatever changed), to rerun what failed; its
-last line names the steps that ran, never "all steps passed". A gate of several components ends with
-a line per component, naming the steps it failed (`tests linux-clang`, `release`, `standalone`). The
-default preset is linux-gcc.
+last line names the steps that ran, never "all steps passed".
+`--only lint,release,careless,examples` is the short gate of a component of which only examples and
+guides changed, and refuses any other: `examples` runs the tests that such a change reaches, on
+linux-asan (tools/gate_examples.py). A gate of several components ends with a line per component,
+naming the steps it failed (`tests linux-clang`, `release`, `standalone`). The default preset is
+linux-gcc.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -1183,6 +1188,9 @@ def run_found(args, preset, infos, fresh, several):
         if not infos:
             print('[skip] no test of %s is left' % preset)
             return 0 if several is not None else 1
+    if without and not out:
+        print('[note] --without %s: no test here has such a label, all run' % ','.join(
+            sorted(without)))
     build_dir = os.path.join(ROOT, 'build', preset)
     per_test = {}
     for name, (command, props) in infos:
@@ -1253,30 +1261,43 @@ def print_plan(build_dir, per_test):
 
 
 def test_command(args, preset, build_dir, name, command, props):
-    """(command, environment or None, seconds it may take) of a run of ctest test NAME; None
-    after saying that FILTER does not apply to it."""
+    """(command, environment or None, directory or None, seconds it may take) of a run of ctest
+    test NAME; None after saying that FILTER does not apply to it."""
     exe = command[0] if command else ''
     is_binary = exe.startswith(build_dir + os.sep) and not exe.endswith('.py')
-    timeout = args.timeout or float(props.get('TIMEOUT', 600)) * 2
+    limit = float(props.get('TIMEOUT', 600))
     if args.filter is None:
         # -V: the harness's own summary reaches the log even when the test passes, so
         # cases skipped inside a passing binary are seen. (ctest's --timeout cannot raise a
         # TIMEOUT property, which every vtr_test sets: --timeout here only shortens a run.)
-        return ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V'], None, timeout
+        return (['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V'], None, None,
+                args.timeout or limit * 2)
     if not is_binary:
         print('[FAIL] %s is not a test binary; FILTER only applies to harness tests' % name)
         meant = filter_mistake(preset, name, args.filter)
         if meant:
             print('    ' + meant)
         return None
-    return [exe, args.filter], test_environment(props), timeout
+    return [exe, args.filter], *as_ctest(props), args.timeout or limit
 
 
-def test_environment(props):
-    """The environment with the test's ENVIRONMENT property, for a run without ctest; None
-    when it has none."""
+def as_ctest(props):
+    """(environment, directory) that ctest gives a test with the properties `props`, for a run
+    without ctest; None for what stays this process's."""
     pairs = props.get('ENVIRONMENT')
-    return dict(os.environ, **dict(kv.partition('=')[::2] for kv in pairs)) if pairs else None
+    return (dict(os.environ, **dict(kv.partition('=')[::2] for kv in pairs)) if pairs else None,
+            props.get('WORKING_DIRECTORY'))
+
+
+def run_test(preset, cmd, log, timeout, env=None, cwd=None, keep=True):
+    """Every run of a test, once or of --repeat, with ctest or without, so that none passes under
+    one command and fails under another: a temporary directory of its own, and a script's prints
+    not held back, else they are lost with it when it is ended at its limit. (status, output,
+    seconds, what it left in that directory, which stays when it failed and with `keep`)."""
+    env, folder = test_tmp.given(preset, env)
+    env = dict(os.environ if env is None else env, PYTHONUNBUFFERED='1')
+    ran = run(cmd, log, timeout=timeout, env=env, cwd=cwd, memory=True)
+    return *ran, test_tmp.left(folder, keep and ran[0] != 0)
 
 
 def outcome(st, out, direct, skip_status=77):
@@ -1345,13 +1366,10 @@ def started(args, preset, build_dir, name, command, props):
     planned = test_command(args, preset, build_dir, name, command, props)
     if planned is None:
         return None
-    cmd, env, timeout = planned
+    cmd, env, cwd, timeout = planned
     log = log_path('%s-test-%s' % (preset, name))
-    env, folder = test_tmp.given(preset, env)
-    # Else what a script printed is lost with it when ctest ends it at its limit.
-    env = dict(os.environ if env is None else env, PYTHONUNBUFFERED='1')
-    ran = run(cmd, log, timeout=timeout, env=env, memory=True)
-    return *ran, log, test_tmp.left(folder, ran[0] != 0)
+    *ran, left = run_test(preset, cmd, log, timeout, env, cwd)
+    return *ran, log, left
 
 
 def told_known_skip(preset, name, what, out, secs):
@@ -1422,8 +1440,8 @@ def repeat_one_test(args, preset, build_dir, name, command, props):
     planned = test_command(args, preset, build_dir, name, command, props)
     if planned is None:
         return 1
-    cmd, env, timeout = planned
-    commands, cwd, skip_status, direct = [('', cmd)], None, 77, args.filter is not None
+    cmd, env, cwd, timeout = planned
+    commands, skip_status, direct = [('', cmd)], 77, args.filter is not None
     if args.before:
         only = repeat_test.ctest_only(props)
         try:
@@ -1435,28 +1453,44 @@ def repeat_one_test(args, preset, build_dir, name, command, props):
         except ValueError as e:
             print('[FAIL] --before: %s: %s' % (name, e))
             return 1
-        env, cwd, direct = test_environment(props), props.get('WORKING_DIRECTORY'), True
+        (env, cwd), direct = as_ctest(props), True
+        timeout = args.timeout or float(props.get('TIMEOUT', 600))
         skip_status = int(props.get('SKIP_RETURN_CODE') or 77)
+    printed, skips, folders = {}, {}, {}
 
     def side(label, cmd):
         log = log_path('%s-test-%s%s' % (preset, name, '-' + label if label else ''))
 
         def once():
-            st, out, secs = run(cmd, log, timeout=timeout, env=env, cwd=cwd, memory=True)
-            return outcome(st, out, direct, skip_status), secs, log, \
-                ended_notes(st, out, direct) + test_excerpt(out)
+            # The first failed run's directory is kept, as a single run's is: a hundred may fail.
+            st, out, secs, left = run_test(preset, cmd, log, timeout, env, cwd,
+                                           label not in folders)
+            if left and st:
+                folders.setdefault(label, left)
+            printed.setdefault(label, []).append(repeat_test.own_lines(out, direct))
+            got = outcome(st, out, direct, skip_status)
+            if got == 'skip':
+                skips[label] = known_skips.why(preset, name, out, known_skips.here())
+            return got, secs, log, ended_notes(st, out, direct) + test_excerpt(out)
         return label, once
-    status = 0
+    statuses = []
     for label, ok, text, failed in repeat_test.repeat(
             [side(*c) for c in commands], args.repeat, args.load or 0,
             lambda log: os.path.relpath(keep_failed(log, most=max(args.repeat, KEEP_FAILED)),
                                         ROOT)):
-        print('[%s] repeat %s %s%s: %s' % ('ok' if ok else 'FAIL', preset, name,
-                                          ' (%s)' % label if label else '', text))
-        for line in failed:
+        # As one run says it, when nothing but the skip kept it from passing.
+        known = skips.get(label) if len(failed) == 1 else None
+        statuses.append(0 if ok else KNOWN_SKIPS if known else 1)
+        print('[%s] repeat %s %s%s: %s%s' % (
+            'ok' if ok else 'SKIP' if known else 'FAIL', preset, name,
+            ' (%s)' % label if label else '', text,
+            '; known on this machine: ' + known if known else ''))
+        for line in failed + repeat_test.differing(printed[label]):
             print('    ' + line)
-        status |= not ok
-    return int(status)
+        if label in folders:
+            print('    [note] the first failed run left in its temporary directory: %s' %
+                  folders[label])
+    return worst(statuses)
 
 
 def changed_files(base=None):
@@ -1643,12 +1677,46 @@ def refill_comments(files):
     return out
 
 
+def named_sources(named):
+    """The files `named` on the command line of lint, from ROOT or from where it was called, by
+    their paths from ROOT; None after saying which is no file of this tree. One that is not there,
+    a directory and an absolute path were once linted as nothing, which passed."""
+    found, wrong = [], []
+    for name in named:
+        path = next((p for p in (os.path.join(ROOT, name), os.path.abspath(name))
+                     if os.path.isfile(p)), None)
+        inside = path and os.path.relpath(os.path.realpath(path), os.path.realpath(ROOT))
+        if not path or inside.startswith('..'):
+            wrong.append('%s (%s)' % (name, 'outside of this checkout' if path else
+                                      'a directory: name its files' if os.path.isdir(name) or
+                                      os.path.isdir(os.path.join(ROOT, name)) else 'not there'))
+        else:
+            found.append(inside)
+    if wrong:
+        print('[FAIL] lint: no file to lint: %s' % ', '.join(wrong))
+        return None
+    return found
+
+
 def cmd_lint(args):
     # --changed [REV]: what this branch changed since its merge base with REV (main), as
     # --base does, without naming the files.
     base = args.base or getattr(args, 'changed', None)
-    picked = args.files or (all_sources() if args.all else changed_files(base))
+    if base == 'main':
+        base = gate.main_name()  # the later of main and origin/main
+    if base and merge_base.git(ROOT, 'merge-base', base, 'HEAD').returncode:
+        # git's error would read as "nothing changed", and pass.
+        print('[FAIL] lint: %s is no commit that this branch comes from' % base)
+        return DID_NOT_RUN
+    named = named_sources(args.files)
+    if named is None:
+        return DID_NOT_RUN
+    picked = named or (all_sources() if args.all else changed_files(base))
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
+    unread = [f for f in named if f not in files and not f.endswith('.py') and
+              not source_lint.lintable(f) and not touched_specs([f])]
+    if unread:
+        print('[skip] lint has no check for: ' + ', '.join(unread))
     if getattr(args, 'tidy_only', False):  # the gate's precheck passed all the rest
         if not files:
             print('[ok] lint: no changed C++ sources')
@@ -1775,6 +1843,8 @@ import gate_price  # noqa: E402  the time for the end of a batch
 import listing  # noqa: E402  `list`
 import preset_cache  # noqa: E402  whether a build folder holds what its preset gives
 import disk  # noqa: E402  how much room it has
+import merge_base  # noqa: E402  the commit a branch left main at
+import once  # noqa: E402  an option given twice
 import processors  # noqa: E402  how many this may use
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
@@ -1961,7 +2031,7 @@ def main():
                                  epilog=__doc__.split('\n\n', 1)[1])
     sub = ap.add_subparsers(dest='cmd', required=True)
     b = sub.add_parser('build')
-    b.add_argument('-p', '--preset', default='linux-gcc')
+    b.add_argument('-p', '--preset', default='linux-gcc', metavar='PRESET[,PRESET]')
     b.add_argument('-k', '--keep-going', action='store_true',
                    help='build everything that can be built; list every distinct error')
     b.add_argument('--lib', metavar='COMPONENT[,COMPONENT]',
@@ -2053,7 +2123,7 @@ def main():
                         'that did not run')
     g.add_argument('--slowest', type=positive, metavar='N',
                    help='name the N slowest tests of each preset')
-    g.add_argument('--presets', default=None,
+    g.add_argument('--presets', default=None, metavar='PRESET[,PRESET]',
                    help='default linux-gcc,linux-clang,linux-asan, or a platform\'s own; when '
                         'the component has no test there, the others that have one')
     g.add_argument('--base', help='lint files changed since this commit')
@@ -2076,7 +2146,14 @@ def main():
     wa = sub.add_parser('warm', help='build what a gate of these components needs, the presets '
                         'side by side')
     wa.add_argument('component', help='directory name; several separated by commas')
-    wa.add_argument('--presets', help='only these, without the freestanding probe')
+    wa.add_argument('--presets', metavar='PRESET[,PRESET]',
+                    help='only these, without the freestanding probe')
+    wa.add_argument('--only', metavar='STEP[,STEP]',
+                    help='what a gate with the same --only builds: without `probe` no '
+                         'freestanding probe, without `tests` no test')
+    wa.add_argument('-j', '--jobs', type=positive, metavar='N',
+                    help='compile and link jobs of all presets together (default: '
+                         '$CMAKE_BUILD_PARALLEL_LEVEL, else the processors)')
     wa.add_argument('--one', help=argparse.SUPPRESS)  # what warm starts for each preset
     wa.add_argument('--probe', action='store_true', help=argparse.SUPPRESS)
     for name, text in (('includers','the units that include a header, and their targets'),
@@ -2102,7 +2179,7 @@ def main():
     ls.add_argument('--users', metavar='NAME',
                     help='the tests of the twins, hosts and images that the component NAME is in, '
                          'as commands to run before its gate (about 20 s)')
-    args = ap.parse_args()
+    args = once.refuse_two(ap).parse_args()
     seed_for_one_case(args.filter if args.cmd == 'test' else None, os.environ)
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')

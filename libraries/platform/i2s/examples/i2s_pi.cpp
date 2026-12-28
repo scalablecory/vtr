@@ -5,7 +5,6 @@
 // board.
 #include "i2s_tone.hpp"
 
-#include <array>
 #include <vtr/bcm2835/cprman.hpp>
 #include <vtr/bcm2835/gpio.hpp>
 #include <vtr/bcm2835/pcm.hpp>
@@ -16,24 +15,24 @@
 namespace pi = vtr::bcm2835;
 using registers = vtr::regs::mmio_bus<>;
 
-// Plays until something fails, and returns what did.
-vtr::i2s::error tone_on_pi() try {
+// Plays until something fails, and says what did.
+void tone_on_pi(void (*say)(const char*)) try {
+  static std::byte memory[sound_bytes]; // the controller below reads it
   pi::gpio_bank<registers> pins(registers(0x3f20'0000));
   for (const std::uint32_t pin : {18u, 19u, 21u})
     if (!pins.select(vtr::gpio::dynamic_index{pin}, pi::gpio_function::alt0))
-      return vtr::i2s::error::fault;
+      return say("a pin of the amplifier cannot be used");
 
   pi::system_clock<registers> clock{registers(0x3f00'3000)};
   pi::cprman<registers> clocks(registers(0x3f10'1000), 19'200'000); // the crystal
   pi::pcm_controller controller(registers(0x3f20'3000), clocks, clock);
-  auto port = controller.open({.frame_rate = 48'000, .channels = 2, .sample_bits = 16});
+  auto port = controller.open(sound_form);
   if (!port)
-    return port.error();
+    return say(describe(port.error()));
 
-  tone a440(440, port->frame_rate());
-  static std::array<std::byte, 480 * 4> one, two; // 10 ms each
-  return vtr::exec::run(play(*port, a440, one, two), controller);
-} catch (const vtr::failure&) { // something else uses the clock
-  return vtr::i2s::error::in_use;
+  int gaps = 0;
+  say(describe(vtr::exec::run(play_a440(*port, memory, gaps), controller)));
+} catch (const vtr::failure&) {
+  say("the sound's clock did not start: does something else use it?");
 }
 // guide: end

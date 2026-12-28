@@ -17,6 +17,7 @@ import check # noqa: E402  its functions, read when a gate runs (it imports this
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import ctest_out  # noqa: E402  the tests that ctest lists as failed
 import gate_checks  # noqa: E402  the checks that need no test, and what Windows has not run
+import gate_examples  # noqa: E402  the short gate where only examples and guides changed
 import gate_price  # noqa: E402  what the gate would cost
 import gate_progress  # noqa: E402  a line per step, the steps that did not run, the times
 import gate_reach  # noqa: E402  what a gate leaves out, and why
@@ -46,14 +47,17 @@ PROBE_PRESETS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cort
 def gate_steps(only):
     """The gate's steps to run: every one, or those `only` names (comma-separated). Raises
     ValueError naming a step it does not know. `early`, for the commits of an open batch, stands
-    for `precheck`'s checks and the standalone step."""
+    for `precheck`'s checks and the standalone step; `examples` (tools/gate_examples.py) is no step
+    of the whole gate, whose tests hold what it runs."""
     if not only:
         return set(GATE_STEPS)
     steps = {s for s in only.split(',') if s}
-    unknown = sorted(steps - set(GATE_STEPS) - {'early'})
+    unknown = sorted(steps - set(GATE_STEPS) - {'early', gate_examples.STEP})
     if unknown or not steps:
-        raise ValueError('unknown gate step %s (the steps: %s, early)' % (
-            ', '.join(unknown) or repr(only), ', '.join(GATE_STEPS)))
+        raise ValueError('unknown gate step %s (the steps: %s, early, %s)' % (
+            ', '.join(unknown) or repr(only), ', '.join(GATE_STEPS), gate_examples.STEP))
+    if steps >= {'tests', gate_examples.STEP}:
+        raise ValueError('tests and %s: the first holds what the second runs' % gate_examples.STEP)
     return steps - {'early'} | {'precheck', 'standalone'} if 'early' in steps else steps
 
 
@@ -217,7 +221,10 @@ def standalone_build(name, cdir, progress=None):
 
 def gate_script(label, cmd, timeout=3600):
     log = check.log_path('gate-' + label)
-    st, out, secs = check.run(cmd, log, timeout=timeout)
+    if cmd[0] == 'ctest':  # the standalone build's tests, with the settings of every other run
+        st, out, secs, _ = check.run_test('standalone', cmd, log, timeout, keep=False)
+    else:
+        st, out, secs = check.run(cmd, log, timeout=timeout)
     lines = [l for l in out.splitlines()[1:] if l.strip()]
     check.report(st == 0, label, secs, check.keep_failed(log) if st else log,
                  [check.rel(l)[:300] for l in lines[-12:]])
@@ -360,6 +367,11 @@ def cmd_gate(args):
     except ValueError as e:
         print('[FAIL] gate: %s' % e)
         return 1
+    examples = []
+    if gate_examples.STEP in steps:
+        examples = example_tests(name, {n: dirs[n] for n in names})
+        if examples is None:
+            return check.DID_NOT_RUN
     force_standalone = getattr(args, 'standalone', False) or 'standalone' in only.split(',')
     left_out = {n: reach.tests_left_out(n) if reach and 'tests' in steps else None
                 for n in names}
@@ -405,7 +417,7 @@ def cmd_gate(args):
         ['precheck'] * early + [s for s in ('lint', 'deps') if s in steps] +
         [s for n in names if n not in same for s in plan(n)] +
         ['consumer'] * bool(headers) + ['models'] * bool(models) + ['sizes'] * bool(sizes) +
-        ['careless'] * bool(careless) +
+        ['careless'] * bool(careless) + ['examples ' + p for p, _ in examples] +
         ['link probe ' + p for p in PROBE_PRESETS if probe_skip is None and p not in done],
         getattr(args, 'keep_going', False))
     for n in names:
@@ -430,6 +442,10 @@ def cmd_gate(args):
               'change here in it')
     if 'careless' in steps and not careless:
         print('[skip] careless: no example of a library or driver here changed since main')
+    enough = gate_examples.short(ROOT, {n: dirs[n] for n in names}, changed_since_main(ROOT),
+                                 gate_examples.base(ROOT)) if whole and not reach else []
+    if enough:
+        print(gate_examples.note(enough))
     if too_long(args, progress.left, own, force_standalone, dirs, {
             n: plan(n) for n in names if n not in same}):
         return check.DID_NOT_RUN
@@ -524,6 +540,14 @@ def cmd_gate(args):
     if careless and not progress.stopped:
         progress.start('careless')
         careless_ok = gate_checks.careless(careless)
+    bad_examples = []
+    for preset, some in examples:
+        if progress.stopped:
+            break
+        progress.start('examples ' + preset)
+        if not gate_script('examples ' + preset, [sys.executable, 'tools/check.py', 'test',
+                                                  ','.join(some), '-p', preset]):
+            bad_examples.append('examples ' + preset)
     if probe_skip and not progress.stopped:
         print('[skip] freestanding link probe: ' + probe_skip)
     # Every freestanding profile (decisions 0036, 0038, 0041); the probe links every library,
@@ -538,7 +562,7 @@ def cmd_gate(args):
             probe_ok = False
             progress.stop('its first failed build (the link probe on %s)' % preset)
     shared_ok = pre_ok and lint_ok and deps_ok and consumer_ok and models_ok and judged_ok and \
-        sizes_ok and careless_ok and probe_ok
+        sizes_ok and careless_ok and probe_ok and not bad_examples
     ok = shared_ok and all(v for _, v in verdicts)
     # Tests that skipped, and nothing else: the gate has failed all the same.
     verdict = progress.only_skips() if progress.skips and shared_ok and \
@@ -548,6 +572,7 @@ def cmd_gate(args):
     # A failed step may have ended early, so its time says nothing.
     good = {'precheck': pre_ok, 'lint': lint_ok, 'deps': deps_ok, 'careless': careless_ok,
             'consumer': consumer_ok, 'models': models_ok, 'sizes': sizes_ok,
+            **dict.fromkeys(bad_examples, False),
             **{'%s %s' % (step, n): False for n in names for step in failed[n]}}
     gate_record.took(ROOT, [(s, t) for s, t in progress.took if good.get(s, True)
                             and (probe_ok or not s.startswith('link probe '))], progress.loads)
@@ -574,6 +599,7 @@ def cmd_gate(args):
                                 ('precheck', pre_ok), ('lint', lint_ok), ('deps', deps_ok),
                                 ('consumer', consumer_ok), ('models', models_ok),
                                 ('sizes', sizes_ok), ('careless', careless_ok),
+                                (' and '.join(bad_examples), not bad_examples),
                                 ('the link probe', probe_ok))
               if not good]
     if shared:
@@ -582,7 +608,8 @@ def cmd_gate(args):
         if ok and 'tests' in steps else None
     if note:
         print(note)
-    for line in named_elsewhere(names, dirs) if 'tests' in steps and not progress.stopped else ():
+    for line in named_elsewhere(names, dirs) if steps & {'tests', gate_examples.STEP} and \
+            not progress.stopped else ():
         print(line)
     for line in () if whole or progress.stopped else unjudged_entries('[note]'):
         print(line)
@@ -593,7 +620,7 @@ def cmd_gate(args):
             name, progress.stopped, changed))
         return 1
     if steps != set(GATE_STEPS):
-        ran = ', '.join(s for s in ('precheck', *GATE_STEPS) if s in steps)
+        ran = ', '.join(s for s in ('precheck', *GATE_STEPS, gate_examples.STEP) if s in steps)
         print('gate %s: %s' % (name, 'the steps %s passed (only these ran: the gate is the '
                                'whole run)' % ran if ok else verdict) +
               but(sum(counts.values())) + changed)
@@ -607,6 +634,28 @@ def cmd_gate(args):
                            'plan/rules.md "What implemented means")' if ok else verdict) +
           but(sum(counts.values())) + changed)
     return 0 if ok else 1
+
+
+def example_tests(name, dirs):
+    """gate_examples.tests' answer for the step `examples` of the components `dirs`; None after
+    saying why it cannot take the place of a gate's tests."""
+    changed, base = changed_since_main(ROOT), gate_examples.base(ROOT)
+    more = [f for d in dirs.values() for f in gate_examples.beyond(ROOT, d, changed, base)] \
+        if changed is not None else ['no main to compare with']
+    if more:
+        print('[FAIL] gate %s: examples are not all that changed, so it needs its tests: %s' % (
+            name, gate_reach.list_some(more, 4)))
+        return None
+    some, unknown = gate_examples.tests(ROOT, list(dirs.values()), changed)
+    for preset, why in unknown.items():
+        print('[note] which tests %s has of the changed examples is not known: %s' % (preset, why))
+    if not some and any(f.startswith(d + '/examples/') for d in dirs.values()
+                        for f in gate_examples.mine(d, changed)):
+        print('[FAIL] gate %s: no test is known to run the changed examples' % name)
+        return None
+    if not some:
+        print('[skip] examples: none changed here')
+    return some
 
 
 def named_elsewhere(names, dirs):
@@ -656,7 +705,7 @@ def too_long(args, steps, own, force_standalone, dirs, each):
     each = {n: [s for s in mine if s not in skipped] for n, mine in each.items()}
     times = gate_price.Times(ROOT)
     print(gate_price.line(times, steps), flush=True)
-    cold = warm.note(times, each)
+    cold = warm.note(times, each, warm.options(args))
     if cold:
         print(cold, flush=True)
     if getattr(args, 'yes', False) or gate_record.in_ci(os.environ):
@@ -993,8 +1042,8 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
     with progress.watch.tests(log, os.path.join(ROOT, 'build', preset), 'tests %s %s' % (
             preset, name)) if progress.watch else contextlib.nullcontext():
-        st, out, secs = check.run(['ctest', '--preset', preset, '-R', rx, '-V'], log,
-                                  timeout=3600, memory=True)
+        st, out, secs, left = check.run_test(
+            preset, ['ctest', '--preset', preset, '-R', rx, '-V'], log, 3600)
     progress.spent(preset, building, secs)
     progress.tested(name, preset, [t for t, _, _ in tests], {})
     m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
@@ -1013,6 +1062,8 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     check.report(st == 0 and not skipped, what, secs, log,
                  ([names] if names else []) + memory_use.notes(out, False) +
                  check.test_excerpt(out))
+    if left:
+        print('    [note] left in the tests\' temporary directory: ' + left)
     if slowest:
         print('  slowest: ' + ', '.join('%s %.1f s' % (t, s) for s, t in
                                         gate_reach.slowest(out, slowest)))

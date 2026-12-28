@@ -34,7 +34,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <vtr/serial_bus/serial_bus.hpp>
+#include <vtr/serial_bus/driver.hpp>
 #include <vtr/skyworks/si534x_dco.hpp>       // IWYU pragma: export
 #include <vtr/skyworks/si534x_registers.hpp> // IWYU pragma: export
 
@@ -60,19 +60,15 @@ public:
 
   // DEVICE_READY (0xFE, readable on every page, so no page write) until 0x0F.
   sb::result<void> wait_ready() noexcept {
-    const std::uint32_t polls = t_.ready_max_us / t_.poll_us + 2;
-    for (std::uint32_t i = 0; i < polls; ++i) {
+    const auto done = wait(t_.ready_max_us, [this]() noexcept -> sb::result<bool> {
       std::array<std::uint8_t, 1> v{};
-      if (auto r = xfer(std::array<std::uint8_t, 1>{reg::device_ready}, v); !r)
-        return r;
-      if (v[0] == ready_value) {
-        state_ = state::ready;
-        return {};
-      }
-      delay_->wait_us(t_.poll_us);
-    }
-    ++timeouts_;
-    return std::unexpected(sb::device_error::not_ready);
+      if (auto r = xfer(sb::bytes(reg::device_ready), v); !r)
+        return std::unexpected(r.error());
+      return v[0] == ready_value;
+    });
+    if (done)
+      state_ = state::ready;
+    return done;
   }
 
   sb::result<void> select_io_3v3() noexcept {
@@ -158,17 +154,12 @@ public:
   }
 
   sb::result<void> wait_lock() noexcept {
-    const std::uint32_t polls = t_.lock_max_us / t_.poll_us + 2;
-    for (std::uint32_t i = 0; i < polls; ++i) {
+    return wait(t_.lock_max_us, [this]() noexcept -> sb::result<bool> {
       const auto s = read_status();
       if (!s)
         return std::unexpected(s.error());
-      if (s->locked())
-        return {};
-      delay_->wait_us(t_.poll_us);
-    }
-    ++timeouts_;
-    return std::unexpected(sb::device_error::not_ready);
+      return s->locked();
+    });
   }
 
   // Whether the chip has kept its registers since its sticky flags were last cleared, which
@@ -183,7 +174,7 @@ public:
     if (state_ != state::reset) {
       // Before the chip is ready no other register may be touched, not even PAGE.
       std::array<std::uint8_t, 1> ready{};
-      if (auto r = xfer(std::array<std::uint8_t, 1>{reg::device_ready}, ready); !r)
+      if (auto r = xfer(sb::bytes(reg::device_ready), ready); !r)
         return r;
       if (ready[0] == ready_value) {
         const auto sticky = read8(reg::status_sticky);
@@ -318,19 +309,24 @@ private:
   sb::result<void> xfer(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
     // A read is two transactions (RM Figure 8.5: the address written and stopped, then
     // read); a write is one.
-    sb::bus_result<void> x = bus_->write(w);
-    if (x && !r.empty())
-      x = bus_->read(r);
-    if (!x) {
+    sb::result<void> done = bus_->write(w);
+    if (done && !r.empty())
+      done = bus_->read(r);
+    if (!done)
       page_known_ = false;
-      return std::unexpected(sb::to_device_error(x.error()));
-    }
-    return {};
+    return done;
+  }
+  // Until `ask()` says yes; not_ready, and counted, after limit_us.
+  template <class Ask>
+  sb::result<void> wait(std::uint32_t limit_us, Ask ask) noexcept {
+    const auto done = sb::wait_until_us(*delay_, limit_us, t_.poll_us, ask);
+    timeouts_ += !done && done.error() == sb::device_error::not_ready;
+    return done;
   }
   sb::result<void> set_page(std::uint8_t p) noexcept {
     if (page_known_ && page_ == p)
       return {};
-    if (auto r = xfer(std::array<std::uint8_t, 2>{reg::page, p}, {}); !r)
+    if (auto r = xfer(sb::bytes(reg::page, p), {}); !r)
       return r;
     page_ = p;
     page_known_ = true;
@@ -340,7 +336,7 @@ private:
   sb::result<void> read(std::uint16_t address, std::span<std::uint8_t> b) noexcept {
     if (auto r = set_page(static_cast<std::uint8_t>(address >> 8)); !r)
       return r;
-    return xfer(std::array<std::uint8_t, 1>{static_cast<std::uint8_t>(address)}, b);
+    return xfer(sb::bytes(address), b);
   }
   // Writes in bursts: a run of consecutive addresses on one page, at most max_burst bytes
   // (auto-increment wraps within a page at 0xFF, RM 8.2, so a run never crosses one).

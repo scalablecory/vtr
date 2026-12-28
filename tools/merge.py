@@ -86,6 +86,7 @@ from merge_state import (GOOD, MAIN, REFUSED, base_of, code_of, commit_of,  # no
                          content, git, load, names, out, save, say, status, to_the_end)
 import merge_tests  # noqa: E402
 from mutate import proven  # noqa: E402
+import once  # noqa: E402  an option given twice
 from plan import resolve  # noqa: E402  conflict hunks
 import worktree_builds  # noqa: E402
 
@@ -420,7 +421,7 @@ def main(argv=None, root=ROOT):
     p.add_argument('--dry-run', action='store_true')
     p = sub.add_parser('builds')
     p.add_argument('--delete', nargs='+', metavar='NAME')
-    a = ap.parse_args(argv)
+    a = once.refuse_two(ap).parse_args(argv)
     steps = {'start': start, 'check': check_step, 'tests': merge_tests.tests, 'push': push,
              'commit': commit_step,
              'builds': lambda root, args: worktree_builds.builds(root, args, strays)}

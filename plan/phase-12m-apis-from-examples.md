@@ -3174,31 +3174,25 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batch 10, platform, the buses
 
-- [ ] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
-      that reads like its data sheet. Target example: examples/serial_bus_target.cpp
-      (new): the memory of `examples/serial_bus_eeprom.cpp` with neither a copy nor a
-      loop for its wait.
-      - `const std::array<std::uint8_t, 1> first_register{0x00};` breaks 1: wanted
-        `chip.read_registers(0x00, r)`.
-      - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
-        `return done;`.
-      - [x] Its two error types have a text for each value.
+- [x] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
+      reads like its data sheet (decision 0274; `vtr/serial_bus/driver.hpp`,
+      `vtr/serial_bus/pin_spi.hpp`): registers with a number and a type, one error type,
+      an address in front of data, and waits with a limit.
+      `examples/serial_bus_eeprom.cpp` and the drivers of `hal/ti`, `hal/skyworks` and
+      `hal/sciosense` are written with it.
+      - [x] Its errors have a text for each value.
       - [x] A transfer whose result is dropped is a compiler warning.
-      - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
-        `bus_.write(address_bytes, data)`, one transaction from two spans.
-      - `for (int ms = 0;; ++ms) {` breaks 4: wanted
-        `sb::retry_for(delay_, 10ms, transaction)`.
-      - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: wanted
-        `bus.probe(address)`; `rp2350`'s controller refuses an empty write, and the
-        concept does not say that one may.
-      - `return; // and it would be so at every other address` breaks 4: wanted
-        `bus.recover()` in the concept.
-      - `if (const auto done = chip.transfer({}, in); !done) {` breaks 4: wanted
-        `chip.exchange(out, in)`, full duplex.
-      - `pins_.select(true);` breaks 4: wanted `sb::pin_spi bus(clock, out, in, select);`,
-        on `gpio` pins.
+      - [ ] `sb::spi_device flash(bus, {.chip_select = 0, .max_hz = 1'000'000});` breaks
+            2: without `max_hz` it compiles, and is refused when it runs. Wanted a
+            compiler error, as in `spi` below.
+      - Not built, with the reasons in 0274: a transaction of two spans in the controllers
+        (a second loop in each cost 104 to 374 bytes; `sb::write` copies instead),
+        `bus.recover()` (a controller that can free its lines does it before it answers)
+        and a full-duplex `exchange` (no driver in the tree needs one).
       - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
+      - Holds 1: a register is a line that names it, and an error is returned as it came.
       - Holds 3: the bus and the delay are types that the caller gives.
+      - Holds 4: the wait, the scan and a bus on pins are calls, with their limits.
       - Holds 5: the simulated bus calls a chip as a wire would, faults included.
   - [x] `rp2350`'s I2C looks at the lines after an abort that finished, as its contract said
         (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet (12.2.10.4)
@@ -3273,15 +3267,26 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
-- [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
-      Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
-      function that fills or looks at frames of numbers, with no buffer and no second task.
-      - `co_await vtr::when_all(play_from(one, port, sound, end_one),` breaks 1: wanted
-        `co_await i2s::stream(port, memory, fill)`.
-      - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
-        breaks 1: wanted `frame = {sample, sample};`.
-      - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
-        breaks 1: wanted `for (const auto [left, right] : got.frames())`.
+- [x] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound is a function of frames,
+      `co_await i2s::play(port, memory, fill)` with `frame = {sample, sample};`, and
+      `co_await i2s::record(port, memory, look)` with
+      `for (const auto [left, right] : block)` (decision 0274; `vtr/i2s/stream.hpp`). The
+      tone and the meter are written with them, with no buffer and no second task.
+      - [ ] `pi::pcm_controller controller(registers(0x3f20'3000), clocks, clock);` breaks 1:
+            the addresses of the chip's blocks. Wanted: a board that knows its own.
+      - [ ] `say(describe(vtr::exec::run(play_a440(*port, memory, gaps), controller)));`
+            breaks 4: the Pi's controller has to be served about every millisecond. Wanted:
+            one that takes the samples from memory by itself (DMA).
+      - [ ] A second sound on a port that went on has `after_gap()` once although no call
+            was late: it tells of the pause before it. `port.stop()` in the function's
+            first call stops nothing, and later on the port starts again for the block in
+            hand. Both are said in `stream.hpp`; a port that tells whether it runs would
+            settle them.
+      - [ ] On the BCM2835's register model, with halves of 16 frames and a clock that
+            goes away, a player that begins again at once is ended once more with
+            `stopped` by the recording's failure, which comes later in the same pass. Not
+            seen with halves of 480 frames.
+      - Holds 2: what ended a sound is returned, with a text for each.
       - [x] The guide's programs are run by `exec::run` (decision 0243), and need no loop
             of their own.
       - [x] Its errors have a text each.
@@ -3292,10 +3297,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       `gpio::button button(pin, time);` and `co_await button.pressed()` (decision 0243;
       `vtr/gpio/button.hpp`), and a wait with a limit is one line with `io::within`. The
       guide's programs are written with them and with `exec::run`.
-      - [ ] A long press, a double press and a repeat while a button is held: wanted
-            `co_await button.released(stop)`, from which a program makes all three.
-      - [ ] `pressed()` is a coroutine, with a frame from the heap for each press.
+      - [x] A long press, a double press and a repeat while a button is held are made of
+            `co_await button.released(stop)` (decision 0274; `examples/gpio_dimmer.cpp`).
+      - [x] `pressed()` and `released()` are awaiters, without a frame of their own.
       - [x] Its errors have a text each.
+      - [ ] `pi::gpio_bank<registers, true> pins(registers(0x3f20'0000)); // true: with edges`
+            breaks 1: a bare `true`. Wanted: a bank whose pins have edges when a program
+            waits for one, as `rp2350`'s do.
+      - Holds 2: a wait says how it ended, and each error has a text.
+      - Holds 4: a button, a long press and a wait with a limit are calls.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
       - Holds 5: an edge between two waits is kept.
@@ -3303,10 +3313,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       say it, `pwm::pulse(milliseconds(20), microseconds(1500))` and
       `pwm::duty(25'000, 0.30)` (decision 0243; `vtr/pwm/say.hpp`). The guide's programs
       are written with them and with `exec::run`.
-      - [ ] `speed.polarity = pwm::polarity::inverted; // the transistor turns it back`
-            breaks 1: how the wire is connected is said for every pulse. Wanted
-            `timer.attach(0, pwm::polarity::inverted)`.
+      - [x] How the wire is connected is said once, `pwm::attach_inverted(timer, 0)`
+            (decision 0274; `vtr/pwm/inverted.hpp`).
+      - [ ] `pi::pwm_block timer(registers(0x3f20'c000), clocks, clock);` breaks 1: the
+            addresses of the chip's blocks. Wanted: a board that knows its own.
+      - [ ] The guide's fan reads a TMP117 by its register numbers, since
+            `ti::tmp117::sensor` is for a synchronous bus. So it does not ask for the
+            chip's identity, and writes its settings to whatever answers at 0x48. Wanted:
+            that driver on `i2c` too.
       - [x] Its errors have a text each.
+      - Holds 2: a waveform is said in hertz and parts, or as a pulse.
+      - Holds 4: what a servo, a lamp and a fan need is there; the rest is in "Not
+        supported".
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
 - [x] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading is in volts,

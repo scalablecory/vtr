@@ -542,6 +542,10 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn('1 of 2 entries selected', p.stdout)
         self.assertIn('1 of 1 killed', p.stdout)
+        for more in ((), ('--list',)):  # a word with a slip in it reads as all killed
+            p = self.run_tool('--spec', self.spec, '--match', 'kiII', *more)
+            self.assertEqual(p.returncode, 1, p.stdout)
+            self.assertTrue(p.stdout.endswith('mutate: no entry matches kiII\n'), p.stdout)
         self.assertEqual(self.run_tool('--spec', self.spec, '--match', '(').returncode, 2)
         self.assertEqual(self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd',
                                        'true', '--match', 'x').returncode, 2)

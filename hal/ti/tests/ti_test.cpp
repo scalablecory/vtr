@@ -142,7 +142,7 @@ TEST_CASE("tmp117: an EEPROM that never finishes loading is not_ready, after a b
   const auto r = h.s48.probe();
   REQUIRE(!r);
   CHECK(r.error() == sb::device_error::not_ready);
-  CHECK_EQ(h.clock.waits(), t::eeprom_busy_max_us / t::timing{}.poll_us + 2);
+  CHECK_EQ(h.clock.waited_us(), t::eeprom_busy_max_us); // the last look comes when it is over
   CHECK_EQ(h.s48.timeouts(), 1u);
 }
 
@@ -220,6 +220,47 @@ TEST_CASE("tmp117: measure does not take an earlier conversion for its own") {
   }
 }
 
+namespace {
+// A bus on which each transaction takes its time, as on wires.
+struct slow_dev {
+  i2c_dev& chip;
+  sb::sim::clock& clock;
+  std::uint32_t takes_us;
+  sb::bus_result<void> write_read(std::span<const std::uint8_t> out,
+                                  std::span<std::uint8_t> in) noexcept {
+    clock.advance(takes_us);
+    return chip.write_read(out, in);
+  }
+  sb::bus_result<void> write(std::span<const std::uint8_t> out) noexcept {
+    return write_read(out, {});
+  }
+  sb::bus_result<void> read(std::span<std::uint8_t> in) noexcept { return write_read({}, in); }
+};
+} // namespace
+
+TEST_CASE("tmp117: measure is new also while the sensor converts by itself") {
+  // The conversion of its own ends before, between and after the transfers of measure().
+  int ended_before_ours = 0;
+  for (std::uint32_t at_us = 0; at_us < 18'000; at_us += 100) {
+    sensors h;
+    slow_dev dev{h.ocxo_dev, h.clock, 300};
+    t::sensor<slow_dev, sb::sim::clock> sensor{dev, h.clock};
+    h.ocxo.celsius = 20.0;
+    REQUIRE(sensor.probe());
+    REQUIRE(sensor.configure({t::mode::continuous, 0, t::averaging::none, false}));
+    h.clock.advance(at_us);
+    h.ocxo.celsius = 30.0; // 20 is what a conversion before this moment has
+    const auto before = h.ocxo.conversions;
+    const std::uint64_t start = h.clock.now_us();
+    const auto v = sensor.measure();
+    REQUIRE(v);
+    CHECK_EQ(v->raw, 30 * 128);
+    CHECK(h.clock.now_us() - start >= 15'500u); // it is a conversion of measure()'s own
+    ended_before_ours += h.ocxo.conversions - before == 2 ? 1 : 0;
+  }
+  CHECK(ended_before_ours > 0);
+}
+
 TEST_CASE("tmp117: negative temperatures") {
   sensors h;
   REQUIRE(h.s48.probe());
@@ -236,11 +277,11 @@ TEST_CASE("tmp117: a conversion that never finishes is not_ready, after a bounde
   REQUIRE(h.s4a.probe());
   REQUIRE(h.s4a.configure({t::mode::shutdown, 0, t::averaging::x8, false}));
   h.ref.never_converts = true;
-  const std::uint64_t waits = h.clock.waits();
+  const std::uint64_t waited = h.clock.waited_us();
   const auto v = h.s4a.measure();
   REQUIRE(!v);
   CHECK(v.error() == sb::device_error::not_ready);
-  CHECK_EQ(h.clock.waits() - waits, t::conversion_max_us * 8 / t::timing{}.poll_us + 2);
+  CHECK_EQ(h.clock.waited_us() - waited, t::conversion_max_us * 8);
 }
 
 TEST_CASE("tmp117: a register that still holds its reset value is not a reading") {
@@ -343,11 +384,146 @@ TEST_CASE("tmp117: an error while waiting for the conversion ends the wait") {
                 .at_byte = 0,
                 .error = sb::bus_error::nak_address,
                 .count = 0});
-  const auto waits = h.clock.waits();
+  const auto waits = h.clock.waits(), before = h.bus.transactions();
   const auto v = h.s48.measure();
   REQUIRE(!v);
   CHECK(v.error() == sb::device_error::nak_address);
-  CHECK_EQ(h.clock.waits() - waits, 1u); // no spin on a failing bus
+  CHECK_EQ(h.bus.transactions() - before, 3u); // no spin on a failing bus: one look
+  CHECK_EQ(h.clock.waits() - waits, 0u);       // which comes at once
+}
+
+namespace {
+constexpr t::config often{.cycle = 2, .average = t::averaging::x8}; // every 250 ms
+constexpr std::uint32_t second_us = 1'000'000;
+} // namespace
+
+TEST_CASE("tmp117: latest sets the sensor up at the first look, and then each value is new") {
+  sensors h;
+  h.ocxo.celsius = 20;
+  auto v = h.s48.latest(often);
+  REQUIRE(!v);
+  CHECK(v.error() == sb::device_error::empty);
+  CHECK_EQ(h.ocxo.mode(), 0u);
+  CHECK(h.s48.configuration().cycle == 2);
+  for (const double celsius : {20.0, 31.25, -4.5}) {
+    h.ocxo.celsius = celsius;
+    h.clock.advance(second_us);
+    v = h.s48.latest(often);
+    REQUIRE(v);
+    CHECK_EQ(v->celsius(), celsius);
+    v = h.s48.latest(often); // no time has passed: the same value is not given twice
+    REQUIRE(!v);
+    CHECK(v.error() == sb::device_error::empty);
+  }
+}
+
+TEST_CASE("tmp117: latest finds a sensor that is plugged in later, and says why until then") {
+  sensors h;
+  h.ocxo.nak = true;
+  for (int look = 0; look < 3; ++look) {
+    const auto v = h.s48.latest(often);
+    REQUIRE(!v);
+    CHECK(v.error() == sb::device_error::nak_address);
+  }
+  CHECK_EQ(h.clock.waits(), 0u); // a missing sensor holds nobody up
+  h.ocxo.nak = false;
+  h.ocxo.power_on();
+  CHECK(h.s48.latest(often).error() == sb::device_error::empty);
+  h.clock.advance(second_us);
+  CHECK(h.s48.latest(often).has_value());
+}
+
+TEST_CASE(
+    "tmp117: latest sets a sensor up again that lost its power, and gives no value of before") {
+  sensors h;
+  (void)h.s48.latest(often);
+  h.clock.advance(second_us);
+  REQUIRE(h.s48.latest(often));
+  h.ocxo.power_on(); // between two looks: the factory's settings are back
+  h.clock.advance(second_us);
+  const auto v = h.s48.latest(often);
+  REQUIRE(!v);
+  CHECK(v.error() == sb::device_error::empty);
+  CHECK_EQ(static_cast<unsigned>(h.ocxo.reg(1) & t::cfg::writable), t::config_word(often, 0));
+  h.clock.advance(second_us);
+  CHECK(h.s48.latest(often).has_value());
+}
+
+TEST_CASE("tmp117: latest leaves another part alone, and passes a failing set-up on") {
+  sensors h;
+  h.ocxo.device_id = 0x0190;
+  const auto before = h.ocxo.reg(1);
+  CHECK(h.s48.latest(often).error() == sb::device_error::wrong_id);
+  CHECK_EQ(h.ocxo.reg(1), before);
+  h.ocxo.device_id = 0x0117;
+  // Configuration, identity, EEPROM, and then the write of the configuration fails.
+  h.clock.advance(second_us);
+  h.bus.inject({.transaction = h.bus.transactions() + 3, .error = sb::bus_error::timeout});
+  CHECK(h.s48.latest(often).error() == sb::device_error::timeout);
+  CHECK(h.s48.latest(often).error() == sb::device_error::empty);
+}
+
+TEST_CASE("tmp117: latest gives a measurement that the bus failed to bring at the next look") {
+  sensors h;
+  (void)h.s48.latest(often);
+  h.ocxo.celsius = 31.25;
+  h.clock.advance(second_us);
+  // The configuration comes, and its read clears Data_Ready; the temperature does not.
+  h.bus.inject({.transaction = h.bus.transactions() + 1, .error = sb::bus_error::timeout});
+  CHECK(h.s48.latest(often).error() == sb::device_error::timeout);
+  const auto v = h.s48.latest(often);
+  REQUIRE(v);
+  CHECK_EQ(v->celsius(), 31.25);
+  CHECK(h.s48.latest(often).error() == sb::device_error::empty); // once
+}
+
+TEST_CASE("tmp117: latest owes nothing from before the sensor was set up or started anew") {
+  for (int way = 0; way < 4; ++way) {
+    sensors h;
+    (void)h.s48.latest(often);
+    h.clock.advance(second_us);
+    h.bus.inject({.transaction = h.bus.transactions() + 1, .error = sb::bus_error::timeout});
+    REQUIRE(h.s48.latest(often).error() == sb::device_error::timeout); // one is owed now
+    if (way == 0) {
+      REQUIRE(h.s48.configure(often));
+    } else if (way == 1) {
+      REQUIRE(h.s48.soft_reset());
+    } else if (way == 2) {
+      REQUIRE(h.s48.start_one_shot());
+    } else {
+      h.ocxo.power_on();
+      h.clock.advance(2'000);
+    }
+    CHECK(h.s48.latest(way == 0 || way == 3 ? often : t::config{}).error() ==
+          sb::device_error::empty);
+  }
+}
+
+TEST_CASE("tmp117: latest asks who is there also when the settings are right already") {
+  sensors h;
+  h.ocxo.device_id = 0x0190;
+  h.clock.advance(second_us);
+  CHECK(h.s48.latest(t::config{}).error() == sb::device_error::wrong_id); // the factory's settings
+  CHECK(h.s48.latest(t::config{}).error() == sb::device_error::wrong_id);
+  h.ocxo.device_id = 0x0117;
+  CHECK(h.s48.latest(t::config{}).has_value()); // what it measured meanwhile
+  const auto before = h.bus.transactions();
+  h.clock.advance(second_us);
+  CHECK(h.s48.latest(t::config{}).has_value());
+  CHECK_EQ(h.bus.transactions() - before, 2u); // and asks it no more
+  h.ocxo.device_id = 0x0190;                   // until a probe() finds another part
+  CHECK(h.s48.probe().error() == sb::device_error::wrong_id);
+  h.clock.advance(second_us);
+  CHECK(h.s48.latest(t::config{}).error() == sb::device_error::wrong_id);
+}
+
+TEST_CASE("tmp117: latest refuses a cycle out of range before the bus, and ignores the mode") {
+  sensors h;
+  CHECK(h.s48.latest({.cycle = 8}).error() == sb::device_error::out_of_range);
+  CHECK_EQ(h.bus.transactions(), 0u);
+  CHECK(h.s48.latest({.conversion_mode = t::mode::shutdown, .cycle = 2}).error() ==
+        sb::device_error::empty);
+  CHECK_EQ(h.ocxo.mode(), 0u);
 }
 
 TEST_CASE("tmp117: soft reset reloads the factory configuration") {

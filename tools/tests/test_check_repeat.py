@@ -96,6 +96,34 @@ class Repeat(unittest.TestCase):
         self.assertFalse(left)
 
 
+class Differing(unittest.TestCase):
+    def test_what_each_run_printed_alike_is_no_difference(self):
+        self.assertEqual(repeat_test.differing([['a', 'b', 'a'], ['b', 'a', 'a']]), [])
+
+    def test_a_line_that_some_runs_lack_is_counted(self):
+        self.assertEqual(repeat_test.differing([['a', 'lost 1'], ['a'], ['a', 'lost 2'],
+                                                ['a', 'a', 'lost 1']]), [
+            'the runs did not print the same: 2 line(s) are not in each as often, 0 have other '
+            'numbers',
+            '  a: 2 times in 1 run(s), 1 times in 3 run(s)',
+            '  lost 1: 1 times in 3 run(s), not in 1 run(s)'])
+
+    def test_other_numbers_are_told_apart_from_other_lines(self):
+        self.assertEqual(repeat_test.differing([['took 1.5 s'], ['took 12 s'], ['took 1.5 s']]), [
+            'the runs did not print the same: 0 line(s) are not in each as often, 1 have other '
+            'numbers', '  took 1.5 s: other numbers in 1 of 3 runs'])
+
+    def test_no_more_than_some_are_printed(self):
+        got = repeat_test.differing([[c for c in 'abcdefghijkl'], []])
+        self.assertEqual((len(got), got[-1]), (repeat_test.MOST + 2, '  and 4 more'))
+
+    def test_only_the_test_s_own_lines_count(self):
+        out = '$ ctest\nStart 7\n7: x in /tmp/vtr-t-a_b1/12\n7: \n1/1 Test #7: a Passed 1.2 sec\n'
+        self.assertEqual(repeat_test.own_lines(out, False), ['x in /tmp/TMPDIR'])
+        self.assertEqual(repeat_test.own_lines(
+            '$ ./a\n7: x\n\ncheck.py: peak resident size 9 MB\n', True), ['7: x'])
+
+
 class Before(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -178,6 +206,61 @@ class CommandLine(unittest.TestCase):
         status, lines = self.repeat({'SKIP_RETURN_CODE': 9})
         self.assertEqual(status, 1)
         self.assertIn('run 1 SKIPPED', lines[-1])
+
+    def test_a_skip_known_here_ends_as_that_of_one_run(self):
+        self.program(self.build, 'echo "SKIP: no kvm"; exit 77')
+        for why, want, mark in (('no /dev/kvm', check.KNOWN_SKIPS, 'SKIP'), (None, 1, 'FAIL')):
+            with patch.object(check.known_skips, 'why', return_value=why):
+                status, lines = self.repeat(before=False, filt='case')
+            self.assertEqual(status, want)
+            self.assertTrue(lines[0].startswith('[%s] repeat p app' % mark), lines)
+            self.assertEqual('known on this machine: no /dev/kvm' in lines[0], bool(why))
+
+    def test_runs_that_pass_and_print_other_lines_are_told(self):
+        self.program(self.build, 'test -e seen || echo first; touch seen')
+        status, lines = self.repeat({'WORKING_DIRECTORY': str(self.root)}, before=False,
+                                    filt='case')
+        self.assertEqual((status, lines[2]), (0, '      first: 1 times in 1 run(s), not in 1 '
+                                                 'run(s)'))
+
+    SETTINGS = 'echo "$PYTHONUNBUFFERED <$E> $PWD $(test -w "$TMPDIR" && echo own)"; ' \
+               'touch "$TMPDIR/log"; '
+
+    def settings(self, repeat, filt):
+        """What a failed run of a test printed of its settings, run once or repeated."""
+        self.program(self.build, self.SETTINGS + 'exit 1')
+        props = {'ENVIRONMENT': ['E=a'], 'WORKING_DIRECTORY': '/'}
+        args = argparse.Namespace(timeout=None, filter=filt, repeat=2, load=None, before=None,
+                                  show=None)
+        run = check.repeat_one_test if repeat else check.run_one_test
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(run(args, 'p', str(self.build), 'app', [self.app], props), 1)
+        log = (self.root / 'logs' / 'p-test-app.log').read_text().splitlines()
+        return log[1], out.getvalue()
+
+    def test_a_test_has_the_same_settings_run_once_and_repeated(self):
+        once, said = self.settings(False, 'case')
+        self.assertEqual(once, '1 <a> / own')
+        self.assertIn('left in the temporary directory: log, in ', said)
+        again, said = self.settings(True, 'case')
+        self.assertEqual(again, once)
+        # The directory of the first that failed is kept, not that of each.
+        [kept] = [l for l in said.splitlines() if 'left in its temporary directory' in l]
+        folder = Path(kept.split(', in ')[1])
+        self.assertEqual([p.name for p in folder.iterdir()], ['log'])
+        self.assertEqual([p for p in folder.parent.iterdir()
+                          if p.is_dir() and int(p.name) > int(folder.name)], [])
+
+    def test_a_run_without_ctest_has_ctest_s_limit(self):
+        args = argparse.Namespace(timeout=None, filter='case')
+        self.assertEqual(check.test_command(args, 'p', str(self.build), 'app', [self.app],
+                                            {'TIMEOUT': 30.0})[3], 30)
+        args.filter = None  # ctest ends it itself; ours is for a ctest that hangs
+        self.assertEqual(check.test_command(args, 'p', str(self.build), 'app', [self.app],
+                                            {'TIMEOUT': 30.0})[3], 60)
+        args.timeout = 7
+        self.assertEqual(check.test_command(args, 'p', str(self.build), 'app', [self.app],
+                                            {'TIMEOUT': 30.0})[3], 7)
 
     def test_a_test_ctest_judges_is_refused_with_before(self):
         self.program(self.old, 'exit 0')
