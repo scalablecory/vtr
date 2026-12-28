@@ -8,6 +8,12 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 11, HTTP/2, QUIC and HTTP/3, done (2026-12-27)
+
+2026-12-27: phase 11 (HTTP/2, QUIC, HTTP/3) done: its last items (one same_authority, the
+server_impl split, HTTP/3's idle bound and acknowledged close) landed; the slow-addresses
+hazard moved to 11e.
+
 ## Phase 11b, the I/O model, done (2026-12-27)
 
 2026-12-27: phase 11b (the I/O model) done: its last item, the accept loop's EMFILE case,

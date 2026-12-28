@@ -1,6 +1,7 @@
-"""What `check.py gate` says before and after its tests: the checks of `precheck`, which need no
-test and find what fails most gates, and what is left to run on Windows. The gate itself, and what
-these share with it, is tools/gate.py, read as `gate.NAME` when a check runs."""
+"""What `check.py gate` says before and after its tests: the checks of `precheck`, which take
+seconds and find what fails most gates, and what is left to run on Windows. What `precheck` looks at
+beyond the gate's use of them is tools/early_checks.py. The gate itself, and what these share with
+it, is tools/gate.py, read as `gate.NAME` when a check runs."""
 import argparse
 import json
 import os
@@ -11,6 +12,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402  its functions, read when a check runs (it imports gate.py)
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
+import early_checks  # noqa: E402  what precheck alone does, and what it leaves
 import footprint_due  # noqa: E402  the images that a change is in, without a diff
 import gate  # noqa: E402  (it imports this module)
 import gate_record  # noqa: E402  the steps that passed on these files
@@ -156,6 +158,53 @@ def careless(names):
         merge_base.with_main(ROOT)[0], '--bad', '--seconds', str(CARELESS_SECONDS * len(names))])
 
 
+class Shared:
+    """A step that a gate makes once for all its components, after their own."""
+
+    def __init__(self, runs, idle='', left_out='', builds=''):
+        # [(what the gate calls it, a function that says whether it passed)], none when nothing
+        # needs it.
+        self.runs = runs
+        # Without a run: why, said before the gate's first step, or in this one's place.
+        self.idle, self.left_out = '' if runs else idle, left_out
+        # What the last lines call it when each run is a build on the preset that its name ends
+        # with: the first that fails ends the gate.
+        self.builds = builds
+
+
+def shared_steps(steps, names, dirs, changed, tested, sized, examples, probes, probe_skip):
+    """The Shared ones of a gate with `steps`, in their order: the one place that knows them. A new
+    one is a row here, a name in gate.GATE_STEPS and a row of early_checks.LEFT. `changed`: the
+    files that the branch changed; `tested`: the presets of this gate's tests, and `sized`: those
+    that they have when none is left out; `examples`: gate.example_tests' answer; `probes`: the
+    presets to build the link probe on, and `probe_skip`: why on none."""
+    def of(step, needs):
+        return needs() if step in steps else []
+    changed_examples = of('careless', lambda: careless_names(names, dirs, changed))
+    new = of('consumer', lambda: new_headers(names, dirs, changed))
+    reached = of('models', lambda: model_tests(names, dirs, changed, tested))
+    compared = of('sizes', lambda: size_steps(names, dirs, changed, sized))
+
+    def one(step, needed, run, idle):
+        return Shared([(step, run)] if needed else [], step in steps and step + ': ' + idle)
+    return [
+        one('consumer', new, lambda: consumer(), 'no public header here is new since main'),
+        one('models', reached, lambda: models(reached), 'no testing/ header here changed that '
+            'reaches a test of another preset alone'),
+        one('sizes', compared, lambda: sizes(compared), 'no test of another component compares a '
+            'size of a program with a change here in it'),
+        one('careless', changed_examples, lambda: careless(changed_examples),
+            'no example of a library or driver here changed since main'),
+        Shared([('examples ' + preset, lambda preset=preset, some=some: gate.gate_script(
+            'examples ' + preset, [sys.executable, 'tools/check.py', 'test', ','.join(some),
+                                   '-p', preset])) for preset, some in examples]),
+        # Every freestanding profile (decisions 0036, 0038, 0041); the probe links every library, so
+        # one build covers all the components.
+        Shared([('link probe ' + preset, lambda preset=preset: check.build(preset, list(PROBES)))
+                for preset in probes], builds='the link probe',
+               left_out=probe_skip and 'freestanding link probe: ' + probe_skip)]
+
+
 def contract_sources(preset):
     """The sources that a test on `preset` compiles itself, by its `compiler-contract:` label
     (tools/ci/tidy_contracts.py)."""
@@ -200,11 +249,6 @@ def tidy_coverage(units):
     return ok
 
 
-# The checks of `ci.sh deps` that failed most gates, each a second or two.
-DOCUMENT_CHECKS = (('docs', ['tools/check-deps/docs_check.py']),
-                   ('indexes', ['tools/indexes.py', 'check']),
-                   ('plan', ['tools/plan.py', 'check']),
-                   ('decisions', ['tools/decisions.py', 'check']))
 # The changed public headers, each compiled alone: 0.3 s for one, 3 s for forty.
 HEADER_JOBS, HEADER_SECONDS = 4, 60
 
@@ -242,23 +286,27 @@ def headers_alone(headers):
 
 
 def cmd_precheck(args):
-    """The checks a gate fails late or often on that need no test: the document checks of
-    `ci.sh deps`, format, source, spec and Python checks on what the branch changed (nothing
-    is rewritten), that clang-tidy will find each changed .cpp of these components, that each
-    changed public header compiles as the first of a source (tools/sweep.py --alone) and that no
-    two components have a name of one detail namespace (tools/lint/detail_names.py), the
-    release check (README fields, names, counts, test file names) and the link probe on the two
-    32-bit presets. All run, whatever fails. A note says when images have a change of the
-    branch that no footprint diff showed."""
-    names = [n for n in args.component.split(',') if n]
+    """What a gate would tell late and takes seconds on a built tree: format, source, spec and
+    Python checks on what the branch changed (nothing is rewritten); the checks of `ci.sh deps`
+    that read a changed file, but for the tool tests; the release check (README fields, names,
+    counts, test file names, the usage guide); clang-tidy on the changed .cpp files of these
+    components; that each changed public header compiles as the first of a source
+    (tools/sweep.py --alone) and that no two components have a name of one detail namespace
+    (tools/lint/detail_names.py); the budgets of the coroutine frames; and the link probe on the
+    two 32-bit presets. All run, whatever fails. Its last lines say what there was nothing to look
+    at for, and name each other step of the gate that the change needs, with its command. A note
+    says when images have a change of the branch that no footprint diff showed."""
+    names = list(dict.fromkeys(n for n in args.component.split(',') if n))
     dirs = gate.gated_dirs(names)
     missing = [n for n in names if not dirs[n]]
     if missing or not names:
-        print('[FAIL] no component %s'% ', '.join(repr(n) for n in missing or ['']))
+        print('\n'.join(['[FAIL] no component %s' % ', '.join(repr(n) for n in missing or [''])] + [
+            line for n in missing for line in gate.tool_tests(n)]))
         return check.DID_NOT_RUN
+    looked = early_checks.Looked()
     failed = prechecks(names, dirs, gate.main_name(), False, any(
         n not in check.hosted_components() and dirs[n].startswith(('libraries/', 'hal/'))
-        for n in names))
+        for n in names), looked=looked)
     others = other_components(names)
     if others:
         print('[note] the branch changed other components too, which these checks did not all look '
@@ -267,9 +315,15 @@ def cmd_precheck(args):
     note = base and footprint_due.due(ROOT, base, gate.changed_since_main() or ())
     if note:
         print(note)
-    print('precheck %s: %s' % (args.component, 'FAILED (%s)' % ', '.join(failed) if failed else
-                               'passed (no test ran: the gate is `check.py gate`; nor '
-                               'clang-tidy: `check.py lint`)'))
+    for line in gate.unjudged_entries('[note]'):  # a gate fails with them
+        print(line)
+    if looked.nothing:
+        print('[skip] nothing to look at: ' + '; '.join('%s (%s)' % one for one in looked.nothing))
+    print('not looked at here, and a gate does:')
+    for line in early_checks.left_lines(names, dirs, gate.changed_since_main(), looked):
+        print('    ' + line)
+    print('precheck %s: %s' % (','.join(names), 'FAILED (%s)' % ', '.join(failed) if failed else
+                               'passed what it looked at, which is no gate: see the lines above'))
     return 1 if failed else 0
 
 
@@ -279,38 +333,57 @@ def other_components(names):
     return sorted({n for n, _ in found - {None}} - set(names))
 
 
-def prechecks(names, dirs, base, fix, probe):
+def prechecks(names, dirs, base, fix, probe, gated=(), looked=None):
     """The checks of `precheck` on the components `names` (in `dirs`), of what changed since
     `base`; all run, and the failed ones are returned. `fix`: format instead of only checking.
-    `probe`: with the 32-bit link probes."""
-    failed = []
+    `probe`: with the 32-bit link probes. `gated`: the steps that the gate which asks makes itself,
+    so that what is a part of one is not done here (early_checks.GATED). `looked`, an
+    early_checks.Looked, gets what there was nothing to look at for, and what is left."""
+    failed, looked = [], looked or early_checks.Looked()
+    here = {check for check, step in early_checks.GATED.items() if step not in gated}
 
     def step(label, ok):
         if not ok:
             failed.append(label)
-    for label, cmd in DOCUMENT_CHECKS:
-        step(label, gate.gate_script('precheck ' + label, [sys.executable] + cmd))
+    # First, as it may rewrite what the others read.
     step('lint', check.cmd_lint(argparse.Namespace(files=[], all=False, base=base,
                                                    fix=fix, format_only=True)) == 0)
     inside = tuple(d + '/' for d in dirs.values())
-    changed = [f for f in check.changed_files(base) if f.endswith('.cpp')
-               and f.startswith(check.TIDY_DIRS) and f.startswith(inside)]
-    step('tidy coverage', tidy_coverage(changed))
-    headers = [f for f in check.changed_files(base) if f.startswith(inside)
-               and sweep.PUBLIC.match(f) and os.path.isfile(os.path.join(ROOT, f))]
-    step('headers alone', not headers or headers_alone(headers))
+    mine = [f for f in check.changed_files(base) if f.startswith(inside)]
+    headers = [f for f in mine if sweep.PUBLIC.match(f) and os.path.isfile(os.path.join(ROOT, f))]
+    scripts = list(early_checks.FIRST)
+    if 'deps' in here:
+        scripts += early_checks.of_deps(gate.changed_since_main(), looked)
     if headers:  # of the whole tree: the other name is in another component
-        step('detail names', gate.gate_script('precheck detail names', [
-            sys.executable, 'tools/lint/detail_names.py']))
+        scripts.append(('detail names', ['tools/lint/detail_names.py']))
     checked = [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/'))]
     for n in names:
         if n not in checked:
             print('[skip] release %s: a component in %s/ has no such step' % (
                 n, dirs[n].split('/')[0]))
     if checked:
-        step('release', check.ensure_configured('linux-gcc') and gate.gate_script(
-            'precheck release', [sys.executable, 'tools/check-release/check_release.py',
-                                 'build/linux-gcc', '--only'] + checked))
+        scripts.append(('release', ['tools/check-release/check_release.py', 'build/linux-gcc',
+                                    '--only', *checked]))
+    # Those that read a build tree run beside the builds below, so no configure is left for these.
+    trees = ['linux-gcc', *(PROBE_32_BIT if probe else ())]
+    trees += [p for p in early_checks.FRAMES_PRESETS if p not in trees and
+              check.configured_here(p)]
+    for preset in trees:
+        step('the configure of ' + preset,
+             check.ensure_configured(preset) and check.refreshed(preset))
+    told = early_checks.side_by_side([] if 'the configure of linux-gcc' in failed else scripts)
+    changed = [f for f in mine if f.endswith('.cpp') and
+               f.startswith(check.TIDY_DIRS)]
+    step('tidy coverage', tidy_coverage(changed))
+    if 'tidy' in here:
+        step('tidy', early_checks.tidy(changed, len(set(check.tidy_units(mine)) - set(changed)),
+                                       looked))
+    if headers:
+        step('headers alone', headers_alone(headers))
+    else:
+        looked.nothing.append(('headers alone', 'no changed public header'))
+    if 'frames' in here:
+        step('frames', early_checks.frames(names, dirs, looked))
     for preset in PROBE_32_BIT if probe else ():
         step('link probe ' + preset, check.build(preset, list(PROBES)))
-    return failed
+    return failed + told()

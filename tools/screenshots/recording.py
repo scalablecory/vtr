@@ -24,7 +24,7 @@ import subprocess
 FINALE = [
     ('h1', ('GET', '/items/1', None, 200, None)),
     ('h1s', ('GET', '/fail', None, 500, None)),
-    ('h2',[('GET', '/stability', None, 200, None)]),
+    ('h2', [('GET', '/stability', None, 200, None)]),
     ('hold', '/log'),
     ('h3', [('GET', '/items/2', None, 200, None), ('GET', '/metrics', None, 200, None)]),
     ('h1s', ('POST', '/items', {'name': 'over TLS'}, 201, None)),

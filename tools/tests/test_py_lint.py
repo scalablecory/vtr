@@ -1,7 +1,9 @@
 """tools/lint/py_lint.py: a changed Python file compiles, imports nothing unused, and keeps
 added lines within 100 characters; in a repository of the test's own.
 Mutations: tools/tests/py_lint_mutations.json."""
+import contextlib
 import importlib.util
+import io
 from pathlib import Path
 import subprocess
 import tempfile
@@ -57,6 +59,38 @@ class Problems(unittest.TestCase):
         ])
 
 
+class Spaces(unittest.TestCase):
+    def found(self, text):
+        return [(line, why.split('`')[1] if '`' in why else why)
+                for line, why in py_lint.problems('a.py', text)]
+
+    def test_an_operator_with_a_space_on_one_side_only(self):
+        self.assertEqual(self.found('lines =[1]\nx= 2\nx +=1\nx-= 1\nif x ==1 or x< 2:\n'
+                                    "    print('%s'% x, sep= '')\n"),
+                         [(1, '='), (2, '='), (3, '+='), (4, '-='), (5, '<'), (5, '=='), (6, '%'),
+                          (6, '=')])
+
+    def test_both_or_none_is_a_style(self):
+        self.assertEqual(self.found(
+            'x=1\ny = 2\nx += y\nprint(x, sep="", end=\'\')\nz = x<y\n'
+            'def f(a, /, b: int=3, *, c=-1, **d) -> int:\n    return a\n'
+            'z = (x ==\n     y)\nz = x \\\n    == y\nz = x[y:-1]\n'), [])
+
+    def test_an_f_string_s_own_signs_are_no_operators(self):
+        self.assertEqual(self.found("x = 1\nprint(f'{x = } {x =} {x =:>5} {x =!r} {x:<5}')\n"), [])
+
+    def test_a_comment_behind_code_has_two_spaces(self):
+        why = 'one space before the comment, not two'
+        self.assertEqual(self.found('# one\nx = 1 # two\nx = 2  # three\n# four\n'
+                                    'if x:\n # five\n    x = 3#six\n'), [(2, why)])
+
+    def test_a_comma_without_a_space_where_the_file_has_them(self):
+        wide = 'print(%s)\n' % ', '.join('1' * 22)  # 21 commas
+        self.assertEqual(self.found(wide + 'x = (1,2)\ny = (1,)\nz = [1,\n     2]\n'),
+                         [(2, 'no space after a comma')])
+        self.assertEqual(self.found(wide + 'x = (1,2)\ny = (1,2)\n'), [])  # written that way
+
+
 class Changed(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -106,6 +140,22 @@ class Changed(unittest.TestCase):
         self.assertEqual([(line, why.split('=')[0]) for line, why in
                           py_lint.problems('a.py', text)], [(3, 'recursive'), (4, 'followlinks')])
         self.assertEqual([line for line, _ in py_lint.problems('a.py', text, {1, 4})], [4])
+
+    def main(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            return py_lint.main(list(argv), self.root), out.getvalue()
+
+    def test_what_is_not_there_is_named_and_nothing_passes(self):
+        gone = str(Path(self.root, 'gone.py'))
+        self.assertEqual(self.main(str(Path(self.root, 'other.py')), gone), (
+            2, 'py_lint: no such file, so nothing was checked: %s\n' % gone))
+        self.assertEqual(self.main('--changed', 'nosuch'), (
+            2, 'py_lint: nosuch is no commit here, so nothing was checked\n'))
+        self.assertEqual(self.main('--changed', 'main', 'work')[0], 2)
+        self.assertEqual(self.main('--changed'), (0, 'py_lint: 0 file(s), 0 problem(s)\n'))
+        self.assertEqual(self.main(str(Path(self.root, 'other.py'))), (
+            0, 'py_lint: 1 file(s), 0 problem(s)\n'))
 
     def test_a_file_given_by_name_is_checked_whole(self):
         self.assertEqual([line for _, line, _ in py_lint.check(['old.py'], None, self.root)],

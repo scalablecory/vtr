@@ -387,9 +387,10 @@ Search this list before writing a fake, a run loop or an RNG:
   numbers for the same seed, so make them from the engine's bits. The bound of a
   statistical check comes from a run at least ten times as long as the test's.
 - A loop over seeds is a `sim::search` (`vtr/sim/search.hpp`) where the test has a
-  simulated world. It is run once with 300 seeds before its number is chosen, and what
-  breaks there is repaired or named in a comment. A seed never comes from an address, a
-  clock or a process number: its failure could not be run again.
+  simulated world. It is run once with 300 seeds before its number is chosen (a plain
+  `for` loop: `tools/more_seeds.py FILE:LINE`), and what breaks there is repaired or named
+  in a comment. A seed never comes from an address, a clock or a process number: its
+  failure could not be run again.
 - Code that writes a name or a record over several slots of a medium has a case in which
   it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`

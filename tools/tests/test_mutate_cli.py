@@ -187,6 +187,28 @@ class CommandLine(unittest.TestCase):
             status = cli.main(DOC, list(args), str(ROOT))
         return out.getvalue(), status
 
+    def test_a_preset_that_no_one_uses_does_not_pass_in_silence(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='w'))
+        Path(self.dir.name, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
+            {'name': 'base'}, {'name': 'any', 'hidden': True}, {'name': 'linux-clang'}]}))
+        known = spec.preset_names(self.dir.name)
+        self.assertEqual(known, ['linux-clang'])
+        err = io.StringIO()
+        with mock.patch.object(cli.specs, 'preset_names', return_value=known), \
+                contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as e:
+            self.run_in_process('--spec', self.spec, '--only', '0', '-p', 'nosuch')
+        self.assertEqual(e.exception.code, 2)
+        self.assertIn('-p nosuch: CMakePresets.json has no such preset', err.getvalue())
+        note = 'mutate: -p linux-clang changes nothing here: '
+        out, status = self.run_in_process('--spec', self.spec, '-p', 'linux-clang')
+        self.assertEqual((status, note in out), (0, True), out)
+        out, status = self.run_in_process('--spec', self.spec)
+        self.assertEqual((status, 'changes nothing' in out), (0, False), out)
+        self.spec_of({k: v for k, v in entry(file=self.file, test='core_test').items()
+                      if k != 'cmd'})
+        out, status = self.run_in_process('--spec', self.spec, '-p', 'linux-clang', '--list')
+        self.assertEqual((status, 'changes nothing' in out), (0, False), out)
+
     def test_the_summary_of_a_quiet_run_is_its_last_line(self):
         self.assertIsNone(cli.progress(['killed', 'survived'], 2, 60))
         self.assertEqual(cli.progress(['killed', 'expected'], 3, 61),

@@ -10,9 +10,9 @@
  {"file": "tools/gate_examples.py", "why": "every example is tested on Windows too", "from": "if t not in hosted])]", "to": "if t])]", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
  {"file": "tools/gate.py", "why": "the short gate passes for a component whose library changed", "from": "    if more:\n        print('[FAIL] gate %s: examples are", "to": "    if False:\n        print('[FAIL] gate %s: examples are", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
  {"file": "tools/gate.py", "why": "changed examples that no test runs pass", "from": "    if not some and any(", "to": "    if False and any(", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
- {"file": "tools/gate.py", "why": "a failed example passes the gate", "from": " and probe_ok and not bad_examples\n", "to": " and probe_ok\n", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
- {"file": "tools/gate.py", "why": "a failed example is not named", "from": "                                (' and '.join(bad_examples), not bad_examples),\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
- {"file": "tools/gate.py", "why": "the time of a failed example prices the next gate", "from": "            **dict.fromkeys(bad_examples, False),\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
+ {"file": "tools/gate_checks.py", "why": "a failed example passes the gate", "from": "lambda preset=preset, some=some: gate.gate_script(", "to": "lambda preset=preset, some=some: True or gate.gate_script(", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
+ {"file": "tools/gate.py", "why": "a failed example is not named", "from": "            said = one.builds or label\n", "to": "            said = one.builds\n", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
+ {"file": "tools/gate.py", "why": "the time of a failed example prices the next gate", "from": "    untimed |= {*wrong, *(", "to": "    untimed |= {*(", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
  {"file": "tools/gate.py", "why": "nobody hears of the short gate", "from": "    if enough:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"},
  {"file": "tools/gate.py", "why": "examples beside tests run twice", "from": "    if steps >= {'tests', gate_examples.STEP}:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_gate_examples.py"}
 ]

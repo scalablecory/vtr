@@ -995,22 +995,25 @@ Done:
 - [x] `check.py lint --changed` checks changed Python files (`tools/lint/py_lint.py`,
   2026-12-15).
 
-- [ ] **C20.** `check.py precheck NAME` runs `tools/boards.py check` when NAME is on a
-  board's support page, since a change to such a component leaves the generated page stale
-  until the gate's deps step.
+- [x] **C20.** `check.py precheck NAME` runs `tools/boards.py check` when the branch changed
+  a file that the pages are made from: a change to such a component left the generated page
+  stale until the gate's deps step. (Tools batch 25, 2026-12-27, with C80 and C81.)
 - [ ] **C26.** `check.py gate` refused at its budget suggests the split by `--presets` that
   fits, not `--yes`; and its estimate counts a cold preset (none built since the last
   merge) at its cold build time. (From the 12g leftovers 3 self-review, 2026-12-27.)
-- [ ] **C80.** `check.py precheck NAME` also runs clang-tidy on the `.cpp` files that
-  the branch changed, when linux-clang is configured; it only looks whether they have a
-  compile command today. Capturing coroutine lambdas in a test were told at the closing
-  gate, over an hour after they were written; that gate's tidy step took 7 s for the 59
-  files of seven components, on a built tree. (From the self-review of a chip on a wire,
+- [x] **C80.** `check.py precheck NAME` also runs clang-tidy on the `.cpp` files of NAME
+  that the branch changed, the newest first and no more than fit in 20 s; the others, and
+  those that a changed header would add, are named with the command. It only looked whether
+  they had a compile command: capturing coroutine lambdas in a test were told at the closing
+  gate, over an hour after they were written. (From the self-review of a chip on a wire,
   2026-12-27.)
-- [ ] **C81.** `check.py precheck NAME` also runs the `*_frames` tests of NAME whose
-  program is built (about 2 s each). A new coroutine in `usb::sockets` had no budget: that
-  was told by the closing gate, over three hours after its commit, and the gate had to run
-  again. (From the self-review of a Pi in a screenful, 2026-12-27.)
+- [x] **C81.** `check.py precheck NAME` also runs the `*_frames` tests of NAME, on linux-gcc
+  and linux-clang, whose program is built or at most six build steps from it; the others are
+  named. A new coroutine in `usb::sockets` had no budget: that was told by the closing gate,
+  over three hours after its commit, and the gate had to run again. (From the self-review of
+  a Pi in a screenful, 2026-12-27.)
+  - [x] What takes seconds of a gate is in `precheck`, and it names every other step that the
+    change needs with its command, and what it had nothing to look at for.
 
 ## D. footprint.py and image sizes
 
@@ -2302,11 +2305,13 @@ Done:
 - [x] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed, and
   `--fix --whole` refuses a file under `plan/`: on a whole file it had rewrapped other
   sessions' paragraphs, 1,760 lines of 12m's file among them. (12l usage6, 2026-12-25.)
-- [ ] **G75.** `usage.py check`, which `commit_checks.py` runs, also tells of a changed
-  guide what `check_release.py` finds in its shape and its grade: a first section that
-  does not open with a whole example, a gap that the README does not state. The commits of
-  two guides passed it, and the gate's release step refused both. (From the self-review of
-  a Pi in a screenful, 2026-12-27.)
+- [x] **G75.** `usage.py check`, which `commit_checks.py` runs, also tells of each guide
+  what `check_release.py` finds in its shape and its grade: a first section that does not
+  open with a whole example, a gap that the README does not state (0.3 s for all 166). The
+  commits of two guides passed it, and the gate's release step refused both. (From the
+  self-review of a Pi in a screenful, 2026-12-27.)
+  - [x] It names a guide where no preset builds a component, which nothing read, and says how
+    many guides it read, not "ok" of none.
 
 ## H. Perf, bench and the lock
 
@@ -2862,43 +2867,45 @@ Done:
 ## N. Other tools
 
 - [ ] **N163.** From the self-review of a test that finds its seed (2026-12-27).
-  - [ ] `check.py gate` passes when each mutation entry of the branch has a verdict, also
-    one of older code, and does not say how many are of older code; a line in its summary
-    with `mutate.py --skip-proven` would.
+  - [x] A `check.py gate` whose tests passed counts the branch's mutation entries that
+    were killed at older code alone, and prints the command for exactly these. An entry
+    run by a command counts as old after any change of the tree, which the line says.
+    (Tools batch 25, 2026-12-27.)
   - [ ] `tools/traces.py --base REV`: builds the simulated tests at REV and here, runs
     both with `VTR_TRACE_OUT`, and prints "N worlds in M programs, K programs differ",
     each with how many of its worlds. A program that differs from itself from one start to
     the next is named as that. It was a scratch script of 40 lines and 18 minutes with 8
     jobs; it is the proof for any change to the simulator, the executor or a clock.
-  - [ ] `tools/more_seeds.py FILE:LINE --seeds 300`: runs a test's loop over seeds in a
+  - [x] `tools/more_seeds.py FILE:LINE --seeds 300` runs a test's loop over seeds in a
     changed copy, each seed in a process of its own, and lists the seeds that fail with
     the first line of each. By hand it took three tries: a loop without braces, a build
-    that failed and old programs that ran in its place. 5 of 19 loops failed. Once a loop
-    is a `sim::search` it needs only the number.
-  - [ ] `check.py gate testing` says that there is no such component, and not what does
-    test `tools/testing`: its tests' names, on windows-clang too, and
-    `affected-tests` of its headers.
-- [ ] **N162.** From the self-review of tools batch 24 (2026-12-27).
-  - [ ] `check.py gate NAME --price` says what the gate would take, and runs nothing.
-  - [ ] `tools/gate.py`'s steps are a table, before another step is added: each is now
-    named in some eight places of `cmd_gate`.
-- [ ] **N160.** What tools batch 24 found silent and left (2026-12-27). Unknown names and
+    that failed and old programs that ran in its place. It takes 96 of the tree's 99 such
+    loops; the other three count in another way. (Tools batch 25, 2026-12-27.)
+  - [x] `check.py gate testing`, and `precheck`, say what tests a tool of that name: its
+    tests, on windows-clang too, the tool tests of its name, and `affected-tests` of its
+    headers. (Tools batch 25, 2026-12-27.)
+- [x] **N162.** From the self-review of tools batch 24 (tools batch 25, 2026-12-27).
+  - [x] `check.py gate NAME --price` says what the gate would take, and runs nothing.
+  - [x] The steps that a gate makes once for all its components are one table,
+    `gate_checks.shared_steps`; each was named in some eight places of `cmd_gate`.
+- [x] **N160.** What tools batch 24 found silent and left (2026-12-27). Unknown names and
   options given twice were tried on `check.py`, `footprint.py`, `mutate.py`, `merge.py`
-  and `usage.py`; these four remain.
-  - [ ] `footprint.py check BINARY` without a rule says "ok". A CMake caller may pass an
-    empty list on purpose, so look at the callers first.
-  - [ ] `footprint.py` with a binary that is not there ends with a traceback (exit 1), not
-    with a line that names the file.
-  - [ ] `mutate.py --only N -p nosuch` ignores the preset for an entry with a `cmd`.
-  - [ ] `check.py test --plan` ignores `--repeat`, `--show` and `--yes`.
-- [ ] **N161.** `py_lint.py` reports an operator with a space on one side only
-  (`lines =[`). An Edit whose strings end in a space loses it: six lines of tools batch 24
-  came out so, and no lint looks at spaces. A scan by `tokenize` of the `=`, `+=`, `-=`
-  and comparison operators with both neighbors on one line finds 10 such lines in 732
-  files, each a fault, and no false alarm. Beside those six they are in
-  `libraries/time/robust/examples/robust_sensors.py`, `tools/winvm/proof.py`,
-  `tools/x509-certs/generate.py` and `research/blue-edge-in-oklch/blue_edge.py`.
-  (Self-review of tools batch 24, 2026-12-27.)
+  and `usage.py`; these four remained. (Tools batch 25, 2026-12-27.)
+  - [x] `footprint.py check BINARY` without a rule is refused (exit 2); it said "ok". No
+    test of the twelve build trees at hand passes an empty list.
+  - [x] `footprint.py` names a binary that is not there or that nm cannot read, and an nm
+    that is not installed, in one line (exit 2); each was a traceback.
+  - [x] `mutate.py -p nosuch` is refused, also for an entry with a `cmd`, and a preset that
+    no selected entry uses is said to change nothing.
+  - [x] `check.py test --plan` refuses the options of a run by name: `--repeat`, `--load`,
+    `--before`, `--show`, `--timeout`, `--yes`, `-j` and `-k`.
+- [x] **N161.** `py_lint.py` reports an operator with a space on one side only
+  (`lines =[`), a comment one space behind code, and a comma without a space in a file that
+  has them elsewhere. An Edit whose strings end in a space loses it: six lines of tools
+  batch 24 came out so, and no lint looked at spaces. Over all 734 files it found 14 lines,
+  each a fault and now repaired, and gave no false alarm. (Self-review of tools batch 24,
+  2026-12-27.)
+  - [x] A file or a commit that is not there is named, and nothing passes (exit 2).
 - [ ] **N159.** A test sees the same settings however it is run. `check.py test NAME` sets
   `PYTHONUNBUFFERED` for it; `--repeat`, ctest and `ci.sh` do not. `fridge_first_runs`
   failed under the first alone, each time, and passed 4 of 4 with `--repeat`, which
