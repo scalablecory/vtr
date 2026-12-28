@@ -369,7 +369,7 @@ struct bell {
 };
 ```
 
-It takes 43,934 bytes of flash, 5,608 bytes of memory besides the stack, of which the
+It takes 43,910 bytes of flash, 5,608 bytes of memory besides the stack, of which the
 sound has 3,840, and 1,816 bytes of coroutine frames while it rings. It has not run on a
 board either; the test presses the button of a simulated one, and listens.
 

@@ -202,6 +202,25 @@ TEST_CASE("rp2350 i2s: a write that comes at any moment around the end of the on
   CHECK(joined > 100);
 }
 
+TEST_CASE("rp2350 i2s: a write just after the last one was told says that there was silence") {
+  for (std::uint64_t late = 0; late < 2 * frame_cycles; late += 61) {
+    bench on;
+    auto port = on.sound.open({});
+    REQUIRE(port.has_value());
+    i2s::completion first, second;
+    REQUIRE(on.run(write_into(*port, numbered(on, 0, 9), first)));
+    CHECK(!first.discontinuity);
+    on.chip.pass(late);
+    REQUIRE(on.run(write_into(*port, numbered(on, 9, 5), second)));
+    CHECK(second.discontinuity);
+    CHECK_EQ(on.sound.gaps(), 1u);
+    const std::vector<heard_run> heard = runs_of(on);
+    REQUIRE(heard.size() == 2);
+    CHECK_EQ(heard[1].first, 9u);
+    CHECK_EQ(heard[1].frames, 5u);
+  }
+}
+
 TEST_CASE("rp2350 i2s: after a late write's place there is silence, not what lies behind it") {
   bench on;
   auto port = on.sound.open({});
@@ -287,6 +306,8 @@ TEST_CASE("rp2350 i2s: 48 kHz is exact, 44.1 kHz off by 41 millionths, no edge b
   config.frame_rate = 768'000; // 3.05 cycles a bit clock's quarter are too few to be right
   config.slot_bits = 32;
   CHECK(!i2s_clock_for(sys_hz, config).has_value());
+  config.frame_rate = 499'168; // the best divider is 0.17 % off
+  CHECK(!i2s_clock_for(sys_hz, config).has_value());
   config.frame_rate = 4; // and this divider is too large
   CHECK(!i2s_clock_for(sys_hz, config).has_value());
 }
@@ -296,6 +317,8 @@ TEST_CASE("rp2350 i2s: a cancel ends the playing write with a whole frame, and t
   for (std::uint64_t when = 0; when < 14 * frame_cycles; when += 397) {
     const auto on = std::make_unique<bench>();
     on->chip.access_cycles = 1 + when % 41;
+    if (when % 3 == 0) // a DMA that others keep busy: its last sample comes later
+      on->chip.dma.start_steps = 200;
     auto port = on->sound.open({});
     REQUIRE(port.has_value());
     vtr::io::cancel_source source;
@@ -468,10 +491,11 @@ struct three_writes {
   i2s::result<bench::port_type> port = on.sound.open({});
   i2s::completion done[3];
   done_hook ended[3];
-  explicit three_writes(std::uint32_t frames, vtr::io::cancel_token first = {}) {
+  explicit three_writes(std::uint32_t frames, vtr::io::cancel_token cancel = {},
+                        std::uint32_t of = 0) {
     for (std::uint32_t i = 0; i < 3; ++i)
       vtr::start_detached(write_into(*port, numbered(on, frames * i, frames), done[i],
-                                     i == 0 ? first : vtr::io::cancel_token{}),
+                                     i == of ? cancel : vtr::io::cancel_token{}),
                           &ended[i]);
     (void)on.sound.poll();
   }
@@ -539,6 +563,64 @@ TEST_CASE("rp2350 i2s: a bus error at the first sample of a write is that write'
   }
 }
 
+TEST_CASE(
+    "rp2350 i2s: a cancel in any cycle in which the chip goes on to that write tells what was "
+    "heard") {
+  std::uint64_t end = 0;
+  {
+    const auto by = std::make_unique<three_writes>(9);
+    for (; by->on.chip.dma.completions[0] == 0; ++end)
+      by->on.chip.pass(1);
+  }
+  unsigned armed = 0, played = 0; // what the chip had made of it by then
+  for (std::uint64_t when = end - 80; when < end + 30; ++when) {
+    vtr::io::cancel_source stop;
+    const auto by = std::make_unique<three_writes>(9, stop.token(), 1);
+    by->on.chip.pass(when);
+    ++(by->on.chip.dma.completions[1] == 0 ? armed : played);
+    stop.request_cancel();
+    REQUIRE(by->to_the_end());
+    CHECK(by->done[0].status.has_value());
+    CHECK(why(by->done[1]) == error::canceled);
+    CHECK(by->done[2].status.has_value());
+    std::uint32_t frames = 0;
+    const std::vector<heard_run> heard = runs_of(by->on);
+    REQUIRE(!heard.empty());
+    for (const heard_run& each : heard)
+      frames += each.frames;
+    CHECK_EQ(frames, 18 + by->done[1].transferred / 4);
+    CHECK_EQ(by->on.chip.faults(), 0u);
+  }
+  CHECK(armed > 60);
+  CHECK(played > 10);
+}
+
+TEST_CASE("rp2350 i2s: a bus error just as the next write comes is the playing one's") {
+  for (std::uint64_t early = 0; early < 60; ++early) {
+    bench on;
+    auto port = on.sound.open({});
+    REQUIRE(port.has_value());
+    i2s::completion done[2];
+    done_hook ended[2];
+    vtr::start_detached(write_into(*port, numbered(on, 0, 50), done[0]), &ended[0]);
+    (void)on.sound.poll();
+    on.pass(10);
+    // The player asks for its next sample when half a frame has gone; the poll begins before that.
+    const std::uint32_t before = on.copies.read_address(0);
+    while (on.copies.read_address(0) == before)
+      on.chip.pass(1);
+    on.chip.dma.fail_next(0, true);
+    on.chip.pass(frame_cycles / 2 - 40 + early);
+    vtr::start_detached(write_into(*port, numbered(on, 50, 9), done[1]), &ended[1]);
+    while (!ended[1].done)
+      REQUIRE(on.step());
+    CHECK(why(done[0]) == error::fault);
+    CHECK(done[1].status.has_value());
+    CHECK(done[1].discontinuity);
+    CHECK_EQ(on.sound.faults(), 1u);
+  }
+}
+
 TEST_CASE("rp2350 i2s: requests that a cancel left behind end a write, and swap no sides") {
   for (unsigned stale = 1; stale <= 8; ++stale) {
     vtr::io::cancel_source stop;
@@ -593,10 +675,11 @@ TEST_CASE("rp2350 i2s: a FIFO that is left with half a frame ends the write with
   on.chip.pass(frame_cycles);
   on.chip.pio.s.bus().write<std::uint32_t>(rp::pio::regs_::txf0, 0x7777u); // one sample too many
   const std::uint64_t from = on.chip.pio.cycle;
-  while (!ended.done)
+  while (!ended.done) {
     REQUIRE(on.step());
+    REQUIRE(on.chip.pio.cycle - from < 120 * frame_cycles);
+  }
   CHECK(why(done) == error::fault);
-  CHECK(on.chip.pio.cycle - from < 120 * frame_cycles);
   on.chip.ear.frames.clear();
   REQUIRE(on.run(write_into(*port, numbered(on, 50, 30), next)));
   CHECK(next.status.has_value());
@@ -816,6 +899,11 @@ TEST_CASE("rp2350 i2s: what is another's is not taken") {
     CHECK(on.sound.open({}).error() == error::in_use);
     CHECK(on.copies.abort(static_cast<std::uint16_t>(1u << channel)));
   }
+  on.pio.enable(1); // another's program runs on the state machine, and leaves room for this one
+  const auto taken = on.sound.open({});
+  on.pio.disable(1);
+  REQUIRE(!taken);
+  CHECK(taken.error() == error::in_use);
   i2s::stream_config other;
   other.format = i2s::format::left_justified;
   CHECK(on.sound.open(other).error() == error::unsupported);

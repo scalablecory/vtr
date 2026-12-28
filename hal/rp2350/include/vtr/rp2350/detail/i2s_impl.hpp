@@ -478,7 +478,7 @@ bool i2s_transmitter<B, Addresses, Depth>::configure() noexcept {
 
 template <regs::bus B, class Addresses, std::size_t Depth>
 void i2s_transmitter<B, Addresses, Depth>::start_clocks() noexcept {
-  (void)configure(); // as open() did it: for what a stop in the middle left
+  // A stop in the middle leaves counts in X and Y, which the program sets before it asks for them.
   pio_->exec(wires_.state_machine, detail::i2s_osr_zeros);
   pio_->jump(wires_.state_machine, wires_.offset + pio::i2s_program_at::rest);
   pio_->clear_irq(flag());

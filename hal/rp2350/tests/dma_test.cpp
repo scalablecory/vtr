@@ -81,6 +81,26 @@ TEST_CASE("rp2350 dma: a copy runs to completion and reports done once") {
   CHECK_EQ(m.live + m.unaligned + m.refused, 0u);
 }
 
+TEST_CASE("rp2350 dma: a register sees a narrow write in each of its lanes") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  std::uint32_t seen = 0;
+  m.ports.push_back({0x5020'0000u, 0x100, [](std::uint32_t) { return 0u; },
+                     [&seen](std::uint32_t, std::uint32_t v) { seen = v; }});
+  *m.mem(ram) = 0x34;
+  *m.mem(ram + 1) = 0x12;
+  dma_config c = copy(ram, 0x5020'0010u, 1);
+  c.incr_write = false;
+  c.size = dma_size::half;
+  REQUIRE(d.start(0, c).has_value());
+  CHECK(wait(d, 0) == dma_state::done);
+  CHECK_EQ(seen, 0x1234'1234u);
+  c.size = dma_size::byte;
+  REQUIRE(d.start(0, c).has_value());
+  CHECK(wait(d, 0) == dma_state::done);
+  CHECK_EQ(seen, 0x3434'3434u);
+}
+
 TEST_CASE("rp2350 dma: a config the hardware cannot do is refused with nothing written") {
   dma_model m;
   dma_t d(m.s.bus());

@@ -124,7 +124,7 @@ Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,742 bytes of flash and 
 memory besides the stack. Most of it is what every program has: exceptions, the allocator
 and the clocks. `pico2_heat_lamp`, with inputs, I2C, text and the watchdog, takes 45,418
 and 1,400; `pico2_cooler`, with PWM in place of the inputs, 45,002 and 1,608;
-`pico2_tea_timer`, with a button and sound, 43,934 and 5,608, of which 3,840 are the
+`pico2_tea_timer`, with a button and sound, 43,910 and 5,608, of which 3,840 are the
 sound's.
 
 `pico2_runtime_bench`, in instructions, which QEMU counts on its `mps2-an505`
