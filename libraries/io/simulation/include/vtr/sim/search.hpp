@@ -63,7 +63,7 @@ protected:
   static std::uint64_t kind(const trial& t) noexcept { return t.kind_; }
   static const weather_seen& seen(const trial& t) noexcept { return t.seen_; }
   static const auto& planned(const trial& t) noexcept { return t.planned_; }
-  static bool over(const test_bench& b) noexcept { return b.over_ || b.alone(); }
+  static bool over(const test_bench& b) noexcept { return b.over_ || b.no_task_left(); }
   [[noreturn]] static void break_rule(trial& t, std::string rule) { t.broken(std::move(rule)); }
 
 private:

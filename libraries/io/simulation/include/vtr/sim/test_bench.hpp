@@ -61,7 +61,7 @@ public:
   template <class... Sources>
   void run(task<void> work, Sources&... sources) {
     run_first(std::move(work), sources...);
-    settle(sources...);
+    finish_run(sources...);
   }
   // Runs `work` to its end while everything else goes on: for the parts before run().
   template <class... Sources>
@@ -82,26 +82,29 @@ public:
 
 private:
   friend class detail::searching;
+  // A test's fixture inherits from this class, and a name here, though private, hides its own
+  // functions of that name: so none is a word that a fixture is likely to use.
+  //
   // What tells that a task has ended.
-  struct completion : detached_hook {
+  struct task_end : detached_hook {
     bool done = false;
   };
-  completion* begin(task<void> t);
-  void look();
+  task_end* begin_task(task<void> t);
+  void after_turn();
   void must_be_done(end how);
-  void close();
-  [[nodiscard]] bool arrived() const noexcept {
+  void tell_closing();
+  [[nodiscard]] bool all_arrived() const noexcept {
     return world.pending_events() <= ahead_ && !loop.has_ready();
   }
-  [[nodiscard]] bool alone() const noexcept { return loop.stats().live_tasks == 0; }
+  [[nodiscard]] bool no_task_left() const noexcept { return loop.stats().live_tasks == 0; }
   // Turns the loop until `done()`.
   template <class Done, class... Sources>
-  end until(Done done, vtr::time::duration within, Sources&... sources);
+  end turn_until(Done done, vtr::time::duration within, Sources&... sources);
   template <class... Sources>
-  void settle(Sources&... sources) {
-    (void)until([this] { return arrived(); }, vtr::time::seconds(60), sources...);
-    close();
-    must_be_done(until([this] { return alone(); }, limit, sources...));
+  void finish_run(Sources&... sources) {
+    (void)turn_until([this] { return all_arrived(); }, vtr::time::seconds(60), sources...);
+    tell_closing();
+    must_be_done(turn_until([this] { return no_task_left(); }, limit, sources...));
     over_ = true;
   }
 
@@ -127,15 +130,15 @@ private:
 template <class... Sources>
 test_bench::end test_bench::try_run(task<void> work, vtr::time::duration within,
                                     Sources&... sources) {
-  completion* const hook = begin(std::move(work));
-  const end how = until([hook] { return hook->done; }, within, sources...);
+  task_end* const hook = begin_task(std::move(work));
+  const end how = turn_until([hook] { return hook->done; }, within, sources...);
   if (how == end::done)
     delete hook; // a task that has not ended keeps it
   return how;
 }
 
 template <class Done, class... Sources>
-test_bench::end test_bench::until(Done done, vtr::time::duration within, Sources&... sources) {
+test_bench::end test_bench::turn_until(Done done, vtr::time::duration within, Sources&... sources) {
   constexpr std::uint32_t turns_without_time = 1'000'000;
   const vtr::time::instant last = world.now() + within;
   vtr::time::instant moved = world.now();
@@ -155,7 +158,7 @@ test_bench::end test_bench::until(Done done, vtr::time::duration within, Sources
     progress |= loop.run_ready(exec::loop_config{}.ready_budget) > 0;
     progress |= world.poll();
     ((progress |= sources.poll()), ...);
-    look();
+    after_turn();
     if (progress || loop.has_ready())
       continue;
     if (done())

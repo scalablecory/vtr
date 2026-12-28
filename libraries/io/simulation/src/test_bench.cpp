@@ -57,17 +57,17 @@ void test_bench::start(const char* who, task<void> t) {
   detail::tasks_left(true);
 }
 
-test_bench::completion* test_bench::begin(task<void> t) {
+test_bench::task_end* test_bench::begin_task(task<void> t) {
   must(!over_, "run() comes once, at the end; run_first() is for what goes before");
   detail::tasks_left(false); // the loop turns them now
   // On the heap, for a task that does not end keeps it.
-  auto* const hook = new completion;
-  hook->on_done = [](detached_hook* h) noexcept { static_cast<completion*>(h)->done = true; };
+  auto* const hook = new task_end;
+  hook->on_done = [](detached_hook* h) noexcept { static_cast<task_end*>(h)->done = true; };
   must(start_detached(std::move(t), hook), "there is memory to start a task");
   return hook;
 }
 
-void test_bench::look() {
+void test_bench::after_turn() {
   ++turns_;
   for (std::size_t i = 0; i < awaited_.size(); ++i) // `act` may add one
     if (awaited_[i].is_time && awaited_[i].is_time()) {
@@ -82,7 +82,7 @@ void test_bench::look() {
 
 void test_bench::must_be_done(end how) {
   if (how == end::done) {
-    detail::tasks_left(!alone());
+    detail::tasks_left(!no_task_left());
     return;
   }
   std::string waits = world.who_waits(); // "  WHAT, since T s", a line for each
@@ -104,8 +104,8 @@ void test_bench::must_be_done(end how) {
   }
 }
 
-void test_bench::close() {
-  if (!alone())
+void test_bench::tell_closing() {
+  if (!no_task_left())
     note_line("closing() is told");
   closing_.request_cancel();
 }
