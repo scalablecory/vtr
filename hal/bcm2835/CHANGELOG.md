@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `pm::watchdog_start` takes a `time::duration`, and refuses none and less than
+  none. `watchdog_max` and `watchdog_left()` are durations, in the places of
+  `watchdog_max_ms` and `watchdog_left_ms()`. It never fires before its time.
 - `mini_uart_receiver` (`vtr/bcm2835/aux_uart_receiver.hpp`): the mini UART for
   `serial::port`, which gives a program whole lines (decision 0273). `pin_groups::uart0`:
   the PL011 at a Pi's header.

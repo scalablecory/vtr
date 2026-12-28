@@ -1,15 +1,16 @@
-# raspberry-pi: the keyboards, the card and the network of a Pi 3, without Linux
+# raspberry-pi: a device made of a Raspberry Pi 3, without Linux
 
-You have a program that runs on a Raspberry Pi 3 by itself. It wants a keyboard, the card
-in the slot, or the network. On the way to each is a list that no manual has in one place:
-ask the firmware for power, take the pins away from another controller, find out how fast
-a clock is, give addresses to devices in a form that they understand, wait between two
-writes because this chip forgets the second one. Here that list is one call, `start()`,
-and when it cannot be done, you are told what was missing.
+A parcel counter by the door: a Pi in a closed box, a barcode scanner, a screen. It is on
+a few seconds after the power is, and does one thing for years. Your program is all that
+runs on it.
 
-Then you use the keyboard and the card with [`usb`](../../libraries/platform/usb/USAGE.md)
-and [`sd`](../../libraries/storage/sd/USAGE.md). At your PC the same program runs on a
-Pi made of models.
+You write what the device does. The screen, the scanner, a scale at the serial port, the
+card and the network are objects that start with one call, and when one cannot start, you
+are told why. No address, no interrupt number and no other number of the chip is in your
+program.
+
+It has run on QEMU's Raspberry Pi 3B and on a Pi made of models, on which it also runs at
+your PC. **No real Pi has run it yet.**
 
 If you do not have to be alone on the Pi, Linux has all of this, and has met the devices
 of millions of people. Without it, [Circle](https://github.com/rsta2/circle) runs on real
@@ -20,7 +21,7 @@ Where it works today:
 | your board | |
 | --- | --- |
 | our models of the Pi | yes: that is where it was written and tested |
-| QEMU's Raspberry Pi 3B | yes: tests boot the second and the third program on this page there |
+| QEMU's Raspberry Pi 3B | yes: tests boot the parcel counter, the scale, the desk and the library there |
 | a real Raspberry Pi 3 A+, B or B+, a Zero 2 W, a Compute Module 3, or a 2B v1.2 | not tried; nothing of it has met a real Pi |
 | its network, by the chip of a 3B or a 2B v1.2 | on our model of the chip only. QEMU has no such chip, so its test says nothing about it |
 | its network, by a USB adapter with CDC-ECM | on QEMU's adapter and on our model of one; no real one was tried |
@@ -30,8 +31,255 @@ Where it works today:
 
 ## A first program
 
-It says which card is in the slot, and shows each line that is typed on any keyboard,
-until somebody types "bye". Here a Pi, a keyboard and a card are made of models:
+The parcel counter, all of it. A barcode scanner is a USB keyboard that types a number and
+presses Enter, so any keyboard will do to try it:
+
+<!-- example: examples/parcel_counter.hpp#parcels -->
+```cpp
+namespace pi = vtr::raspberry_pi;
+namespace text = vtr::text_grid;
+
+// The parcels so far, and the codes of the last thousand of them.
+struct parcel_list {
+  using code = std::array<char, 48>; // the longest on a parcel, and zeros behind a shorter one
+  std::array<code, 1000> last{};
+  std::size_t count = 0;
+};
+
+// Shows each parcel that is scanned with its number. One that is on the list already is not
+// counted again, so whoever is asked to scan again never has to remember what was counted.
+vtr::task<void> count_parcels(auto& scanner, text::grid& page, parcel_list& list,
+                              vtr::io::cancel_token stop) {
+  for (;;) {
+    parcel_list::code room{};
+    const auto code = co_await scanner.read_line(room, stop);
+    if (!code)
+      break;
+    if (!code->good()) {
+      page.write("Please scan the last parcels again: ", {text::color::bright_red});
+      page.write(describe(code->why()), {text::color::bright_red});
+    } else if (std::ranges::contains(list.last, room)) {
+      page.write(code->text(), {text::color::bright_white});
+      page.write(" is on the list already", {});
+    } else {
+      list.last[list.count++ % list.last.size()] = room;
+      page.write(vtr::charconv::digits(list.count), {text::color::bright_green});
+      page.write("  ", {});
+      page.write(code->text(), {text::color::bright_white});
+    }
+    page.end_line();
+    page.paint();
+  }
+}
+
+// The heat of the processor in the top line, on red while the power supply is too weak.
+vtr::task<void> watch_box(auto& computer, text::grid& page, vtr::io::cancel_token stop) {
+  do {
+    const auto heat = co_await computer.temperature();
+    const auto supply = co_await computer.power_supply();
+    page.status(heat.known() ? std::string_view(heat.text()) : "The heat is not known.",
+                {text::color::bright_white, supply.weak() ? text::color::red : text::color::blue});
+    page.paint();
+  } while (co_await computer.time().sleep_for(vtr::time::seconds(5), stop));
+}
+
+vtr::task<void> work(auto& computer, auto& scanner, text::grid& page, parcel_list& list,
+                     vtr::io::cancel_token stop) {
+  try {
+    co_await vtr::exec::when_all(
+        stop, [&](auto until) { return count_parcels(scanner, page, list, until); },
+        [&](auto until) { return watch_box(computer, page, until); });
+  } catch (const vtr::failure& failed) {
+    page.status(failed.what(), {text::color::bright_white, text::color::red});
+    page.paint();
+  }
+  // After a failure it stays on the screen, for the person at the box: at the program's end the Pi
+  // switches off.
+  co_await computer.time().sleep_until(vtr::time::instant::max(), stop);
+  co_await scanner.close();
+}
+
+// Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
+void parcel_counter(auto& computer, vtr::io::cancel_token stop = {}) {
+  static pi::text_screen<640, 360> screen(computer); // at the HDMI socket
+  static pi::usb_port usb(computer);
+  static vtr::usb::any_scanner scanner(usb, computer.time()); // in any USB socket
+  static parcel_list list;
+
+  screen.start();
+  usb.start();
+  scanner.start();
+  computer.run(work(computer, scanner, screen.page(), list, stop));
+}
+```
+
+On the simulated Pi the scanner reads some parcels, the Pi's firmware is silent for a
+while, and then the scanner's cable loses a digit. The screen shows:
+
+<!-- output: examples/parcel_counter.out -->
+```text
+two parcels:
+  | 47 °C
+  | 1  4006381333931
+  | 2  5901234123457
+the firmware is silent:
+  | The heat is not known.
+  | 1  4006381333931
+  | 2  5901234123457
+  | 3  9771234567003
+it answers again:
+  | 47 °C
+  | 1  4006381333931
+  | 2  5901234123457
+  | 3  9771234567003
+a digit was lost, and the last two parcels scanned again:
+  | 47 °C
+  | 1  4006381333931
+  | 2  5901234123457
+  | 3  9771234567003
+  | Please scan the last parcels again: a part of one was lost
+  | 9771234567003 is on the list already
+  | 4  8712345678906
+```
+
+**What you see as the person at the box:**
+
+- **A number is whole, or it is not shown.** When a digit is lost, the screen asks you to
+  scan again.
+- **It counts a parcel once, however often you scan it,** as long as it is among the last
+  thousand. The same code on a second parcel is not counted either.
+- **You may be asked to scan again although the scan was good.** The program cannot always
+  tell. Scan it: what is on the list already is not counted twice.
+- **Your scanner has to send Enter after each number.** Most do when they are new. If not,
+  the sheet that came with it has a code to scan for that.
+- **"The heat is not known." is no stop.** The Pi's firmware did not answer. Scanning goes
+  on, and the program asks again every five seconds.
+
+**What may be new to you in the code:**
+
+- `co_await` is where a task waits, and meanwhile the others run. There is one thread:
+  between two `co_await`s nobody interrupts you, so `page` needs no lock.
+- `when_all(stop, ...)` runs the two tasks side by side and ends when both have. If one
+  fails, the other is asked to stop. `until` is how each hears of that.
+- `stop` is for the tests. A device runs until its power is off, and calls
+  `parcel_counter(computer)`.
+- `while (co_await ...sleep_for(seconds(5), stop))` is "every five seconds, until stopped".
+- `page.write` puts text on the page, `page.status` puts it in the top line, and nothing
+  is on the screen before `page.paint()`. The page is there after `screen.start()`.
+- **The parts are `static`** because the chip writes into them by itself: the USB
+  controller puts what it reads into `usb`. Memory of a function that has returned belongs
+  to somebody else by then. Give the objects a place that lasts.
+- **A question to the firmware gives an answer that is known or not.** It is no exception:
+  a device that runs for months meets a silent firmware, and goes on.
+
+**What it costs:** `read_line` has two coroutine frames for each call, which the compiler
+often puts into the caller's. `computer.temperature()` has none. `scanner.start()` takes
+the frames that serve the sockets, and each device that is plugged in takes its own and a
+buffer of 2 KB. After that, scanning allocates nothing that lasts.
+
+Link `vtr::raspberry-pi`, `vtr::executor` and `vtr::pools`, and for the models
+`vtr::simulation`.
+
+[In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
+library.
+
+## Boot it
+
+This is the rest of the program. This repository's own start-up is one line of it,
+`raspberry_pi_start_up`:
+
+<!-- example: examples/parcel_counter_pi.cpp#boot -->
+```cpp
+#include "parcel_counter.hpp"
+#include <vtr/core/failure.hpp>
+#include <vtr/platform/platform.hpp>
+#include <vtr/platform/raspberry_pi.hpp>
+
+int vtr::platform::app_main() noexcept try {
+  static pi::computer<raspberry_pi_start_up> computer;
+  parcel_counter(computer); // until the power is off
+  return 0;
+} catch (const vtr::failure& failed) { // no part of it runs yet, and there may be no screen
+  print("The parcel counter does not start: %s\n", failed.what());
+  return 1;
+}
+```
+
+1. In `platforms/aarch64-kernel/CMakeLists.txt` stands `vtr_kernel_image(NAME
+   parcel_counter_pi SOURCES parcel_counter_pi.cpp DEPS aarch64-kernel raspberry-pi)`,
+   with the path of the file. For a program of yours, add such a line with your file.
+2. `tools/check.py build -p qemu-aarch64-kernel parcel_counter_pi,raspi3b_dtb` makes
+   `parcel_counter_pi.img`, which a Pi starts, and `raspi3b.dtb`, which tells it what is on
+   the board. Both are in `build/qemu-aarch64-kernel/vtr/aarch64-kernel`.
+3. There, `qemu-system-aarch64 -M raspi3b -kernel parcel_counter_pi.img -dtb raspi3b.dtb
+   -device usb-hub,port=1 -device usb-kbd,port=1.3 -display none -serial null -monitor
+   stdio` runs it. `sendkey 4` and `sendkey ret` type on its keyboard, and `screendump
+   pi.ppm` takes a picture of its screen. With a QEMU that opens windows, leave out
+   `-display none`.
+
+`tools/check.py test -p qemu-aarch64-kernel kernel_parcel_counter_qemu` does all three,
+types three numbers and reads the screen.
+
+For a real Pi the image is `kernel8.img` on the card. Nobody has done it: [the check sheet
+for the first time](../../plan/phase-13k-hardware-ready.md) has the other files.
+
+### With a start-up of your own
+
+`pi::computer<yours>` takes a type of yours in the place of `raspberry_pi_start_up`. It
+has the processor running, the caches on, and memory for coroutines and exceptions. It
+gives a `clock`, an `idle` source that puts the processor to sleep, the type `memory`, and
+four functions:
+
+| | what it has to do |
+| --- | --- |
+| `map_registers(at, size)` | make these physical addresses readable and writable as device memory, under the same numbers |
+| `map_screen(at, size)` | the same for the picture, whose writes may be combined; any address will do |
+| `bind(source, bank, number, line)` | from now on your interrupt handler answers this interrupt of the chip with `source.raise(line)`, and shuts it |
+| `open(line)` | open a line that the handler has shut: these devices hold their interrupt until they were served |
+
+`pi::start_up` in [`computer.hpp`](include/vtr/raspberry_pi/computer.hpp) says each in
+full, and [ours](../../platforms/aarch64-kernel/include/vtr/platform/raspberry_pi.hpp) is
+short enough to copy.
+
+## Start again when it hangs
+
+Nobody comes by to pull the plug. The chip has a watchdog, which starts the Pi again when
+the program has not called it for a while:
+
+<!-- example: examples/raspberry_pi_guard.cpp#guard -->
+```cpp
+// The Pi starts again when the program has not come by here for ten seconds.
+vtr::task<void> guard(auto& computer, vtr::io::cancel_token stop) {
+  pi::watchdog dog(computer);
+  do
+    dog.start(seconds(10)); // each call begins again
+  while (co_await computer.time().sleep_for(seconds(2), stop));
+  dog.stop();
+}
+```
+
+It is a task beside the others. A program that works for a minute, and then stays in one
+place for half of one:
+
+<!-- output: examples/raspberry_pi_guard.out -->
+```text
+after a minute the Pi has started again 0 times
+after 30 seconds in one place: 1
+```
+
+- **It takes less than 16 seconds,** and `start` throws for more.
+- **It says that the loop goes round, not that your work gets done.** If one task matters,
+  call `dog.start` there.
+- **A crash is something else.** After one, this repository's start-up switches the Pi
+  off, and the watchdog with it. The box stays dark.
+- **Leave it out on QEMU,** whose Pi starts again at once when the watchdog is started.
+
+## A keyboard and a card, with a loop of your own
+
+`pi::computer` has the loop and the interrupts of the program. If yours has them already,
+`pi::board` takes its place, and you bind each interrupt and list each part. This program
+says which card is in the slot, and shows each line that is typed on any keyboard, until
+somebody types "bye". Here a Pi, a keyboard and a card are made of models:
 
 <!-- example: examples/raspberry_pi_first.cpp -->
 ```cpp
@@ -183,9 +431,6 @@ vtr::task<void> sit_at_desk(Slot& slot, Usb& usb, vtr::exec::executor& time, aut
 
 Link `vtr::raspberry-pi`, `vtr::executor` and `vtr::pools`, and for the models
 `vtr::simulation`.
-
-[In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
-library.
 
 ## Put it on the Pi
 

@@ -47,9 +47,6 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
   `interrupt-map` to a wired line) and `pci_dma()` (the identity, coherent domain, only
   when the tree says `dma-coherent` with no `iommu-map` and no `dma-ranges`). Nothing
   enumerates on its own: an image calls `pci::assign` (`demo/pci_demo.cpp`).
-- `include/vtr/platform/raspberry_pi.hpp`: `raspberry_pi_start_up`, what
-  `raspberry_pi::computer` asks of a start-up (decision 0273). The platform does not
-  include it: only an image that does pays for it.
 - `dts/`: the trees for the QEMU machines that make none (decision 0049), compiled by
   `tools/image-builder/dts2dtb.py`.
 
@@ -74,6 +71,9 @@ Footprint gate: `kernel_footprint`
   for the drivers that start in one call (decision 0246), after `pci::assign`.
 - `include/vtr/platform/board.hpp`: what the platform reads from a board's device tree,
   the same way on every machine (raspi3b, raspi4b, virt, xlnx-zcu102).
+- `include/vtr/platform/raspberry_pi.hpp`: `raspberry_pi_start_up`, what
+  `raspberry_pi::computer` asks of a start-up (decision 0273). The platform does not
+  include it: only an image that does pays for it.
 - `src/entry.cpp`: the arm64 Image header, the drop to EL1, relocation, the device tree,
   the machine and memory, then the call into the application.
 - `src/board.cpp`: the board's devices as the tree names them: the console UART, the

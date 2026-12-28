@@ -20,6 +20,8 @@ vtr_test(NAME raspberry_pi_card_slot_test SOURCES tests/raspberry_pi_card_slot_t
   tests/bench.hpp DEPS raspberry-pi executor simulation)
 vtr_test(NAME raspberry_pi_serial_port_test SOURCES tests/raspberry_pi_serial_port_test.cpp
   tests/bench.hpp DEPS raspberry-pi executor simulation)
+vtr_test(NAME raspberry_pi_watchdog_test SOURCES tests/raspberry_pi_watchdog_test.cpp
+  tests/bench.hpp DEPS raspberry-pi executor simulation)
 vtr_test(NAME raspberry_pi_usb_port_test SOURCES tests/raspberry_pi_usb_port_test.cpp
   tests/bench.hpp DEPS raspberry-pi executor pools simulation)
 if(TARGET raspberry_pi_usb_port_test) # the model checks a store barrier before each transfer
@@ -52,6 +54,8 @@ vtr_example(NAME parcel_counter SOURCES examples/parcel_counter.cpp examples/par
 vtr_example(NAME scale_display SOURCES examples/scale_display.cpp examples/scale_display.hpp
   examples/parcel_bench.hpp
   DEPS raspberry-pi executor pools simulation OUTPUT examples/scale_display.out)
+vtr_example(NAME raspberry_pi_guard SOURCES examples/raspberry_pi_guard.cpp
+  DEPS raspberry-pi executor simulation OUTPUT examples/raspberry_pi_guard.out)
 # Booted by kernel_guides_desk_qemu and kernel_guides_library_qemu (platforms/aarch64-kernel).
 vtr_example(NAME raspberry_pi_desk SOURCES examples/raspberry_pi_desk.cpp examples/desk.hpp
   DEPS raspberry-pi executor pools aarch64 BOARD aarch64)

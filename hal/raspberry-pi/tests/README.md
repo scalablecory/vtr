@@ -67,6 +67,12 @@ The usage guide's parcel counter, by what its screen shows.
 - Starts that fail: a baud rate, a clock of 0, a silent firmware, an interrupt that cannot
   be bound; the next start runs. A shutdown while a task waits.
 
+## raspberry_pi_watchdog_test
+
+- The Pi starts again when its time is over, not before, and not while it is called again
+  or after a stop. The simulated chip counts the world's time, also while the program does
+  nothing. A time that it cannot count is refused, and one that runs goes on.
+
 ## raspberry_pi_card_slot_test
 
 - A card met, written and read, with interrupts and with a line that never fires, and the

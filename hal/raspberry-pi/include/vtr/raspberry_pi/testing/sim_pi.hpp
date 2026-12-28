@@ -25,7 +25,8 @@
 //  - what serial_sends() sends to pin 10 of the header is received while that pin is the PL011's;
 //  - the USB controller's registers read 0, and take nothing, until the firmware has switched it
 //    on;
-//  - the card's clock is the firmware's, and the controller says nothing of it.
+//  - the card's clock is the firmware's, and the controller says nothing of it;
+//  - the watchdog counts the world's time, and a Pi that it starts again is counted and goes on.
 // An interrupt is held until its device was served, as on the chip. The handler, which is a part of
 // this, shuts the line when it takes it, and interrupt_gate opens it again. What a device does and
 // whose interrupt arrives wakes the program. What it does without one (none is bound, or the line
@@ -313,6 +314,7 @@ public:
   bcm2835::testing::mailbox_model mailbox{};
   bcm2835::testing::gpio_model pins{};
   arm::testing::pl011_model serial{};
+  bcm2835::testing::pm_model power{}; // the watchdog: `resets` counts how often it bit
   sd::testing::sim_card card{};
   sdhci::testing::sim_sdhci<> slot;
   dwc2::testing::host_dma mappings{};
@@ -323,6 +325,7 @@ public:
     const time::instant now = world_->now();
     const bool later = now > worked_at_;
     worked_at_ = now;
+    count_down();
     card.removed = !card_in || !card_is_wired();
     bool any = false;
     if (later || tells(usb_interrupt))
@@ -363,11 +366,21 @@ private:
     return true;
   }
 
+  // The watchdog's ticks since it was last looked at.
+  void count_down() {
+    const std::int64_t ticks = world_->now().ns * bcm2835::watchdog_ticks_per_s / 1'000'000'000;
+    power.run(static_cast<std::uint32_t>(ticks - counted_));
+    counted_ = ticks;
+  }
+
   template <class T>
   T read(std::uint32_t from, std::uint32_t offset) {
     switch (from) {
     case block::mailbox:
       return mailbox.s.bus().template read<T>(offset);
+    case block::power:
+      count_down();
+      return power.s.bus().template read<T>(offset);
     case block::pins:
       return pins.s.bus().template read<T>(offset);
     case block::serial:
@@ -389,6 +402,9 @@ private:
       if (mailbox.interrupts() && tells(mailbox_interrupt)) // the firmware answers by itself
         world_->after({}, [] {});
       return;
+    case block::power:
+      count_down();
+      return power.s.bus().template write<T>(offset, value);
     case block::pins:
       return pins.s.bus().template write<T>(offset, value);
     case block::serial:
@@ -407,6 +423,7 @@ private:
   World* world_;
   line_board lines_{};
   time::instant worked_at_{};
+  std::int64_t counted_ = 0; // the watchdog's ticks of the world's time so far
   std::vector<std::byte> picture_{};
 };
 

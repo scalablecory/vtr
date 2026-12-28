@@ -62,8 +62,8 @@ inline constexpr interrupt usb_interrupt{1, 9}, card_interrupt{2, 30}, serial_in
 
 // Where the blocks are behind the first register.
 namespace block {
-inline constexpr std::uint32_t mailbox = 0xb880, pins = 0x20'0000, serial = 0x20'1000,
-                               card = 0x30'0000, usb = 0x98'0000;
+inline constexpr std::uint32_t mailbox = 0xb880, power = 0x10'0000, pins = 0x20'0000,
+                               serial = 0x20'1000, card = 0x30'0000, usb = 0x98'0000;
 }
 
 // The firmware's error (bcm2835::firmware_error) as the code of a failure.

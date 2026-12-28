@@ -72,6 +72,7 @@ Footprint gate: `raspberry-pi_footprint`.
 - `include/vtr/raspberry_pi/network_socket.hpp`: `network_socket`, `own_chip`,
   `ecm_adapter`, `network_socket_stats`. Bodies in
   `include/vtr/raspberry_pi/detail/network_socket_impl.hpp`.
+- `include/vtr/raspberry_pi/watchdog.hpp`: `watchdog`, `watchdog_max`, `watchdog_error`.
 - `include/vtr/raspberry_pi/testing/sim_pi.hpp`: the simulated Pi, made of the models of
   `bcm2835`, `sdhci`, `sd` and `dwc2`, with the interrupt lines between them and the
   program, and the faults.
@@ -176,6 +177,8 @@ throws. A full send queue is a value, `no_buffer_space`.
 - `raspberry_pi_serial_port_test`: 8 cases: lines by the interrupt and without it, the
   pins, damage and loss, a line that began before the start, starts that fail, a shutdown.
   `kernel_scale_display_qemu` boots its example on QEMU's Raspberry Pi 3B.
+- `raspberry_pi_watchdog_test`: 5 cases: a loop that stands still, one that goes round, a
+  stop, times that it cannot count, another board.
 - `raspberry_pi_usb_port_test`: 8 cases: a slow keyboard and a stick behind the hub, a
   dead line, nobody plugged in, the hub pulled out and back, a shutdown, no power, a
   controller that does not start.

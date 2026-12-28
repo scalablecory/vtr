@@ -254,7 +254,7 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   past withdrawing: it completes with its waveform (decision 0088), and a newer apply waits
   behind it. The result tells.
 - **The watchdog's tick is Linux's**: 65536 a second (`drivers/watchdog/bcm2835_wdt.c`),
-  so 16.0 s at most: `watchdog_start` refuses a time above `watchdog_max_ms` and starts
+  so 16.0 s at most: `watchdog_start` refuses a time above `watchdog_max` and starts
   nothing. No public document gives it, and QEMU does not count. Leave a margin between
   the keep-alive and the timeout. To verify on hardware, with whether a stop clears the
   count.

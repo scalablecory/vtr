@@ -231,7 +231,7 @@ No guide yet: network, network-testing.
 - [nvme](../hal/nvme/USAGE.md): a PC's drive, without an operating system. **informed demo**
 - [random-linux](../hal/linux/random-linux/USAGE.md): secrets from Linux's own generator. **shippable**
 - [random-windows](../hal/windows/random-windows/USAGE.md): secrets from Windows' own generator. **shippable**
-- [raspberry-pi](../hal/raspberry-pi/USAGE.md): the keyboards, the card and the network of a Pi 3, without Linux. **informed demo**
+- [raspberry-pi](../hal/raspberry-pi/USAGE.md): a device made of a Raspberry Pi 3, without Linux. **informed demo**
 - [rio](../hal/windows/rio/USAGE.md): many UDP packets, few calls to Windows. **informed demo**
 - [riscv](../hal/riscv/USAGE.md): a small RISC-V chip that sleeps, and reports a stack overflow. **informed demo**
 - [rp1](../hal/rp1/USAGE.md): the pins of a Raspberry Pi 5. **informed demo**

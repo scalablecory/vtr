@@ -16,4 +16,6 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   interrupts, timers and loop, and the firmware's heat and power supply to await (decision
   0273). To destroy it while the firmware owes it an answer panics.
 - `screen` and `text_screen`: a picture, or a page of text, at the HDMI socket.
+- `watchdog` (`vtr/raspberry_pi/watchdog.hpp`): the Pi starts again when its program hangs.
+  In the simulated Pi it counts the world's time.
 - Known hazards: "A second board", "An object that ends too early".
