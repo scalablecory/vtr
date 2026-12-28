@@ -148,6 +148,31 @@ public:
                                              io::cancel_token stop, Context... context)
     requires(!dual && sizeof...(Context) <= 1)
   {
+    return connect_v4(host, port, stop, no_watch{}, context...);
+  }
+  // connect, with `watch` given to each attempt's connect, where the stream source takes one
+  // (`streams.connect(to, token, watch)`: netstack's tcp_stream_source and net::tcp_watch,
+  // told what the attempt waits on, decision 0244 amendment A4). `watch` outlives the connect.
+  template <class Watch, class... Context>
+  vtr::task<connection<stream_type>> connect_watched(const char* host, std::uint16_t port,
+                                                     io::cancel_token stop, Watch& watch,
+                                                     Context... context)
+    requires(!dual && sizeof...(Context) <= 1 &&
+             requires(Streams& streams, endpoint_type to, io::cancel_token token) {
+               streams.connect(to, token, watch);
+             })
+  {
+    return connect_v4(host, port, stop, &watch, context...);
+  }
+
+private:
+  // The IPv4 connect's watch when it has none.
+  struct no_watch {};
+  // The IPv4 connect, `watch` a Watch* or no_watch (connect, connect_watched).
+  template <class Watch, class... Context>
+  vtr::task<connection<stream_type>> connect_v4(const char* host, std::uint16_t port,
+                                                io::cancel_token stop, Watch watch,
+                                                Context... context) {
     connection<stream_type> out;
     ++stats_.lookups;
     const auto found = co_await resolve_in(host, type_a, stop, context...);
@@ -163,12 +188,18 @@ public:
       ++stats_.attempts;
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), timers_->now() + cfg_.attempt_timeout);
-      auto made = co_await streams_->connect(to, src.token());
-      if (made) {
-        out.status = connect_status::connected;
-        out.stream.emplace(std::move(*made));
-        out.peer = to;
-        co_return out;
+      if constexpr (std::is_same_v<Watch, no_watch>) {
+        auto made = co_await streams_->connect(to, src.token());
+        if (made) {
+          take(out, std::move(*made), to);
+          co_return out;
+        }
+      } else {
+        auto made = co_await streams_->connect(to, src.token(), *watch);
+        if (made) {
+          take(out, std::move(*made), to);
+          co_return out;
+        }
       }
       ++stats_.attempt_failures;
       if (src.token().requested() && !stop.requested())
@@ -178,6 +209,15 @@ public:
       out.status = connect_status::canceled;
     co_return out;
   }
+  // The IPv4 connect's connection to `to`, made.
+  static void take(connection<stream_type>& out, stream_type&& made,
+                   io::ipv4_endpoint to) noexcept {
+    out.status = connect_status::connected;
+    out.stream.emplace(std::move(made));
+    out.peer = to;
+  }
+
+public:
 
   // Over dual-stack streams, Happy Eyeballs (RFC 8305; the order and timing are
   // happy_eyeballs.hpp's): asks `host`'s AAAA and then its A records at once, the A

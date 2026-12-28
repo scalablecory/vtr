@@ -18,6 +18,9 @@ public:
   // Values: canceled, no_buffer_space (no free connection slot or port). Throws:
   // connection_failure (refused, timed out, unreachable), invalid_argument (the address).
   io::outcome<tcp_stream> await_resume();
+  // What it waits on, once suspended (watched_awaiter): the SYN-ACK, until the SYN's
+  // retransmission timer.
+  [[nodiscard]] tcp_wait wait_now() const noexcept;
 
 private:
   stack* s_;

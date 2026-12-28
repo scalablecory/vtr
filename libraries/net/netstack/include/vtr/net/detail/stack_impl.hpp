@@ -16,6 +16,19 @@ inline tcp_stream::write_awaiter tcp_stream::write(vtr::lease lease, io::cancel_
   return {s_, id_, std::move(lease), t, false, o};
 }
 
+template <tcp_watch W>
+watched_awaiter<tcp_stream::write_awaiter, W>
+tcp_stream::write(vtr::lease lease, io::cancel_token t, io::write_option o, W& watch) noexcept {
+  return watched_awaiter<write_awaiter, W>(watch, s_, id_, std::move(lease), t, false, o);
+}
+
+template <tcp_watch W>
+watched_awaiter<stack::connect_awaiter, W> stack::tcp_connect(io::ipv4_endpoint to,
+                                                              io::cancel_token t,
+                                                              W& watch) noexcept {
+  return watched_awaiter<connect_awaiter, W>(watch, this, to, t);
+}
+
 inline tcp_stream::write_awaiter tcp_stream::write_owned(vtr::lease lease, io::cancel_token t,
                                                          io::write_option o) noexcept {
   return {s_, id_, std::move(lease), t, true, o};

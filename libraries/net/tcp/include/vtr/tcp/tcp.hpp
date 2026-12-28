@@ -750,6 +750,11 @@ public:
   [[nodiscard]] unsigned timeouts_in_a_row() const noexcept { return retries_; }
   // Zero-window probes sent since the peer's last ACK (2 or more: one went unanswered).
   [[nodiscard]] unsigned probes_unanswered() const noexcept { return probes_unanswered_; }
+  // The armed retransmission timer's deadline (the SYN's during the handshake), and the
+  // persist timer's (the next zero-window probe); time::instant::max() when not armed. What
+  // a waiting operation shows (decision 0244 amendment A4).
+  [[nodiscard]] time::instant retransmit_deadline() const noexcept { return rto_deadline_; }
+  [[nodiscard]] time::instant persist_deadline() const noexcept { return persist_deadline_; }
 
 private:
   std::uint32_t receive_window() const noexcept;

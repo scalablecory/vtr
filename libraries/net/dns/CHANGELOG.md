@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connector::connect_watched(host, port, token, watch, [context])` over IPv4, which
+  gives `watch` to each attempt's `streams.connect(to, token, watch)` (netstack's
+  `tcp_watch`: the SYN-ACK's wait and its deadline, decision 0244 amendment A4).
+  `connect` without a watch is the same code as before.
+Usage guide unchanged: the guide's connect needs no watch; a host that shows its waits
+uses this.
 - Added: `resolver::resolve(host, type, token, watch)`. The `lookup_watch` concept is told
   each wait for a server's answer, a `lookup_wait` naming the server and the deadline
   armed for it, and each wait's end (decision 0244 amendment A4). A lookup without a watch

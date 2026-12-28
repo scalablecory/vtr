@@ -234,6 +234,11 @@ chosen at compile time) it is Happy Eyeballs (RFC 8305):
   the status is the first failed lookup's (AAAA's before A's), or `name_not_found` when
   each said the name has none (`local_name` for one under `.local`).
 
+Over IPv4, `connector::connect_watched(host, port, token, watch)` is `connect` with
+`watch` given to each attempt's connect, for a stream source that takes one (netstack's
+`tcp_stream_source`, whose `net::tcp_watch` is told the wait for the SYN-ACK and its
+deadline). The dual-stack race takes no watch.
+
 ### Errors
 `resolver::resolve` returns every outcome as a `status` in its `result`, and
 `connector::connect` as a `connect_status`: `connected` (the stream and the peer),
@@ -338,7 +343,7 @@ its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks f
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 `dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
-(18 cases) connects by name over IPv4, `dns_connect_dual_test` (27 cases) over dual-stack
+(19 cases) connects by name over IPv4, a watched connect's watch told the SYN-ACK's wait, `dns_connect_dual_test` (27 cases) over dual-stack
 streams, with the races over timed lookups and simulated connections, and in each a
 connect's context given to its lookups; `dns_happy_eyeballs_test` (15 cases) checks the
 decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,

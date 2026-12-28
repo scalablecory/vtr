@@ -286,8 +286,8 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
-  "from": "    if (stop.requested())\n      out.status = connect_status::canceled;\n    co_return out;\n  }\n\n  // Over dual-stack streams",
-  "to": "    if (false)\n      out.status = connect_status::canceled;\n    co_return out;\n  }\n\n  // Over dual-stack streams",
+  "from": "    if (stop.requested())\n      out.status = connect_status::canceled;\n    co_return out;\n  }\n  // The IPv4 connect's connection",
+  "to": "    if (false)\n      out.status = connect_status::canceled;\n    co_return out;\n  }\n  // The IPv4 connect's connection",
   "test": "dns_connect_test",
   "filter": "a stop while an address is tried",
   "why": "a stop during an attempt is canceled, not connect_failed"
@@ -823,5 +823,7 @@
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if constexpr (watches<W>) // a lookup that follows its waits (decision 0244 amendment A4)", "to": "  if constexpr (watches<W>) if (false) // a lookup that follows its waits (decision 0244 amendment A4)", "test": "dns_test", "filter": "a watched lookup that is answered", "why": "a lookup that asks a server is told its wait"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "        watch->waited();", "to": "        (void)watch;", "test": "dns_test", "filter": "a watched lookup is told each query's wait", "why": "each wait's end is told"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "      watch->waited();", "to": "      (void)watch;", "test": "dns_order_test", "filter": "a watched lookup", "why": "a lookup that asks silent servers last tells each wait's end too"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "    auto r = co_await ask(servers_[at], wanted, type, wait, stop, watch);", "to": "    auto r = co_await ask(servers_[at], wanted, type, wait, stop, no_watch{});", "test": "dns_order_test", "filter": "a watched lookup", "why": "a lookup that asks silent servers last is told each server's wait, in its order"}
+ {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "    auto r = co_await ask(servers_[at], wanted, type, wait, stop, watch);", "to": "    auto r = co_await ask(servers_[at], wanted, type, wait, stop, no_watch{});", "test": "dns_order_test", "filter": "a watched lookup", "why": "a lookup that asks silent servers last is told each server's wait, in its order"},
+ {"file": "libraries/net/dns/include/vtr/dns/connect.hpp", "from": "    return connect_v4(host, port, stop, &watch, context...);", "to": "    return (void)watch, connect_v4(host, port, stop, no_watch{}, context...);", "test": "dns_connect_test", "filter": "a watched connect gives its attempt's connect the watch", "why": "connect_watched takes the watched path"},
+ {"file": "libraries/net/dns/include/vtr/dns/connect.hpp", "from": "        auto made = co_await streams_->connect(to, src.token(), *watch);", "to": "        auto made = co_await streams_->connect(to, ((void)watch, src.token()));", "test": "dns_connect_test", "filter": "a watched connect gives its attempt's connect the watch", "why": "a watched connect gives each attempt's connect the watch (through io::legacy_stream_source and netstack's tcp_stream_source)"}
 ]

@@ -171,6 +171,33 @@ std::optional<tcp_stream::marks> tcp_stream::send_marks() const noexcept {
                .acknowledged = c->c.acknowledged_mark()};
 }
 
+namespace {
+// What a write on connection `k` waits on now (tcp_stream::send_wait): window 0 waits for
+// the window, until the persist timer when it is armed; otherwise (or with data in flight
+// and no probe due) for acknowledgments, until the retransmission timer.
+template <class Connection>
+tcp_wait send_wait_of(const Connection& k) noexcept {
+  const std::uint32_t window = k.send_window();
+  const bool probing = window == 0 && k.persist_deadline() != time::instant::max();
+  return {.what = window == 0 ? tcp_wait::on::peer_window : tcp_wait::on::acknowledgment,
+          .queued = k.unsent_or_unacked(),
+          .window = window,
+          .until = probing ? k.persist_deadline() : k.retransmit_deadline()};
+}
+} // namespace
+
+std::optional<tcp_wait> tcp_stream::send_wait() const noexcept {
+  auto* c = s_ ? s_->conn(id_) : nullptr;
+  if (c == nullptr)
+    return std::nullopt;
+  return send_wait_of(c->c);
+}
+
+tcp_wait tcp_stream::write_awaiter::wait_now() const noexcept {
+  auto* c = s_->conn(id_);
+  return c != nullptr ? send_wait_of(c->c) : tcp_wait{.what = tcp_wait::on::acknowledgment};
+}
+
 io::ipv4_endpoint tcp_stream::peer_endpoint() const noexcept {
   auto* c = s_ ? s_->conn(id_) : nullptr;
   return c ? c->remote : io::ipv4_endpoint{};
@@ -478,6 +505,12 @@ bool stack::connect_awaiter::await_ready() noexcept {
 
 bool stack::connect_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
   return s_->register_waiter(w_, s_->conn(id_)->connector, h, t_);
+}
+
+tcp_wait stack::connect_awaiter::wait_now() const noexcept {
+  auto* c = s_->conn(id_);
+  return {.what = tcp_wait::on::syn_ack,
+          .until = c != nullptr ? c->c.retransmit_deadline() : time::instant::max()};
 }
 
 io::outcome<tcp_stream> stack::connect_awaiter::await_resume() {

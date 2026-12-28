@@ -48,6 +48,7 @@
 #include <vtr/net/stack_config.hpp>
 #include <vtr/net/stack_reports.hpp> // IWYU pragma: export
 #include <vtr/net/stack_stats.hpp>
+#include <vtr/net/tcp_waits.hpp>   // IWYU pragma: export (tcp_wait, tcp_watch)
 #include <vtr/net/udp_sockets.hpp> // IWYU pragma: export (udp_socket, udp6_socket)
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
@@ -84,6 +85,10 @@ public:
   // a shutdown (either form) throw state_conflict (closed).
   write_awaiter write(vtr::lease l, io::cancel_token t = {},
                       io::write_option o = io::write_option::none) noexcept;
+  // write() with `watch` told what the write waits on when it waits (tcp_waits.hpp).
+  template <tcp_watch W>
+  watched_awaiter<write_awaiter, W> write(vtr::lease bytes, io::cancel_token token,
+                                          io::write_option option, W& watch) noexcept;
   // Sends the lease without copying it into the send ring; it is released once the peer
   // acknowledged its bytes (io::owned_write_stream). At most tcp::send_buffer::max_ranges
   // leases (and copied-write ranges) are outstanding per connection; beyond that it waits.
@@ -127,6 +132,10 @@ public:
     std::uint32_t acknowledged = 0;
   };
   [[nodiscard]] std::optional<marks> send_marks() const noexcept;
+  // What a write that found no room would wait on now (tcp_waits.hpp): the peer's window when
+  // it is 0, until the next zero-window probe, else acknowledgments, until the retransmission
+  // timer. Empty on a closed stream.
+  [[nodiscard]] std::optional<tcp_wait> send_wait() const noexcept;
   // The stack this stream's connection is on (null for a default-constructed stream).
   [[nodiscard]] stack* owner() const noexcept { return s_; }
 
@@ -168,6 +177,8 @@ public:
   bool await_ready() noexcept;
   bool await_suspend(std::coroutine_handle<> h) noexcept;
   io::completion<std::size_t> await_resume();
+  // What it waits on, once suspended (watched_awaiter): the stream's send_wait().
+  [[nodiscard]] tcp_wait wait_now() const noexcept;
 
 private:
   friend class stack;
@@ -253,6 +264,11 @@ public:
   write_awaiter write(vtr::lease l, io::cancel_token t = {},
                       io::write_option o = io::write_option::none) noexcept {
     return s_.write(std::move(l), t, o);
+  }
+  template <tcp_watch W> // as tcp_stream's
+  watched_awaiter<write_awaiter, W> write(vtr::lease bytes, io::cancel_token token,
+                                          io::write_option option, W& watch) noexcept {
+    return s_.write(std::move(bytes), token, option, watch);
   }
   write_awaiter write_owned(vtr::lease l, io::cancel_token t = {},
                             io::write_option o = io::write_option::none) noexcept {
@@ -526,6 +542,10 @@ public:
   tcp_listener tcp_listen(std::uint16_t port);
   class connect_awaiter;
   connect_awaiter tcp_connect(io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
+  // tcp_connect with `watch` told of its wait for the SYN-ACK (tcp_waits.hpp).
+  template <tcp_watch W>
+  watched_awaiter<connect_awaiter, W> tcp_connect(io::ipv4_endpoint to, io::cancel_token token,
+                                                  W& watch) noexcept;
   // TCP over IPv6 (decision 0043): a dual-stack listener (invalid_argument (unsupported)
   // without IPv6); a connection to an IPv6 address, or over IPv4 to a mapped one.
   tcp6_listener tcp6_listen(std::uint16_t port);
