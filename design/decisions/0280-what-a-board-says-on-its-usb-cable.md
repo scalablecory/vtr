@@ -43,7 +43,10 @@ the program can do nothing any more.
 5. **A request that cannot be trusted is refused.** When a new setup packet comes and a
    packet of the request before it was still out, the driver takes that back. When it went
    meanwhile, the host may have taken it for the new answer. The driver says so, the
-   device refuses the request with a STALL, and the host asks again.
+   device refuses the request with a STALL, and the host asks again. A request without
+   data is obeyed all the same: a host that took an old empty packet for its end holds it
+   for done, and no refusal reaches it. A packet that had gone before the driver looked
+   is how a request ends when the program is a little late, so it raises no doubt.
 6. **Requests are answered by the loop, not by the interrupt.** Decision 0276 keeps every
    interrupt of the Pico 2 masked and wakes the loop. Serving the control endpoint from
    the interrupt would let a program stand still while the computer meets the board. It

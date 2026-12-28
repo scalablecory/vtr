@@ -17,6 +17,7 @@
 #include <vtr/rp2350/spi.hpp>
 #include <vtr/rp2350/timer.hpp>
 #include <vtr/rp2350/uart.hpp>
+#include <vtr/rp2350/usb_device.hpp>
 #include <vtr/rp2350/watchdog.hpp>
 
 namespace rp = vtr::rp2350;
@@ -32,6 +33,19 @@ bool rp2350_probe_dma();
 bool rp2350_probe_pwm();
 bool rp2350_probe_watchdog();
 bool rp2350_probe_i2s();
+bool rp2350_probe_usb_device();
+
+// The controller's end of a cable, with one text endpoint.
+bool rp2350_probe_usb_device() {
+  rp::usb_controller<mmio_bus<>> cable{mmio_bus<>(rp::base::usb), mmio_bus<>(rp::base::usb_memory)};
+  static_assert(vtr::usb_device::device_controller<decltype(cable)>);
+  cable.start();
+  cable.connect(true);
+  cable.open(0x82, vtr::usb::transfer_type::bulk);
+  cable.send(0x82, {});
+  const auto e = cable.next_event();
+  return cable.revoke(0x82) && e.what == vtr::usb_device::happened::none;
+}
 
 // Slice 0, whose output A is GPIO 16. No waveform is applied here: that takes a task.
 bool rp2350_probe_pwm() {

@@ -5,33 +5,48 @@
 // An endpoint is named by its address, as in a descriptor: its number, and bit 7 for one that
 // sends to the host. 0x80 and 0x00 are the two directions of the control endpoint.
 //
-//   connect(on)            the pull-up. A host sees the device from then on, or sees it leave
+//   connect(on)            the pull-up. A host sees the device from then on, or sees it leave;
+//                          then all is cleared, the control endpoint and untold events too
 //   set_address(n)         is called before the status packet of SET_ADDRESS is sent, and holds
-//   from
-//                          the end of that packet on (USB 2.0, 9.2.6.3: within 2 ms)
+//                          from the end of that packet on (USB 2.0, 9.2.6.3: within 2 ms), or
+//                          from the first next_event() after it when the host is slow to fetch
+//                          it. A setup packet that comes before that end cancels it
 //   open(endpoint, type)   it is there and answers NAK. Its next packet is DATA0
-//   close()                every endpoint but the control endpoint is gone, with what was in it,
-//   and
-//                          no frames are watched
+//   close()                every endpoint but the control endpoint is gone, with what was in it
+//                          and its untold events, and no frames are watched
 //   send(endpoint, bytes)  the packet for the next IN token; the bytes are copied. One at a time:
 //                          the next one after `sent`, or after revoke()
 //   receive(endpoint)      the next OUT packet is taken; until then the host is told to wait
-//   read(endpoint, out)    the bytes of the packet that `received` told of, until receive()
-//   stall(endpoint), unstall(endpoint)   the second begins with DATA0 again (9.4.5), and what was
-//                          to be sent or received there goes on
-//   revoke(endpoint)       takes back a packet that no host has. False: it had gone, and `sent`
-//                          comes
+//   read(endpoint, out)    the bytes of the packet that `received` told of, until receive(), and
+//                          on the control endpoint until send(): it may have one buffer
+//   stall(endpoint), unstall(endpoint)   the second begins with DATA0 again (9.4.5), also when
+//                          there was no halt, and what was to be sent or received there goes on
+//   revoke(endpoint)       takes back a packet that no host has acknowledged. False: it had gone,
+//                          and `sent` comes. (A host whose ACK was lost has it all the same, and
+//                          drops the next one for a repeat.)
 //   watch_frames(on)       next_event() gives `frame` each millisecond, and that ends the
 //                          processor's sleep. Nothing comes while the host sleeps or is not there
 //   next_event()           what happened, one at a time, `none` at the end
 //
-// The driver keeps the data toggles. On the control endpoint a setup packet sets both directions
-// to DATA1, ends whatever ran there and clears its stall. Events of the request before it come
-// before it, or never. `doubtful` says that the host may have taken a packet of the request before
-// for the answer to this one; the device refuses such a request, and the host asks again.
+// The driver keeps the data toggles. An OUT packet that the host repeats, since it missed the ACK,
+// is acknowledged and dropped while receive() is out; without that it may be told to wait.
 //
-// A bus reset sets the address to 0, does what close() does and clears the control endpoint; the
-// event comes after that is done, and nothing from before it comes later.
+// A setup packet sets both directions of the control endpoint to DATA1, ends whatever ran there
+// and clears its stall, at the latest when it is told. Events of the request before it come before
+// it, or never; those of the other endpoints from before it come before it. A call for the control
+// endpoint that is meant for the request before, with this one there and not told, does nothing,
+// or is undone when it is told.
+//
+// `doubtful` says that the driver saw that the host may have taken a packet of the request before
+// for the answer to this one, or that this one's data went where that one's end belonged. The
+// device refuses such a request, and the host asks again; one without data it obeys, since the
+// host may hold it for done. A driver that looks late cannot always know: a packet that went
+// before it saw the setup packet may have gone to either.
+//
+// A bus reset, at the next_event() that tells of it, sets the address to 0, does what close() does
+// and clears the control endpoint. Nothing from before it comes later, but for a setup packet that
+// no driver can tell from one after it; the next one takes its place. A host waits 10 ms after a
+// reset (7.1.7.5), so a program is not to be away for longer.
 //
 // No call waits longer than a bound of some milliseconds, and none may be made from an interrupt
 // handler.

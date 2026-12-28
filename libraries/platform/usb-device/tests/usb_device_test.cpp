@@ -226,6 +226,15 @@ TEST_CASE("usb-device: a doubtful request is refused, and answered when it is as
   CHECK(configuration_of(b) == list(1));
 }
 
+TEST_CASE("usb-device: a doubtful request without data is obeyed") {
+  // The host took an old empty packet for this one's end: no refusal would reach it.
+  bench b;
+  REQUIRE(b.plug_in());
+  b.chip.next_is_doubtful = true;
+  CHECK(b.host.control(usb::set_configuration(0)).end == ending::done);
+  CHECK(configuration_of(b) == list(0));
+}
+
 TEST_CASE("usb-device: the host's data are taken whole or not at all") {
   bench b;
   REQUIRE(b.plug_in());

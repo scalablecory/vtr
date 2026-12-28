@@ -103,7 +103,7 @@ and counted; the reader finds the number.
 ## Verification
 - `usb_device_wire_test` (6 cases): the judge. Devices with one flaw each, and the host
   blames each; lost packets; the wire's times against the specification's numbers.
-- `usb_device_test` (12 cases): each request that is answered or refused, by stage; each
+- `usb_device_test` (13 cases): each request that is answered or refused, by stage; each
   packet of a meeting lost in three ways; requests broken off, and a reset at each
   microsecond of one. The descriptors pass the parsers of `usb`.
 - `usb_device_serial_test` (13 cases): each way in which a reader comes, leaves or is not

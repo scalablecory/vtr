@@ -90,8 +90,11 @@ void device<C, F>::answer(const event& e) noexcept {
   setup_ = e.setup;
   step_ = step::idle;
   done_ = 0;
+  // Without data the host may already hold this request for done: it took an old packet for the
+  // empty one, and no refusal would reach it. Doing what it asked is right in both cases.
+  const bool in_doubt = e.doubtful && setup_.length != 0;
   // A host that has no answer resets first, so a request before that comes from no host.
-  if (e.doubtful || stage_ == stage::away)
+  if (in_doubt || stage_ == stage::away)
     return refuse();
   if ((setup_.request_type & 0x60) == usb::request_type::standard) {
     if (!standard())
@@ -348,11 +351,12 @@ bool device<C, F>::set_configuration() noexcept {
     leave_configuration();
     stage_ = stage::addressed;
   }
-  finish();
+  // The endpoints first: the host may use them as soon as it has the empty packet.
   if (setup_.value == 1) {
     stage_ = stage::configured;
     function_->open(*cable_);
   }
+  finish();
   return true;
 }
 
