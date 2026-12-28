@@ -20,6 +20,10 @@ vtr_test(NAME usb_device_fuzz_check_test SOURCES tests/usb_device_fuzz_check_tes
   DEPS usb-device)
 vtr_fuzz(NAME usb_device_fuzz SOURCES fuzz/usb_device_fuzz.cpp DEPS usb-device
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_test(NAME usb_device_typing_fuzz_check_test
+  SOURCES tests/usb_device_typing_fuzz_check_test.cpp DEPS usb-device async-io)
+vtr_fuzz(NAME usb_device_typing_fuzz SOURCES fuzz/usb_device_typing_fuzz.cpp
+  DEPS usb-device async-io CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/typing_corpus)
 vtr_benchmark(NAME usb_device_bench SOURCES benchmarks/usb_device_bench.cpp DEPS usb-device)
 vtr_example(NAME usb_device_first SOURCES examples/usb_device_first.cpp DEPS usb-device
   OUTPUT examples/usb_device_first.out FOOTPRINT usb-device)
