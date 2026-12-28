@@ -171,6 +171,7 @@ struct checker {
 
   // Whether the bitmap marks `c`. Repairing, a sector of the bitmap that cannot be read counts as
   // all marked, and is written so: what no set has is freed at the end like any lost cluster.
+  // Before the main boot region is restored it only counts so, and nothing is written.
   task<result<bool>> allocated(std::uint32_t c);
   // The same where the cache has the answer; false: ask allocated(). A loop over clusters asks here
   // first, and knows_next() before fat_next(), knows_unowned() before unowned(): tasks that end at
@@ -189,15 +190,17 @@ struct checker {
   task<result<check_report>> mount_and_run(D& dev, std::span<std::byte> cache,
                                            std::span<std::uint32_t> upcase);
   // For it, before the first write: whether the main region may be written from the backup. The
-  // main one cannot be used now either, and nothing on the disk is as no power cut leaves it: else
-  // reads_copy. The backup is still this volume's: else io.
+  // main one cannot be used now either, and nothing on the disk is as no power cut leaves it (with
+  // a sector of the bitmap lost: nothing is wrong at all): else reads_copy. The backup is still
+  // this volume's: else io.
   [[gnu::noinline]] task<result<void>> may_restore();
   // Then writes the main boot region again from the backup that the mount used, marked dirty,
   // and reads it back; io when it is still not whole, and then nothing else is written.
   [[gnu::noinline]] task<result<void>> restore_boot_region();
   // Repairing, after the last sync: whether the bitmap can be read now.
   [[gnu::noinline]] task<result<void>> read_bitmap_back();
-  bool remade_ = false; // all_used() wrote a sector of the bitmap
+  bool remade_ = false;   // all_used() wrote a sector of the bitmap
+  bool map_lost_ = false; // may_restore() could not read one
 
   // Repairing: clusters two sets claim, found by the survey.
   bool contested(std::uint32_t cluster) const noexcept {

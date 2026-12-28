@@ -143,6 +143,11 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
   root_.attributes = attr::directory;
   root_.first_cluster = l_.root_cluster;
   auto n = co_await chain_length(l_.root_cluster);
+  // To save files it is as long as it may be: a scan ends at the end mark, or where it needs the
+  // sector of the FAT that is lost, and then says so (load_or_pass()).
+  if (!n && n.error() == error::io && pass_over_ != nullptr)
+    n = static_cast<std::uint32_t>(
+        std::min<std::uint64_t>(max_dir_bytes >> l_.cluster_shift, l_.cluster_count));
   if (!n)
     co_return std::unexpected(n.error());
   if (std::uint64_t{*n} << l_.cluster_shift > max_dir_bytes)

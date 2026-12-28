@@ -103,7 +103,7 @@ task<result<void>> volume<D, CacheSectors>::answers(std::uint64_t lba) {
       co_await block::transfer(*dev_, block::direction::read, lba, 1, {memory(*slot), ss_});
   if (!filled)
     co_return std::unexpected(error::io);
-  if (lba == 0) {
+  if (lba == 0 || lba == 12) {
     const auto now = parse_boot_sector({memory(*slot), ss_}, ss_, dev_->geometry().block_count);
     if (!now || !same_volume(*now))
       co_return std::unexpected(error::io);

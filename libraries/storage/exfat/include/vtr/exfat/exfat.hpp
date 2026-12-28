@@ -333,8 +333,10 @@ public:
   //
   // A sector of a directory that cannot be read, the root's among them, is passed over, and its
   // files are out of reach: next() counts it in dir_cursor::damaged, so the list says that names
-  // may be missing, and a name that is not found then fails with io, not not_found. When the
-  // up-case table cannot be read, only the letters a to z are found in either case.
+  // may be missing, and a name that is not found then fails with io, not not_found. The same when
+  // the sector of the FAT that says how a directory goes on cannot be read: there is one FAT, and
+  // the directory ends there. When the up-case table cannot be read, only the letters a to z are
+  // found in either case.
   task<result<void>> mount_from_copies(D& dev, std::span<std::byte> cache,
                                        std::span<std::uint32_t> upcase) {
     if (dev_ == nullptr)
@@ -523,7 +525,8 @@ private:
   task<result<std::size_t>> victim();
   // A sector could not be read, and a repair goes on without it: first the device shows that it is
   // the sector, and that it still answers from the same medium (drive/detail/window.hpp), by a
-  // read of `lba`, which could be read before. Sector 0 has to be this volume's too, else io.
+  // read of `lba`, which could be read before. A boot sector (0, 12) has to be this volume's too,
+  // else io.
   [[gnu::noinline]] task<result<void>> answers(std::uint64_t lba);
   // Whether a boot region that was read now is of the volume that was mounted.
   [[nodiscard]] bool same_volume(const layout& now) const noexcept {
@@ -758,10 +761,11 @@ private:
 
   // load(), for a directory's scan. On a volume that was mounted to save files, a sector of the
   // directory that cannot be read is passed over: the cursor moves behind it, and the answer is
-  // false. The scan then drops the set that it was in.
+  // false. The scan then drops the set that it was in. Behind a sector of the FAT that cannot be
+  // read (kind::alloc) nobody knows how the directory goes on, and it ends.
   [[gnu::noinline]] task<result<bool>> load_or_pass(dir_cursor& c, std::uint64_t lba, kind k);
   // Moves the cursor behind the sector, when the device still answers from the same medium.
-  task<result<void>> pass_over(dir_cursor& c);
+  task<result<void>> pass_over(dir_cursor& c, kind of);
 
   // What a search is for: a name in any spelling, or without one any set at all.
   struct wanted {
@@ -838,7 +842,7 @@ private:
   volume_stats stats_{};
   // Null but on a volume of mount_from_copies(), so that a program without that call does not link
   // what it does.
-  task<result<void>> (volume::*pass_over_)(dir_cursor&) = nullptr;
+  task<result<void>> (volume::*pass_over_)(dir_cursor&, kind) = nullptr;
 };
 
 } // namespace vtr::exfat

@@ -28,14 +28,18 @@ task<result<bool>> checker<V, Fix>::allocated(std::uint32_t c) {
 
 template <class V, bool Fix>
 task<result<void>> checker<V, Fix>::all_used(std::uint32_t cluster, std::uint64_t lba) {
-  if (v.l_.from_backup) // nothing is written yet
-    co_return std::unexpected(error::io);
-  if (auto x = co_await v.answers(0); !x) // which every repair could read, or has restored
+  const bool may_write = !v.l_.from_backup; // else this is may_restore()'s look
+  // Every repair could read sector 0, or has restored it; the look before that, the backup.
+  if (auto x = co_await v.answers(may_write ? 0 : 12); !x)
     co_return x;
   auto s = co_await v.sector(lba, kind::alloc, V::access::overwrite);
   if (!s)
     co_return std::unexpected(s.error());
-  remade_ = true;
+  (may_write ? remade_ : map_lost_) = true;
+  if (!may_write) // it stays in the cache, and is never written
+    for (auto& entry : v.cache_)
+      if (entry.valid && entry.lba == lba)
+        entry.dirty = entry.fresh = false;
   const std::uint32_t bits_each = v.ss_ * 8, before = (cluster - 2) / bits_each * bits_each;
   for (std::uint32_t i = 0; i < bits_each && before + i < v.l_.cluster_count; ++i)
     (*s)[i / 8] |= static_cast<std::byte>(1u << (i % 8));
@@ -94,6 +98,10 @@ task<result<void>> checker<V, Fix>::may_restore() {
     co_return std::unexpected(x.error() == error::io ? error::io : error::reads_copy);
   // What no power cut leaves (README, "Crash consistency"): the disk is not the backup's.
   if (r.unallocated_in_use != 0 || r.invalid_directories != 0 || r.too_deep != 0)
+    co_return std::unexpected(error::reads_copy);
+  // Without a part of the bitmap the first of these was not asked of every cluster, so there may
+  // be nothing else either.
+  if (map_lost_ && !r.clean())
     co_return std::unexpected(error::reads_copy);
   co_return result<void>{};
 }

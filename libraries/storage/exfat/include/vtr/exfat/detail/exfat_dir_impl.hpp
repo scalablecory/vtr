@@ -302,9 +302,9 @@ task<result<bool>> volume<D, CacheSectors>::load_or_pass(dir_cursor& c, std::uin
   const auto loaded = co_await load(lba, k);
   if (loaded)
     co_return true;
-  if (pass_over_ == nullptr || k != kind::dir || loaded.error() != error::io)
+  if (pass_over_ == nullptr || loaded.error() != error::io)
     co_return std::unexpected(loaded.error());
-  auto passing = (this->*pass_over_)(c);
+  auto passing = (this->*pass_over_)(c, k);
   const auto passed = co_await std::move(passing);
   if (!passed)
     co_return std::unexpected(passed.error());
@@ -312,11 +312,12 @@ task<result<bool>> volume<D, CacheSectors>::load_or_pass(dir_cursor& c, std::uin
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::pass_over(dir_cursor& c) {
-  // The mount has read this one, to learn the root's length.
-  const auto same = co_await answers(l_.fat_sector(l_.root_cluster));
-  if (same)
+task<result<void>> volume<D, CacheSectors>::pass_over(dir_cursor& c, kind of) {
+  const auto same = co_await answers(l_.from_backup ? 12 : 0); // the one that the mount took
+  if (same) {
     c.index = (c.index | (ss_ / 32 - 1)) + 1;
+    c.done = of != kind::dir;
+  }
   co_return same;
 }
 
