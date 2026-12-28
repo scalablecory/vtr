@@ -277,6 +277,13 @@ TEST_CASE("fat unreadable: the second boot sector counts only when the first can
     fs f(d);
     CHECK(f.mount().error() == fat::error::io);
   }
+  { // It is one, of a volume that keeps its second one elsewhere: a file's bytes, or an old disk.
+    disk d(card);
+    d.media[6 * 512 + 50] = d.cache[6 * 512 + 50] = std::byte{7};
+    d.dev.fail_reads(0, 1);
+    fs f(d);
+    CHECK(f.mount().error() == fat::error::io);
+  }
   { // FAT16 has none; what stands in its sixth sector is a table.
     disk d(card_with_photos(4400));
     d.dev.fail_reads(0, 1);

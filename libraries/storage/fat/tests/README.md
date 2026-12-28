@@ -151,10 +151,11 @@ FAT12's sector 0, and 4096-byte sectors under blocks of 512 (the same).
 wrong. After whatever a program does with it (mount, repair, a new file, unmount) both
 files must be there: with a second FAT as the format left it, the first one's sector lost
 for a while and for good; with a card that a PC was writing; and with `ExtFlags` that name
-the second FAT, sector 0 lost. One case has a table of nine cards, each with the first
-FAT's first sector lost: two are as a cut leaves them and are repaired, seven have one
-sign that no cut leaves, and not a byte of them changes. The last one exchanges the card
-under a mounted volume, with one read that fails.
+the second FAT, sector 0 lost. One case has a table of eleven cards, each with the first
+FAT's first sector lost: two are as a cut leaves them and are repaired, nine have one sign
+that no cut leaves, and not a byte of them changes. In one the lost sector takes no write
+either, and the repair does nothing else. The last one exchanges the card under a mounted
+volume, with one read that fails.
 
 ## fat_torn_test
 

@@ -2,7 +2,7 @@
                          frames   reads writes flushes
 nothing                     240       0      0       0
 format a card of 8 MiB     2528      56     13       4
-mount                      2224      1      1       1
+mount                      2224       1      1       1
 unmount                    2496       0      1       1
 make a directory           3168       2      7       4
 open a new file in it      3936       2      0       0
@@ -12,5 +12,5 @@ write 64 KiB, sync         3584       2      4       4
 read 64 KiB                1536       3      0       0
 the next name in a list    1664       1      0       0
 remove the file            3296       3      1       1
-repair                    10560      41     0       0
+repair                    10560      41      0       0
 the volume: 536 bytes, and 4096 for its sectors

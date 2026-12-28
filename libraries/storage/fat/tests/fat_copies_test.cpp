@@ -14,6 +14,11 @@ using namespace vtr::fat::testing;
 using block::block_health;
 
 template <class F>
+auto repair(F& f, fat::repair_options how) {
+  std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
+  return wait(f.drive.dev, fat::repair(f.vol, std::span(bits), how));
+}
+template <class F>
 fat::result<fat::check_report> repair(F& f) {
   std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
   return wait(f.drive.dev, fat::repair(f.vol, std::span(bits)));
@@ -43,6 +48,7 @@ std::vector<std::byte> card_with_files() {
   REQUIRE(f.mount());
   REQUIRE(f.put("/film.bin", film()));
   REQUIRE(f.put("/note.txt", note()));
+  REQUIRE(f.mkdir("/more"));
   REQUIRE(f.unmount());
   return d.media;
 }
@@ -182,6 +188,13 @@ TEST_CASE("fat copies: the second table is taken when all is as a cut leaves it,
   static const auto entry = [](bytes_of bytes, unsigned number, std::uint32_t cluster) {
     return table(bytes, number).data() + std::size_t{cluster} * 4;
   };
+  // The last cluster of the chain that `from` is in: the film, the note and a directory follow
+  // each other.
+  static const auto end_from = [](bytes_of bytes, std::uint32_t from) {
+    while ((load_le32(entry(bytes, 1, from)) & 0x0fffffff) < 0x0ffffff8)
+      ++from;
+    return from;
+  };
   const damage all[] = {
       {"nothing else", true, [](bytes_of, health_of) {}},
       {"clusters taken by the sync that was cut, in 15 sectors", true,
@@ -213,10 +226,18 @@ TEST_CASE("fat copies: the second table is taken when all is as a cut leaves it,
        [](bytes_of bytes, health_of) { store_le32(entry(bytes, 1, 50), 0x0fffffff); }},
       {"a file that runs into another one", false,
        [](bytes_of bytes, health_of) {
-         std::uint32_t last = 100; // the film's last cluster, and the note's first one after it
-         while ((load_le32(entry(bytes, 1, last)) & 0x0fffffff) < 0x0ffffff8)
-           ++last;
+         const std::uint32_t last = end_from(bytes, 100); // the note begins behind the film
          store_le32(entry(bytes, 1, last), last + 1);
+       }},
+      {"a file that runs into a directory", false,
+       [](bytes_of bytes, health_of) {
+         const std::uint32_t last = end_from(bytes, end_from(bytes, 100) + 1);
+         store_le32(entry(bytes, 1, last), last + 1);
+       }},
+      {"a directory whose cluster is free by the second table", false,
+       [](bytes_of bytes, health_of) {
+         const std::uint32_t last = end_from(bytes, end_from(bytes, 100) + 1);
+         store_le32(entry(bytes, 1, last + 1), 0);
        }},
       {"a file whose clusters are free by the second table", false,
        [](bytes_of bytes, health_of) { store_le32(entry(bytes, 1, 50), 0); }},
@@ -271,6 +292,63 @@ TEST_CASE("fat copies: the copy of the boot sector does not know which table is 
   expect_no_other_bytes(d);
   use(d);
   CHECK(std::ranges::equal(table(d.media, 1), table(card, 1)));
+
+  // The dead table has the film's clusters in another order: every one is there, none in place.
+  std::ranges::copy(table(card, 1), table(card, 0).begin());
+  store_le32(table(card, 0).data() + std::size_t{10} * 4, 12);
+  store_le32(table(card, 0).data() + std::size_t{12} * 4, 11);
+  store_le32(table(card, 0).data() + std::size_t{11} * 4, 13);
+  expect_files(card);
+  std::ranges::copy(card, d.media.begin());
+  fs<> f(d);
+  REQUIRE(f.mount({.read_only = true}));
+  CHECK(f.get("/film.bin").error() == fat::error::reads_copy);
+  REQUIRE(f.unmount());
+
+  // Asked for by name, the boot sector is written over two equal tables only. Here one has a
+  // cluster more, as after a cut; which of them is the volume's, nobody knows.
+  std::ranges::copy(table(card, 1), table(card, 0).begin());
+  for (const unsigned number : {0u, 1u}) {
+    std::byte* const mark = table(card, number).data() + 4;
+    store_le32(mark, load_le32(mark) & ~0x08000000u);
+  }
+  store_le32(table(card, 0).data() + std::size_t{700} * 4, 0x0fffffff);
+  std::ranges::copy(card, d.media.begin());
+  REQUIRE(f.mount());
+  const auto mended = repair(f, {.from_copies = true});
+  REQUIRE(!mended);
+  CHECK(mended.error() == fat::error::reads_copy);
+  REQUIRE(f.unmount());
+  CHECK(d.media == card);
+}
+
+// The sector takes no write either. Nothing else that the repair would have done is done then.
+TEST_CASE("fat copies: a repair that cannot write the lost sector again changes nothing") {
+  std::vector<std::byte> card = card_with_files();
+  const fat::layout on = layout_of(card);
+  for (const unsigned number : {0u, 1u}) {
+    std::byte* const mark = table(card, number).data() + 4;
+    store_le32(mark, load_le32(mark) & ~0x08000000u);
+  }
+  // Something to repair: a part of a long name that belongs to no file, behind the last entry.
+  std::byte* slot = card.data() + on.cluster_sector(on.root_cluster) * 512;
+  while (*slot != std::byte{0})
+    slot += 32;
+  std::fill_n(slot, 32, std::byte{0xff});
+  slot[0] = std::byte{0x41};
+  slot[11] = std::byte{0x0f};
+  slot[12] = slot[26] = slot[27] = std::byte{0};
+  for (const bool bad : {true, false}) {
+    disk d(card, false);
+    if (bad)
+      d.dev.fail_reads(on.reserved + 5, 1); // the places of no file
+    fs<> f(d);
+    REQUIRE(f.mount());
+    const auto mended = repair(f);
+    CHECK_EQ(mended.has_value(), !bad);
+    CHECK_EQ(d.media == card, bad);
+    REQUIRE(f.unmount());
+  }
 }
 
 // A program holds the card mounted. Somebody takes it to a PC, which adds a photo, and puts it
