@@ -119,6 +119,7 @@ refused, not checked.
 - `club_door_runs`, `club_rush_runs`: the guide's programs. In the first, two people sign
   up under one name at the same time, and one member's line is damaged. No test has a
   member who leaves while a login is under way.
+- `tests/mutations.json` has the faults that these tests are known to find.
 
 ## Benchmarks
 
