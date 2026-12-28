@@ -10,7 +10,8 @@ time.home.arpa NXDOMAIN and pool.ntp.org as the run says:
 - "nxdomain": NXDOMAIN (RFC 1035 4.1.1, RCODE 3), with --dns-timeout-ms 60000 (the most
   the option takes; the answers come at once);
 - "servfail" and "refused": SERVFAIL (RCODE 2) and REFUSED (RCODE 5), which the resolver
-  takes as the server failing: each question asked again in the next round;
+  takes as the server failing: each question asked once, since the only server would say the
+  same again;
 - "silent": never;
 - "late": each answer LATE_FACTOR times the first round's wait after its question, so the
   answer to the first packet comes after the second was sent, and counts: AAAA no records
@@ -77,6 +78,7 @@ HTTPS_OFFSET = 363
 REFUSED_TIMEOUTS = ['9', '60001', '100000', 'abc', '']
 
 LOOKED_UP = [(LOCAL, TYPE_AAAA), (LOCAL, TYPE_A)]
+ONCE = LOOKED_UP + [(POOL, TYPE_AAAA), (POOL, TYPE_A)]
 TWICE = LOOKED_UP + [(POOL, TYPE_AAAA)] * 2 + [(POOL, TYPE_A)] * 2
 THRICE = LOOKED_UP + [(POOL, TYPE_AAAA)] * 3 + [(POOL, TYPE_A)] * 3
 LOCAL_FAILED = [('W', LOCAL, NXDOMAIN), ('W', LOCAL, NXDOMAIN)]
@@ -84,12 +86,11 @@ LOCAL_FAILED = [('W', LOCAL, NXDOMAIN), ('W', LOCAL, NXDOMAIN)]
 # pool.ntp.org, the port the process serves, its --dns-timeout-ms, the questions the
 # server must see, and the event log's dns lines (level, name, text).
 RUNS = [
-    ('nxdomain', '127.0.0.1', 'nxdomain', 8080, 60000,
-     LOOKED_UP + [(POOL, TYPE_AAAA), (POOL, TYPE_A)],
+    ('nxdomain', '127.0.0.1', 'nxdomain', 8080, 60000, ONCE,
      LOCAL_FAILED + [('W', POOL, NXDOMAIN), ('W', POOL, NXDOMAIN)]),
-    ('servfail', '127.0.0.2', 'servfail', 8081, TIMEOUT_MS, THRICE,
+    ('servfail', '127.0.0.2', 'servfail', 8081, TIMEOUT_MS, ONCE,
      LOCAL_FAILED + [('W', POOL, FAILED), ('W', POOL, FAILED)]),
-    ('refused', '127.0.0.3', 'refused', 8082, TIMEOUT_MS, THRICE,
+    ('refused', '127.0.0.3', 'refused', 8082, TIMEOUT_MS, ONCE,
      LOCAL_FAILED + [('W', POOL, FAILED), ('W', POOL, FAILED)]),
     ('silent', '127.0.0.4', 'silent', 8083, TIMEOUT_MS, THRICE,
      LOCAL_FAILED + [('W', POOL, TIMED_OUT), ('W', POOL, TIMED_OUT)]),

@@ -159,7 +159,19 @@ task<void> looks_later(machine_type& net, one_look& it, time::duration after) {
   it.over = true;
 }
 // So many lookups of a name that is broken for good, one after the other, and behind them, after
-// `then`, one of a good name. How that one ended, and the questions that were asked.
+// `then`, one of a good name. How that one ended.
+task<looked> looks_behind(machine_type& net, int broken, time::duration then = 0_s) {
+  std::vector<one_look> all(static_cast<std::size_t>(broken), one_look{"broken.example"});
+  all.push_back({"lab.example"});
+  for (std::size_t i = 0; i < all.size(); ++i)
+    net.loop().spawn(looks_later(
+        net, all[i], time::milliseconds(static_cast<int>(i)) + (i + 1 == all.size() ? then : 0_s)));
+  for (const one_look& each : all)
+    while (!each.over)
+      (void)co_await net.loop().sleep_for(10_ms);
+  co_return all.back().got;
+}
+// The same from the start on, with the questions that were asked.
 struct behind {
   looked good;
   unsigned questions = 0;
@@ -169,20 +181,7 @@ behind good_behind(int broken, time::duration then, time::duration up) {
   in.office.name_server.broken = "broken.example";
   in.office.name_server.mode = reply::server_failure;
   in.office.loop.spawn(line_comes_up(in, up));
-  const looked good = net::run(in.net, [&](auto& on) -> task<looked> {
-    return [](machine_type& net, int count, time::duration after) -> task<looked> {
-      std::vector<one_look> all(static_cast<std::size_t>(count), one_look{"broken.example"});
-      all.push_back({"lab.example"});
-      for (std::size_t i = 0; i < all.size(); ++i)
-        net.loop().spawn(looks_later(net, all[i],
-                                     time::milliseconds(static_cast<int>(i)) +
-                                         (i + 1 == all.size() ? after : 0_s)));
-      for (const one_look& each : all)
-        while (!each.over)
-          (void)co_await net.loop().sleep_for(10_ms);
-      co_return all.back().got;
-    }(on, broken, then);
-  });
+  const looked good = net::run(in.net, [&](auto& on) { return looks_behind(on, broken, then); });
   return {good, in.office.name_server.queries};
 }
 } // namespace
@@ -205,6 +204,29 @@ TEST_CASE("machine: a lookup that has asked less than the others has its turn be
   const behind told = good_behind(3, 13_s, 14_s);
   CHECK_EQ(told.good.code, dns::status::ok);
   CHECK(told.good.seconds < 8); // at the turn after some 20 s, and not at the last
+}
+
+TEST_CASE("machine: a lookup that has just failed again when another one shows that the line is up "
+          "asks once more") {
+  office_with_lab in;
+  in.office.name_server.hosts[2] = {.name = "two.example", .address = net::testing::addr(78)};
+  in.office.name_server.mode = reply::server_failure;
+  in.office.loop.spawn(line_comes_up(in, 22_s));
+  const auto told = net::run(in.net, [](auto& on) -> task<std::array<looked, 2>> {
+    return [](machine_type& net) -> task<std::array<looked, 2>> {
+      // The first asked after some 20 s, and its failure is held until some 36 s.
+      std::array<one_look, 2> both{one_look{"lab.example"}, one_look{"two.example"}};
+      net.loop().spawn(looks_later(net, both[0], 0_s));
+      net.loop().spawn(looks_later(net, both[1], 23_s));
+      for (const one_look& each : both)
+        while (!each.over)
+          (void)co_await net.loop().sleep_for(10_ms);
+      co_return std::array{both[0].got, both[1].got};
+    }(on);
+  });
+  CHECK_EQ(told[0].code, dns::status::ok);
+  CHECK(told[0].seconds < 25);
+  CHECK_EQ(told[1].code, dns::status::ok);
 }
 
 TEST_CASE("machine: a name server's line that comes up after the last question, some 36 s after "
@@ -319,29 +341,63 @@ TEST_CASE("machine: in another network its name server's line may not be up yet 
   }
 }
 
-TEST_CASE("machine: a lookup that waits for a name server's line ends when the cable is out for "
+TEST_CASE("machine: lookups that wait for a name server's line after a network whose name server "
+          "never could say have their turns as in the first") {
+  for (const int broken : {1, 5, 12}) {
+    office_with_lab in;
+    in.office.name_server.broken = "broken.example";
+    in.office.name_server.mode = reply::server_failure;
+    const auto told = net::run(in.net, [&in, broken](auto& on) -> task<looked> {
+      return [](machine_type& net, office_with_lab& all, int count) -> task<looked> {
+        const looked before = co_await looks_up(net, "lab.example");
+        CHECK_EQ(before.code, dns::status::server_failure);
+        net.card().unplug();
+        (void)co_await net.loop().sleep_for(15_s);
+        net.card().plug_in();
+        all.office.loop.spawn(line_comes_up(all, 30_s));
+        (void)co_await net.loop().sleep_for(1_s); // until the machine has seen it
+        co_return co_await looks_behind(net, count);
+      }(on, in, broken);
+    });
+    CHECK_EQ(told.code, dns::status::ok);
+    CHECK(told.seconds > 28);
+  }
+}
+
+TEST_CASE("machine: lookups that wait for a name server's line all end when the cable is out for "
           "longer than anybody waits for one") {
   office_with_lab in;
   in.office.name_server.mode = reply::server_failure;
-  const auto told = net::run(in.net, [&in](auto& on) -> task<looked> {
-    return [](machine_type& net, office_with_lab& all) -> task<looked> {
-      const auto carried = [](machine_type& at, office_with_lab& of) -> task<double> {
-        (void)co_await at.loop().sleep_for(9_s);
-        at.card().unplug();
-        (void)co_await at.loop().sleep_for(60_s);
-        of.office.name_server.mode = reply::answer;
-        at.card().plug_in();
-        co_return 0;
-      };
-      const auto [first, unused] =
-          co_await when_all(looks_up(net, "lab.example"), carried(net, all));
-      (void)unused;
-      co_return first;
-    }(on, in);
+  std::vector<one_look> all(5, one_look{"lab.example"});
+  net::run(in.net, [&all](auto& on) -> task<void> { // it waits for whatever is spawned
+    return [](machine_type& net, std::vector<one_look>& looks) -> task<void> {
+      for (one_look& each : looks)
+        net.loop().spawn(looks_later(net, each, 0_s));
+      (void)co_await net.loop().sleep_for(9_s);
+      net.card().unplug();
+    }(on, all);
   });
-  // Nobody waits for a cable that is out for ten seconds; a question may be out just then.
-  CHECK_EQ(told.code, dns::status::no_servers);
-  CHECK(told.seconds < 23);
+  for (const one_look& each : all) {
+    CHECK_EQ(each.got.code, dns::status::no_servers);
+    // The cable is waited for until some 19 s after the start, and then a question may be out.
+    CHECK(each.got.seconds < 23);
+  }
+}
+
+TEST_CASE("machine: a lookup that waits for a name server's line when the machine leaves ends") {
+  office_with_lab in;
+  in.office.name_server.mode = reply::server_failure;
+  one_look left{"lab.example"};
+  net::run(in.net, [&left](auto& on) -> task<void> {
+    return [](machine_type& net, one_look& it) -> task<void> {
+      start_detached(looks_later(net, it, 0_s)); // for a spawned one the machine would stay
+      (void)co_await net.loop().sleep_for(13_s); // its next turn is some 20 s after the start
+    }(on, left);
+  });
+  in.office.run_for(1_s);
+  CHECK(left.over);
+  CHECK_EQ(left.got.code, dns::status::no_servers);
+  CHECK(left.got.seconds < 14);
 }
 
 TEST_CASE("machine: a pool of servers with IPv6 addresses does not wait for an IPv4 one") {

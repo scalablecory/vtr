@@ -210,22 +210,16 @@ private:
   void check_place(const io::ipv6_address& at) const;
 
   // A lookup whose name servers could not say, before any has said anything in this network. Such
-  // lookups ask again one at a time, who has asked least first, and all together at the last turn
-  // that is within the machine's patience: a name that is broken for good is then in nobody's
-  // way. One that ends, or is destroyed, is off the list.
+  // lookups ask again in turn, who has asked least first, and all together at the last turn that is
+  // within the machine's patience: a name that is broken for good is then in nobody's way. The
+  // list has those that wait; one that asks, ends or is destroyed is off it.
   struct name_turn : auto_unlink_hook {
-    bool asking = false;
     std::uint8_t turns = 0; // that it had
   };
-  [[nodiscard]] const name_turn* next_to_ask() noexcept; // nullptr while one is asking
+  [[nodiscard]] const name_turn* next_to_ask() noexcept; // nullptr when nobody waits
   enum class name_retry : std::uint8_t { stopped, believed, now };
   task<name_retry> ask_names_again(name_turn& mine, time::instant held_until,
                                    io::cancel_token stop);
-  static void leave_name_turns(name_turn& mine) noexcept {
-    if (mine.linked())
-      intrusive_list<name_turn>::erase(mine);
-    mine.asking = false;
-  }
   void begin_with_names() noexcept;
 
   machine_config config_;
@@ -344,7 +338,6 @@ private:
           this->flush();
       }
     } while (again);
-    machine_->leave_name_turns(turn);
     // An address that cannot be used yet is not given yet: who gets it connects at once, with
     // less patience than a DHCP server needs.
     if (found.code == dns::status::ok && found.count != 0 && to_connect) {

@@ -450,12 +450,9 @@ void machine<Card>::begin_with_names() noexcept {
 template <machine_card Card>
 auto machine<Card>::next_to_ask() noexcept -> const name_turn* {
   const name_turn* least = nullptr;
-  for (const name_turn& each : name_turns_) {
-    if (each.asking)
-      return nullptr;
+  for (const name_turn& each : name_turns_)
     if (least == nullptr || each.turns < least->turns)
       least = &each;
-  }
   return least;
 }
 
@@ -470,37 +467,32 @@ auto machine<Card>::ask_names_again(name_turn& mine, time::instant held_until,
   const std::uint32_t here = network_;
   const time::instant rested = loop_->now() + detail::machine_name_pause;
   const bool has_a_turn = !last_name_turn_;
-  leave_name_turns(mine);
   name_turns_.push_back(mine);
   next_name_question_ = std::max({next_name_question_, held_until, rested});
   for (; !stop.requested(); (void)co_await loop_->sleep_for(detail::machine_look_period, stop)) {
     const time::instant now = loop_->now();
-    const bool elsewhere = network_ != here || phase_ != phase::working || given_up_on_cable();
-    if (elsewhere || (names_heard_ && now >= rested)) {
-      leave_name_turns(mine);
-      co_return name_retry::now;
+    // The network is another one also when nobody waits for the cable any more.
+    const bool elsewhere = network_ != here || phase_ != phase::working;
+    if (next_name_question_ - asking_since_ > config_.patience) // nobody has a later turn
+      last_name_turn_ = true;
+    bool asks = elsewhere || (names_heard_ ? now >= rested : last_name_turn_ && has_a_turn);
+    if (!asks && !names_heard_) {
+      if (last_name_turn_)
+        break;
+      if (now >= next_name_question_ && next_to_ask() == &mine) {
+        asks = true;
+        ++mine.turns;
+        name_pause_ = name_pause_ * 2;
+        next_name_question_ = now + name_pause_;
+      }
     }
-    if (names_heard_)
-      continue;
-    if (last_name_turn_ && has_a_turn) {
-      mine.asking = true;
-      co_return name_retry::now;
-    }
-    const name_turn* const next = next_to_ask();
-    if (next == nullptr) // while another asks, its answer decides for all
-      continue;
-    if (next_name_question_ - asking_since_ > config_.patience) // as after the last turn
-      co_return name_retry::believed;
-    if (next == &mine && now >= next_name_question_) {
-      mine.asking = true;
-      ++mine.turns;
-      name_pause_ = name_pause_ * 2;
-      next_name_question_ = now + name_pause_;
-      last_name_turn_ = next_name_question_ - asking_since_ > config_.patience;
+    if (asks) {
+      intrusive_list<name_turn>::erase(mine);
       co_return name_retry::now;
     }
   }
-  co_return name_retry::stopped;
+  intrusive_list<name_turn>::erase(mine);
+  co_return stop.requested() ? name_retry::stopped : name_retry::believed;
 }
 
 // --- connections and sockets --------------------------------------------------------------------
