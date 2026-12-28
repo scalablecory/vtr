@@ -24,6 +24,8 @@
                                                      (lint, deps and the link probe once); one
                                                      that likely takes over 20 minutes needs
                                                      --yes, or fewer components
+  tools/check.py gate  --price COMPONENT[,COMPONENT...]
+                                                     what it would take, and nothing runs
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: what takes seconds of it
@@ -2152,6 +2154,9 @@ def main():
                    help='run the tests of a component even when they passed on these same files')
     g.add_argument('--yes', action='store_true',
                    help='run also when the estimate is over the 20 minutes for the end of a batch')
+    g.add_argument('--price', action='store_true',
+                   help='say what the gate would take and which steps it would leave out, and run '
+                        'nothing')
     pre = sub.add_parser('precheck', help='before a gate, in about a minute: what takes seconds '
                          'of what it checks, and the commands for the rest')
     pre.add_argument('component', help='directory name; several separated by commas')

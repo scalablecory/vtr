@@ -300,7 +300,8 @@ def cmd_precheck(args):
     dirs = gate.gated_dirs(names)
     missing = [n for n in names if not dirs[n]]
     if missing or not names:
-        print('[FAIL] no component %s' % ', '.join(repr(n) for n in missing or ['']))
+        print('\n'.join(['[FAIL] no component %s' % ', '.join(repr(n) for n in missing or [''])] + [
+            line for n in missing for line in gate.tool_tests(n)]))
         return check.DID_NOT_RUN
     looked = early_checks.Looked()
     failed = prechecks(names, dirs, gate.main_name(), False, any(

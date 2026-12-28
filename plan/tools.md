@@ -2867,26 +2867,27 @@ Done:
 ## N. Other tools
 
 - [ ] **N163.** From the self-review of a test that finds its seed (2026-12-27).
-  - [ ] `check.py gate` passes when each mutation entry of the branch has a verdict, also
-    one of older code, and does not say how many are of older code; a line in its summary
-    with `mutate.py --skip-proven` would.
+  - [x] A `check.py gate` whose tests passed counts the branch's mutation entries that
+    were killed at older code alone, and prints the command for exactly these. An entry
+    run by a command counts as old after any change of the tree, which the line says.
+    (Tools batch 25, 2026-12-27.)
   - [ ] `tools/traces.py --base REV`: builds the simulated tests at REV and here, runs
     both with `VTR_TRACE_OUT`, and prints "N worlds in M programs, K programs differ",
     each with how many of its worlds. A program that differs from itself from one start to
     the next is named as that. It was a scratch script of 40 lines and 18 minutes with 8
     jobs; it is the proof for any change to the simulator, the executor or a clock.
-  - [ ] `tools/more_seeds.py FILE:LINE --seeds 300`: runs a test's loop over seeds in a
+  - [x] `tools/more_seeds.py FILE:LINE --seeds 300` runs a test's loop over seeds in a
     changed copy, each seed in a process of its own, and lists the seeds that fail with
     the first line of each. By hand it took three tries: a loop without braces, a build
-    that failed and old programs that ran in its place. 5 of 19 loops failed. Once a loop
-    is a `sim::search` it needs only the number.
-  - [ ] `check.py gate testing` says that there is no such component, and not what does
-    test `tools/testing`: its tests' names, on windows-clang too, and
-    `affected-tests` of its headers.
-- [ ] **N162.** From the self-review of tools batch 24 (2026-12-27).
-  - [ ] `check.py gate NAME --price` says what the gate would take, and runs nothing.
-  - [ ] `tools/gate.py`'s steps are a table, before another step is added: each is now
-    named in some eight places of `cmd_gate`.
+    that failed and old programs that ran in its place. It takes 96 of the tree's 99 such
+    loops; the other three count in another way. (Tools batch 25, 2026-12-27.)
+  - [x] `check.py gate testing`, and `precheck`, say what tests a tool of that name: its
+    tests, on windows-clang too, the tool tests of its name, and `affected-tests` of its
+    headers. (Tools batch 25, 2026-12-27.)
+- [x] **N162.** From the self-review of tools batch 24 (tools batch 25, 2026-12-27).
+  - [x] `check.py gate NAME --price` says what the gate would take, and runs nothing.
+  - [x] The steps that a gate makes once for all its components are one table,
+    `gate_checks.shared_steps`; each was named in some eight places of `cmd_gate`.
 - [x] **N160.** What tools batch 24 found silent and left (2026-12-27). Unknown names and
   options given twice were tried on `check.py`, `footprint.py`, `mutate.py`, `merge.py`
   and `usage.py`; these four remained. (Tools batch 25, 2026-12-27.)

@@ -8,6 +8,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -25,6 +26,7 @@ import early_checks  # noqa: E402
 import gate  # noqa: E402
 import gate_checks  # noqa: E402
 import gate_fakes  # noqa: E402
+import listing  # noqa: E402
 import probe_checks  # noqa: E402  what the release check reads as evidence
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
@@ -423,6 +425,51 @@ class HeaderSet(gate_fakes.Alone):
             args.component = 'nothing'
             self.assertEqual(gate.cmd_gate(args), 1)
         self.assertIn("no component 'nothing'", out.getvalue())
+        self.assertNotIn('is a tool', out.getvalue())
+
+    def test_a_tool_s_name_is_refused_with_what_tests_the_tool(self):
+        tree = tempfile.TemporaryDirectory()
+        self.addCleanup(tree.cleanup)
+        root = os.path.realpath(tree.name)
+        for path in ('tools/kit/CMakeLists.txt', 'tools/kit/include/vtr/kit/a.hpp',
+                     'tools/kit/include/vtr/kit/b.hpp', 'tools/tests/test_plain_one.py',
+                     'tools/plain/x.py', 'tools/bare/x.py'):
+            os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+            with open(os.path.join(root, path), 'w', encoding='utf-8') as f:
+                f.write(path)
+        subprocess.run(['git', 'init', '-q', root], check=True)
+        dirs = {'linux-gcc': {'kit_test': 'tools/kit', 'x_test': 'tools/kitchen'},
+                'windows-clang': {'kit_test': 'tools/kit', 'kit_win': 'tools/kit'}}
+
+        def refused(name, changed=()):
+            out = io.StringIO()
+            with patch.object(gate, 'ROOT', root), \
+                    patch.object(listing, 'dirs_of_tests', side_effect=dirs.get), \
+                    patch.object(check, 'absent_here', side_effect='windows-clang'.__eq__), \
+                    patch.object(gate, 'changed_since_main', return_value=set(changed)), \
+                    contextlib.redirect_stdout(out):
+                status = gate_checks.cmd_precheck(argparse.Namespace(component=name))
+            self.assertEqual(status, check.DID_NOT_RUN)
+            return out.getvalue().splitlines()[1:]
+        self.assertEqual(refused('kit'), [
+            '  tools/kit is a tool, without a gate. What tests it, and what its headers reach:',
+            '    tools/check.py test -p linux-gcc,linux-clang kit_test',
+            '    tools/check.py test -p windows-clang kit_test,kit_win (its toolchain is not '
+            'installed here)',
+            '    tools/check.py affected-tests --names vtr/kit/a.hpp,vtr/kit/b.hpp'])
+        self.assertTrue(refused('kit', ['tools/kit/include/vtr/kit/b.hpp'])[-1].endswith(
+            '--names vtr/kit/b.hpp'))
+        self.assertEqual(refused('plain'), [
+            '  tools/plain is a tool, without a gate. What tests it:',
+            '    python3 -m unittest tools/tests/test_plain_one.py'])
+        self.assertEqual(refused('bare'), [
+            '  tools/bare is a tool, without a gate, and no test has its name'])
+        self.assertEqual(refused(''), [])
+        # The gate says it too.
+        with patch.object(gate, 'tool_tests', return_value=['  that line']), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(gate.cmd_gate(argparse.Namespace(component='nosuch')), 1)
+        self.assertIn('\n  that line\n', out.getvalue())
 
     def test_its_tests_are_the_covering_components_on_the_hosted_presets(self):
         out = io.StringIO()
