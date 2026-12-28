@@ -12,8 +12,10 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <grp.h>
 #include <linux/fs.h>
 #include <optional>
+#include <pwd.h>
 #include <set>
 #include <span>
 #include <string>
@@ -25,6 +27,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/secrets/error.hpp>
 #include <vtr/secrets/system.hpp>
@@ -37,7 +40,7 @@ namespace {
 
 // What the calls below do: `failing` fails with `why` the `at`-th time, or each time for 0.
 struct plan {
-  std::string_view failing;
+  std::string_view failing = {};
   int why = 0;
   int at = 0;
   bool then_die = false;     // instead of failing, the program is killed there
@@ -50,7 +53,20 @@ struct plan {
   std::set<::ino_t> of_root = {};
   // The group of all files and folders, in which the program is not alone.
   std::optional<::gid_t> group = {};
+  std::set<::ino_t> of_another = {}; // these are another user's
+  // What the lists of names say of the program's user and of any group; without it, neither has a
+  // name.
+  struct names {
+    ::gid_t users_group = 0;
+    std::string group = {};
+    std::vector<std::string> people = {}; // the group's
+  };
+  std::optional<names> known_names = {};
+  // Whether a folder or a file has a list of further people, which shows as the group's rights.
+  bool list_on_folder = false;
+  bool list_on_file = false;
   std::function<void()> before_name = {}; // runs when a new file is about to get its name
+  std::function<void()> after_open = {};  // runs when the first file or folder is open
 };
 plan now;
 
@@ -59,6 +75,8 @@ int look(int from, const char* path, struct ::stat* out, int how) {
   const auto done = static_cast<int>(::syscall(SYS_newfstatat, from, path, out, how));
   if (done == 0 && now.as_root && now.of_root.contains(out->st_ino))
     out->st_uid = 0;
+  if (done == 0 && now.of_another.contains(out->st_ino))
+    out->st_uid = 54'321;
   if (done == 0 && now.group)
     out->st_gid = *now.group;
   return done;
@@ -97,7 +115,41 @@ int open(const char* path, int how, ...) {
   if (made >= 0 && now.as_root && (how & O_CREAT) != 0 &&
       look(made, "", &about, AT_EMPTY_PATH) == 0)
     now.of_root.insert(about.st_ino);
+  if (made >= 0 && now.after_open)
+    std::exchange(now.after_open, nullptr)();
   return made;
+}
+// What an optimizing GCC calls in the place of an open without a mode.
+int __open_2(const char* path, int how) { return open(path, how); }
+int getpwuid_r(::uid_t, ::passwd* out, char*, std::size_t, ::passwd** found) {
+  static char name[] = "me";
+  *found = now.known_names ? out : nullptr;
+  if (now.known_names) {
+    out->pw_name = name;
+    out->pw_gid = now.known_names->users_group;
+  }
+  return 0;
+}
+int getgrgid_r(::gid_t, ::group* out, char*, std::size_t, ::group** found) {
+  static std::vector<char*> people;
+  *found = now.known_names ? out : nullptr;
+  if (now.known_names) {
+    people.clear();
+    for (std::string& one : now.known_names->people)
+      people.push_back(one.data());
+    people.push_back(nullptr);
+    out->gr_name = now.known_names->group.data();
+    out->gr_mem = people.data();
+  }
+  return 0;
+}
+::ssize_t getxattr(const char*, const char*, void*, std::size_t) noexcept {
+  errno = ENODATA;
+  return now.list_on_folder ? 44 : -1;
+}
+::ssize_t fgetxattr(int, const char*, void*, std::size_t) noexcept {
+  errno = ENODATA;
+  return now.list_on_file ? 44 : -1;
 }
 ::uid_t geteuid() noexcept {
   return now.as_root ? 0 : static_cast<::uid_t>(::syscall(SYS_geteuid));
@@ -234,6 +286,27 @@ TEST_CASE("secrets linux calls: the folder goes to the disk before a secret is g
   // A disk that has no such call for a folder has nothing to say.
   now = {.failing = "fsync folder", .why = EINVAL};
   CHECK_EQ(read_or_make(path, "x"), "second");
+  // Nor does a folder that this user may put files in and not list.
+  now = {};
+  REQUIRE(::chmod(at.path.c_str(), 0300) == 0);
+  CHECK_EQ(read_or_make(path, "x"), "second");
+  CHECK_EQ(read_or_make(at / "d.key", "fourth"), "fourth");
+  REQUIRE(::chmod(at.path.c_str(), 0700) == 0);
+}
+
+TEST_CASE("secrets linux calls: the folders of a program's place go to the disk too") {
+  const directory at;
+  const auto flushed_in = [&](const char* data) {
+    REQUIRE(::setenv("HOME", at.path.c_str(), 1) == 0);
+    REQUIRE((data != nullptr ? ::setenv("XDG_DATA_HOME", data, 1) : ::unsetenv("XDG_DATA_HOME")) ==
+            0);
+    now = {};
+    (void)secrets::path_for("program", "a.key");
+    return now.folders_flushed;
+  };
+  CHECK_EQ(flushed_in(at.path.c_str()), 1);
+  CHECK_EQ(flushed_in(nullptr), 3); // .local, share and the program's
+  CHECK_EQ(flushed_in(nullptr), 3); // whoever made them may have ended before that
 }
 
 TEST_CASE("secrets linux calls: a signal in between changes nothing") {
@@ -362,6 +435,13 @@ TEST_CASE("secrets linux calls: the administrator is led nowhere by another user
   CHECK(secrets::read(theirs + "/link")->others_can_write == secrets::known::yes);
   CHECK(secrets::read(theirs + "/link")->others_can_read == secrets::known::no);
   CHECK(secrets::read(theirs + "/link")->because == error::folder_is_open);
+  // Also when the user takes the link away as soon as it has led the administrator.
+  now.after_open = [&] { (void)::unlink((theirs + "/link").c_str()); };
+  const auto led = secrets::read(theirs + "/link");
+  REQUIRE(led.has_value());
+  CHECK(led->others_can_write == secrets::known::yes);
+  CHECK(led->because == error::folder_is_open);
+  REQUIRE(::symlink((ours + "/known").c_str(), (theirs + "/link").c_str()) == 0);
   // Also on the way, and to nothing.
   REQUIRE(::symlink((theirs + "/link").c_str(), (ours + "/first").c_str()) == 0);
   refused(ours + "/first");
@@ -410,6 +490,14 @@ TEST_CASE("secrets linux calls: the volume of a container, whose group is meant"
   secrets::replace(path, bytes_of("second"), with_group);
   secrets::make(at / "b.key", bytes_of("x"), with_group);
   CHECK_EQ(got(), "second");
+  // Further people on a list are not that group.
+  REQUIRE(::chmod(path.c_str(), 0660) == 0);
+  now.list_on_file = true;
+  refused(error::given_to_others);
+  now.list_on_file = false;
+  now.list_on_folder = true;
+  refused(error::folder_is_open);
+  now.list_on_folder = false;
   // Everybody else is another all the same.
   REQUIRE(::chmod(path.c_str(), 0664) == 0);
   refused(error::others_can_use);
@@ -418,6 +506,49 @@ TEST_CASE("secrets linux calls: the volume of a container, whose group is meant"
   refused(error::folder_is_open);
   CHECK(refusal_of([&] { secrets::replace(path, bytes_of("x"), with_group); }) ==
         error::folder_is_open);
+}
+
+TEST_CASE("secrets linux calls: a group is one's own when nobody else is in it") {
+  const directory at;
+  const std::string path = at / "a.key";
+  REQUIRE(::chmod(at.path.c_str(), 0775) == 0);
+  constexpr ::gid_t folders = 54'321;
+  struct row {
+    plan::names names;
+    bool own;
+  };
+  const std::vector<row> rows{
+      {{folders, "me", {}}, true},         {{folders, "me", {"me"}}, true},
+      {{folders, "me", {"other"}}, false}, {{folders, "me", {"me", "other"}}, false},
+      {{folders, "users", {}}, false},     {{100, "me", {}}, false}};
+  for (const row& one : rows) {
+    now = {.group = folders, .known_names = one.names};
+    if (one.own)
+      CHECK_EQ(read_or_make(path, "mine"), "mine");
+    else
+      CHECK(refusal_of([&] { (void)read_or_make(path, "x"); }) == error::folder_is_open);
+  }
+  // Further people on a list show as this group.
+  now = {.group = folders, .known_names = rows[0].names, .list_on_folder = true};
+  CHECK(refusal_of([&] { (void)read_or_make(path, "x"); }) == error::folder_is_open);
+  // Where neither has a name, equal numbers have to do.
+  now = {.group = static_cast<::gid_t>(::geteuid())};
+  CHECK_EQ(read_or_make(path, "x"), "mine");
+  now = {.group = folders};
+  CHECK(refusal_of([&] { (void)read_or_make(path, "x"); }) == error::folder_is_open);
+}
+
+TEST_CASE("secrets linux calls: another user's folder keeps no secret of ours") {
+  const directory at;
+  const std::string path = at / "a.key";
+  CHECK_EQ(read_or_make(path, "mine"), "mine");
+  struct ::stat about{};
+  REQUIRE(::stat(at.path.c_str(), &about) == 0);
+  now.of_another.insert(about.st_ino);
+  CHECK(refusal_of([&] { (void)read_or_make(path, "x"); }) == error::folder_is_open);
+  CHECK(refusal_of([&] { (void)read_or_make(at / "b.key", "x"); }) == error::folder_is_open);
+  CHECK(secrets::read(path)->others_can_write == secrets::known::yes);
+  CHECK_EQ(at.files(), 1u);
 }
 
 TEST_CASE("secrets linux calls: the administrator's program works in a user's home") {

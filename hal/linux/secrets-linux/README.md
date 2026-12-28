@@ -73,10 +73,12 @@ that knows no second name for a file.
   its own), folders, links, a full disk, a disk that does not write, a kernel without
   `renameat2`, programs and threads at once, the lock, and a pseudo-terminal with a
   person's keys: nothing shown, Ctrl-C, several lines pasted, a pipe.
-- `secrets_linux_calls_test` (10 cases): the administrator and another user's link, a
-  volume's group, a sweep at the wrong moment; the calls that reach the system, counted,
-  failing and the last one of a program that is killed: the folder's flush before a secret
-  is given out, signals, a container that forbids `renameat2`, a disk without locks.
+- `secrets_linux_calls_test` (13 cases): the administrator and another user's link,
+  another user's folder, whose a group is, access lists, a volume's group, a sweep at the
+  wrong moment; the calls that reach the system, counted, failing and the last one of a
+  program that is killed: the folders' flush before a secret is given out, signals, a
+  container that forbids `renameat2`, a disk without locks.
+- `tests/mutations.json` has the faults that these tests are known to find.
 - **Not tested**: a power cut on a real disk; `secrets_test` has it over a disk in memory.
 
 ## Benchmarks

@@ -589,8 +589,14 @@ int asks(std::wstring_view what) {
 }
 const int asked = [] {
   const std::wstring_view line = ::GetCommandLineW();
-  if (const std::size_t at = line.rfind(L"--asks"); at != line.npos)
-    ::ExitProcess(static_cast<UINT>(asks(line.substr(at))));
+  if (const std::size_t at = line.rfind(L"--asks"); at != line.npos) {
+    const HANDLE keys = ::GetStdHandle(STD_INPUT_HANDLE);
+    DWORD before = 0, after = 0;
+    (void)::GetConsoleMode(keys, &before);
+    const int became = asks(line.substr(at));
+    (void)::GetConsoleMode(keys, &after);
+    ::ExitProcess(before == after ? static_cast<UINT>(became) : 15u); // the next program's too
+  }
   return 0;
 }();
 

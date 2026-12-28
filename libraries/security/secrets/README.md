@@ -112,6 +112,7 @@ change together: keep both in one file, as [`x509`](../x509/USAGE.md)'s device d
   disks, programs at once, a terminal.
 - `secrets_first_runs`, `secrets_token_runs`: the guide's programs, started as a person
   does, and on Linux watched at each call of the system for the rights of the file.
+- `tests/mutations.json` has the faults that these tests are known to find.
 
 ## Benchmarks
 
