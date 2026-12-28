@@ -391,6 +391,7 @@ replacing an existing name, TRIM.
   and a cut in the next try costs no other file.
 - `exfat_unreadable_test` (5 cases): point 14. Cuts on a drive that cannot read what they
   tore, found by `sim::search`, and boot regions and bitmaps that stay bad.
+- `exfat_copies_test` (3 cases): point 14, what the backup must not do.
 - `exfat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `exfat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `exfat_repair_check_test`).
