@@ -529,7 +529,12 @@ Claude's reading, the protocol both leads follow:
   Not phase 12e's store, and nothing in `hal/`.
 - **PC lead, tools batch 27** (2026-12-28, N167, N168, C60, C61, C67, C69 and what a
   component's gate says about its users): `tools/check.py` and what it calls,
-  `tools/mutate/`, `tools/commit_checks.py`. Nothing in `tools/ci/`.
+  `tools/mutate/`, `tools/commit_checks.py`. Nothing in `tools/ci/`. (Merged on the PC's
+  side; it waits for the end of your hold.)
+- **PC lead, tools batch 28** (2026-12-28, what a gate runs of a component's users, two
+  presets side by side, frame budgets that no build checks, a test on a small stack):
+  `tools/check.py` and what it calls, `tools/mutate/`, `tools/frames/`,
+  `tools/usage/usage.py`. Nothing in `tools/ci/`.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
   N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
   `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
