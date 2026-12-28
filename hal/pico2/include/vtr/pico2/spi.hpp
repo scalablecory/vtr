@@ -13,8 +13,13 @@
 // compiler refuses what does not fit. A program has one bus on each block at the most.
 //
 // A chip select is any GPIO, one for each chip on the bus: `spi<18, 19, 16, 17, 20>`. It is high,
-// so that the chip is not asked, whenever nobody decides (rest.hpp). Before the start-up runs only
-// a resistor to 3.3 V keeps it so.
+// so that the chip is not asked, whenever nobody decides (rest.hpp). **Before the start-up runs it
+// is low**: a pad has its pull-down on after a reset (the RP2350's data sheet, Table 885). Then
+// every chip on the bus is selected, and hears no clock. For a chip that must not be, a resistor
+// of 10 kOhm from its select to 3.3 V is stronger, and many boards have one.
+//
+// A chip that starts slowly and then bears more gets its new clock with
+// `flash.rate(20'000'000)`.
 //
 // A display that only listens needs no MISO, a sensor that only tells no MOSI: `no_pin` in its
 // place. What is read without a MISO is zeros.
@@ -24,6 +29,10 @@
 //
 // SPI has no answer that says that a chip is there: `spi::silent` tells whether the bytes look
 // like those of none. MISO is pulled up, so that they are ones then.
+//
+// **Not for an SD card.** While the program reads, MOSI sends zeros, and a card wants ones; a
+// transaction has 64 bytes, and a card's block 512; and a card wants 74 clocks before it is
+// selected for the first time, which this bus cannot give.
 #pragma once
 
 #include <cstdint>
@@ -118,6 +127,23 @@ struct spi_t : wiring {
       std::uint32_t number_;
     };
 
+    // What chip() gives: an spi::chip whose clock can change.
+    class wired_chip : public vtr::spi::attached_chip<typename controller_type::device_type,
+                                                      vtr::paged_buffer_pool<>> {
+      using attached =
+          vtr::spi::attached_chip<typename controller_type::device_type, vtr::paged_buffer_pool<>>;
+
+    public:
+      explicit wired_chip(attached&& from) noexcept : attached(std::move(from)) {}
+      // From the next call on the chip bears `max_hz`, as chip() has it: a rate below 10,000 Hz
+      // panics. So does a chip that was moved from.
+      void rate(std::uint32_t max_hz) noexcept {
+        check_rate(max_hz);
+        if (!this->device().rate(max_hz))
+          vtr::panic("pico2: a rate for an SPI chip that was moved from");
+      }
+    };
+
     explicit part(const Chip& chip) noexcept
         : gpio_(detail::gpio_of(chip)),
           driver_(chip.at(second ? rp2350::base::spi1 : rp2350::base::spi0),
@@ -133,20 +159,22 @@ struct spi_t : wiring {
     // outlives it.
     //
     // `max_hz` is the fastest clock that the chip bears, from its data sheet. The bus runs at the
-    // next rate below it, and at 75 MHz at the most. Loose wires want less, some 1,000,000. The
-    // mode is in the data sheet too: most chips take mode 0.
+    // next rate below it. The fastest is 75 MHz, half of the processor's clock; the RP2350's data
+    // sheet says so (12.3.4.4: a prescaler of 2), and in the same place calls 70.5 Mb/s the most.
+    // Loose wires want less, some 1,000,000. The mode is in the data sheet too: most chips take
+    // mode 0.
     //
-    // Panics for a chip select that is taken already, and for a rate below 10,000 Hz.
-    [[nodiscard]] vtr::spi::attached_chip<typename controller_type::device_type,
-                                          vtr::paged_buffer_pool<>>
-    chip(select on, std::uint32_t max_hz, vtr::spi::mode mode = vtr::spi::mode::mode0) noexcept {
-      if (max_hz < least_hz)
-        vtr::panic("pico2: the clock of an SPI chip is given in Hz, and is 10000 at the least");
+    // Panics for a chip select whose chip still exists (`rate()` changes the clock of that one),
+    // and for a rate below 10,000 Hz.
+    [[nodiscard]] wired_chip chip(select on, std::uint32_t max_hz,
+                                  vtr::spi::mode mode = vtr::spi::mode::mode0) noexcept {
+      check_rate(max_hz);
       auto attached = vtr::spi::chip_at(
           bus_, buffers_, {.chip_select = on.number(), .mode = mode, .max_hz = max_hz});
       if (!attached)
-        vtr::panic("pico2: two chips at one SPI chip select");
-      return *std::move(attached);
+        vtr::panic("pico2: two chips at one SPI chip select (rate() changes the clock of the one "
+                   "that is there)");
+      return wired_chip(*std::move(attached));
     }
     // The bus itself, an spi::controller, for spi::chip_at with larger buffers of your own. Its
     // chip selects are numbered as the list has them, from 0.
@@ -173,6 +201,10 @@ struct spi_t : wiring {
     static void stop() noexcept {}
 
   private:
+    static void check_rate(std::uint32_t max_hz) noexcept {
+      if (max_hz < least_hz)
+        vtr::panic("pico2: the clock of an SPI chip is given in Hz, and is 10000 at the least");
+    }
     rp2350::gpio<registers> gpio_;
     driver driver_;
     vtr::paged_buffer_pool<> buffers_{64}; // before the bus

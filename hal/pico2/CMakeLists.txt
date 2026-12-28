@@ -55,6 +55,8 @@ vtr_example(NAME pico2_answers SOURCES examples/pico2_answers.cpp examples/pico2
   DEPS pico2 charconv OUTPUT examples/pico2_answers.out)
 vtr_example(NAME pico2_answers_board SOURCES examples/pico2_answers_board.cpp
   examples/pico2_answers.hpp DEPS pico2 charconv BOARD arm)
+vtr_example(NAME pico2_dimmer SOURCES examples/pico2_dimmer.cpp DEPS pico2 adc pwm
+  OUTPUT examples/pico2_dimmer.out)
 vtr_example(NAME pico2_named SOURCES examples/pico2_named.cpp DEPS pico2 usb
   OUTPUT examples/pico2_named.out)
 vtr_example(NAME pico2_crossing SOURCES examples/pico2_crossing.cpp examples/pico2_crossing.hpp

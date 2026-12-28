@@ -63,7 +63,7 @@ template <auto Bus>
 duration ask_at(const pico::testing::spi_wires& at, auto select) {
   sim_pico board;
   echo part(0x20);
-  board.connect(at, part);
+  board.connect({at.sck, at.mosi, at.miso, at.select, true}, part);
   pico::basic_computer computer(board.chip(), Bus);
   auto [bus] = computer.start();
   auto chip = bus.chip(select(), 1'000'000);
@@ -96,8 +96,8 @@ TEST_CASE("pico spi: a chip on each block and at other pins, in the time that th
 TEST_CASE("pico spi: two chips with their own rates and modes, asked at the same time") {
   sim_pico board;
   echo slow(0x10), fast(0x70);
-  board.connect({18, 19, 16, 17}, slow);
-  board.connect({18, 19, 16, 20}, fast);
+  board.connect({18, 19, 16, 17, true}, slow);
+  board.connect({18, 19, 16, 20, true}, fast);
   pico::basic_computer computer(board.chip(), pico::spi<18, 19, 16, 17, 20>);
   auto [bus] = computer.start();
   auto first = bus.chip(17, 100'000);
@@ -119,8 +119,8 @@ TEST_CASE("pico spi: two chips with their own rates and modes, asked at the same
 TEST_CASE("pico spi: a display that only listens, and a sensor that only tells") {
   sim_pico board;
   echo display(0), sensor(0x30);
-  board.connect({18, 19, pico::no_pin, 17}, display);
-  board.connect({10, pico::no_pin, 12, 13}, sensor);
+  board.connect({18, 19, pico::no_pin, 17, true}, display);
+  board.connect({10, pico::no_pin, 12, 13, true}, sensor);
   pico::basic_computer computer(board.chip(), pico::spi<18, 19, pico::no_pin, 17>,
                                 pico::spi<10, pico::no_pin, 12, 13>);
   auto [out, in] = computer.start();
@@ -156,7 +156,7 @@ TEST_CASE("pico spi: a chip that is not there reads as ones, which spi::silent s
 TEST_CASE("pico spi: a select is high from the start, and at the end of the computer") {
   sim_pico board;
   echo part(1);
-  board.connect({18, 19, 16, 17}, part);
+  board.connect({18, 19, 16, 17, true}, part);
   {
     pico::basic_computer computer(board.chip(), pico::spi<18, 19, 16, 17, 20>);
     auto [bus] = computer.start();
@@ -170,6 +170,76 @@ TEST_CASE("pico spi: a select is high from the start, and at the end of the comp
   CHECK(board.pins.driven(17) && board.pins.level[17]);
   CHECK_EQ(part.selects, 1u);
   CHECK_EQ(part.deselects, 1u);
+}
+
+TEST_CASE("pico spi: before the start a chip is selected, unless a resistor holds its select up") {
+  sim_pico board;
+  echo bare(1), held(2);
+  board.connect({18, 19, 16, 17}, bare);
+  board.connect({18, 19, 16, 20, true}, held);
+  CHECK_EQ(bare.selects, 1u); // the pad's pull-down
+  CHECK_EQ(held.selects, 0u);
+  pico::basic_computer computer(board.chip(), pico::spi<18, 19, 16, 17, 20>);
+  auto [bus] = computer.start();
+  CHECK_EQ(bare.deselects, 1u);
+  CHECK(bare.heard == std::vector<bytes>{{}}); // and it heard nothing meanwhile
+  auto chip = bus.chip(20, 1'000'000);
+  CHECK(computer.run(ask(chip, 1)).has_value());
+  CHECK_EQ(board.faults(), 0u);
+}
+
+TEST_CASE("pico spi: a chip that the list does not name is selected all the time, and disturbs") {
+  sim_pico board;
+  echo named(1), forgotten(2);
+  board.connect({18, 19, 16, 17}, named);
+  board.connect({18, 19, 16, 20}, forgotten);
+  pico::basic_computer computer(board.chip(), pico::spi<18, 19, 16, 17>);
+  auto [bus] = computer.start();
+  auto chip = bus.chip(17, 1'000'000);
+  (void)computer.run(ask(chip, 1));
+  CHECK_EQ(board.spi[0].clashes, 4u);
+}
+
+TEST_CASE("pico spi: the clock rests at its mode's level before a chip is selected") {
+  sim_pico board;
+  echo one(1), two(2);
+  board.connect({18, 19, 16, 17, true}, one);
+  board.connect({18, 19, 16, 20, true}, two);
+  pico::basic_computer computer(board.chip(), pico::spi<18, 19, 16, 17, 20>);
+  auto [bus] = computer.start();
+  auto low = bus.chip(17, 1'000'000);
+  auto high = bus.chip(20, 1'000'000, spi::mode::mode3);
+  for (unsigned times = 0; times < 2; ++times) {
+    CHECK(computer.run(ask(low, 1)).has_value());
+    CHECK_EQ(one.mode, 0u); // what the block had at the select
+    CHECK(computer.run(ask(high, 1)).has_value());
+    CHECK_EQ(two.mode, 3u);
+  }
+  CHECK_EQ(board.spi[0].unready, 0u);
+  CHECK_EQ(board.faults(), 0u);
+}
+
+TEST_CASE("pico spi: a chip that starts slowly gets its fast clock with rate()") {
+  sim_pico board;
+  echo part(0x40);
+  board.connect({18, 19, 16, 17}, part);
+  pico::basic_computer computer(board.chip(), pico::spi<18, 19, 16, 17>);
+  auto [bus] = computer.start();
+  auto chip = bus.chip(17, 400'000);
+  CHECK(computer.run(ask(chip, 1)).has_value());
+  CHECK(part.hz <= 400'000 && part.hz > 390'000);
+  chip.rate(25'000'000);
+  const auto got = computer.run(ask(chip, 1));
+  REQUIRE(got.has_value());
+  CHECK_EQ(*got, 0x404142u);
+  CHECK_EQ(part.hz, 25'000'000u);
+  const auto [slow, slow_text] = vtr::testing::panics_with([&] { chip.rate(9'999); });
+  CHECK(slow);
+  CHECK(slow_text.contains("given in Hz"));
+  const auto now = std::move(chip);
+  const auto [gone, gone_text] = vtr::testing::panics_with([&] { chip.rate(1'000'000); });
+  CHECK(gone);
+  CHECK(gone_text.contains("moved from"));
 }
 
 TEST_CASE("pico spi: a block that stands still ends in a timeout, and works when it runs again") {
@@ -211,7 +281,7 @@ TEST_CASE("pico spi: the slowest clock is within the driver's patience") {
 TEST_CASE("pico spi: a transaction of 64 bytes goes, and one of 65 is refused") {
   sim_pico board;
   echo part(0);
-  board.connect({18, 19, 16, 17}, part);
+  board.connect({18, 19, 16, 17, true}, part);
   pico::basic_computer computer(board.chip(), pico::spi<18, 19, 16, 17>);
   auto [bus] = computer.start();
   auto chip = bus.chip(17, 10'000'000);
@@ -232,7 +302,7 @@ TEST_CASE("pico spi: a select that is taken, and a clock given in kHz, panic wit
     const auto one = bus.chip(17, 1'000'000), two = bus.chip(17, 1'000'000);
   });
   CHECK(twice);
-  CHECK(twice_text.find("two chips at one SPI chip select") != std::string::npos);
+  CHECK(twice_text.contains("two chips at one SPI chip select (rate() changes the clock"));
   const auto [slow, slow_text] = vtr::testing::panics_with([] {
     sim_pico board;
     pico::basic_computer computer(board.chip(), pico::spi<18, 19, 16, 17>);

@@ -88,22 +88,27 @@ io::result<bool> adc_block<Bus, Clock, Depth>::submit(slot& op,
                                                       const detail::adc_params& wanted) noexcept {
   if (!started_)
     return std::unexpected(io::error::io_failure);
-  std::uint32_t div = 0;
+  std::uint64_t period = 0;
   if (wanted.converts == 0) { // a capture, or a sum of nothing
     if (!adc::check_capture(wanted.samples, wanted.rate_hz, op.buffer.tailroom()))
       return std::unexpected(io::error::invalid_argument);
     // Cycles from one sample to the next in 256ths, rounded.
-    const std::uint64_t period =
-        (std::uint64_t{config_.clock_hz} * 256 + wanted.rate_hz / 2) / wanted.rate_hz;
-    if (period < std::uint64_t{adc_conversion_cycles} * 256 ||
+    period = (std::uint64_t{config_.clock_hz} * 256 + wanted.rate_hz / 2) / wanted.rate_hz;
+    constexpr std::uint64_t least = std::uint64_t{adc_conversion_cycles} * 256;
+    if (period < least ||
         period - 256 > (std::uint64_t{adc_regs::div_int_max} << adc_regs::div_int_shift | 0xff))
       return std::unexpected(io::error::unsupported);
-    div = static_cast<std::uint32_t>(period - 256);
+    // A trigger that comes while a conversion runs is ignored, so the next pace after one
+    // conversion behind the other is a cycle longer (12.4.3.2).
+    if (period < least + 256)
+      period = period < least + 128 ? least : least + 256;
   } else if (wanted.converts > adc_most_in_a_sum) {
     return std::unexpected(io::error::invalid_argument);
   }
-  op.payload = {
-      .input = wanted.input, .converts = wanted.converts, .samples = wanted.samples, .div = div};
+  op.payload = {.input = wanted.input,
+                .converts = wanted.converts,
+                .samples = wanted.samples,
+                .period = static_cast<std::uint32_t>(period)};
   queue_.push(op);
   return false;
 }
@@ -156,11 +161,11 @@ void adc_block<Bus, Clock, Depth>::begin_capture() noexcept {
   set_fifo(op.samples < adc_fifo_depth / 2 ? op.samples : adc_fifo_depth / 2);
   for (std::uint32_t old = level_of(get(adc_regs::fcs)); old != 0; --old)
     (void)get(adc_regs::fifo);
-  put(adc_regs::div, op.div);
+  put(adc_regs::div, op.period == adc_conversion_cycles * 256 ? 0 : op.period - 256);
   put(adc_regs::cs, idle() | adc_regs::cs_start_many | op.input << adc_regs::cs_ainsel_shift);
   put(adc_regs::inte, adc_regs::int_fifo);
   // Twice the time in which the FIFO fills: the interrupt comes when half of it has.
-  const std::uint64_t cycles = (std::uint64_t{op.div} + 256) * 2 * adc_fifo_depth / 256;
+  const std::uint64_t cycles = std::uint64_t{op.period} * 2 * adc_fifo_depth / 256;
   patience_ =
       config_.slack +
       time::nanoseconds(static_cast<std::int64_t>(cycles * 1'000'000'000 / config_.clock_hz));
@@ -170,10 +175,17 @@ void adc_block<Bus, Clock, Depth>::begin_capture() noexcept {
 template <regs::bus Bus, class Clock, std::size_t Depth>
 void adc_block<Bus, Clock, Depth>::end_capture(adc::result<void> how) noexcept {
   put(adc_regs::inte, 0);
-  if (!how && how.error() == adc::error::timeout)
+  if (!how && how.error() == adc::error::timeout) {
     revive();
-  else
-    put(adc_regs::cs, idle()); // a conversion that still runs is waited for by the next request
+  } else {
+    put(adc_regs::cs, idle());
+    // One more conversion may have begun just now, with READY still up. When its time has passed,
+    // with two counts more of a clock of microseconds, its sample is in the FIFO, which the next
+    // request empties.
+    settled_ =
+        clock_->now() + time::microseconds(2) +
+        time::nanoseconds(std::int64_t{adc_conversion_cycles} * 1'000'000'000 / config_.clock_hz);
+  }
   capture_ = nullptr;
   queue_.complete(capture_id_, code_of(how));
 }
@@ -182,11 +194,21 @@ void adc_block<Bus, Clock, Depth>::end_capture(adc::result<void> how) noexcept {
 template <regs::bus Bus, class Clock, std::size_t Depth>
 bool adc_block<Bus, Clock, Depth>::go_on() noexcept {
   detail::adc_payload& op = capture_->payload;
-  const std::uint32_t seen = get(adc_regs::fcs);
-  if ((seen & adc_regs::fcs_over) != 0) {
-    op.gap = true;
-    bus_.template write<std::uint32_t>(adc_regs::fcs + alias_set, adc_regs::fcs_over);
+  if (op.cancel) { // before a sample is stored: its buffer may have ended with its task
+    end_capture(std::unexpected(adc::error::canceled));
+    return true;
   }
+  const std::uint32_t seen = get(adc_regs::fcs);
+  // OVER is that a sample came to a full FIFO, which keeps what it has (12.4.3.4): so what was lost
+  // comes after what is there now. It is a gap when a sample after that is still wanted.
+  const auto lost = [&](std::uint32_t fcs) {
+    if ((fcs & adc_regs::fcs_over) == 0)
+      return false;
+    bus_.template write<std::uint32_t>(adc_regs::fcs + alias_set, adc_regs::fcs_over);
+    return true;
+  };
+  if (lost(seen) && op.stored + level_of(seen) < op.samples)
+    op.gap = true;
   for (std::uint32_t left = level_of(seen); left != 0; --left) {
     const std::uint32_t entry = get(adc_regs::fifo);
     if ((entry & adc_regs::fifo_err) != 0) {
@@ -202,10 +224,14 @@ bool adc_block<Bus, Clock, Depth>::go_on() noexcept {
     }
   }
   const time::instant now = clock_->now();
-  if (level_of(seen) != 0)
+  if (level_of(seen) != 0) {
     deadline_ = now + patience_;
-  if (op.cancel || now >= deadline_) {
-    end_capture(std::unexpected(op.cancel ? adc::error::canceled : adc::error::timeout));
+    // One that was lost after `seen` and before the first was taken.
+    if (lost(get(adc_regs::fcs)))
+      op.gap = true;
+  }
+  if (now >= deadline_) {
+    end_capture(std::unexpected(adc::error::timeout));
     return true;
   }
   if (const std::uint32_t missing = op.samples - op.stored; missing < adc_fifo_depth / 2) {
@@ -220,8 +246,13 @@ template <regs::bus Bus, class Clock, std::size_t Depth>
 bool adc_block<Bus, Clock, Depth>::poll() noexcept {
   if (queue_.complete_canceled(-static_cast<std::int64_t>(adc::error::canceled)))
     return true;
-  if (capture_ != nullptr)
+  if (capture_ != nullptr && started_)
     return go_on();
+  if (capture_ != nullptr && capture_->payload.cancel) { // after stop(): no register is touched
+    capture_ = nullptr;
+    queue_.complete(capture_id_, -static_cast<std::int64_t>(adc::error::canceled));
+    return true;
+  }
   if (!started_ || queue_.empty() || clock_->now() < settled_)
     return false;
   io::op_id id{};
@@ -256,6 +287,8 @@ template <regs::bus Bus, class Clock, std::size_t Depth>
 time::instant adc_block<Bus, Clock, Depth>::next_deadline() const noexcept {
   if (queue_.any_canceled() || (capture_ != nullptr && capture_->payload.cancel))
     return time::instant::min();
+  if (!started_)
+    return time::instant::max();
   if (capture_ != nullptr)
     return deadline_;
   return queue_.empty() ? time::instant::max() : settled_;

@@ -8,9 +8,14 @@
 //
 // Both give a value or an adc::error, whose words `describe` has.
 //
-// **The voltage lies between 0 and 3.3 V.** Three pins can measure: GPIO 26, 27 and 28. GPIO 29 is
-// on the board, and has a third of the voltage at VSYS, the board's supply. A knob is a
-// potentiometer of about 10 kOhm between 3V3 and AGND, its middle at the pin.
+// **The voltage lies between 0 and 3.3 V: 5 V at one of these pins can destroy the chip.** Three
+// pins can measure: GPIO 26, 27 and 28. GPIO 29 is on the board, and has a third of the voltage at
+// VSYS, the board's supply. A knob is a potentiometer of about 10 kOhm between 3V3 and AGND, its
+// middle at the pin.
+//
+// `adc::measure` takes 733 to 500,000 readings a second. Another rate is adc::error::unsupported:
+// for a slower one, read a voltage and let the task sleep. Its `samples` may be a local of the
+// task.
 //
 // **The temperature is that of the chip**, which is warmer than the room, and no thermometer:
 // it can be wrong by some degrees, always to the same side on one board. It shows well that
@@ -18,8 +23,9 @@
 //
 // How exact it is. The chip compares with its own supply, which a Pico 2 filters from its 3.3 V
 // through 201 Ohm. The converter draws about 150 microamperes through them, so its reference is
-// about 3.27 V, and that is assumed (adc_reference_volts). It differs from board to board. Who has
-// a meter measures pin 35, ADC_VREF, against AGND, and says it once, for all inputs:
+// about 3.27 V, and that is assumed (adc_reference_volts). With `temperature` in the list the
+// sensor draws 40 more, and 3.262 V are. It differs from board to board. Who has a meter measures
+// pin 35, ADC_VREF, against AGND, while the program runs, and says it once, for all inputs:
 //
 //   knob.set_reference(3.262f);
 //
@@ -29,7 +35,8 @@
 // takes more current.
 //
 // The first reading comes 3 milliseconds after start(), when the reference is steady. Each other
-// one holds the core for 2 microseconds, the temperature's for 35.
+// one holds the core for some 3 microseconds, the temperature's for some 40: 2 for each conversion,
+// and what the converter's registers take, which the data sheet does not say.
 #pragma once
 
 #include <coroutine>
@@ -60,8 +67,9 @@ constexpr auto errors_of(adc_error) noexcept {
 }
 
 // What a Pico 2's converter compares with, until a program says what it has measured: 3.3 V less
-// 150 microamperes through 201 Ohm (its data sheet, 5.3).
-inline constexpr float adc_reference_volts = 3.27f;
+// 150 microamperes through 201 Ohm (its data sheet, 5.3), and less 40 more while the temperature
+// sensor is on (the RP2350's data sheet, 12.4.6).
+inline constexpr float adc_reference_volts = 3.27f, adc_reference_with_temperature = 3.262f;
 
 namespace detail {
 [[nodiscard]] constexpr std::uint32_t microvolts_of(float volts) noexcept {
@@ -94,12 +102,15 @@ public:
     auto channel = block_.attach(input);
     if (!channel) // the list has each input once
       vtr::panic("pico2: an input of the converter that is taken");
+    if (input == rp2350::adc_temperature_input && !measured_)
+      block_.set_reference_uv(microvolts_of(adc_reference_with_temperature));
     return *std::move(channel);
   }
   void set_reference(float volts) noexcept {
     if (!(volts > 0 && volts < 4))
       vtr::panic("pico2: the converter's reference is a voltage between 0 and 3.3 V");
     block_.set_reference_uv(microvolts_of(volts));
+    measured_ = true;
   }
 
   bool poll() noexcept { return block_.poll(); }
@@ -113,6 +124,7 @@ private:
   clock_type clock_;
   block_type block_;
   bool on_ = false;
+  bool measured_ = false; // the program has said the reference
 };
 
 // A part that is an input of the converter.

@@ -2,13 +2,17 @@
 // interrupt; the temperature; that no sample of one request reaches another; what is lost and what
 // is said when the program or the converter does not keep up; and each assumption's other side.
 // The datasheet's constants stand here as numbers.
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <utility>
 #include <vtr/adc/adc.hpp>
 #include <vtr/adc/testing/contract.hpp>
 #include <vtr/adc/volts.hpp>
+#include <vtr/buffer/lease.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
@@ -16,6 +20,7 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/rp2350/adc.hpp>
 #include <vtr/rp2350/testing/adc_model.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/time/time.hpp>
 
@@ -188,9 +193,12 @@ TEST_CASE("rp2350 adc: the sensor is on from its attach, and is read when it has
 }
 
 TEST_CASE("rp2350 adc: a stopped capture's last sample is not the next request's") {
-  // The stop at every cycle of a conversion and of the pause between two.
-  for (std::uint64_t after = 960; after < 960 + 130; ++after) {
+  // The stop at every cycle of a conversion and of the pause between two, and with a READY that is
+  // up for a while after a conversion has begun.
+  for (std::uint64_t at = 0; at < 3 * 130; ++at) {
+    const std::uint64_t after = 960 + at % 130;
     bench b;
+    b.chip.ready_lags = std::array{0u, 5u, 20u}[at / 130];
     auto one = b.block.attach(0), other = b.block.attach(1);
     REQUIRE(one.has_value() && other.has_value());
     b.pass(200'000);
@@ -268,18 +276,59 @@ TEST_CASE("rp2350 adc: the rates that the divider reaches") {
   CHECK(how(732) == error::unsupported);
 }
 
-TEST_CASE("rp2350 adc: a converter without a clock does not start, and does not hold the core") {
+TEST_CASE("rp2350 adc: the fastest rates come as fast as they were asked for") {
+  // A trigger during a conversion is ignored, so an INT of 95 would halve the rate (12.4.3.2).
+  const auto cycles = [](std::uint32_t rate) {
+    bench b;
+    auto input = b.block.attach(0);
+    REQUIRE(input.has_value());
+    b.pass(200'000);
+    b.chip.cycles_per_access = 0; // the clock does not see those
+    adc::completion series;
+    const std::uint64_t from = b.clock.cycles;
+    REQUIRE(b.run(capture_into(*input, b.buffer(), 100, rate, series)));
+    CHECK(series.status.has_value() && !series.discontinuity);
+    return b.clock.cycles - from;
+  };
+  for (const std::uint32_t rate : {500'000u, 498'000u, 497'000u, 495'000u, 494'000u, 480'000u}) {
+    const std::uint64_t wanted = 48'000'000ull * 99 / rate + 96, took = cycles(rate);
+    CHECK(took >= wanted * 99 / 100);
+    CHECK(took <= wanted * 101 / 100 + 10);
+  }
+}
+
+TEST_CASE("rp2350 adc: a converter that never gets ready does not start, nor hold the core") {
   bench b(true, false);
-  b.chip.dead = true;
+  b.chip.ready_after = 1'000'000'000;
   CHECK(b.block.start().error_or(no_error) == error::timeout);
   CHECK(b.block.attach(0).error_or(no_error) == error::fault);
   CHECK_EQ(b.chip.registers.peek(0), 0u); // off
-  b.chip.dead = false;
+  b.chip.ready_after = 100;
   CHECK(b.block.start().has_value());
   CHECK(b.block.attach(0).has_value());
 }
 
-TEST_CASE("rp2350 adc: a clock that dies later is told by each request, and a capture ends") {
+TEST_CASE("rp2350 adc: without its clock the first access ends the program as a bus fault") {
+  const auto [at_start, first] = vtr::testing::panics_with([] {
+    bench b(true, false);
+    b.chip.dead = true;
+    (void)b.block.start();
+  });
+  CHECK(at_start);
+  CHECK(first.contains("a bus fault"));
+  const auto [later, second] = vtr::testing::panics_with([] {
+    bench b;
+    auto input = b.block.attach(0);
+    b.pass(200'000);
+    b.chip.dead = true;
+    adc::result<std::uint32_t> got{std::unexpected(no_error)};
+    (void)b.run(read_into(*input, got));
+  });
+  CHECK(later);
+  CHECK(second.contains("a bus fault"));
+}
+
+TEST_CASE("rp2350 adc: a converter that hangs later is told by each request, and a capture ends") {
   bench b;
   auto input = b.block.attach(0);
   REQUIRE(input.has_value());
@@ -288,12 +337,12 @@ TEST_CASE("rp2350 adc: a clock that dies later is told by each request, and a ca
   done_hook hook;
   start_detached(capture_into(*input, b.buffer(), 100, 10'000, series), &hook);
   (void)b.block.poll();
-  b.pass(9'700); // three samples
-  b.chip.dead = true;
+  b.pass(9'700); // three samples, and the fourth is set; the one after it hangs
+  b.chip.hangs_for_good = b.chip.hang_next = true;
   const time::instant from = b.now();
   REQUIRE(b.until(hook.done));
   CHECK(series.status.error_or(no_error) == error::timeout);
-  CHECK_EQ(series.transferred, 6u);
+  CHECK_EQ(series.transferred, 8u);
   CHECK((b.now() - from).ns < 4'000'000);
   adc::result<std::uint32_t> got{std::unexpected(no_error)};
   for (int n = 0; n < 6; ++n) { // more often than there are slots
@@ -302,8 +351,103 @@ TEST_CASE("rp2350 adc: a clock that dies later is told by each request, and a ca
   }
   REQUIRE(b.run(capture_into(*input, b.buffer(), 4, 10'000, series)));
   CHECK(series.status.error_or(no_error) == error::timeout);
-  b.chip.dead = false;
+  b.chip.hangs_for_good = false;
+  REQUIRE(b.run(read_into(*input, got))); // whose switching off and on helps now
+  CHECK(got.error_or(no_error) == error::timeout);
   REQUIRE(b.run(read_into(*input, got)));
+  CHECK(got.has_value());
+}
+
+TEST_CASE("rp2350 adc: a capture whose task has ended writes nothing more into its memory") {
+  bench b;
+  auto input = b.block.attach(0);
+  REQUIRE(input.has_value());
+  b.chip.input_uv[0] = 1'000'000;
+  b.pass(200'000);
+  std::array<std::byte, 200> memory{};
+  adc::completion series;
+  {
+    auto work = capture_into(*input, lease::borrow(memory), 100, 10'000, series);
+    work.handle().resume();
+    (void)b.block.poll();
+    b.pass(30'000); // six samples wait in the FIFO
+  }
+  memory.fill(std::byte{0xaa});
+  CHECK(b.block.poll());
+  CHECK_EQ(std::ranges::count(memory, std::byte{0xaa}), 200);
+  adc::result<std::uint32_t> got{std::unexpected(no_error)};
+  REQUIRE(b.run(read_into(*input, got)));
+  CHECK_EQ(got.value_or(0), code_of(1'000'000));
+}
+
+TEST_CASE("rp2350 adc: samples past the last one that was asked for are no loss") {
+  // For each length: how long nobody looks, in samples, and whether one of the wanted is lost.
+  for (std::uint32_t samples = 1; samples <= 12; ++samples)
+    for (std::uint32_t away = 1; away <= 14; ++away) {
+      bench b;
+      auto input = b.block.attach(0);
+      REQUIRE(input.has_value());
+      b.pass(200'000);
+      adc::completion series;
+      done_hook hook;
+      start_detached(capture_into(*input, b.buffer(), samples, 100'000, series), &hook);
+      (void)b.block.poll();
+      b.pass(480ull * away);
+      REQUIRE(b.until(hook.done));
+      CHECK(series.status.has_value());
+      CHECK_EQ(series.transferred, 2 * samples);
+      CHECK_EQ(series.discontinuity, samples > 8 && away > 8);
+    }
+}
+
+TEST_CASE("rp2350 adc: a sample lost between the look at the FIFO and its first word is told") {
+  bench b;
+  auto input = b.block.attach(0);
+  REQUIRE(input.has_value());
+  b.pass(200'000);
+  adc::completion series;
+  done_hook hook;
+  start_detached(capture_into(*input, b.buffer(), 40, 100'000, series), &hook);
+  (void)b.block.poll();
+  b.pass(480ull * 7 + 200); // eight are there, and the ninth comes 376 cycles from now
+  REQUIRE(b.chip.lost == 0u);
+  b.chip.cycles_per_access = 400; // the processor is taken away at each access
+  (void)b.block.poll();
+  b.chip.cycles_per_access = 1;
+  REQUIRE(b.chip.lost != 0u);
+  REQUIRE(b.until(hook.done));
+  CHECK(series.status.has_value());
+  CHECK(series.discontinuity);
+}
+
+TEST_CASE("rp2350 adc: after stop() nothing is due, and a canceled request still ends") {
+  bench b;
+  auto input = b.block.attach(0);
+  REQUIRE(input.has_value());
+  b.pass(200'000);
+  io::cancel_source stop;
+  adc::completion series;
+  adc::result<std::uint32_t> got{std::unexpected(no_error)};
+  done_hook first, second;
+  start_detached(capture_into(*input, b.buffer(), 50, 10'000, series, stop.token()), &first);
+  start_detached(read_into(*input, got), &second);
+  (void)b.block.poll();
+  b.pass(10'000);
+  b.block.stop();
+  CHECK(b.block.next_deadline() == time::instant::max());
+  b.pass(10'000'000);
+  const std::uint64_t writes = b.chip.registers.writes();
+  CHECK(!b.block.poll());
+  CHECK(!first.done && !second.done);
+  stop.request_cancel();
+  CHECK(b.block.next_deadline() <= b.now());
+  CHECK(b.block.poll());
+  CHECK(first.done);
+  CHECK(series.status.error_or(no_error) == error::canceled);
+  CHECK(b.block.next_deadline() == time::instant::max());
+  CHECK_EQ(b.chip.registers.writes(), writes); // the block may be in its reset
+  REQUIRE(b.block.start().has_value());
+  REQUIRE(b.until(second.done));
   CHECK(got.has_value());
 }
 

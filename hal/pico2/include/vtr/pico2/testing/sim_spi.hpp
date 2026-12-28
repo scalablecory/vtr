@@ -3,7 +3,9 @@
 //
 // A byte takes the time that it takes on the wire, from the dividers that the program set. And the
 // pins are looked at: a pin that is not handed to its block connects nothing, and a chip hears
-// what comes while its select is driven low: each select has its resistor to 3.3 V.
+// what comes while its select is low. That is so while a program drives it low, and while nobody
+// drives it and its pad pulls it down, as each does after a reset (the RP2350's datasheet, Table
+// 885), unless `spi_wires::resistor` holds it up.
 #pragma once
 
 #include <cstdint>
@@ -22,6 +24,7 @@ namespace vtr::pico2::testing {
 // The pins that a chip is soldered to.
 struct spi_wires {
   unsigned sck, mosi, miso, select;
+  bool resistor = false; // from the select to 3.3 V
 };
 
 // One SPI block with its bus.
@@ -34,11 +37,13 @@ public:
   sim_spi& operator=(const sim_spi&) = delete;
 
   rp2350::testing::spi_model model;
-  unsigned clashes = 0; // two chips were selected at once
+  unsigned clashes = 0; // a byte went out while two chips were selected
+  unsigned unready = 0; // a program selected a chip before its clock line had its level at rest
 
   // `part` hangs on these pins.
   void connect(const spi_wires& at, serial_bus::sim::spi_target& part) {
     model.devices.emplace_back().part = &chips_.emplace_back(*pins_, at, part);
+    look();
   }
   // Before each access to the block: a byte is over when its time has passed.
   void before(std::int64_t now_ns, std::uint64_t clock_hz) noexcept {
@@ -61,7 +66,10 @@ public:
   void look() {
     unsigned n = 0;
     for (const wired& one : chips_) {
-      const bool low = pins_->driven(one.at.select) && !pins_->level[one.at.select];
+      const bool pulled = pins_->driven(one.at.select) || !one.at.resistor;
+      const bool low = pulled && !pins_->level[one.at.select];
+      if (low && !model.devices[n].selected && pins_->driven(one.at.select) && !model.enabled())
+        ++unready;
       if (low != model.devices[n].selected)
         model.select(n, low);
       ++n;
@@ -77,7 +85,7 @@ public:
   // A byte while no chip is selected is none: a select may lead to a chip that is not there.
   [[nodiscard]] unsigned faults() const noexcept {
     return model.s.faults() + model.config_live + model.fifo_misuse + model.cs_busy +
-           model.rx_lost + clashes;
+           model.rx_lost + clashes + unready;
   }
 
 private:

@@ -1,6 +1,7 @@
 // `adc<26>` and `temperature` on the simulated Pico 2: whole programs that read what lies at the
 // pins, in volts and degrees. The converter's driver is rp2350_adc_test's.
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -14,6 +15,8 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/pico2/computer.hpp>
 #include <vtr/pico2/testing/sim_pico.hpp>
+#include <vtr/rp2350/clocks.hpp>
+#include <vtr/spi/chip.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/time/time.hpp>
@@ -133,7 +136,7 @@ TEST_CASE("pico adc: the reference that somebody measured counts for every input
   const auto before = computer.run(volts_at(knob));
   REQUIRE(before.has_value());
   CHECK(near(*before, 1.635, 0.002)); // what the usual board's reference makes of it
-  knob.set_reference(3.1f);
+  knob.set_reference(3.092f);         // at the pin, with the sensor on
   const auto after = computer.run(volts_at(knob));
   REQUIRE(after.has_value());
   CHECK(near(*after, 1.55, 0.001));
@@ -158,7 +161,7 @@ TEST_CASE("pico adc: a reference that cannot be one is refused") {
 TEST_CASE("pico adc: a converter that does not get ready is said by its name, and start again") {
   sim_pico board;
   board.adc.apply(26, 1);
-  board.adc.model.dead = true;
+  board.adc.model.ready_after = 1'000'000'000;
   pico::basic_computer computer(board.chip(), pico::adc<26>);
   std::string said;
   try {
@@ -168,27 +171,112 @@ TEST_CASE("pico adc: a converter that does not get ready is said by its name, an
     CHECK(e.is(pico::adc_error::silent));
   }
   CHECK(said.contains("the analogue-to-digital converter does not get ready"));
-  board.adc.model.dead = false;
+  board.adc.model.ready_after = 100;
   auto [knob] = computer.start();
   const auto volts = computer.run(volts_at(knob));
   REQUIRE(volts.has_value());
   CHECK(near(*volts, 1, 0.001));
 }
 
-TEST_CASE("pico adc: one that dies answers with an error, and with a voltage once it lives") {
+TEST_CASE("pico adc: one that hangs answers with an error, and with a voltage once it lives") {
   sim_pico board;
   board.adc.apply(26, 1);
   pico::basic_computer computer(board.chip(), pico::adc<26>);
   auto [knob] = computer.start();
   REQUIRE(computer.run(volts_at(knob)).has_value());
-  board.adc.model.dead = true;
+  board.adc.model.hang_next = true;
   const auto none = computer.run(volts_at(knob));
   REQUIRE(!none.has_value());
   CHECK(none.error() == adc::error::timeout);
-  board.adc.model.dead = false;
   const auto again = computer.run(volts_at(knob));
   REQUIRE(again.has_value());
   CHECK(near(*again, 1, 0.001));
+}
+
+TEST_CASE("pico adc: a converter whose clock stands ends the program as a bus fault") {
+  const auto [panicked, text] = vtr::testing::panics_with([] {
+    sim_pico board;
+    pico::basic_computer computer(board.chip(), pico::adc<26>);
+    auto [knob] = computer.start();
+    // CLK_ADC_CTRL's ENABLE goes (8.1.6), as a program with the registers in its hand may do.
+    board.clocks.clocks.bus().write<std::uint32_t>(vtr::rp2350::clocks_regs::adc_ctrl::offset, 0);
+    (void)computer.run(volts_at(knob));
+  });
+  CHECK(panicked);
+  CHECK(text.contains("a bus fault: the ADC was accessed while clk_adc stood still"));
+}
+
+TEST_CASE("pico adc: the sensor's current is in the voltages and in the temperature") {
+  sim_pico board;
+  board.adc.warm(25);
+  board.adc.apply(26, 3);
+  pico::basic_computer computer(board.chip(), pico::adc<26>, pico::temperature);
+  auto [knob, inside] = computer.start();
+  double sum = 0;
+  for (unsigned tenth = 0; tenth < 50; ++tenth) { // five degrees, for the steps to even out
+    board.adc.warm(25 + tenth * 0.1);
+    const auto degrees = computer.run(degrees_of(inside));
+    REQUIRE(degrees.has_value());
+    sum += *degrees - (25 + tenth * 0.1);
+  }
+  CHECK(near(static_cast<float>(sum / 50), 0, 0.1));
+  const auto volts = computer.run(volts_at(knob));
+  REQUIRE(volts.has_value());
+  CHECK(near(*volts, 3, 0.001));
+}
+
+namespace {
+
+vtr::task<void> measure_four(auto& input, adc::result<unsigned>& out) {
+  adc::samples<4> memory; // a local of the task
+  const auto got = co_await adc::measure(input, memory, 40'000);
+  if (got)
+    out = static_cast<unsigned>(got->size());
+  else
+    out = std::unexpected(got.error());
+}
+vtr::task<adc::result<unsigned>> beside_a_display(auto& computer, auto& input, auto& display) {
+  co_await computer.time().sleep_for(milliseconds(5));
+  adc::result<unsigned> out = 0u;
+  vtr::exec::task_scope sensor(computer.time());
+  CHECK(sensor.spawn(measure_four(input, out)));
+  co_await computer.time().sleep_for(microseconds(2));
+  const std::array<std::byte, 59> picture{};
+  const auto sent = co_await vtr::spi::command(display, 1, picture); // holds the core for 480 us
+  CHECK(sent.has_value());
+  co_await sensor.join();
+  co_return out;
+}
+
+} // namespace
+
+TEST_CASE("pico adc: a short series beside a display's picture has all its samples") {
+  sim_pico board;
+  pico::basic_computer computer(board.chip(), pico::adc<26>, pico::spi<18, 19, 16, 17>);
+  auto [sensor, bus] = computer.start();
+  auto display = bus.chip(17, 1'000'000);
+  const auto got = computer.run(beside_a_display(computer, sensor, display));
+  REQUIRE(got.has_value());
+  CHECK_EQ(*got, 4u);
+}
+
+TEST_CASE("pico adc: a loop of one's own that waits while a stop is pending does not sleep") {
+  sim_pico board;
+  pico::basic_computer computer(board.chip(), pico::adc<26>);
+  auto [knob] = computer.start();
+  vtr::io::cancel_source stop;
+  adc::samples<4> memory;
+  auto series = [](auto& input, auto& into, vtr::io::cancel_token token) -> vtr::task<void> {
+    (void)co_await adc::measure(input, into, 1000, token);
+  }(knob, memory, stop.token());
+  series.handle().resume();
+  board.at(seconds(5), [] {}); // else it would sleep for ever
+  stop.request_cancel();
+  const std::int64_t before = board.now().ns;
+  computer.wait(instant::max());
+  CHECK(board.now().ns - before < milliseconds(1).ns);
+  (void)computer.poll();
+  CHECK(series.handle().done());
 }
 
 namespace {

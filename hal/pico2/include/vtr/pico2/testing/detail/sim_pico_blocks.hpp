@@ -48,6 +48,8 @@ void sim_pico::with(std::uintptr_t base, F&& act) noexcept {
     return act(spi[n].model.s.bus(), bit(block_reset::spi0) + n);
   }
   case at::adc:
+    if (!held(bit(block_reset::adc)) && clocks.adc_hz() == 0)
+      adc.model.bus_fault();
     if (clocks.adc_hz() != 48'000'000 && !held(bit(block_reset::adc)))
       ++adc.unclocked;
     return act(adc.model.registers.bus(), bit(block_reset::adc));

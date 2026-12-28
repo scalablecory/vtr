@@ -8,18 +8,25 @@
 //   const auto volts = co_await adc::read_volts(*knob);
 //   ...                                            // adc.poll() in the loop
 //
-// **A read holds the core** for the 2 microseconds of its conversion: an interrupt would cost
-// more. `read_sum` converts up to 64 times in one go, which holds it for 130, and gives the sum:
-// the mean of 16 has a quarter of the noise of one. A capture does not hold it: the converter
-// paces itself, and its FIFO raises ADC_IRQ_FIFO (adc_interrupt_line).
+// **A read holds the core** for the 2 microseconds of its conversion and some six accesses to
+// registers: an interrupt would cost more. `read_sum` converts up to 64 times in one go, which
+// holds it for 130 and those accesses, and gives the sum: the mean of 16 has a quarter of the
+// noise of one. A capture does not hold it: the converter paces itself, and its FIFO raises
+// ADC_IRQ_FIFO (adc_interrupt_line).
 //
 // Requests are served one after the other, in the order in which they came: a read waits for the
-// end of a capture before it.
+// end of a capture before it. A capture that is stopped, or whose task has ended, writes nothing
+// more into its buffer, and drops what the FIFO still has. So the buffer may be a local of the
+// task that awaits it.
 //
-// Every wait has a bound. A converter that does not answer (its clock has died) fails the request
-// with `timeout`, is switched off and on, and gets another chance with the next one. A capture
-// waits for the time of 16 samples and `slack` until another one comes. The datasheet says of a
-// sample that the converter flags that it is to be thrown away: `conversion`.
+// Every wait has a bound. A conversion that does not end fails the request with `timeout`; the
+// converter is switched off and on, and gets another chance with the next one. A capture waits for
+// the time of 16 samples and `slack` until another one comes. The datasheet says of a sample that
+// the converter flags that it is to be thrown away: `conversion`.
+//
+// **Without clk_adc there is no answer at all.** The block's registers lie behind a crossing into
+// that clock: an access stalls, and after 65,535 cycles it ends in a bus fault (2.1.4). No driver
+// can turn that into an error, so the program ends there as it ends after any other fault.
 //
 // What the datasheet leaves open, and what is assumed (nothing here has run on a chip):
 //
@@ -33,8 +40,11 @@
 //   EN off and on revives a           not said            every later read is `timeout` too
 //   converter that hangs
 //   START_MANY cleared: at most one   12.4.3.2            its sample would be the next
-//   more sample comes, before READY                       request's: the FIFO is emptied after
-//                                                         READY, and before each request
+//   more sample comes, within the                         request's: nothing begins for that
+//   time of a conversion; READY may                       time, and then the FIFO is emptied
+//   still be up when it begins
+//   the crossing into clk_adc costs   2.1.4: additional   a read holds the core for longer
+//   less than a conversion            cycles, no number   than its conversions
 //
 // The composition takes the block out of its reset, runs clk_adc at `adc_config::clock_hz`, makes
 // the pins analogue (`adc_pad`, with function::null) and polls. The voltage at a pin stays below
@@ -82,7 +92,8 @@ inline constexpr std::uint32_t fcs_en = 1u << 0, fcs_shift = 1u << 1, fcs_err = 
                                fcs_under = 1u << 10, fcs_over = 1u << 11, fcs_level_shift = 16,
                                fcs_level_mask = 0xfu << 16, fcs_thresh_shift = 24;
 inline constexpr std::uint32_t fifo_err = 1u << 15, fifo_code = 0xfff;
-// While START_MANY is set, a conversion begins every 1 + INT + FRAC / 256 cycles.
+// While START_MANY is set, a conversion begins every 1 + INT + FRAC / 256 cycles, unless one still
+// runs then; with 0 each begins when the one before it has ended (12.4.3.2).
 inline constexpr std::uint32_t div_int_shift = 8, div_int_max = 0xffff;
 inline constexpr std::uint32_t int_fifo = 1u << 0;
 } // namespace adc_regs
@@ -124,7 +135,8 @@ namespace detail {
 struct adc_payload {
   bool cancel = false;
   bool gap = false;
-  std::uint32_t input = 0, converts = 0, samples = 0, div = 0;
+  std::uint32_t input = 0, converts = 0, samples = 0;
+  std::uint32_t period = 0; // of a capture, in 256ths of a cycle
   std::uint32_t stored = 0, sum = 0;
 };
 struct adc_params {
@@ -178,6 +190,8 @@ public:
     }
     // The sum of `count` codes, taken one after the other: 1 to adc_most_in_a_sum, or it is
     // invalid_argument. One failed conversion fails it.
+    // A capture's rate: 733 to 500,000 samples a second, or it is unsupported. Between 495,000 and
+    // 500,000 it is one of the two.
     io::slot_awaiter<ops<false>> read_sum(std::uint32_t count,
                                           io::cancel_token stop = {}) noexcept {
       return {block(), vtr::lease{}, {.input = input_, .converts = count}, stop};
@@ -219,10 +233,11 @@ public:
   adc_block(const adc_block&) = delete;
   adc_block& operator=(const adc_block&) = delete;
 
-  // Switches the converter on. `timeout` when it does not get ready: its clock stands still.
+  // Switches the converter on. `timeout` when it does not get ready.
   [[nodiscard]] adc::result<void> start() noexcept;
-  // Switches it and its sensor off, for the end of the program: a request that waits is not
-  // resumed. Touches nothing before start().
+  // Switches it and its sensor off, for the end of the program. A request that waits is not
+  // resumed until the next start(), unless it is canceled; a capture that ran ends then with
+  // `timeout`. Touches nothing before start().
   void stop() noexcept;
   // An input: invalid_argument past adc_inputs, in_use when it is taken, fault before start().
   // The temperature sensor's is switched on by it, and stays on.
@@ -233,7 +248,8 @@ public:
   // An io::event_source: does the next read, or takes what the FIFO has of a capture. True when it
   // completed a request, of which it does one at a time.
   bool poll() noexcept;
-  // When poll() has something to do without an interrupt; instant::max() for never.
+  // When poll() has something to do without an interrupt; instant::max() for never, and
+  // instant::min() for at once.
   [[nodiscard]] time::instant next_deadline() const noexcept;
 
 private:

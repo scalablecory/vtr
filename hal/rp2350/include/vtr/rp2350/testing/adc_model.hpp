@@ -2,13 +2,18 @@
 // examples on a host: `registers.bus()` is the driver's bus, and advance() lets clk_adc run. Not
 // for images.
 //
-// Modelled: EN, and READY some cycles after it; TS_EN; START_ONCE, and START_MANY with DIV's pace;
-// a conversion of 96 cycles that takes the input's voltage at its start; AINSEL; RESULT, ERR and
-// ERR_STICKY; the FIFO of 8 with its ERR bits, LEVEL, EMPTY, FULL, THRESH, OVER and UNDER; INTR,
-// INTE, INTF and INTS. A conversion that runs when START_MANY is cleared still lands. The converter
-// is an ideal one, with `noise` on top.
+// Modelled: EN, and READY some cycles after it (12.4.3); TS_EN; START_ONCE, and START_MANY with
+// DIV's pace; a conversion of 96 cycles that takes the input's voltage at its start; AINSEL;
+// RESULT, ERR and ERR_STICKY; the FIFO of 8 with its ERR bits, LEVEL, EMPTY, FULL, THRESH, OVER and
+// UNDER; INTR, INTE, INTF and INTS. A conversion that runs when START_MANY is cleared still lands.
+// The converter is an ideal one, with `noise` on top. What goes wrong, as the datasheet has it:
 //
-// Not modelled: round robin, 8-bit samples, DREQ (a write of any is counted in `unmodelled`).
+//   2.1.4      without clk_adc an access ends in a bus fault: here in a panic with that name
+//   12.4.3.2   a trigger that comes while a conversion runs is ignored
+//   12.4.3.4   a sample that comes to a full FIFO is lost, and the FIFO keeps what it has
+//
+// Not modelled: round robin, 8-bit samples, DREQ (a write of any is counted in `unmodelled`); what
+// the crossing into clk_adc costs, beyond `cycles_per_access`.
 //
 // Each assumption of adc.hpp has a knob: `ready_after`, `ready_lags`, `settles_after`,
 // `hangs_for_good`.
@@ -17,6 +22,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vtr/core/panic.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/adc.hpp>
 #include <vtr/rp2350/testing/model_bus.hpp>
@@ -32,6 +38,7 @@ public:
 
   std::array<std::uint64_t, 5> input_uv{0, 0, 0, 0, 706'000}; // 27 degrees at the sensor
   std::uint32_t reference_uv = 3'300'000;
+  std::uint32_t sensor_lowers_uv = 0; // the reference, while TS_EN is set: the sensor's current
   // Added to each code, one after the other and again from the first.
   std::array<int, 4> noise{};
 
@@ -43,7 +50,7 @@ public:
   // --- faults to plant ----------------------------------------------------------------------
   bool flag_next = false; // the next conversion has ERR
   bool hang_next = false; // the next conversion never ends
-  bool dead = false;      // clk_adc stands still
+  bool dead = false;      // clk_adc stands still: any access is a bus fault
 
   // --- what was seen ------------------------------------------------------------------------
   unsigned unmodelled = 0;
@@ -60,14 +67,19 @@ public:
     registers.add(r::result, 4, access::ro);
     registers.add(r::fcs, 4, access::rw, 0, &on_fifo_status, &on_fifo_control, this);
     registers.add(r::fifo, 4, access::ro, 0, &on_pop, nullptr, this);
-    registers.add(r::div, 4, access::rw);
+    registers.add(r::div, 4, access::rw, 0, nullptr, &on_plain, this);
     registers.add(r::intr, 4, access::ro, 0, &on_raw, nullptr, this);
-    registers.add(r::inte, 4, access::rw);
-    registers.add(r::intf, 4, access::rw);
+    registers.add(r::inte, 4, access::rw, 0, nullptr, &on_plain, this);
+    registers.add(r::intf, 4, access::rw, 0, nullptr, &on_plain, this);
     registers.add(r::ints, 4, access::ro, 0, &on_masked, nullptr, this);
   }
   adc_model(const adc_model&) = delete;
 
+  // What an access becomes while clk_adc stands: it stalls, and after 65,535 cycles the bridge
+  // gives it up (2.1.4).
+  [[noreturn]] static void bus_fault() noexcept {
+    vtr::panic("adc_model: a bus fault: the ADC was accessed while clk_adc stood still");
+  }
   // clk_adc runs for so many cycles.
   void advance(std::uint64_t cycles) noexcept {
     if (dead)
@@ -121,10 +133,15 @@ private:
   [[nodiscard]] std::uint32_t masked() const noexcept {
     return (raw() | reg(adc_regs::intf)) & reg(adc_regs::inte);
   }
-  // From one start to the next with START_MANY, in 256ths of a cycle.
+  // From one start to the next with START_MANY, in 256ths of a cycle: DIV = 0 is one conversion
+  // behind the other. Else the first trigger counts that comes after the conversion's last cycle
+  // (12.4.3.2: "generally n will be >= 96", so one in that cycle is taken as too early).
   [[nodiscard]] std::uint64_t period() const noexcept {
-    const std::uint64_t asked = std::uint64_t{reg(adc_regs::div) & 0xff'ffffu} + 256;
-    return asked > conversion ? asked : conversion;
+    const std::uint32_t div = reg(adc_regs::div) & 0xff'ffffu;
+    if (div == 0)
+      return conversion;
+    const std::uint64_t shortest = std::uint64_t{div >> adc_regs::div_int_shift} + 1;
+    return (std::uint64_t{div} + 256) * (conversion / 256 / shortest + 1);
   }
   void begin(std::uint64_t at) noexcept {
     busy_ = true;
@@ -148,7 +165,9 @@ private:
       return 0;
     if (input == 4 && ((reg(adc_regs::cs) & adc_regs::cs_ts_en) == 0 || began_at_ < warm_at_))
       return 0;
-    const std::int64_t ideal = static_cast<std::int64_t>(input_uv[input] * 4096 / reference_uv) +
+    const bool sensor_on = (reg(adc_regs::cs) & adc_regs::cs_ts_en) != 0;
+    const std::uint32_t full = reference_uv - (sensor_on ? sensor_lowers_uv : 0);
+    const std::int64_t ideal = static_cast<std::int64_t>(input_uv[input] * 4096 / full) +
                                noise[conversions % noise.size()];
     return static_cast<std::uint32_t>(ideal < 0 ? 0 : ideal > 4095 ? 4095 : ideal);
   }
@@ -175,12 +194,19 @@ private:
       begin(began_at_ + period());
   }
 
-  static adc_model& self(void* of) noexcept { return *static_cast<adc_model*>(of); }
+  // Of each access.
+  static adc_model& self(void* of) noexcept {
+    auto& it = *static_cast<adc_model*>(of);
+    if (it.dead)
+      bus_fault();
+    return it;
+  }
+  static void on_plain(void* of, sp::slot&, std::uint64_t) noexcept { (void)self(of); }
   static std::uint64_t on_status(void* of, sp::slot& reg) noexcept {
     adc_model& it = self(of);
     it.advance(it.cycles_per_access);
     const bool runs = it.busy_ && it.now_ >= it.began_at_ + std::uint64_t{it.ready_lags} * 256;
-    const bool up = it.powered() && it.now_ >= it.awake_at_ && !it.dead && !runs;
+    const bool up = it.powered() && it.now_ >= it.awake_at_ && !runs;
     return reg.value | (up ? adc_regs::cs_ready : 0u) | (it.failed_ ? adc_regs::cs_err : 0u) |
            (it.sticky_ ? adc_regs::cs_err_sticky : 0u);
   }

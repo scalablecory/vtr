@@ -10,7 +10,9 @@
 
 namespace vtr::pico2::testing {
 
-// The converter with the board's reference, which is a little below 3.3 V.
+// The converter with the board's reference: 3.3 V less what flows through 201 Ohm (the Pico 2's
+// data sheet, 5.3), 150 microamperes for the converter, and 40 more while the sensor is on (the
+// RP2350's, 12.4.6).
 class sim_adc {
 public:
   rp2350::testing::adc_model model;
@@ -19,7 +21,8 @@ public:
 
   sim_adc() noexcept {
     model.cycles_per_access = 0; // the board's own time moves it
-    model.reference_uv = 3'270'000;
+    model.reference_uv = 3'300'000 - 150 * 201;
+    model.sensor_lowers_uv = 40 * 201;
     warm(27);
   }
   // The voltage at GPIO 26 to 29 from now on.

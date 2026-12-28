@@ -237,9 +237,10 @@ void basic_computer<Chip, Wires...>::wait(time::instant until) noexcept {
   rp2350::timer<registers> timer(chip_.at(rp2350::base::timer0));
   until = commons_.at_most(until);
   if (until != time::instant::max()) {
-    const std::int64_t left = until.ns - clock_.now().ns;
-    if (left <= 0)
+    const time::instant from = clock_.now();
+    if (until <= from) // instant::min() too, from which nothing can be taken away
       return;
+    const std::int64_t left = until.ns - from.ns;
     // An alarm compares 32 bits of the count, so it reaches 35 minutes. It is asked for 16 at
     // most, and the loop calls again.
     constexpr std::uint64_t most_us = 1'000'000'000;
