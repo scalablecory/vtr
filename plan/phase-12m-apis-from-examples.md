@@ -4602,8 +4602,14 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
         - A poll that is lost while nobody scans makes the next scan within ten seconds be
           asked for again, although nothing of it was lost. The data PID of the packet
           after it would tell the two apart, in `dwc2`.
-        - Cures: the splits served in the interrupt handler, or a paint in slices
-          (`text_grid::grid::paint_pass`, whose slices would have to be smaller).
+        - The cheapest cure is that: a read whose second half came late is in doubt, and
+          the next packet's data PID settles it. About 30 lines in `splits_impl.hpp` and
+          one bit beside `toggle` in `usb::pipe`, since each poll may be a transfer of its
+          own, with the sweep of `dwc2_split_test` once more (an estimate, from reading
+          the code). It takes away the scans asked for again without need, not those of
+          which a part was lost.
+        - Dearer: the splits served in the interrupt handler, which ends both. A paint in
+          slices does not do alone: the smallest, one line of text, is near the limit.
       - Holds 3: the same `sit_at_desk` runs on the model and on QEMU's Pi.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.

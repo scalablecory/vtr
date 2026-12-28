@@ -103,11 +103,12 @@ struct harm {
   fault what;
   int nth;
   keyboard_model* other = nullptr;
+  bool resting = false; // it is to harm one while nobody scans
   bool scanning = false, was_out = false, done = false;
 
   bool poll() noexcept {
     const bool out = !on->chip.usb.tt.frames.empty();
-    const bool counts = scanning && out && !was_out;
+    const bool counts = (scanning || resting) && out && !was_out;
     if (!out) // the hub takes a report as the split begins
       scanning = !on->scanner.reports.empty() || (other != nullptr && !other->reports.empty());
     if (counts && !done && nth-- == 0) {
@@ -237,6 +238,23 @@ TEST_CASE("pi parcels: a split without an answer costs a scan at most, and that 
 TEST_CASE("pi parcels: the same with two scanners that type at once") {
   harm_each(true, fault::late);
   harm_each(true, fault::unanswered);
+}
+
+TEST_CASE("pi parcels: a good scan that is asked for again counts once") {
+  for (const fault what : {fault::late, fault::unanswered}) {
+    parcel_bench on;
+    harm it{&on, what, 0};
+    it.done = true;
+    on.after(seconds(4), [&] {
+      CHECK(on.scanner.reports.empty());
+      it.resting = true;
+      it.done = false;
+    });
+    on.after(seconds(6), [&] { type(on.scanner, next_code); }); // as the screen asks
+    const std::vector<std::string> lines = harmed(false, it, on);
+    CHECK(it.done);
+    CHECK(lines == std::vector<std::string>{"1  1234567", std::string(again), "2  7654321"});
+  }
 }
 
 TEST_CASE("pi parcels: why the program cannot go on stays on the screen") {
