@@ -11,9 +11,7 @@ using namespace vtr::rp2350;
 
 int main() {
   m::clocks_model hw;
-  using bus = m::clocks_model::sp::bus_type;
-  clocks<bus> c({hw.clocks.bus(), hw.xosc.bus(), hw.pll_sys.bus(), hw.pll_usb.bus(),
-                 hw.resets.bus(), hw.rosc.bus()});
+  clocks c(hw);
   if (!c.start(plan_12mhz)) {
     std::puts("rp2350 example: start failed");
     return 1;

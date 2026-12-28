@@ -16,6 +16,7 @@
 // they are constants, and at run time (pll_output_hz) otherwise.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <expected>
 #include <vtr/regs/regs.hpp>
@@ -270,11 +271,15 @@ enum class clock_error : std::uint8_t {
 template <regs::bus B>
 class clocks {
 public:
-  struct buses {
-    B clocks, xosc, pll_sys, pll_usb, resets, rosc;
-  };
-  explicit clocks(buses b) noexcept
-      : c_(b.clocks), x_(b.xosc), ps_(b.pll_sys), pu_(b.pll_usb), rs_(b.resets), ro_(b.rosc) {}
+  // `chip.at(address)` gives the registers of the block at that address: `mapped_chip{}` on the
+  // chip itself. It is asked here only, and not kept.
+  template <class Chip>
+    requires requires(Chip& chip, std::uintptr_t block) {
+      { chip.at(block) } -> std::convertible_to<B>;
+    }
+  explicit clocks(Chip&& chip) noexcept
+      : c_(chip.at(base::clocks)), x_(chip.at(base::xosc)), ps_(chip.at(base::pll_sys)),
+        pu_(chip.at(base::pll_usb)), rs_(chip.at(base::resets)), ro_(chip.at(base::rosc)) {}
 
   // From whatever the boot ROM or an earlier program left to `plan`: the XOSC started on XIN, both
   // PLLs locked, clk_ref on the XOSC, clk_sys on pll_sys, clk_peri on clk_sys, clk_usb and clk_adc
@@ -456,5 +461,7 @@ private:
   regs::block<B> c_, x_, ps_, pu_, rs_, ro_;
   clock_plan plan_{};
 };
+template <class Chip>
+clocks(Chip&& chip) -> clocks<decltype(chip.at(base::clocks))>;
 
 } // namespace vtr::rp2350

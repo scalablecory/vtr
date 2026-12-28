@@ -43,6 +43,14 @@ inline constexpr std::uintptr_t pio2 = 0x50400000;
 inline constexpr std::uintptr_t sio = 0xd0000000;
 } // namespace base
 
+// The chip that a program runs on, for what wants all of a driver's blocks in one call:
+// `rp2350::clocks clocks(rp2350::mapped_chip{})`. A chip is any type whose `at(address)` gives
+// the registers of the block at that address of `base`.
+struct mapped_chip {
+  using registers = regs::mmio_bus<>;
+  [[nodiscard]] static registers at(std::uintptr_t block) noexcept { return registers(block); }
+};
+
 // The atomic aliases of a peripheral register (2.1.3): a write at offset + 0x1000 XORs,
 // + 0x2000 sets and + 0x3000 clears the written bits, without a read. SIO has none (its
 // GPIO registers have their own SET, CLR and XOR registers).

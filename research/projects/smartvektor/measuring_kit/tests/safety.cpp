@@ -1,7 +1,11 @@
 // That one slip never puts a loud sound on somebody's ears: every way from quiet to loud, with a
 // simulated sound card and person. No sound device is opened.
 //
-//   tools/probe.py research/projects/smartvektor/measuring_kit/tests/safety.cpp --cxx gcc
+//   tools/probe.py research/projects/smartvektor/measuring_kit/tests/safety.cpp --cxx gcc --no-run
+//   seq 8 | xargs -P 4 -I{} build/probe/safety --shard={}/8
+//
+// The second line runs it in eight parts, four at a time, and fails when one of them does: all in
+// one would take minutes. Each case has a folder of its own.
 #include "pretended.hpp"
 
 using namespace pretended;
@@ -474,12 +478,30 @@ TEST_CASE("units that were measured with two cables are told and shown with thei
     const char* const answers[]{"devices", "end"};
     return answers[std::min(asked++, 1)];
   };
-  f.who.to_say["Type yes"] = [&] { return ++yes == 2 ? "i3" : "yes"; };
+  f.card.follows = 0.3;
+  f.who.to_say["Type yes"] = [&] {
+    if (++yes != 2)
+      return "yes";
+    f.card.own = 0.1, f.card.room = 1e-3; // the other input has more bass and more noise
+    return "i3";
+  };
   f.who.to_say["What do you call"] = [&] { return asked == 0 ? "first" : "second"; };
   CHECK_EQ(f.run(true), 0);
   CHECK(f.who.was_told("first:", "has to be measured again"));
   CHECK(f.who.was_told("has to be measured again", "second:"));
-  CHECK(f.file("listen.html").find("<h2>first and second</h2>") != std::string::npos);
+  const auto page = f.file("listen.html");
+  CHECK(page.find("<h2>first and second</h2>") != std::string::npos);
+  // The same unit, once the bass of each input is taken out.
+  CHECK(page.find("Their curves are the same within") != std::string::npos);
+  // What the input alone leaves is said of a unit that follows the level, and is each one's own.
+  const auto of_the_card = [&](const char* unit) {
+    const auto from = page.find("and the sound card alone", page.find(unit));
+    return from == std::string::npos ? "" : page.substr(from, page.find('<', from) - from);
+  };
+  const auto first = of_the_card("<h2>first</h2>"), second = of_the_card("<h2>second</h2>");
+  CHECK(!first.empty() && !second.empty() && first != second);
+  CHECK(f.who.was_told("first:", first));
+  CHECK(f.who.was_told("second:", second));
 }
 
 TEST_CASE("a second start keeps what the first has recorded") {

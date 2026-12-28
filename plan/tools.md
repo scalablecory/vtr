@@ -2941,6 +2941,9 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N167.** `check.py test` names every failed test in its last line. A run piped into
+  `tail` cut the failure off, and a red test stood for seven hours. (From the self-review
+  of a Pico 2's sound, 2026-12-28.)
 - [x] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
   - [x] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
     break a rule and the first three stories, and stops at 100 of them or where a repeat

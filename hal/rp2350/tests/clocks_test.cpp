@@ -20,10 +20,7 @@ using testing::clocks_model;
 
 namespace {
 using bus = clocks_model::sp::bus_type;
-clocks<bus> driver(clocks_model& m) {
-  return clocks<bus>({m.clocks.bus(), m.xosc.bus(), m.pll_sys.bus(), m.pll_usb.bus(),
-                      m.resets.bus(), m.rosc.bus()});
-}
+clocks<bus> driver(clocks_model& m) { return clocks(m); }
 unsigned faults(const clocks_model& m) {
   return m.faults() + m.clocks.alias_reads + m.xosc.alias_reads;
 }

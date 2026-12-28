@@ -53,6 +53,19 @@ dma_config copy(std::uint32_t from, std::uint32_t to, std::uint32_t n) {
 
 // --- the controller ---------------------------------------------------------------------------
 
+TEST_CASE("rp2350 dma: the numbers that the driver and the model share are the data sheet's") {
+  // Table 1254, "DREQs".
+  CHECK_EQ(dreq::pio_tx(0, 0), 0u);
+  CHECK_EQ(dreq::pio_tx(0, 3), 3u);
+  CHECK_EQ(dreq::pio_tx(1, 0), 8u);
+  CHECK_EQ(dreq::pio_tx(2, 3), 19u);
+  // Table 1253, "Control register aliases": CTRL, WRITE_ADDR, TRANS_COUNT and READ_ADDR_TRIG from
+  // 0x30 in alias 3, and CTRL at 0x10 in alias 1.
+  CHECK_EQ(dma_regs::ch(0, dma_regs::al3_trans_count), 0x38u);
+  CHECK_EQ(dma_regs::ch(1, dma_regs::al3_read_addr_trig), 0x7cu);
+  CHECK_EQ(dma_regs::ch(1, dma_regs::al1_ctrl), 0x50u);
+}
+
 TEST_CASE("rp2350 dma: a copy runs to completion and reports done once") {
   dma_model m;
   dma_t d(m.s.bus());
@@ -66,6 +79,26 @@ TEST_CASE("rp2350 dma: a copy runs to completion and reports done once") {
   CHECK(d.state(2) == dma_state::idle);
   CHECK_EQ(m.completions[2], 1u);
   CHECK_EQ(m.live + m.unaligned + m.refused, 0u);
+}
+
+TEST_CASE("rp2350 dma: a register sees a narrow write in each of its lanes") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  std::uint32_t seen = 0;
+  m.ports.push_back({0x5020'0000u, 0x100, [](std::uint32_t) { return 0u; },
+                     [&seen](std::uint32_t, std::uint32_t v) { seen = v; }});
+  *m.mem(ram) = 0x34;
+  *m.mem(ram + 1) = 0x12;
+  dma_config c = copy(ram, 0x5020'0010u, 1);
+  c.incr_write = false;
+  c.size = dma_size::half;
+  REQUIRE(d.start(0, c).has_value());
+  CHECK(wait(d, 0) == dma_state::done);
+  CHECK_EQ(seen, 0x1234'1234u);
+  c.size = dma_size::byte;
+  REQUIRE(d.start(0, c).has_value());
+  CHECK(wait(d, 0) == dma_state::done);
+  CHECK_EQ(seen, 0x3434'3434u);
 }
 
 TEST_CASE("rp2350 dma: a config the hardware cannot do is refused with nothing written") {
@@ -189,6 +222,7 @@ TEST_CASE("rp2350 dma: abort stops a stuck channel and its chain does not fire (
   CHECK(wait(d, 8) == dma_state::done);
   CHECK_EQ(*m.mem(ram + 0x503), *m.mem(ram + 0x403));
   CHECK_EQ(m.abort_triggers, 0u);
+  CHECK_EQ(m.abort_enabled, 0u); // the erratum's workaround: EN is clear before
 }
 
 TEST_CASE("rp2350 dma: a channel restarted straight after its abort transfers its data") {
@@ -213,6 +247,106 @@ TEST_CASE("rp2350 dma: an abort that never finishes is reported, bounded") {
   c.treq = dreq::spi1_rx;
   REQUIRE(d.start(8, c).has_value());
   CHECK(!d.abort(1u << 8));
+}
+
+TEST_CASE("rp2350 dma: a disarmed channel is not started by a chain") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  REQUIRE(d.arm(9, copy(ram, ram + 0x300, 4)).has_value());
+  dma_config first = copy(ram, ram + 0x100, 16);
+  first.chain_to = 9;
+  first.treq = dreq::spi1_rx;
+  bool request = false;
+  m.dreqs[dreq::spi1_rx] = [&request] { return request; };
+  REQUIRE(d.start(8, first).has_value());
+  REQUIRE(d.disarm(9));
+  request = true;
+  CHECK(wait(d, 8) == dma_state::done);
+  m.step(20);
+  CHECK_EQ(m.triggers[9], 0u);
+  CHECK(d.state(9) == dma_state::idle);
+  // Armed again, the same chain starts it.
+  REQUIRE(d.arm(9, copy(ram, ram + 0x300, 4)).has_value());
+  REQUIRE(d.start(8, first).has_value());
+  CHECK(wait(d, 8) == dma_state::done);
+  CHECK(wait(d, 9) == dma_state::done);
+}
+
+TEST_CASE("rp2350 dma: a channel that is disarmed while it runs gets to its end first") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  fill(m, ram, 8, 5);
+  // Started at each step of the disarming, before it and in the middle of it.
+  for (unsigned at = 0; at < 12; ++at) {
+    REQUIRE(d.arm(9, copy(ram, ram + 0x300, 8)).has_value());
+    const unsigned before = m.completions[9];
+    unsigned left = at;
+    m.on_step = [&] {
+      if (left-- == 0)
+        m.s.bus().write<std::uint32_t>(dma_regs::multi_chan_trigger, 1u << 9);
+    };
+    REQUIRE(d.disarm(9));
+    m.on_step = nullptr;
+    m.step(30);
+    CHECK(!m.busy(9));
+    const bool ran = m.completions[9] != before;
+    CHECK_EQ(d.remaining(9), 0u); // never cut in its middle
+    CHECK_EQ(d.state(9) == dma_state::done, ran);
+    d.acknowledge(9);
+  }
+  // One that waits for ever cannot be let to its end: it goes on, and the caller hears so.
+  dma_config stuck = copy(ram, ram + 0x100, 4);
+  stuck.treq = dreq::spi1_rx;
+  REQUIRE(d.start(9, stuck).has_value());
+  CHECK(!d.disarm(9));
+  CHECK(m.busy(9));
+}
+
+TEST_CASE("rp2350 dma: a channel raises the interrupt line only where it is asked to") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  d.enable_interrupt(3, true);
+  d.enable_interrupt(4, true);
+  d.enable_interrupt(4, false);
+  REQUIRE(d.start(4, copy(ram, ram + 0x100, 4)).has_value());
+  CHECK(wait(d, 4) == dma_state::done);
+  CHECK_EQ(m.pending(), 0u);
+  REQUIRE(d.start(3, copy(ram, ram + 0x100, 4)).has_value());
+  CHECK(wait(d, 3) == dma_state::done);
+  CHECK_EQ(m.pending(), 1u << 3);
+  d.acknowledge(3);
+  CHECK_EQ(m.pending(), 0u);
+  CHECK_EQ(d.read_address(3), ram + 4);
+}
+
+TEST_CASE("rp2350 dma: a channel that writes another's count and address starts it, and a zero "
+          "address does not") {
+  dma_model m;
+  dma_t d(m.s.bus());
+  const auto put = [&](std::uint32_t at, std::uint32_t v) {
+    for (unsigned i = 0; i < 4; ++i)
+      *m.mem(at + i) = static_cast<std::uint8_t>(v >> (8 * i));
+  };
+  fill(m, ram + 0x40, 4, 0x21);
+  // Two sets of {count, address}: memory to copy, then nothing.
+  put(ram, 4);
+  put(ram + 4, ram + 0x40);
+  put(ram + 8, 0);
+  put(ram + 12, 0);
+  dma_config data = copy(ram + 0x80, ram + 0x100, 1);
+  data.chain_to = 1;
+  REQUIRE(d.arm(0, data).has_value());
+  dma_config loader = copy(ram, base::dma + dma_regs::ch(0, dma_regs::al3_trans_count), 2);
+  loader.size = dma_size::word;
+  loader.ring_bits = 3;
+  REQUIRE(d.start(1, loader).has_value());
+  m.step(100);
+  CHECK_EQ(m.triggers[0], 1u);
+  CHECK_EQ(m.triggers[1], 2u); // at first, and by the chain
+  CHECK_EQ(word(m, ram + 0x100), word(m, ram + 0x40));
+  CHECK_EQ(*m.mem(ram + 0x104), 0u);
+  CHECK(!m.active());
+  CHECK_EQ(m.live + m.unaligned + m.refused, 0u);
 }
 
 // --- SPI frames to and from a TDC ---------------------------------------------------------------

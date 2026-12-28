@@ -382,9 +382,9 @@ inline account about_device(const result& it, const take& card) {
     return out;
   }
   const auto near_1k = [](const under_many& many, const response& own) {
-    const auto it = std::ranges::min_element(
+    const auto near = std::ranges::min_element(
         many.crossings, {}, [](const auto& c) { return std::fabs(std::log(c.hz / 1000)); });
-    return std::max(-120., db(std::abs(it->through) / own.at(it->hz)));
+    return std::max(-120., db(std::abs(near->through) / own.at(near->hz)));
   };
   if (!f.mixes)
     more.push_back(say("From the right channel into the left come %.0f dB at 1 kHz, and at most "

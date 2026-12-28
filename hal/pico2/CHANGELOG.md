@@ -12,6 +12,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   and hears what is said.
 - `pwm`, a pin that switches by itself, straight or `inverted`, and `watchdog`. A part of
   the list may name what it has in `common` with others.
+- `i2s_out`, sound for an I2S amplifier (decision 0278), as an `i2s::output`: `play` of
+  `i2s` takes it. The simulated board has an amplifier that takes the samples from the
+  pins. New dependencies on `i2s` and `buffer`. Known hazard: a sound that is cut off
+  clicks.
 - The list says each pin's level at rest (`rest.hpp`): until the program writes, and again
   after a panic, a fault or the end. The start-up sets it, also after the watchdog's
   restart; `started_the_board` tells whether a watchdog's restart was the cause.

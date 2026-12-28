@@ -343,7 +343,7 @@ Claude's reading, the protocol both leads follow:
   the page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision numbers are 0270 and 0276.
+  the README. The PC's next free decision numbers are 0270 and 0280.
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -533,12 +533,23 @@ Claude's reading, the protocol both leads follow:
     `platforms/aarch64-kernel/demo/guides_{desk,library,usb}_demo.cpp`, which
     `pi::computer` would replace. May we rewrite those three files and their `SOURCES` and
     `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
+- **PC lead, tools batch 26** (2026-12-28): N166, A51, B62, C82, N163's `traces.py`, N164
+  and N165 of `plan/tools.md`. In `tools/check.py` and what it calls, `tools/mutate/`,
+  `tools/frames/`, `tools/more_seeds.py`, and one environment variable in
+  `libraries/io/simulation/src/search.cpp`. Nothing in `tools/ci/`.
 - **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`, may
   take decision 0279): a key read, or made and kept, in one call; a file locked with a
   passphrase (Argon2id, its memory the caller's);
   `uri::site`, `with_host` and `without_fragment`. In `libraries/security/crypto`,
   `libraries/net/uri`, `vtr/net/secret_file.hpp` and the two `net` components that write
   secrets. Nothing in `tls`, `web` or `http`.
+- **PC lead, what a Pico 2 says on its USB cable** (2026-12-28, 12m's "Text over the USB
+  cable that powers the board", and the device-side USB stack that 13f's item on the
+  Zero 2 W starts with; decision 0280): a new component beside `usb` for a device's side,
+  its serial function, the RP2350's USB controller with a register model, and
+  `pico::usb_text` in the Pico's list. New files there, in `hal/rp2350`, `hal/pico2` and
+  `platforms/rp2350-pico2`. In `libraries/platform/usb` only what both sides share, if
+  anything. Not DWC2's device mode and not CDC-ECM: they stay free to take.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
   has landed, decision 0274: a chip's driver that reads like its data sheet, a button that
   is held, a wire that is turned round said once, and a sound as a function of frames.
@@ -546,9 +557,11 @@ Claude's reading, the protocol both leads follow:
   `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
 - **PC lead, a Pico 2 in one object** (2026-12-27, 12m's `rp2350::board` and the open
   sub-items that it closes): has landed, decision 0276: `pico2::computer`, the platform
-  `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. What stays:
-  corrections and the open sub-items (sound, ADC, SPI, text over USB), in `hal/pico2`,
-  `hal/rp2350`, `hal/ti`, `platforms/rp2350-pico2` and `libraries/platform/pwm`.
+  `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. Sound too,
+  decision 0278 (2026-12-28). What stays: corrections and the open sub-items (a
+  microphone, ADC, SPI, text over USB), in `hal/pico2`, `hal/rp2350`, `hal/ti`,
+  `platforms/rp2350-pico2` and `libraries/platform/pwm`. `rp2350::clocks` is made from the
+  chip in one call now, also in the HAT's `rp2350_board.hpp` (32 bytes of text more).
   - **Questions for the Linux lead** (2026-12-27). All of it is in new files: the platform
     beside `platforms/mps2-an505`; the UF2 writer in `tools/image-builder/`; and
     `cmake/vtr-pico2.cmake`. (1) Would you rather have one of these elsewhere? (2) May the

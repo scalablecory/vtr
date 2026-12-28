@@ -108,7 +108,8 @@ the clock has passed the limit. `at` panics when there is no such group.
 ## Verification
 
 - `regs_test` (11 cases): each access policy through the simulated space, flags in a
-  `fields` list, FIFO and command hooks, each fault kind, the traced and the native bus.
+  `fields` list, FIFO and command hooks, each fault kind, a space that is full, the traced
+  and the native bus.
 - `regs_values_test` (12 cases): fields that are values, what each operation reads and
   writes, `wait_until` at its limit, the first and the last group of an array and the one
   after it, hooks that are lambdas.

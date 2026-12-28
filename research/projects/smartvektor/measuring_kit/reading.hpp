@@ -201,13 +201,16 @@ inline std::array<std::vector<overtone>, 2> overtones_of(const score& what, cons
 
 inline std::vector<stair> stairs_of(const signal& got, const signal& due, const piece& p) {
   std::vector<stair> all;
-  for (int i = 0; i < stairs; ++i) {
+  for (int i = 0; i < stair_count; ++i) {
     const double from = p.start + i * stair_seconds + 0.24, length = 0.5;
     const auto y = cut(got, from, length), d = cut(due, from, length);
     const complex heard = tone_in(y, 0, p.hz, rate), should = tone_in(d, 0, p.hz, rate);
     const double base = std::abs(heard);
-    stair one{
-        p.level + stairs_step * (i + 1 - stairs), db(base / std::abs(should)), 0, {}, db(base)};
+    stair one{p.level + stairs_step * (i + 1 - stair_count),
+              db(base / std::abs(should)),
+              0,
+              {},
+              db(base)};
     // What the filter makes of the last step's end is no overtone.
     signal rest(y.begin(), y.end());
     const double gain = base / std::abs(should);

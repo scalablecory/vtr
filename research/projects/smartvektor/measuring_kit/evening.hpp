@@ -483,28 +483,28 @@ private:
       return false;
     how_ = *how;
     const std::string file = say("%zu ", units_.size() + 2) + for_a_file(unit_);
-    auto loud = record(file, whole ? sent_ : beginning_, 0, false);
-    if (!loud)
-      return loud.error() == wish::skip;
-    decltype(loud) soft = std::unexpected(wish::skip);
+    auto usual = record(file, whole ? sent_ : beginning_, 0, false);
+    if (!usual)
+      return usual.error() == wish::skip;
+    decltype(usual) softer = std::unexpected(wish::skip);
     if (whole) {
       who_.hear("Now the first half minute again, softer.");
-      if (soft = record(file + " softer", softer_, softer_db, false);
-          !soft && soft.error() == wish::leave)
+      if (softer = record(file + " softer", softer_, softer_db, false);
+          !softer && softer.error() == wish::leave)
         return false;
     }
     unit now{.name = unit_, .how = how_, .of = {}, .card = cable_};
     if (plan_.analyse) {
       // Higher it cannot be: play_test refuses that.
-      const double moved = loud->second.set.volume_db - cable_volume_;
+      const double moved = usual->second.set.volume_db - cable_volume_;
       if (moved < -0.1)
-        loud->first.note.push_back(say("Windows' volume was %.1f dB lower than for the cable. If "
-                                       "you set the unit at the higher one, it got less than when "
-                                       "you listened.",
-                                       -moved));
-      now.of = result_of(std::move(loud->first), *cable_);
-      if (soft)
-        now.softer = result_of(std::move(soft->first), *cable_);
+        usual->first.note.push_back(say("Windows' volume was %.1f dB lower than for the cable. If "
+                                        "you set the unit at the higher one, it got less than when "
+                                        "you listened.",
+                                        -moved));
+      now.of = result_of(std::move(usual->first), *cable_);
+      if (softer)
+        now.softer = result_of(std::move(softer->first), *cable_);
     }
     units_.push_back(std::move(now));
     if (plan_.analyse)

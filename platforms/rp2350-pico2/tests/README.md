@@ -40,7 +40,7 @@ in `hal/pico2`. Nothing of this has run on a board.
 | POWMAN: the regulator, brown-out, the AON timer | stay | **not written**: the regulator's voltage is what the earlier program set, enough for its clock. One that lowered it for a slow clock could be too low for 150 MHz |
 | QMI, XIP cache | stay | do not matter: this code runs through them already. A slower setting than the boot ROM's stays |
 | ACCESSCTRL | stays | **not written**: an earlier program that took blocks from the Secure side is a program of the same owner, and power-on ends it |
-| DMA's channels | run on | in the row of RESETS |
+| DMA's channels, PIO: a sound that plays | run on | in the row of RESETS; `pico2_sound_test` hears the amplifier fall silent |
 | `.data`, `.bss` | stay | copied and cleared after all of the above |
 
 What the start-up itself uses on its way is a row above too: the clock that it finds, the

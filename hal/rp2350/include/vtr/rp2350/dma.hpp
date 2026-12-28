@@ -5,9 +5,9 @@
 // FIFO into a ring in memory (`fifo_ring`).
 //
 // Channels are polled: `state` reads the channel's CTRL and the raw interrupt INTR
-// (12.6.5: set on completion and on a bus error, whatever the enables). Interrupt routing
-// (INTE0..3), the pacing timers, the CRC sniffer, the security configuration and the
-// address aliases other than AL1_CTRL are left at their reset values.
+// (12.6.5: set on completion and on a bus error, whatever the enables). `enable_interrupt`
+// lets it end the processor's sleep too. INTE1 to INTE3, the pacing timers, the CRC sniffer
+// and the security configuration are left at their reset values.
 //
 // Bounds: `abort` (12.6.8.3, with RP2350-E5's workaround: EN cleared and CHAIN_TO
 // disabled first, so the channel cannot re-trigger or chain as the abort ends) and
@@ -27,7 +27,14 @@ inline constexpr std::uint32_t ch_stride = 0x40;
 // Alias 0 (Table 1253): CTRL_TRIG is the trigger. AL1_CTRL is CTRL without a trigger.
 inline constexpr std::uint32_t read_addr = 0x00, write_addr = 0x04, trans_count = 0x08,
                                ctrl_trig = 0x0c, al1_ctrl = 0x10;
-inline constexpr std::uint32_t intr = 0x400, multi_chan_trigger = 0x450, chan_abort = 0x464;
+// Alias 3: the count and the read address side by side, and the address is the trigger. So a
+// channel that copies two words there starts this one on other memory. An address of 0 starts
+// nothing (12.6.3.1, a null trigger).
+inline constexpr std::uint32_t al3_trans_count = 0x38, al3_read_addr_trig = 0x3c;
+inline constexpr std::uint32_t intr = 0x400, inte0 = 0x404, ints0 = 0x40c,
+                               multi_chan_trigger = 0x450, chan_abort = 0x464;
+// INTE0's line of the processor's interrupt controller (DMA_IRQ_0, datasheet 3.2).
+inline constexpr unsigned interrupt_line = 10;
 // CH0_CTRL_TRIG (Table 1259).
 inline constexpr std::uint32_t ctrl_en = 1u << 0, ctrl_high_priority = 1u << 1,
                                ctrl_data_size_shift = 2, ctrl_incr_read = 1u << 4,
@@ -44,6 +51,10 @@ constexpr std::uint32_t ch(unsigned c, std::uint32_t reg) noexcept { return c * 
 // DREQ numbers (Table 1254) and the unpaced request (TREQ_SEL 63).
 namespace dreq {
 constexpr std::uint8_t pio0_tx(unsigned sm) noexcept { return static_cast<std::uint8_t>(sm & 3); }
+// Of the PIO block `block`, 0 to 2.
+constexpr std::uint8_t pio_tx(unsigned block, unsigned sm) noexcept {
+  return static_cast<std::uint8_t>(8 * block + (sm & 3));
+}
 constexpr std::uint8_t pio0_rx(unsigned sm) noexcept {
   return static_cast<std::uint8_t>(4 + (sm & 3));
 }
@@ -164,6 +175,34 @@ public:
   [[nodiscard]] std::uint32_t remaining(unsigned ch) noexcept {
     return r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::trans_count)) &
            dma_regs::count_max;
+  }
+
+  // Where the channel reads next, as a bus address. It does not go back at the end.
+  [[nodiscard]] std::uint32_t read_address(unsigned ch) noexcept {
+    return r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::read_addr));
+  }
+  // Whether the channel's INTR bit raises the processor's line DMA_IRQ_0.
+  void enable_interrupt(unsigned ch, bool on) noexcept {
+    r_.bus().template write<std::uint32_t>(dma_regs::inte0 + (on ? alias_set : alias_clr),
+                                           1u << ch);
+  }
+  // No trigger and no chain starts the channel from here on. A sequence that runs is let to its
+  // end first, so this is for a channel whose sequence is short. False (it still runs) when that
+  // does not come.
+  bool disarm(unsigned ch) noexcept {
+    auto& b = r_.bus();
+    const std::uint32_t at = dma_regs::ch(ch, dma_regs::al1_ctrl);
+    for (unsigned i = 0; i < max_polls; ++i) {
+      // A one in an error's place would clear it.
+      const std::uint32_t ctrl = b.template read<std::uint32_t>(at) &
+                                 ~(dma_regs::ctrl_read_error | dma_regs::ctrl_write_error);
+      b.template write<std::uint32_t>(at, ctrl & ~dma_regs::ctrl_en);
+      if (!(b.template read<std::uint32_t>(at) & dma_regs::ctrl_busy))
+        return true;
+      // It stands still in the middle of its sequence. Let it go on.
+      b.template write<std::uint32_t>(at, ctrl | dma_regs::ctrl_en);
+    }
+    return false;
   }
 
   // Stops the channels in `mask` whatever their state (12.6.8.3 and RP2350-E5): EN

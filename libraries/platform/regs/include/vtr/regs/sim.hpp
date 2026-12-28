@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <new>
 #include <type_traits>
+#include <vtr/core/panic.hpp>
 #include <vtr/regs/regs.hpp>
 
 namespace vtr::regs {
@@ -104,7 +105,8 @@ public:
   //   chip.add(data{}, on_write([&](std::uint32_t c) { fifo.push_back(c); }));
   //
   // At most one of each. What the functions capture by reference outlives the space. They do
-  // not throw. False if the space is full or the offset is taken.
+  // not throw. False if the offset is taken. Panics when every slot is used: a register that is
+  // missing would make the model answer wrongly.
   template <register_type R, class... Hooks>
   bool add(R, Hooks... hooks) noexcept {
     if (!add<R>())
@@ -114,7 +116,7 @@ public:
   }
 
   // Declares register R, with the semantics of the bits that it names or lists (R::fields)
-  // when it is read-write; false if the space is full or the offset is taken.
+  // when it is read-write; false if the offset is taken. Panics when every slot is used.
   template <register_type R>
   bool add(std::uint64_t initial = 0, read_hook r = nullptr, write_hook w = nullptr,
            void* ctx = nullptr) noexcept {
@@ -131,8 +133,10 @@ public:
   }
   bool add(std::uint32_t offset, unsigned size, access mode, std::uint64_t initial = 0,
            read_hook r = nullptr, write_hook w = nullptr, void* ctx = nullptr) noexcept {
-    if (used_ == Slots || find(offset) != nullptr)
+    if (find(offset) != nullptr)
       return false;
+    if (used_ == Slots)
+      panic("sim_space: no slot is left for this register: give it more Slots");
     slot& s = slots_[used_++];
     s.offset = offset;
     s.size = size;

@@ -89,7 +89,10 @@ None of them opens a sound device or makes a sound.
   is unplugged in the middle, other rates, another default device, a refused recording.
 - `tests/safety.cpp` has the ways from quiet to loud: old keys, a loop, a howl, mute, a
   unit that is off or turned up, and that nothing sounds before `off`. Both use
-  `tests/pretended.hpp`.
+  `tests/pretended.hpp`. Its first lines say how to run it in parts, side by side.
 - `tests/page.py FOLDER` presses the page's buttons in a headless browser whose sound is a
   pretended one: how fast it gets louder, and that nothing is louder than its slider.
 - `tests/song.cpp` reads a song through Windows.
+- `tests/once.py` reads one simulated device. It is the only one that ctest runs, as
+  `measuring_kit_test` (`tools/check.py test measuring_kit_test`). `CMakeLists.txt` says
+  when nothing runs it, and builds `measure.exe` on Windows without a test.

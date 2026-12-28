@@ -3312,29 +3312,30 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             - [x] PWM and the watchdog as parts of the list (`pico2_pwm_test`), and the
                   fan of `pwm`'s guide as a whole program, `pico2_cooler`
                   (`pwm_pico2_test`). Not on a board.
-            - [ ] Sound as a part of the list, a batch of its own:
-                  `pico::i2s_out<20, 18>`, so that `play_a440` of `i2s`'s guide runs as it
-                  is. `hal/rp2350` has the PIO and DMA drivers and no I2S. Known from the
-                  design:
-                  - DMA does not wind a read address back. So a channel is chained to the
-                    next half only once that half is filled, or a late program plays what
-                    lies behind the buffer. A half is 10 ms.
-                  - A part lets go of what it took in its destructor, when a later part's
-                    start throws, and in the panic path: a DMA channel and a state machine
-                    too, which go on by themselves. To be tested before the rest.
-                  - The compiler does not count state machines and DMA channels: `start()`
-                    refuses a second taker by name.
-                  - `say` holds the core 87 microseconds for each character that the port
-                    has no room for: 10 ms are 115 of them.
+            - [x] Sound as a part of the list, `pico::i2s_out<20, 18>` (decision 0278):
+                  `play_a440` of `i2s`'s guide runs on it as it is, and its timer for tea,
+                  `pico2_tea_timer`, is a whole program (`pico2_sound_test`,
+                  `rp2350_i2s_test`, `i2s_pico2_test`). A late program is heard as
+                  silence and told; the record has each way to leave with its test. Not on
+                  a board.
+                  - [ ] Whether a DMA channel started after an abort counts a FIFO's
+                        requests anew, and whether its READ_ADDR counts what has arrived,
+                        only the chip can say. If not, samples are lost or heard twice
+                        after a cancel, and the driver tells it (`rp2350_i2s_test`).
+                  - [ ] Sound in, from a microphone with I2S: the PIO has no program for
+                    it.
+                  - [ ] A second `i2s_out` in one list, on PIO1. Nobody has asked for it.
             - [ ] The GPSDO HAT's start-up leaves an earlier program's DMA, second core
                   and pins running after a debugger's restart.
                   `rp2350::end_earlier_program`, which the Pico 2's start-up calls, is
                   written for both.
-            - [ ] `sim_space::add` of `regs` says `false` when its slots are full, and the
-                  Pico's models did not look: a register was missing without a word. It
-                  panics, or the answer cannot be passed over.
-            - [ ] `rp2350::clocks::buses` is a struct of buses that eight callers fill; a
-                  new field changed them all. Wanted: it is made from the chip.
+            - [x] `sim_space::add` of `regs` panics when its slots are full (`regs_test`): a
+                  model can no longer lack a register without a word. No model in the tree
+                  did.
+            - [x] `rp2350::clocks` is made from the chip, `clocks(mapped_chip{})`, which
+                  finds the six blocks itself. The GPSDO HAT's firmware is 32 bytes longer
+                  by it, in its board's constructor alone; the Pico's images 8 to 16 bytes
+                  shorter.
             - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
             - [ ] Text over the USB cable that powers the board: the tree has no USB
                   device stack, so a program's text needs a USB-to-serial adapter.

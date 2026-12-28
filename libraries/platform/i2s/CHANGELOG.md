@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The guide's tone on a Raspberry Pi Pico 2, and a timer for tea with a bell that does not
+  click (`pico2_tea_timer`): on the simulated board, not on a real one yet.
+- `output` and `input`, a port's two directions as concepts. `play` takes any output and
+  `record` any input, and a controller may have a port of one direction, such as an
+  amplifier's. The contract suite passes over the reads of a port that only plays.
+- The guide's tone is softer: 42 dB below full scale, not 12.
 - `vtr/i2s/stream.hpp`: `i2s::play(port, memory, fill)` and `i2s::record(port, memory,
   look)`, sound as a function of frames (decision 0274). The program gives or takes
   numbers in 32-bit full scale, for a port with two channels. The two buffers on the way,

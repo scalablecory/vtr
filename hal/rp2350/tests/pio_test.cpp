@@ -301,6 +301,87 @@ TEST_CASE("rp2350 pio: put refuses a full FIFO and get an empty one, with no fla
   CHECK(!b.put(7, 1));
 }
 
+TEST_CASE("rp2350 pio: cleared FIFOs are empty and keep their depth") {
+  pio_model m;
+  block<bus> b(m.s.bus());
+  REQUIRE(b.load(pps_divider_program, 0).has_value());
+  sm_config c;
+  c.join_tx = true;
+  REQUIRE(b.configure(1, c, pps_divider_program, 0).has_value());
+  for (std::uint32_t i = 0; i < 8; ++i)
+    REQUIRE(b.put(1, i));
+  CHECK(!b.put(1, 8));
+  REQUIRE(b.put(2, 1));
+  b.clear_fifos(1);
+  CHECK_EQ(b.tx_level(1), 0u);
+  CHECK_EQ(b.tx_level(2), 1u); // another's is not touched
+  for (std::uint32_t i = 0; i < 8; ++i)
+    CHECK(b.put(1, i));
+  CHECK(!b.put(1, 8));
+}
+
+TEST_CASE("rp2350 pio: an IRQ flag raises the interrupt line only where it is asked to") {
+  assembler a;
+  a.irq(false, false, 0, irq_mode::rel);
+  const program p = a.finish();
+  pio_model m;
+  block<bus> b(m.s.bus());
+  REQUIRE(b.load(p, 0).has_value());
+  REQUIRE(b.configure(2, sm_config{}, p, 0).has_value());
+  b.enable(1u << 2);
+  m.run(3);
+  CHECK_EQ(b.irq_flags(), 1u << 2);
+  CHECK(!m.interrupt());
+  b.enable_irq_line(1u << 1, true);
+  CHECK(!m.interrupt());
+  b.enable_irq_line(1u << 2, true);
+  CHECK(m.interrupt());
+  b.enable_irq_line(1u << 2, false);
+  CHECK(!m.interrupt());
+}
+
+TEST_CASE("rp2350 pio: the model passes over quiet cycles as if it had made each of them") {
+  // Two state machines with dividers that never meet, one that follows a pin of the outside.
+  assembler a;
+  a.set(set_dst::pins, 1, {3}).set(set_dst::pins, 0);
+  const program wave = a.finish();
+  assembler f;
+  f.wait(true, wait_src::pin, 0).set(set_dst::pins, 1).wait(false, wait_src::pin, 0);
+  f.set(set_dst::pins, 0);
+  const program follow = f.finish();
+  pio_model together, single;
+  for (pio_model* m : {&together, &single}) {
+    block<bus> b(m->s.bus());
+    REQUIRE(b.load(wave, 0).has_value());
+    REQUIRE(b.load(follow, 8).has_value());
+    sm_config c;
+    c.set_count = 1;
+    c.clkdiv_int = 24;
+    c.clkdiv_frac = 106;
+    REQUIRE(b.configure(0, c, wave, 0).has_value());
+    c.set_base = 1;
+    c.clkdiv_int = 7;
+    c.clkdiv_frac = 1;
+    c.in_base = 5;
+    REQUIRE(b.configure(1, c, follow, 8).has_value());
+    b.exec(0, ins_set_pindirs_1);
+    b.exec(1, ins_set_pindirs_1);
+    b.jump(1, 8);
+    for (std::uint64_t i = 0; i < 40; ++i)
+      m->stimulus.push_back({50 + 97 * i, 5, i % 2 == 0});
+    b.enable(3);
+  }
+  together.run(5000);
+  for (unsigned i = 0; i < 5000; ++i)
+    single.run(1);
+  REQUIRE(single.rises(1).size() == 20);
+  CHECK_EQ(together.cycle, single.cycle);
+  CHECK(together.rises(0) == single.rises(0));
+  CHECK(together.falls(0) == single.falls(0));
+  CHECK(together.rises(1) == single.rises(1));
+  CHECK(together.falls(1) == single.falls(1));
+}
+
 TEST_CASE("rp2350 pio: IRQ WAIT holds a state machine until another clears the flag") {
   // SM0: irq wait 1, then set pins 1. SM1: (after 10 cycles of delay) irq clear 1.
   assembler a;
