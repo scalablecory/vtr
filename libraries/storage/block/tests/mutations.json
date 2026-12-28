@@ -4,7 +4,7 @@
  {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "      std::ranges::fill(health_.subspan(static_cast<std::size_t>(lba), count), block_health::sound);", "to": "      (void)0;", "test": "block_power_test", "filter": "a torn sector cannot be read", "why": "a write that reaches the media mends the sector"},
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
-  "from": "      if (r.through)\n        destage_completed();",
+  "from": "      if (r.through && !opts_.flush_lies)\n        destage_completed();",
   "to": "      if (false)\n        destage_completed();",
   "test": "block_test",
   "why": "a FUA write is durable, with the writes before it, once it completes"

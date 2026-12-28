@@ -243,6 +243,11 @@ struct disk {
       dev.torn_blocks_fail(health, static_cast<std::uint32_t>(how));
     start();
   }
+  // A disk with these bytes, that says yes to a flush and does nothing.
+  explicit disk(const std::vector<std::byte>& had)
+      : media(had), cache(had), dev({.flush_lies = true}, media, cache, log) {
+    start();
+  }
   static task<bool> claim_place(auto& kept) {
     co_await kept.claim();
     co_return true;
@@ -371,7 +376,51 @@ void no_value_is_lost(torn how) {
   }
 }
 
+// What is there after a cut on a disk whose flush lies: the number of that save, 0 for none, or -1
+// for a refusal; and -2 for bytes that nobody saved.
+template <class T>
+task<int> found_by(auto& kept) {
+  try {
+    const std::optional<T> now = co_await kept.load();
+    if (!now)
+      co_return 0;
+    const std::uint32_t number = number_of(*now);
+    co_return number == 0 ? -2 : static_cast<int>(number);
+  } catch (const failure&) {
+    co_return -1;
+  }
+}
+
+template <class T>
+void lies_to_kept() {
+  unsigned newest = 0, older = 0, none = 0, refused = 0;
+  for (std::uint64_t seed = 1; seed <= 400; ++seed) {
+    disk<T> honest(torn::mixed, seed);
+    REQUIRE(honest.claim());
+    REQUIRE(honest.save(1));
+    disk<T> d(honest.media);
+    const auto last = static_cast<int>(2 + seed % 5);
+    for (int number = 2; number <= last; ++number)
+      REQUIRE(d.save(static_cast<std::uint32_t>(number)));
+    d.dev.power_cut({.seed = seed});
+    d.power_on();
+    const int seen = exec::run(d.ex, found_by<T>(*d.program), d.dev);
+    CHECK(seen >= -1);
+    CHECK(seen <= last);
+    ++(seen == last ? newest : seen > 0 ? older : seen == 0 ? none : refused);
+  }
+  std::printf("  blocks, %4zu bytes, a flush that lies: %u newest, %u older, %u none, %u refused\n",
+              sizeof(T), newest, older, none, refused);
+  CHECK(newest != 0);
+  CHECK(older != 0);
+}
+
 } // namespace
+
+TEST_CASE("kept: a disk whose flush lies can lose values, and never gives one that nobody saved") {
+  lies_to_kept<counted>();
+  lies_to_kept<long_counted>();
+}
 
 TEST_CASE("kept: on blocks no broken saves in a row lose the value, failed flushes among them") {
   no_value_is_lost(torn::mixed);

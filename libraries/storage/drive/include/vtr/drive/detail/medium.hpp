@@ -107,6 +107,8 @@ struct medium_seen {
   void opened(const D&) noexcept {}
   // Whether the device's last answer was from that medium.
   static constexpr bool is_same(const D&) noexcept { return true; } // another one fails requests
+  // The same, over calls: false also when the device cannot say it.
+  static constexpr bool is_known(const D&) noexcept { return keeps_medium<D>; }
 };
 template <class D>
   requires counts_medium<D> && (!tells_of_medium<D>)
@@ -115,6 +117,7 @@ struct medium_seen<D> {
 
   void opened(const D& device) noexcept { opened_on = medium_number(device); }
   bool is_same(const D& device) const noexcept { return opened_on == medium_number(device); }
+  bool is_known(const D& device) const noexcept { return opened_on != 0 && is_same(device); }
 };
 template <tells_of_medium D>
 struct medium_seen<D> {
@@ -137,6 +140,7 @@ struct medium_seen<D> {
 
   void opened(const D& device) noexcept { opened_on = medium_number(device); }
   bool is_same(const D& device) const noexcept { return opened_on == medium_number(device); }
+  bool is_known(const D& device) const noexcept { return opened_on != 0 && is_same(device); }
 };
 
 } // namespace vtr::drive::detail

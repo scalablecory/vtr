@@ -715,7 +715,7 @@ TEST_CASE("a root directory that cannot be read shows nothing") {
   bytes[at + 3] = std::byte{0};
   card damaged(bytes);
   rig r(&damaged);
-  CHECK(r.append("1\n").is(exfat::error::corrupt));
+  CHECK(r.append("1\n").is(drive_error::beyond_repair));
   CHECK(run(r.in, r.on.holds(ours)).value == false);
   CHECK(damaged.bytes() == bytes);
 }

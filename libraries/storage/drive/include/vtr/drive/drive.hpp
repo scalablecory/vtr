@@ -23,7 +23,8 @@
 //    of a card that has lost a block (repair());
 //  - state_conflict: nothing_known, no_such_partition, needs_repair, closed; the volume's
 //    not_found, exists, read_only;
-//  - malformed_data: lost_table, first_copy_damaged, changed; a damaged table or volume;
+//  - malformed_data: lost_table, first_copy_damaged, changed, beyond_repair; a damaged table or
+//    volume;
 //  - out_of_space: a full volume, and errc::no_buffer_space without memory for opening it;
 //  - invalid_argument: the others, among them a disk that holds something else.
 // What the device throws in find_medium(), and out_of_space for a refused coroutine frame,
@@ -463,7 +464,10 @@ private:
   // When `tries` calls had a repair that nobody asked for and that failed, only one of so many
   // calls tries it again.
   static constexpr unsigned rests = 16;
-  // The sectors that a volume remembers for send_again(): its cache's, FAT's table twice.
+  // The sectors that are remembered for send_again(). One failed call leaves at most those of the
+  // volume's cache, and the next one that writes sends them first or fails with them. Only
+  // repair_from_copies() does not, so after two that failed there can be more: those are left out,
+  // as all are on a device that does not know its medium.
   static constexpr std::size_t most_unsafe = 16;
   static constexpr int tries = 5;                 // to get one change safe
   static constexpr std::size_t work_bytes = 4096; // after the volume's sectors:
@@ -490,7 +494,7 @@ private:
   // The volume's error as the cause that a person can use: a medium that went away is said.
   cause why(volume_error error) const noexcept;
   cause device_failure(errc code) const noexcept;
-  static bool ends_mount(cause c) noexcept;
+  bool ends_mount(cause c) const noexcept;
   static bool may_try_again(cause c) noexcept;
   static bool says_other_contents(cause c) noexcept;
   // Whether it failed because only an unproven second table says how a file goes on.
@@ -502,31 +506,47 @@ private:
   //
   // The code that writes is far larger than the code that reads. So a call that only reads does not
   // name it, and a program without a call that writes does not link it: who may need a repair gives
-  // repair_volume() as a `mender`, and the two calls that leave a drive open set held_. In the same
-  // way only the calls with "from_copies" in their names know how a volume is mounted by its
-  // copies: they set by_copies_.
-  using mender = task<cause> (basic_drive::*)();
+  // `to_write`, and the two calls that leave a drive open set held_. In the same way only the calls
+  // with "from_copies" in their names know how a volume is mounted by its copies: they set
+  // by_copies_.
+  struct writer { // what only a call that writes needs
+    task<cause> (basic_drive::*mends)();
+    void (basic_drive::*takes_unsafe)() noexcept;
+    task<cause> (basic_drive::*sends)();
+  };
+  static const writer to_write; // repair_volume(), take_unsafe(), send_again()
   using copy_mounter = task<std::expected<void, volume_error>> (*)(volume_type&, window_type&,
                                                                    std::span<std::byte>);
-  // begin(): without a mender the call only reads, and ends with end_reading(), else with end().
+  // begin(): without `writes` the call only reads, and ends with end_reading(), else with end().
   // `goes_on` for a call that belongs to the medium that was open, by the calls before it or by a
   // name that may be of it: it is not to go on with another one.
-  [[gnu::noinline]] task<cause> begin(call& now, mender mends, bool goes_on = false);
+  [[gnu::noinline]] task<cause> begin(call& now, const writer* writes, bool goes_on = false);
   [[gnu::noinline]] task<cause> begin_held(bool goes_on);
   [[gnu::noinline]] task<cause> open_next();
   // `may_be_unreadable`: a first block that fails to be read is no reason to say no.
   [[gnu::noinline]] task<cause> same_medium(bool may_be_unreadable = false);
   [[gnu::noinline]] task<cause> end(call& now, cause so_far);
   cause end_reading(call& now, cause so_far) noexcept;
-  // `mends` may be null when it opens for reading only: then nothing is repaired.
-  [[gnu::noinline]] task<cause> open_volume(bool read_only, mender mends, repairs which);
+  // `writes` may be null when it opens for reading only: then nothing is repaired.
+  [[gnu::noinline]] task<cause> open_volume(bool read_only, const writer* writes, repairs which);
   [[gnu::noinline]] task<cause> mount(bool read_only);
   [[gnu::noinline]] task<cause> mount_again();
-  // Whether a flush that failed may have lost what the volume wrote, before the volume is mounted
-  // anew. A disk can go on showing that, so mount() first gives it back what it shows.
-  void note_unsafe() noexcept {
-    resend_ = volume_.unsafe_sectors({}) != 0 ? &basic_drive::send_again : nullptr;
+  // A flush that failed may have lost what the volume wrote, and a disk can go on showing that. So
+  // before anything takes the place of the volume that was mounted last, its sectors in question
+  // go into unsafe_, and there they stay until send_again() has succeeded, a format has begun or
+  // the medium is another one.
+  //
+  // Before each mount and each choice of what is erased: from here on seen_ names the medium that
+  // is there now.
+  void look_at_medium() noexcept {
+    if (writer_ != nullptr)
+      (this->*writer_->takes_unsafe)();
+    if (!seen_.is_known(window_.device()))
+      unsafe_count_ = 0;
+    seen_.opened(window_.device());
   }
+  void take_unsafe() noexcept;
+  // On a volume that was just mounted for writing: has it write unsafe_ again.
   [[gnu::noinline]] task<cause> send_again();
   [[gnu::noinline]] task<cause> settle();
   [[gnu::noinline]] task<cause> put_down();
@@ -669,9 +689,12 @@ private:
   bool read_copy_ = false;    // reads_copy() of the volume that was open last, or was refused
   // The call that runs, or that opened the drive, reads by copies: how. drop() ends it.
   copy_mounter by_copies_ = nullptr;
-  // send_again(), while the volume remembers sectors that this medium may have lost: also over a
-  // call that threw, until the next mount. Only the calls that write name it.
-  mender resend_ = nullptr;
+  const writer* writer_ = nullptr; // &to_write, once a call wrote
+  // What the medium that seen_ names may have lost of the volume unsafe_of_ (System::number_of):
+  // look_at_medium().
+  std::array<std::uint64_t, most_unsafe> unsafe_{};
+  std::size_t unsafe_count_ = 0;
+  std::uint32_t unsafe_of_ = 0;
   // How many calls have ended with a repair that nobody asked for and that failed, or was left out,
   // since one that did not (it may wrap), of which volume (System::number_of), and how the last
   // repair failed.

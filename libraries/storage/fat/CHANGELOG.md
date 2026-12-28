@@ -4,8 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- New: `volume::unsafe_sectors()`, what a failed flush may have lost of the FATs, FSInfo
-  and directories, for who abandons the volume then.
+- New: `volume::take_unsafe()`, what a failed flush may have lost of the FAT and of
+  directories, for who abandons the volume then, and `volume::write_again()`, with which
+  the next `sync()` writes it once more.
   Usage guide unchanged: a program that calls `sync()` again does not need it.
 - Fixed: a card that was switched off while it saved did not open any more when the drive
   could not read the sector being written, although FAT has a second one: of the FAT, or
@@ -20,7 +21,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the second FAT.
 - Changed: `sync()` writes the second FAT after a flush of the first one, so that no cut
   takes a sector of both: a flush more when the FAT changed, and at mount and unmount.
-- New hazards: "A sector that cannot be read and has no copy is gone", "An old backup boot
+- New hazards: "A disk that says yes to a flush and does nothing",
+  "A sector that cannot be read and has no copy is gone", "An old backup boot
   sector can speak for a disk that is no longer FAT32's" and "A second FAT that is old in
   one sector can pass for the first".
 - Changed: `fat_cost`, its usage guide and the README's size table give the bytes with

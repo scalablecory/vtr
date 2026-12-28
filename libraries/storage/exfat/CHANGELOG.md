@@ -6,8 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
-- New: `volume::unsafe_sectors()`, what a failed flush may have lost of the bitmap, the
-  FAT and directories, for who abandons the volume then.
+- New: `volume::take_unsafe()`, what a failed flush may have lost of the bitmap, the FAT
+  and directories, for who abandons the volume then, and `volume::write_again()`, with
+  which the next `sync()` writes it once more.
   Usage guide unchanged: a program that calls `sync()` again does not need it.
 - Fixed: a card that was switched off while it saved did not open any more when the drive
   could not read the sector being written: sector 0, or one of the allocation bitmap.
@@ -18,9 +19,11 @@ unlicensed (decision 0001).
   `unsupported`.
 - New: `volume::mount_from_copies()`, to be read only, `volume::reads_copy()` and
   `repair_from_copies()`. A volume that writes never reads from a copy, and a volume that
-  reads from a copy never writes.
+  reads from a copy never writes. The first one also passes over a lost sector of a
+  directory: one of the root's put every file of the card out of reach.
 - Fixed: a repair looks whether the disk is the one that was mounted before it writes.
-- New hazard: "An old backup boot region can speak for a disk that is no longer exFAT's".
+- New hazards: "An old backup boot region can speak for a disk that is no longer exFAT's"
+  and "A disk that says yes to a flush and does nothing".
 - Changed: a mount for writing sets PercentInUse to "not available" (3.1.18), as nobody
   counts it. New: `check_report::bad_boot_regions` counts one that cannot be read. New
   hazard: "A sector that cannot be read and has no copy is gone".

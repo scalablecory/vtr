@@ -97,6 +97,8 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
       reinterpret_cast<std::uintptr_t>(cache.data()) % disk.buffer_alignment)
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
+  if (copies != copy_use::read)
+    pass_over_ = nullptr;
   // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
   struct forget {
     D** device;
@@ -149,8 +151,13 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
   if (auto r = co_await read_system_entries(); !r)
     co_return r;
   up_ = upcase_map(upcase);
-  if (auto r = co_await load_upcase(); !r)
-    co_return r;
+  if (auto r = co_await load_upcase(); !r) {
+    if (pass_over_ == nullptr || r.error() == error::unsupported)
+      co_return r;
+    up_.clear(); // these are the same on every volume (7.2.5.1)
+    for (char16_t letter = u'a'; letter <= u'z'; ++letter)
+      (void)up_.add(letter, static_cast<char16_t>(letter - u'a' + u'A'));
+  }
   ro_ = o.read_only || disk.read_only;
   if (o.time != 0)
     time_ = o.time;
@@ -378,10 +385,14 @@ task<result<void>> volume<D, CacheSectors>::next(dir_cursor& c, entry_info& out)
     std::uint64_t m = 0;
     kind mk = kind::dir;
     switch (scan_step(c, s, m, mk)) {
-    case step::miss:
-      if (auto r = co_await load(m, mk); !r)
-        co_return std::unexpected(r.error());
+    case step::miss: {
+      const auto loaded = co_await load_or_pass(c, m, mk);
+      if (!loaded)
+        co_return std::unexpected(loaded.error());
+      if (!*loaded)
+        s.pass_over();
       continue;
+    }
     case step::corrupt:
       co_return std::unexpected(error::corrupt);
     case step::ok:

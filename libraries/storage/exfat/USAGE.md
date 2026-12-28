@@ -595,12 +595,12 @@ the first record, sync     4784       1      3       3
 one more, sync             4144       2      2       2
 write 64 KiB, sync         4784       1      3       3
 read 64 KiB                1840       1      0       0
-the next name in a list    2768       1      0       0
-rename the file            6032       2      2       2
+the next name in a list    2928       1      0       0
+rename the file            6192      2      2       2
 repair, nothing torn       7856      28      0       0
 repair, the file torn      9072      28      1       1
-remove the file            3856       2      1       1
-the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
+remove the file            4016       2      1       1
+the volume: 760 bytes, 4096 for its sectors, 8192 for its letters
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which keeps

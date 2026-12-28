@@ -347,23 +347,25 @@ public:
     ++mount_number_; // no handle fits any more
   }
 
-  // The sectors of the FATs, FSInfo and directories that were sent to the device while no flush
-  // has succeeded since: how many, and in `out` the first ones. The device may show them and have
-  // lost them, and the next mount and its repair believe what it shows. So who abandons a volume
-  // after a flush that failed reads each of these, writes the same bytes to it again and flushes,
-  // before the next mount of this object, which forgets them. After writes_lost there are none:
-  // nothing that names the lost data was sent.
-  std::size_t unsafe_sectors(std::span<std::uint64_t> out) const noexcept {
-    std::size_t count = 0;
-    for (const cache_entry& e : cache_) {
-      if (!e.valid || !e.unflushed || e.content == kind::data)
-        continue;
-      const unsigned copies = e.content == kind::fat && l_.mirrored ? l_.num_fats : 1;
-      for (unsigned c = 0; c < copies; ++c, ++count)
-        if (count < out.size())
-          out[count] = e.lba + std::uint64_t{c} * l_.fat_sectors;
-    }
-    return count;
+  // After abandon(), or a mount that failed, and before the next mount, which forgets them: adds to
+  // the first `count` places of `list` those sectors of the FAT and of directories that were sent
+  // to the device while no flush has succeeded since, and gives the new count. The list stays in
+  // ascending order, with none twice, and what it has no room for is left out. The device may show
+  // these sectors and have lost them, and the next mount and its repair believe what it shows. So
+  // the next mount for writing of this volume, on the same medium, calls write_again() with each,
+  // in that order, and then sync(), before anything else. After writes_lost there are none: nothing
+  // that names the lost data was sent.
+  std::size_t take_unsafe(std::span<std::uint64_t> list, std::size_t count) noexcept {
+    return block::take_unflushed(std::span<cache_entry>(cache_), kind::boot, list, count);
+  }
+  // The next sync() writes what the device shows at this place, in its order: the first FAT, the
+  // others, the directories. Also of a volume that needs a repair. io: it cannot be read.
+  [[gnu::noinline]] task<result<void>> write_again(std::uint64_t place) {
+    const auto there =
+        co_await sector(block::lba_at(place), block::kind_at<kind>(place), access::write);
+    if (!there)
+      co_return std::unexpected(there.error());
+    co_return result<void>{};
   }
 
   // Writes every dirty sector in three groups, each followed by a device flush: data (and

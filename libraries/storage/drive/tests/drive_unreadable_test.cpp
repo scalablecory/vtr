@@ -3,6 +3,8 @@
 // drive can be sure of the copy, and else when a person says so.
 #include "worn_kit.hpp"
 
+#include <algorithm>
+#include <string_view>
 #include <vector>
 
 using namespace drive_tests;
@@ -193,6 +195,60 @@ TEST_CASE("one read that fails at a mount is made again, and no copy is asked") 
     CHECK(!r.on.reads_copy());
   }
 }
+
+#if defined(DRIVE_TESTS_EXFAT)
+// A sector of the root directory is lost. exFAT needs all of it to go on, so nothing is opened but
+// by who saves the files: that one gets the others, and hears that there may be more.
+TEST_CASE("the files beside a lost sector of the root directory are read by its copies") {
+  std::vector<std::byte> bytes;
+  std::size_t lost = 0;
+  const auto name = [](int i) { return "/one name of many " + std::to_string(i); };
+  {
+    card one(made());
+    user<slot> r(one);
+    for (int i = 0; i < 9; ++i)
+      REQUIRE(r.append(name(i), "x\n").ok());
+    REQUIRE(run(r.in, r.on.close()).ok());
+    bytes = one.bytes();
+  }
+  const std::u16string_view part = u"y 5"; // a name entry holds 15 letters of 16 bits
+  std::vector<std::byte> wanted;
+  for (const char16_t letter : part) {
+    wanted.push_back(static_cast<std::byte>(letter & 0xff));
+    wanted.push_back(static_cast<std::byte>(letter >> 8));
+  }
+  const auto at = std::ranges::search(bytes, wanted).begin();
+  REQUIRE(at != bytes.end());
+  lost = static_cast<std::size_t>(at - bytes.begin()) / 512;
+  worn card(bytes);
+  card.lose(lost);
+  user<counting_slot> r(card.one);
+  CHECK(!r.append(ours, "2\n").ok());
+  CHECK(!run(r.in, r.on.repair()).ok());
+  CHECK(!run(r.in, r.on.open({.read_only = true})).ok());
+  REQUIRE(run(r.in, r.on.open_from_copies()).ok());
+  const auto shown = run(r.in, r.on.list("/"));
+  REQUIRE(shown.ok());
+  CHECK(!shown.value->is_whole());
+  CHECK(shown.value->size() >= 4);
+  CHECK(shown.value->size() < 11);
+  std::size_t loaded = 0;
+  for (int i = 0; i < 9; ++i) // one that fails does not close the drive
+    loaded += r.load(name(i)) == "x\n";
+  loaded += r.load(ours) == "1\n";
+  loaded += r.load(large) == long_text();
+  CHECK_EQ(loaded, shown.value->size());
+  CHECK(!run(r.in, r.on.holds("/never there")).ok()); // "no" would be a guess
+  CHECK(r.on.is_open());
+  CHECK_EQ(r.in.changes(), 0u);
+  // The next card is another one: it is not read by its copies, nor as if it were this one.
+  worn other(made(0, true, 2));
+  other.lose(0);
+  r.in.swap_unnoticed(other.one);
+  ++r.in.finds;
+  CHECK(run(r.in, r.on.holds(ours)).is(drive_error::first_block_lost));
+}
+#endif
 
 #if !defined(DRIVE_TESTS_EXFAT)
 // The second table says where the file goes on, and may be old: nothing on the card tells.

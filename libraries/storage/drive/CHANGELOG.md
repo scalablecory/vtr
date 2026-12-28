@@ -9,8 +9,9 @@ unlicensed (decision 0001).
 - Fixed: a `remove()` or a `keep()` that had returned could be undone by a later power
   cut, after a flush in it that failed once: the disk had lost the directory's sector and
   went on showing it, so the drive's next try found nothing to do. A table's sector could
-  stay lost the same way, on a card that was closed and called clean. New hazard: "After a
-  call that threw because the disk failed".
+  stay lost the same way, on a card that was closed and called clean. This needs a device
+  that can tell its media apart. New hazard: "After a call that threw because the disk
+  failed".
 - Fixed: a card whose first block, or a sector of whose FAT, could not be read after a
   power cut was an I/O failure for ever, though the card has a copy. A volume that writes
   never reads from a copy, and a volume that reads from a copy never writes: a change
@@ -19,6 +20,9 @@ unlicensed (decision 0001).
   `file_table_lost`, `copy_unproven`). Nothing that erases looks at a copy. New hazards:
   "A card that cannot read a sector after a cut" and "An old copy of a first block can
   speak for a volume that is gone".
+- Changed: a repair that cannot tell which of two files is right throws the new
+  `error::beyond_repair`, whose text names what helps. It threw the volume's `corrupt`:
+  "a repair may help". New hazard: "A disk that says yes to a flush and does nothing".
 - New: `open_from_copies()`, `repair_from_copies()`, `opened_from_copies()` and
   `reads_copy()`.
 - Fixed: a device that cannot say that its card was exchanged could have an `append()` cut

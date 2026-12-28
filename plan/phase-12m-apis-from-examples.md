@@ -2937,8 +2937,25 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             could pass it on (decision 0241, item 9).
       - [x] A drive's `remove()` or `keep()` that had returned could be undone by a later
             cut, after one failed flush in it: its second try believed what the disk
-            showed. `unsafe_sectors()` names what is in question, and the drive writes it
-            again (decision 0241, item 11; `drive_files_test`).
+            showed. `take_unsafe()` names what is in question, the drive keeps it, and its
+            next call that writes sends it again (decision 0241, item 11;
+            `drive_flush_test`).
+      - [x] exFAT: one lost sector of the root directory put every file of the card out of
+            reach, for `mount_from_copies()` too, as it was before (95 of 3,000 cuts).
+            It passes over such a sector and says that names may be missing
+            (`exfat_copies_test`).
+      - [ ] `fat`'s `mount_from_copies()` does not pass over a lost sector of a directory:
+            the files that stand behind it in that directory are out of reach (`io`).
+      - [ ] exFAT: with the FAT's first sector lost, which has the root's chain, nothing
+            of the volume can be read (8 of 3,000 cuts). A mount to save files could take
+            the root's first cluster and say that names may be missing.
+      - [ ] exFAT: with sector 0 and a sector of the bitmap both lost,
+            `repair_from_copies()` fails with `io` for ever: its look at the disk needs
+            the bitmap (1 of 3,000 cuts, two cuts in a row). The files can be read by
+            `mount_from_copies()`.
+      - [ ] The sentence of `io` ("see that it is still connected, and try again") names
+            no call that helps when a sector of exFAT's root is lost for good. The guide
+            and the README do.
       - [ ] After a failed flush a device may show what it lost. A repair by another
             program, one that was started again meanwhile, or a program that keeps two
             copies in files, believes it: no cure is known (both guides, "When `sync`

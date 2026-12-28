@@ -29,6 +29,8 @@ unlicensed (decision 0001).
   a flush that fails loses some of what it covered, and the next one succeeds
   (`memory_options::failed_flush_loses`, on by default); a power cut can tear a FUA write
   on its way, or any write on its way to a disk without a cache.
+- New: `memory_options::flush_lies`, a disk that says yes to a flush and does nothing.
+  Usage guide unchanged: no program can be right on such a disk.
 - New: `memory_device::torn_blocks_fail()`. What a cut has torn fails its reads until it
   is written again, as on most drives, by sectors of one block or of several.
 - New: `flush_state.hpp` and `cached_sector::unflushed`: which sectors of a file system's
@@ -42,8 +44,8 @@ unlicensed (decision 0001).
   (was the `fat` tests' own; used by `fat` and `exfat`).
 - New: `testing/kept_files.hpp`, whether a file system's repair kept the files that the
   damage did not touch (used by the `fat` and `exfat` repair fuzz targets).
-- New: `sector_cache.hpp`, a file system's cache slot and which one it gives up (used by
-  `fat` and `exfat`).
+- New: `sector_cache.hpp`, a file system's cache slot, which one it gives up, and the
+  places of the sectors that no flush has covered (used by `fat` and `exfat`).
 - New: `sector_run.hpp`, what a file system with a sector cache needs to move a run of
   sectors in one request past that cache (used by `fat` and `exfat`).
 - New: `testing/fenced_device.hpp`, a device that counts the requests past a volume's end

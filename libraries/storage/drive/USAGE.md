@@ -385,7 +385,9 @@ machine. What you may want to tell apart:
   call looks for the card again, so there is nothing to clean up. A card that goes away in
   the middle of a call and is back at once is `vtr::drive::error::was_away`: make the call
   again, and it uses the card as it is now
-  ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)).
+  ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)). When every call fails so
+  though the card is there, an exFAT card may have lost a part of its list of files:
+  `co_await drive.open_from_copies()` then lists and reads the others.
 - **`io_failure` with `e.is(vtr::drive::error::first_block_lost)`**: the card has lost the
   block that says what is on it, as some do when the power goes while they write it. There
   is an old copy, which may be of somebody's earlier files, so no call uses it by itself.
@@ -406,7 +408,8 @@ machine. What you may want to tell apart:
   that a person has to allow: `e.is(vtr::drive::error::needs_repair)`.
 - **`malformed_data`**: the partition table or the volume is damaged. With
   `drive::error::changed` from an `append`, the card failed to save, and the file is
-  shorter than it was.
+  shorter than it was. With `beyond_repair` no repair can say which files are right:
+  `load()` those that you want to save elsewhere, then `erase_and_format()` the card.
 - **`out_of_space`**: the card is full, or there was no memory. `what()` says which.
 
 After an `append` that threw, some or all of the new bytes may be in the file. A program

@@ -415,17 +415,18 @@ Read on 2026-12-24; nothing is copied.
     table with all directories is a state that a cut of this library's own leaves. A dry
     pass of the checker shows that before anything is written.
   - What it costs a program, in bytes of code over the same program before this item
-    (Clang 20, x86-64):
+    (x86-64 with Clang 20 and `-O2`; Cortex-M33 as `qemu-cortex-m` builds an image, GCC
+    and `-Os`):
 
-    | | FAT | exFAT |
-    |---|---|---|
-    | calls `append()` | +39,760 | +18,144 |
-    | calls `load()` alone | +8,400 | +7,472 |
+    | | FAT, x86-64 | exFAT, x86-64 | FAT, Cortex-M33 | exFAT, Cortex-M33 |
+    |---|---|---|---|---|
+    | calls `append()` | +39,760 | +18,144 | +21,584 | +8,552 |
+    | calls `load()` alone | +8,400 | +7,472 | +3,512 | +3,512 |
 
-    On FAT 9,918 of it are the dry pass, a second instantiation of the checker that has no
-    code that writes. The alternative was one checker with a flag at run time. It would
-    be smaller (not built, so not measured), and then only a condition stands between a look at a failing card and a
-    write to it.
+    On FAT the dry pass is 9,918 bytes of it, 8,702 on the Cortex-M33: a second
+    instantiation of the checker, one that has no code that writes. The alternative was
+    one checker with a flag at run time. It would be smaller (not built, so not measured),
+    and then only a condition stands between a look at a failing card and a write to it.
 
 ### What a call that waits costs
 

@@ -382,12 +382,15 @@ The table of capitals is linked with `all_letters` only.
   device is reopened or loses its power: it may go on showing writes that it lost, as
   Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
   that gives up what the volume could still write, and the repair of the next mount
-  believes the directories that the device shows. Who has to give up asks
-  `unsafe_sectors()`, and before the next mount writes to each of those what the device
-  shows of it, and flushes, as `drive` does. After `writes_lost` write again from
-  memory all that came after the last good `sync()`, and do not read to find out what is
-  missing (decision 0241). When another volume on the same device had the failure, only
-  `other_flush_failed()` tells this one.
+  believes the directories that the device shows. Who has to give up asks `take_unsafe()`,
+  and after the next mount of the same medium calls `write_again()` with each of those
+  places and then `sync()`, before the repair, as `drive` does. After `writes_lost` write
+  again from memory all that came after the last good `sync()`, and do not read to find
+  out what is missing (decision 0241). When another volume on the same device had the
+  failure, only `other_flush_failed()` tells this one.
+- **A disk that says yes to a flush and does nothing.** None of the points above holds
+  there after a power cut: a file that `sync()` made safe can be gone, old, or have bytes
+  that nobody wrote to it, and nothing tells.
 - **A failed operation can leave clusters that no file has**: a `mkdir`, `write`,
   `truncate`, `remove` or an `open` that empties, which a device error or a refused
   coroutine frame (`out_of_space`) broke off; or a chain longer than its file. They cost

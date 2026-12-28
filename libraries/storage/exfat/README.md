@@ -221,7 +221,10 @@ be lost, torn or reordered):
     - *`mount_from_copies()`* mounts it from the backup, to be read only. That one does
       not know whether the volume was dirty ("implementations shall treat the contents of
       the VolumeFlags and PercentInUse fields as stale", 3.1), so it counts as dirty. No
-      option makes such a volume write.
+      option makes such a volume write. It also passes over a sector of a directory, the
+      root's among them, that cannot be read: the other files are listed and read,
+      `next()` counts what it passed over in `damaged`, and a name that is not found fails
+      with `io`. `mount()` fails with `io` when a sector of the root is lost.
     - *`repair_from_copies()`* takes the volume when it is not mounted, and looks first:
       the main region cannot be used, and every file's clusters are marked in the bitmap.
       It writes the main region from the backup, marked dirty, reads it back, and does the
@@ -313,12 +316,16 @@ awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
   device is reopened or loses its power: it may go on showing writes that it lost, as
   Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
   that gives up what the volume could still write, and the repair of the next mount
-  believes the directories that the device shows. Who has to give up asks
-  `unsafe_sectors()`, and before the next mount writes to each of those what the device
-  shows of it, and flushes, as `drive` does. After `writes_lost` write again from
-  memory all that came after the last good `sync()`, and do not read to find out what is
-  missing (decision 0241). When another volume on the same device had the failure, only
-  `other_flush_failed()` tells this one.
+  believes the directories that the device shows. Who has to give up asks `take_unsafe()`,
+  and after the next mount of the same medium calls `write_again()` with each of those
+  places and then `sync()`, before the repair, as `drive` does. After `writes_lost` write
+  again from memory all that came after the last good `sync()`, and do not read to find
+  out what is missing (decision 0241). When another volume on the same device had the
+  failure, only `other_flush_failed()` tells this one.
+- **A disk that says yes to a flush and does nothing.** None of the points above holds
+  there after a power cut: a file that `sync()` made safe can be gone, old, or have bytes
+  that nobody wrote to it. `mount()` or `repair()` can fail with `corrupt`, and then all
+  files are lost to this library.
 - **A failed operation can leave clusters that no file has**: a `write`, `truncate` or
   `remove` that a device error or a refused frame broke off, or a chain longer than its
   file. They cost room and no data; `exfat::repair()` gives them back, also on a volume
@@ -343,12 +350,13 @@ awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
 - **A sector that cannot be read and has no copy is gone** (point 14), with what stood in
   it: a directory's, with the sets of every file there; a file's own data; the FAT's, of
   which exFAT has one, with the chains in it. The root directory's chain is in the first
-  sector of the FAT: without that one the volume does not mount (`io`). It is written when
-  a file whose clusters do not follow each other grows, or the root does. On a drive whose
-  sectors have 4096 bytes, and which reports blocks of 512, a cut write takes its seven
-  neighbours too. The boot region has its copy there also: VolumeDirty is in sector 0, and
-  the backup of it in sector 12, which is another sector of the disk wherever the volume
-  begins.
+  sector of the FAT: without that one the volume does not mount (`io`), not even by
+  `mount_from_copies()`, which reads past a lost sector of the root itself. It is written
+  when a file whose clusters do not follow each other grows, or the root does. On a drive
+  whose sectors have 4096 bytes, and which reports blocks of 512, a cut write takes its
+  seven neighbours too. The boot region has its copy there also: VolumeDirty is in sector
+  0, and the backup of it in sector 12, which is another sector of the disk wherever the
+  volume begins.
 - **A torn directory sector hides the file being changed in it until a repair** (points 6
   and 9): exFAT's set checksum makes any partial set invalid. Of cuts that tear the sector
   while a synced log grows, 4 to 11% do this, by how the device tears. Until
@@ -411,7 +419,8 @@ replacing an existing name, TRIM.
   and a cut in the next try costs no other file.
 - `exfat_unreadable_test` (5 cases): point 14. Cuts on a drive that cannot read what they
   tore, found by `sim::search`, and boot regions and bitmaps that stay bad.
-- `exfat_copies_test` (5 cases): point 14, what the backup must not do.
+- `exfat_copies_test` (6 cases): point 14, what the backup must not do, and what is read
+  beside each lost sector of the root directory.
 - `exfat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `exfat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `exfat_repair_check_test`).

@@ -119,9 +119,7 @@ auto basic_drive<D, System, Clock>::make_volume(typename System::format_options 
   // Until all that was read for the choice is of one medium, the one that seen_ names.
   for (int left = tries;;) {
     const auto before = detail::medium_number(window_.device());
-    seen_.opened(window_.device());
-    resend_ =
-        nullptr; // it was for the medium that seen_ named, and the new volume is written whole
+    look_at_medium();
     task<cause> choosing = (this->*now.choose)(now); // in two steps, as in begin()
     unclear = co_await std::move(choosing);
     if ((unclear && !says_other_contents(unclear)) ||
@@ -146,8 +144,10 @@ auto basic_drive<D, System, Clock>::make_volume(typename System::format_options 
       unclear = co_await same_medium(now.what != takes::volume);
     // Once more here, whatever was looked at: from here on it writes.
     now.stopped = now.stopped || (!unclear && now.look.stop.requested());
-    if (!unclear && !now.stopped)
+    if (!unclear && !now.stopped) {
+      unsafe_count_ = 0; // of the volume that goes
       unclear = co_await make_format(how, now, memory);
+    }
     if (window_.may_hold_memory())
       large.leak();
   }

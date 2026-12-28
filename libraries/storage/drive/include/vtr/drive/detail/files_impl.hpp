@@ -91,7 +91,7 @@ task<void> basic_drive<D, System, Clock>::append(std::string_view path,
                                                  std::span<const std::byte> bytes) {
   co_await turns_.wait();
   call now(*this);
-  cause failed = co_await begin(now, &basic_drive::repair_volume);
+  cause failed = co_await begin(now, &to_write);
   if (!failed) {
     std::optional<std::uint64_t> old_size;
     failed = co_await change([&] { return append_once(path, bytes, old_size); });
@@ -107,7 +107,7 @@ task<void> basic_drive<D, System, Clock>::keep(std::string_view path,
   co_await turns_.wait();
   call now(*this);
   // `true`: the old file may be somebody else's there.
-  cause failed = co_await begin(now, &basic_drive::repair_volume, true);
+  cause failed = co_await begin(now, &to_write, true);
   if (!failed) {
     const std::uint32_t checksum = crc32(bytes);
     failed = co_await change([&] { return replace(path, bytes, checksum); });
@@ -121,7 +121,7 @@ template <io::block_device D, class System, class Clock>
 task<void> basic_drive<D, System, Clock>::make_directory(std::string_view path) {
   co_await turns_.wait();
   call now(*this);
-  cause failed = co_await begin(now, &basic_drive::repair_volume);
+  cause failed = co_await begin(now, &to_write);
   if (!failed)
     failed = co_await change([&] { return make_directory_once(path); });
   failed = co_await end(now, failed);
@@ -134,7 +134,7 @@ task<bool> basic_drive<D, System, Clock>::remove(std::string_view path) {
   co_await turns_.wait();
   call now(*this);
   bool there = false;
-  cause failed = co_await begin(now, &basic_drive::repair_volume, true); // as in keep()
+  cause failed = co_await begin(now, &to_write, true); // as in keep()
   if (!failed)
     failed = co_await change([&] { return remove_once(path, there); });
   failed = co_await end(now, failed);
@@ -313,10 +313,7 @@ auto basic_drive<D, System, Clock>::change(Once once) -> task<cause> {
     }
     stopping(const stopping&) = delete;
     stopping& operator=(const stopping&) = delete;
-    ~stopping() {
-      of->window_.stop_at_failure(false);
-      of->note_unsafe(); // for the next call, when this one throws
-    }
+    ~stopping() { of->window_.stop_at_failure(false); }
   } const at_failure(*this);
   cause failed = co_await sync_first();
   if (failed)

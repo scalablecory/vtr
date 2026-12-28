@@ -29,6 +29,8 @@ struct seen_troubles {
   unsigned of[static_cast<unsigned>(trouble::count)][static_cast<unsigned>(torn::count)] = {};
   unsigned second_cuts = 0, full = 0, unreadable_files = 0, broken_calls = 0, days = 0;
   unsigned lost_cards = 0, by_copies = 0;
+  unsigned went_on = 0,
+           cuts_after = 0; // the station did after a call that failed, and then the cut
 };
 
 unsigned below(sim::trial& trial, std::size_t n) {
@@ -53,6 +55,7 @@ struct station_file {
     const std::string had = safe.value_or(""), all = had + adding;
     return (mixed || now->size() >= had.size()) && all.starts_with(*now);
   }
+  [[nodiscard]] bool is_known() const { return perhaps.empty() && adding.empty(); }
   void is(std::optional<std::string> now) {
     safe = std::move(now);
     perhaps.clear();
@@ -66,13 +69,14 @@ std::string size_of(const std::optional<std::string>& text) {
 
 // A garden station that writes to its card for some days.
 struct station {
+  using station_drive = kit::drive<counting_slot>; // one that keeps what a failed flush lost
   sim::trial& trial;
   seen_troubles& all;
   card one;
   std::vector<block::block_health> health;
   // What this kind of card does with a sector that a cut hits: its reads fail, or it is mixed.
   const bool fails_torn;
-  slot in;
+  counting_slot in;
   station_file files[5] = {{ours},
                            {"/settings"},
                            {"/pictures of the garden/first tomato.jpg"},
@@ -88,12 +92,12 @@ struct station {
   static constexpr drive::options how{.ours = ours};
 
   station(sim::trial& with, seen_troubles& seen, bool is_large)
-      : trial(with), all(seen), one(is_large ? blocks : 4096), health(is_large ? blocks : 4096),
-        fails_torn(below(trial, 4) != 0) {
+      : trial(with), all(seen), one(is_large ? blocks : 4096, {.seed = with.dice().next()}),
+        health(is_large ? blocks : 4096), fails_torn(below(trial, 4) != 0) {
     if (fails_torn)
       one.dev.torn_blocks_fail(health);
     in.put(one);
-    test_drive on(in, how);
+    station_drive on(in, how);
     kit::system::format_options as{};
 #if !defined(DRIVE_TESTS_EXFAT)
     if (is_large)
@@ -110,13 +114,14 @@ struct station {
   }
 
   // One call, chosen at random. What it was told is in the file that it was about.
-  bool work(test_drive& on) {
+  bool work(station_drive& on) {
     station_file& about = files[below(trial, std::size(files))];
     std::string bytes = "line " + std::to_string(++lines) + " of day " + std::to_string(day) + "\n";
     if (below(trial, 4) == 0)
       while (bytes.size() < 5000)
         bytes += "and " + std::to_string(bytes.size()) + " bytes more\n";
-    const unsigned what = below(trial, 10);
+    // Nobody adds to a file without knowing what is in it.
+    const unsigned what = about.is_known() ? below(trial, 10) : 5 + below(trial, 5);
     const char* said = "";
     std::string why;
     if (what < 5) {
@@ -188,7 +193,7 @@ struct station {
   }
 
   // Every file as this drive reads it.
-  void look(test_drive& on, std::string_view when) {
+  void look(station_drive& on, std::string_view when) {
     for (station_file& f : files) {
       const auto got = run(in, on.load(f.path, std::span(memory)));
       if (!got.ok()) {
@@ -205,7 +210,7 @@ struct station {
   }
 
   // What a person does whose card is damaged, as the refusals tell them. Nobody else has used it.
-  std::string mend(test_drive& on) {
+  std::string mend(station_drive& on) {
     const auto got = run(in, on.repair());
     if (got.ok())
       return {};
@@ -218,14 +223,42 @@ struct station {
     return run(in, on.repair_from_copies()).text;
   }
 
+  // Calls that write no file, between one that failed and the next: whatever they are, the drive
+  // still knows what the failure left in question.
+  void other_calls(station_drive& on) {
+    for (unsigned calls = below(trial, 4); calls > 0; --calls) {
+      const unsigned what = below(trial, 5);
+      switch (what) {
+      case 0:
+        (void)run(in, on.load(files[below(trial, std::size(files))].path, std::span(memory)));
+        break;
+      case 1:
+        (void)run(in, on.open({.read_only = true}));
+        break;
+      case 2:
+        (void)run(in, on.open_from_copies());
+        break;
+      case 3:
+        (void)run(in, on.erase_partition({}));
+        break;
+      default:
+        break;
+      }
+      if (what != 0)
+        (void)run(in, on.close());
+      trial.note("  another call: {}", what);
+    }
+  }
+
   void live() {
     ++day, ++all.days;
     mixed = false;
     const auto what = any<trouble>();
-    const torn sector = what == trouble::cut ? any_torn() : torn::whole;
+    torn sector = what == trouble::cut ? any_torn() : torn::whole;
+    bool will_be_cut = what == trouble::cut;
     trial.note("day {}", day);
     {
-      test_drive on(in, how);
+      station_drive on(in, how);
       if (below(trial, 2) == 0) {
         const auto got = run(in, on.open());
         trial.must(got.ok() || hurt, "day {}: the drive opens, and not: {}", day, got.text);
@@ -262,9 +295,22 @@ struct station {
       default:
         break;
       }
-      for (unsigned calls = 1 + below(trial, 8); calls > 0; --calls)
-        if (!work(on))
-          break; // what the station does after a call that failed is look
+      for (unsigned calls = 1 + below(trial, 8); calls > 0; --calls) {
+        if (work(on))
+          continue;
+        // What the station does after a call that failed is look, or go on with the same drive.
+        if (what != trouble::failures || !one.dev.powered() || below(trial, 4) == 0)
+          break;
+        ++all.went_on;
+        other_calls(on);
+        if (!will_be_cut && below(trial, 2) == 0) {
+          will_be_cut = true;
+          sector = any_torn();
+          one.dev.cut_power_after_writes(1 + below(trial, 12), cut_with(sector));
+          trial.note("  and soon a cut");
+        }
+      }
+      all.cuts_after += what == trouble::failures && !one.dev.powered();
       ++all.of[static_cast<unsigned>(what)][static_cast<unsigned>(sector)];
     }
     in.fail_at = in.pull_at = 0;
@@ -275,7 +321,7 @@ struct station {
 
   void evening() {
     {
-      test_drive on(in, how);
+      station_drive on(in, how);
       const unsigned before = in.changes();
       look(on, "in the evening");
       trial.must(in.changes() == before, "day {}: reading writes nothing", day);
@@ -285,17 +331,17 @@ struct station {
       const torn sector = any_torn();
       one.dev.cut_power_after_writes(1 + below(trial, 12), cut_with(sector));
       {
-        test_drive on(in, how);
+        station_drive on(in, how);
         (void)mend(on);
       }
       if (!lights(sector))
         break;
       ++all.second_cuts;
       in.put(one);
-      test_drive on(in, how);
+      station_drive on(in, how);
       look(on, "after a second cut");
     }
-    test_drive on(in, how);
+    station_drive on(in, how);
     const std::string mended = mend(on);
     trial.note("  repair: {}", mended.empty() ? "done" : mended);
     trial.must(mended.empty() || hurt, "day {}: a card that can be read is mended, and not: {}",
@@ -329,7 +375,7 @@ struct station {
 
   // Leaves room for a few kilobytes.
   void fill() {
-    test_drive on(in, how);
+    station_drive on(in, how);
     const auto free = run(in, on.free_bytes());
     REQUIRE(free.ok());
     const std::uint64_t left = 1024 + below(trial, 12'000);
@@ -566,16 +612,109 @@ void another_card(sim::trial& trial, std::reference_wrapper<const std::vector<st
   all.get().on_the_other += there.empty() ? 0 : 1;
 }
 
+// What a cut left of the files on a disk whose flush lies.
+struct after_a_lie {
+  unsigned as_told = 0, older = 0, gone = 0, other_bytes = 0, not_mended = 0, not_opened = 0;
+};
+
+// The disk says yes to each flush and writes nothing back. No program can know that, so what it
+// was told is safe may be lost, or have other bytes. A file that was there before and that no call
+// was about is whole, or the drive says that nothing can be read: the directory's own chain broke.
+void a_flush_that_lies(sim::trial& trial, std::reference_wrapper<const std::vector<std::byte>> had,
+                       std::reference_wrapper<after_a_lie> all) {
+  card one(had.get(), {.flush_lies = true});
+  slot in;
+  in.put(one);
+  constexpr std::string_view paths[] = {ours, "/settings", "/a rather long name.jpg"};
+  std::vector<std::optional<std::string>> each[std::size(paths)]; // what it was, one after another
+  each[0].emplace_back(loaded(one, ours));
+  each[1].emplace_back(std::nullopt);
+  each[2].emplace_back(std::nullopt);
+  {
+    test_drive on(in, {.ours = ours});
+    for (unsigned number = 1 + below(trial, 12); number > 0; --number) {
+      const unsigned which = below(trial, std::size(paths));
+      std::string bytes = "call " + std::to_string(number) + "\n";
+      if (below(trial, 3) == 0)
+        bytes.append(4000, 'x');
+      const bool adds = below(trial, 2) == 0;
+      const auto got =
+          adds ? run(in, on.append(paths[which], bytes)) : run(in, on.keep(paths[which], bytes));
+      trial.must(got.ok(), "a call works as on any disk: {}", got.text);
+      each[which].emplace_back(adds ? each[which].back().value_or("") + bytes : bytes);
+    }
+  }
+  one.dev.power_cut({.seed = trial.dice().next()});
+  one.dev.power_on();
+
+  in.put(one);
+  test_drive on(in, {.ours = ours});
+  std::vector<char> memory(200'000);
+  const auto film_is_whole = [&] {
+    const auto film = run(in, on.load(large, std::span(memory)));
+    trial.must(film.ok() && *film.value && text_of(*film.value) == long_text(),
+               "a file that no call was about is whole");
+  };
+  if (const auto got = run(in, on.repair()); !got.ok()) {
+    ++all.get().not_mended;
+    trial.must(got.is(drive_error::beyond_repair), "a repair that cannot be says so: {}", got.text);
+    // Then what it says helps: to read the files, where the volume still opens, and to begin anew.
+    if (const auto film = run(in, on.load(large, std::span(memory)));
+        film.is(drive_error::beyond_repair))
+      ++all.get().not_opened;
+    else
+      film_is_whole();
+    const auto made_anew = run(in, on.erase_and_format());
+    trial.must(made_anew.ok(), "the disk is made usable: {}", made_anew.text);
+    trial.must(run(in, on.append(ours, "1\n")).ok(), "and takes files again");
+    return;
+  }
+  for (std::size_t i = 0; i < std::size(paths); ++i) {
+    const auto got = run(in, on.load(paths[i], std::span(memory)));
+    trial.must(got.ok(), "a mended card can be read: {}", got.text);
+    std::optional<std::string> now;
+    if (*got.value)
+      now.emplace(**got.value);
+    if (now == each[i].back())
+      ++all.get().as_told;
+    else if (!now)
+      ++all.get().gone;
+    else if (std::ranges::contains(each[i], now))
+      ++all.get().older;
+    else
+      ++all.get().other_bytes;
+  }
+  film_is_whole();
+  (void)run(in, on.close());
+  bare_volume whole(one);
+  trial.must(whole.mount(true) && whole.faults() == 0, "the mended card has no fault");
+}
+
 } // namespace
+
+TEST_CASE("a disk whose flush lies loses what was safe, and never another file in silence") {
+  const std::vector<std::byte> had = made();
+  after_a_lie all;
+  CHECK(sim::search(100, a_flush_that_lies, std::cref(had), std::ref(all)));
+  std::printf("files after the cut: %u as told, %u as an earlier call left them, %u gone, %u with "
+              "other bytes; %u cards not mended, %u of them not opened\n",
+              all.as_told, all.older, all.gone, all.other_bytes, all.not_mended, all.not_opened);
+  CHECK(all.as_told != 0);
+  CHECK(all.older + all.gone != 0);
+  CHECK(all.other_bytes != 0); // README, "Known hazards"
+  if (kit::is_exfat)
+    CHECK(all.not_mended > all.not_opened);
+}
 
 TEST_CASE("on a hundred bad days nothing that was safe is lost in silence") {
   seen_troubles all;
   CHECK(sim::search(40, bad_days, std::ref(all)));
   std::printf(
-      "%u days, %u calls broken off, %u second cuts, %u full cards, %u files that could not "
-      "be read, %u repairs from copies, %u cards given up\n",
-      all.days, all.broken_calls, all.second_cuts, all.full, all.unreadable_files, all.by_copies,
-      all.lost_cards);
+      "%u days, %u calls broken off, %u times gone on after one, %u cuts then, %u second cuts, %u "
+      "full cards, %u files that could not be read, %u repairs from copies, %u cards given up\n",
+      all.days, all.broken_calls, all.went_on, all.cuts_after, all.second_cuts, all.full,
+      all.unreadable_files, all.by_copies, all.lost_cards);
+  CHECK(all.cuts_after != 0);
   for (const auto& kind : all.of)
     CHECK(kind[0] != 0);
   for (const unsigned times : all.of[static_cast<unsigned>(trouble::cut)])

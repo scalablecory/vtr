@@ -5,6 +5,7 @@
 // way. The same for FAT: libraries/storage/fat/tests/fat_copies_test.cpp.
 #include "harness.hpp"
 
+#include <string>
 #include <vector>
 
 namespace {
@@ -136,6 +137,93 @@ TEST_CASE("exfat copies: a first region that stays bad when it is written leaves
   REQUIRE(!mended);
   CHECK(mended.error() == exfat::error::io);
   CHECK(std::equal(d.media.begin() + 512, d.media.end(), card.begin() + 512));
+}
+
+// A sector of the root directory cannot be read any more: the first, which also names the map of
+// free space and the table of letters, or a later one. Its own files are out of reach, and no
+// others; and nobody hears that a file does not exist when its name may be what is lost.
+TEST_CASE("exfat copies: a lost sector of the root directory takes its own files and no others") {
+  constexpr std::size_t many = 30;
+  const auto name = [](std::size_t i) {
+    return "/Holiday picture " + std::to_string(100 + i) + ".jpg";
+  };
+  std::vector<std::byte> card;
+  std::uint64_t root = 0;
+  {
+    disk d(small_blocks, false);
+    REQUIRE(format(d, {.serial = 7}));
+    fs<> f(d);
+    REQUIRE(f.mount());
+    for (std::size_t i = 0; i < many; ++i)
+      REQUIRE(f.put(name(i), pattern(static_cast<std::uint32_t>(i), 700)));
+    root = f.vol.geometry().cluster_sector(f.vol.geometry().root_cluster);
+    REQUIRE(f.unmount());
+    card = d.media;
+  }
+  // Which of the root's sectors each file's entries are in, as the disk has them.
+  std::vector<std::vector<std::size_t>> in;
+  for (std::size_t at = 0; card[root * 512 + at] != std::byte{0};) {
+    const std::byte* entry = &card[root * 512 + at];
+    std::size_t length = 1;
+    if (entry[0] == std::byte{0x85}) {
+      length += std::to_integer<std::size_t>(entry[1]);
+      in.push_back({at / 512, (at + 32 * length - 1) / 512});
+    }
+    at += 32 * length;
+  }
+  REQUIRE(in.size() == many);
+  REQUIRE(in.back()[1] >= 4);
+  for (std::size_t lost = 0; lost <= in.back()[1]; ++lost) {
+    disk d(card, false);
+    d.dev.fail_reads(root + lost, 1);
+    fs<> f(d);
+    CHECK(f.mount({.read_only = true}).error() == exfat::error::io);
+    REQUIRE(f.mount_from_copies());
+    std::size_t listed = 0;
+    for (std::size_t i = 0; i < many; ++i) {
+      const bool is_lost = in[i][0] == lost || in[i][1] == lost;
+      listed += !is_lost;
+      std::string typed = name(i);
+      typed[1] = 'h'; // in any spelling
+      const auto got = f.get(typed);
+      CHECK_EQ(got.has_value(), !is_lost);
+      if (got)
+        CHECK(*got == pattern(static_cast<std::uint32_t>(i), 700));
+      else
+        CHECK(got.error() == exfat::error::io);
+    }
+    CHECK(f.stat("/never there.jpg").error() == exfat::error::io);
+    exfat::dir_cursor place = f.vol.list(f.vol.root());
+    std::size_t seen = 0;
+    for (;; ++seen) {
+      const auto one = wait(d.dev, f.vol.next(place));
+      if (!one) {
+        CHECK(one.error() == exfat::error::not_found);
+        break;
+      }
+    }
+    CHECK_EQ(seen, listed);
+    CHECK(place.damaged != 0);
+    CHECK(f.put("/new.txt", film()).error() == exfat::error::read_only);
+    std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.vol.geometry()));
+    const auto looked = wait(d.dev, exfat::check(f.vol, std::span(bits)));
+    CHECK(!looked || !looked->clean());
+    // The whole disk is gone: that is no directory with nothing in it.
+    f.vol.abandon();
+    REQUIRE(f.mount_from_copies());
+    d.dev.fail_reads(0, small_blocks);
+    exfat::dir_cursor again = f.vol.list(f.vol.root());
+    exfat::result<exfat::entry_info> one = wait(d.dev, f.vol.next(again));
+    for (std::size_t i = 0; one && i < many; ++i) // what the cache still holds
+      one = wait(d.dev, f.vol.next(again));
+    REQUIRE(!one);
+    CHECK(one.error() == exfat::error::io);
+    CHECK(d.media == card);
+    // The next mount is one that writes, and it passes over nothing.
+    f.vol.abandon();
+    d.dev.fail_reads(root + lost, 1);
+    CHECK(f.mount().error() == exfat::error::io);
+  }
 }
 
 // The first read of a mount fails, and the card reads all of it again a moment later.

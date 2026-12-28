@@ -330,8 +330,15 @@ public:
   // needed (layout::from_backup). That can be of a volume that is no more, **so a file's bytes may
   // be another's.** Never writes: a volume that is mounted so stays read-only. For who was asked;
   // repair_from_copies() (check.hpp) mends the disk.
+  //
+  // A sector of a directory that cannot be read, the root's among them, is passed over, and its
+  // files are out of reach: next() counts it in dir_cursor::damaged, so the list says that names
+  // may be missing, and a name that is not found then fails with io, not not_found. When the
+  // up-case table cannot be read, only the letters a to z are found in either case.
   task<result<void>> mount_from_copies(D& dev, std::span<std::byte> cache,
                                        std::span<std::uint32_t> upcase) {
+    if (dev_ == nullptr)
+      pass_over_ = &volume::pass_over;
     return mount_with(dev, cache, upcase, {.read_only = true}, copy_use::read);
   }
 
@@ -352,22 +359,25 @@ public:
     ++mount_number_; // no handle fits any more
   }
 
-  // The sectors of the bitmap, the FAT and directories that were sent to the device while no
-  // flush has succeeded since: how many, and in `out` the first ones. The device may show them
-  // and have lost them, and the next mount and its repair believe what it shows. So who abandons
-  // a volume after a flush that failed reads each of these, writes the same bytes to it again and
-  // flushes, before the next mount of this object, which forgets them. After writes_lost there
-  // are none: nothing that names the lost data was sent.
-  std::size_t unsafe_sectors(std::span<std::uint64_t> out) const noexcept {
-    std::size_t count = 0;
-    for (const cache_entry& e : cache_) {
-      if (!e.valid || !e.unflushed || e.content == kind::data)
-        continue;
-      if (count < out.size())
-        out[count] = e.lba;
-      ++count;
-    }
-    return count;
+  // After abandon(), or a mount that failed, and before the next mount, which forgets them: adds to
+  // the first `count` places of `list` those sectors of the bitmap, the FAT and directories that
+  // were sent to the device while no flush has succeeded since, and gives the new count. The list
+  // stays in ascending order, with none twice, and what it has no room for is left out. The device
+  // may show these sectors and have lost them, and the next mount and its repair believe what it
+  // shows. So the next mount for writing of this volume, on the same medium, calls write_again()
+  // with each, in that order, and then sync(), before anything else. After writes_lost there are
+  // none: nothing that names the lost data was sent.
+  std::size_t take_unsafe(std::span<std::uint64_t> list, std::size_t count) noexcept {
+    return block::take_unflushed(std::span<cache_entry>(cache_), kind::boot, list, count);
+  }
+  // The next sync() writes what the device shows at this place, in its order: the bitmap and the
+  // FAT, then the directories. Also of a volume that needs a repair. io: it cannot be read.
+  [[gnu::noinline]] task<result<void>> write_again(std::uint64_t place) {
+    const auto there =
+        co_await sector(block::lba_at(place), block::kind_at<kind>(place), access::write);
+    if (!there)
+      co_return std::unexpected(there.error());
+    co_return result<void>{};
   }
 
   // Writes every dirty sector in three groups, each followed by a device flush: data (and
@@ -710,6 +720,13 @@ private:
     bool wanted_broken = false;
     std::uint8_t benign_left = 0;            // secondaries left in a benign primary's set (6.3.2)
     std::uint32_t bad_sets = 0, orphans = 0; // for the checker
+    bool passed_over = false;                // a sector that load_or_pass() gave up
+    // After that: what was read of a set is worth nothing without the rest.
+    void pass_over() noexcept {
+      count = benign_left = 0;
+      ++bad_sets;
+      passed_over = true;
+    }
     // 8.2: a directory but the root holds no critical primary entry other than a file. The
     // checker clears in_root for a subdirectory; each such entry is counted in misplaced and
     // (with stop_on_broken) returned as step::broken for repair to delete. The root's are
@@ -738,6 +755,13 @@ private:
   // is needed; the cursor stays at the entry that needs it), corrupt. Broken sets and
   // secondary entries outside a set are skipped (counted in s). In detail/scan.hpp.
   step scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss, kind& mk) noexcept;
+
+  // load(), for a directory's scan. On a volume that was mounted to save files, a sector of the
+  // directory that cannot be read is passed over: the cursor moves behind it, and the answer is
+  // false. The scan then drops the set that it was in.
+  [[gnu::noinline]] task<result<bool>> load_or_pass(dir_cursor& c, std::uint64_t lba, kind k);
+  // Moves the cursor behind the sector, when the device still answers from the same medium.
+  task<result<void>> pass_over(dir_cursor& c);
 
   // What a search is for: a name in any spelling, or without one any set at all.
   struct wanted {
@@ -812,6 +836,9 @@ private:
   std::uint32_t next_free_ = 2, alloc_tried_ = 0;
   std::uint32_t time_ = timestamp(1980, 1, 1);
   volume_stats stats_{};
+  // Null but on a volume of mount_from_copies(), so that a program without that call does not link
+  // what it does.
+  task<result<void>> (volume::*pass_over_)(dir_cursor&) = nullptr;
 };
 
 } // namespace vtr::exfat

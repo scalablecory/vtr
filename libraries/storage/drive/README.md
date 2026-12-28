@@ -115,8 +115,8 @@ frames.
   `writes_lost`.
 - `state_conflict`: `nothing_known`, `no_such_partition`, `needs_repair`, `closed`; the
   volume's `not_found`, `exists` and `read_only`.
-- `malformed_data`: `lost_table`, `first_copy_damaged`, `changed`; a damaged table or
-  volume.
+- `malformed_data`: `lost_table`, `first_copy_damaged`, `changed`, `beyond_repair`; a
+  damaged table or volume.
 - `out_of_space`: a full volume, and `no_buffer_space` without memory.
 - `invalid_argument`: every other code, among them a disk that holds something else, and
   `may_hold_files`, which only `erase_and_format()` throws, and `not_as_shown`, from
@@ -155,6 +155,9 @@ tells.
   in a format, so there it goes on.
 - `open_from_copies()` is for a person who wants to save what is left: it reads by the
   copies, whatever they are, and never writes. **A file's bytes can be another's then.**
+  It stays open when one file cannot be read. Over exFAT it is also the way past a lost
+  sector of the root directory, with which every other call fails with "the disk failed to
+  read or write": the other files are there, and `list()` says that it is not whole.
 - `repair_from_copies()` is for a person who also says that nobody else has used the card
   since. It writes the first block from its copy, when the whole volume fits the copy and
   nothing on the disk speaks for another owner; else `copy_unproven`, and nothing was
@@ -173,9 +176,11 @@ tells.
 
 ## Limits and frames
 
-- One change is tried five times. A disk can go on showing what a failed flush lost, so
-  the drive writes to each directory and table sector in question what the disk shows of
-  it. Then the volume is mounted again and repaired, and the change is made once more.
+- One change is tried five times: the volume is mounted again and repaired, and the change
+  is made once more. A disk can go on showing what a failed flush lost, so before the
+  repair each table and directory sector in question is written once more, as the disk
+  shows it, and in the order of every other change. That needs a device that knows its
+  medium (`medium_sign()`, `medium_finds()` or `medium_stays`).
 - The path of a file for `keep()` has at most 1011 bytes, and its name at most 242
   characters of UTF-16, since the file beside it has 13 more.
 - More than eight files beside one name are `corrupt`: `keep()` leaves one or two. A
@@ -226,6 +231,12 @@ each line: a program with one coroutine has them too, as its calls go through th
 code. Dates, `changed()`, `read()`, `remove()` and the erasing add no code where nobody
 calls them. Each erasing call links its own steps alone: `erase_whole_disk()`, which asks
 nothing of the disk, has none of the code that looks whose it is.
+
+On a Cortex-M33 (GCC, `-Os`) `append()` takes 140,440 bytes of code on FAT and 133,820 on
+exFAT, and `load()` alone 67,128 and 68,928. **Who has no room for that takes
+[fat](../fat/README.md) itself:** mounting, writing a file and unmounting are 50,040
+bytes. The program then finds the partition, decides when to repair, and writes again what
+a failed flush lost.
 
 ## Known hazards
 
@@ -299,6 +310,11 @@ nothing of the disk, has none of the code that looks whose it is.
   disk whose partitions all begin elsewhere, or hold a system that is not in that list,
   passes and loses its table. A volume of the user's own with the image of a disk in just
   such a place is refused.
+- **A disk that says yes to a flush and does nothing.** After a power cut a file that a
+  call had made safe can be gone, old, or have bytes that nobody wrote to it, and no
+  program can see it. On exFAT every file can go: when the directory was growing, the card
+  does not open any more (`beyond_repair`), and has to be erased. `kept` gives an older
+  value or none on such a disk, and never one that nobody saved.
 - **After a cut a PC may show only `<name>.1A2B3C4D.new`**, with all of the bytes, until
   the next `keep()` or `append()` to that file.
 - **Somebody who empties the file on a PC**, after such a cut and before the next
@@ -307,10 +323,13 @@ nothing of the disk, has none of the code that looks whose it is.
 - **A handle of `volume()` can end during a call.** After a failed flush the volume is
   mounted again. An old `file` then gives `invalid_argument`, and reaches no other file.
 - **After a call that threw because the disk failed**, what the disk shows may not be on
-  it. The same drive object remembers what is in question, and its next call that changes
-  files puts it right, also after a `load()`. Another object, as in a program that was
-  started again while the disk kept its power, believes what it reads: a file that seems
-  to be removed can be back after a power cut.
+  it, and a file that seems to be removed can be back after a power cut. The same drive
+  object remembers what is in question, whatever is called in between, and its next call
+  that changes files puts it right, on the same medium. Nobody does that when the program
+  was started again while the disk kept its power, when `repair_from_copies()` has failed
+  several times, or **over a device that cannot tell its media apart**, with none of
+  `medium_sign()`, `medium_finds()` and `medium_stays`. There it also holds for a
+  `remove()` or `keep()` that has returned, when a flush in it failed once.
 - **A device that shut down with a request in flight** may still write to its buffer. The
   drive never uses that memory again, nor gives it back: 8 KB at blocks of 512 bytes, 16
   with exFAT, for each time that the device shuts down, and once more while it stays shut.
@@ -332,10 +351,11 @@ tests are the same cases over exFAT.
 
 - `drive_test`, `drive_open_exfat_test`: which volume is taken and when it is repaired; a
   card that is exchanged, or pulled at any request; `holds`, the memory, and the codes.
-- `drive_files_test` (28 cases): the three calls, a write or flush that fails, a full
+- `drive_files_test` (26 cases): the three calls, a write or flush that fails, a full
   card, and power cuts at each write in two shapes of a torn sector: the file is the old
   one or the new one, with each line of an earlier call. (Too short to show FAT's hazard
-  above.)
+  above.) `drive_flush_test` (5 cases): what a failed flush lost, with each other call
+  between it and the next change, a cut while it is put right, and another card.
 - `drive_tree_test` (19 cases): `list`, `read`, directories, `remove`, dates, turns, 720
   to 1,760 power cuts for each call that writes.
 - `drive_guests_test` (9 cases): what others left on the card: a file marked read-only,
@@ -351,12 +371,12 @@ tests are the same cases over exFAT.
   beginning is left; blocks that cannot be read.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
-- `drive_unreadable_test` (16 cases): "A second copy", on a drive open and closed.
+- `drive_unreadable_test` (17 cases): "A second copy", on a drive open and closed.
   `drive_copies_test` (8 cases): what a copy must not do, on a disk that is another
   system's now, or with another card in the place; the call that each refusal names.
-- `drive_bad_days_test` (3 cases): `sim::search`es over what can happen to a card for some
+- `drive_bad_days_test` (4 cases): `sim::search`es over what can happen to a card for some
   days, held against what the program was told; a card with another owner before; one that
-  is exchanged for a copy of it.
+  is exchanged for a copy of it; a disk whose flush lies.
 - `drive_step_test` (8 cases): each call broken off at each frame. `drive_refused_test` (5
   cases): no pages, and none kept.
 - `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write
