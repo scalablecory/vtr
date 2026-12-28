@@ -122,14 +122,23 @@ inline std::array<fading, 2> fading_of(const signal& all) {
       sum += std::pow(x[static_cast<std::size_t>((i + n) % n)], 2);
     return std::sqrt(sum / static_cast<double>(b - a));
   };
-  const auto end_of = [&](double from, double to, double window) {
-    const auto band = band_of(places, from, to, rate);
+  // Both bands from one transform: the bass as the real part, the rest as the imaginary one.
+  spectrum both(places.size());
+  for (std::size_t i = 0; i < both.size(); ++i) {
+    const double hz = std::fabs(pitch_of(i, both.size(), rate));
+    both[i] = places[i] * complex(band_at(hz, 8, 150), band_at(hz, 300, 20000));
+  }
+  transform(both, true);
+  signal bass(both.size()), rest(both.size());
+  for (std::size_t i = 0; i < both.size(); ++i)
+    bass[i] = both[i].real(), rest[i] = both[i].imag();
+  const auto end_of = [&](const signal& band, double window) {
     double top = 0;
     for (double t = 0; t < 0.5; t += 0.05)
       top = std::max(top, loud(band, t, t + 0.05));
     return fading{top, loud(band, 0.6 * window, 0.7 * window), loud(band, -7.5, -6.5)};
   };
-  return {end_of(8, 150, bass_rings), end_of(300, 20000, rest_rings)};
+  return {end_of(bass, bass_rings), end_of(rest, rest_rings)};
 }
 inline response order_of(const signal& all, double order) {
   return {around(all, up_through_all.harmonic_at(order), 0.1, 0.12, size / 4, rate), rate};

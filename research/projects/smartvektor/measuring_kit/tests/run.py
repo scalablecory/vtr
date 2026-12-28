@@ -9,6 +9,7 @@ author), pairs (two units, what one does that the other does not). No sound is p
 everything is files. The recordings stay in FOLDER, and are made again only when the signal or a
 simulator changed. Four cases run at a time.
 """
+import collections
 import concurrent.futures
 import csv
 import functools
@@ -17,6 +18,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[4]
@@ -130,14 +132,18 @@ def run(program, *words):
     return done.stdout
 
 
+MAKING = collections.defaultdict(threading.Lock)  # two pairs may want one recording
+
+
 def recorded(folder, name, program, words):
     """The recording of that name, made when it is not there; and what was printed when it was."""
     out, said = folder / (name + '.wav'), folder / (name + '.made')
     key = '%s %s %s' % (' '.join(map(str, words)), digest(program), digest(folder / 'test.wav'))
-    if not (out.exists() and said.exists() and said.read_text().startswith(key + '\n')):
-        said.unlink(missing_ok=True)
-        text = run(program, folder / 'test.wav', out, *words)
-        said.write_text(key + '\n' + text)
+    with MAKING[name]:
+        if not (out.exists() and said.exists() and said.read_text().startswith(key + '\n')):
+            said.unlink(missing_ok=True)
+            text = run(program, folder / 'test.wav', out, *words)
+            said.write_text(key + '\n' + text)
     return out, said.read_text().partition('\n')[2]
 
 

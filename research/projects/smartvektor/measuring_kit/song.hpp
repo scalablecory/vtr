@@ -38,10 +38,14 @@ inline constexpr double breath = 0.1; // the window in which a gain is one numbe
 // So each second of it says itself how far it is behind the computed one.
 inline signal in_step(std::span<const double> whole, std::span<const double> computed) {
   static const between reader;
-  // Without the highest pitches, whose slope two neighbors do not give.
+  // Without the highest pitches, whose slope two neighbors do not give. And far above the bass: a
+  // bass that moves turns what is at 900 Hz by a third of a frame, and what is at 3 kHz by a
+  // tenth of that.
   const std::size_t n = power_of_two(whole.size());
-  const auto y = band_of(transformed(whole, n), 800, 6000, rate);
-  const auto d = band_of(transformed(computed, n), 800, 6000, rate);
+  signal y(n), d(n);
+  const auto both = bands_of(transformed(whole, computed, n), 2500, 7000, rate);
+  for (std::size_t i = 0; i < n; ++i)
+    y[i] = both[i].real(), d[i] = both[i].imag();
   signal now = y, shift(whole.size());
   const auto window = static_cast<std::size_t>(rate), hop = window / 2;
   for (int again = 0; again < 3; ++again) {
@@ -82,15 +86,17 @@ inline song_reading song_of(std::span<const double> as_it_is, std::span<const do
   song_reading out;
   const auto y = wanders ? in_step(as_it_is, d) : signal(as_it_is.begin(), as_it_is.end());
   const std::size_t n = power_of_two(y.size());
-  const auto ys = transformed(y, n), ds = transformed(d, n);
+  const auto two = transformed(y, d, n); // what is heard and what is computed
   const auto window = static_cast<std::size_t>(breath * rate), hop = window / 2;
   signal rest_steady(n), rest_moving(n);
   signal whole; // how loud all of the song is in each window
   for (std::size_t at = 0; at + window <= y.size(); at += hop)
     whole.push_back(10 * std::log10(power_in(d.subspan(at, window)) + 1e-20));
   const auto look = [&](song_band& band, bool is_a_part) {
-    const auto yb = band_of(ys, band.from, band.to, rate),
-               db_ = band_of(ds, band.from, band.to, rate);
+    const auto part_of_two = bands_of(two, band.from, band.to, rate);
+    signal yb(n), db_(n);
+    for (std::size_t i = 0; i < n; ++i)
+      yb[i] = part_of_two[i].real(), db_[i] = part_of_two[i].imag();
     signal levels, gains;
     for (std::size_t at = 0; at + window <= y.size(); at += hop) {
       double both = 0, own = 0;

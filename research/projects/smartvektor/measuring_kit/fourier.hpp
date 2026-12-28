@@ -59,14 +59,35 @@ inline void transform(spectrum& a, bool back = false) {
       *low += turned;
     }
   };
-  constexpr std::size_t near = 1 << 14; // what fits a cache is finished before the next piece
-  for (std::size_t from = 0; from < n; from += near)
-    for (std::size_t half = 1; half < std::min(near, n); half *= 2)
-      for (std::size_t i = from; i < std::min(from + near, n); i += 2 * half)
+  // Two such steps at once, `half` and then twice that: the memory is gone through half as often.
+  const auto join_twice = [&](std::size_t from, std::size_t half) {
+    const auto by = [back](const complex& x, const complex& w) {
+      const double wi = back ? -w.imag() : w.imag();
+      return complex(x.real() * w.real() - x.imag() * wi, x.real() * wi + x.imag() * w.real());
+    };
+    const complex *one = &turns[half], *two = &turns[2 * half], *three = two + half;
+    complex *a0 = &a[from], *a1 = a0 + half, *a2 = a1 + half, *a3 = a2 + half;
+    for (std::size_t k = 0; k < half; ++k) {
+      const complex x1 = by(a1[k], one[k]), x3 = by(a3[k], one[k]);
+      const complex low = a0[k] + x1, high = a0[k] - x1;
+      const complex u = by(a2[k] + x3, two[k]), v = by(a2[k] - x3, three[k]);
+      a0[k] = low + u, a1[k] = high + v, a2[k] = low - u, a3[k] = high - v;
+    }
+  };
+  // All steps from `half` up to a length of `much`, over the piece at `from`.
+  const auto join_all = [&](std::size_t from, std::size_t half, std::size_t much) {
+    for (; 4 * half <= much; half *= 4)
+      for (std::size_t i = from; i < from + much; i += 4 * half)
+        join_twice(i, half);
+    if (2 * half <= much)
+      for (std::size_t i = from; i < from + much; i += 2 * half)
         join(i, half);
-  for (std::size_t half = near; half < n; half *= 2)
-    for (std::size_t i = 0; i < n; i += 2 * half)
-      join(i, half);
+  };
+  // What fits a cache is finished before the next piece.
+  const std::size_t near = std::min(n, std::size_t(1) << 14);
+  for (std::size_t from = 0; from < n; from += near)
+    join_all(from, 1, near);
+  join_all(0, near, n);
   if (back)
     for (auto& each : a)
       each /= static_cast<double>(n);
@@ -127,14 +148,30 @@ inline signal filtered(std::span<const double> x, spectrum response) {
   return out;
 }
 
-// What of a sound lies between two pitches.
-inline signal band_of(const spectrum& all, double from, double to, double rate) {
+// Two sounds in one transform: `x` as the real part, and `y` as the imaginary one.
+inline spectrum transformed(std::span<const double> x, std::span<const double> y, std::size_t n) {
+  spectrum a(n);
+  for (std::size_t i = 0; i < std::min(n, std::max(x.size(), y.size())); ++i)
+    a[i] = {i < x.size() ? x[i] : 0, i < y.size() ? y[i] : 0};
+  transform(a);
+  return a;
+}
+// 1 between two pitches and 0 outside, with soft ends.
+inline double band_at(double hz, double from, double to) {
+  return rise(hz, from / 1.1, from * 1.1) * (1 - rise(hz, to / 1.1, to * 1.1));
+}
+// What of a sound lies between two pitches; of two sounds in one spectrum, both.
+inline spectrum bands_of(const spectrum& all, double from, double to, double rate) {
   spectrum part(all.size());
   for (std::size_t i = 0; i < all.size(); ++i) {
     const double hz = std::fabs(pitch_of(i, all.size(), rate));
-    part[i] = all[i] * rise(hz, from / 1.1, from * 1.1) * (1 - rise(hz, to / 1.1, to * 1.1));
+    part[i] = all[i] * band_at(hz, from, to);
   }
   transform(part, true);
+  return part;
+}
+inline signal band_of(const spectrum& all, double from, double to, double rate) {
+  const auto part = bands_of(all, from, to, rate);
   signal out(part.size());
   for (std::size_t i = 0; i < out.size(); ++i)
     out[i] = part[i].real();

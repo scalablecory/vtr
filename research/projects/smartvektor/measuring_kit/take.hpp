@@ -191,14 +191,20 @@ inline take receive(const score& what, const stereo& sent, const vtr::wav::sound
   out.ears = detail::listen_to_both(what, sent, out.even, false, has);
   // The marks are off a straight line by more than they are uncertain. Either the clocks do not
   // run evenly, or a device moved them. A curve through them is right only when it leaves clearly
-  // less over, also of what a moving gain leaves.
+  // less over, also of what a moving gain leaves. A bass that moves may leave so much that this
+  // does not show; but a clock that is off makes the treble seem to move, and no repair of the
+  // time takes a movement away that is there.
   if (out.ears[0].song &&
       std::ranges::any_of(clock.off, [](double by) { return std::fabs(by) > 0.02; })) {
     auto even = clocked(true);
     if (swapped)
       std::swap(even[0], even[1]);
     auto ears = detail::listen_to_both(what, sent, even, true, has);
-    if (ears[0].song->left_after_moving < out.ears[0].song->left_after_moving - 3) {
+    const auto treble_moves = [](const ear& of) {
+      return of.song->bands[2].high - of.song->bands[2].low;
+    };
+    const double better = out.ears[0].song->left_after_moving - ears[0].song->left_after_moving;
+    if (better > 3 || (better > -0.5 && treble_moves(ears[0]) < treble_moves(out.ears[0]) - 0.2)) {
       out.even = std::move(even);
       out.ears = std::move(ears);
       out.wanders = true;
