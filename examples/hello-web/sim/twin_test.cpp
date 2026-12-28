@@ -919,7 +919,8 @@ TEST_CASE("hello-web twin: on a link that loses frames each lookup's waits are i
           "each told once with its own round's deadline, and the lookup then ends") {
   // 20 % loss both ways, fixed seeds. A lost query or answer ends its round at the
   // resolver's deadline, and the next round waits twice as long (dns::config::timeout,
-  // doubled; two rounds): "2.0 s left", then "4.0 s left", never a third, and each wait once.
+  // doubled; three rounds, dns::config::attempts): "2.0 s left", then "4.0 s left" twice,
+  // never a fourth, and each wait once.
   const std::string first = "I dns = answer from 10.0.0.1, 2.0 s left";
   const std::string second = "I dns = answer from 10.0.0.1, 4.0 s left";
   int retried = 0;
@@ -945,12 +946,14 @@ TEST_CASE("hello-web twin: on a link that loses frames each lookup's waits are i
       }
       CHECK(ended);
       REQUIRE(!waits.empty());
-      CHECK(waits.size() <= 2u);
+      CHECK(waits.size() <= 3u);
       CHECK_EQ(waits[0], first);
-      if (waits.size() == 2u) {
+      if (waits.size() >= 2u) {
         CHECK_EQ(waits[1], second);
         ++retried;
       }
+      if (waits.size() == 3u)
+        CHECK_EQ(waits[2], second);
     }
   }
   CHECK(retried > 0); // the control: the loss made some lookup take its second round
