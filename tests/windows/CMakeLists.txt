@@ -1,6 +1,9 @@
 # What only Windows builds beyond the components: an application, and the layers above the
 # sockets over Windows' completion port. A gate looks for a component's tests in vtr/<name>.
 add_subdirectory(${VTR_ROOT}/examples/contour-windows ${CMAKE_BINARY_DIR}/vtr/contour-windows)
+# A program that nothing starts: it plays through the sound card of the computer.
+add_subdirectory(${VTR_ROOT}/research/projects/smartvektor/measuring_kit
+  ${CMAKE_BINARY_DIR}/vtr/measuring-kit)
 
 #
 # Programs written for io_uring, compiled from their own files without a change:

@@ -21,7 +21,7 @@ inline constexpr sweep up_through_all;
 inline constexpr double tail = 1.5; // seconds after a sweep that still belong to it
 inline constexpr double mark_seconds = 0.1;
 inline constexpr double stairs_first = -48, stairs_step = 6, stair_seconds = 0.75;
-inline constexpr int stairs = 8;
+inline constexpr int stair_count = 8;
 // None of them, nor their overtones, is where a mains of 50 or 60 Hz hums.
 inline constexpr double tones[]{70, 35, 1010};
 inline constexpr double soft = -30, loud = -6; // of the jumps
@@ -108,7 +108,7 @@ struct score {
     add(part::sweep, up_through_all.seconds, -30, 0, 0, tail);
     mark();
     for (const double hz : tones)
-      add(part::stairs, stairs * stair_seconds, -6, hz, 0, 1.5);
+      add(part::stairs, stair_count * stair_seconds, -6, hz, 0, 1.5);
     mark();
     add(part::jump, 7, loud, tones[0], tones[2], 0.6);
     add(part::jump, 7, loud, tones[2], tones[0], 0.6);
@@ -260,7 +260,7 @@ inline stereo perform(const score& what, const stereo& song = {}) {
     case part::stairs:
       alike([&](double t) {
         double level = from_db(stairs_first);
-        for (int i = 1; i < stairs; ++i)
+        for (int i = 1; i < stair_count; ++i)
           level += (from_db(stairs_first + stairs_step * i) -
                     from_db(stairs_first + stairs_step * (i - 1))) *
                    step_at(t, i * stair_seconds);

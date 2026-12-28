@@ -22,6 +22,10 @@ using kit::chosen, kit::mishap, kit::opened;
 struct filter {
   std::array<vtr::filter_design::section, 3> sections{};
   std::array<std::array<double, 2>, 3> held{};
+  double level = 0, low = 0;
+  // How loud it is, falling by half in 0.3 s; and what of it lies below 100 Hz. Both at 48 kHz.
+  double level_of(double x) { return level = std::max(std::fabs(x), level * 0.99995); }
+  double low_of(double x) { return low += 0.013 * (x - low); }
   double through(double x) {
     for (std::size_t i = 0; i < 3; ++i) {
       const auto& s = sections[i];
@@ -56,6 +60,8 @@ public:
   double loop = 0;     // so much of the input is played again, while a cable goes to it
   double delay = 0.04; // seconds later
   double room = 3e-5;  // the noise at the input
+  double own = 0;      // so much of the bass, below 100 Hz, the input adds once more
+  double follows = 0;  // the unit's gain falls to 1 / (1 + this) at full scale, and comes back
   std::function<std::optional<mishap>(int)> refuses = [](int) { return std::nullopt; };
   std::function<std::optional<mishap>(double)> breaks = [](double) { return std::nullopt; };
   std::function<void(double)> at = [](double) {}; // called with the seconds since the opening
@@ -127,7 +133,11 @@ public:
           waiting_.pop_front();
         }
         const double hiss = static_cast<double>(random_()) / std::minstd_rand::max() - 0.5;
-        const double in = gain * (bass >= 0 ? 0.5 : 1) * side.through(std::clamp(x, -1., 1.));
+        double in = side.through(std::clamp(x, -1., 1.));
+        if (bass >= 0)
+          in *= 0.5 / (1 + follows * side.level_of(in));
+        in *= gain;
+        in += own * side.low_of(in);
         now_out.push_back(static_cast<float>(std::clamp(in + room * hiss, -1., 1.)));
         again_.push_back(now_out.back());
       }

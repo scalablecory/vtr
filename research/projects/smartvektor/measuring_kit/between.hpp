@@ -15,7 +15,7 @@ class between {
 public:
   static constexpr int reach = 32, fine = 2048;
   between() : table_(reach * fine + 2) {
-    constexpr double pi = std::numbers::pi;
+    constexpr double half_turn = std::numbers::pi;
     const auto bessel = [](double x) {
       double sum = 1, term = 1;
       for (int k = 1; k < 60; ++k)
@@ -24,8 +24,8 @@ public:
     };
     for (std::size_t i = 0; i < table_.size(); ++i) {
       const double x = static_cast<double>(i) / fine, u = std::min(1., x / reach);
-      table_[i] = (i == 0 ? 1 : std::sin(pi * x) / (pi * x)) * bessel(12 * std::sqrt(1 - u * u)) /
-                  bessel(12);
+      table_[i] = (i == 0 ? 1 : std::sin(half_turn * x) / (half_turn * x)) *
+                  bessel(12 * std::sqrt(1 - u * u)) / bessel(12);
     }
   }
   [[nodiscard]] double at(std::span<const double> x, double place) const {
