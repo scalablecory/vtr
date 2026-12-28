@@ -3344,15 +3344,35 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                   words outlive the watchdog's restart (`pico2_usb_text_test`,
                   `pico2_start_kept_qemu`). `pico2_hello` is a first program with it. Run
                   on simulated hosts and register models only.
-                  - [ ] What somebody types: `read_line(room)` and `read()`. Before it,
-                        the board finds out whether the port echoes, or its own words come
-                        back as commands: once per opening it sends one SOH (0x01) after
-                        the 100 ms, and when that returns it hears nothing until the port
-                        is closed, and says the `stty` line. Typed text before the first
-                        `read_line` is thrown away.
-                  - [ ] A judge that is a real computer's USB stack: Linux's `vhci_hcd`
-                        (USB/IP) with the simulated device behind it, run by hand, since
-                        loading the module needs root.
+                  - [ ] First: a judge that is not ours, Linux's own USB host. No real
+                        computer has met this device, and every check so far comes from our
+                        own reading of the specifications. A program on 127.0.0.1 has the
+                        device behind it (`usb_device::device` with `serial` over
+                        `plain_controller`, then over the RP2350's driver on its model),
+                        moved by a script on `testing/running_host.hpp`, and speaks the
+                        USB/IP protocol of the kernel's `Documentation/usb/usbip_protocol.rst`:
+                        each URB that comes becomes a control transfer or the INs and OUTs
+                        of an endpoint. Then `cdc_acm` binds and `/dev/ttyACM*` is opened,
+                        closed and read by `cat`, `screen` and a program without DTR.
+                        - A small helper needs root: it loads `vhci_hcd` and `cdc_acm`, and
+                          hands the connected socket to `vhci_hcd` by writing port, socket,
+                          device id and speed (full) to its `attach` file in sysfs. It was
+                          not tried: check the format and that the socket is the writer's
+                          own. All else runs as a user in the group of the port.
+                        - Skipped without the module, and started by hand by the lead,
+                          never by a test: it adds a device to the computer that runs it.
+                          Never with a real USB device.
+                        - Linux's timing over a socket is not a cable's: what depends on
+                          microseconds stays with the model's sweeps.
+                        - What it answers: whether text of a closed port is kept, the echo
+                          before a terminal switches it off, `-hupcl`, the empty packet
+                          that says who reads, a program that comes back within a second.
+                  - [ ] Second: what somebody types, `read_line(room)` and `read()`. Before
+                        it, the board finds out whether the port echoes, or its own words
+                        come back as commands: once per opening it sends one SOH (0x01)
+                        after the 100 ms, and when that returns it hears nothing until the
+                        port is closed, and says the `stty` line. Typed text before the
+                        first `read_line` is thrown away.
                   - [ ] On a board: whether Windows' driver reads with no program at the
                         port, what ModemManager does, macOS, and whether the memory keeps
                         a panic's words over the watchdog's reset and the boot ROM.

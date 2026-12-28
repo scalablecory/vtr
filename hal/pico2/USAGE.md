@@ -7,7 +7,8 @@ the same cable. The board needs no adapter, and your computer no driver to insta
 want to write to the chip's registers yourself, [`rp2350`](../rp2350/USAGE.md) is the
 better start.
 
-No board has run it yet: all below was run on a simulated Pico 2.
+No board has run it yet, and no real computer has met it: all below was run on a simulated
+Pico 2, with a simulated computer at its cable.
 
 ## A first program
 

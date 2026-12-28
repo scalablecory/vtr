@@ -42,6 +42,9 @@ public:
   explicit world(std::span<const std::uint8_t> input, bool drops) : in_(input), drops_(drops) {}
 
   verdict run() {
+    // The device is polled as seldom as nothing here can tell, so that a minute tries more inputs.
+    host_.busy_step = 4 * ticks_per_us;
+    host_.idle_step = 250 * ticks_per_us;
     device_.connect();
     while (!in_.empty() && out_.steps < 64) {
       ++out_.steps;
@@ -113,7 +116,7 @@ private:
     const std::uint64_t end = cable_.now() + ms * ticks_per_ms;
     while (cable_.now() < end) {
       read_one(2);
-      host_.idle(50 * ticks_per_us);
+      host_.idle(250 * ticks_per_us);
     }
   }
   void dtr(bool on) {

@@ -6,6 +6,8 @@ the program uses, and [`pico2`](../../../hal/pico2/USAGE.md) is the page to read
 library is what stands behind that word: for a board of your own, or another thing than
 text at the end of a cable. The computer already has the driver.
 
+No real computer has met it yet: all below was run with simulated ones.
+
 ## A first program
 
 A lamp that talks, and the computer it is plugged into, both simulated. The lamp speaks

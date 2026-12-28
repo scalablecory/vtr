@@ -11,8 +11,9 @@ while nothing is to be done. It is made of the chip's drivers
 [rp2350-pico2](../../platforms/rp2350-pico2/README.md). [USAGE.md](USAGE.md) shows it in
 use.
 
-**It has not run on a board yet.** Its tests run it on register models that were written from
-the chip's datasheet, and its sleep on QEMU's Cortex-M33.
+**It has not run on a board yet.** Its tests run it on register models that were written
+from the chip's datasheet, and its sleep on QEMU's Cortex-M33. No real computer has met it
+on its USB cable.
 
 - One list, and one call that starts all of it: clocks at 150 MHz, the timer, each part.
 - A pin that is named twice does not compile.
