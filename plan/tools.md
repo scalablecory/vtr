@@ -2305,11 +2305,13 @@ Done:
 - [x] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed, and
   `--fix --whole` refuses a file under `plan/`: on a whole file it had rewrapped other
   sessions' paragraphs, 1,760 lines of 12m's file among them. (12l usage6, 2026-12-25.)
-- [ ] **G75.** `usage.py check`, which `commit_checks.py` runs, also tells of a changed
-  guide what `check_release.py` finds in its shape and its grade: a first section that
-  does not open with a whole example, a gap that the README does not state. The commits of
-  two guides passed it, and the gate's release step refused both. (From the self-review of
-  a Pi in a screenful, 2026-12-27.)
+- [x] **G75.** `usage.py check`, which `commit_checks.py` runs, also tells of each guide
+  what `check_release.py` finds in its shape and its grade: a first section that does not
+  open with a whole example, a gap that the README does not state (0.3 s for all 166). The
+  commits of two guides passed it, and the gate's release step refused both. (From the
+  self-review of a Pi in a screenful, 2026-12-27.)
+  - [x] It names a guide where no preset builds a component, which nothing read, and says how
+    many guides it read, not "ok" of none.
 
 ## H. Perf, bench and the lock
 

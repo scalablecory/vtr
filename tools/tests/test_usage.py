@@ -356,7 +356,9 @@ class Commands(Tree):
     def test_check_fails_on_a_stale_index(self):
         self.assertEqual(self.call(usage.cmd_check)[0], 1)
         self.index()
-        self.assertEqual(self.call(usage.cmd_check), (0, ['usage: check: ok']))
+        # It does not say ok of guides that are not there.
+        self.assertEqual(self.call(usage.cmd_check), (
+            0, ['usage: check: no component has a guide, so it read none']))
         self.complete()
         status, lines = self.call(usage.cmd_check)
         self.assertEqual((status, len(lines)), (1, 2))
@@ -371,6 +373,37 @@ class Commands(Tree):
         self.assertIn('x: USAGE.md: line 11: not the text of', lines[0])
         self.assertEqual(self.call(usage.cmd_sync, ('x',))[0], 0)
         self.assertEqual(self.call(usage.cmd_check)[0], 0)
+
+    def test_check_tells_what_the_release_check_would_of_a_guide_s_shape_and_grade(self):
+        self.complete()
+        self.index()
+        self.assertEqual(self.call(usage.cmd_check), (0, ['usage: check: ok, 1 guides']))
+        f = self.root / X / 'USAGE.md'
+        right = f.read_text()
+        # A first section that opens with a part of an example, a line that no example has, a gap
+        # that the README does not state.
+        for old, new, said in (
+                ('<!-- example: examples/first.cpp -->', '<!-- example: examples/first.cpp#a -->',
+                 'does not start with a whole example'),
+                ('- `count', '- `gone', 'no example has this line'),
+                ('- `count', '- "no lookup tables at all" breaks 4: slow.\n- `count',
+                 'README.md does not say this')):
+            text = right.replace(old, new, 1)
+            self.assertNotEqual(text, right)
+            f.write_text(text)
+            status, lines = self.call(usage.cmd_check)
+            self.assertEqual(status, 1)
+            self.assertTrue([x for x in lines if x.startswith('usage: x: USAGE.md: ') and
+                             said in x], (said, lines))
+
+    def test_a_guide_of_no_component_is_named(self):
+        self.index()
+        for d in ('libraries/net/new', 'hal/new', 'hal/linux/new'):
+            self.write(d + '/USAGE.md', '# new: x\n')
+            self.assertEqual(self.call(usage.cmd_check), (1, [
+                'usage: %s/USAGE.md: no preset builds a component there, so nothing reads it' % d,
+                'usage: check: 1 problems']))
+            (self.root / d / 'USAGE.md').unlink()
 
     def test_every_guide_links_how_cmake_gets_the_library(self):
         self.complete()
