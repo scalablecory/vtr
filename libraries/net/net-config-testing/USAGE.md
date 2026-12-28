@@ -204,6 +204,7 @@ may also change while your program runs, and these may, too:
 | `office.router6 = office::router::prefix` | a router tells the machine to make itself an IPv6 address, once a minute, or at once with `office.advertise_now()` |
 | `office.dhcp6.now = manner::has_none` | the DHCPv6 server has no address left; a program with `net::any_address6` asks there when `router6` is `router::managed` |
 | `office.name_server.hosts[1] = {.name = "shop.example", .address = ...}` | a name that it knows, besides `www.example.com` |
+| `office.add_name_server(at).delay = 300_ms` | a second name server, which takes its time; its `script` starts as a copy of `office.name_server` and is changed alone. Tell the machine of it: `office.dhcp.name_server = ...` |
 
 | Manner | What the server does | DHCP | DHCPv6 |
 |---|---|---|---|

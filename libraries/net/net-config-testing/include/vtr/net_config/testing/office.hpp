@@ -14,6 +14,7 @@
 // Not for images.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -27,6 +28,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/dns/message.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/ethernet/ethernet.hpp>
@@ -43,6 +45,7 @@
 #include <vtr/net_config/testing/pluggable_card.hpp>
 #include <vtr/net_config/testing/servers.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/time/time.hpp>
 
@@ -162,6 +165,40 @@ public:
       raise<state_conflict>(errc::address_in_use);
     return network.add_host(last).net;
   }
+  // One more name server, at an address where none is: 10.0.0.`n` (mapped), which
+  // `dhcp.name_server` tells of, or one of the others that the router (2001:db8:0:1::54 and ::55)
+  // or the DHCPv6 server (2001:db8::54 and ::55) does. It says at first what `name_server` said
+  // when it came, each answer `delay` after its question, and a test makes it say something else.
+  // Throws: `state_conflict` (`address_in_use`) for an address where somebody is,
+  // `invalid_argument` for one that is not in the office's networks, and `out_of_space`
+  // (`no_space`) when it has no number left.
+  struct own_name_server {
+    dns::testing::server_script script;
+    time::duration delay{};
+  };
+  own_name_server& add_name_server(const io::ipv6_address& at) {
+    const bool four = at.is_v4_mapped();
+    if (four ? (at.v4().value ^ addr(0).value) >> 8 != 0
+             : !at.matches(name_server_address(0, 0), 64) &&
+                   !at.matches(name_server_address(1, 0), 64))
+      raise<invalid_argument>(errc::invalid_argument);
+    if (at == name_server_address(0, 0) || at == name_server_address(1, 0) ||
+        std::ranges::any_of(own_names_, [&](const names_there& n) { return n.at == at; }))
+      raise<state_conflict>(errc::address_in_use);
+    std::uint8_t last = 254;
+    while (!four && (taken(last) || last == router_mac.bytes[5]))
+      if (--last == 200)
+        raise<out_of_space>(errc::no_space);
+    stack& on = add_machine(four ? static_cast<std::uint8_t>(at.v4().value) : last);
+    if (!four)
+      (void)on.add_ipv6_address(at);
+    names_there& made = own_names_.emplace_back(on, at);
+    made.server.script = name_server;
+    const std::size_t before = loop.stats().live_tasks;
+    loop.spawn(answer_late(made, close_.token()));
+    own_tasks_ += loop.stats().live_tasks - before;
+    return made.server;
+  }
   // Where a laptop on this network finds "coffee.local": nothing after three seconds. Throws:
   // `invalid_argument` for what is no name under .local.
   [[nodiscard]] std::optional<io::ipv4_address> laptop_finds(const char* name) {
@@ -258,6 +295,47 @@ private:
     auto socket = servers.udp6_bind(dns::server_port);
     co_await dns::testing::serve(socket, buffers, name_server, stop);
   }
+  // A name server of its own, on a machine of its own.
+  struct names_there {
+    names_there(stack& on, const io::ipv6_address& where)
+        : at(where), socket(on.udp6_bind(dns::server_port)) {}
+    io::ipv6_address at;
+    own_name_server server{};
+    paged_buffer_pool<> buffers{2048};
+    decltype(std::declval<stack&>().udp6_bind(dns::server_port)) socket;
+  };
+  // Each answer in a task of its own, so that no question waits for the delay of another.
+  task<void> answer_late(names_there& it, io::cancel_token stop) {
+    while (true) {
+      auto got = co_await it.socket.receive_from(it.buffers.try_acquire(), stop);
+      if (stop.requested())
+        co_return;
+      if (!got.status)
+        continue; // a report on an answer that nobody waited for
+      dns::testing::server_script& script = it.server.script;
+      dns::reader r(got.buffer.bytes());
+      const auto head = r.read_header();
+      dns::reader::question asked;
+      if (!head || head->is_response() || !r.read_question(asked))
+        continue;
+      ++script.queries;
+      if (script.mode == dns::testing::server_script::reply::silent)
+        continue;
+      vtr::lease answer = it.buffers.try_acquire();
+      const std::size_t size = dns::testing::build_reply(script, head->id, asked, answer.spare());
+      if (size == 0)
+        continue;
+      answer.commit(static_cast<std::uint32_t>(size));
+      loop.spawn(say(it, std::move(answer), got.status->source, it.server.delay, stop));
+    }
+  }
+  task<void> say(names_there& it, vtr::lease answer, io::ipv6_endpoint to, time::duration delay,
+                 io::cancel_token stop) {
+    if (delay > time::duration{} && !co_await loop.sleep_for(delay, stop))
+      co_return;
+    const auto sent = co_await it.socket.send_to(std::move(answer), to, stop);
+    it.server.script.replies += sent.status ? 1 : 0;
+  }
 
   task<void> wake_at(time::instant when, bool& over) {
     (void)co_await loop.sleep_until(when);
@@ -325,7 +403,8 @@ private:
                 message.size());
     (void)router_.try_transmit(std::move(packet));
   }
-  // The `i`-th that is told of in a network; only the first of each is there.
+  // The `i`-th that is told of in a network; only the first of each is there, and what
+  // add_name_server made.
   static constexpr io::ipv6_address name_server_address(std::uint16_t network_number,
                                                         std::uint8_t i) {
     return io::ipv6_address::from_groups(0x2001, 0xdb8, 0, network_number, 0, 0, 0,
@@ -336,7 +415,8 @@ private:
   sim::packet_port router_{network.seg, router_mac};
   io::cancel_source close_; // ends the office's own tasks
   std::size_t own_tasks_ = 0;
-  std::deque<neighbor> neighbors_; // each stays where it is
+  std::deque<neighbor> neighbors_;    // each stays where it is
+  std::deque<names_there> own_names_; // so do these
   // For the next neighbor, without an address: left by one that was refused, or null.
   basic_sim_host<with_ipv6>* next_ = nullptr;
   std::optional<machine_name<>> laptop_;
