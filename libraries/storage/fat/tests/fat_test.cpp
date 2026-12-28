@@ -441,13 +441,9 @@ TEST_CASE("fat: mount refuses what is not a FAT volume and a second mount") {
   CHECK(f.mount().error() == fat::error::invalid_argument);
   REQUIRE(f.unmount());
   CHECK(f.unmount().error() == fat::error::invalid_argument);
-  d.dev.fail_reads(0, 1);
+  d.dev.fail_next(1);
   CHECK(f.mount().error() == fat::error::io);
   CHECK(!f.vol.mounted());
-  d.dev.fail_reads(0, 0);
-  d.dev.fail_next(1); // the first sector is read a second time
-  REQUIRE(f.mount());
-  CHECK(!f.vol.needs_repair());
 }
 
 // FAT12 keeps its flag in the boot sector (BS_Reserved1 bit 0), the others in FAT[1].

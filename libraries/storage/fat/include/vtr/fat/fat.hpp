@@ -16,9 +16,13 @@
 // truncate() make the directory change durable (a sync) before the clusters are freed, so a
 // cluster is never referenced by an old entry and a new file at once.
 //
-// A sector that the device cannot read, as many cannot after a power cut tore it: one of the
-// FAT is read from the next copy, and sector 0 of FAT32 from its backup. The volume then asks
-// for a repair (needs_repair()), which writes such a sector again and reads it back.
+// A sector that the device cannot read, as many cannot after a power cut tore it: the FAT has a
+// second copy, and sector 0 of FAT32 a backup. A volume that writes never reads from a copy, and
+// a volume that reads from a copy never writes. So a read that fails is io while the volume takes
+// writes. One that takes none (mounted read-only, or in need of a repair) still opens; a file
+// whose place only the copy says fails with reads_copy, because the copy may be older, until
+// check() has found the whole volume right by it (check.hpp), or the mount asked for such files
+// by name (mount_options::from_copies). Every other file is read as always.
 //
 // A torn write can mix a cluster's number from the old and the new one, so a number is only
 // written into an entry that claims nothing: one of size 0, whatever it names, or a deleted
@@ -109,6 +113,9 @@ struct layout {
   [[nodiscard]] std::uint32_t eoc() const noexcept {
     return type == fat_type::fat12 ? 0xfff : type == fat_type::fat16 ? 0xffff : 0x0fffffff;
   }
+  [[nodiscard]] std::uint32_t entry_bits() const noexcept { // of the FAT
+    return type == fat_type::fat12 ? 12 : type == fat_type::fat16 ? 16 : 32;
+  }
   [[nodiscard]] std::uint32_t bad() const noexcept { return eoc() - 8; }
   // A FAT value that ends a chain (>= 0xFF8, 0xFFF8, 0x0FFFFFF8).
   [[nodiscard]] bool is_eoc(std::uint32_t v) const noexcept { return v >= eoc() - 7; }
@@ -194,6 +201,9 @@ struct mount_options {
   // Date and time written into entries, as volume::set_time() takes them. A date of 0: what
   // set_time() last set, or 1980-01-01 00:00.
   std::uint16_t date = 0, time = 0;
+  // While the volume takes no writes, files whose place only the FAT's second copy says are read
+  // too, though it may be older: their bytes may be another file's.
+  bool from_copies = false;
 };
 
 // A date and time for set_time(). FAT counts from 1980 to 2107, in steps of two seconds.
@@ -230,6 +240,14 @@ inline constexpr std::uint32_t backup_boot_sector = 6;
 // FSInfo's signatures (spec section 5), at bytes 0, 484 and 508.
 inline constexpr std::uint32_t fsinfo_lead = 0x41615252, fsinfo_struct = 0x61417272,
                                fsinfo_trail = 0xaa550000;
+
+// Tells sectors apart that should be the same: 64-bit FNV-1a.
+inline std::uint64_t hash(std::span<const std::byte> sector) noexcept {
+  std::uint64_t h = 0xcbf29ce484222325ull;
+  for (const std::byte b : sector)
+    h = (h ^ std::to_integer<std::uint64_t>(b)) * 0x100000001b3ull;
+  return h;
+}
 } // namespace detail
 
 // CacheSectors: sectors the cache holds, at least the most a step needs at the same time;
@@ -263,6 +281,9 @@ public:
   // free cluster) turns into a cross-link at the next allocation, so every write fails
   // with needs_repair until repair() (check.hpp) has run.
   [[nodiscard]] bool needs_repair() const noexcept { return needs_repair_; }
+  // Bytes of sector 0 or of the FAT came from their second copy since the mount, or would have:
+  // the device cannot read the first one. geometry().from_backup says that it is sector 0.
+  [[nodiscard]] bool reads_copy() const noexcept { return met_copy_; }
   // What was written since the last sync() that succeeded may be lost, and the volume cannot
   // write it again: every change and sync() fail with writes_lost until a new mount.
   [[nodiscard]] bool writes_lost() const noexcept { return flush_.lost(); }
@@ -465,9 +486,7 @@ private:
   // the volume computes from a checked layout is inside it; this also refuses one from a
   // caller's handle (file::entry), and stays true if a layout check is ever loosened.
   //
-  // A sector of the FAT that cannot be read, a second time neither, comes from the first other
-  // copy that can be, and the volume then needs a repair. Once the disk says dirty, the slot is
-  // dirty too, and the next sync writes the sector again.
+  // A read that fails is not tried again: the next one could be of another medium.
   //
   // `noinline`, here and on other coroutines of the volume and its checker, gives a call a
   // frame of its own while it runs. Clang would otherwise put one into the caller's frame for
@@ -481,6 +500,11 @@ private:
       co_return std::unexpected(s.error());
     co_return result<void>{};
   }
+  // For sector(), while nothing is written: FAT sector `lba` was read into `slot`, or could not be
+  // (`filled` false). Gives the bytes that stand for it, or fails with reads_copy when nothing
+  // shows that they are right. After a sector 0 from its backup, which may not know which copy of
+  // the FAT is in use (ExtFlags), they are right when both copies have them.
+  [[gnu::noinline]] task<result<void>> second_copy(std::uint64_t lba, std::byte* slot, bool filled);
 
   // A run: whole sectors that go between the device and the caller's buffer in one request, not
   // through the cache. Returns how many one request may move to or from the start of `buffer`,
@@ -493,10 +517,6 @@ private:
   // The slot block::slot_to_reuse chooses, ready for another sector: a dirty data one is
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
-  // A sector could not be read, and a repair goes on without it: first the device shows that it is
-  // the sector, and that it still answers from the same medium (drive/detail/window.hpp), by a
-  // read of `lba`, which could be read before.
-  [[gnu::noinline]] task<result<void>> answers(std::uint64_t lba);
 
   // Takes the answer to a flush: afterwards all that was written is safe, or waits in the
   // cache to be written again (io), or is lost (writes_lost).
@@ -519,18 +539,19 @@ private:
     if (flush_.lost())
       return std::unexpected(error::writes_lost);
     if (needs_repair_)
-      return std::unexpected(error::needs_repair);
+      return std::unexpected(unproven_ ? error::reads_copy : error::needs_repair);
     return {};
   }
   // repair() finished: writes are safe, and unmount() may call the volume clean.
   void repaired() noexcept {
-    needs_repair_ = false;
+    needs_repair_ = unproven_ = met_copy_ = false;
     set_dirty_flag_ = true;
   }
   // repair() began: no write until it has finished, and the volume stays marked dirty.
   void require_repair() noexcept {
     needs_repair_ = true;
     set_dirty_flag_ = counted_ = false;
+    copies_ = copy_use::never;
   }
   // After a sync: what is read next comes from the device.
   void empty_cache() noexcept {
@@ -752,7 +773,12 @@ private:
   // and flushed since the mount; and, after unmount() began to clear it, perhaps clear.
   bool marked_dirty_ = false, closing_ = false;
   bool fsinfo_dirty_ = false;
-  bool from_copy_ = false; // a sector was taken from its copy since the mount or the last repair
+  // What becomes of a FAT sector that cannot be read: io (`never`: the volume takes writes),
+  // reads_copy (`told`), or the bytes of the second copy (`given`).
+  enum class copy_use : std::uint8_t { never, told, given };
+  copy_use copies_ = copy_use::never;
+  bool met_copy_ = false; // reads_copy()
+  bool unproven_ = false; // needs_repair_ stays: repair() found no proof that the copy is as new
   block::flush_state flush_{};     // of what was written since the last flush that succeeded
   std::uint16_t mount_number_ = 1; // file::mount of this mount's handles; it wraps
   bool claims_set_ = false;        // set_claims() needs a sync, and none since has succeeded

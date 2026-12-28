@@ -104,47 +104,44 @@ task<result<std::byte*>> volume<D, CacheSectors, Letters>::sector(std::uint64_t 
     co_return std::unexpected(slot.error());
   cache_entry& entry = cache_[*slot];
   entry.valid = false;
-  bool heal = false; // it came from another copy, and the device's own is written again
   if (a == access::overwrite) {
     std::memset(memory(*slot), 0, ss_);
   } else {
-    bool again = true;
-    for (std::uint64_t at = lba;;) {
-      const bool filled =
-          co_await block::transfer(*dev_, block::direction::read, at, 1, {memory(*slot), ss_});
-      ++stats_.sector_reads;
-      if (filled) {
-        if (at != lba) {
-          from_copy_ = true;
-          heal = marked_dirty_ && !closing_;
-          if (!ro_)
-            require_repair();
-        }
-        break;
-      }
-      // Of the FAT that is read: once more, and then the same sector of the next copy.
-      if (k != kind::fat || !l_.mirrored || lba >= l_.reserved + l_.fat_sectors)
-        co_return std::unexpected(error::io);
-      if (!std::exchange(again, false))
-        at += l_.fat_sectors;
-      if (at >= l_.root_start)
-        co_return std::unexpected(error::io);
+    const bool filled =
+        co_await block::transfer(*dev_, block::direction::read, lba, 1, {memory(*slot), ss_});
+    ++stats_.sector_reads;
+    if (k == kind::fat && copies_ != copy_use::never && (!filled || l_.from_backup)) {
+      if (auto r = co_await second_copy(lba, memory(*slot), filled); !r)
+        co_return std::unexpected(r.error());
+    } else if (!filled) {
+      co_return std::unexpected(error::io);
     }
   }
-  entry = {lba, ++clock_, k, true, a != access::read || heal, a == access::overwrite};
+  entry = {lba, ++clock_, k, true, a != access::read, a == access::overwrite};
   co_return memory(*slot);
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
-task<result<void>> volume<D, CacheSectors, Letters>::answers(std::uint64_t lba) {
-  auto slot = co_await victim();
-  if (!slot)
-    co_return std::unexpected(slot.error());
-  cache_[*slot].valid = false;
+task<result<void>> volume<D, CacheSectors, Letters>::second_copy(std::uint64_t lba, std::byte* slot,
+                                                                 bool filled) {
+  const std::uint64_t second = std::uint64_t{l_.reserved} + l_.fat_sectors;
+  if (l_.num_fats < 2 || (filled && copies_ == copy_use::given))
+    co_return filled ? result<void>{} : std::unexpected(error::io);
+  if (!l_.from_backup && (!l_.mirrored || lba >= second))
+    co_return std::unexpected(error::io); // the second copy itself, or the only one in use
+  const std::uint64_t before = filled ? detail::hash({slot, ss_}) : 0;
+  const bool other = co_await block::transfer(
+      *dev_, block::direction::read, lba < second ? lba + l_.fat_sectors : lba - l_.fat_sectors, 1,
+      {slot, ss_});
   ++stats_.sector_reads;
-  const bool filled =
-      co_await block::transfer(*dev_, block::direction::read, lba, 1, {memory(*slot), ss_});
-  co_return filled ? result<void>{} : std::unexpected(error::io);
+  if (!filled && !other)
+    co_return std::unexpected(error::io);
+  if (filled && other && detail::hash({slot, ss_}) == before)
+    co_return result<void>{};
+  met_copy_ = true;
+  if (filled || copies_ != copy_use::given)
+    co_return std::unexpected(error::reads_copy);
+  co_return result<void>{};
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
@@ -215,8 +212,6 @@ task<result<void>> volume<D, CacheSectors, Letters>::set_dirty_flag(bool dirty) 
     auto f1 = co_await fat_get(1);
     if (!f1)
       co_return std::unexpected(f1.error());
-    if (!dirty && needs_repair_) // this very read found the sector damaged: the mark stays
-      co_return result<void>{};
     if (auto r = co_await fat_put(1, dirty ? *f1 & ~clean_bit() : *f1 | clean_bit()); !r)
       co_return r;
     co_return co_await sync();

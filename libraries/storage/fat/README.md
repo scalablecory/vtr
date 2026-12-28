@@ -55,6 +55,8 @@ Header-only.
   of the checker's walk are in `detail/check_impl.hpp`.
 - `include/vtr/fat/detail/check_claims.hpp`: which of two entries keeps a cluster both
   claim.
+- `include/vtr/fat/detail/check_copies.hpp`: the sectors that cannot be read, the proof
+  that the second FAT may stand for the first, and what is written from it.
 - `include/vtr/fat/detail/check_settle.hpp`: one file's size and chain made to agree, the
   copy or emptying of a file that shares clusters, and the notes.
 
@@ -70,7 +72,8 @@ Every operation gives a `fat::result`: its value or a `fat::error` (`error.hpp` 
 and `describe()` a text for each). `writes_lost` means that a failed flush may have lost
 file data ("Crash consistency", point 9). `io` is the device's failure, `corrupt` and
 `not_fat` are about what stands on it; `needs_repair` and `read_only` refuse a write
-before it changes anything. `no_space` leaves a `write` or `truncate` as if it had not
+before it changes anything. `reads_copy` is a file or a write that only an unproven second
+copy would allow (point 13). `no_space` leaves a `write` or `truncate` as if it had not
 been called; it means no free cluster, or no free slot in the root directory of a FAT12 or
 FAT16 volume. After `io` see "Limits and frames". The lease of a `read` or `write` always
 comes back, a `read`'s with the bytes before the error. `next` ends a directory with
@@ -141,7 +144,8 @@ lost, torn or reordered):
    that reuses what they freed) keep it so.
 7. **FSInfo is a hint.** Its free count is not trusted on a dirty volume, and a count of
    zero never refuses an allocation: the FAT is scanned, and `no_space` comes only from
-   a scan that found nothing. One that cannot be read is written anew.
+   a scan that found nothing. One that cannot be read is written anew by a repair, for
+   which the volume asks.
 8. **Repair decides whose a cluster is before it changes anything.** Two entries on one
    cluster come from damage or from another system's writes, and from a power cut under
    this library only as the two names of a renamed file, which say the same, so that a
@@ -191,15 +195,27 @@ lost, torn or reordered):
     are not there,** by the same way. A file that `open` makes can be left under its short
     name (`NOTES~1.TXT`) when a cut tears the sector, or an empty file with a senseless
     name beside it: that saves a `sync()` or two.
-13. **A sector that the disk cannot read any more does not cost the volume where the
-    format has a copy.** Many drives give no torn sector back at all, but fail its reads
-    until it is written again. A read that fails is tried once more. A sector of the first
-    FAT then comes from the second one, that sector alone; the boot sector of FAT32 from
-    its backup (sector 6), but only when sector 0 cannot be read: one that can be and is
-    not FAT's belongs to another system. The volume then asks for a repair
-    (`needs_repair()`), which writes the bad sector again from the copy and reads it back
-    (`check_report::unreadable`). Is it still bad, `repair()` fails with `io`: everything
-    can be read, and nothing is written.
+13. **A volume that writes never reads from a copy, and a volume that reads from a copy
+    never writes.** Many drives give no torn sector back at all, but fail its reads until
+    it is written again. FAT has a second copy of its table, and FAT32 one of its boot
+    sector (sector 6). A copy can be old, and what stands there can be another system's by
+    now, so it is a help to read and no reason to write.
+    - *While the volume takes writes*, a read that fails is `io`, and is not tried again:
+      the next read could be of another card.
+    - *One that takes none* opens without its boot sector (`geometry().from_backup`) or
+      without a sector of the first FAT (`reads_copy()`). A file whose clusters only the
+      copy knows is not given: `reads_copy`. After a `check()` that finds the whole volume
+      right by the second FAT it is, and with `mount_options::from_copies` it is given as
+      it is, right or not. All other files are read as always. After a lost sector 0 the
+      two FATs have to agree on a file, since only that sector says which one is in use.
+    - *A repair* reads both FATs before it writes anything, and leaves a lost sector of
+      the first one alone unless the second is what a cut of a `sync()` leaves: no more
+      sectors differ than one `sync()` writes, no cluster leads to another one than in the
+      first, the volume says that it was in use, and by the second FAT alone every file
+      has its clusters and shares none. Then the sector is written from there and read
+      back. Else, and always for the boot sector, `repair()` fails with `reads_copy` and
+      nothing is written. `repair_options::from_copies` writes the boot sector too, when
+      both FATs are the same. A sector that stays bad is `io`.
 
 ### Ownership and frames
 
@@ -264,7 +280,11 @@ on a directory of a few thousand slots.
 - Without a cluster size, `format` takes the one that the specification's tables
   (`DskTableFAT16`, `DskTableFAT32`) give for the volume's size, as `mkfs.fat` does, or
   the nearest that fits the type: on a card of 32 GB 16 KiB, two FATs of 8 MB each, and
-  488 KB of bitmap and 45,771 reads to repair it empty. FAT12 gets the smallest that fits.
+  488 KB of bitmap and 49,588 reads to repair it empty. FAT12 gets the smallest that fits.
+- A repair of a card of 128 GB with 32 KiB clusters, full of files of 4 GB, takes 976 KB
+  of bitmap and 218,083 reads, most of one sector: a minute or more on many cards. When a
+  sector of the FAT is lost, the proof of point 13 takes 98,403 more. A mount does none of
+  this (3 reads).
 - Format takes a power-of-two cluster size up to 128 sectors, a media byte of 0xF0 or
   0xF8 to 0xFF, and a FAT12/16 root of at least one entry (`invalid_argument`).
 - The cache holds at least 4 sectors (`static_assert`), the most a step needs at the same
@@ -281,12 +301,12 @@ on a directory of a few thousand slots.
   so it changes nothing (point 8). One that copies or empties files starts again after
   each eight of them. A copy finds its clusters among the free ones only: lost clusters
   are given back after it, so it can fail with `no_space` on a volume that has those.
-- An operation's frames take up to 5.0 KB at once with GCC 14 in a debug build, and up to
-  3.7 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 6 and 9 KB.
-  No frame of a lookup holds a long name but the scan's, which has it in UTF-16; `stat`
-  and `next(cursor)` return one, 1.1 KB twice, and `next(cursor, entry)` does not. Clang
-  would make one frame of a call and what it calls, so the coroutines that ask the device
-  or run once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
+- An operation's frames take up to 4.9 KB at once with GCC 14 in a debug build, and up to
+  3.7 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 7 and 10
+  KB. No frame of a lookup holds a long name but the scan's, which has it in UTF-16;
+  `stat` and `next(cursor)` return one, 1.1 KB twice, and `next(cursor, entry)` does not.
+  Clang would make one frame of a call and what it calls, so the coroutines that ask the
+  device or run once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
 
 ### Size
 
@@ -328,8 +348,15 @@ The table of capitals is linked with `all_letters` only.
   whose boot sector lies beside the first FAT. Where the disk reports its blocks as 4096
   bytes, a volume has sectors of that size and its backup is six of them away.
 - **An old backup boot sector can speak for a disk that is no longer FAT32's**, when
-  sector 0 cannot be read. A mount then shows what it finds and writes nothing; only call
-  `repair()` for a disk that was FAT32.
+  sector 0 cannot be read. A mount then shows the files of the old volume, as far as both
+  its FATs still agree, and their bytes can be another system's by now. It writes nothing.
+  Only pass `repair_options::from_copies` for a disk that was FAT32 to the last.
+- **A second FAT that is old in one sector can pass for the first** (point 13), when that
+  very sector of the first FAT is lost, everything else fits, and each file there still
+  has a chain of the right length, of clusters that no other file has. It takes another
+  system that wrote one FAT and not the other: a file it moved, a defragmenter's work,
+  then reads as what stands in its old place, and a repair makes that so. Systems that
+  mark a volume while they use it leave the same mark as this library's cut.
 - **Other systems may believe an entry of size 0.** After a power cut a new file can stand
   there without a size and name a cluster of another one. This library and a repair take
   no notice of the name; a system that writes to the card without a check first may append
@@ -400,6 +427,8 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   a cut in the next try costs no other file.
 - `fat_unreadable_test` (8 cases): point 13. Cuts on a drive that cannot read what they
   tore, found by `sim::search`; each sector with a copy bad for a while and for good.
+- `fat_copies_test` (6 cases): point 13, what a copy must not do: an old one, one that a
+  PC left, one that does not know which FAT is in use, and each sign of the proof missing.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `fat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `fat_repair_check_test`).

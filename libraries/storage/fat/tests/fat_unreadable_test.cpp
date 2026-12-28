@@ -23,6 +23,12 @@ repaired repair(F& f) {
   std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
   return wait(f.drive.dev, fat::repair(f.vol, std::span(bits)));
 }
+// With the word that sector 0 may be written from its copy.
+template <class F>
+repaired repair_from_copies(F& f) {
+  std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
+  return wait(f.drive.dev, fat::repair(f.vol, std::span(bits), {.from_copies = true}));
+}
 
 struct photo {
   std::string name;
@@ -98,8 +104,16 @@ void switched_off_while_saving(sim::trial& t, const std::vector<std::byte>& card
          opened ? "yes" : fat::describe(opened.error()));
   if (!files_can_be_read)
     return; // README, "Known hazards": what stood in such a sector is gone
-  for (const photo& one : saved)
-    t.must(same(camera.get(one.name), one.bytes), "{} was saved and is there", one.name);
+  for (const photo& one : saved) {
+    auto got = camera.get(one.name);
+    if (!got) { // only the second table says where it is: a check shows that this is right
+      t.must(got.error() == fat::error::reads_copy, "{} is not given: {}", one.name,
+             fat::describe(got.error()));
+      t.must(camera.check().unreadable, "the check says that a sector is lost");
+      got = camera.get(one.name);
+    }
+    t.must(same(got, one.bytes), "{} was saved and is there", one.name);
+  }
   if (camera.vol.needs_repair()) {
     const auto mended = repair(camera);
     t.must(mended.has_value(), "the card is repaired: {}",
@@ -131,9 +145,8 @@ void switched_off_during_the_repair(sim::trial& t, const std::vector<std::byte>&
   disk d(card);
   std::vector<block_health> health(card.size() / 512, block_health::sound);
   d.dev.torn_blocks_fail(health);
-  // The first evening tore a sector that has a copy.
-  health[layout.type == fat_type::fat32 && t.dice().below(2) ? 0 : layout.reserved] =
-      block_health::unreadable;
+  // The first evening tore the sector of the table that has the card's mark.
+  health[layout.reserved] = block_health::unreadable;
   for (int night = 1; night <= 4; ++night) {
     const std::uint64_t at = 1 + t.dice().below(8);
     d.dev.cut_power_after_writes(at, {.seed = t.dice().next()});
@@ -187,7 +200,8 @@ TEST_CASE("fat unreadable: a camera that is switched off again while it repairs 
   CHECK(sim::search(40, switched_off_during_the_repair, card_with_photos(fat32_blocks)));
 }
 
-TEST_CASE("fat unreadable: FAT32 opens from its second boot sector, and gets the first one back") {
+TEST_CASE(
+    "fat unreadable: FAT32 opens from its second boot sector, which only a word writes back") {
   const auto card = card_with_photos(fat32_blocks);
   disk d(card);
   std::vector<block_health> health(fat32_blocks, block_health::sound);
@@ -203,9 +217,16 @@ TEST_CASE("fat unreadable: FAT32 opens from its second boot sector, and gets the
   const auto found = f.check();
   CHECK(found.unreadable);
   CHECK(!found.clean());
-  CHECK(f.put("/too early", photo_number(9).bytes).error() == fat::error::needs_repair);
-  CHECK(health[0] == block_health::unreadable); // and nothing was written there
-  const auto mended = repair(f);
+  CHECK(f.vol.reads_copy());
+  CHECK(f.put("/too early", photo_number(9).bytes).error() == fat::error::reads_copy);
+  const auto before = d.media;
+  const auto unasked = repair(f);
+  REQUIRE(!unasked);
+  CHECK(unasked.error() == fat::error::reads_copy);
+  expect_photos(f);
+  CHECK(d.media == before); // nothing was written, there or anywhere
+  CHECK(health[0] == block_health::unreadable);
+  const auto mended = repair_from_copies(f);
   REQUIRE(mended);
   CHECK(mended->unreadable);
   CHECK(!f.vol.geometry().from_backup);
@@ -227,10 +248,10 @@ TEST_CASE("fat unreadable: a first sector that stays bad leaves the card to be r
   {
     fs f(d);
     REQUIRE(f.mount());
-    const auto mended = repair(f);
+    const auto mended = repair_from_copies(f);
     REQUIRE(!mended);
     CHECK(mended.error() == fat::error::io);
-    CHECK(f.put("/next", photo_number(9).bytes).error() == fat::error::needs_repair);
+    CHECK(f.put("/next", photo_number(9).bytes).error() == fat::error::reads_copy);
     expect_photos(f);
     REQUIRE(f.unmount());
   }
@@ -274,7 +295,9 @@ TEST_CASE("fat unreadable: the note of free space is only a hint, and is written
   {
     fs f(d);
     REQUIRE(f.mount());
-    CHECK(!f.vol.needs_repair());
+    CHECK(f.vol.needs_repair()); // after a read that failed nothing is written unasked
+    expect_photos(f);
+    REQUIRE(repair(f));
     REQUIRE(f.put("/next", photo_number(9).bytes));
     REQUIRE(f.unmount());
   }
@@ -295,6 +318,7 @@ TEST_CASE("fat unreadable: a sector of the table that goes bad while the camera 
     fs f(d);
     REQUIRE(f.mount());
     REQUIRE(f.mkdir("/photos"));
+    REQUIRE(f.put("/near.bin", pattern(2, 5000)));
     REQUIRE(f.put("/first.bin", pattern(1, 200 * 512)));
     REQUIRE(f.put(late.name, late.bytes));
     bad = f.vol.geometry().reserved + f.stat(late.name)->first_cluster / 128;
@@ -305,14 +329,22 @@ TEST_CASE("fat unreadable: a sector of the table that goes bad while the camera 
   REQUIRE(f.mount());
   CHECK(!f.vol.needs_repair());
   d.dev.fail_reads(bad, 1);
-  CHECK(same(f.get(late.name), late.bytes)); // from the second table
-  CHECK(f.vol.needs_repair());
-  CHECK(f.put("/next", photo_number(9).bytes).error() == fat::error::needs_repair);
+  CHECK(f.get(late.name).error() == fat::error::io); // while it takes writes, no copy
   const auto failed = repair(f);
   REQUIRE(!failed);
-  CHECK(failed.error() == fat::error::io);
+  CHECK(failed.error() == fat::error::io); // written from the second table, and still bad
   CHECK(f.put("/next", photo_number(9).bytes).error() == fat::error::needs_repair);
-  CHECK(same(f.get(late.name), late.bytes));
+  CHECK(f.get(late.name).error() == fat::error::reads_copy);
+  CHECK(same(f.get("/near.bin"), pattern(2, 5000))); // its part of the table can be read
+  CHECK(f.check().unreadable);
+  CHECK(same(f.get(late.name), late.bytes)); // the check found the second table right
+  {
+    // The same for who says that a file may be damaged, without a check.
+    fs reader(d);
+    REQUIRE(reader.mount({.read_only = true, .from_copies = true}));
+    CHECK(same(reader.get(late.name), late.bytes));
+    CHECK(reader.vol.reads_copy());
+  }
   d.dev.fail_reads(0, 0);
   REQUIRE(repair(f));
   REQUIRE(f.put("/next", photo_number(9).bytes));

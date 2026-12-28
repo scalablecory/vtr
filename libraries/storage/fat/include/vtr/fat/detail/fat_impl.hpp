@@ -121,27 +121,30 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
   l_.sector_size = ss_; // for the first read
   l_.total_sectors = disk.block_count;
   ro_ = true; // nothing is written before the boot sector is checked
-  from_copy_ = false;
-  // FAT32's backup, when sector 0 cannot be read, a second time neither. One that can be read and
-  // is no FAT's is another system's, whatever an old volume left behind it.
-  result<layout> parsed = std::unexpected(error::io);
-  for (const std::uint32_t at : {0u, 0u, detail::backup_boot_sector}) {
-    auto boot = co_await sector(at, kind::boot, access::read);
-    if (!boot)
-      continue;
-    parsed = parse_boot_sector({*boot, ss_}, ss_, disk.block_count);
-    if (at == 0)
-      break;
-    if (!parsed || parsed->type != fat_type::fat32 || load_le16(*boot + 50) != at ||
-        parsed->reserved <= at)
-      parsed = std::unexpected(error::io); // what is wrong is that sector 0 cannot be read
-    else
-      parsed->from_backup = from_copy_ = true;
+  needs_repair_ = met_copy_ = unproven_ = false;
+  copies_ = copy_use::never;
+  // FAT32's backup, when sector 0 cannot be read. One that can be read and is no FAT's is another
+  // system's, whatever an old volume left behind it.
+  auto boot = co_await sector(0, kind::boot, access::read);
+  const bool backup =
+      !boot && boot.error() == error::io && disk.block_count > detail::backup_boot_sector;
+  if (backup)
+    boot = co_await sector(detail::backup_boot_sector, kind::boot, access::read);
+  if (!boot)
+    co_return std::unexpected(boot.error());
+  auto parsed = parse_boot_sector({*boot, ss_}, ss_, disk.block_count);
+  if (backup) {
+    if (!parsed || parsed->type != fat_type::fat32 ||
+        parsed->reserved <= detail::backup_boot_sector ||
+        load_le16(*boot + 50) != detail::backup_boot_sector)
+      co_return std::unexpected(error::io); // what is wrong is that sector 0 cannot be read
+    parsed->from_backup = met_copy_ = true;
   }
   if (!parsed)
     co_return std::unexpected(parsed.error());
   l_ = *parsed;
   ro_ = o.read_only || disk.read_only;
+  copies_ = o.from_copies ? copy_use::given : copy_use::told; // until it takes writes
   if (o.date != 0)
     set_time(o.date, o.time);
   free_count_ = 0xffffffffu;
@@ -151,7 +154,8 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
     auto fi = co_await sector(l_.fsinfo_sector, kind::boot, access::read);
     const std::byte* p = fi ? *fi : nullptr;
     if (p == nullptr) {
-      // It is a hint: without it the FAT is searched, and write_fsinfo() makes a new one.
+      // A hint, which repair() makes anew. But after a read that failed nothing is written unasked.
+      needs_repair_ = !ro_;
     } else if (load_le32(p) == detail::fsinfo_lead && load_le32(p + 484) == detail::fsinfo_struct &&
                load_le32(p + 508) == detail::fsinfo_trail) {
       const std::uint32_t free = load_le32(p + 488), next = load_le32(p + 492);
@@ -167,18 +171,17 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
   // has none, so bit 0 of the boot sector's BS_Reserved1 (byte 37), where Windows NT and
   // Linux keep a dirty flag for every type.
   {
+    // Without the first copy's mark it counts as dirty: a cut may have torn it as it was set.
     auto dirty = co_await dirty_flag();
-    if (!dirty)
+    if (!dirty && dirty.error() != error::reads_copy)
       co_return std::unexpected(dirty.error());
-    // The second copy is written after the first: when a cut tore the first one's mark, it does
-    // not have it yet.
-    was_dirty_ = *dirty || from_copy_;
+    was_dirty_ = !dirty || *dirty || met_copy_;
   }
   // A power cut may have written FSInfo and lost FAT sectors (one sync group): its count
   // is not trusted on a dirty volume.
   if (was_dirty_)
     free_count_ = 0xffffffffu;
-  needs_repair_ = !ro_ && was_dirty_;
+  needs_repair_ = needs_repair_ || (!ro_ && was_dirty_);
   // FAT32's root chain is allocated: a cluster of it the FAT calls free would go to the
   // next file, and mkdir zeroes what it takes (P12S-20).
   if (!ro_ && !needs_repair_ && l_.type == fat_type::fat32) {
@@ -187,17 +190,23 @@ task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std
       std::uint32_t n = 0;
       std::uint64_t m = 0;
       while (!fat_peek(c, n, m))
-        if (auto r = co_await load(m, kind::fat); !r)
-          co_return r;
+        if (auto r = co_await load(m, kind::fat); !r) {
+          if (r.error() != error::reads_copy)
+            co_return r;
+          break; // `n` stays 0
+        }
       if (l_.is_eoc(n))
         break;
-      if (!l_.valid_cluster(n) || steps > l_.cluster_count) { // free, bad, a loop
+      if (!l_.valid_cluster(n) || steps > l_.cluster_count) { // free, bad, a loop, not to be read
         needs_repair_ = true;
         break;
       }
       c = n;
     }
   }
+  unproven_ = needs_repair_ && l_.from_backup; // only a repair that is asked for that writes it
+  if (!ro_ && !needs_repair_)
+    copies_ = copy_use::never;
   // The last step: a mount that fails before it leaves the volume clean. One that needs a repair
   // takes no writes until repair(), which marks it.
   if (!ro_ && !needs_repair_) {

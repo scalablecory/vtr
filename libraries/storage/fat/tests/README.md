@@ -136,13 +136,25 @@ camera's card does not open, has lost a photo whose `sync()` had returned, or ca
 the next one: 1,000 seeds with FAT16, 60 with FAT32, and 300 and 40 in which the camera is
 switched off four nights in a row while it repairs. In the end both FATs say the same,
 every sector before the files can be read, and `fsck.fat -n` finds nothing where it is
-installed. Single cases put the bad sector where they want it: FAT32's sector 0 (used from
-the backup, written again, byte for byte), one that stays bad (read only, with `io`),
-another system's (`not_fat`), no backup (`io`), FSInfo, and a sector of the FAT that goes
-bad after the mount.
+installed. A photo that only the second FAT knows is given after a check, and each check
+in the search finds it right. Single cases put the bad sector where they want it: FAT32's
+sector 0 (read from the backup, and written again, byte for byte, only when asked for by
+name), one that stays bad (read only, with `io`), another system's (`not_fat`), no backup
+(`io`), FSInfo, and a sector of the FAT that goes bad after the mount.
 
 Not covered, and why: a torn directory or data sector (it has no copy: "Known hazards");
 FAT12's sector 0, and 4096-byte sectors under blocks of 512 (the same).
+
+## fat_copies_test
+
+`tests/fat_copies_test.cpp`: a card with FAT32 and two files, of which one copy is old or
+wrong. After whatever a program does with it (mount, repair, a new file, unmount) both
+files must be there: with a second FAT as the format left it, the first one's sector lost
+for a while and for good; with a card that a PC was writing; and with `ExtFlags` that name
+the second FAT, sector 0 lost. One case has a table of nine cards, each with the first
+FAT's first sector lost: two are as a cut leaves them and are repaired, seven have one
+sign that no cut leaves, and not a byte of them changes. The last one exchanges the card
+under a mounted volume, with one read that fails.
 
 ## fat_torn_test
 

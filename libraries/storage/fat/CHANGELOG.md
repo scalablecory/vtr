@@ -5,13 +5,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - Fixed: a card that was switched off while it saved did not open any more when the drive
-  could not read the sector being written, although FAT has a second one: of the FAT, of
-  FAT32's boot sector, or of FSInfo, which is only a hint. It opens, and `repair()` writes
-  that sector again (`check_report::unreadable`).
+  could not read the sector being written, although FAT has a second one: of the FAT, or
+  of FAT32's boot sector. It opens, and `repair()` writes a sector of the FAT again when
+  the second one is what a cut leaves (`check_report::unreadable`), as it does FSInfo.
+- New: `error::reads_copy`, `volume::reads_copy()`, `mount_options::from_copies` and
+  `repair_options::from_copies`. A volume that writes never reads from a copy, and a
+  volume that reads from a copy never writes: a file that only an unproven copy knows is
+  not given, and FAT32's boot sector is written from its backup only when asked for.
 - Changed: `sync()` writes the second FAT after a flush of the first one, so that no cut
   takes a sector of both: a flush more when the FAT changed, and at mount and unmount.
-- New hazards: "A sector that cannot be read and has no copy is gone" and "An old backup
-  boot sector can speak for a disk that is no longer FAT32's".
+- New hazards: "A sector that cannot be read and has no copy is gone", "An old backup boot
+  sector can speak for a disk that is no longer FAT32's" and "A second FAT that is old in
+  one sector can pass for the first".
 - Changed: `fat_cost`, its usage guide and the README's size table give the bytes with
   `VTR_ASYNC_FRAMES` (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16
   bytes larger, and each await enters and leaves its frame.

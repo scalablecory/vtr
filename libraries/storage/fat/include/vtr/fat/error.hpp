@@ -27,6 +27,9 @@ enum class error : std::uint8_t {
   writes_lost,      // a flush failed after file data had left the cache: what was written since
                     // the last sync() that succeeded may be lost, and nothing more is written
                     // until a new mount (volume::abandon(); decision 0241)
+  reads_copy,       // sector 0 or one of the FAT cannot be read, and nothing shows that its
+                    // second copy is as new: a file whose place only that copy says is not given,
+                    // and nothing is written (volume::reads_copy())
 };
 
 // What happened, for the person who runs the program.
@@ -67,6 +70,9 @@ enum class error : std::uint8_t {
   case error::writes_lost:
     return "the disk failed to save, and what was written last may be lost: mount the volume "
            "again, repair it, and write that again";
+  case error::reads_copy:
+    return "the disk has lost a part of its list of files, and the second list may be older: "
+           "this file may be damaged, and nothing is written to the disk";
   }
   return "unknown error";
 }
@@ -80,6 +86,7 @@ constexpr errc to_errc(error why) noexcept {
   switch (why) {
   case error::io:
   case error::writes_lost:
+  case error::reads_copy:
     return errc::io_failure;
   case error::not_fat:
   case error::unsupported:

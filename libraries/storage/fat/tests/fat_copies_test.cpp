@@ -4,6 +4,7 @@
 // says what must be on the card afterwards, whatever the volume answered on the way.
 #include "harness.hpp"
 
+#include <cstdio>
 #include <span>
 #include <vector>
 
@@ -46,8 +47,8 @@ std::vector<std::byte> card_with_files() {
   return d.media;
 }
 
-void expect_files(std::vector<std::byte> card) {
-  disk d(std::move(card), false);
+void expect_files(const std::vector<std::byte>& card) {
+  disk d(card, false);
   fs<> f(d);
   REQUIRE(f.mount({.read_only = true}));
   CHECK(same(f.get("/film.bin"), film()));
@@ -155,6 +156,104 @@ TEST_CASE("fat copies: a card that a PC was writing keeps the table that the PC 
     CHECK(load_le32(d.media.data() + std::size_t{on.reserved} * 512 + (half - 1) * 4) == now);
     health[on.reserved + lost] = block_health::sound;
     expect_files(d.media);
+  }
+}
+
+// The first table's first sector is lost, with the places of both files. The second table stands
+// for it when everything else is as a cut of a sync leaves it; one thing that no cut leaves, and
+// nothing is written.
+TEST_CASE("fat copies: the second table is taken when all is as a cut leaves it, and only then") {
+  const std::vector<std::byte> card = [] {
+    std::vector<std::byte> bytes = card_with_files();
+    for (const unsigned number : {0u, 1u}) {
+      std::byte* const mark = table(bytes, number).data() + 4;
+      store_le32(mark, load_le32(mark) & ~0x08000000u); // in use when the power went
+    }
+    return bytes;
+  }();
+  struct damage {
+    const char* what;
+    bool taken;
+    void (*make)(std::vector<std::byte>&, std::vector<block_health>&);
+  };
+  using bytes_of = std::vector<std::byte>&;
+  using health_of = std::vector<block_health>&;
+  static constexpr std::uint32_t far = 700; // a cluster of no file, in the sixth sector
+  static const auto entry = [](bytes_of bytes, unsigned number, std::uint32_t cluster) {
+    return table(bytes, number).data() + std::size_t{cluster} * 4;
+  };
+  const damage all[] = {
+      {"nothing else", true, [](bytes_of, health_of) {}},
+      {"clusters taken by the sync that was cut, in 15 sectors", true,
+       [](bytes_of bytes, health_of) {
+         for (std::uint32_t i = 1; i <= 15; ++i)
+           store_le32(entry(bytes, 0, i * 128), 0x0fffffff);
+       }},
+      {"more sectors than one sync writes", false,
+       [](bytes_of bytes, health_of) {
+         for (std::uint32_t i = 1; i <= 16; ++i)
+           store_le32(entry(bytes, 0, i * 128), 0x0fffffff);
+       }},
+      {"a difference, and a second table that was put away", false,
+       [](bytes_of bytes, health_of) {
+         store_le32(entry(bytes, 0, far), 0x0fffffff);
+         store_le32(entry(bytes, 1, 1), load_le32(entry(bytes, 1, 1)) | 0x08000000u);
+       }},
+      {"a cluster that leads to another one than before", false,
+       [](bytes_of bytes, health_of) {
+         store_le32(entry(bytes, 0, far), far + 1);
+         store_le32(entry(bytes, 1, far), far + 2);
+       }},
+      {"a sector of the second table that is lost too", false,
+       [](bytes_of bytes, health_of health) {
+         const fat::layout on = layout_of(bytes);
+         health[on.reserved + on.fat_sectors + 5] = block_health::unreadable;
+       }},
+      {"a file that is shorter by the second table", false,
+       [](bytes_of bytes, health_of) { store_le32(entry(bytes, 1, 50), 0x0fffffff); }},
+      {"a file that runs into another one", false,
+       [](bytes_of bytes, health_of) {
+         std::uint32_t last = 100; // the film's last cluster, and the note's first one after it
+         while ((load_le32(entry(bytes, 1, last)) & 0x0fffffff) < 0x0ffffff8)
+           ++last;
+         store_le32(entry(bytes, 1, last), last + 1);
+       }},
+      {"a file whose clusters are free by the second table", false,
+       [](bytes_of bytes, health_of) { store_le32(entry(bytes, 1, 50), 0); }},
+  };
+  for (const damage& one : all) {
+    std::vector<std::byte> bytes = card;
+    std::vector<block_health> health(fat32_blocks, block_health::sound);
+    one.make(bytes, health);
+    disk d(bytes, false);
+    const std::uint32_t lost = layout_of(bytes).reserved;
+    health[lost] = block_health::unreadable;
+    d.dev.torn_blocks_fail(health);
+    fs<> f(d);
+    REQUIRE(f.mount());
+    const auto before = d.media;
+    const auto mended = repair(f);
+    if (mended.has_value() != one.taken)
+      std::printf("%s\n", one.what);
+    CHECK_EQ(mended.has_value(), one.taken);
+    if (one.taken) {
+      CHECK(health[lost] == block_health::sound);
+      REQUIRE(f.unmount());
+      expect_files(d.media);
+      continue;
+    }
+    REQUIRE(!mended);
+    CHECK(mended.error() == fat::error::reads_copy);
+    CHECK(f.put("/new.txt", note()).error() == fat::error::reads_copy);
+    CHECK(d.media == before);
+    // The film is not given either, a check before it or not, unless a program asks for it so.
+    CHECK(f.get("/film.bin").error() == fat::error::reads_copy);
+    if (health[lost + layout_of(bytes).fat_sectors + 5] == block_health::sound) {
+      CHECK(f.check().unreadable);
+      CHECK(f.get("/film.bin").error() == fat::error::reads_copy);
+    }
+    REQUIRE(f.unmount());
+    CHECK(d.media == before);
   }
 }
 

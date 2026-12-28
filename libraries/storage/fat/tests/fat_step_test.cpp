@@ -104,6 +104,10 @@ TEST_CASE("fat step: a mount broken off is not mounted, and the next one works")
           REQUIRE(f.unmount());
           break;
         }
+        if (f.vol.geometry().from_backup && f.vol.mounted()) {
+          CHECK(!repaired(f)); // sector 0 can be read now: a new mount is to look at it
+          REQUIRE(f.unmount());
+        }
         if (!f.vol.mounted())
           REQUIRE(f.mount());
         found_dirty += f.vol.needs_repair();
@@ -113,7 +117,9 @@ TEST_CASE("fat step: a mount broken off is not mounted, and the next one works")
         CHECK(f.put("/after", kept));
         REQUIRE(f.unmount());
       }
-      CHECK(found_dirty <= 4); // the mark, in each FAT, is the last thing a mount writes
+      // The mark, in each FAT, is the last thing a mount writes. The mark or the note of free
+      // space that could not be read: nothing is written before a repair either.
+      CHECK(found_dirty <= 6);
     }
   }
 }
