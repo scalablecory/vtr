@@ -92,7 +92,9 @@ descriptors end somewhere too.
    the line to ask again listens, and does not ask when its answer comes.
 7. **`dns::resolver` alone has none of this**: no byte and no branch. GCC 14 makes the
    same machine code of it as before this record, and Clang 20 code of the same size, in
-   which two registers have changed places (`-O2`).
+   which two registers have changed places (`-O2`). That compares the resolver over one
+   `dns::writer`: the same batch gave the writer a guard, which the resolver pays with 5
+   bytes (Clang) or some 50 (GCC).
 
 ## Alternatives, with numbers
 
