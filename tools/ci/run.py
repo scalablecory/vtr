@@ -622,8 +622,11 @@ def test_units(preset, select, only=None):
                 break
             n = nodes[n].get('parent')
         cmd = t.get('command', [])
+        # -o names what the command writes: a compiler test that writes its output
+        # would otherwise change its own fingerprint every time it runs.
+        written = {cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == '-o'}
         paths = [a for a in cmd if a.startswith('/') and not a.startswith('/usr/')
-                 and not a.startswith('/proc')]
+                 and not a.startswith('/proc') and a not in written]
         # Only a test that runs Python executes tools/*.py: a change to a tool then
         # invalidates the tests that run one, not every binary or compiler test.
         python = any(a.endswith('.py') for a in cmd) or (
