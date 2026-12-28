@@ -1759,6 +1759,39 @@ def named_sources(named):
     return found
 
 
+def guides_of(files):
+    """The components whose usage guide may show one of `files`: those with a guide and an example
+    among them. [''] when the root README shows one."""
+    names = {root.rstrip('/').rsplit('/', 1)[-1] for f in files if '/examples/' in f
+             for root in [f.split('/examples/')[0]]
+             if os.path.isfile(os.path.join(ROOT, root, 'USAGE.md'))}
+    try:
+        readme = read_bytes('README.md').decode('utf-8')
+    except OSError:
+        readme = ''
+    return [''] if any('<!-- example: %s' % f in readme for f in files) else sorted(names)
+
+
+def sync_guides(files):
+    """`usage.py sync` for the guides that show one of `files`, which the formatter just rewrote:
+    a guide's block is its example's text, and went stale in a gate after such a rewrite. True
+    when there is none or each is written."""
+    names = guides_of(files)
+    if not names:
+        return True
+    log = log_path('lint-guides')
+    # Without a name it writes the root README's blocks too.
+    st, out, secs = run([sys.executable, 'tools/usage/usage.py', 'sync', *filter(None, names)],
+                        log)
+    lines = [l for l in out.splitlines()[1:] if l.strip()]
+    report(st == 0, 'usage guides of the reformatted examples (%s)' % (
+        ', '.join(filter(None, names)) or 'all, and README.md'), secs, log, lines[-10:])
+    for line in lines if st == 0 else ():
+        if line.endswith(' is written'):
+            print('    ' + line)
+    return st == 0
+
+
 def cmd_lint(args):
     # --changed [REV]: what this branch changed since its merge base with REV (main), as
     # --base does, without naming the files.
@@ -1807,6 +1840,7 @@ def cmd_lint(args):
         if changed:
             print('    reformatted (Read again before editing): ' + ', '.join(changed[:12]) +
                   (' ...' if len(changed) > 12 else ''))
+        ok &= sync_guides(changed)
     else:
         st, out, secs = run(['clang-format-20', '--dry-run', '--Werror'] + files, log)
         bad = sorted({m.group(1) for m in re.finditer(r'^(\S+):\d+:\d+: error', out, re.M)})

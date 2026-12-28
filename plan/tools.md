@@ -779,10 +779,12 @@ Done:
   Two entries of `rp2350` proved nothing, one a survivor and one that hung, and no
   selection showed that they had not run since they were moved. (From the bus-defects
   self-review, 2026-12-24.)
-- [ ] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
-  reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line, and
-  its field lines (`Untrusted input:`, `Footprint gate:`) apart. (From the 12m coro-gheap
-  and core-defects self-review and the 12m storage series', 2026-12-24.)
+- [x] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
+  reformats (tools batch 27, 2026-12-28). `tools/lint/rewrap.py` keeps a README's field
+  lines (`Untrusted input:`, `Footprint gate:`) apart since `212604520`, and may break a
+  hazard's title: `check_release.py` compares it without its line breaks since
+  `d465e0594`. (From the 12m coro-gheap and core-defects self-review and the 12m storage
+  series', 2026-12-24.)
 - [x] **C60.** `check.py lint` takes a file by its absolute path, and fails for one outside
   of the checkout, a directory and a name that is not there; it ignored them and printed
   `[ok]`. (From the tools batch 12 self-review, 2026-12-24; landed with N158, `1b50ad040`,
