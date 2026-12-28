@@ -424,6 +424,22 @@ class CompilerContracts(unittest.TestCase):
         self.assertEqual(before['binary_test'], after['binary_test'])
         self.assertNotEqual(before['script_test'], after['script_test'])
 
+    def test_a_written_output_is_not_an_input_to_the_fingerprint(self):
+        output = self.bdir / 'vtr/example.o'
+        output.parent.mkdir(parents=True, exist_ok=True)
+        source = self.root / 'libraries/example.cpp'
+        run.subprocess.run.return_value.stdout = json.dumps(dict(tests=[
+            dict(name='compile_test', command=['/usr/bin/clang++-20', '-c', '-o', str(output),
+                                               str(source)], properties=[])]))
+        def units():
+            run._stat_cache.clear()
+            return dict(run.test_units('linux-clang', []))['compile_test']
+        before = units()
+        output.write_text('object')
+        self.assertEqual(before, units())
+        source.write_text('int changed;')
+        self.assertNotEqual(before, units())
+
 
 class ToolchainDefinitions(unittest.TestCase):
     def test_mcu_definitions_survive_stale_flags_without_discarding_custom_flags(self):

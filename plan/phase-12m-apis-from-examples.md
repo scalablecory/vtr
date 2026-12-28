@@ -190,7 +190,8 @@ stack) go together.
           when memory runs out.
       - [ ] An idle `tls-stream` gives its buffers back, so that a kept connection costs
             its keys and its socket alone.
-      - [ ] `web_client_bench`'s numbers for a kept https connection, in a quiet window.
+      - [x] `web_client_bench`'s numbers for a kept https connection, in a quiet window:
+            46.5 µs a page, against 2.15 ms on a new one (2026-12-28).
       - [ ] A machine without a socket for the connect is told `nobody_answers`:
             `dns::connector` does not say why no attempt was made.
     - [ ] HTTP/2 where both sides offer it, once `http2`'s client reads bodies in pieces.
