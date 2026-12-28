@@ -48,6 +48,9 @@ it in use.
   one, or the one that the program's coroutine recognizes by reading it.
 - `usb::keyboards`: a taker that is every keyboard that is plugged in, as one queue of
   the keys that were pressed. Keyboards come and go under it.
+- `usb::any_keyboard` and `usb::any_scanner`: the same for a program with nothing else on
+  its USB, which needs nothing beside it (decision 0273). The second gives whole lines
+  from barcode scanners, and says when one was lost.
 - `usb::hid::keyboard`: a keyboard in the HID boot protocol (8-byte reports turned into
   press and release events with US-layout characters, a bounded event ring). Reports
   with an error usage (ErrorRollOver, POSTFail, ErrorUndefined) keep the state; a usage
@@ -396,6 +399,10 @@ the hubs and root ports on it, and has no `reset_port`.
   with GCC, and one buffer of the program's pool, for as long as it is plugged in;
   `pressed()` has one frame while it runs (`tests/keyboards_frames.json`,
   `usb_keyboards_frames`).
+- `any_scanner` keeps up to 1,024 characters of lines that nobody has read, each line of
+  at most 128. `any_scanner::read_line()` and `any_keyboard::pressed()` have two frames
+  while they wait. Without a pool of the program's, each device takes a buffer of 2 KB
+  from the page heap.
 - Frames on a `shared_bus`: a hub's enumeration that waits for its turn holds 3,200 bytes
   with Clang. `tests/frames.json`, `tests/mass_storage_frames.json`,
   `tests/shared_bus_frames.json`, `tests/root_watch_frames.json` and

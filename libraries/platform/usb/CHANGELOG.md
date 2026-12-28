@@ -9,6 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   never given: `read_line()` says in its turn that there was one, and why; or that one may
   have been missed (`line_loss::missed`), when reads failed and nobody was known to scan.
   `usb::any_keyboard` (`vtr/usb/any_keyboard.hpp`): the keys of every keyboard so.
+  The guide has a scanner's program.
 - Fixed: a device put back into a hub's port while the sink was told of its loss was not
   met until it was plugged in once more.
 - `hid::keyboard::run` calls its `read` after each read of the device, failed ones too.

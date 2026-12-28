@@ -204,6 +204,62 @@ says whether you meant it. `vtr/usb/stick.hpp` shows one.
   [`pi::network_socket`](../../../hal/raspberry-pi/USAGE.md#get-on-the-network) stands beside
   the keyboards in `usb::sockets`.
 
+## A barcode scanner, or a keyboard alone
+
+A barcode scanner is a keyboard that types a number and presses Enter. If scanners are all
+that your program has on its USB, `usb::any_scanner` is the whole of it, in any socket:
+
+<!-- example: examples/usb_scanner.cpp#scans -->
+```cpp
+// Shows each number that is scanned, until `stop`.
+vtr::task<void> show_scans(auto& scanner, vtr::io::cancel_token stop) {
+  std::array<char, 48> room;
+  while (const auto line = co_await scanner.read_line(room, stop)) {
+    if (line->good())
+      std::printf("%.*s\n", static_cast<int>(line->text().size()), line->text().data());
+    else
+      std::printf("Please scan again: %s.\n", describe(line->why()));
+  }
+  co_await scanner.close();
+}
+```
+
+The object lives as long as the program, and the controller goes to `run` as always:
+
+<!-- example: examples/usb_scanner.cpp#start -->
+```cpp
+static usb::any_scanner scanner(port, time);
+scanner.start();
+vtr::exec::run(time, show_scans(scanner, stop.token()), world, port);
+```
+
+Two people scan at the same moment, and then one scanner is pulled out in the middle of a
+number:
+
+<!-- output: examples/usb_scanner.out -->
+```text
+1234
+5678
+Please scan again: a part of one was lost.
+```
+
+- **A number is whole, or you are told that there was one.** Each scanner has a line of
+  its own until its Enter, so two never mix. Ask the person to scan again when `good()`
+  says no; `why()` says what happened.
+- **They may be asked without need,** or have scanned that one already. A program that
+  counts keeps the numbers that it has, as the [parcel
+  counter](../../../hal/raspberry-pi/USAGE.md#a-first-program) does.
+- **After an Enter that was lost** the next scan is refused too, since it may be the rest
+  of the first.
+- **What nobody sees is counted:** `scanner.stats().faults`. If it grows for days, look at
+  the cable.
+- **`forget()`** throws away what was scanned while your program was busy.
+- **Each `read_line` takes two small coroutine frames** from the heap while it waits, and
+  each scanner and hub its own, and 2 KB, while it is plugged in.
+
+`usb::any_keyboard` is the same for single keys: `start()`, `co_await keyboard.pressed()`,
+`close()`. With a stick or a network beside them, take what follows.
+
 ## Read every keyboard
 
 `usb::keyboards` is an object for `usb::sockets` that takes each keyboard, in any socket,
@@ -577,6 +633,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   three calls with nine arguments come before the first line about a device. Wanted:
   `const auto device = co_await usb::meet(host, time, stop);`.
 - `beside.spawn(usb.run(end.token())); // meets who is plugged in, and tells who is gone`
-  breaks 1: a program with one keyboard runs two objects, and ends both in the right
-  order. Wanted: `usb::keyboards keys(host, time, buffers);` that needs nothing beside it.
+  breaks 1: a program with a stick beside its keys ends two objects in the right order.
+  Wanted: `sockets.close()`, which ends both.
 - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.

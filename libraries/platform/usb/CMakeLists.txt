@@ -90,6 +90,8 @@ vtr_example(NAME usb_first SOURCES examples/usb_first.cpp examples/usb_meet.hpp
   DEPS usb executor simulation OUTPUT examples/usb_first.out FOOTPRINT usb)
 vtr_example(NAME usb_typing SOURCES examples/usb_typing.cpp examples/usb_typing.hpp
   DEPS usb executor pools simulation OUTPUT examples/usb_typing.out)
+vtr_example(NAME usb_scanner SOURCES examples/usb_scanner.cpp DEPS usb executor simulation
+  OUTPUT examples/usb_scanner.out)
 vtr_example(NAME usb_stick SOURCES examples/usb_stick.cpp DEPS usb executor simulation
   OUTPUT examples/usb_stick.out)
 vtr_example(NAME usb_sockets SOURCES examples/usb_sockets.cpp examples/usb_sockets.hpp
