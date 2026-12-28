@@ -1,0 +1,219 @@
+// What a second copy must never do. FAT32 has two tables and two boot sectors, and a sector that
+// cannot be read may have its bytes in the other one. That one can be old, or not know what the
+// first one said: to read from it is a help, to write because of it can cost every file. Each case
+// says what must be on the card afterwards, whatever the volume answered on the way.
+#include "harness.hpp"
+
+#include <span>
+#include <vector>
+
+namespace {
+using namespace vtr;
+using namespace vtr::fat::testing;
+using block::block_health;
+
+template <class F>
+fat::result<fat::check_report> repair(F& f) {
+  std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
+  return wait(f.drive.dev, fat::repair(f.vol, std::span(bits)));
+}
+
+std::vector<std::byte> film() { return pattern(7, 100 * 512); }
+std::vector<std::byte> note() { return pattern(8, 3 * 512); }
+
+fat::layout layout_of(const std::vector<std::byte>& card) {
+  return fat::parse_boot_sector(card, 512, card.size() / 512).value();
+}
+std::span<std::byte> table(std::vector<std::byte>& card, unsigned number) {
+  const fat::layout on = layout_of(card);
+  return std::span(card).subspan(std::size_t{on.reserved + number * on.fat_sectors} * 512,
+                                 std::size_t{on.fat_sectors} * 512);
+}
+
+// A card with FAT32, a film and a note, unmounted; and one that is only formatted.
+std::vector<std::byte> empty_card() {
+  disk d(fat32_blocks, false);
+  REQUIRE(format(d, fat32_options()));
+  return d.media;
+}
+std::vector<std::byte> card_with_files() {
+  disk d(empty_card(), false);
+  fs<> f(d);
+  REQUIRE(f.mount());
+  REQUIRE(f.put("/film.bin", film()));
+  REQUIRE(f.put("/note.txt", note()));
+  REQUIRE(f.unmount());
+  return d.media;
+}
+
+void expect_files(std::vector<std::byte> card) {
+  disk d(std::move(card), false);
+  fs<> f(d);
+  REQUIRE(f.mount({.read_only = true}));
+  CHECK(same(f.get("/film.bin"), film()));
+  CHECK(same(f.get("/note.txt"), note()));
+}
+
+// Everything that a program does with a card that it finds damaged.
+void use(disk& d) {
+  fs<> f(d);
+  if (!f.mount())
+    return;
+  if (f.vol.needs_repair())
+    (void)repair(f);
+  (void)f.put("/new.txt", pattern(9, 700));
+  (void)f.unmount();
+}
+
+// Reads the film on a card that is only read: its bytes, or an error, and never others.
+void expect_no_other_bytes(disk& d) {
+  fs<> f(d);
+  if (!f.mount({.read_only = true}))
+    return;
+  const auto got = f.get("/film.bin");
+  CHECK(!got || same(got, film()));
+}
+
+} // namespace
+
+// Another system kept one table only, so the second one is as the format left it.
+TEST_CASE("fat copies: an old second table is not written over a first one that failed once") {
+  std::vector<std::byte> card = card_with_files(), fresh = empty_card();
+  std::ranges::copy(table(fresh, 1), table(card, 1).begin());
+  disk d(card, false);
+  {
+    fs<> f(d);
+    d.dev.fail_reads(layout_of(card).reserved, 1);
+    const bool mounted = f.mount().has_value();
+    d.dev.fail_reads(0, 0); // the card reads all of it again
+    if (mounted) {
+      if (f.vol.needs_repair())
+        (void)repair(f);
+      (void)f.unmount();
+    }
+  }
+  expect_files(d.media);
+  use(d);
+  expect_files(d.media);
+}
+
+TEST_CASE("fat copies: nor over one whose sector stays lost") {
+  std::vector<std::byte> card = card_with_files(), fresh = empty_card();
+  std::ranges::copy(table(fresh, 1), table(card, 1).begin());
+  disk d(card, false);
+  std::vector<block_health> health(fat32_blocks, block_health::sound);
+  d.dev.torn_blocks_fail(health);
+  health[layout_of(card).reserved] = block_health::unreadable;
+  expect_no_other_bytes(d);
+  use(d);
+  // Nobody has written it, so whoever can read the card with better tools finds it there.
+  CHECK(health[layout_of(card).reserved] == block_health::unreadable);
+  expect_files(d.media);
+}
+
+// A PC was writing to the card when it was pulled out, so the card says that it is in use, as after
+// a cut of ours. The PC had moved the film's second half (a defragmenter does), and one sector of
+// the second table does not know it yet. Another sector of the first table is lost.
+TEST_CASE("fat copies: a card that a PC was writing keeps the table that the PC wrote last") {
+  std::vector<std::byte> card = card_with_files();
+  const fat::layout on = layout_of(card);
+  std::uint32_t first = 0;
+  {
+    disk d(card, false);
+    fs<> f(d);
+    REQUIRE(f.mount({.read_only = true}));
+    first = f.stat("/film.bin")->first_cluster;
+  }
+  const std::uint32_t entries = 128, half = first + 50, now = 3 * entries;
+  REQUIRE(first + 100 < entries && first == 0 + first);
+  const auto entry = [&](unsigned number, std::uint32_t cluster) {
+    return table(card, number).data() + std::size_t{cluster} * 4;
+  };
+  // Both tables have the film's second half at its new place, and the first one the link to it.
+  for (const unsigned number : {0u, 1u})
+    for (std::uint32_t i = 0; i < 50; ++i)
+      store_le32(entry(number, now + i), i == 49 ? 0x0fffffff : now + i + 1);
+  store_le32(entry(0, half - 1), now);
+  for (std::uint32_t i = 0; i < 50; ++i)
+    std::copy_n(card.begin() + static_cast<std::ptrdiff_t>(on.cluster_sector(half + i) * 512), 512,
+                card.begin() + static_cast<std::ptrdiff_t>(on.cluster_sector(now + i) * 512));
+  // The film's old clusters are a new photo's by now, whose entry was not written any more.
+  for (std::uint32_t i = 0; i < 50; ++i)
+    std::fill_n(card.begin() + static_cast<std::ptrdiff_t>(on.cluster_sector(half + i) * 512), 512,
+                std::byte{0x55});
+  for (const unsigned number : {0u, 1u}) // "in use": FAT[1] without its clean bit
+    store_le32(entry(number, 1), load_le32(entry(number, 1)) & ~0x08000000u);
+  expect_files(card);
+
+  for (const std::uint32_t lost : {3u, 5u}) { // with links of the film in it, and with none
+    disk d(card, false);
+    std::vector<block_health> health(fat32_blocks, block_health::sound);
+    d.dev.torn_blocks_fail(health);
+    health[on.reserved + lost] = block_health::unreadable;
+    expect_no_other_bytes(d);
+    use(d);
+    CHECK(load_le32(d.media.data() + std::size_t{on.reserved} * 512 + (half - 1) * 4) == now);
+    health[on.reserved + lost] = block_health::sound;
+    expect_files(d.media);
+  }
+}
+
+// BPB_ExtFlags can say that one table alone is kept, and which. The copy of the boot sector is as
+// the format left it, and says that both are.
+TEST_CASE("fat copies: the copy of the boot sector does not know which table is in use") {
+  std::vector<std::byte> card = card_with_files(), fresh = empty_card();
+  std::ranges::copy(table(fresh, 1), table(card, 0).begin());
+  card[40] = std::byte{0x81}; // one table, the second
+  expect_files(card);
+  disk d(card, false);
+  std::vector<block_health> health(fat32_blocks, block_health::sound);
+  d.dev.torn_blocks_fail(health);
+  health[0] = block_health::unreadable;
+  expect_no_other_bytes(d);
+  use(d);
+  CHECK(std::ranges::equal(table(d.media, 1), table(card, 1)));
+}
+
+// A program holds the card mounted. Somebody takes it to a PC, which adds a photo, and puts it
+// back. The reader fails the first request after that, and goes on.
+TEST_CASE("fat copies: a read that fails while the volume is written to is told, not tried again") {
+  const auto photo = pattern(77, 40 * 512);
+  for (unsigned reads = 0; reads < 12; ++reads) {
+    disk d(empty_card(), false);
+    fs<small_vol> f(d);
+    REQUIRE(f.mount());
+    REQUIRE(f.put("/film.bin", film()));
+    REQUIRE(f.put("/filler.bin", pattern(3, 60 * 512)));
+    auto log = f.open("/log.txt", {.create = true});
+    REQUIRE(log);
+    REQUIRE(f.write(*log, 0, pattern(1, 512)));
+    REQUIRE(f.sync());
+    // What the volume has in its memory then differs from run to run.
+    auto part = f.open("/film.bin", {.write = false});
+    REQUIRE(part);
+    for (std::uint64_t at = 0; at < reads; ++at)
+      REQUIRE(f.read(*part, at * 512 + 1, 100));
+    REQUIRE(f.stat("/log.txt"));
+    {
+      disk pc(d.media, false);
+      fs<> w(pc);
+      REQUIRE(w.mount());
+      REQUIRE(repair(w));
+      REQUIRE(w.put("/photo.jpg", photo));
+      REQUIRE(w.unmount());
+      std::ranges::copy(pc.media, d.media.begin());
+    }
+    d.dev.fail_next(1);
+    const auto wrote = f.write(*log, 512, pattern(2, 20 * 512));
+    if (wrote) {
+      (void)f.sync();
+      (void)f.unmount();
+    } else {
+      f.vol.abandon(); // the program is told, and lets go of the card
+    }
+    CHECK(!wrote);
+    fs<> look(d);
+    REQUIRE(look.mount({.read_only = true}));
+    CHECK(same(look.get("/photo.jpg"), photo));
+  }
+}
