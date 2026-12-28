@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `find_services` looks for 3.5 s when nothing else is said, not 2 s: long enough for the
+  answer to a third question, which RFC 6762 5.2 does not allow sooner. Where one packet
+  in ten is lost, 16 looks of 1,000 miss a printer that is there, not 64. And
+  `service_list::left_some_out` says whether `most` or the memory kept somebody out.
 - `net::machine_name` for a program on a system's network, or on the one that a test makes
   up (decision 0261): a name under `.local` on each link of the computer that has
   neighbors, with the program's services, whichever links come and go; and `find` for a

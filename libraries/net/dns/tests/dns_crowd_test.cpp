@@ -251,6 +251,30 @@ task<void> all_ten_and(crowd& in, duration wait) {
   (void)co_await in.bench.loop.sleep_for(wait);
 }
 
+// A coroutine that its owner may destroy while it waits.
+struct dropped {
+  struct promise_type : vtr::async_frame {
+    dropped get_return_object() {
+      return dropped{std::coroutine_handle<promise_type>::from_promise(*this)};
+    }
+    static std::suspend_never initial_suspend() noexcept { return {}; }
+    static std::suspend_always final_suspend() noexcept { return {}; }
+    static void return_void() noexcept {}
+    static void unhandled_exception() { throw; }
+  };
+  explicit dropped(std::coroutine_handle<promise_type> made) : handle(made) {}
+  dropped(dropped&& from) noexcept : handle(std::exchange(from.handle, nullptr)) {}
+  dropped& operator=(dropped&&) = delete;
+  ~dropped() {
+    if (handle)
+      handle.destroy();
+  }
+  std::coroutine_handle<promise_type> handle;
+};
+dropped look_until_dropped(resolver& names) {
+  (void)co_await names.resolve("www.test", dns::family::ipv4);
+}
+
 // Gives the same number again before each new one.
 struct repeating {
   std::uint32_t next32() noexcept { return calls++ / 2; }
@@ -400,6 +424,30 @@ TEST_CASE(
     for (std::size_t i = 1; i < in.ends.size(); ++i)
       CHECK(in.ends[i].took == milliseconds(throws ? 24 : 17));
   }
+}
+
+TEST_CASE(
+    "dns crowd: when the task of the lookup that asks for others is destroyed, or of one that "
+    "waits for it, the others are answered") {
+  crowd in(12);
+  in.run([](crowd& on) -> task<void> {
+    {
+      std::optional<dropped> asks = look_until_dropped(on.names);
+      for (int i = 0; i < 4; ++i)
+        on.start("www.test");
+      co_await on.bench.loop.yield();
+      const dropped waits = look_until_dropped(on.names);
+      for (int i = 0; i < 4; ++i)
+        on.start("www.test");
+      (void)co_await on.bench.loop.sleep_for(milliseconds(5));
+      asks.reset(); // this wakes `waits` too, which is gone before it can run
+    }
+    (void)co_await on.bench.loop.sleep_for(seconds(1));
+  }(in));
+  CHECK_EQ(in.queries.size(), 2u);
+  CHECK_EQ(in.found(), 8u);
+  for (const ending& each : in.ends)
+    CHECK(each.took == milliseconds(17));
 }
 
 TEST_CASE("dns crowd: one that waits for another's answer ends when it is told to, and the others "

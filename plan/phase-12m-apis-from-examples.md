@@ -398,7 +398,15 @@ stack) go together.
             the tables. What less would do is not looked for.
       - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
             9,000 with the headers). No printer that needs more was met.
-      - [ ] `find_services` with `most` does not say that it left somebody out.
+      - [x] `find_services` with `most` says whether it left somebody out
+            (`service_list::left_some_out`; `neighbors_services_test`).
+      - [x] A search asks three times and not twice: it looks for 3.5 s when nothing else
+            is said, not 2 s. Of 1000 searches for one printer that is there, over a radio
+            that loses 1, 5, 10 or 20 % of the packets, 6, 26, 64 and 171 missed it in 2 s
+            and 0, 5, 16 and 70 do in 3.5 s (0, 0, 2 and 23 in 7.5 s). A browser is as
+            good at the same time. More questions in less time are not allowed: RFC 6762
+            5.2 has a second between the first two, and then at least twice as long
+            (`neighbors_services_test` at 10 %; the guide says the rest).
       - [ ] `partial`, RFC 6762 6.1: the browser passes an NSEC over, and so asks for an
             address or a text whose owner has said that there is none.
       - [ ] A host that has many services and many addresses costs their product when it

@@ -4,11 +4,11 @@
 //   for (const net::service& printer : printers)
 //     std::println("{} at {}", printer.name, io::text(printer.address).c_str());
 //
-// It looks for two seconds, and then has all who answered. That is for a list that somebody looks
-// at, or for a program that asks for its printer when it needs it. Two seconds miss who answers
-// later: a printer that sleeps, or one on a radio that lost two questions. `.within` makes it look
-// longer. A program that stays, and wants to know when one comes or goes, follows them with a
-// net::service_browser (vtr/neighbors/service_browser.hpp).
+// It looks for three and a half seconds, and then has all who answered. That is for a list that
+// somebody looks at, or for a program that asks for its printer when it needs it. It misses who
+// answers later: a printer that sleeps, or one on a radio that lost three questions. `.within`
+// makes it look longer. A program that stays, and wants to know when one comes or goes, follows
+// them with a net::service_browser (vtr/neighbors/service_browser.hpp).
 //
 // An empty list means that this computer asked and heard of nobody: a firewall that drops the
 // answers looks the same. When it could not ask at all, or on no link could hear, it throws and
@@ -36,8 +36,10 @@ namespace vtr::net {
 // How find_services goes about it.
 struct look_options {
   // For so long, and never shorter, from when this computer is in a network. One without an
-  // operating system waits for its first address before, as net.connect does.
-  time::duration within = time::seconds(2);
+  // operating system waits for its first address before, as net.connect does. The questions leave
+  // after 0.1, 1.1, 3.1 and 7.1 s at the latest, and no sooner (RFC 6762 5.2): the time is to
+  // have the answer to the last one.
+  time::duration within = time::milliseconds(3500);
   std::uint32_t most = mdns::no_limit; // services in the list
   link_choice links{};                 // as browser_options::links
 };
@@ -78,10 +80,12 @@ public:
 
   service_list() noexcept = default;
   service_list(service_list&& other) noexcept
-      : first_(std::exchange(other.first_, nullptr)), size_(std::exchange(other.size_, 0)) {}
+      : first_(std::exchange(other.first_, nullptr)), size_(std::exchange(other.size_, 0)),
+        left_some_out_(std::exchange(other.left_some_out_, false)) {}
   service_list& operator=(service_list other) noexcept {
     std::swap(first_, other.first_);
     std::swap(size_, other.size_);
+    std::swap(left_some_out_, other.left_some_out_);
     return *this;
   }
   ~service_list();
@@ -92,15 +96,21 @@ public:
   [[nodiscard]] std::size_t size() const noexcept { return size_; }
   // The first one; there is one.
   [[nodiscard]] const service& front() const noexcept { return first_->here; }
+  // Whether somebody answered for whom there was no place during the search: the list had
+  // look_options::most, or there was no memory.
+  [[nodiscard]] bool left_some_out() const noexcept { return left_some_out_; }
 
   // Puts it in front of the others. Throws: `out_of_space` when there is no memory for it.
   void add(const service& one);
   // By their names; those of one name stay in the order in which they are.
   void sort() noexcept;
+  // What left_some_out says from now on.
+  void set_left_some_out(bool now) noexcept { left_some_out_ = now; }
 
 private:
   node* first_ = nullptr;
   std::size_t size_ = 0;
+  bool left_some_out_ = false;
 };
 
 // Looks for services of `kind`, "_http._tcp" or net::kind::printers, on a network or on the links
