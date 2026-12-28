@@ -16,7 +16,9 @@ import early_checks  # noqa: E402  what precheck alone does, and what it leaves
 import failures  # noqa: E402  what failed, for a gate's last line
 import footprint_due  # noqa: E402  the images that a change is in, without a diff
 import gate  # noqa: E402  (it imports this module)
+import gate_reach  # noqa: E402  which files are code
 import gate_record  # noqa: E402  the steps that passed on these files
+import header_users  # noqa: E402  what a change does to other components
 import merge_base  # noqa: E402
 import preset_reach  # noqa: E402  the tests of every preset that a header reaches
 import registry  # noqa: E402  cmake/registry.json
@@ -159,12 +161,26 @@ def careless(names):
         merge_base.with_main(ROOT)[0], '--bad', '--seconds', str(CARELESS_SECONDS * len(names))])
 
 
+def with_users(names, dirs, changed):
+    """The libraries and drivers among `names` whose code the branch changed: what they do to
+    others is header_users.py's to say."""
+    return [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/')) and
+            gate_reach.under(gate_reach.code(changed or ()), dirs[n] + '/include',
+                             dirs[n] + '/src')]
+
+
+def users(names):
+    return check.ensure_configured('linux-gcc') and gate.gate_script('users', [
+        sys.executable, 'tools/header_users.py', ','.join(names)])
+
+
 class Shared:
     """A step that a gate makes once for all its components, after their own, or before them when
     it is `first`."""
 
-    def __init__(self, runs, idle='', left_out='', builds='', first=False):
+    def __init__(self, runs, idle='', left_out='', builds='', first=False, takes=None):
         self.first = first
+        self.takes = takes  # (at least, likely, at most) seconds, where the records do not say
         # [(what the gate calls it, a function that says whether it passed)], none when nothing
         # needs it.
         self.runs = runs
@@ -187,10 +203,11 @@ def shared_steps(steps, names, dirs, changed, tested, sized, examples, probes, p
     new = of('consumer', lambda: new_headers(names, dirs, changed))
     reached = of('models', lambda: model_tests(names, dirs, changed, tested))
     compared = of('sizes', lambda: size_steps(names, dirs, changed, sized))
+    used = of('users', lambda: with_users(names, dirs, changed))
 
-    def one(step, needed, run, idle, first=False):
+    def one(step, needed, run, idle, **more):
         return Shared([(step, run)] if needed else [], step in steps and step + ': ' + idle,
-                      first=first)
+                      **more)
     return [
         # Seconds, and what it finds is in the text of an example, so before the tests' minutes.
         one('careless', changed_examples, lambda: careless(changed_examples),
@@ -200,6 +217,9 @@ def shared_steps(steps, names, dirs, changed, tested, sized, examples, probes, p
             'reaches a test of another preset alone'),
         one('sizes', compared, lambda: sizes(compared), 'no test of another component compares a '
             'size of a program with a change here in it'),
+        # A component's times say nothing of another's, whose header a hundred times as many use.
+        one('users', used, lambda: users(used), 'no code under include/ or src/ here changed',
+            takes=used and header_users.takes([dirs[n] for n in used], changed)),
         Shared([('examples ' + preset, lambda preset=preset, some=some: gate.gate_script(
             'examples ' + preset, [sys.executable, 'tools/check.py', 'test', ','.join(some),
                                    '-p', preset])) for preset, some in examples]),

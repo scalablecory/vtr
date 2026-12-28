@@ -172,7 +172,10 @@ class CommitChecks(unittest.TestCase):
         and does not end."""
         self.write('.gitignore', 'fail\nnote\nstarted*\ncleaned\n')
         started = str(self.root / 'started')
-        until = 'import os, sys, time\nwhile not os.path.exists(%r): time.sleep(.01)\n' % started
+        # Not for good: each is in a session of its own, so it would outlive a test that is killed.
+        until = ('import os, sys, time\nend = time.monotonic() + 60\n'
+                 'while not os.path.exists(%r) and time.monotonic() < end: time.sleep(.01)\n'
+                 % started)
         self.write('tools/lint/py_lint.py', until + 'sys.exit("too long")\n')
         self.write('tools/plan.py', until + ready)
         self.write('tools/tool_tests.py', '''import signal, subprocess, sys, time

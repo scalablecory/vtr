@@ -827,11 +827,12 @@ Done:
   tests that use a changed header, which `affected-tests` only names. Its size on the preset
   first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects
   self-review, 2026-12-24.)
-- [ ] **C67.** `check.py gate NAME` names the tests outside the component that use it
-  (`tests/`, `examples/`, `platforms/` whose targets link `vtr::NAME`, on every preset that
-  has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
-  its gate passed, and `iocp_layers_test` in `tests/windows/` failed at the merge. (The PC
-  lead, 2026-12-24.)
+- [x] **C67.** `check.py gate NAME` names the tests outside the component that use it
+  (`tests/`, `examples/`, `platforms/`), as "not run", for every preset that has them:
+  four and how many more, with the command that prints the others
+  (`tools/header_users.py`; tools batch 27, 2026-12-28). `dns-failures` changed what a
+  repeated lookup gives; its gate passed, and `iocp_layers_test` in `tests/windows/`
+  failed at the merge. (The PC lead, 2026-12-24.)
 - [x] **C66.** `check.py gate NAME` ends with "not passed on windows-clang at this code"
   and the command when the component has tests there (`gate_checks.windows_note`). The
   gate tests on linux-gcc, linux-clang and linux-asan; one that passed whole hid that
@@ -2968,17 +2969,28 @@ Done:
 ## N. Other tools
 
 - [ ] **N170.** From the self-review of a secret that a program keeps (2026-12-28).
-  - [ ] The gate of a component whose public header changed compiles its users on
-    linux-gcc and runs nothing: `net-linux` leaked the name `vtr::secrets` into each
-    network program, and 820 `.cpp` files say `using namespace vtr;`.
-  - [ ] It says which `vtr` headers and namespaces a public header newly brings.
+  - [x] The gate of a component whose public header changed compiles its users on
+    linux-gcc and runs nothing (`tools/header_users.py`, a syntax check of two minutes at
+    most, whose time `--price` counts from the number of users): `net-linux` leaked the
+    name `vtr::secrets` into each network program, and 820 `.cpp` files say `using
+    namespace vtr;`. Those that a new namespace can harm come first. (Tools batch 27,
+    2026-12-28.)
+  - [ ] All users of a header that most of the tree includes: 2036 sources use `core`'s,
+    at about 3 seconds of one job each. The step counts what it left out and names the
+    command; the last line builds them.
+  - [x] It says which `vtr` headers and namespaces a public header newly brings.
   - [x] `mutate.py` names the case that skips in an oracle and proposes a `filter`, before
     it compiles the mutants (tools batch 27, 2026-12-28).
   - [x] 41 entries that had been run from a list in the scratchpad counted as "never ran"
     at the gate: a `CMakeLists.txt` was edited while they ran, so no proof was kept, and
     ten later runs pushed the file of their verdicts out. Such a run is kept now, and
     counted in a note (tools batch 27, 2026-12-28).
-  - [ ] `check.py test NAME -p A,B` runs the presets side by side.
+  - [ ] `check.py test NAME -p A,B` runs the presets side by side. Not two calls at once:
+    a test with a `RESOURCE_LOCK`, or labelled `quiet`, runs alone within one preset only
+    (`tools/test_jobs.py`), so the presets need a lock between them, held shared by the
+    builds and the other tests and alone by these. (Left out of tools batch 27.)
+  - [x] `check_release.py` given a component's name refuses with `check.py precheck NAME`
+    (tools batch 27, 2026-12-28).
 - [ ] **N169.** A check that notices LLVM #230940, where Clang for Windows loses a value
   on its way out of a `try` and a destructor may act twice
   (`bug-reports/clang/003-value-lost-between-exception-pads/`). (The PC's lead asked for

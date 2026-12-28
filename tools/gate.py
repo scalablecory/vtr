@@ -40,7 +40,7 @@ from mutate import unproven  # noqa: E402  the branch's mutation entries that ne
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'consumer', 'models', 'sizes',
-              'careless', 'probe')
+              'users', 'careless', 'probe')
 # The presets that the two freestanding probes (gate_checks.PROBES) are built on.
 PROBE_PRESETS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
                  'qemu-riscv32')
@@ -244,7 +244,8 @@ def tell_script(label, st, out, secs, log):
                  [check.rel(l)[:300] for l in lines[-12:]])
     if st == 0:  # what a step left out is said here too
         for line in lines:
-            if line.startswith(('    [skip] deps: ', '[skip] release ', 'careless: not tried')):
+            if line.startswith(('    [skip] deps: ', '[skip] release ', 'careless: not tried',
+                                '[note] users: ')):
                 print(line)
     return st == 0
 
@@ -456,7 +457,8 @@ def cmd_gate(args):
     if enough:
         print(gate_examples.note(enough))
     if too_long(args, progress.left, own, force_standalone, dirs, {
-            n: plan(n) for n in names if n not in same}):
+            n: plan(n) for n in names if n not in same},
+            {label: one.takes for one in shared_steps for label, _ in one.runs if one.takes}):
         return check.DID_NOT_RUN
     if getattr(args, 'price', False):
         print('gate %s: NOT RUN: --price asks for the time alone' % name)
@@ -731,12 +733,13 @@ def file_ids():
         return {}
 
 
-def too_long(args, steps, own, force_standalone, dirs, each):
+def too_long(args, steps, own, force_standalone, dirs, each, counted=None):
     """Prints the time of `steps`, without those that a check just before them will leave out.
     Whether it is over the time for the end of a batch, without `--yes`: then nothing runs, and
     the commands that go on are printed. Never under CI, which has its own limits, nor with
     `--price`, which asks what the gate would say and is told so. `own`:
-    component_steps' answer for each component; `each`: {component: its steps by name}."""
+    component_steps' answer for each component; `each`: {component: its steps by name};
+    `counted`: as gate_price.Times takes it."""
     skipped = {'deps'} if 'deps' in steps and not getattr(args, 'only', None) and \
         deps_passed.passed(ROOT) else set()
     changed = changed_since_main(ROOT)
@@ -746,7 +749,7 @@ def too_long(args, steps, own, force_standalone, dirs, each):
                                               ROOT)}
     steps = [s for s in steps if s not in skipped]
     each = {n: [s for s in mine if s not in skipped] for n, mine in each.items()}
-    times = gate_price.Times(ROOT)
+    times = gate_price.Times(ROOT, counted=counted)
     print(gate_price.line(times, steps), flush=True)
     cold = warm.note(times, each, warm.options(args))
     if cold:

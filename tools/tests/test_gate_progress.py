@@ -21,6 +21,7 @@ import gate_progress  # noqa: E402
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 CARELESS_NAMES = gate.gate_checks.careless_names
+WITH_USERS = gate.gate_checks.with_users
 DIRS = {'core': 'libraries/core/core', 'tcp': 'libraries/net/tcp'}
 PASSED = '1/1 Test #1: a_test ....   Passed    0.50 sec\n100% tests passed, 0 tests failed ' \
          'out of 1\n'
@@ -131,6 +132,40 @@ class Gate(gate_fakes.Alone):
         self.new_headers.reset_mock()
         self.run_gate(only='lint')
         self.new_headers.assert_not_called()
+
+    def test_the_users_of_a_changed_component_are_compiled_and_priced(self):
+        self.with_users.return_value = ['tcp']
+        with patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(sys, 'argv', ['check.py', 'gate', 'tcp']), \
+                patch.object(gate.gate_checks.header_users, 'takes',
+                             return_value=(400, 500, 600)) as takes:
+            status, out = self.run_gate()
+            self.assertEqual((status, self.ran), (
+                0, ['lint', 'deps'] + self.TCP + ['users'] + self.PROBES))
+            self.assertEqual(takes.call_args.args[0], [DIRS['tcp']])
+            self.assertEqual(self.run_gate('users', only='users')[0], 1)
+            out = self.run_gate(only='users', price=True)[1]
+            self.assertIn('estimate: likely 8 min 20 s (6 min 40 s to 10 min 00 s) for 1 steps',
+                          out)
+            takes.return_value = (1000, 1300, 1400)  # the price of the gate holds it
+            status, out = self.run_gate(only='users')
+        self.assertEqual((status, self.ran), (check.DID_NOT_RUN, []))
+        self.with_users.return_value = []
+        self.assertIn('[skip] users: no code under include/ or src/ here changed',
+                      self.run_gate()[1])
+
+    def test_whose_users_are_looked_at_and_what_they_say_is_shown(self):
+        dirs = {'a': 'libraries/net/a', 'ab': 'libraries/net/ab', 'd': 'hal/d',
+                'app': 'examples/app'}
+        self.assertEqual(WITH_USERS(list(dirs), dirs, {
+            'libraries/net/ab/src/x.cpp', 'hal/d/include/vtr/d.hpp', 'libraries/net/a/README.md',
+            'libraries/net/a/tests/x.cpp', 'examples/app/src/x.cpp'}), ['ab', 'd'])
+        self.assertEqual(WITH_USERS(list(dirs), dirs, None), [])
+        said = '$ x\n[note] users: not run, on kvm: a_qemu\n[ok] sweep\n'
+        with patch.object(check, 'run', return_value=(0, said, 1.0)), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertTrue(gate.gate_script('users', ['x']))
+        self.assertIn('\n[note] users: not run, on kvm: a_qemu\n', out.getvalue())
 
     def test_the_tests_of_a_changed_model_on_other_presets_run(self):
         self.model_tests.return_value = [('kvm', ['a_qemu'])]

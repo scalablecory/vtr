@@ -108,33 +108,35 @@ line names the files it rewrote, to read again and commit), then clang-tidy and 
 any test. A `[run]` line says when each step starts. The gate stops when one of these fails and at
 the first configure or build that fails, and its last lines then name the steps that did NOT RUN;
 `-k` (`--keep-going`) runs every step whatever fails, but for the checks that take seconds, which
-come first and end the gate. A failed test stops nothing.
-A component whose tests passed before on the very same files, with all that they were built from,
-the tools and the compilers, is not tested again and a line says so; `--again` tests it
-(tools/gate_record.py). When nothing failed but tests that skipped, the last line says whether each
-skip is known on this machine (tools/known_skips.json): the gate has failed all the same. It runs
-every test of the component (tools/own_tests.py says which these are) and names, with the reason,
-each that it could not: one that only an image's preset has, a page's without a browser here. It
-ends with the build and test time of each preset and its slowest steps, marks each test of a minute
-or more, and names the mutation entries of the branch that no run has judged. Its standalone step
-builds and tests the component alone, and is skipped when no file of the component, no CMake file of
-a component it requires, nothing under cmake/ and no tool its build runs changed since main's merge
-base; `--standalone` runs it anyway. The QUIC interop runner's cases run on linux-gcc only, when the
-QUIC path changed. The step `consumer` compiles all libraries' headers in one program when the
-branch has a new public header, and `models` runs the tests that a changed testing/ header reaches
-and only other presets have (an image's), six at most, the others named. The step `sizes` runs the
-tests of other components that compare a size or a count of a program with the branch's change in it
-(tools/size_tests.py), twelve at most on each preset of this gate. The step `careless` runs the
-examples that the branch changed with bad names and files and a full disk (tools/usage/careless.py),
-for 50 s a component after they are built; it fails for a new fault, not for one that
-tools/usage/careless_known.json lists. With `--presets` a component that has no test on them is left
-out, with a line, when another has some: its verdict is `NOT TESTED`. `gate --changed` finds the
-components itself and also leaves out the tests and the link probe where the changed files cannot
-reach them, each named with its reason (tools/gate_reach.py): it is for a batch that is still open,
-a finished item needs `gate NAME`. `precheck` runs what takes seconds of a gate and names the rest.
-`--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, consumer, models,
-sizes, careless and probe (naming standalone runs it whatever changed), to rerun what failed; its
-last line names the steps that ran, never "all steps passed".
+come first and end the gate. A failed test stops nothing. A component whose tests passed before on
+the very same files, with all that they were built from, the tools and the compilers, is not tested
+again and a line says so; `--again` tests it (tools/gate_record.py). When nothing failed but tests
+that skipped, the last line says whether each skip is known on this machine
+(tools/known_skips.json): the gate has failed all the same. It runs every test of the component
+(tools/own_tests.py says which these are) and names, with the reason, each that it could not: one
+that only an image's preset has, a page's without a browser here. It ends with the build and test
+time of each preset and its slowest steps, marks each test of a minute or more, and names the
+mutation entries of the branch that no run has judged. Its standalone step builds and tests the
+component alone, and is skipped when no file of the component, no CMake file of a component it
+requires, nothing under cmake/ and no tool its build runs changed since main's merge base;
+`--standalone` runs it anyway. The QUIC interop runner's cases run on linux-gcc only, when the QUIC
+path changed. The step `consumer` compiles all libraries' headers in one program when the branch has
+a new public header, and `models` runs the tests that a changed testing/ header reaches and only
+other presets have (an image's), six at most, the others named. The step `sizes` runs the tests of
+other components that compare a size or a count of a program with the branch's change in it
+(tools/size_tests.py), twelve at most on each preset of this gate. The step `users` compiles the
+sources of others that include a changed public header, for two minutes, says what that header newly
+brings, and names the tests of others that no gate of the component runs (tools/header_users.py).
+The step `careless` runs the examples that the branch changed with bad names and files and a full
+disk (tools/usage/careless.py), for 50 s a component after they are built; it fails for a new fault,
+not for one that tools/usage/careless_known.json lists. With `--presets` a component that has no
+test on them is left out, with a line, when another has some: its verdict is `NOT TESTED`.
+`gate --changed` finds the components itself and also leaves out the tests and the link probe where
+the changed files cannot reach them, each named with its reason (tools/gate_reach.py): it is for a
+batch that is still open, a finished item needs `gate NAME`. `precheck` runs what takes seconds of a
+gate and names the rest. `--only STEP[,STEP]` runs only those of lint, deps, tests, release,
+standalone, consumer, models, sizes, users, careless and probe (naming standalone runs it whatever
+changed), to rerun what failed; its last line names the steps that ran, never "all steps passed".
 `--only lint,release,careless,examples` is the short gate of a component of which only examples and
 guides changed, and refuses any other: `examples` runs the tests that such a change reaches, on
 linux-asan (tools/gate_examples.py). A gate of several components ends with a line per component,

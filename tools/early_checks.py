@@ -241,6 +241,8 @@ LEFT = {
     'models': ('tests of other presets that a changed testing/ header reaches',
                lambda n, d, c: [f for f in linked(n, d, c) if '/testing/' in f]),
     'sizes': ('sizes that tests of other components hold', linked),
+    'users': ('the sources of others that a changed header reaches, compiled',
+              lambda n, d, c: gate.gate_checks.with_users(n, d, c)),
     'careless': ('the changed examples as a careless reader runs them',
                  lambda n, d, c: gate.gate_checks.careless_names(n, d, c)),
     'probe': ('the link probe on the presets of 64 bits', in_images),
