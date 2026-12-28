@@ -36,6 +36,7 @@ namespace {
 struct running {
   bool now = false; // else this thread is in none
   std::uint64_t seed = 0;
+  std::uint64_t last = 0;           // of the seeds that VTR_SEEDS names, 0 without it
   const char* panics_add = nullptr; // add_to_panics()
 };
 constinit thread_local running in_run{};
@@ -67,6 +68,9 @@ extern "C" void say_the_seed([[maybe_unused]] int signal) {
     const auto seed = static_cast<unsigned long long>(in_run.seed);
     std::fprintf(stderr, "in the run of seed %llu: VTR_SEED=%llu\n%s", seed, seed,
                  in_run.panics_add != nullptr ? in_run.panics_add : "");
+    if (in_run.last > in_run.seed)
+      std::fprintf(stderr, "the seeds after it: VTR_SEEDS=%llu-%llu\n", seed + 1,
+                   static_cast<unsigned long long>(in_run.last));
   }
   give_signal_back();
 #ifdef _WIN32
@@ -89,28 +93,73 @@ std::string line(const char* format, Values... values) {
   return text;
 }
 
+// The seeds from `first` to `last`, both of them too.
+struct seed_range {
+  std::uint64_t first, last;
+};
+
+// The seed that `text` is, and nothing else.
+std::optional<std::uint64_t> seed_in(std::string_view text) {
+  std::uint64_t seed = 0;
+  const char* const end = text.data() + text.size();
+  if (const auto [rest, error] = std::from_chars(text.data(), end, seed);
+      error != std::errc{} || rest != end)
+    return std::nullopt;
+  return seed;
+}
+
 // The seed that VTR_SEED names, if it is set. What is no seed ends the program: a person asked
 // for one run, and no other would be the answer.
 std::optional<std::uint64_t> seed_asked_for() {
   const char* const text = std::getenv("VTR_SEED");
   if (text == nullptr)
     return std::nullopt;
-  std::uint64_t seed = 0;
-  const char* const end = text + std::strlen(text);
-  if (const auto [rest, error] = std::from_chars(text, end, seed);
-      error != std::errc{} || rest != end)
+  const std::optional<std::uint64_t> seed = seed_in(text);
+  if (!seed)
     vtr::panic(("VTR_SEED is \"" + std::string(text) +
                 "\", which is no seed: it takes a number from 0 to 18446744073709551615")
                    .c_str());
   return seed;
 }
 
+// The seeds that VTR_SEEDS names, if it is set; as with VTR_SEED, nothing else is run instead.
+std::optional<seed_range> range_asked_for() {
+  const char* const text = std::getenv("VTR_SEEDS");
+  if (text == nullptr)
+    return std::nullopt;
+  const std::string_view all = text;
+  const std::size_t dash = all.find('-');
+  if (dash != std::string_view::npos)
+    if (const auto first = seed_in(all.substr(0, dash)), last = seed_in(all.substr(dash + 1));
+        first && last && *first <= *last)
+      return seed_range{*first, *last};
+  vtr::panic(("VTR_SEEDS is \"" + std::string(all) +
+              "\", which is no range of seeds: it takes the first and the last, as 301-30000")
+                 .c_str());
+}
+
 class search_at_work final : public searching {
 public:
-  // Which seeds: 1 to `seeds`; or one that a person asked for; or a broken one once more.
+  // Which seeds: the test's own, or those that VTR_SEEDS names; or one that a person asked for;
+  // or a broken one once more.
   enum class kind_of : std::uint8_t { all, asked_for, again };
-  search_at_work(kind_of what, std::uint64_t first, std::uint64_t count, run_function run)
-      : run_(std::move(run)), first_(first), count_(count), what_(what) {}
+  search_at_work(kind_of what, seed_range seeds, run_function run)
+      : run_(std::move(run)), seeds_(seeds), what_(what) {}
+
+  // Before work(), for the seeds that VTR_SEEDS names. `adds`: the last line of a good report.
+  void is_asked_range(std::string adds) {
+    in_range_ = true;
+    adds_ = std::move(adds);
+  }
+  // The same, for those after the broken one of `before`, whose wait() has returned: its runs
+  // count here too. `briefly`: a story is told by its first line alone.
+  void goes_on_after(search_at_work& before, bool briefly) {
+    in_range_ = after_broken_ = true;
+    briefly_ = briefly;
+    kinds_ = std::move(before.kinds_);
+    result_.runs = before.result_.runs;
+    result_.seen = before.result_.seen;
+  }
 
   // Makes the runs, on a thread of its own. It does not come back from one that breaks a rule.
   // Not noexcept, nor is anything between here and the test: an exception that finds no
@@ -118,21 +167,25 @@ public:
   // would destroy the test's pools below tasks that use them, and the panic of a pool would
   // hide it.
   void work() {
-    for (std::uint64_t made = 0; made < count_; ++made) {
-      in_run = {.now = true, .seed = first_ + made};
+    for (std::uint64_t seed = seeds_.first;; ++seed) {
+      in_run = {.now = true, .seed = seed, .last = in_range_ ? seeds_.last : 0};
       began_ = std::chrono::steady_clock::now();
-      run_(first_ + made, *this);
+      run_(seed, *this);
       in_run = {};
+      if (seed == seeds_.last) // which may be the last number there is
+        break;
     }
     result_.different = kinds_.size();
-    if (what_ == kind_of::all && !asked_) {
+    if (after_broken_) {
+      // Its search says how many broke.
+    } else if (what_ == kind_of::all && !asked_) {
       result_.broken_rule = "a run asks for something";
       print(line("%llu runs, and none asked for anything: no must() was reached, no turn of the "
                  "loop and so no always(). (A CHECK that holds is not seen here: write it as a "
                  "must().)\n",
                  wide(result_.runs)));
     } else if (what_ != kind_of::again) {
-      print(what_ == kind_of::all ? good_report() : good_seed_report());
+      print(what_ == kind_of::all ? good_report() + adds_ : good_seed_report());
     }
     hand_over();
   }
@@ -209,6 +262,8 @@ private:
     here = nullptr; // a second broken rule cannot come, and a check of the search's own may
     ++result_.runs;
     result_.different = kinds_.size();
+    if (briefly_)
+      story.resize(story.find('\n') + 1);
     if (what_ == kind_of::again)
       result_.story = std::move(story);
     else
@@ -224,7 +279,7 @@ private:
     return line("seed %llu %s. No other was run (VTR_SEED), so this says nothing "
                 "of them.\nIf a search named this seed, something outlives a run: a static, a "
                 "global, what std::ref shares.\n",
-                wide(first_), asked_ ? "keeps every rule" : "reached no must() and no run()");
+                wide(seeds_.first), asked_ ? "keeps every rule" : "reached no must() and no run()");
   }
   [[nodiscard]] std::string good_report() const {
     std::string text =
@@ -251,8 +306,12 @@ private:
   }
 
   const run_function run_;
-  const std::uint64_t first_, count_;
+  const seed_range seeds_;
   const kind_of what_;
+  bool in_range_ = false;     // VTR_SEEDS named the seeds
+  bool after_broken_ = false; // one of them before these broke a rule
+  bool briefly_ = false;
+  std::string adds_;
   std::set<std::uint64_t> kinds_;
   std::uint64_t untouched_ = 0;                 // the kind of a run in which nothing was told
   bool comparable_ = false;                     // some run told something
@@ -296,6 +355,94 @@ std::optional<found> finish(const std::shared_ptr<search_at_work>& work,
   return result;
 }
 
+// `run`, which `work` keeps for as long as a run of it may stay.
+run_function run_of(const std::shared_ptr<search_at_work>& work) {
+  return [work](std::uint64_t seed, searching& s) { work->run_once(seed, s); };
+}
+
+void say(found& result, const std::string& text) {
+  std::fputs(text.c_str(), stdout);
+  std::fflush(stdout);
+  result.story += text;
+}
+
+// Makes the broken run of `work`, told in `result`, once more, and says when that is another.
+// Whether the second has ended.
+bool once_more(const std::shared_ptr<search_at_work>& work, found& result) {
+  // It may wait for ever: for a lock that the broken run holds, say.
+  const auto limit = std::chrono::seconds(3) + 20 * work->took();
+  const std::uint64_t seed = *result.broken_seed;
+  const std::optional<found> same =
+      finish(std::make_shared<search_at_work>(search_at_work::kind_of::again,
+                                              seed_range{seed, seed}, run_of(work)),
+             limit);
+  if (!same)
+    say(result, "Run once more, this seed does not end: something outlives a run (a lock that the "
+                "broken one holds, a static, a global), and VTR_SEED may not show this story.\n");
+  else if (*same)
+    say(result, "Run once more, this seed keeps every rule: something outlives a run (a static, a "
+                "global, what std::ref shares), and VTR_SEED may not show this story.\n");
+  else if (same->story != result.story)
+    say(result, "Run once more, this seed has another story: something outlives a run (a static, "
+                "a global, what std::ref shares), and VTR_SEED may not show this one.\n");
+  return same.has_value();
+}
+
+constexpr int stories = 3; // of a range, told whole
+// Broken seeds after which a range stops: each keeps a thread and its memory.
+constexpr int most_broken = 100;
+
+// Runs all of `asked`, on past the seeds that break a rule. `ended`: as once_more() says.
+found search_range(const seed_range& asked, std::uint64_t own, run_function run, bool& ended) {
+  using enum search_at_work::kind_of;
+  auto work = std::make_shared<search_at_work>(all, asked, std::move(run));
+  const run_function same_run = run_of(work);
+  work->is_asked_range(line("They were the seeds %llu to %llu (VTR_SEEDS), not the test's own, 1 "
+                            "to %llu.\n",
+                            wide(asked.first), wide(asked.last), wide(own)));
+  found whole;
+  std::string seeds, rest;
+  int broken = 0;
+  for (;;) {
+    found part = *finish(work, std::nullopt);
+    whole.runs = part.runs;
+    whole.different = part.different;
+    whole.seen = part.seen;
+    if (!part.broken_seed) {
+      whole.story += part.story;
+      if (broken == 0)
+        whole.broken_rule = part.broken_rule;
+      break;
+    }
+    const std::uint64_t seed = *part.broken_seed;
+    if (++broken <= stories)
+      ended = once_more(work, part);
+    whole.story += part.story;
+    if (broken == 1) {
+      whole.broken_seed = seed;
+      whole.broken_rule = part.broken_rule;
+    }
+    seeds += (broken == 1 ? "" : ", ") + std::to_string(seed);
+    if (seed == asked.last)
+      break;
+    if (!ended || broken == most_broken) {
+      rest = line("It stopped there, for %s. The seeds after it: VTR_SEEDS=%llu-%llu\n",
+                  ended ? "each of them keeps its memory until the program ends"
+                        : "what does not end may hold up the next one",
+                  wide(seed + 1), wide(asked.last));
+      break;
+    }
+    auto next = std::make_shared<search_at_work>(all, seed_range{seed + 1, asked.last}, same_run);
+    next->goes_on_after(*work, broken >= stories);
+    work = std::move(next);
+  }
+  if (broken != 0)
+    say(whole, line("VTR_SEEDS=%llu-%llu: %llu runs, and %d broke a rule: %s\n", wide(asked.first),
+                    wide(asked.last), wide(whole.runs), broken, seeds.c_str()) +
+                   rest);
+  return whole;
+}
+
 } // namespace
 
 void add_to_panics(const char* text) noexcept { in_run.panics_add = text; }
@@ -308,37 +455,24 @@ found search(std::uint64_t seeds, run_function run) {
     vtr::panic("sim::search: no seed to run, so nothing would be tried");
   using enum search_at_work::kind_of;
   const std::optional<std::uint64_t> one = seed_asked_for();
-  const auto work = one ? std::make_shared<search_at_work>(asked_for, *one, 1, std::move(run))
-                        : std::make_shared<search_at_work>(all, 1, seeds, std::move(run));
+  const std::optional<seed_range> range = range_asked_for();
+  if (one && range)
+    vtr::panic("VTR_SEED and VTR_SEEDS are both set: one seed with its whole story, or a range?");
   vtr::testing::takes_checks = &taker;
   take_signal();
-  found result = *finish(work, std::nullopt);
-  bool runs_on = false; // the second run of a broken seed
-  if (result.broken_seed && !one) {
-    // It may wait for ever: for a lock that the broken run holds, say.
-    const auto limit = std::chrono::seconds(3) + 20 * work->took();
-    const std::optional<found> same =
-        finish(std::make_shared<search_at_work>(
-                   again, *result.broken_seed, 1,
-                   [work](std::uint64_t seed, searching& s) { work->run_once(seed, s); }),
-               limit);
-    runs_on = !same;
-    const char* text = "";
-    if (runs_on)
-      text = "Run once more, this seed does not end: something outlives a run (a lock that the "
-             "broken one holds, a static, a global), and VTR_SEED may not show this story.\n";
-    else if (*same)
-      text = "Run once more, this seed keeps every rule: something outlives a run (a static, a "
-             "global, what std::ref shares), and VTR_SEED may not show this story.\n";
-    else if (same->story != result.story)
-      text = "Run once more, this seed has another story: something outlives a run (a static, "
-             "a global, what std::ref shares), and VTR_SEED may not show this one.\n";
-    std::fputs(text, stdout);
-    std::fflush(stdout);
-    result.story += text;
+  bool ended = true; // the second run of a broken seed
+  found result;
+  if (range) {
+    result = search_range(*range, seeds, std::move(run), ended);
+  } else {
+    const auto work = std::make_shared<search_at_work>(
+        one ? asked_for : all, one ? seed_range{*one, *one} : seed_range{1, seeds}, std::move(run));
+    result = *finish(work, std::nullopt);
+    if (result.broken_seed && !one)
+      ended = once_more(work, result);
   }
   give_signal_back();
-  if (!runs_on) // else its checks are still for nobody else
+  if (ended) // else its checks are still for nobody else
     vtr::testing::takes_checks = nullptr;
   under_way = false;
   return result;

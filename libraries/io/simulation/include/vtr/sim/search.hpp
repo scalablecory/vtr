@@ -12,7 +12,11 @@
 // no run did either has asked for nothing, and fails.
 //
 // VTR_SEED=6 in the environment runs seed 6 alone and prints its whole story; the program
-// ends when it holds anything but a seed.
+// ends when it holds anything but a seed. VTR_SEEDS=301-30000 runs those seeds instead of the
+// test's own, and goes on after one that breaks a rule: it tells the first three stories, one
+// line for each further seed, and at the end the list of them. It stops at 100, for each keeps
+// its thread and its memory, and where a repeat does not end. A panic still ends the program,
+// and names the seeds that are left. `found` then has the first broken seed and counts all runs.
 //
 // A seed that breaks a rule is run once more, to see that it does the same again. When it
 // does not, something outlives a run, and the report says so: a static in the test, a global,

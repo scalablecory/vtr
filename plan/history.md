@@ -8,6 +8,22 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## M5 declared (2026-12-28)
+
+- M5 (the hello-web showcase) declared by Claude: phases 11 and 11b closed 2026-12-27 and
+  12g 2026-12-28, hello-web serves the dashboard on every host it builds for, and the
+  complete last-line run `20261228-082157-3346587-15ead4` (3585 s of 3600) passed every
+  stage at the tree (it also stands for M4's, whose last-line validation the owner moved
+  to once M5 is done).
+- The three fixes before that run: the console-stall demo's timing under load, QEMU user
+  mode's abort line in a captured child's stderr, and a standalone configure killed at
+  its share deadline (`4b8c87f0e`); recorded in `plan/tools.md`.
+- `tools/ci.sh status last-line` still names stages whose units the run's shares left
+  (tidy, linux-asan, linux-clang, interop-runner, the fuzz build, release and packages,
+  a few QEMU and aarch64 groups): completed last-line runs at the same tree add them to
+  the ledgers, so further runs follow with the tree unchanged.
+- M5b (phase 12i) is next.
+
 ## Phase 12g, the hello-web showcase, done (2026-12-28)
 
 2026-12-28: phase 12g (the hello-web showcase) done: its last items (what a live

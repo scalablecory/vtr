@@ -754,7 +754,7 @@ class InteropAndSlowest(unittest.TestCase):
 
 
 class Precheck(unittest.TestCase):
-    def precheck(self, component='tcp', failing=(), changed=()):
+    def precheck(self, component='tcp', failing=(), changed=(), tree=False):
         """(status, output, the labels of what ran)."""
         ran = []
 
@@ -790,7 +790,8 @@ class Precheck(unittest.TestCase):
         with patch.object(early_checks, 'side_by_side', side_effect=scripts), \
                 patch.object(early_checks, 'tidy', side_effect=tidy), \
                 patch.object(early_checks, 'frames', side_effect=frames), \
-                patch.object(early_checks, 'left_lines', return_value=['x: y']), \
+                patch.object(early_checks, 'left_lines', side_effect=lambda n, d, c, looked: [
+                    *looked.left, 'x: y']), \
                 patch.object(gate, 'unjudged_entries', side_effect=lambda mark: [
                     mark + ' entries'] if 'entries' in failing else []), \
                 patch.object(check, 'tidy_units', side_effect=lambda files: [
@@ -809,27 +810,61 @@ class Precheck(unittest.TestCase):
                 patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(gate, 'changed_since_main', return_value=set(changed)), \
                 contextlib.redirect_stdout(out):
-            status = gate_checks.cmd_precheck(argparse.Namespace(component=component))
+            status = gate_checks.cmd_precheck(argparse.Namespace(component=component, tree=tree))
         return status, out.getvalue(), ran
 
-    ALL = ['lint', 'precheck docs', 'precheck indexes', 'precheck plan', 'precheck decisions',
-           'precheck release', [], ('tidy', 0), ('frames', 'tcp'), 'qemu-cortex-m',
-           'qemu-riscv32']
+    ALL = ['lint', 'precheck docs', 'precheck plan', 'precheck release', [], ('tidy', 0),
+           ('frames', 'tcp'), 'qemu-cortex-m', 'qemu-riscv32']
+    CHANGED = ['libraries/net/tcp/src/a.cpp', 'libraries/net/ip/src/a.cpp', 'a.md']
 
     def test_every_check_runs(self):
-        status, out, ran = self.precheck(changed=[
-            'libraries/net/tcp/src/a.cpp', 'libraries/net/ip/src/a.cpp', 'a.md'])
-        of_deps = ['precheck ' + one for one in (
-            'boards', 'test cases that matrices quote', 'whole-tree source checks', 'dependencies')]
+        status, out, ran = self.precheck(changed=self.CHANGED)
         self.assertEqual((status, ran), (0, [
-            *self.ALL[:5], *of_deps, 'precheck release', ['libraries/net/tcp/src/a.cpp'],
-            *self.ALL[7:]]))
+            *self.ALL[:3], 'precheck whole-tree source checks', 'precheck dependencies',
+            'precheck release', ['libraries/net/tcp/src/a.cpp'], *self.ALL[5:]]))
         self.assertEqual(self.scripts['release'][-2:], ['--only', 'tcp'])
         self.assertIn('[skip] nothing to look at: usage guides (no file that it reads changed); ',
                       out)
         self.assertIn('; headers alone (no changed public header)\nnot looked at here, and a gate '
-                      'does:\n    x: y\nprecheck tcp: passed what it looked at, which is no gate: '
+                      'does:\n    what judges the whole tree (indexes, decisions, boards, test '
+                      'cases that matrices quote): tools/check.py precheck --tree\n    x: y\n'
+                      'precheck tcp: passed what it looked at, which is no gate: '
                       'see the lines above\n', out)
+
+    TREE = ['precheck ' + one for one in early_checks.TREE]
+
+    def test_with_tree_what_judges_the_whole_tree_runs_too(self):
+        _, out, ran = self.precheck(changed=self.CHANGED, tree=True)
+        self.assertEqual([one for one in ran if one in self.TREE], self.TREE)
+        self.assertNotIn('precheck --tree', out)
+
+    def test_tree_alone_runs_that_and_nothing_of_a_component(self):
+        status, out, ran = self.precheck(None, changed=self.CHANGED, tree=True)
+        self.assertEqual((status, ran), (0, self.TREE))
+        self.assertIn('precheck --tree: passed; of a component it says nothing', out)
+        status, out, ran = self.precheck(None, changed=['a.md'], tree=True)
+        self.assertEqual((status, ran), (0, self.TREE[:2]))
+        self.assertIn('[skip] nothing to look at: boards (no file that it reads changed); test ',
+                      out)
+        self.assertNotIn('usage guides', out)
+        status, out, _ = self.precheck(None, failing=self.TREE[1:2], tree=True)
+        self.assertEqual((status, 'precheck --tree: FAILED (decisions)' in out), (1, True))
+
+    def test_without_a_component_or_tree_it_is_refused_and_says_both(self):
+        status, out, ran = self.precheck(None)
+        self.assertEqual((status, ran), (check.DID_NOT_RUN, []))
+        self.assertIn('tools/check.py precheck COMPONENT', out)
+        self.assertIn('tools/check.py precheck --tree', out)
+
+    def test_the_guides_are_left_to_the_release_check_when_there_is_one(self):
+        guide = 'libraries/net/tcp/USAGE.md'
+        _, _, ran = self.precheck(changed=[guide])
+        self.assertIn('precheck release and usage guides', ran)
+        self.assertNotIn('precheck usage guides', ran)
+        self.assertEqual(self.scripts['release and usage guides'][-3:],
+                         ['--only', 'tcp', '--guides'])
+        _, _, ran = self.precheck('app', changed=[guide])
+        self.assertIn('precheck usage guides', ran)
 
     def test_a_name_given_twice_is_looked_at_once(self):
         _, out, ran = self.precheck('tcp,tcp')

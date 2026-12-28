@@ -295,7 +295,10 @@ def cmd_precheck(args):
     (tools/lint/detail_names.py); the budgets of the coroutine frames; and the link probe on the
     two 32-bit presets. All run, whatever fails. Its last lines say what there was nothing to look
     at for, and name each other step of the gate that the change needs, with its command. A note
-    says when images have a change of the branch that no footprint diff showed."""
+    says when images have a change of the branch that no footprint diff showed. What judges the
+    whole tree (early_checks.TREE) is made with --tree, which needs no component."""
+    if args.component is None:
+        return tree_checks() if args.tree else precheck_what()
     names = list(dict.fromkeys(n for n in args.component.split(',') if n))
     dirs = gate.gated_dirs(names)
     missing = [n for n in names if not dirs[n]]
@@ -303,7 +306,7 @@ def cmd_precheck(args):
         print('\n'.join(['[FAIL] no component %s' % ', '.join(repr(n) for n in missing or [''])] + [
             line for n in missing for line in gate.tool_tests(n)]))
         return check.DID_NOT_RUN
-    looked = early_checks.Looked()
+    looked = early_checks.Looked(tree=args.tree)
     failed = prechecks(names, dirs, gate.main_name(), False, any(
         n not in check.hosted_components() and dirs[n].startswith(('libraries/', 'hal/'))
         for n in names), looked=looked)
@@ -325,6 +328,27 @@ def cmd_precheck(args):
     print('precheck %s: %s' % (','.join(names), 'FAILED (%s)' % ', '.join(failed) if failed else
                                'passed what it looked at, which is no gate: see the lines above'))
     return 1 if failed else 0
+
+
+def precheck_what():
+    print('[FAIL] precheck of what? tools/check.py precheck COMPONENT[,COMPONENT...], or '
+          'tools/check.py precheck --tree for what judges the whole tree')
+    return check.DID_NOT_RUN
+
+
+def tree_checks():
+    """`precheck --tree`: the checks of early_checks.TREE that read a changed file, and nothing
+    of a component."""
+    looked = early_checks.Looked()
+    every = [*early_checks.FIRST, *early_checks.of_deps(gate.changed_since_main(), looked)]
+    failed = early_checks.side_by_side([one for one in every if one[0] in early_checks.TREE])()
+    nothing = [one for one in looked.nothing if one[0] in early_checks.TREE]
+    if nothing:
+        print('[skip] nothing to look at: ' + '; '.join('%s (%s)' % one for one in nothing))
+    print('precheck --tree: ' + ('FAILED (%s)' % ', '.join(failed) if failed else
+                                 'passed; of a component it says nothing: tools/check.py '
+                                 'precheck COMPONENT'))
+    return int(bool(failed))
 
 
 def other_components(names):
@@ -354,6 +378,7 @@ def prechecks(names, dirs, base, fix, probe, gated=(), looked=None):
     scripts = list(early_checks.FIRST)
     if 'deps' in here:
         scripts += early_checks.of_deps(gate.changed_since_main(), looked)
+    scripts = looked.without_tree(scripts)
     if headers:  # of the whole tree: the other name is in another component
         scripts.append(('detail names', ['tools/lint/detail_names.py']))
     checked = [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/'))]
@@ -362,8 +387,8 @@ def prechecks(names, dirs, base, fix, probe, gated=(), looked=None):
             print('[skip] release %s: a component in %s/ has no such step' % (
                 n, dirs[n].split('/')[0]))
     if checked:
-        scripts.append(('release', ['tools/check-release/check_release.py', 'build/linux-gcc',
-                                    '--only', *checked]))
+        scripts = early_checks.with_guides(scripts, ('release', [
+            'tools/check-release/check_release.py', 'build/linux-gcc', '--only', *checked]))
     # Those that read a build tree run beside the builds below, so no configure is left for these.
     trees = ['linux-gcc', *(PROBE_32_BIT if probe else ())]
     trees += [p for p in early_checks.FRAMES_PRESETS if p not in trees and

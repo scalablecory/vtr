@@ -42,9 +42,10 @@ def entry(**kw):
 
 class Environment(unittest.TestCase):
     def test_no_mutant_is_judged_by_one_seed_of_a_search(self):
-        with unittest.mock.patch.dict(os.environ, VTR_SEED='7', KEPT='yes'):
+        with unittest.mock.patch.dict(os.environ, VTR_SEED='7', VTR_SEEDS='7-9', KEPT='yes'):
             env = oracle.oracle_env()
-        self.assertEqual((env.get('VTR_SEED'), env['KEPT']), (None, 'yes'))
+        self.assertEqual((env.get('VTR_SEED'), env.get('VTR_SEEDS'), env['KEPT']),
+                         (None, None, 'yes'))
 
 
 class Verdicts(unittest.TestCase):

@@ -242,6 +242,114 @@ TEST_CASE("asked: VTR_SEED takes the first number and the last, good or bad") {
     }
 }
 
+// --- VTR_SEEDS
+
+namespace {
+// What a search of `own` seeds found, in a child with VTR_SEEDS=`range`, or its panic.
+template <class Test>
+std::string with_seeds(const char* range, Test test, std::uint64_t own = 5) {
+  return dies([&] {
+           testing::limit_child(20);
+           set_seeds(range);
+           const auto found = sim::search(own, test);
+           std::fprintf(stderr, "%d runs, %d differ, %d messages, first %d by \"%s\"\n%s",
+                        static_cast<int>(found.runs), static_cast<int>(found.different),
+                        static_cast<int>(found.seen.messages), static_cast<int>(broken_seed(found)),
+                        found.broken_rule.c_str(), found.story.c_str());
+           std::abort();
+         })
+      .second;
+}
+} // namespace
+
+TEST_CASE("asked: a VTR_SEEDS that is no range ends the program and is named") {
+  for (const char* const range :
+       {"7", "7-", "-7", "-", "9-7", "a-7", "7-b", "7-8-9", "7 - 9", "1-18446744073709551616"}) {
+    const std::string text =
+        with_seeds(range, [](sim::test_bench& bench) { bench.must(false, "never"); });
+    CHECK(holds(text, "VTR_SEEDS is \"" + std::string(range) + "\", which is no range of seeds"));
+  }
+  const auto [aborted, text] = dies([] {
+    testing::limit_child(20);
+    set_seed("7");
+    set_seeds("7-9");
+    (void)sim::search(5, [](sim::test_bench& bench) { bench.must(false, "never"); });
+  });
+  CHECK(aborted);
+  CHECK(holds(text, "VTR_SEED and VTR_SEEDS are both set"));
+}
+
+TEST_CASE("asked: with VTR_SEEDS a good range is run whole, and the report says which it was") {
+  const std::string text = with_seeds("301-350", [](sim::test_bench& bench) {
+    bench.note("{}", bench.seed());
+    bench.must(bench.seed() >= 301 && bench.seed() <= 350, "in the range");
+  });
+  CHECK(holds(text, "50 runs, 50 differ, 0 messages, first 0 by \"\"\n"
+                    "50 runs, no rule broken. 50 of them differ.\n"));
+  CHECK(holds(text, "They were the seeds 301 to 350 (VTR_SEEDS), not the test's own, 1 to 5.\n"));
+  CHECK(holds(with_seeds("301-302", [](sim::trial&) {}),
+              "first 0 by \"a run asks for something\"\n2 runs, and none asked for anything"));
+}
+
+TEST_CASE("asked: with VTR_SEEDS each seed that breaks a rule is told, three of them whole") {
+  const std::string text = with_seeds("11-50", [](sim::test_bench& bench) {
+    club c(bench);
+    c.run(1);
+    bench.note("{}", bench.seed());
+    bench.must(bench.seed() % 10 != 0, "never by {}", bench.seed());
+  });
+  CHECK(holds(text, "40 runs, 36 differ, 36 messages, first 20 by \"never by 20\"\n"));
+  CHECK_EQ(count(text, "Ann -> Bob"), 3u);
+  for (const char* const seed : {"20", "30", "40"})
+    CHECK(holds(text, "\nAgain: VTR_SEED=" + std::string(seed) + "\n"));
+  CHECK(holds(text, "\nAgain: VTR_SEED=40\nseed 50 breaks the rule \"never by 50\"\n"
+                    "VTR_SEEDS=11-50: 40 runs, and 4 broke a rule: 20, 30, 40, 50\n"));
+  CHECK(lacks(text, "It stopped there"));
+  CHECK(lacks(text, "no rule broken"));
+  // A good seed after the last bad one adds nothing to the text.
+  const std::string one =
+      with_seeds("1-9", [](sim::trial& trial) { trial.must(trial.seed() != 4, "never four"); });
+  CHECK(holds(one, "9 runs, 1 differ, 0 messages, first 4 by \"never four\"\n"));
+  CHECK(holds(one, "\nVTR_SEEDS=1-9: 9 runs, and 1 broke a rule: 4\n"));
+  CHECK(lacks(one, "no rule broken"));
+}
+
+TEST_CASE("asked: with VTR_SEEDS it stops at 100 broken seeds, and names the rest") {
+  const std::string text =
+      with_seeds("1-1000", [](sim::trial& trial) { trial.must(trial.seed() < 7, "small"); });
+  CHECK(holds(text, "106 runs, "));
+  CHECK(holds(text, ": 106 runs, and 100 broke a rule: 7, 8, "));
+  CHECK(holds(text, ", 106\nIt stopped there, for each of them keeps its memory until the program "
+                    "ends. The seeds after it: VTR_SEEDS=107-1000\n"));
+}
+
+TEST_CASE("asked: with VTR_SEEDS it stops at a seed whose repeat does not end") {
+  static std::mutex global;
+  const std::string text = with_seeds("1-9", [](sim::test_bench& bench) {
+    const std::lock_guard held(global);
+    bench.must(bench.seed() != 2, "never two");
+  });
+  CHECK(holds(text, "Run once more, this seed does not end: "));
+  CHECK(holds(text, "VTR_SEEDS=1-9: 2 runs, and 1 broke a rule: 2\nIt stopped there, for what does "
+                    "not end may hold up the next one. The seeds after it: VTR_SEEDS=3-9\n"));
+}
+
+TEST_CASE("asked: with VTR_SEEDS the last number there is ends the range, and a panic names it") {
+  const char* const range = "18446744073709551614-18446744073709551615";
+  CHECK(holds(with_seeds(range, [](sim::trial& trial) { trial.must(true, "fine"); }),
+              "2 runs, 1 differ, "));
+  CHECK(holds(with_seeds(range, [](sim::trial& trial) { trial.must(false, "never"); }),
+              ": 2 runs, and 2 broke a rule: 18446744073709551614, 18446744073709551615\n"));
+  const auto panics_at = [](std::uint64_t seed) {
+    return with_seeds("3-9", [seed](sim::trial& trial) { VTR_ASSERT(trial.seed() != seed); });
+  };
+  // This one first: on Windows a later child runs the case from its start, with no text for the
+  // calls before its own, and the other check would then print the words that this one looks for.
+  CHECK(lacks(panics_at(9), "the seeds after it"));
+  CHECK(holds(panics_at(5), "in the run of seed 5: VTR_SEED=5\n"
+                            "the seeds after it: VTR_SEEDS=6-9\n"));
+}
+
 // --- the same seed, another run
 
 TEST_CASE("asked: a static that makes the same seed another run is told") {

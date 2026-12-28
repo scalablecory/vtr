@@ -621,11 +621,16 @@ def test_units(preset, select, only=None):
                 definer = os.path.dirname(f)
                 break
             n = nodes[n].get('parent')
-        paths = [a for a in t.get('command', []) if a.startswith('/') and not a.startswith('/usr/')
+        cmd = t.get('command', [])
+        paths = [a for a in cmd if a.startswith('/') and not a.startswith('/usr/')
                  and not a.startswith('/proc')]
+        # Only a test that runs Python executes tools/*.py: a change to a tool then
+        # invalidates the tests that run one, not every binary or compiler test.
+        python = any(a.endswith('.py') for a in cmd) or (
+            bool(cmd) and os.path.basename(cmd[0]).startswith('python'))
         fp = sha(dependency_fingerprint(t, bdir, definer, dir_fingerprint, stat_of),
-                 t.get('command'), t.get('properties'), [(a, stat_of(a)) for a in paths],
-                 tools_python_fp(), scope.CURRENT,
+                 cmd, t.get('properties'), [(a, stat_of(a)) for a in paths],
+                 tools_python_fp() if python else None, scope.CURRENT,
                  dir_fingerprint(definer) if definer and definer != ROOT else None)
         units.append((t['name'], fp))
     return units

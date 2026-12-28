@@ -127,8 +127,9 @@ no coroutine frames (`world::run` drives the task it is given; it is not a corou
 
 - **A search says nothing of the seeds that it did not run,** and its runs are only as
   different as the test makes them: read "N of them differ" and in how many each event
-  came. With `VTR_SEED` set it runs that seed alone, and says so. A search in which no run
-  reached a `must()` or turned the loop fails; a `CHECK` that holds is not seen.
+  came. With `VTR_SEED` set it runs that seed alone, and with `VTR_SEEDS=301-30000` those
+  instead of its own, and says so. A search in which no run reached a `must()` or turned
+  the loop fails; a `CHECK` that holds is not seen.
 - **What a test's function refers to outlives a broken run.** The run stays where it
   stopped, so a search is given copies, or objects that live as long as the program. A
   pool is made in the test's function: one that is outside and lent to it panics as a leak

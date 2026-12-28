@@ -503,7 +503,6 @@ class Chosen(unittest.TestCase):
                     mock.patch.object(check_release.registry, 'header_sets', return_value=()),
                     mock.patch.object(check_release, 'read_presets', return_value=presets),
                     mock.patch.object(check_release, 'cmake_tests_presets', return_value=set()),
-                    mock.patch.object(check_release, 'test_sources', return_value={}),
                     mock.patch.object(check_release, 'usage_findings', return_value=[]),
                     mock.patch.object(check_release, 'exemplar_findings', return_value=[]),
                     mock.patch.object(check_release.usage_current, 'Branch'),
@@ -544,16 +543,57 @@ class Chosen(unittest.TestCase):
         self.assertIn('check_release: 2 checked, 0 failed', out)
         self.assertEqual(self.scopes, ['lib', 'win'])
 
+    def test_the_guides_are_checked_with_what_was_read_of_the_presets(self):
+        for guides, status in ((0, 0), (1, 1)):
+            with mock.patch.dict(sys.modules, usage=mock.Mock(check=mock.Mock(
+                    return_value=guides))):
+                self.assertEqual(self.run_main('win')[0], 0)
+                sys.modules['usage'].check.assert_not_called()
+                with mock.patch.object(check_release.argparse.ArgumentParser, 'parse_args',
+                                       self.with_guides):
+                    self.assertEqual(self.run_main('win')[0], status)
+                (presets,), _ = sys.modules['usage'].check.call_args
+                self.assertEqual(sorted(presets.components), ['harness', 'lib', 'win'])
+
+    @staticmethod
+    def with_guides(parser):
+        args, _ = parser.parse_known_args([*sys.argv[1:], '--guides'])
+        return args
+
     def test_the_case_counts_of_windows_tests_are_read_too(self):
-        def sources(preset):
-            if preset == 'linux-gcc':
-                return {'lib_test': ['a'], 'script': None}
-            return {'win_test': ['b'], 'lib_test': ['c']}
-        with mock.patch.object(check_release.cmake_tests, 'test_sources', side_effect=sources):
-            self.assertEqual(check_release.test_sources(), {'lib_test': ['a'], 'win_test': ['b']})
-        unread = check_release.cmake_tests.Unsupported('x')
-        with mock.patch.object(check_release.cmake_tests, 'test_sources', side_effect=unread):
-            self.assertEqual(check_release.test_sources(), {})
+        def interpret(preset):
+            it = check_release.cmake_tests.Interp({})
+            here = {'linux-gcc': {'lib_test': ['a'], 'script': None},
+                    'windows-clang': {'win_test': ['b'], 'lib_test': ['c']},
+                    'linux-fuzz': {'fuzz_test': ['d']}}
+            if preset not in here:
+                raise check_release.cmake_tests.Unsupported('x')
+            for name, sources in here[preset].items():
+                it.top['tests'].append(name)
+                it.commands[name] = name
+                it.words[name], it.sources[name] = [], sources
+            return it
+        with mock.patch.object(check_release, 'ProcessPoolExecutor', Here), \
+                mock.patch.object(check_release.cmake_tests, 'interpret', interpret), \
+                mock.patch.object(check_release.cmake_tests, 'ctest_names', return_value=None), \
+                mock.patch.object(check_release.cmake_tests, 'manifest_of', return_value=[]):
+            self.assertEqual(
+                check_release.read_presets(('linux-gcc', 'windows-clang', 'linux-fuzz')).sources,
+                {'lib_test': ['a'], 'win_test': ['b']})
+            self.assertEqual(check_release.read_presets(('wasm',)).sources, {})
+
+
+class Here:
+    """A ProcessPoolExecutor that works in this process."""
+
+    def __init__(self, max_workers):
+        self.map = map
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
 
 
 class TestNames(unittest.TestCase):
