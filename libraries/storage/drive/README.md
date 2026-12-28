@@ -303,7 +303,7 @@ tests are the same cases over exFAT.
   beginning is left; blocks that cannot be read.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
-- `drive_unreadable_test` (9 cases): a first block or a sector of the table that cannot be
+- `drive_unreadable_test` (10 cases): a first block or a sector of the table that cannot be
   read, on a drive open and closed; copies that must not be believed.
 - `drive_step_test` (8 cases): each call broken off at each frame. `drive_refused_test` (5
   cases): no pages, and none kept.

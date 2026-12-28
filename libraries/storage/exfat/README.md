@@ -324,7 +324,11 @@ awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
   it: a directory's, with the sets of every file there; a file's own data; the FAT's, of
   which exFAT has one, with the chains in it. The root directory's chain is in the first
   sector of the FAT: without that one the volume does not mount (`io`). It is written when
-  a file whose clusters do not follow each other grows, or the root does.
+  a file whose clusters do not follow each other grows, or the root does. On a drive whose
+  sectors have 4096 bytes, and which reports blocks of 512, a cut write takes its seven
+  neighbours too. The boot region has its copy there also: VolumeDirty is in sector 0, and
+  the backup of it in sector 12, which is another sector of the disk wherever the volume
+  begins.
 - **A torn directory sector hides the file being changed in it until a repair** (points 6
   and 9): exFAT's set checksum makes any partial set invalid. Of cuts that tear the sector
   while a synced log grows, 4 to 11% do this, by how the device tears. Until

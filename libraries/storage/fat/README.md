@@ -322,8 +322,11 @@ The table of capitals is linked with `all_letters` only.
   FAT16. FAT12 keeps its dirty mark there and writes it at each mount and unmount, so a
   cut in that moment can cost the volume on a drive that does not give a torn sector back.
   On a drive whose sectors have 4096 bytes, and which reports blocks of 512, a cut write
-  takes its seven neighbours too: the boot sector of FAT12 and FAT16 lies beside the first
-  FAT, and FAT32's beside FSInfo and its own backup.
+  takes its seven neighbours too. A volume that begins at a multiple of 8 blocks, as most
+  do, then has FAT32's boot sector, FSInfo (1) and the backup (6) in one sector of the
+  disk: a cut while FSInfo is written can cost the volume, as it can with FAT12 and FAT16,
+  whose boot sector lies beside the first FAT. Where the disk reports its blocks as 4096
+  bytes, a volume has sectors of that size and its backup is six of them away.
 - **An old backup boot sector can speak for a disk that is no longer FAT32's**, when
   sector 0 cannot be read. A mount then shows what it finds and writes nothing; only call
   `repair()` for a disk that was FAT32.
