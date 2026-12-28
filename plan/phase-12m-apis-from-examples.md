@@ -1226,9 +1226,10 @@ Each batch of 12l appends its components' items under its own heading below.
 
         | Loops | Where | What to do |
         |---|---|---|
-        | 8 | `netstack` (2 to 20 seeds) | first: the patch has an outage that they miss |
-        | 30 | `ntp` (12), `quic` (6), `http3` (4), `linklocal` (3), `mdns` (2), `neighbors` (2), `http2` (1) | convert: 3 to 200 seeds of a lossy network, most of them few |
-        | 12 | `net-config` (8), `tcp` (3), `net-config-testing` (1) | convert with a `sim::trial`; their machines are fixtures of their own |
+        | 5 | one each of `net-config` and `tcp`, two of `quic`, one of `http3`: the item below | first: they break within 300 seeds |
+        | 8 | `netstack` (2 to 20 seeds) | the patch has an outage that they miss, and that `tcp`'s own tests do not |
+        | 27 | `ntp` (12), `quic` (4), `http3` (3), `linklocal` (3), `mdns` (2), `neighbors` (2), `http2` (1) | convert when somebody is there: those of them that were tried hold for 300 seeds |
+        | 10 | `net-config` (7), `tcp` (2), `net-config-testing` (1) | the same, with a `sim::trial`; their machines are fixtures of their own |
         | 16 | the applications' twins, `hello-web` (6) and six others | keep the few seeds, a run is long; a `sim::trial` for the story |
         | 2 | `network-testing` | its searches end the program at a bad seed; `sim::search` need not |
         | 30 | `block`, `drive`, `exfat`, `fat`, `kept`, `flash`, `partition` | leave: they cut the power at every write, where a seed only makes the bytes |
@@ -1236,6 +1237,28 @@ Each batch of 12l appends its components' items under its own heading below.
 
         And 140 files make a `virtual_clock` by hand, 73 with a loop of their own that ends
         with their task: a `sim::test_bench` is both.
+      - [ ] Five of our loops say more than is so. 19 of them, all over a lossy network,
+        ran in a scratch copy with 300 seeds in place of their 2 to 16 (three of
+        `net-config` with 60; 2026-12-27, g++-14); 14 held. No fault of a library is shown
+        by the five, but for the first it is a question:
+        - [ ] "machine: a cable that loses every tenth frame costs time and nothing else"
+          (`net_config_machine.cpp`, 5 seeds): 22 of 300 end with an exception, the first
+          at seed 6. 18 say "no name server answered" (`dns::config` asks in 2 rounds), 4
+          "this machine has no address". Is that enough patience for one frame in ten?
+        - [ ] "tcp: paced transfers under loss and reordering complete, both ways, every
+          seed" (`tcp_test_pacing.cpp`, 6 seeds): 9 of 300 panic, the first at 43, in the
+          test's own `harness::connect()`. The assertion says that no SYN is there; by
+          reading, the SYN was lost and `front()` reads an empty queue.
+        - [ ] "quic lossy link" (`connection_test.cpp`, 12 seeds) and "quic tls: lossy
+          links" (`tls_test.cpp`, 6): one handshake in 300, seed 101 in both, does not end
+          within the library's 10 s (`handshake_timeout`). In the first, 10 more runs had
+          no corrupt packet, which the test asks for.
+        - [ ] "http3 server: answers_acknowledged..." (`http3_streams_test.cpp`, 16 seeds,
+          30 % loss): 3 of 300 take longer than the test's 10 s after the GOAWAY. Two end
+          after 13.9 and 13.1 s (seeds 72 and 175); in seed 95 the connection ends by its
+          idle timeout of 30 s, with every answer acknowledged and
+          `answers_acknowledged()` still false. Why nothing was sent for 30 s is not
+          known.
       - [ ] A search has no limit in real time: a run that computes for ever ends with the
         test runner's limit, and its seed is not named. 60 s for a run was considered; it
         would be the one answer that depends on the machine.

@@ -492,6 +492,12 @@ Claude's reading, the protocol both leads follow:
   and guide. The simulator's datagram stays yours, and what an empty lease does in
   `receive_from` too. Two patches wait for you in `plan/reviews/` (a netstack test, and
   `tools/ci/run.py`): see the notes.
+- **PC lead, what 300 bad networks find in our own tests** (2026-12-27, 12m's
+  `simulation`, "Five of our loops say more than is so"): `libraries/net/net-config`,
+  `net-config-testing`, `tcp`'s and `dns`' tests, and what their causes need there. In
+  your `quic` and `http3` nothing is changed: their two loops (seed 101 of the handshake,
+  seed 95 of `answers_acknowledged`) are looked into, and what is found goes to
+  `plan/reviews/` with a patch and a line here.
 - **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
   `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
   question to the firmware, a picture on the screen and a keyboard, each from the board
