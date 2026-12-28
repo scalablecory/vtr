@@ -35,6 +35,8 @@ auto checker<V, Job>::chain(std::uint32_t first, std::uint32_t limit, bool sound
     -> task<result<walked>> {
   const layout& geo = v.l_;
   walked w;
+  if constexpr (looks)
+    proof_.passes_lost = proof_.ends_lost = false;
   std::uint32_t prev = 0;
   for (std::uint32_t c = first;;) {
     bool bad = false;
@@ -66,6 +68,8 @@ auto checker<V, Job>::chain(std::uint32_t first, std::uint32_t limit, bool sound
     }
     mark(c);
     ++w.n;
+    if constexpr (looks)
+      (geo.is_eoc(next) ? proof_.ends_lost : proof_.passes_lost) |= is_entry_lost(c);
     if (geo.is_eoc(next))
       co_return w;
     if constexpr (fix)
@@ -139,6 +143,8 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
       continue;
     }
     if ((a & 0x3f) == attr::long_name) {
+      if constexpr (looks) // no answer of holds() rests on a long name
+        continue;
       const std::uint8_t seq = first & 0x3f;
       if (first & 0x40) {
         if (in_lfn) // the previous sequence never reached its short entry
@@ -224,6 +230,9 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
           co_return std::unexpected(n.error());
         w = *n;
         usable = w.n != 0;
+        if constexpr (looks) // its end too: a directory that is older ends sooner
+          if (proof_.passes_lost || proof_.ends_lost)
+            found_by_copy(sn);
       }
       if (!usable) {
         if (fix) {
@@ -240,17 +249,8 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
       continue;
     }
     ++r.files;
-    if constexpr (fix) {
-      if (auto x = co_await settle({p, sn, what}, sound); !x)
-        co_return x;
-    } else if (cl != 0 && what.size != 0) { // what settle() counts, without its repairs
-      auto n = co_await chain(cl, 0, sound);
-      if (!n)
-        co_return std::unexpected(n.error());
-      r.size_mismatches += !n->broken && n->n != clusters_for(what.size);
-    } else {
-      r.size_mismatches += cl != 0 || what.size != 0; // without a size it claims no cluster
-    }
+    if (auto x = co_await settle_or_count({p, sn, what}, sound); !x)
+      co_return x;
   }
   if (in_lfn)
     if (auto x = co_await erase(orphan_run()); !x)
@@ -308,10 +308,28 @@ task<result<check_report>> checker<V, Job>::run() {
     co_return std::unexpected(error::invalid_argument);
   if (fix && (v.ro_ || v.closing_))
     co_return std::unexpected(error::read_only);
+  // Until it has succeeded the volume takes no writes, and may read copies again.
+  struct unfinished {
+    V& of;
+    ~unfinished() {
+      if (fix && of.needs_repair_)
+        of.tells_copy_ = true;
+    }
+  } until_repaired{v};
+  [[maybe_unused]] const bool was_marked = v.set_dirty_flag_;
   if (fix)
     v.require_repair();
   if (auto s = co_await v.sync(); !s)
     co_return std::unexpected(s.error());
+  if constexpr (fix)
+    if (!std::exchange(looked_, true))
+      if (auto s = co_await take_copies(); !s) {
+        // Nothing was written. A volume that was clean is so again after unmount(): left dirty, it
+        // would have the next repair believe that a cut has made the second FAT differ.
+        v.unproven_ = s.error() == error::reads_copy;
+        v.set_dirty_flag_ = v.unproven_ && was_marked;
+        co_return std::unexpected(s.error());
+      }
   // What the mount read as dirty may be in the device's cache only, after a flush that failed.
   if (fix && !v.marked_dirty_) {
     if (auto s = co_await v.set_dirty_flag(true); !s)
@@ -386,13 +404,14 @@ task<result<check_report>> checker<V, Job>::run() {
         const std::uint64_t lba =
             std::uint64_t{geo.reserved} + std::uint64_t{k} * geo.fat_sectors + i;
         const std::byte* s = v.fast(lba, kind::fat, access::read);
-        if (s == nullptr) {
+        if (s == nullptr && !(fix && is_lost(lba))) { // one that is lost differs
           auto x = co_await v.sector(lba, kind::fat, access::read);
-          if (!x)
+          if (x)
+            s = *x;
+          else if (fix || k == 0 || x.error() != error::io)
             co_return std::unexpected(x.error());
-          s = *x;
         }
-        const std::uint64_t h = hash({s, geo.sector_size});
+        const std::uint64_t h = s != nullptr ? detail::hash({s, geo.sector_size}) : ~h0;
         if (k == 0) {
           h0 = h;
         } else if (h != h0) {
@@ -409,15 +428,18 @@ task<result<check_report>> checker<V, Job>::run() {
     }
   r.dirty = v.was_dirty();
   // FSInfo as written (the volume stops trusting it once dirty, but other systems read it).
-  if (geo.fsinfo_sector != 0) {
-    auto s = co_await v.sector(geo.fsinfo_sector, kind::boot, access::read);
-    if (!s)
-      co_return std::unexpected(s.error());
-    const std::uint32_t hint = load_le32(*s + 488);
-    r.fsinfo_stale = hint != 0xffffffffu && hint != r.free_clusters;
-  } else {
+  if (geo.fsinfo_sector == 0) {
     r.fsinfo_stale = v.free_hint() != 0xffffffffu && v.free_hint() != r.free_clusters;
+  } else if (fix && is_lost(geo.fsinfo_sector)) {
+    r.fsinfo_stale = true;
+  } else {
+    auto s = co_await v.sector(geo.fsinfo_sector, kind::boot, access::read);
+    if (!s && (fix || s.error() != error::io))
+      co_return std::unexpected(s.error());
+    const std::uint32_t hint = s ? load_le32(*s + 488) : 0xffffffffu;
+    r.fsinfo_stale = !s || (hint != 0xffffffffu && hint != r.free_clusters);
   }
+  r.unreadable = r.unreadable || v.met_copy_;
   if (fix) {
     v.free_count_ = r.free_clusters;
     v.fsinfo_dirty_ = true;

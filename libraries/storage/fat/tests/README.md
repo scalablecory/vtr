@@ -27,8 +27,8 @@ that run each operation to completion, format, and the disk sizes.
   unchanged; a failing device and a read-only mount.
 - The checker finding a lost cluster, differing FAT copies, a cross-link, a chain into a
   free cluster, a size mismatch, orphan and mis-summed long names, a wrong `..` and a
-  directory loop; reads of a corrupt volume ending with `corrupt`; three flushes per
-  sync.
+  directory loop; reads of a corrupt volume ending with `corrupt`; the flushes
+  of a sync.
 
 ### Interop
 
@@ -77,6 +77,7 @@ with 4. It ends within the reads of one scan of the FAT, and the volume checks c
 And a miss with 4 slots that all hold dirty FAT sectors of a file just removed (FAT32): the
 sync it needs loads FSInfo into the slot already chosen. FSInfo's new free count is on the
 disk before the slot is taken, and after a remount it agrees with the FAT.
+
 ## fat_run_test
 
 `tests/fat_run_test.cpp`: file data that goes between the device and the caller's buffer
@@ -126,6 +127,35 @@ names, 166 changed by repair; 27 cuts on FAT32, 16 clean, 2 with FSInfo stale.
 No cut in the sweep leaves a volume whose repair is refused: the test requires each to
 succeed, with no undecided cluster. The checker finds no cross-link before the repair in
 any of them, and without one there is nothing to decide.
+
+## fat_unreadable_test
+
+`tests/fat_unreadable_test.cpp`: what a cut tore cannot be read until it is written again
+(`memory_device::torn_blocks_fail`). `sim::search` looks for an evening after which a
+camera's card does not open, has lost a photo whose `sync()` had returned, or cannot take
+the next one: 1,000 seeds with FAT16, 60 with FAT32, and 300 and 40 in which the camera is
+switched off four nights in a row while it repairs. In the end both FATs say the same,
+every sector before the files can be read, and `fsck.fat -n` finds nothing where it is
+installed. A photo that only the second FAT knows is given after a check, and each check
+in the search finds it right. Single cases put the bad sector where they want it: FAT32's
+sector 0 (read from the backup, and written again, byte for byte, only when asked for by
+name), one that stays bad (read only, with `io`), another system's (`not_fat`), no backup
+(`io`), FSInfo, and a sector of the FAT that goes bad after the mount.
+
+Not covered, and why: a torn directory or data sector (it has no copy: "Known hazards");
+FAT12's sector 0, and 4096-byte sectors under blocks of 512 (the same).
+
+## fat_copies_test
+
+`tests/fat_copies_test.cpp`: a card with FAT32 and two files, of which one copy is old or
+wrong. After whatever a program does with it (mount, repair, a new file, unmount) both
+files must be there: with a second FAT as the format left it, the first one's sector lost
+for a while and for good; with a card that a PC was writing; and with `ExtFlags` that name
+the second FAT, sector 0 lost. One case has a table of eleven cards, each with the first
+FAT's first sector lost: two are as a cut leaves them and are repaired, nine have one sign
+that no cut leaves, and not a byte of them changes. In one the lost sector takes no write
+either, and the repair does nothing else. The last one exchanges the card under a mounted
+volume, with one read that fails.
 
 ## fat_torn_test
 

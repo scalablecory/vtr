@@ -12,6 +12,8 @@ vtr_test(NAME drive_test SOURCES tests/drive_test.cpp tests/drive_open_test.cpp
 vtr_test(NAME drive_open_exfat_test SOURCES tests/drive_open_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_files_test SOURCES tests/drive_files_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_files_exfat_test SOURCES tests/drive_files_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_flush_test SOURCES tests/drive_flush_test.cpp DEPS drive block fat)
+vtr_test(NAME drive_flush_exfat_test SOURCES tests/drive_flush_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_tree_test SOURCES tests/drive_tree_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_tree_exfat_test SOURCES tests/drive_tree_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_guests_test SOURCES tests/drive_guests_test.cpp DEPS drive block fat)
@@ -23,6 +25,15 @@ vtr_test(NAME drive_theirs_test SOURCES tests/drive_theirs_test.cpp DEPS drive b
 vtr_test(NAME drive_theirs_exfat_test SOURCES tests/drive_theirs_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_sweep_test SOURCES tests/drive_sweep_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_sweep_exfat_test SOURCES tests/drive_sweep_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_unreadable_test SOURCES tests/drive_unreadable_test.cpp DEPS drive block fat)
+vtr_test(NAME drive_unreadable_exfat_test SOURCES tests/drive_unreadable_test.cpp
+  DEPS drive block exfat)
+vtr_test(NAME drive_copies_test SOURCES tests/drive_copies_test.cpp DEPS drive block fat)
+vtr_test(NAME drive_copies_exfat_test SOURCES tests/drive_copies_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_bad_days_test SOURCES tests/drive_bad_days_test.cpp
+  DEPS drive block fat simulation)
+vtr_test(NAME drive_bad_days_exfat_test SOURCES tests/drive_bad_days_test.cpp
+  DEPS drive block exfat simulation)
 vtr_test(NAME drive_changed_test SOURCES tests/drive_changed_test.cpp
   DEPS drive block fat executor simulation)
 vtr_test(NAME drive_changed_exfat_test SOURCES tests/drive_changed_test.cpp
@@ -46,7 +57,8 @@ endforeach()
 foreach(test drive_open_exfat_test drive_files_exfat_test drive_tree_exfat_test
         drive_guests_exfat_test drive_erase_exfat_test drive_theirs_exfat_test
         drive_sweep_exfat_test drive_changed_exfat_test drive_step_exfat_test
-        drive_refused_exfat_test)
+        drive_refused_exfat_test drive_unreadable_exfat_test drive_copies_exfat_test
+        drive_bad_days_exfat_test drive_flush_exfat_test)
   if(TARGET ${test})
     target_compile_definitions(${test} PRIVATE DRIVE_TESTS_EXFAT)
   endif()
@@ -57,6 +69,11 @@ if(VTR_COMPILE_TESTS AND TARGET drive_changed_test)
   set(drive_unusable_flags ${CMAKE_CURRENT_BINARY_DIR}/drive_unusable.flags)
   file(GENERATE OUTPUT ${drive_unusable_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:drive_changed_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  # Never built, and not to be removed: it puts the file in the compile database, where clang-tidy
+  # reads its flags. Without it clang-tidy takes those of the file with the most similar name.
+  add_library(drive_unusable_flags OBJECT EXCLUDE_FROM_ALL tests/drive_unusable.cpp)
+  target_link_libraries(drive_unusable_flags PRIVATE vtr_drive vtr_block vtr_fat vtr_executor)
+  target_compile_definitions(drive_unusable_flags PRIVATE VTR_CASE=0)
   set(drive_unusable_1 "a drive has to know how this device finds a card that was put in")
   set(drive_unusable_2 "this device cannot tell that a card was put in")
   foreach(n RANGE 3)

@@ -44,9 +44,18 @@ task<result<void>> checker<V, Fix>::settle_broken(typename V::scan_state& state)
 }
 
 template <class V, bool Fix>
-task<result<bool>> checker<V, Fix>::unowned(std::uint32_t cluster) {
+bool checker<V, Fix>::knows_unowned(std::uint32_t cluster, bool& out_unowned) noexcept {
+  out_unowned = false;
   if (!v.l_.valid_cluster(cluster) || marked(cluster))
-    co_return false;
+    return true;
+  return knows(cluster, out_unowned);
+}
+
+template <class V, bool Fix>
+task<result<bool>> checker<V, Fix>::unowned(std::uint32_t cluster) {
+  bool is_unowned = false;
+  if (knows_unowned(cluster, is_unowned))
+    co_return is_unowned;
   co_return co_await allocated(cluster);
 }
 
@@ -80,13 +89,18 @@ task<result<std::uint32_t>> checker<V, Fix>::follow(const entry_record& set) {
   std::uint32_t cluster = set.first_cluster;
   for (std::uint32_t count = 1;; ++count) {
     std::uint32_t next = cluster + 1;
-    if (!set.contiguous) {
+    if (!set.contiguous && !knows_next(cluster, next)) {
       auto link = co_await fat_next(cluster);
       if (!link)
         co_return std::unexpected(link.error());
       next = *link;
     }
-    auto more = co_await unowned(next);
+    bool is_unowned = false;
+    result<bool> more = false;
+    if (knows_unowned(next, is_unowned))
+      more = is_unowned;
+    else
+      more = co_await unowned(next);
     if (more && *more && set.contiguous && set.is_dir())
       more = co_await goes_on(cluster, next);
     if (!more)

@@ -520,6 +520,17 @@ class Chosen(unittest.TestCase):
         self.scopes = [c['name'] for c in comps]
         return {}
 
+    def test_a_component_in_place_of_the_build_directory_is_refused_with_the_command(self):
+        for given, advice in (('lib', 'For the component: tools/check.py precheck lib\n'),
+                              ('build/none', 'It is build/PRESET, after cmake --preset PRESET\n')):
+            with mock.patch.object(sys, 'argv', ['x', given]), \
+                    contextlib.redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit) as end:
+                check_release.main()
+            self.assertEqual(end.exception.code, 2)
+            self.assertTrue(err.getvalue().endswith(
+                '%s is no configured build directory. %s' % (given, advice)), err.getvalue())
+
     def test_a_component_of_another_preset_is_checked_by_name(self):
         status, out, checked = self.run_main('win')
         self.assertEqual((status, checked), (0, ['win']))

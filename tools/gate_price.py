@@ -110,13 +110,14 @@ class Times:
     """The seconds of a gate's steps by the records of the checkout `root` and, for what it never
     ran, of the checkouts `others` (by default the repository's; none in a test, whose records
     are in one place), as they would be `now`: (the load, the jobs), with `tidy` clang-tidy at a
-    time."""
+    time. `counted`: {step: its three seconds} of those whose work can be counted, which are taken
+    in place of any record."""
 
-    def __init__(self, root, others=None, now=None, tidy=None):
+    def __init__(self, root, others=None, now=None, tidy=None, counted=None):
         if others is None:
             others = [] if gate_record.WHERE else mutate_times.worktrees(root)
         now, tidy = now or present(), tidy or processors.tidy_jobs()
-        self.own = kept(root, now, tidy)
+        self.own = {**kept(root, now, tidy), **(counted or {})}
         self.built = gate_record.load(root, 'warm.json')  # tools/warm.py's BUILT
         # step: the oldest time that each other checkout kept, and the middle one of the rest.
         # After `check.py warm` the oldest is one of the rest.

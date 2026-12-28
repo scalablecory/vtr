@@ -74,6 +74,9 @@ struct memory_options {
   // Whether a failed flush may lose what it covered. false: the writes stay unflushed, and the
   // next flush covers them. No disk promises that; for a test of something else.
   bool failed_flush_loses = true;
+  // The disk says yes to a flush and to a FUA write, and leaves in its cache what they cover: a
+  // power cut can take that. No contract allows it, and some disks and adapters do it.
+  bool flush_lies = false;
   std::uint64_t seed = 1; // for shuffle_completions, and for what a failed flush loses
 };
 
@@ -493,7 +496,8 @@ private:
       finish_later(s, err(io::error::io_failure));
       return false;
     }
-    destage_completed();
+    if (!opts_.flush_lies)
+      destage_completed();
     finish_later(s, 0);
     return false;
   }
@@ -579,7 +583,7 @@ private:
       if (r.id.pack() != id.pack() || r.completed)
         continue;
       r.completed = true;
-      if (r.through)
+      if (r.through && !opts_.flush_lies)
         destage_completed();
       return;
     }

@@ -19,10 +19,12 @@
 // Every failure is thrown. The kinds go with the codes (drive::error, the volume's error, and
 // partition::error, each with a text for a person in what()):
 //  - io_failure: the device failed (io::raise_block_failure), the volume's `io` and
-//    `writes_lost`, no_medium and was_away;
+//    `writes_lost`, no_medium and was_away; first_block_lost, file_table_lost and copy_unproven,
+//    of a card that has lost a block (repair());
 //  - state_conflict: nothing_known, no_such_partition, needs_repair, closed; the volume's
 //    not_found, exists, read_only;
-//  - malformed_data: lost_table, first_copy_damaged, changed; a damaged table or volume;
+//  - malformed_data: lost_table, first_copy_damaged, changed, beyond_repair; a damaged table or
+//    volume;
 //  - out_of_space: a full volume, and errc::no_buffer_space without memory for opening it;
 //  - invalid_argument: the others, among them a disk that holds something else.
 // What the device throws in find_medium(), and out_of_space for a refused coroutine frame,
@@ -170,6 +172,14 @@ public:
   // medium that it finds, whichever it is: nothing can be known of an exchange there.
   task<void> open(open_options how = {});
 
+  // **For a person who wants to save what is left on a failing card.** Opens the drive until
+  // close(), to be read only, and gives also what an old copy says: the volume whose first block is
+  // lost (first_block_lost), and files whose place in FAT's table is (file_table_lost). **Such a
+  // file's bytes can be another's, and nothing tells which.** Nothing else reads by a copy, and
+  // this never writes. An open drive is closed first, as by close(). The next medium that is put in
+  // is opened as by `open({.read_only = true})`.
+  task<void> open_from_copies();
+
   // Unmounts the volume. When it throws, the drive is closed all the same, and what volume()'s
   // user wrote since the last sync() may be lost: was_away says that it is, and only after a use
   // of volume(). Does nothing on a closed drive.
@@ -180,6 +190,7 @@ public:
   void forget() noexcept {
     VTR_ASSERT(!turns_.taken());
     drop();
+    read_copy_ = false;
   }
 
   // Waits until a card is put in, and tells each one once: the first may be in its place already,
@@ -203,9 +214,14 @@ public:
   // For any_drive only. What is on the medium, of this file system and of `Other`, another
   // `System`. look() closes the drive without a write, and throws what the device and the memory
   // do. `may_be_unreadable`: a medium that is there and fails its reads has no volumes.
+  // `asks_copy`: what a lost first block's copy names counts. Not for who is about to erase.
   template <class Other>
-  task<volumes_there> look(bool may_be_unreadable = false);
-  [[nodiscard]] bool only_reads() const noexcept { return open_ && volume_.read_only(); }
+  task<volumes_there> look(bool may_be_unreadable = false, bool asks_copy = false);
+  // Whether open() was asked for that, or it was open_from_copies(), and which.
+  [[nodiscard]] bool only_reads() const noexcept {
+    return open_ && volume_.read_only() && !only_to_read_;
+  }
+  [[nodiscard]] bool opened_from_copies() const noexcept { return open_ && by_copies_ != nullptr; }
   // Whether the next call would go on with another medium than the one that the drive is open on.
   // That call, with none between, does not ask the device again.
   task<bool> would_go_on();
@@ -223,8 +239,29 @@ public:
 
   // Repairs the volume that is there, whosever it is: **for a person who has said that the card
   // is theirs.** It frees what no file has, cuts a file whose end is broken, and formats nothing.
-  // A drive that is open for reading only throws the volume's read_only.
+  // A drive that open() has opened for reading only throws the volume's read_only.
+  //
+  // **A volume that writes never reads from a copy, and a volume that reads from a copy never
+  // writes.** A card can lose the block that was being written when the power went. The file
+  // systems have some blocks twice, and the second one can be old, or of a volume that is no more.
+  // A lost sector of FAT's table is written again from the second table when that is what a cut
+  // leaves: by this call, and by those that repair by themselves (on a volume of up to 1,048,576
+  // clusters, a card of 32 GB; else they throw file_table_lost). last_repair() names the files that
+  // only the second table could place. When the second table is not so, they throw copy_unproven,
+  // no file was changed, and repair() has closed the drive. The first block of a volume none of
+  // them writes: first_block_lost.
   task<void> repair();
+  // The same for a person who has also said that **nobody else has used this card since**: also the
+  // lost first block of a FAT32 or an exFAT volume is written from its copy. It looks first at the
+  // whole volume, and for the marks of another owner; copy_unproven, and nothing was written, when
+  // something does not fit. An open drive is closed first, and stays open for writing afterwards;
+  // when it throws, the drive is closed.
+  task<void> repair_from_copies();
+  // Whether the last call that opened the volume, or could not, has met a block that is lost and
+  // has such a copy: for a program that wants to tell a person that the card is failing.
+  [[nodiscard]] bool reads_copy() const noexcept {
+    return open_ ? volume_.reads_copy() : read_copy_;
+  }
 
   // What the last repair changed, also one that a call made by itself, and only once: nothing
   // when there was none since the last question.
@@ -406,17 +443,32 @@ private:
       // memory must not get to it, so after a failure nothing does until a call has looked.
       if constexpr (detail::counts_medium<D>)
         of_->window_.stop_at_failure(true);
+      of_->by_person_ = false;
+      if (std::exchange(of_->repair_failed_, false))
+        ++of_->repair_failures_;
       of_->turns_.leave();
     }
+    void of_person() noexcept { of_->by_person_ = true; }
     bool opened = false; // the drive was closed before
     bool done = false;   // nothing is left to clean up
 
   private:
     basic_drive* of_;
   };
-  // How a volume that needs a repair is taken.
+  // Which volume that needs a repair is taken: one with the options::ours file, or any.
   enum class repairs : std::uint8_t { ours, any };
+  // The clusters of the largest FAT volume of which a call makes sure by itself that a lost sector
+  // of the table may come from the second one: it reads the volume once more. A card of 32 GB.
+  static constexpr std::uint32_t most_proven = 1u << 20;
 
+  // When `tries` calls had a repair that nobody asked for and that failed, only one of so many
+  // calls tries it again.
+  static constexpr unsigned rests = 16;
+  // The sectors that are remembered for send_again(). One failed call leaves at most those of the
+  // volume's cache, and the next one that writes sends them first or fails with them. Only
+  // repair_from_copies() does not, so after two that failed there can be more: those are left out,
+  // as all are on a device that does not know its medium.
+  static constexpr std::size_t most_unsafe = 16;
   static constexpr int tries = 5;                 // to get one change safe
   static constexpr std::size_t work_bytes = 4096; // after the volume's sectors:
   static constexpr std::size_t name_bytes = 1024; // the path of a file beside, then a buffer
@@ -442,33 +494,67 @@ private:
   // The volume's error as the cause that a person can use: a medium that went away is said.
   cause why(volume_error error) const noexcept;
   cause device_failure(errc code) const noexcept;
-  static bool ends_mount(cause c) noexcept;
+  bool ends_mount(cause c) const noexcept;
   static bool may_try_again(cause c) noexcept;
   static bool says_other_contents(cause c) noexcept;
+  // Whether it failed because only an unproven second table says how a file goes on.
+  static bool is_unproven(cause c) noexcept {
+    return c == cause(error::file_table_lost) || c == cause(error::copy_unproven);
+  }
   // Each has a frame of its own only while it runs: together they are far larger than what the
   // calls keep during their work.
   //
   // The code that writes is far larger than the code that reads. So a call that only reads does not
   // name it, and a program without a call that writes does not link it: who may need a repair gives
-  // repair_volume() as a `mender`, and open(), the one call that leaves a drive open, sets held_.
-  using mender = task<cause> (basic_drive::*)();
-  // begin(): without a mender the call only reads, and ends with end_reading(), else with end().
+  // `to_write`, and the two calls that leave a drive open set held_. In the same way only the calls
+  // with "from_copies" in their names know how a volume is mounted by its copies: they set
+  // by_copies_.
+  struct writer { // what only a call that writes needs
+    task<cause> (basic_drive::*mends)();
+    void (basic_drive::*takes_unsafe)() noexcept;
+    task<cause> (basic_drive::*sends)();
+  };
+  static const writer to_write; // repair_volume(), take_unsafe(), send_again()
+  using copy_mounter = task<std::expected<void, volume_error>> (*)(volume_type&, window_type&,
+                                                                   std::span<std::byte>);
+  // begin(): without `writes` the call only reads, and ends with end_reading(), else with end().
   // `goes_on` for a call that belongs to the medium that was open, by the calls before it or by a
   // name that may be of it: it is not to go on with another one.
-  [[gnu::noinline]] task<cause> begin(call& now, mender mends, bool goes_on = false);
+  [[gnu::noinline]] task<cause> begin(call& now, const writer* writes, bool goes_on = false);
   [[gnu::noinline]] task<cause> begin_held(bool goes_on);
   [[gnu::noinline]] task<cause> open_next();
   // `may_be_unreadable`: a first block that fails to be read is no reason to say no.
   [[gnu::noinline]] task<cause> same_medium(bool may_be_unreadable = false);
   [[gnu::noinline]] task<cause> end(call& now, cause so_far);
   cause end_reading(call& now, cause so_far) noexcept;
-  // `mends` may be null when it opens for reading only: then nothing is repaired.
-  [[gnu::noinline]] task<cause> open_volume(bool read_only, mender mends, repairs which);
+  // `writes` may be null when it opens for reading only: then nothing is repaired.
+  [[gnu::noinline]] task<cause> open_volume(bool read_only, const writer* writes, repairs which);
   [[gnu::noinline]] task<cause> mount(bool read_only);
   [[gnu::noinline]] task<cause> mount_again();
+  // A flush that failed may have lost what the volume wrote, and a disk can go on showing that. So
+  // before anything takes the place of the volume that was mounted last, its sectors in question
+  // go into unsafe_, and there they stay until send_again() has succeeded, a format has begun or
+  // the medium is another one.
+  //
+  // Before each mount and each choice of what is erased: from here on seen_ names the medium that
+  // is there now.
+  void look_at_medium() noexcept {
+    if (writer_ != nullptr)
+      (this->*writer_->takes_unsafe)();
+    if (!seen_.is_known(window_.device()))
+      unsafe_count_ = 0;
+    seen_.opened(window_.device());
+  }
+  void take_unsafe() noexcept;
+  // On a volume that was just mounted for writing: has it write unsafe_ again.
+  [[gnu::noinline]] task<cause> send_again();
   [[gnu::noinline]] task<cause> settle();
+  [[gnu::noinline]] task<cause> put_down();
+  // `asks_copy`: a volume whose first block cannot be read is taken by its copy with by_copies_,
+  // and else is first_block_lost, or counted. Nobody who chooses what to erase asks a copy.
   template <class Other = void>
-  [[gnu::noinline]] task<cause> find_volume(volumes_there* out_there = nullptr);
+  [[gnu::noinline]] task<cause> find_volume(volumes_there* out_there = nullptr,
+                                            bool asks_copy = false);
   [[gnu::noinline]] task<cause> is_shown_ours();
   [[gnu::noinline]] task<cause> find_medium();
   bool may_be_meant(const partition::partition_info& part) const noexcept;
@@ -478,9 +564,20 @@ private:
   }
   template <class Other>
   [[gnu::noinline]] task<cause> count_volumes(const partition::table<>& found,
-                                              volumes_there& out_there);
+                                              volumes_there& out_there, bool asks_copy);
   [[gnu::noinline]] task<cause> what_is_there();
   [[gnu::noinline]] task<cause> repair_volume();
+  [[gnu::noinline]] task<cause> mend_from_copies();
+  template <class Repair>
+  [[gnu::noinline]] task<cause> run_repair(Repair repair);
+
+  // copies_impl.hpp
+  template <class Of>
+  [[gnu::noinline]] task<bool> copy_says(std::uint64_t first, std::uint64_t count);
+  template <class Other>
+  [[gnu::noinline]] task<bool> count_copies(volumes_there& out_there, std::uint64_t first,
+                                            std::uint64_t count);
+  [[gnu::noinline]] task<bool> find_other_owner();
 
   // erase_impl.hpp
   enum class takes : std::uint8_t { volume, partition, disk };
@@ -527,6 +624,8 @@ private:
   [[gnu::noinline]] task<cause> change(Once once);
   [[gnu::noinline]] task<cause> append_once(std::string_view path, std::span<const std::byte> bytes,
                                             std::optional<std::uint64_t>& old_size);
+  [[gnu::noinline]] task<step_result<bool>>
+  goes_on_with(typename System::file& file, std::uint64_t at, std::span<const std::byte> bytes);
   [[gnu::noinline]] task<cause> make_directory_once(std::string_view path);
   [[gnu::noinline]] task<cause> remove_once(std::string_view path, bool& out_there);
   [[gnu::noinline]] task<cause> replace(std::string_view path, std::span<const std::byte> bytes,
@@ -585,10 +684,29 @@ private:
   // A call that changes files did not come to its end, for a refused frame: on a drive that
   // stays open, clusters may be lost, or a file have two names, until settle() has run.
   bool broken_off_ = false;
+  bool by_person_ = false;    // the call that runs is a repair that a person asked for
+  bool only_to_read_ = false; // open() could not repair the volume, and opened it so
+  bool read_copy_ = false;    // reads_copy() of the volume that was open last, or was refused
+  // The call that runs, or that opened the drive, reads by copies: how. drop() ends it.
+  copy_mounter by_copies_ = nullptr;
+  const writer* writer_ = nullptr; // &to_write, once a call wrote
+  // What the medium that seen_ names may have lost of the volume unsafe_of_ (System::number_of):
+  // look_at_medium().
+  std::array<std::uint64_t, most_unsafe> unsafe_{};
+  std::size_t unsafe_count_ = 0;
+  std::uint32_t unsafe_of_ = 0;
+  // How many calls have ended with a repair that nobody asked for and that failed, or was left out,
+  // since one that did not (it may wrap), of which volume (System::number_of), and how the last
+  // repair failed.
+  bool repair_failed_ = false; // in the call that runs
+  std::uint8_t repair_failures_ = 0;
+  std::uint32_t failing_volume_ = 0;
+  cause last_failure_;
 };
 
 } // namespace vtr::drive
 
-#include <vtr/drive/detail/erase_impl.hpp> // IWYU pragma: export
-#include <vtr/drive/detail/files_impl.hpp> // IWYU pragma: export
-#include <vtr/drive/detail/open_impl.hpp>  // IWYU pragma: export
+#include <vtr/drive/detail/copies_impl.hpp> // IWYU pragma: export
+#include <vtr/drive/detail/erase_impl.hpp>  // IWYU pragma: export
+#include <vtr/drive/detail/files_impl.hpp>  // IWYU pragma: export
+#include <vtr/drive/detail/open_impl.hpp>   // IWYU pragma: export

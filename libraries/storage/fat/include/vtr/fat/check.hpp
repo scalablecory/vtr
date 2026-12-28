@@ -26,6 +26,14 @@
 // success the volume takes writes again (volume::needs_repair()). Each step is ordered
 // so a power cut during the repair leaves a volume the next repair finishes.
 //
+// A sector of the first FAT that the device cannot read (`unreadable`): repair() looks for such
+// sectors before it writes anything, and takes the second FAT's bytes only when they are what a
+// power cut during a sync leaves (checker::proven). Else it fails with reads_copy, and with io
+// when the sector stays bad; the volume can then be read and not written. What was found by such a
+// sector is counted and named (repair_report::files_by_copy). FAT32's sector 0 is written by
+// repair_from_copies() alone. check() of a volume with a lost sector fails with reads_copy, unless
+// mount_from_copies() mounted it.
+//
 // Clusters two entries claim. An entry proves its clusters when its chain ends and has as
 // many as its size needs; a directory, which has no size, when its first cluster begins with
 // a "." and a ".." that name itself and its parent; and either only in a directory that
@@ -62,9 +70,11 @@ struct check_report {
   std::uint32_t bad_chains = 0, cross_links = 0, size_mismatches = 0, bad_dot_entries = 0,
                 orphan_lfns = 0, lost_clusters = 0, fat_copy_mismatches = 0, too_deep = 0;
   bool dirty = false, fsinfo_stale = false;
+  bool unreadable = false; // sector 0 or one of the FAT could not be read, but its copy
   [[nodiscard]] bool clean() const noexcept {
     return bad_chains == 0 && cross_links == 0 && size_mismatches == 0 && bad_dot_entries == 0 &&
-           orphan_lfns == 0 && lost_clusters == 0 && fat_copy_mismatches == 0 && too_deep == 0;
+           orphan_lfns == 0 && lost_clusters == 0 && fat_copy_mismatches == 0 && too_deep == 0 &&
+           !unreadable;
   }
 };
 
@@ -80,6 +90,11 @@ struct repair_report {
       undecided = 0,              // times two entries proved one cluster: nothing was changed
       tails = 0;                  // files whose chain was longer than their size
   std::uint64_t tail_bytes = 0;   // the clusters past the size of all of those
+  // Files and directories of which only the second FAT said where all their parts are, and the 8.3
+  // names of the first few. It looked as new as the first one, and still **such a file can have
+  // another one's bytes in it**: whoever knows what is in it can look.
+  std::uint32_t files_by_copy = 0;
+  std::array<short_name, 8> names_by_copy{};
   // Only repair() with options sets these.
   std::uint32_t tails_kept = 0, // files made as long as their chain
       files_copied = 0,         // files given clusters of their own
@@ -150,7 +165,8 @@ struct checker {
 
   V& v;
   std::span<std::uint64_t> bits;
-  static constexpr bool fix = Job != check_job::check, settles = Job == check_job::settle;
+  static constexpr bool looks = Job == check_job::prove, restores = Job == check_job::restore,
+                        settles = Job == check_job::settle, fix = Job != check_job::check && !looks;
   check_report r{};
   repair_report fixed{};
 
@@ -274,6 +290,14 @@ struct checker {
   // Repairing: marks the file's chain, and makes its size and its chain agree.
   task<result<void>> settle(found_file at, bool sound)
     requires fix;
+  // What settle() counts, without its repairs.
+  task<result<void>> count(found_file at);
+  task<result<void>> settle_or_count(const found_file& at, bool sound) {
+    if constexpr (fix)
+      return settle(at, sound);
+    else
+      return count(at);
+  }
   // With options: copies or empties a file that proves a cluster another entry proves.
   task<result<void>> give_way(const found_file& at)
     requires settles;
@@ -335,19 +359,86 @@ struct checker {
   // subdirectories go on `stack`.
   task<result<void>> scan(const frame& d, pending& stack);
 
+  // --- what the device cannot read (detail/check_copies.hpp) -------------------------------
+  // Sectors of the FAT and FSInfo that it cannot read, ascending but for FSInfo.
+  std::array<std::uint64_t, 16> lost_{};
+  std::size_t lost_count_ = 0;
+  bool looked_ = false; // a repair with options runs several times, and looks once
+  bool is_lost(std::uint64_t lba) const noexcept {
+    return std::find(lost_.begin(), lost_.begin() + lost_count_, lba) !=
+           lost_.begin() + lost_count_;
+  }
+  bool of_first_copy(std::uint64_t lba) const noexcept {
+    return lba >= v.l_.reserved && lba - v.l_.reserved < v.l_.fat_sectors;
+  }
+  bool of_second_copy(std::uint64_t lba) const noexcept {
+    const std::uint64_t second = std::uint64_t{v.l_.reserved} + v.l_.fat_sectors;
+    return v.l_.mirrored && v.l_.num_fats > 1 && lba >= second && lba - second < v.l_.fat_sectors;
+  }
+  // Whether a part of the first FAT's entry of `cluster` is in a lost sector.
+  bool is_entry_lost(std::uint32_t cluster) const noexcept {
+    const std::uint64_t byte = v.fat_offset(cluster);
+    return is_lost(v.l_.reserved + byte / v.l_.sector_size) ||
+           is_lost(v.l_.reserved + (byte + 1) / v.l_.sector_size); // FAT12's can be in two
+  }
+  // Repairing, before anything is written: fills lost_, and empties the cache, which must have
+  // nothing to write. Then the volume's boot sector is read again: io when it is not the one that
+  // was mounted, or when more is lost than there is room for.
+  [[gnu::noinline]] task<result<void>> find_lost()
+    requires fix;
+  // Whether what is lost of the first FAT may be taken from the second: it is what a cut of a sync
+  // can have left. They differ in fewer sectors than one sync writes, no cluster leads to another
+  // one than in the first, both say dirty, and by the second alone every entry has the clusters
+  // that it needs. One that says clean was cut as it was marked: then they differ in the mark
+  // alone, every entry has just what it needs, no other cluster is in use, and FSInfo has the
+  // count. After a sector 0 from its backup, too, they differ in the mark alone.
+  // What still passes: a second copy that is old in the lost sector alone, and gives each file
+  // there a chain of the right length. repair_report::files_by_copy has those files.
+  [[gnu::noinline]] task<result<bool>> proven()
+    requires fix;
+  // The look of proven() at the tree, by the FAT that the volume reads now. `exact`: as after an
+  // unmount.
+  [[gnu::noinline]] task<result<bool>> holds(bool exact)
+    requires looks;
+  // What only that look holds: what the last chain() met, and files with too few clusters.
+  struct proof {
+    bool passes_lost = false; // it went on from a cluster whose entry is lost
+    bool ends_lost = false;   // it ended in one
+    std::uint32_t short_files = 0;
+  };
+  struct no_proof {};
+  [[no_unique_address]] std::conditional_t<looks, proof, no_proof> proof_{};
+  void found_by_copy(const short_name& name) noexcept {
+    if (fixed.files_by_copy < fixed.names_by_copy.size())
+      fixed.names_by_copy[fixed.files_by_copy] = name;
+    ++fixed.files_by_copy;
+  }
+  // Repairing, before anything else is written: lost sectors of the second FAT are written from
+  // the first, or those of the first from the second when that is proven; and for
+  // repair_from_copies() sector 0 from its backup. What the volume reads is read back. Else
+  // reads_copy.
+  [[gnu::noinline]] task<result<void>> take_copies()
+    requires fix;
+  [[gnu::noinline]] task<result<void>> restore_first()
+    requires fix;
+  [[gnu::noinline]] task<result<void>> restore_second()
+    requires fix;
+  [[gnu::noinline]] task<result<void>> restore_boot()
+    requires restores;
+  task<result<void>> put_back(std::byte* sector, std::uint64_t lba)
+    requires fix;
+  std::uint32_t most_proven = 0xffff'ffff; // repair()'s
+  // repair_from_copies(), whose volume is mounted here.
+  template <class D>
+  task<result<check_report>> mount_and_run(D& dev, std::span<std::byte> cache)
+    requires restores;
+
   // The volume once: the survey and, unless it found files that give way, the tree, the FAT,
   // its copies and FSInfo.
   task<result<check_report>> run();
   // With options: until no file gives way.
   task<result<check_report>> run_all()
     requires settles;
-
-  static std::uint64_t hash(std::span<const std::byte> s) noexcept {
-    std::uint64_t h = 0xcbf29ce484222325ull; // FNV-1a
-    for (std::byte b : s)
-      h = (h ^ std::to_integer<std::uint64_t>(b)) * 0x100000001b3ull;
-    return h;
-  }
 };
 
 // Checks a mounted volume (see the top of this file). `bitmap`: at least
@@ -362,11 +453,17 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 // repair_bitmap_words(vol.geometry()) words. What it found is in the check_report (as check()
 // counts it, before the fixes), what it changed in `out`. Run it when was_dirty()
 // (volume::needs_repair()): until it succeeds, a volume found dirty refuses writes, and so does
-// one it failed on, which stays marked dirty.
+// one it failed on. That one stays marked dirty, unless a clean one was refused with reads_copy.
+//
+// `most_proven`: on a volume with more clusters, a lost sector of the first FAT is reads_copy as
+// soon as both FATs were looked through once, as each repair does. To make sure of the second one
+// reads all directories and both FATs once more, which can take a minute on a large card.
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
-                                  repair_report* out = nullptr) {
+                                  repair_report* out = nullptr,
+                                  std::uint32_t most_proven = 0xffff'ffff) {
   checker<V, check_job::repair> c{vol, bitmap};
+  c.most_proven = most_proven;
   auto r = co_await c.run();
   if (out != nullptr)
     *out = c.fixed;
@@ -386,9 +483,28 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap, repai
   co_return r;
 }
 
+// Repairs a volume that mount() refuses with reads_copy, because the device cannot read FAT32's
+// sector 0: that is written from its backup when both FATs are the same and every entry has its
+// clusters, and then the rest is done as repair() does it. **Only for a person who says that nobody
+// else has used this disk since**: the backup can be of a volume that was here before, and then
+// what stands in its place now is gone. `vol` is not mounted, and takes writes when this succeeds;
+// after a failure it is not mounted, and nothing was written unless the repair had begun. `bitmap`:
+// as repair()'s, whose geometry() mount_from_copies() gives.
+template <class V, class D>
+task<result<check_report>> repair_from_copies(V& vol, D& dev, std::span<std::byte> cache,
+                                              std::span<std::uint64_t> bitmap,
+                                              repair_report* out = nullptr) {
+  checker<V, check_job::restore> c{vol, bitmap};
+  auto r = co_await c.mount_and_run(dev, cache);
+  if (out != nullptr)
+    *out = c.fixed;
+  co_return r;
+}
+
 } // namespace vtr::fat
 
 #include <vtr/fat/detail/check_claims.hpp> // who keeps a contested cluster
+#include <vtr/fat/detail/check_copies.hpp> // what the device cannot read
 #include <vtr/fat/detail/check_settle.hpp> // one file's entry
 
 #include <vtr/fat/detail/check_impl.hpp> // IWYU pragma: export

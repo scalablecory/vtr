@@ -24,6 +24,9 @@ class Packages(unittest.TestCase):
         self.root = Path(tmp.name)
         self.ran = []
         self.fails = ''  # the end of the path of a program that fails
+        (self.root / 'tests/consumer').mkdir(parents=True)
+        (self.root / 'tests/consumer/not_in_one_program.txt').write_text(
+            '# a comment\nvtr/alpha/alone.hpp  # goes alone\n')
         for name, value in (('ROOT', str(self.root)), ('OUT', str(self.root / 'out')),
                             ('PREFIX', str(self.root / 'out/prefix')), ('run', self.run_cmd)):
             p = patch.object(pt, name, value)
@@ -64,6 +67,7 @@ class Packages(unittest.TestCase):
         detail = self.root / 'libraries/x/alpha/include/vtr/alpha/detail'
         detail.mkdir()
         (detail / 'part.hpp').write_text('#error "not public"\n')
+        (detail.parent / 'alone.hpp').write_text('#error "not in one program"\n')
         self.main()
         consumer = self.root / 'out/alpha/consumer-0.1.0'
         self.assertIn('if(TARGET vtr::system-pages)\n'
@@ -71,6 +75,7 @@ class Packages(unittest.TestCase):
                       (consumer / 'CMakeLists.txt').read_text())
         self.assertIn('#include <vtr/alpha/a.hpp>\n', (consumer / 'main.cpp').read_text())
         self.assertNotIn('detail', (consumer / 'main.cpp').read_text())
+        self.assertNotIn('alone', (consumer / 'main.cpp').read_text())
         self.assertIn('vtr::alloc::pages::allocate(1)', (consumer / 'main.cpp').read_text())
 
     def test_a_consumer_that_fails_when_run_fails(self):

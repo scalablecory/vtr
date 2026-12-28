@@ -62,7 +62,8 @@ struct bare_volume {
     REQUIRE(run(dev, kit::system::format(blocks, memory, {.label = label})).value->has_value());
   }
   bool mount(bool read_only = false) {
-    return run(dev, kit::system::mount(vol, blocks, memory, read_only)).value->has_value();
+    auto mounting = kit::system::mount(vol, blocks, memory, read_only);
+    return run(dev, std::move(mounting)).value->has_value();
   }
   bool unmount() { return run(dev, vol.unmount()).value->has_value(); }
   void put(std::string_view path, std::string_view text) {

@@ -574,6 +574,10 @@ def stage_build(preset, dl, dry, log=None, select=None, only=None, named=None):
         return Result('left', 'build unfinished', log)
     if rc:
         return Result('FAIL', 'build', log, excerpt(log))
+    # A build relinks test programs and libraries: the stats cached before it are of the
+    # old files, so a fingerprint computed later in this process would name them and not
+    # what runs (and what a fresh process, as status is, computes).
+    _stat_cache.clear()
     return None
 
 
@@ -622,8 +626,11 @@ def test_units(preset, select, only=None):
                 break
             n = nodes[n].get('parent')
         cmd = t.get('command', [])
+        # -o names what the command writes: a compiler test that writes its output
+        # would otherwise change its own fingerprint every time it runs.
+        written = {cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == '-o'}
         paths = [a for a in cmd if a.startswith('/') and not a.startswith('/usr/')
-                 and not a.startswith('/proc')]
+                 and not a.startswith('/proc') and a not in written]
         # Only a test that runs Python executes tools/*.py: a change to a tool then
         # invalidates the tests that run one, not every binary or compiler test.
         python = any(a.endswith('.py') for a in cmd) or (

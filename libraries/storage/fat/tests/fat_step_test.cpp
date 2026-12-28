@@ -113,7 +113,9 @@ TEST_CASE("fat step: a mount broken off is not mounted, and the next one works")
         CHECK(f.put("/after", kept));
         REQUIRE(f.unmount());
       }
-      CHECK(found_dirty <= 2); // the mark is the last thing a mount writes
+      // The mark, in each FAT, is the last thing a mount writes. The mark or the note of free
+      // space that could not be read: nothing is written before a repair either.
+      CHECK(found_dirty <= 6);
     }
   }
 }

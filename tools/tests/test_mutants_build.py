@@ -73,6 +73,58 @@ class NewEntries(unittest.TestCase):
         self.assertIn('mutants_build: 3 new, 1 built, 2 did not, 0 not known\n', out)
         self.assertEqual((self.root / 'a.cpp').read_text(), 'int f() { return 1; }\n')
 
+    def old_ones(self):
+        """Two entries that main has: of a line, and of one twelve lines below it."""
+        self.write('b.cpp', 'int g(int one) {\n  const int two = one;\n  return two;\n}\n' + (
+            '\n' * 8) + 'int h() { return 1; }\n' + '\n' * 5)
+        self.write('build/linux-gcc/compile_commands.json', json.dumps([
+            {'directory': str(self.root), 'file': str(self.root / 'b.cpp'), 'output': 'b.o',
+             'command': GCC + ' -Werror=unused-variable -o b.o -c %s' % (self.root / 'b.cpp')}]))
+        self.spec(self.entry('b.cpp', 'return two;', 'return one;'),
+                  self.entry('b.cpp', 'return 1;', 'return 2'))  # never built
+        mutate_tree.git(self.root, 'add', '-A')
+        mutate_tree.git(self.root, 'commit', '-q', '-m', 'two')
+
+    def test_an_old_entry_near_a_changed_line_whose_mutant_no_longer_builds_fails(self):
+        self.old_ones()
+        text = (self.root / 'b.cpp').read_text()
+        self.assertIn(' 0 new, 0 built', self.run_it()[1])
+        self.write('b.cpp', text.replace('one', 'first'))
+        status, out = self.run_it()
+        self.assertEqual(status, 1)
+        self.assertIn('[INVALID] x_mutations.json#0: the mutant does not build (b.cpp): ', out)
+        self.assertIn('mutants_build: 0 new and 1 old within 5 lines of a change, 0 built, 1 did '
+                      'not, 0 not known\n', out)
+        self.assertEqual(self.run_it('--of', 'b.cpp')[0], 1)
+        self.assertEqual(self.run_it('--of', 'a.cpp', 'x_mutations.json')[0], 0)
+        self.write('b.cpp', text + '// six lines below the second\n')
+        self.assertIn(' 0 new, 0 built', self.run_it()[1])
+        # One that has lost its line is --check-spec's to tell.
+        self.write('b.cpp', text.replace('return two', 'return  two'))
+        self.assertEqual(self.run_it()[0], 0)
+
+    def test_an_old_entry_that_a_run_proved_at_this_code_is_not_compiled(self):
+        self.old_ones()
+        self.write('b.cpp', (self.root / 'b.cpp').read_text().replace('one', 'first'))
+        with patch.object(mutants_build.proven.Proofs, 'proven',
+                          side_effect=lambda entries: {id(m) for m in entries}):
+            self.assertIn(' 0 new, 0 built', self.run_it()[1])
+
+    def test_old_entries_near_a_line_that_a_merge_brings_are_not_compiled(self):
+        self.old_ones()
+        first = mutate_tree.git(self.root, 'rev-parse', 'HEAD')
+        text = (self.root / 'b.cpp').read_text()
+        for branch, file, new in (('work', 'b.cpp', text.replace('one', 'first')),
+                                  ('main', 'z.txt', '')):
+            mutate_tree.git(self.root, 'checkout', '-q', '-B', branch, first)
+            self.write(file, new)
+            mutate_tree.git(self.root, 'add', '-A')
+            mutate_tree.git(self.root, 'commit', '-q', '-m', branch)
+        mutate_tree.git(self.root, 'merge', '-q', '--no-commit', '--no-ff', 'work')
+        self.assertIn('mutants_build: 0 new, 0 built', self.run_it()[1])
+        self.write('b.cpp', text.replace('one', 'mine'))  # the merger's own
+        self.assertIn(' 1 old within', self.run_it()[1])
+
     def test_of_looks_at_the_named_specs_only(self):
         self.spec(self.old, self.entry('a.cpp', 'return 1;', 'return 1'))
         self.write('y_mutations.json', json.dumps([self.entry('a.cpp', 'return 1;', 'return 2;')]))

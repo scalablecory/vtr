@@ -133,6 +133,39 @@ TEST_CASE("block: writes are lost when a flush fails after bytes have left the c
   CHECK(!durable.lost());
 }
 
+TEST_CASE("block: the list of sectors that no flush covered is in order, has none twice and ends "
+          "where it is full") {
+  enum class part : std::uint8_t { data, table, note, directory };
+  using sector = block::cached_sector<part>;
+  const auto sent = [](std::uint64_t lba, part what) {
+    return sector{.lba = lba, .content = what, .valid = true, .unflushed = true};
+  };
+  std::array cache{sent(9, part::directory), sent(7, part::table), sent(5, part::data),
+                   sent(6, part::note),      sent(3, part::table), sector{.lba = 4, .valid = true}};
+  cache[5].content = part::table; // safe on the disk
+  const std::span<sector> all(cache);
+  std::array<std::uint64_t, 4> list{};
+  std::size_t count = block::take_unflushed(all, part::note, list, 0);
+  REQUIRE(count == 3);
+  const std::uint64_t lbas[] = {3, 7, 9};
+  for (std::size_t i = 0; i < count; ++i) {
+    CHECK_EQ(block::lba_at(list[i]), lbas[i]);
+    CHECK(block::kind_at<part>(list[i]) == (i == 2 ? part::directory : part::table));
+  }
+  CHECK_EQ(block::take_unflushed(all, part::note, list, count), 3u);
+  cache = {sent(7, part::table),
+           sent(9, part::directory),
+           sent(8, part::directory),
+           sent(1, part::table),
+           sector{},
+           sector{}};
+  count = block::take_unflushed(all, part::note, list, count);
+  REQUIRE(count == 4); // 8 is new, and 1 has no room
+  const std::uint64_t then[] = {3, 7, 8, 9};
+  for (std::size_t i = 0; i < count; ++i)
+    CHECK_EQ(block::lba_at(list[i]), then[i]);
+}
+
 TEST_CASE("block: a step gets up to four sectors at once, a load for each, from a dirty cache") {
   for (const holds what : {holds::data, holds::table}) {
     CHECK_EQ((loads<4>({1, 2}, what)), 2);

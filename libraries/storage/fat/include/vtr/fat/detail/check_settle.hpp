@@ -42,6 +42,28 @@ void checker<V, Job>::note(const found_file& at, std::uint32_t size, std::uint32
 }
 
 template <class V, check_job Job>
+task<result<void>> checker<V, Job>::count(found_file at) {
+  const claim& what = at.what;
+  const std::uint64_t need = clusters_for(what.size);
+  walked had;
+  if (what.first != 0 && need != 0) {
+    auto n = co_await chain(what.first, 0, false);
+    if (!n)
+      co_return std::unexpected(n.error());
+    had = *n;
+    r.size_mismatches += !had.broken && had.n != need;
+    if constexpr (looks)
+      if (proof_.passes_lost)
+        found_by_copy(at.name);
+  } else {
+    r.size_mismatches += what.first != 0 || need != 0; // without a size it claims no cluster
+  }
+  if constexpr (looks)
+    proof_.short_files += had.n < need;
+  co_return result<void>{};
+}
+
+template <class V, check_job Job>
 task<result<void>> checker<V, Job>::settle(found_file at, bool sound)
   requires fix
 {

@@ -62,19 +62,25 @@ def unproven(root, base, save=None):
     """([(spec, index, its last verdict or None)] of the branch's entries without a pass, how many
     the branch has)."""
     entries = branch_entries(root, base)
+    last = on_this_machine([m for *_, m in entries], root, save)
+    return [(spec, index, last.get(i)) for i, (spec, index, _) in enumerate(entries)
+            if last.get(i) not in GOOD], len(entries)
+
+
+def on_this_machine(entries, root, save=None):
+    """{index in `entries`: its last verdict, of this checkout or else of another worktree}."""
     trees = [Tree(root, save)] + ([] if save or not entries else [
         Tree(d) for d in times.worktrees(root)])
     left, last = list(range(len(entries))), {}
     for tree in trees:
         if not left:
             break
-        found = last_verdicts([entries[i][2] for i in left], tree)
+        found = last_verdicts([entries[i] for i in left], tree)
         for at, i in enumerate(left):
             if at in found:
                 last.setdefault(i, found[at])
         left = [i for i in left if i not in last]
-    return [(spec, index, last.get(i)) for i, (spec, index, _) in enumerate(entries)
-            if last.get(i) not in GOOD], len(entries)
+    return last
 
 
 def older(root, base, save=None):
