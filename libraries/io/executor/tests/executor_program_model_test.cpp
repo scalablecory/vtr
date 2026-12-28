@@ -18,14 +18,15 @@ namespace model = vtr::testing::model;
 
 namespace {
 
-// A semaphore of the model.
+// A binary semaphore of the model, whose count may never be two.
+bool given_twice = false;
 struct model_signal {
   explicit model_signal(int first) : count(first) {}
   int count;
   void release() {
     const model::around a;
     model::drain_stores();
-    ++count;
+    given_twice |= ++count > 1;
     ++model::memory_changes;
   }
   bool try_take() {
@@ -78,7 +79,8 @@ bool finds_both() {
               all->sleep.sleep();
           }
         });
-        return [] { return true; }; // a loop that sleeps for good is a violation by itself
+        // A loop that sleeps for good is a violation by itself.
+        return [] { return !given_twice; };
       },
       5'000'000, &violation);
   CHECK(runs < 5'000'000); // all of them

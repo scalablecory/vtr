@@ -113,6 +113,34 @@ TEST_CASE("sync mailbox: two threads that throw at once are both heard") {
     });
 }
 
+TEST_CASE("sync mailbox: a failure keeps its place when a later one comes before its turn") {
+  exec::run([](exec::program& here) -> task<void> {
+    sync::mailbox<int> box(here);
+    box.start([](auto& out) {
+      CHECK(out.send(1) && out.send(2));
+      throw std::runtime_error("first");
+    });
+    std::string log;
+    const auto next = [](sync::mailbox<int>& from, std::string& into) -> task<void> {
+      try {
+        into += std::to_string((co_await from.receive()).value_or(0)) + " ";
+      } catch (const std::runtime_error& failure) {
+        into += std::string(failure.what()) + " ";
+      }
+    };
+    nap(20); // it has thrown, and its failure is seen beside its first value
+    co_await next(box, log);
+    box.start([](auto& out) {
+      CHECK(out.send(3));
+      throw std::runtime_error("second");
+    });
+    nap(20);
+    for (int i = 0; i < 4; ++i)
+      co_await next(box, log);
+    CHECK_EQ(log, "1 2 first 3 second ");
+  });
+}
+
 TEST_CASE("sync mailbox: a failure that nobody received is told when the box goes") {
   const heard_lines heard(time::seconds(30));
   exec::run([](exec::program& here) -> task<void> {
@@ -188,6 +216,26 @@ TEST_CASE("sync mailbox: a stop ends the wait, and leaves what is in the box for
     CHECK(out.try_send(7) == sync::send_outcome::sent);
     CHECK(!co_await box.receive(stop.token())); // a sender that never rests cannot hold it up
     CHECK_EQ(co_await box.receive(), std::optional(7));
+  });
+}
+
+TEST_CASE("sync mailbox: a stop after the value came is too late, and the value is given") {
+  exec::run([](exec::program& here) -> task<void> {
+    sync::mailbox<int> box(here);
+    auto out = box.make_sender();
+    io::cancel_source stop;
+    std::optional<int> got;
+    const auto one = [](auto& from, io::cancel_token asked, auto& into) -> task<void> {
+      into = co_await from.receive(asked);
+    }(box, stop.token(), got);
+    one.handle().resume();
+    CHECK(out.try_send(8) == sync::send_outcome::sent);
+    here.poll(); // it is woken, and has not run
+    CHECK(!one.done());
+    stop.request_cancel();
+    co_await here.loop().sleep_for(time::milliseconds(1));
+    CHECK(one.done());
+    CHECK_EQ(got, std::optional(8));
   });
 }
 

@@ -299,6 +299,14 @@ task<void> a_second_job_waits(exec::program& here, sync::workers& crew,
   while (co_await progress.receive()) {
   }
 }
+// The loop is held up until the line is due, and makes room before it hears anything.
+task<void> receives_after_a_break(exec::executor& on, sync::mailbox<int, 2>& progress) {
+  co_await on.sleep_for(time::milliseconds(30));
+  nap(120);
+  for (int i = 0; i < 3; ++i)
+    CHECK_EQ(co_await progress.receive(), std::optional(i));
+  CHECK_EQ(times_said(), 0);
+}
 // Waits for room twice, each time for longer than an end is patient.
 task<void> takes_one_late(exec::executor& on, sync::mailbox<int, 2>& progress) {
   co_await on.sleep_for(time::milliseconds(100));
@@ -320,6 +328,18 @@ TEST_CASE("sync workers: the line about a full box is only for a job that still 
             a_second_job_waits(here, crew, progress, scope, stop.token(), heard_of_the_first));
       });
     }
+  });
+}
+
+TEST_CASE("sync workers: a loop that is held up and then makes room says nothing of a full box") {
+  const heard_lines heard(time::milliseconds(100));
+  exec::run([](exec::program& here) -> task<void> {
+    sync::workers crew(here);
+    sync::mailbox<int, 2> progress(here);
+    co_await exec::with_scope([&](exec::open_scope& scope) {
+      scope.start(sends_three(crew, progress.make_sender(), std::nullopt));
+      scope.start(receives_after_a_break(here.loop(), progress));
+    });
   });
 }
 
@@ -439,6 +459,25 @@ TEST_CASE("sync workers: a stop at every moment gives an answer or canceled, and
     CHECK_EQ(ended, 2 * rounds);
     co_await crew.run([] {}); // those that were left behind are over
     CHECK_EQ(gone.load(), 2 * rounds);
+  });
+}
+
+TEST_CASE("sync workers: a stop after the answer came is too late, and the answer is given") {
+  exec::run([](exec::program& here) -> task<void> {
+    sync::workers crew(here);
+    io::cancel_source stop;
+    std::optional<io::result<int>> got;
+    const auto one = [](auto& on, io::cancel_token asked, auto& into) -> task<void> {
+      into.emplace(co_await on.run_with_copies(asked, [] { return 5; }));
+    }(crew, stop.token(), got);
+    one.handle().resume();
+    for (int i = 0; i < 2'000 && !here.poll(); ++i)
+      nap(1); // then it is woken, and has not run
+    CHECK(!one.done());
+    stop.request_cancel();
+    co_await here.loop().sleep_for(time::milliseconds(1));
+    CHECK(one.done());
+    CHECK_EQ(got->value_or(0), 5);
   });
 }
 

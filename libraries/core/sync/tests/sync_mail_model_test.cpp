@@ -210,6 +210,7 @@ struct state {
   std::unique_ptr<counted_bell> bell = std::make_unique<counted_bell>();
   work_of_first first{};
   fault failure{};
+  bool first_sent = false; // the first sender sends nothing more
   std::array<int, 2> sent{};
   std::array<int, 2> got{};
   bool in_order = true;
@@ -229,6 +230,11 @@ void sends(state<Tso>& all, std::size_t who, const scenario& how) {
     else
       break;
   }
+  if (who == 0) {
+    const model::around a;
+    all.first_sent = true;
+    ++model::memory_changes;
+  }
   if (who == 0 && how.first_fails)
     all.shared->fail(all.failure);
   all.shared->sender_ends();
@@ -237,8 +243,11 @@ void sends(state<Tso>& all, std::size_t who, const scenario& how) {
 template <bool Tso>
 void receives(state<Tso>& all, const scenario& how) {
   auto& box = *all.shared;
-  if (how.asks_first)
+  if (how.asks_first) {
     all.first.ask();
+    while (!all.first_sent) // before the end of the box, which would let it go too
+      model::spin_pause();
+  }
   std::array<int, 2> last{};
   const auto due = [&] { return box.fault_due(); };
   for (int count = 0; count < how.receives && !how.asks_first;) {

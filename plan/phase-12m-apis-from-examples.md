@@ -934,10 +934,18 @@ Each batch of 12l appends its components' items under its own heading below.
         `channel::lost()` counts a value that could not go back into a full channel. The
         alternative for the last, a place kept free for each value handed over, would
         make senders wait for a receiver that has yet to run.
-  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends (a thread has
-        `ring.wait(bell)`). Decision 0252 item 17 is its design, as
-        proposed, and a prototype ran there. Also to settle: an executor over `uring` or
-        `iocp`, whose doorbells have to be joined to it, and more than one sender.
+  - [x] `sync::mailbox<T, N>`: a task awaits what other threads send, and what they threw;
+        `sync::workers`: `co_await crew.run(work)` does the work on another thread and
+        brings the answer back (decision 0283). Both run on `exec::program`, `uring::ring`,
+        `iocp::port`, the network of `net::run` on Linux and Windows, a made-up network and
+        a simulated world (`sync_machines_test`). The guide's program is a kitchen timer
+        that reads the keyboard, not `sync_levels.cpp`, whose two threads have no loop.
+  - [ ] A task awaits room in another loop's box: `sender::send` blocks its thread, and
+        with it that thread's whole loop, so between two executors the sending side has
+        `try_send` alone. Room is made on the other core, so the sender's own machine
+        would need a doorbell in the box (decision 0283, "Consequences").
+  - [ ] A mailbox between two cores of an image, where there are no threads: `mailbox.hpp`
+        is an `#error` there that names the rings.
   - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
         `mutex::lock(stop)` can be called off; a time limit goes around either (decision
         0252 item 16).

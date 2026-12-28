@@ -154,6 +154,22 @@ TEST_CASE("sync machines: a network that a test makes up") {
   check_simulated(saw);
 }
 
+TEST_CASE("sync machines: a simulated doorbell that rang before the wait is heard") {
+  sim::world world;
+  int heard = 0;
+  exec::run(world, [&](exec::executor&) {
+    return [](sim::world& on, int& count) -> task<void> {
+      auto bell = doorbell_for(on);
+      bell.ring();
+      bell.ring();
+      count += co_await bell.wait();
+      bell.ring();
+      count += co_await bell.wait();
+    }(world, heard);
+  });
+  CHECK_EQ(heard, 2);
+}
+
 TEST_CASE("sync machines: a simulated world, where a box that nobody fills is a stall") {
   seen saw;
   sim::world world;
