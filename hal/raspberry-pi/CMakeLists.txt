@@ -6,7 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # its firmware, the card slot over sdhci, the USB port over dwc2, the network socket over
 # lan95xx. Header-only.
 vtr_library(NAME raspberry-pi KIND driver HEADER_ONLY DEPS core buffer charconv coro async-io
-  executor machine regs text-grid time bcm2835 sd sdhci usb dwc2 lan95xx)
+  executor machine regs text-grid time gpio serial-port arm bcm2835 sd sdhci usb dwc2 lan95xx)
 vtr_test(NAME raspberry_pi_board_test SOURCES tests/raspberry_pi_board_test.cpp tests/bench.hpp
   DEPS raspberry-pi executor simulation)
 vtr_test(NAME raspberry_pi_computer_test SOURCES tests/raspberry_pi_computer_test.cpp
@@ -17,6 +17,8 @@ endif()
 vtr_test(NAME raspberry_pi_screen_test SOURCES tests/raspberry_pi_screen_test.cpp tests/bench.hpp
   DEPS raspberry-pi executor simulation)
 vtr_test(NAME raspberry_pi_card_slot_test SOURCES tests/raspberry_pi_card_slot_test.cpp
+  tests/bench.hpp DEPS raspberry-pi executor simulation)
+vtr_test(NAME raspberry_pi_serial_port_test SOURCES tests/raspberry_pi_serial_port_test.cpp
   tests/bench.hpp DEPS raspberry-pi executor simulation)
 vtr_test(NAME raspberry_pi_usb_port_test SOURCES tests/raspberry_pi_usb_port_test.cpp
   tests/bench.hpp DEPS raspberry-pi executor pools simulation)
@@ -46,6 +48,10 @@ vtr_example(NAME raspberry_pi_library SOURCES examples/raspberry_pi_library.cpp
 vtr_example(NAME parcel_counter SOURCES examples/parcel_counter.cpp examples/parcel_counter.hpp
   examples/parcel_bench.hpp
   DEPS raspberry-pi executor pools simulation OUTPUT examples/parcel_counter.out)
+# scale_display.hpp is booted by kernel_scale_display_qemu (platforms/aarch64-kernel).
+vtr_example(NAME scale_display SOURCES examples/scale_display.cpp examples/scale_display.hpp
+  examples/parcel_bench.hpp
+  DEPS raspberry-pi executor pools simulation OUTPUT examples/scale_display.out)
 # Booted by kernel_guides_desk_qemu and kernel_guides_library_qemu (platforms/aarch64-kernel).
 vtr_example(NAME raspberry_pi_desk SOURCES examples/raspberry_pi_desk.cpp examples/desk.hpp
   DEPS raspberry-pi executor pools aarch64 BOARD aarch64)

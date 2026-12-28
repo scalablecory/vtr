@@ -41,6 +41,8 @@ Footprint gate: `arm_footprint`, `a64_footprint`, `kernel_footprint`.
   polled console, `put_some`, and the interrupt-driven port's register work).
 - `include/vtr/arm/pl011_stream.hpp`: `port` and its `stream`, the PL011 as an
   `io::byte_stream`; its last template argument is the device that moves the bytes.
+- `include/vtr/arm/pl011_receiver.hpp`: `receiver`, the PL011 for `serial::port`, which
+  gives a program whole lines.
 - `include/vtr/arm/pl031.hpp`: the PL031 RTC's count (`read_seconds`).
 - `include/vtr/arm/testing/pl011_model.hpp`: the PL011 register model, for this
   component's tests and those of the drivers built on it.
@@ -102,6 +104,8 @@ due is counted once in `drain_waits` and looked at again at the next poll (kicke
   console's `put_some` fills the transmit FIFO and takes nothing while it is full;
   characters typed before `open` do not stop the port, `connect` over an open stream
   gives an open one, and an overrun counts once.
+- `arm_pl011_receiver_test` (4 cases): the contract of `serial-port`'s receivers, with
+  level and edge interrupts, and lines through a port.
 - `arm_pl031_test`: the PL031's count read with no write, a stopped counter and another
   part refused; booted on `qemu-aarch64` by `hello_web_qemu` (the clock seeded from it).
 - Booted on `qemu-aarch64-kernel`: loopback, typed input and bulk transfers through the

@@ -320,7 +320,9 @@ These have no guide. The comment at the top of each header says how to use it:
 - **`rng.hpp`**: random numbers from the chip.
 - **`aux_uart.hpp`**: the Pi 3's second serial port, which is the one on the header's pins
   while Bluetooth has the first. The first one is a PL011: [`arm`](../arm/USAGE.md) reads
-  it.
+  it. For whole lines from either, there is
+  [`serial-port`](../../libraries/platform/serial-port/USAGE.md), and on a Pi 3
+  [`pi::serial_port`](../raspberry-pi/USAGE.md#a-scale-at-the-serial-port).
 - **`sdhost.hpp`**: the SD card, when the other controller is taken by Wi-Fi.
 - **`dma.hpp`**: copies memory while the program does something else.
 - **`gpclk.hpp`**: a clock on a pin, for a chip that needs one.

@@ -52,6 +52,8 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `bcm2835.hpp`: the umbrella header.
 - `aux_uart.hpp`: the auxiliary mini UART, the Pi 3's and Zero 2 W's console when
   Bluetooth holds the PL011.
+- `aux_uart_receiver.hpp`: `mini_uart_receiver`, the same for `serial::port`, which gives a
+  program whole lines.
 - `aux_spi.hpp`: the auxiliary SPI masters SPI1 and SPI2 (decision 0088's SPI controller).
 - `spi0.hpp`: the SPI0 block (decision 0088's SPI controller).
 - `bsc.hpp`: the BSC I2C masters BSC0 to BSC2 (decision 0088's I2C controller).

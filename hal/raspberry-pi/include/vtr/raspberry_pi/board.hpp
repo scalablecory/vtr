@@ -1,4 +1,6 @@
-// What belongs to a whole Raspberry Pi, for the parts that start with one call (decision 0246):
+// For a program with a loop of its own, and for who writes a part or a start-up; others hold a
+// pi::computer (computer.hpp), which has one of these inside. What belongs to a whole Raspberry Pi,
+// for the parts that start with one call (decision 0246):
 //
 //   namespace pi = vtr::raspberry_pi;
 //   static pi::board<aarch64::noncoherent_memory> board(pi::pi3, time);
@@ -11,9 +13,9 @@
 // them.
 //
 // Before it, the program's start-up maps the registers (`model::registers`, 16 MiB) as device
-// memory, turns the caches on, and binds the interrupts that the program uses: usb_interrupt and
-// card_interrupt. `Memory` is the processor's: how one of its pointers becomes a physical address,
-// and how its caches are cleaned.
+// memory, turns the caches on, and binds the interrupts that the program uses: usb_interrupt,
+// card_interrupt and serial_interrupt. `Memory` is the processor's: how one of its pointers becomes
+// a physical address, and how its caches are cleaned.
 //
 // The first start of a part asks the firmware which board this is, and refuses one with another
 // chip, whose devices are elsewhere. All questions to the firmware hold the core until it answers,
@@ -56,12 +58,12 @@ struct interrupt {
   std::uint8_t bank = 0, number = 0;
   friend bool operator==(interrupt, interrupt) = default;
 };
-inline constexpr interrupt usb_interrupt{1, 9}, card_interrupt{2, 30};
+inline constexpr interrupt usb_interrupt{1, 9}, card_interrupt{2, 30}, serial_interrupt{2, 25};
 
 // Where the blocks are behind the first register.
 namespace block {
-inline constexpr std::uint32_t mailbox = 0xb880, pins = 0x20'0000, card = 0x30'0000,
-                               usb = 0x98'0000;
+inline constexpr std::uint32_t mailbox = 0xb880, pins = 0x20'0000, serial = 0x20'1000,
+                               card = 0x30'0000, usb = 0x98'0000;
 }
 
 // The firmware's error (bcm2835::firmware_error) as the code of a failure.

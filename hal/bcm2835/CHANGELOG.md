@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `mini_uart_receiver` (`vtr/bcm2835/aux_uart_receiver.hpp`): the mini UART for
+  `serial::port`, which gives a program whole lines (decision 0273). `pin_groups::uart0`:
+  the PL011 at a Pi's header.
 - `question` (`vtr/bcm2835/question.hpp`): a question to the firmware that is asked again
   and again and does not hold the core. It ends within a second, any code but 0 in the
   buffer is an answer, and it works again after a silence.

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `pl011::receiver` (`vtr/arm/pl011_receiver.hpp`): the PL011 for `serial::port`, which
+  gives a program whole lines (decision 0273).
 - `describe` for `pl031::absent`: why there is no time, in words.
 - The example `arm_scanner_virt` serves its port from a coroutine that waits for the
   interrupt (decision 0237), where it wrapped the event source.

@@ -436,6 +436,17 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     set_tests_properties(kernel_parcel_counter_qemu PROPERTIES
       LABELS "qemu;build-target:parcel_counter_pi;build-target:raspi3b_dtb" TIMEOUT 60)
   endif()
+  # The same guide's display for a scale at the serial port.
+  vtr_kernel_image(NAME scale_display_pi
+    SOURCES ${hal_guides}/raspberry-pi/examples/scale_display_pi.cpp
+    DEPS aarch64-kernel raspberry-pi)
+  if(VTR_BUILD_TESTS)
+    add_test(NAME kernel_scale_display_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/scale_display_test.py
+      $<TARGET_FILE_DIR:scale_display_pi>/scale_display_pi.img --dtb ${VTR_DTB_raspi3b})
+    set_tests_properties(kernel_scale_display_qemu PROPERTIES
+      LABELS "qemu;build-target:scale_display_pi;build-target:raspi3b_dtb" TIMEOUT 60)
+  endif()
   # The same guide's network: an address from QEMU's DHCP server, and two web requests to a server
   # that answers one each (tests/library_server.py), over a USB network adapter (CDC-ECM, the only
   # one that QEMU has) beside the keyboard whose keys they come from.

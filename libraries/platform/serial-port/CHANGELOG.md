@@ -1,0 +1,11 @@
+# Changelog: serial-port
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- `port`: whole lines from a UART, over the `receiver` concept (decision 0273), with a
+  simulated UART and a contract for the drivers of real ones. Known hazards: "A loop that
+  is busy loses characters", "A character that was damaged into a good one is not seen",
+  "A pause of more than 20 ms in the line that is on its way at `start()`".
+- [USAGE.md](USAGE.md), a guide, on examples that are tested.

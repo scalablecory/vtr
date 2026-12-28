@@ -19,9 +19,10 @@
 //   computer.run(work(usb));
 //
 // It is made of the models of bcm2835 (the mailbox with a firmware behind it, the pins), of sdhci
-// with sd's card, and of dwc2, behind one set of registers, and has what one of them does to
-// another:
+// with sd's card, of arm's PL011, and of dwc2, behind one set of registers, and has what one of
+// them does to another:
 //  - the card is reached only while its six pins belong to the controller;
+//  - what serial_sends() sends to pin 10 of the header is received while that pin is the PL011's;
 //  - the USB controller's registers read 0, and take nothing, until the firmware has switched it
 //    on;
 //  - the card's clock is the firmware's, and the controller says nothing of it.
@@ -39,7 +40,9 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <string_view>
 #include <vector>
+#include <vtr/arm/testing/pl011_model.hpp>
 #include <vtr/bcm2835/pins.hpp>
 #include <vtr/bcm2835/testing/firmware_model.hpp>
 #include <vtr/bcm2835/testing/gpio_model.hpp>
@@ -92,7 +95,7 @@ struct memory {
 // The chip's interrupt lines, as many as this has devices.
 class line_board {
 public:
-  static constexpr unsigned most = 3;
+  static constexpr unsigned most = 4;
   // One of them, and what the program has bound to it.
   struct line {
     std::function<void()> raise{}; // nothing: not bound
@@ -257,6 +260,21 @@ public:
     bound.number = line;
   }
 
+  // What a device at the header's serial port sends from now on, at 115,200 baud: `flags` are the
+  // PL011's of a damaged character (arm::pl011::dr_fe), for all of it. This outlives it.
+  void serial_sends(std::string_view text, std::uint16_t flags = 0) {
+    constexpr time::duration each = time::microseconds(87);
+    time::duration at{};
+    for (const char c : text) {
+      const auto what = static_cast<std::uint16_t>(static_cast<std::uint8_t>(c) | flags);
+      world_->after(at, [this, what] {
+        if (serial_is_wired())
+          serial.receive(what);
+      });
+      at += each;
+    }
+  }
+
   // --- faults: those of the models too ---
   bool card_in = true;       // a card is in the slot
   std::uint32_t strange = 0; // accesses to blocks that this does not have
@@ -280,6 +298,12 @@ public:
         return false;
     return true;
   }
+  // The PL011 is at the header, and nowhere else.
+  [[nodiscard]] bool serial_is_wired() const {
+    using f = bcm2835::gpio_function;
+    return pins.function(14) == f::alt0 && pins.function(15) == f::alt0 &&
+           pins.function(33) != f::alt3;
+  }
   [[nodiscard]] bool usb_has_power() const {
     return firmware.domains[bcm2835::power_device::usb_hcd].on;
   }
@@ -288,6 +312,7 @@ public:
   bcm2835::testing::firmware_model firmware{};
   bcm2835::testing::mailbox_model mailbox{};
   bcm2835::testing::gpio_model pins{};
+  arm::testing::pl011_model serial{};
   sd::testing::sim_card card{};
   sdhci::testing::sim_sdhci<> slot;
   dwc2::testing::host_dma mappings{};
@@ -305,6 +330,7 @@ public:
     if (later || tells(card_interrupt))
       any = slot.step() || any;
     any = deliver(mailbox_interrupt, mailbox.interrupts()) || any;
+    any = deliver(serial_interrupt, serial_interrupts()) || any;
     any = deliver(usb_interrupt, usb_has_power() && usb.irq()) || any;
     return deliver(card_interrupt, slot.irq()) || any;
   }
@@ -313,7 +339,13 @@ public:
 
 private:
   static constexpr unsigned index(interrupt which) noexcept {
-    return which == usb_interrupt ? 0u : which == card_interrupt ? 1u : 2u;
+    return which == usb_interrupt      ? 0u
+           : which == card_interrupt   ? 1u
+           : which == serial_interrupt ? 3u
+                                       : 2u;
+  }
+  [[nodiscard]] bool serial_interrupts() const noexcept {
+    return (serial.raw_status() & serial.reg(arm::pl011::imsc::offset)) != 0;
   }
   bool tells(interrupt which) const {
     const auto& line = lines_.lines[index(which)];
@@ -338,6 +370,8 @@ private:
       return mailbox.s.bus().template read<T>(offset);
     case block::pins:
       return pins.s.bus().template read<T>(offset);
+    case block::serial:
+      return serial.bus().template read<T>(offset);
     case block::card:
       return slot.bus().template read<T>(offset);
     case block::usb:
@@ -357,6 +391,8 @@ private:
       return;
     case block::pins:
       return pins.s.bus().template write<T>(offset, value);
+    case block::serial:
+      return serial.bus().template write<T>(offset, value);
     case block::card:
       return slot.bus().template write<T>(offset, value);
     case block::usb:

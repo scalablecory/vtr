@@ -54,6 +54,19 @@ The usage guide's parcel counter, by what its screen shows.
 - A scanner that is closed: why stays on the screen, and the program goes on, since at its
   end the Pi switches off.
 
+## raspberry_pi_serial_port_test
+
+- Two lines by the interrupt, one without it within `look_period`, and one on a board with
+  a loop of its own.
+- The pins: the header's two get the UART, the radio's two let go of it, and the receiver's
+  is pulled up. No refused access and no misuse of the UART in any case.
+- A damaged character, and more than the UART holds while the loop is busy: neither line
+  is given, the next one is.
+- A character that waited in the UART at the start, and the rest of its line at once, a
+  second and 100 seconds later: that rest is not given. QEMU showed this first.
+- Starts that fail: a baud rate, a clock of 0, a silent firmware, an interrupt that cannot
+  be bound; the next start runs. A shutdown while a task waits.
+
 ## raspberry_pi_card_slot_test
 
 - A card met, written and read, with interrupts and with a line that never fires, and the

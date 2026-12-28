@@ -1,0 +1,10 @@
+one
+tw|o
+th!ree
+fo|ur
+five
+|six
+se?ven
+|
+eight
+|

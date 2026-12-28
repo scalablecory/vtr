@@ -368,7 +368,7 @@ TEST_CASE("pi network socket: a shutdown of the port, and the next start") {
       co_await on.talk(round);
       on.part.shutdown();
       co_await on.sleep(seconds(2)); // the sockets say that it is gone, and end
-      CHECK_EQ(on.running, 1); // listen()
+      CHECK_EQ(on.running, 1);       // listen()
       CHECK(!on.network.at() && !on.network.running());
     }
     co_await on.end();

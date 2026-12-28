@@ -6,7 +6,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # tested on any host against register models and booted on QEMU raspi3b by
 # platforms/aarch64-kernel.
 vtr_library(NAME bcm2835 KIND driver HEADER_ONLY DEPS core regs random time gpio async-io machine i2c i2s spi pwm barrier
-  arm buffer sd)
+  arm buffer sd serial-port)
+vtr_test(NAME bcm2835_uart_receiver_test SOURCES tests/bcm2835_uart_receiver_test.cpp
+  DEPS bcm2835 regs serial-port)
 vtr_test(NAME bcm2835_test SOURCES tests/bcm2835_test.cpp DEPS bcm2835 regs)
 # Phase 13f: GPIO (decision 0088's contract over the register model), clocks, thermal,
 # board detection and the framebuffer.

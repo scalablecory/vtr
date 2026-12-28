@@ -23,6 +23,7 @@ TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cor
               'hal/linux/desk-board/examples/plant_pot_image.cpp': 'kvm-x86_64',
               'hal/linux/desk-board/examples/plant_pot_hyperv.cpp': 'kvm-x86_64',
               'hal/raspberry-pi/examples/parcel_counter_pi.cpp': 'qemu-aarch64-kernel',
+              'hal/raspberry-pi/examples/scale_display_pi.cpp': 'qemu-aarch64-kernel',
               # an image's part of a library with a hosted one
               'libraries/core/throw-trace/src/image.cpp': 'kvm-x86_64',
               # the C++ runtime's ABI layer is built only without a hosted runtime

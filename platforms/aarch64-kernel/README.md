@@ -47,6 +47,9 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
   `interrupt-map` to a wired line) and `pci_dma()` (the identity, coherent domain, only
   when the tree says `dma-coherent` with no `iommu-map` and no `dma-ranges`). Nothing
   enumerates on its own: an image calls `pci::assign` (`demo/pci_demo.cpp`).
+- `include/vtr/platform/raspberry_pi.hpp`: `raspberry_pi_start_up`, what
+  `raspberry_pi::computer` asks of a start-up (decision 0273). The platform does not
+  include it: only an image that does pays for it.
 - `dts/`: the trees for the QEMU machines that make none (decision 0049), compiled by
   `tools/image-builder/dts2dtb.py`.
 
@@ -123,6 +126,7 @@ without them (TCG has no caches and runs cores in order); phase 15 verifies them
   (`hal/arm` README); `demo/uart_demo.cpp` prints nothing while its stream runs.
 - `bind_irq` marks a BCM2835 line bound only once the controller took it; a
   refused line left marked had no effect other than the mark, so no test shows it.
+
 ## Verification
 On QEMU 11.1.4 (TCG), on raspi3b, raspi4b, virt and xlnx-zcu102: the validation image
 (`kernel_validate_*_qemu`); every core (`kernel_smp_*`, `kernel_doorbell_*`,
@@ -130,10 +134,11 @@ On QEMU 11.1.4 (TCG), on raspi3b, raspi4b, virt and xlnx-zcu102: the validation 
 map the memory (`kernel_paging_*_qemu`); wired interrupts through `bind_irq`
 (`kernel_uart_*`, `kernel_uart_input_*`, `kernel_uart_bulk_*`); PCI on virt
 (`kernel_pci_virt_qemu`, `kernel_pci_aer_virt_qemu`); the BCM2835 peripherals, mini UART,
-reset and power-off on raspi3b; the Cadence GEM and the M1 web app on zcu102
-(`kernel_gem_zcu102_qemu`, `m1_kernel_zcu102`). Footprint gates `kernel_footprint` and
-`kernel_pci_footprint`. On the host: `aarch64_kernel_board_test` and `dts2dtb_test`. What
-each checks is in `tests/README.md`.
+reset and power-off on raspi3b; two programs over `raspberry_pi.hpp`, their screens read
+(`kernel_parcel_counter_qemu`, `kernel_scale_display_qemu`); the Cadence GEM and the M1
+web app on zcu102 (`kernel_gem_zcu102_qemu`, `m1_kernel_zcu102`). Footprint gates
+`kernel_footprint` and `kernel_pci_footprint`. On the host: `aarch64_kernel_board_test`
+and `dts2dtb_test`. What each checks is in `tests/README.md`.
 
 ## Benchmarks
 `benchmarks/runtime_bench.cpp` (`kernel_runtime_bench_qemu`): the clock reads, a

@@ -418,6 +418,83 @@ Fahrenheit 451: lent until Monday
 
 Link `vtr::netstack`, `vtr::net-config` and `vtr::http` too.
 
+## A scale at the serial port
+
+A scale has a serial plug and sends its weight as a line of text. `pi::serial_port` gives
+the program whole lines, and the display shows them:
+
+<!-- example: examples/scale_display.hpp#scale -->
+```cpp
+namespace pi = vtr::raspberry_pi;
+namespace text = vtr::text_grid;
+
+// Shows each weight that the scale sends.
+vtr::task<void> show_weights(auto& scale, text::grid& page, vtr::io::cancel_token stop) {
+  std::array<char, 32> room;
+  while (const auto weight = co_await scale.read_line(room, stop)) {
+    page.write(*weight, {text::color::bright_white});
+    page.end_line();
+    page.paint();
+  }
+}
+
+// Tells of lines that came damaged, for whoever plugged the scale in.
+vtr::task<void> watch_cable(auto& computer, auto& scale, text::grid& page,
+                            vtr::io::cancel_token stop) {
+  std::uint64_t known = 0;
+  while (co_await computer.time().sleep_for(vtr::time::seconds(5), stop)) {
+    if (scale.stats().dropped() == known)
+      continue;
+    known = scale.stats().dropped();
+    page.write("Is the cable loose? Bad lines so far: ", {text::color::bright_red});
+    page.write(vtr::charconv::digits(known), {text::color::bright_red});
+    page.end_line();
+    page.paint();
+  }
+}
+
+vtr::task<void> weigh(auto& computer, auto& scale, text::grid& page, vtr::io::cancel_token stop) {
+  co_await vtr::exec::when_all(
+      stop, [&](auto until) { return show_weights(scale, page, until); },
+      [&](auto until) { return watch_cable(computer, scale, page, until); });
+}
+
+// Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
+void scale_display(auto& computer, vtr::io::cancel_token stop = {}) {
+  static pi::text_screen<640, 360> screen(computer); // at the HDMI socket
+  static pi::serial_port scale(computer, 9600);      // at pin 10 of the header
+
+  screen.start();
+  scale.start();
+  computer.run(weigh(computer, scale, screen.page(), stop));
+}
+```
+
+On a simulated Pi, where the scale sends four weights and a spark hits the third, the
+screen shows:
+
+<!-- output: examples/scale_display.out -->
+```text
+| 12.50 kg
+| 12.75 kg
+| Is the cable loose? Bad lines so far: 1
+| 13.25 kg
+```
+
+- **Pin 10 of the header receives, pin 8 sends, pin 6 is ground.** They carry 3.3 V, and a
+  scale's plug (RS-232) has 12: put a level converter between them, or the Pi is damaged.
+- **A weight is whole or it is not shown.** A line of which the first digit came before
+  the program ran is dropped too.
+  [`serial-port`](../../libraries/platform/serial-port/USAGE.md) says what else is
+  dropped, and how it is counted.
+- **Messages of the start-up go.** On a Pi 3 this repository's start-up prints at the same
+  two pins. From `scale.start()` on they are the scale's.
+- **Bluetooth goes too.** The Pi 3 has its radio on this UART otherwise.
+
+A test boots it on QEMU's Pi, is the scale, and reads the screen. QEMU knows neither the
+pins nor the baud rate, so nothing but our reading of the manuals says that those are
+right.
+
 ## When it goes wrong
 
 `start()` throws, and `what()` is for the person in front of the Pi. After it the part

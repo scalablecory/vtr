@@ -65,6 +65,8 @@ Footprint gate: `raspberry-pi_footprint`.
 - `include/vtr/raspberry_pi/text_screen.hpp`: `text_screen`, a page of text on it.
 - `include/vtr/raspberry_pi/card_slot.hpp`: `card_slot`, `slot_error`. Bodies in
   `include/vtr/raspberry_pi/detail/card_slot_impl.hpp`.
+- `include/vtr/raspberry_pi/serial_port.hpp`: `serial_port`, `serial_error`. Bodies in
+  `include/vtr/raspberry_pi/detail/serial_port_impl.hpp`.
 - `include/vtr/raspberry_pi/usb_port.hpp`: `usb_port`. Bodies in
   `include/vtr/raspberry_pi/detail/usb_port_impl.hpp`.
 - `include/vtr/raspberry_pi/network_socket.hpp`: `network_socket`, `own_chip`,
@@ -166,11 +168,14 @@ throws. A full send queue is a value, `no_buffer_space`.
 - `raspberry_pi_parcels_test`: 8 cases: the example's screen over a silence, and with each
   split transaction of a scan lost in turn, at four distances between two parcels; a
   parcel that is scanned again counts once; a scanner that cannot be read is told of.
-  `kernel_parcel_counter_qemu` boots it on
-  QEMU's Raspberry Pi 3B, types codes and reads the screen.
+  `kernel_parcel_counter_qemu` boots it on QEMU's Raspberry Pi 3B, types codes and reads
+  the screen.
 - `raspberry_pi_card_slot_test`: 9 cases on the simulated Pi: a card met, written and
   read; the interrupt, a dead line, a busy card; no card, one pulled out, a start that
   fails half way, a shutdown.
+- `raspberry_pi_serial_port_test`: 8 cases: lines by the interrupt and without it, the
+  pins, damage and loss, a line that began before the start, starts that fail, a shutdown.
+  `kernel_scale_display_qemu` boots its example on QEMU's Raspberry Pi 3B.
 - `raspberry_pi_usb_port_test`: 8 cases: a slow keyboard and a stick behind the hub, a
   dead line, nobody plugged in, the hub pulled out and back, a shutdown, no power, a
   controller that does not start.

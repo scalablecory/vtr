@@ -77,6 +77,10 @@ struct aux_model {
   aux_model();
   bool enabled() const { return (aux.peek(aux_regs::enables::offset) & 1) != 0; }
   bool tx_on() const { return (mu.peek(mu_regs::cntl::offset) & 2) != 0; }
+  // Whether the receiver's interrupt is raised: it is on, and a character waits.
+  [[nodiscard]] bool interrupts() const {
+    return (mu.peek(mu_regs::ier::offset) & 1) != 0 && !received.empty();
+  }
 };
 
 // The mailbox, and a firmware that answers its property channel. The driver's buffers are in
