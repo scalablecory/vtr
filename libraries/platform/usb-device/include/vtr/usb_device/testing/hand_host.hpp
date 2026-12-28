@@ -145,8 +145,27 @@ public:
     }
     return false;
   }
-  // A whole control transfer (8.5.3).
+  // A whole control transfer (8.5.3). After SET_INTERFACE the interface's endpoints begin with
+  // DATA0 (9.1.1.5).
   control_result control(const usb::setup_packet& request, std::span<const std::byte> give = {}) {
+    const control_result result = transfer(request, give);
+    if (result.end == ending::done && request.request == usb::request::set_interface &&
+        request.request_type == usb::request_type::to_interface)
+      forget_toggles_of(request.index);
+    return result;
+  }
+  void forget_toggles_of(unsigned interface_number) {
+    usb::descriptor_walker walk(parts);
+    bool inside = false;
+    while (const auto view = walk.next())
+      if (view->type == usb::descriptor::interface)
+        inside = std::to_integer<unsigned>(view->bytes[2]) == interface_number;
+      else if (inside && view->type == usb::descriptor::endpoint)
+        forget_toggle(std::to_integer<std::uint8_t>(view->bytes[2]));
+  }
+
+private:
+  control_result transfer(const usb::setup_packet& request, std::span<const std::byte> give) {
     control_result result;
     if (!setup(request))
       return result;
@@ -184,6 +203,7 @@ public:
     return result;
   }
 
+public:
   // What a computer does with a new device: true when it is configured. The descriptors are in
   // `about` and `parts`.
   bool meet() {

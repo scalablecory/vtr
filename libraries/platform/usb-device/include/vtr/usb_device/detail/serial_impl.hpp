@@ -66,7 +66,13 @@ template <std::size_t Kept>
 void serial<Kept>::close() noexcept {
   came_back();
   reader_ = reader::away;
-  asleep_ = dtr_ = false;
+  asleep_ = dtr_ = uses_dtr_ = watching_ = false;
+}
+
+template <std::size_t Kept>
+void serial<Kept>::asleep(bool is) noexcept {
+  asleep_ = is;
+  sent_at_ = clock_.now(); // a computer that slept has its time from now on
 }
 
 // The flying packet will not be taken. Its text is still in the ring, but for what was dropped.
@@ -88,7 +94,7 @@ reply serial<Kept>::request(auto& cable, const usb::setup_packet& what) noexcept
   case detail::set_line_coding:
     if (what.in() || what.length != line_.size())
       return {};
-    return {.what = reply::kind::take, .room = line_};
+    return {.what = reply::kind::take, .room = new_line_};
   case detail::get_line_coding:
     if (!what.in())
       return {};
@@ -96,12 +102,14 @@ reply serial<Kept>::request(auto& cable, const usb::setup_packet& what) noexcept
   case detail::set_control_line_state: {
     if (what.in() || what.length != 0)
       return {};
-    const bool dtr = (what.value & 1) != 0;
-    if (dtr && !dtr_)
+    // Also when it was set already: a port that is closed may leave it so, and this is another
+    // program.
+    dtr_ = (what.value & 1) != 0;
+    uses_dtr_ = uses_dtr_ || dtr_;
+    if (dtr_)
       reader_came(cable);
-    if (!dtr && dtr_)
+    else if (uses_dtr_)
       reader_left(cable);
-    dtr_ = dtr;
     return {.what = reply::kind::done};
   }
   default:
@@ -109,26 +117,25 @@ reply serial<Kept>::request(auto& cable, const usb::setup_packet& what) noexcept
   }
 }
 
-// By DTR, or since the empty packet was taken; whichever is later counts.
+// By DTR, or since the empty packet was taken. The pause begins with the later of the two.
 template <std::size_t Kept>
 void serial<Kept>::reader_came(auto& cable) noexcept {
-  if (reader_ == reader::there)
-    return;
+  take_back(cable);
   ready_at_ = clock_.now() + opening;
-  if (flying_ == packet::knock)
-    return; // until that is taken nobody reads
   reader_ = reader::opening;
-  cable.watch_frames(true);
 }
 
 template <std::size_t Kept>
 void serial<Kept>::reader_left(auto& cable) noexcept {
-  // One that has gone tells so with `sent`.
-  if (flying_ != packet::none && flying_ != packet::knock && cable.revoke(detail::serial_in))
-    came_back();
-  if (reader_ == reader::opening)
-    cable.watch_frames(false);
+  take_back(cable);
   reader_ = reader::away;
+}
+
+// Nothing lies ready for a computer any more. A packet that has gone tells so with `sent`.
+template <std::size_t Kept>
+void serial<Kept>::take_back(auto& cable) noexcept {
+  if (flying_ != packet::none && cable.revoke(detail::serial_in))
+    came_back();
 }
 
 template <std::size_t Kept>
@@ -138,7 +145,7 @@ void serial<Kept>::sent(auto& cable, std::uint8_t endpoint) noexcept {
   const packet what = flying_;
   flying_ = packet::none;
   if (what == packet::knock) {
-    if (reader_ == reader::away)
+    if (reader_ == reader::away && may_read())
       reader_came(cable);
     return;
   }
@@ -147,11 +154,6 @@ void serial<Kept>::sent(auto& cable, std::uint8_t endpoint) noexcept {
   in_a_line_ = flying_in_a_line_;
   if (what == packet::text && !dropped_)
     head_ += flying_size_;
-  // It lay here for long, and is taken now: another reader has come, and DTR did not say so.
-  if (reader_ == reader::there && clock_.now() - sent_at_ > opening * 10) {
-    reader_ = reader::away;
-    reader_came(cable);
-  }
 }
 
 template <std::size_t Kept>
@@ -162,11 +164,26 @@ void serial<Kept>::received(auto& cable, std::uint8_t endpoint, std::uint8_t) no
 
 template <std::size_t Kept>
 void serial<Kept>::go_on(auto& cable) noexcept {
-  if (reader_ == reader::opening && clock_.now() >= ready_at_) {
+  if (reader_ == reader::opening && clock_.now() >= ready_at_)
     reader_ = reader::there;
-    cable.watch_frames(false);
-  }
-  if (flying_ != packet::none || reader_ == reader::opening)
+  // Nobody takes it. Whoever does later is to have the pause first, so an empty packet goes in its
+  // place.
+  if (reader_ == reader::there && flying_ != packet::none && !asleep_ &&
+      clock_.now() - sent_at_ >= taken_within)
+    reader_left(cable);
+  if (flying_ == packet::none)
+    send_next(cable);
+  // Each millisecond while time matters: for the pause, and for a packet that nobody takes.
+  const bool watch =
+      reader_ == reader::opening || (reader_ == reader::there && flying_ != packet::none);
+  if (watch != watching_)
+    cable.watch_frames(watch);
+  watching_ = watch;
+}
+
+template <std::size_t Kept>
+void serial<Kept>::send_next(auto& cable) noexcept {
+  if (reader_ == reader::opening || (reader_ == reader::away && !may_read()))
     return;
   if (reader_ == reader::away) {
     flying_ = packet::knock;

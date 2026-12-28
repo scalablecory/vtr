@@ -127,6 +127,7 @@ private:
   bool get_descriptor() noexcept;
   bool get_status() noexcept;
   bool set_halt(bool on) noexcept;
+  void begin_anew(std::uint16_t interface_number) noexcept;
   bool set_configuration() noexcept;
   bool give_small(std::uint8_t first, std::uint8_t second, std::size_t size) noexcept;
   [[nodiscard]] bool has_interface(std::uint16_t number) const noexcept;

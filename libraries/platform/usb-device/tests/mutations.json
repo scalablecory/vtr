@@ -1,0 +1,111 @@
+[
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/serial.hpp",
+    "from": "bytes_of(4, usb::descriptor::cs_interface, 0x02, 0x02)",
+    "to": "bytes_of(4, usb::descriptor::cs_interface, 0x02, 0x00)",
+    "test": "usb_device_test",
+    "why": "the descriptor says that the port has no DTR"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/serial.hpp",
+    "from": "usb::cdc::subtype_union, 0, 1)",
+    "to": "usb::cdc::subtype_union, 0, 2)",
+    "test": "usb_device_test",
+    "why": "the union names an interface that is not there"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/serial.hpp",
+    "from": "{ return dtr_ || !uses_dtr_; }",
+    "to": "{ return dtr_ || !uses_dtr_ || true; }",
+    "test": "usb_device_serial_test",
+    "filter": "reads that are still queued when a port closes are no reader",
+    "why": "reads that end after DTR fell count as a reader"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/serial.hpp",
+    "from": "noexcept { line_ = new_line_; }",
+    "to": "noexcept { line_ = new_line_, line_[0] = {}; }",
+    "test": "usb_device_serial_test",
+    "filter": "SET_LINE_CODING is read back",
+    "why": "a line coding that was taken is not the one that is read back"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
+    "from": "return {.what = reply::kind::take, .room = new_line_};",
+    "to": "return {.what = reply::kind::take, .room = line_};",
+    "test": "usb_device_serial_test",
+    "filter": "SET_LINE_CODING is read back",
+    "why": "a refused line coding is kept in part"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
+    "from": "    if (dtr_)\n      reader_came(cable);",
+    "to": "    if (dtr_ && reader_ != reader::away)\n      (void)0;\n    else if (dtr_)\n      reader_came(cable);",
+    "test": "usb_device_serial_test",
+    "filter": "each request that sets DTR begins the pause",
+    "why": "DTR that is set again begins no pause"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
+    "from": "void serial<Kept>::reader_came(auto& cable) noexcept {\n  take_back(cable);",
+    "to": "void serial<Kept>::reader_came(auto& cable) noexcept {\n  if (false)\n    take_back(cable);",
+    "test": "usb_device_serial_test",
+    "filter": "each request that sets DTR begins the pause",
+    "why": "the packet that lay ready goes to the new reader before the pause"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
+    "from": "      clock_.now() - sent_at_ >= taken_within)\n    reader_left(cable);",
+    "to": "      clock_.now() - sent_at_ >= taken_within * 1000)\n    reader_left(cable);",
+    "test": "usb_device_serial_test",
+    "filter": "a second reader without DTR gets its pause again",
+    "why": "text that nobody takes stays ready for the next reader"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
+    "from": "  if (endpoint == detail::serial_out)\n    cable.receive(detail::serial_out);",
+    "to": "  (void)endpoint;\n  (void)cable;",
+    "test": "usb_device_serial_test",
+    "filter": "what the computer sends is taken for ever",
+    "why": "one packet of the computer is taken, and then none"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/serial_impl.hpp",
+    "from": "  cable.open(detail::serial_notes, usb::transfer_type::interrupt);\n",
+    "to": "",
+    "test": "usb_device_test",
+    "filter": "a configuration chosen again",
+    "why": "the interrupt endpoint is described and never answers"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/device_impl.hpp",
+    "from": "    begin_anew(setup_.index);\n",
+    "to": "",
+    "test": "usb_device_serial_test",
+    "filter": "SET_INTERFACE in the middle of a text",
+    "why": "SET_INTERFACE leaves the toggles, and the host drops a packet"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/device_impl.hpp",
+    "from": "      inside = std::to_integer<std::uint16_t>(view->bytes[2]) == interface_number;",
+    "to": "      inside = std::to_integer<std::uint16_t>(view->bytes[2]) == interface_number || true;",
+    "test": "usb_device_test",
+    "filter": "leaves the endpoints of the other interface",
+    "why": "SET_INTERFACE of one interface begins the other's endpoints anew"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/device_impl.hpp",
+    "from": "    function_->close();\n  halted_ = 0;",
+    "to": "    function_->close();\n  halted_ = halted_ | 0;",
+    "test": "usb_device_test",
+    "filter": "a configuration chosen again",
+    "why": "GET_STATUS tells of a halt that ended with the configuration"
+  },
+  {
+    "file": "libraries/platform/usb-device/include/vtr/usb_device/detail/device_impl.hpp",
+    "from": "    cable_->set_address(static_cast<std::uint8_t>(setup_.value));\n    stage_ = setup_.value == 0 ? stage::met : stage::addressed;\n    finish();",
+    "to": "    stage_ = setup_.value == 0 ? stage::met : stage::addressed;\n    finish();\n    cable_->set_address(static_cast<std::uint8_t>(setup_.value));",
+    "test": "usb_device_test",
+    "why": "the address is told after its status packet"
+  }
+]

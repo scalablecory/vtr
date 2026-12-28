@@ -91,6 +91,8 @@ public:
   // Looks at a register: until an abort is done (a packet takes 50 us at most), and until the
   // status packet of SET_ADDRESS has gone.
   static constexpr unsigned abort_polls = 20'000, address_polls = 20'000;
+  // And for a setup packet that came during a call for the request before it.
+  static constexpr unsigned overtaken_looks = 16;
 
   usb_controller(Registers registers, Memory memory) noexcept : r_(registers), m_(memory) {}
   usb_controller(const usb_controller&) = delete;
@@ -147,6 +149,7 @@ private:
   void tick() noexcept;
   void hand_over(unsigned index, std::uint32_t value) noexcept;
   bool take_back(unsigned index) noexcept;
+  bool give_way(unsigned index) noexcept;
   void begin_anew() noexcept;
   void enable_interrupts() noexcept;
   bool setup_waits() noexcept {

@@ -142,7 +142,7 @@ void usb_controller<R, M>::send(std::uint8_t endpoint, std::span<const std::byte
     m_.template write<std::uint32_t>(buffer_at(index) + static_cast<std::uint32_t>(at), word);
   }
   hand_over(index, buffer_full | static_cast<std::uint32_t>(size));
-  if (index != 0 || !address_waits_)
+  if (index != 0 || give_way(index) || !address_waits_)
     return;
   for (unsigned n = 0; n < address_polls && !setup_waits(); ++n)
     if ((get<buff_status>() & bit(0)) != 0) {
@@ -157,6 +157,25 @@ void usb_controller<R, M>::receive(std::uint8_t endpoint) noexcept {
   if (endpoint == 0 && setup_waits())
     return;
   hand_over(index_of(endpoint), static_cast<std::uint32_t>(packet));
+  if (endpoint == 0)
+    (void)give_way(1);
+}
+
+// Undoes what was just made ready on the control endpoint when a setup packet came at the same
+// time: it was for the request before. The host's next token is some microseconds away. The
+// packet's flag comes a little after the packet, so this looks several times.
+template <regs::bus R, regs::bus M>
+bool usb_controller<R, M>::give_way(unsigned index) noexcept {
+  using namespace usb_regs;
+  bool came = false;
+  for (unsigned n = 0; n < overtaken_looks && !came; ++n)
+    came = setup_waits();
+  if (!came)
+    return false;
+  put<ep_stall_arm>(0);
+  if ((out_ & bit(index)) != 0 && take_back(index))
+    out_ &= ~bit(index);
+  return true;
 }
 
 template <regs::bus R, regs::bus M>
@@ -185,6 +204,7 @@ void usb_controller<R, M>::stall(std::uint8_t endpoint) noexcept {
   if (index < 2) {
     out_ &= ~bit(index);
     set_bits<ep_stall_arm>(r_, bit(index));
+    (void)give_way(index);
   } else {
     stalled_ |= bit(index);
   }
@@ -310,17 +330,18 @@ usb_device::event usb_controller<R, M>::next_event() noexcept {
   // The buffers are read first: one whose flag is seen without a setup packet was used before it.
   const std::uint32_t used = get<buff_status>();
   const std::uint32_t status = get<sie_status>();
+  if ((used & ~out_) != 0) // of a buffer that was taken back in the same moment
+    put<buff_status>(used & ~out_);
+  // First what the host did there before a reset, which ends it, or before a setup packet, which
+  // may close these endpoints or begin something new there.
+  for (unsigned index = 2; index < 32; ++index)
+    if ((used & out_ & bit(index)) != 0)
+      return finished(index);
   if ((status & status_reset) != 0) {
     put<sie_status>(status_reset);
     begin_anew();
     return {.what = happened::reset};
   }
-  if ((used & ~out_) != 0) // of a buffer that was taken back in the same moment
-    put<buff_status>(used & ~out_);
-  // The setup packet may close these endpoints, or begin something new there.
-  for (unsigned index = 2; index < 32; ++index)
-    if ((used & out_ & bit(index)) != 0)
-      return finished(index);
   if ((status & status_setup) != 0)
     return take_setup();
   for (const unsigned index : {0u, 1u})

@@ -1,6 +1,10 @@
 // usb_device::serial, text to the computer: a row for each way in which a reader comes, leaves or
 // is not there, what is kept meanwhile, and which characters may be missing or come twice.
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vtr/testing/testing.hpp>
@@ -132,14 +136,135 @@ TEST_CASE("usb-device serial: heard() ends when a reader stops taking") {
 }
 
 TEST_CASE("usb-device serial: a second reader without DTR gets its pause again") {
+  for (const unsigned away_ms : {60u, 500u, 2000u}) {
+    bench b;
+    REQUIRE(b.plug_in());
+    CHECK_EQ(b.read(150), "");
+    b.text.add("old\n");
+    b.host.idle(away_ms * ticks_per_ms);
+    CHECK(!b.text.heard());
+    b.text.add("new\n");
+    CHECK_EQ(b.read(95), ""); // what lay in the controller was taken back
+    CHECK_EQ(b.read(30), "old\r\nnew\r\n");
+    CHECK_EQ(b.wrong(), "");
+  }
+}
+
+TEST_CASE("usb-device serial: reads that are still queued when a port closes are no reader") {
+  // Linux lets DTR fall first, and ends its reads after that.
   bench b;
   REQUIRE(b.plug_in());
-  CHECK_EQ(b.read(150), "");
-  b.text.add("old\n");
-  b.host.idle(2000 * ticks_per_ms);
-  b.text.add("new\n");
-  CHECK_EQ(b.read(90), "old\r\n"); // it lay in the controller
-  CHECK_EQ(b.read(30), "new\r\n");
+  CHECK_EQ(b.open_and_read(150), "");
+  CHECK(b.dtr(false) == ending::done);
+  for (unsigned n = 0; n < 16; ++n) {
+    CHECK(b.host.in(2).what == answer::nak);
+    b.host.idle(20 * ticks_per_us);
+  }
+  b.host.idle(300 * ticks_per_ms);
+  CHECK(!b.text.heard());
+  b.text.add("one\n");
+  CHECK_EQ(b.open_and_read(95), "");
+  CHECK_EQ(b.read(15), "one\r\n");
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: each request that sets DTR begins the pause, a repeated one too") {
+  // `stty -hupcl` leaves DTR up when a port closes.
+  bench b;
+  REQUIRE(b.plug_in());
+  CHECK_EQ(b.open_and_read(150), "");
+  b.text.add("one\n");
+  b.host.idle(ticks_per_ms); // it lies in the controller
+  CHECK_EQ(b.open_and_read(95), "");
+  CHECK_EQ(b.read(15), "one\r\n");
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: a reader that stops for a while gets all that was said") {
+  bench b;
+  REQUIRE(b.plug_in());
+  CHECK_EQ(b.open_and_read(150), "");
+  std::string all, got;
+  for (unsigned n = 0; n < 20; ++n) {
+    const std::string line = "row " + std::to_string(n);
+    b.text.add(line + "\n");
+    all += line + "\r\n";
+    b.host.idle(n * 7 * ticks_per_ms); // from nothing to more than the time that it has
+    got += b.read(3);
+  }
+  got += b.read(150);
+  CHECK_EQ(got, all);
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: a program that is away while a packet is taken and the bus reset") {
+  // No ACK was lost: the controller knows that the computer has the packet.
+  bench b;
+  REQUIRE(b.plug_in());
+  CHECK_EQ(b.open_and_read(150), "");
+  b.text.add("once\n");
+  b.device.poll();
+  b.stuck = true;
+  CHECK_EQ(b.host.in(2).data.size, 6u);
+  b.host.reset();
+  b.stuck = false;
+  REQUIRE(b.host.meet());
+  b.text.add("next\n");
+  CHECK_EQ(b.open_and_read(150), "next\r\n");
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: what the computer sends is taken for ever") {
+  bench b;
+  REQUIRE(b.plug_in());
+  static constexpr std::array<std::byte, 64> typed{};
+  for (unsigned n = 0; n < 10; ++n) {
+    CHECK(b.host.out(2, std::span(typed).first(n % 3 == 0 ? 1 : 64)) == answer::ack);
+    b.host.idle(20 * ticks_per_us);
+  }
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: SET_LINE_CODING is read back, and a refused one changes nothing") {
+  bench b;
+  REQUIRE(b.plug_in());
+  const usb::setup_packet set{
+      .request_type = 0x21, .request = 0x20, .value = 0, .index = 0, .length = 7};
+  const usb::setup_packet get{
+      .request_type = 0xa1, .request = 0x21, .value = 0, .index = 0, .length = 7};
+  // PSTN 1.2, table 17: 9600 baud, 1 stop bit, no parity, 8 bits. By hand.
+  const std::array<std::byte, 7> slow{std::byte{0x80}, std::byte{0x25}, {}, {}, {}, {},
+                                      std::byte{8}};
+  CHECK(b.host.control(set, slow).end == ending::done);
+  CHECK(std::ranges::equal(b.host.control(get).data, slow));
+  const std::array<std::byte, 6> broken{std::byte{1}, std::byte{2}, std::byte{3},
+                                        std::byte{4}, std::byte{5}, std::byte{6}};
+  CHECK(b.host.control(set, broken).end == ending::refused);
+  CHECK(std::ranges::equal(b.host.control(get).data, slow));
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device serial: SET_INTERFACE in the middle of a text loses nothing") {
+  // It sets the toggles of both sides to DATA0 (USB 2.0, 9.1.1.5), as the host does here.
+  std::string failed;
+  for (unsigned at = 0; at < 200; ++at) {
+    bench b;
+    REQUIRE(b.plug_in());
+    CHECK_EQ(b.open_and_read(110), "");
+    b.text.add("one\ntwo\n");
+    std::string got;
+    const std::uint64_t end = b.cable.now() + at * ticks_per_us;
+    while (b.cable.now() < end)
+      got += b.take_one();
+    const bool done =
+        b.host.control({.request_type = 0x01, .request = 11, .value = 0, .index = 1, .length = 0})
+            .end == ending::done;
+    b.text.add("three\n");
+    got += b.read(5);
+    if (!done || got != "one\r\ntwo\r\nthree\r\n" || !b.wrong().empty())
+      failed += " " + std::to_string(at);
+  }
+  CHECK_EQ(failed, "");
 }
 
 TEST_CASE("usb-device serial: a cable that is pulled and put back loses nothing that was kept") {

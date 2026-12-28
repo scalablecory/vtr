@@ -377,6 +377,30 @@ TEST_CASE("rp2350 usb: what lay ready for one request is not the answer to the n
   CHECK(doubted > 100);
 }
 
+TEST_CASE("rp2350 usb: the empty end of a request that lay ready casts doubt on the next") {
+  // The host takes it for the whole answer to its new question. Seen while it goes; once it has
+  // gone, nobody can tell which request it ended.
+  std::string failed;
+  unsigned doubted = 0;
+  for (std::uint64_t cycles = 0; cycles < 1'200; ++cycles) {
+    bare b;
+    (void)b.run(token::setup, 0, gives_address);
+    (void)b.next();
+    b.send(0x80, {});
+    (void)b.run(token::setup, 0, asks_for_9);
+    b.begin(token::in, 0);
+    b.model.compute(cycles);
+    const event second = b.next();
+    b.finish();
+    const bool went = b.cable.last().what == answer::data;
+    if (second.what != happened::setup || (second.doubtful && !went))
+      failed += std::to_string(cycles) + " ";
+    doubted += second.doubtful ? 1 : 0;
+  }
+  CHECK_EQ(failed, "");
+  CHECK(doubted > 100);
+}
+
 TEST_CASE("rp2350 usb: requests that ended as they should cast no doubt on the next") {
   bare b;
   (void)b.run(token::setup, 0, asks_for_18);
@@ -428,6 +452,91 @@ TEST_CASE("rp2350 usb: an answer to a request that was overtaken does nothing to
   CHECK(got.what == answer::data);
   CHECK(got.data.bytes[0] == std::byte{'n'});
   CHECK_EQ(joined(b.model.complaints), "");
+}
+
+TEST_CASE("rp2350 usb: a call for one request never hits the next, at each moment of its arrival") {
+  // The second setup packet is on the wire, for some 1,725 cycles, while the program answers the
+  // first. Then the host asks for the answer to the second, before the program looks.
+  std::uint64_t takes = 0; // until SETUP_REC is there, in the wire's ticks
+  {
+    bare one;
+    one.model.setup_ticks = 0;
+    const std::uint64_t begun = one.cable.now();
+    one.begin(token::setup, 0, asks_for_9);
+    while (one.cable.busy() && (one.get(0x50) & 0x20000) == 0)
+      one.cable.pass(1);
+    takes = one.cable.now() - begun;
+  }
+  unsigned in_time = 0;
+  std::string failed;
+  for (const unsigned setup_ticks : {0u, 1u, 4u})
+    for (const bool refuses : {true, false})
+      for (std::uint64_t cycles = 1'500; cycles < 1'900; ++cycles) {
+        bare b;
+        b.model.setup_ticks = setup_ticks;
+        (void)b.run(token::setup, 0, asks_for_18);
+        (void)b.next();
+        const std::uint64_t begun = b.cable.now();
+        b.begin(token::setup, 0, asks_for_9);
+        b.model.compute(cycles);
+        if (refuses) {
+          b.usb_block.stall(0x80);
+          b.usb_block.stall(0x00);
+        } else {
+          b.usb_block.receive(0x00);
+          b.send(0x80, "old");
+        }
+        const bool came = b.cable.now() > begun + takes + setup_ticks + 2;
+        b.finish();
+        const answer said = b.run(token::in, 0).what;
+        const event second = b.next();
+        // What was ready before the packet came can go to the wrong request, and is doubted then.
+        const bool good =
+            said == answer::nak || (!refuses && !came && said == answer::data && second.doubtful);
+        in_time += came && cycles * 48 < takes * 150 ? 1 : 0;
+        if (!good || second.what != happened::setup || second.setup.length != 9 ||
+            !b.model.complaints.empty())
+          failed += std::to_string(setup_ticks) + (refuses ? " stall " : " send ") +
+                    std::to_string(cycles) + "; ";
+      }
+  CHECK_EQ(failed, "");
+  CHECK(in_time > 50); // the packet came during the calls
+}
+
+TEST_CASE("rp2350 usb: a late call for one request does nothing while the host asks for the next") {
+  std::string failed;
+  for (const bool refuses : {true, false})
+    for (std::uint64_t cycles = 0; cycles < 700; ++cycles) {
+      bare b;
+      (void)b.run(token::setup, 0, asks_for_18);
+      (void)b.next();
+      (void)b.run(token::setup, 0, asks_for_9);
+      b.begin(token::in, 0);
+      b.model.compute(cycles);
+      if (refuses)
+        b.usb_block.stall(0x80);
+      else
+        b.send(0x80, "old");
+      b.finish();
+      if (b.cable.last().what != answer::nak || !b.model.complaints.empty())
+        failed += (refuses ? " stall " : " send ") + std::to_string(cycles);
+    }
+  CHECK_EQ(failed, "");
+}
+
+TEST_CASE("rp2350 usb: a packet that the host had before a bus reset is told before the reset") {
+  bare b;
+  b.usb_block.open(0x82, usb::transfer_type::bulk);
+  b.send(0x82, "text");
+  CHECK(b.run(token::in, 2).what == answer::data);
+  b.cable.reset(true);
+  b.cable.pass(ticks_per_ms);
+  b.cable.reset(false);
+  const event first = b.next();
+  CHECK(first.what == happened::sent);
+  CHECK(first.endpoint == 0x82);
+  CHECK(b.next().what == happened::reset);
+  CHECK(b.next().what == happened::none);
 }
 
 TEST_CASE("rp2350 usb: an endpoint's packet is told before the setup packet that came after it") {

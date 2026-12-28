@@ -20,8 +20,10 @@ public:
   // The next setup packet is told as a doubtful one.
   bool next_is_doubtful = false;
   // Calls that a real driver could not follow: send() with a packet still out, an endpoint that is
-  // not open. A test expects none.
+  // not open, set_address() after its empty packet was sent. A test expects none.
   unsigned misuses = 0;
+  // OUT packets of the other endpoints that it took. A repeated one is not counted.
+  unsigned received = 0;
 
   // The program's side.
   void connect(bool on) noexcept {
@@ -29,7 +31,11 @@ public:
     if (!on)
       clear();
   }
-  void set_address(std::uint8_t to) noexcept { next_address_ = to; }
+  void set_address(std::uint8_t to) noexcept {
+    if (of(0x80).ready)
+      ++misuses;
+    next_address_ = to;
+  }
   void open(std::uint8_t endpoint, usb::transfer_type) noexcept {
     of(endpoint) = {};
     of(endpoint).open = true;
@@ -44,6 +50,8 @@ public:
     });
   }
   void send(std::uint8_t endpoint, std::span<const std::byte> bytes) noexcept {
+    if (overtaken(endpoint))
+      return;
     side& s = of(endpoint);
     if (!s.open || s.ready || bytes.size() > packet_bytes || (endpoint & 0x80) == 0) {
       ++misuses;
@@ -53,6 +61,8 @@ public:
     s.ready = true;
   }
   void receive(std::uint8_t endpoint) noexcept {
+    if (overtaken(endpoint))
+      return;
     side& s = of(endpoint);
     if (!s.open || (endpoint & 0x80) != 0)
       ++misuses;
@@ -65,7 +75,10 @@ public:
       ++misuses;
     std::copy_n(s.packet.bytes.begin(), std::min(out.size(), packet_bytes), out.begin());
   }
-  void stall(std::uint8_t endpoint) noexcept { of(endpoint).stalled = true; }
+  void stall(std::uint8_t endpoint) noexcept {
+    if (!overtaken(endpoint))
+      of(endpoint).stalled = true;
+  }
   void unstall(std::uint8_t endpoint) noexcept {
     of(endpoint).stalled = false;
     of(endpoint).data1 = false;
@@ -100,7 +113,13 @@ public:
   void bus_reset(bool on) noexcept override {
     if (!on)
       return;
+    // What the host had before it is told before it.
+    const std::array<event, 64> earlier = events_;
+    const std::size_t many = count_;
     clear();
+    for (const event& e : std::span(earlier).first(many))
+      if ((e.what == happened::sent || e.what == happened::received) && (e.endpoint & 0x0f) != 0)
+        tell(e);
     tell({.what = happened::reset});
   }
   void frame(std::uint16_t) noexcept override {
@@ -145,6 +164,7 @@ public:
     if (!current_->ready)
       return answer::nak;
     current_->packet = packet;
+    received += current_number_ != 0 ? 1 : 0;
     current_->ready = false;
     current_->data1 = !current_->data1;
     tell({.what = happened::received,
@@ -185,6 +205,13 @@ private:
 
   side& of(std::uint8_t endpoint) noexcept {
     return sides_[(endpoint & 0x0fu) + ((endpoint & 0x80) != 0 ? 16u : 0u)];
+  }
+  // Whether a call for the control endpoint is for a request that a newer one, not told yet, has
+  // ended.
+  [[nodiscard]] bool overtaken(std::uint8_t endpoint) const noexcept {
+    return (endpoint & 0x0f) == 0 &&
+           std::ranges::any_of(std::span(events_).first(count_),
+                               [](const event& e) { return e.what == happened::setup; });
   }
   void tell(const event& e) noexcept {
     if (count_ != 0 && e.what == happened::frame && events_[count_ - 1].what == happened::frame)

@@ -7,5 +7,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `device`, over the `device_controller` concept: the requests of USB 2.0's chapter 9
   (decision 0280). `serial`: text to a computer, which sees a serial port. Known hazards:
   "The number of a vendor belongs to somebody", "A computer may take text with no program
-  at its port", "After a reset of the bus the last packet may come twice", "A computer
-  gives up a device that does not answer in time".
+  at its port", "A program that never sets DTR hears nothing after one that did", "A
+  packet may come twice when its acknowledgement was lost", "A computer gives up a device
+  that does not answer in time".

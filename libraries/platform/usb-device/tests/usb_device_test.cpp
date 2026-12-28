@@ -43,10 +43,6 @@ TEST_CASE("usb-device: a host meets it, and its descriptors parse") {
   REQUIRE(b.plug_in());
   CHECK(b.device.at() == stage::configured);
   CHECK_EQ(b.chip.address(), 5);
-  // Table 9-8, by hand: USB 2.0, class 2/2/0, 64 bytes, 1209:0001, 1.00, two texts, one
-  // configuration.
-  CHECK(list_of(b.host.about) ==
-        list(18, 1, 0, 2, 2, 2, 0, 64, 0x09, 0x12, 1, 0, 0, 1, 1, 2, 0, 1));
   const auto parsed = usb::parse_configuration_header(b.host.parts);
   REQUIRE(parsed.has_value());
   CHECK_EQ(parsed->total_length, 67);
@@ -60,6 +56,26 @@ TEST_CASE("usb-device: a host meets it, and its descriptors parse") {
   CHECK_EQ(interfaces, 2u);
   CHECK_EQ(endpoints, 3u);
   CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device: each byte of a serial port's descriptors") {
+  bench b;
+  REQUIRE(b.plug_in());
+  // Table 9-8, by hand: USB 2.0, class 2/2/0, 64 bytes, 1209:0001, 1.00, two texts, one
+  // configuration.
+  CHECK(list_of(b.host.about) ==
+        list(18, 1, 0, 2, 2, 2, 0, 64, 0x09, 0x12, 1, 0, 0, 1, 1, 2, 0, 1));
+  CHECK(list_of(b.host.parts) ==
+        list(9, 2, 67, 0, 2, 1, 0, 0x80, 50, // 9.6.3: 2 interfaces, the cable's power, 100 mA
+             9, 4, 0, 0, 1, 2, 2, 0, 0,      // 9.6.5: communications, abstract control model
+             5, 0x24, 0, 0x20, 0x01,         // CDC 1.2, 5.2.3.1: release 1.20
+             5, 0x24, 1, 0, 1,               // PSTN 1.2, 5.3.1: no call management
+             4, 0x24, 2, 2,                  // 5.3.2: the line's coding and state
+             5, 0x24, 6, 0, 1,               // CDC 1.2, 5.2.3.2: interfaces 0 and 1 are one
+             7, 5, 0x81, 3, 16, 0, 255,      // 9.6.6: interrupt
+             9, 4, 1, 0, 2, 0x0a, 0, 0, 0,   // data
+             7, 5, 0x82, 2, 64, 0, 0,        // bulk, to the host
+             7, 5, 0x02, 2, 64, 0, 0));      // and from it
 }
 
 TEST_CASE("usb-device: its texts are string descriptors, and one that it lacks is refused") {
@@ -128,6 +144,39 @@ TEST_CASE("usb-device: it answers GET_STATUS, GET_INTERFACE and a halt that it w
   b.host.forget_toggle(0x82);
   CHECK(state(0x82, 0x82) == list(0, 0));
   CHECK(b.host.in(2).what == answer::data); // what lay there goes on
+  CHECK_EQ(b.wrong(), "");
+}
+
+TEST_CASE("usb-device: a configuration chosen again, or an interface set, begins anew") {
+  // Halts end and toggles go back to DATA0 (9.1.1.5). The host here expects DATA0 after both.
+  for (const bool whole : {true, false}) {
+    bench b;
+    REQUIRE(b.plug_in());
+    CHECK(b.host.in(1).what == answer::nak); // the interrupt endpoint is there, and has nothing
+    CHECK(b.host.in(2).what == answer::data);
+    CHECK(b.host.out(2, {}) == answer::ack);
+    b.host.idle(20 * ticks_per_us);
+    CHECK(b.host.control(ask(0x02, 3, 0, 0x82, 0)).end == ending::done);
+    CHECK(b.host.in(2).what == answer::stall);
+    CHECK(whole ? b.host.choose(1) : b.host.control(ask(0x01, 11, 0, 1, 0)).end == ending::done);
+    CHECK(list_of(b.host.control(ask(0x82, 0, 0, 0x82, 2)).data) == list(0, 0));
+    CHECK_EQ(b.open_and_read(110), "");
+    b.text.add("x");
+    CHECK_EQ(b.read(5), "x");
+    CHECK(b.host.out(2, {}) == answer::ack);
+    b.host.idle(20 * ticks_per_us);
+    CHECK_EQ(b.received(), 2u);
+    CHECK_EQ(b.wrong(), "");
+  }
+}
+
+TEST_CASE("usb-device: SET_INTERFACE leaves the endpoints of the other interface as they are") {
+  bench b;
+  REQUIRE(b.plug_in());
+  CHECK(b.host.control(ask(0x02, 3, 0, 0x82, 0)).end == ending::done);
+  CHECK(b.host.control(ask(0x01, 11, 0, 0, 0)).end == ending::done);
+  CHECK(b.host.in(2).what == answer::stall);
+  CHECK(list_of(b.host.control(ask(0x82, 0, 0, 0x82, 2)).data) == list(1, 0));
   CHECK_EQ(b.wrong(), "");
 }
 

@@ -35,36 +35,56 @@ the program can do nothing any more.
    three.
 2. **The program never waits for a reader.** Text is kept, 1,024 characters. The oldest
    lines go first, and the reader finds a line with their number at their place.
-3. **Who reads is seen by what the computer takes.** While nobody reads, an empty packet
-   lies ready; when it is taken, a program there has opened the port. DTR that falls ends
-   it at once. A packet that lay for over a second and is taken then means a new reader.
+3. **DTR says who reads, and for a computer that never set it, what the computer takes.**
+   Each request that sets DTR is a reader who comes, also when it was set already, since a
+   port may be closed without clearing it. DTR that falls ends it at once. For a computer
+   that has not used DTR, an empty packet lies ready while nobody reads; when it is taken,
+   a program there has opened the port. Once DTR was used, a packet taken while it is down
+   is nobody's: Linux clears DTR first, and ends the reads that it has queued after that.
+   So a program that never sets DTR hears nothing after one that did, until the cable was
+   out.
 4. **100 ms pass between a reader and the first text.** Linux opens a port with its echo
-   on, and would send the text back until the terminal has switched that off.
+   on, and would send the text back until the terminal has switched that off. Text that a
+   reader does not take within 50 ms is taken back, and an empty packet lies in its place,
+   so that the next reader has the pause too. One who comes when nothing was said since
+   the last left, and who does not set DTR, cannot be seen, and gets no pause.
 5. **A request that cannot be trusted is refused.** When a new setup packet comes and a
    packet of the request before it was still out, the driver takes that back. When it went
    meanwhile, the host may have taken it for the new answer. The driver says so, the
    device refuses the request with a STALL, and the host asks again. A request without
    data is obeyed all the same: a host that took an old empty packet for its end holds it
-   for done, and no refusal reaches it. A packet that had gone before the driver looked
-   is how a request ends when the program is a little late, so it raises no doubt.
+   for done, and no refusal reaches it. A packet that had gone before the driver looked is
+   how a request ends when the program is a little late, so it raises no doubt. An answer
+   belongs to the setup packet that was told last, and the driver looks for a newer one
+   before and after it makes the answer ready: the host's next token is microseconds away,
+   so what was made ready is gone again by then. A number in each call would say no more.
 6. **Requests are answered by the loop, not by the interrupt.** Decision 0276 keeps every
    interrupt of the Pico 2 masked and wakes the loop. Serving the control endpoint from
-   the interrupt would let a program stand still while the computer meets the board. It
-   would cost two contexts that share the endpoints and the text's state, with a guard
-   around each `add()`, in every program that has the part.
+   the interrupt would let a program stand still while the computer meets the board.
+   Without it the program may be away for 10 ms after a reset and 50 ms for a request (USB
+   2.0, 9.2.6), and as long as it likes once the board is met. The interrupt would cost
+   two contexts that share the endpoints and the text's state, with a guard around each
+   `add()`, in every program that has the part.
 7. **The default numbers are pid.codes' test numbers**, 1209:0001, and the name says so.
    They must not go out on a device that is given away. Whoever does that gives their own.
+8. **The setting of an interface can be chosen again**, although there is only one. USB
+   2.0 lets such a device refuse (9.4.10). It obeys, since a host may ask without need:
+   halts end and toggles begin with DATA0 (9.1.1.5), and what was to be sent goes on.
 
 ## Consequences
 
 - A computer that takes packets with no program at its port loses what was said meanwhile.
   Linux does not (its driver reads while the port is open). Windows was not tried.
-- After a reset of the bus the last packet may come twice. The other answer, never twice,
-  could lose one, and a lost line is worse in a log than a double one.
+- A packet whose acknowledgement was lost, and that the computer did not ask for again,
+  comes twice: after a reset of the bus, or when it was taken back. The other answer,
+  never twice, could lose one, and a lost line is worse in a log than a double one.
 
 ## Evidence
 
 - `usb_device_wire_test`: the judge, with devices that have one flaw each.
-- `usb_device_test`: items 1 and 5. `usb_device_serial_test`: items 2 to 4.
+- `usb_device_test`: items 1, 5 and 8. `usb_device_serial_test`: items 2 to 4 and 8, with
+  a simulated host that does what Linux is documented to do. No real computer has met it.
+- `rp2350_usb_device_test`: item 5 at each cycle of a setup packet's arrival, on a model
+  of the controller.
 - `usb_device_fuzz`: a host that does anything, and each character read or counted.
 - USB 2.0 chapters 5, 8 and 9; USB CDC 1.2; PSTN 1.2.

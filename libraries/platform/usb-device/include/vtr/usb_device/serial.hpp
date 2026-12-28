@@ -11,17 +11,21 @@
 // `Kept` characters. When there is no room the oldest lines go, and in their place the reader
 // finds "[312 characters are missing here]".
 //
-// Whether somebody reads is seen by what the computer takes. The signal DTR is not enough: some
-// programs never set it. So while nobody reads, an empty packet lies ready. A computer takes it
-// when a program there opens the port, and then the text goes, a moment later (`opening`): a
-// terminal sets up its port first. DTR that falls is the end of a reader at once.
+// **Who reads.** A program that opens the port may set the signal DTR, and each time that it does,
+// the text goes a moment later (`opening`): a terminal sets up its port first. DTR that falls is
+// the end of a reader at once. Some programs never set it. So for a computer that has not used it,
+// an empty packet lies ready while nobody reads, and who takes that is a reader too. Text that is
+// not taken within `taken_within` is taken back, and the empty packet lies in its place.
 //
-// What this cannot see: a computer that takes packets with no program at its port. What was said
-// meanwhile is lost there.
+// What this cannot see: a computer that takes packets with no program at its port and never sets
+// DTR, where what was said meanwhile is lost; a program without DTR on a computer where another one
+// has used it, which gets nothing until the cable was out; and a second reader without DTR while
+// nothing was said since the first one, which gets no pause.
 //
 // A character is given up here when the computer has acknowledged its packet. A reader that leaves
-// may have packets in the computer that it did not read. After a reset of the bus the last packet
-// may come twice.
+// may have packets in the computer that it did not read. A packet whose acknowledgement was lost,
+// and that the computer did not ask for again, comes twice: after a reset of the bus, or when it
+// was taken back.
 #pragma once
 
 #include <array>
@@ -72,7 +76,8 @@ public:
   // How long after a reader came the text goes. Linux opens a port with its echo on, and sends
   // what it gets back to the device until the terminal has switched that off.
   static constexpr time::duration opening = time::milliseconds(100);
-  // A computer that has a reader takes a packet within this.
+  // A computer that has a reader takes a packet within this. A slower one gets the pause again,
+  // and loses nothing.
   static constexpr time::duration taken_within = time::milliseconds(50);
 
   // The clock outlives it, and so do the texts of `who`.
@@ -92,7 +97,9 @@ public:
   }
   // Characters for which there is room now.
   [[nodiscard]] std::size_t room() const noexcept { return Kept - size(); }
-  // Whether a program on the computer reads: it takes what is sent.
+  // Whether a program on the computer reads, as far as it was seen: it came, DTR has not fallen,
+  // and what was sent since was taken in time. One that left without DTR counts as there until
+  // something is sent.
   [[nodiscard]] bool heard() const noexcept {
     return reader_ == reader::there && !asleep_ &&
            (flying_ == packet::none || clock_.now() - sent_at_ < taken_within);
@@ -104,9 +111,9 @@ public:
   [[nodiscard]] const char* text(std::uint8_t which) const noexcept;
   void open(auto& cable) noexcept;
   void close() noexcept;
-  void asleep(bool is) noexcept { asleep_ = is; }
+  void asleep(bool is) noexcept;
   reply request(auto& cable, const usb::setup_packet& what) noexcept;
-  void accepted(auto&, const usb::setup_packet&) noexcept {}
+  void accepted(auto&, const usb::setup_packet&) noexcept { line_ = new_line_; }
   void sent(auto& cable, std::uint8_t endpoint) noexcept;
   void received(auto& cable, std::uint8_t endpoint, std::uint8_t size) noexcept;
   void go_on(auto& cable) noexcept;
@@ -127,6 +134,11 @@ private:
   void came_back() noexcept;
   void reader_came(auto& cable) noexcept;
   void reader_left(auto& cable) noexcept;
+  void take_back(auto& cable) noexcept;
+  // Whether a computer that takes the empty packet has a program there. One that uses DTR says so
+  // with it, and its reads that end after a port was closed are nobody's.
+  [[nodiscard]] bool may_read() const noexcept { return dtr_ || !uses_dtr_; }
+  void send_next(auto& cable) noexcept;
   void send_note(auto& cable) noexcept;
   void send_text(auto& cable) noexcept;
 
@@ -148,9 +160,12 @@ private:
   packet flying_ = packet::none;
   bool asleep_ = false;
   bool dtr_ = false;
+  bool uses_dtr_ = false; // the computer has set it since it chose the configuration
+  bool watching_ = false; // the frames
   // The rate and so on that the computer has set (PSTN 1.2, table 17): 115,200 baud, 8 bits. It
-  // means nothing on this cable, and a computer reads back what it wrote.
-  std::array<std::byte, 7> line_ = detail::bytes_of(0x00, 0xc2, 0x01, 0x00, 0, 0, 8);
+  // means nothing on this cable, and a computer reads back what it wrote. A new one arrives in
+  // the second.
+  std::array<std::byte, 7> line_ = detail::bytes_of(0x00, 0xc2, 0x01, 0x00, 0, 0, 8), new_line_{};
   std::array<char, Kept> kept_;
 };
 

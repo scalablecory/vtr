@@ -157,14 +157,20 @@ private:
     case 'l':
       return read(2);
     case 's':
-      (void)host_.setup(request());
+      if (const auto alone = request(); host_.setup(alone))
+        strayed_ = strayed_ || alone.request == usb::request::set_interface;
       return;
     case 'c': {
       static constexpr std::array<std::byte, 128> zeros{};
       const auto what_for = request();
       const std::size_t much =
           what_for.in() ? 0 : std::min<std::size_t>(what_for.length, zeros.size());
-      (void)host_.control(what_for, std::span(zeros).first(much));
+      const ending end = host_.control(what_for, std::span(zeros).first(much)).end;
+      // This one begins toggles anew too. The host did so when it was done, and does not know
+      // when it was broken off.
+      if (what_for.request == usb::request::set_interface && end != ending::done &&
+          end != ending::refused)
+        strayed_ = true;
       return;
     }
     case 'x': {

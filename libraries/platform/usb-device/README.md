@@ -80,7 +80,7 @@ and counted; the reader finds the number.
 | --- | --- |
 | text that waits for a reader | 1,024 characters, `Kept` in the type |
 | between a reader who comes and the first text | 100 ms (`serial::opening`) |
-| a reader who takes nothing counts as gone, for `heard()`, after | 50 ms (`serial::taken_within`) |
+| a reader who takes nothing counts as gone, and gets the pause again, after | 50 ms (`serial::taken_within`) |
 | configurations, alternate settings | one, none |
 | a text in a descriptor | 126 ASCII characters |
 
@@ -88,11 +88,15 @@ and counted; the reader finds the number.
 - **The number of a vendor belongs to somebody.** `test_vendor` and `test_product` are for
   a desk. A device that is given away needs numbers of its own.
 - **A computer may take text with no program at its port.** What it took is gone. Linux
-  does not read then. Whether Windows does was not tried.
-- **After a reset of the bus the last packet may come twice**: the computer has it, and the
-  device did not hear that.
+  does not read then. Whether Windows does was not tried. A computer that has set DTR once
+  gets nothing while DTR is down, so nothing is lost there.
+- **A program that never sets DTR hears nothing after one that did**, until the cable was
+  out: the device takes it for nobody. Such a program has a setting for DTR.
+- **A packet may come twice when its acknowledgement was lost** and the computer did not
+  ask for it again: after a reset of the bus, or when its reader left at that moment.
 - **A computer gives up a device that does not answer in time.** While it meets the
-  device, the program comes to `poll()` often.
+  device, the program is not away from `poll()` for more than 10 ms after a reset of the
+  bus, and 50 ms for a request (USB 2.0, 9.2.6). Later the computer waits.
 
 ## Not supported
 - Text from the computer: what it sends is taken and thrown away.
@@ -103,15 +107,18 @@ and counted; the reader finds the number.
 ## Verification
 - `usb_device_wire_test` (6 cases): the judge. Devices with one flaw each, and the host
   blames each; lost packets; the wire's times against the specification's numbers.
-- `usb_device_test` (13 cases): each request that is answered or refused, by stage; each
+- `usb_device_test` (16 cases): each request that is answered or refused, by stage; each
   packet of a meeting lost in three ways; requests broken off, and a reset at each
-  microsecond of one. The descriptors pass the parsers of `usb`.
-- `usb_device_serial_test` (13 cases): each way in which a reader comes, leaves or is not
-  there; what is dropped and counted; a reset at each microsecond of a text.
+  microsecond of one; what a new configuration and SET_INTERFACE begin anew. The
+  descriptors are compared byte by byte, and pass the parsers of `usb`.
+- `usb_device_serial_test` (20 cases): each way in which a reader comes, leaves or is not
+  there, reads that end after DTR fell among them; what is dropped and counted; a reset at
+  each microsecond of a text, and SET_INTERFACE at each.
 - `usb_device_fuzz`: a host that does anything, then a good one, which must meet the device
   and read; the characters are added up. `usb_device_fuzz_check_test` (4 cases) checks that
   check.
-- It has run on no real computer. The example runs as a test.
+- It has run on no real computer. The example runs as a test. The mutation spec is
+  `tests/mutations.json`.
 
 ## Benchmarks
 `usb_device_bench`, first numbers, not from a quiet machine (AMD Ryzen 9 5950X, WSL2, gcc

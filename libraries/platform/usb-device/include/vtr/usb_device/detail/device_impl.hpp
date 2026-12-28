@@ -262,6 +262,7 @@ bool device<C, F>::standard() noexcept {
     if (in || recipient != type::to_interface || !configured || !has_interface(setup_.index) ||
         setup_.value != 0 || setup_.length != 0)
       return false;
+    begin_anew(setup_.index);
     finish();
     return true;
   default:
@@ -338,6 +339,23 @@ bool device<C, F>::set_halt(bool on) noexcept {
   }
   finish();
   return true;
+}
+
+// The setting that an interface has is chosen again: its endpoints have no halt and begin with
+// DATA0 (9.1.1.5). What was to be sent there goes on.
+template <class C, class F>
+  requires device_controller<C> && device_function<F, C>
+void device<C, F>::begin_anew(std::uint16_t interface_number) noexcept {
+  usb::descriptor_walker walk(function_->parts());
+  bool inside = false;
+  while (const auto view = walk.next())
+    if (view->type == usb::descriptor::interface) {
+      inside = std::to_integer<std::uint16_t>(view->bytes[2]) == interface_number;
+    } else if (inside && view->type == usb::descriptor::endpoint) {
+      const auto endpoint = std::to_integer<std::uint8_t>(view->bytes[2]);
+      cable_->unstall(endpoint);
+      halted_ &= ~bit_of(endpoint);
+    }
 }
 
 template <class C, class F>

@@ -34,8 +34,8 @@
 // A setup packet sets both directions of the control endpoint to DATA1, ends whatever ran there
 // and clears its stall, at the latest when it is told. Events of the request before it come before
 // it, or never; those of the other endpoints from before it come before it. A call for the control
-// endpoint that is meant for the request before, with this one there and not told, does nothing,
-// or is undone when it is told.
+// endpoint answers the setup packet that was told last. When a newer one is there, or comes during
+// the call, the call does nothing, or is undone before the host's next token.
 //
 // `doubtful` says that the driver saw that the host may have taken a packet of the request before
 // for the answer to this one, or that this one's data went where that one's end belonged. The
@@ -44,9 +44,12 @@
 // before it saw the setup packet may have gone to either.
 //
 // A bus reset, at the next_event() that tells of it, sets the address to 0, does what close() does
-// and clears the control endpoint. Nothing from before it comes later, but for a setup packet that
-// no driver can tell from one after it; the next one takes its place. A host waits 10 ms after a
-// reset (7.1.7.5), so a program is not to be away for longer.
+// and clears the control endpoint. What the other endpoints sent and received before it is told
+// before it. Nothing from before it comes later, but for a setup packet that no driver can tell
+// from one after it; the next one takes its place.
+//
+// **How long a program may be away** while a host meets the device: 10 ms after a reset (9.2.6.2),
+// and 50 ms for a request (9.2.6.3 and 9.2.6.4). At other times the host waits.
 //
 // No call waits longer than a bound of some milliseconds, and none may be made from an interrupt
 // handler.

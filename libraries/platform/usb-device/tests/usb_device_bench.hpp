@@ -40,15 +40,21 @@ struct bench {
                   .length = 0})
         .end;
   }
+  // The text of one IN token, if any.
+  std::string take_one() {
+    std::string got;
+    const outcome one = host.in(2);
+    if (one.what == answer::data)
+      for (const std::byte b : one.data.view())
+        got.push_back(static_cast<char>(b));
+    return got;
+  }
   // What a program that reads gets within some milliseconds. An IN token comes every 50 us.
   std::string read(unsigned ms) {
     std::string got;
     const std::uint64_t end = cable.now() + ms * ticks_per_ms;
     while (cable.now() < end) {
-      const outcome one = host.in(2);
-      if (one.what == answer::data)
-        for (const std::byte b : one.data.view())
-          got.push_back(static_cast<char>(b));
+      got += take_one();
       host.idle(50 * ticks_per_us);
     }
     return got;
@@ -59,6 +65,8 @@ struct bench {
       return "DTR was refused";
     return read(ms);
   }
+  // OUT packets that the device took, repeated ones not.
+  [[nodiscard]] unsigned received() const { return chip.received; }
   bool plug_in() {
     device.connect();
     return host.meet();
