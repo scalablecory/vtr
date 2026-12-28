@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `raspberry_pi_start_up` (`vtr/platform/raspberry_pi.hpp`): a program on a Raspberry Pi 3
+  that is this platform's image includes its start-up (decision 0273).
 - Every image names the frames of its panics and of `print_trace()` itself, from its
   function-name table (decision 0107 item 10), unless it says `NO_TRACE_NAMES`:
   `tools/image-builder/kernel_names.py` appends the table to the `.img` after the bss and

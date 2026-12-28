@@ -380,6 +380,8 @@ Search this list before writing a fake, a run loop or an RNG:
   speed at which characters come, pauses, a plug that comes out, a stop and a start. One
   that answers at once hides a read at the wrong edge and every fault that depends on a
   pause. Its rule for what is right uses when a thing happened, not when the code looked.
+- An option that protects is tested by the harm: the wrong value is there without it, and
+  gone with it. A test that it does what its comment says does not show that it helps.
 - Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`). Never a
   `std::` distribution (`std::normal_distribution`): each standard library gives other
   numbers for the same seed, so make them from the engine's bits. The bound of a

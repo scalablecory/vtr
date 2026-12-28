@@ -15,6 +15,8 @@
 //   fb_max                the largest width/height it accepts (it clamps a larger one)
 //   fb_depths             the depths it accepts (bit d/8); another is answered as 16
 //   fb_out_of_memory      allocation answers address 0
+//   fb_own_order          the pixel order that it keeps to, whatever is asked
+//   fb_line_padding       bytes that each line has behind its pixels: no fault, but allowed
 //   fb_short_pitch        the pitch answered is one byte short of a line
 //   fb_in_arm_memory      the buffer is placed in the ARM's memory
 //   fb_offset_clamped     the panning offset answered is 0, 0 whatever is asked
@@ -23,6 +25,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vtr/bcm2835/firmware.hpp>
 
 namespace vtr::bcm2835::testing {
@@ -65,6 +68,8 @@ struct firmware_model {
   bool unknown_tags = false, wrong_id = false, stuck_power = false, short_answer = false;
   std::uint32_t fb_max = 4096;
   std::uint32_t fb_depths = (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4); // 8, 16, 24, 32
+  std::optional<std::uint32_t> fb_own_order{};
+  std::uint32_t fb_line_padding = 0;
   bool fb_out_of_memory = false, fb_short_pitch = false, fb_in_arm_memory = false,
        fb_offset_clamped = false, refuse_palette = false;
 
@@ -78,7 +83,10 @@ struct firmware_model {
   void set_clock(std::uint32_t id, std::uint32_t rate, std::uint32_t min, std::uint32_t max) {
     clocks[id] = {true, true, rate, min, max};
   }
-  [[nodiscard]] std::uint32_t pitch() const { return fb.vw * (fb.depth / 8); }
+  [[nodiscard]] std::uint32_t pitch() const { return pitch_of(fb); }
+  [[nodiscard]] std::uint32_t pitch_of(const fb_state& of) const {
+    return of.vw * (of.depth / 8) + fb_line_padding;
+  }
   [[nodiscard]] std::uint32_t fb_bus() const {
     const std::uint32_t phys = fb_in_arm_memory ? 0x00100000u : vc_base + 0x00100000u;
     return phys | bus_alias;
@@ -118,6 +126,10 @@ private:
     case tag::board_serial:
       v[0] = static_cast<std::uint32_t>(serial);
       v[1] = static_cast<std::uint32_t>(serial >> 32);
+      return 8;
+    case tag::arm_memory: // up to the VideoCore's own
+      v[0] = 0;
+      v[1] = vc_base;
       return 8;
     case tag::mac_address: // in network order, the rest of the two words 0
       v[0] = v[1] = 0;
@@ -226,7 +238,7 @@ private:
       v[0] = p.depth;
       return 4;
     case tag::fb_set_pixel_order:
-      p.order = v[0] & 1u;
+      p.order = fb_own_order ? *fb_own_order : v[0] & 1u;
       v[0] = p.order;
       return 4;
     case tag::fb_set_virtual_offset:
@@ -238,7 +250,7 @@ private:
       v[1] = p.y;
       return 8;
     case tag::fb_allocate: {
-      const std::uint32_t size = p.vw * (p.depth / 8) * p.vh;
+      const std::uint32_t size = pitch_of(p) * p.vh;
       if (fb_out_of_memory || size > vc_size - 0x00100000u) {
         v[0] = 0;
         v[1] = 0;
@@ -255,7 +267,7 @@ private:
       ++fb_releases;
       return 0; // answered, with no value
     case tag::fb_pitch:
-      v[0] = p.vw * (p.depth / 8) - (fb_short_pitch ? 1 : 0);
+      v[0] = pitch_of(p) - (fb_short_pitch ? 1 : 0);
       return 4;
     case tag::fb_blank:
       blanked = (v[0] & 1u) != 0;

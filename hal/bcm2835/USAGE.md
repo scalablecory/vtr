@@ -140,7 +140,7 @@ std::expected<health, pi::firmware_error> ask(auto& firmware) {
 // Works round by round until `work` says that it is done. If a round takes longer than ten
 // seconds, or `work` hangs, the chip restarts the board. After a crash it stays off.
 void work_guarded(auto& power, auto&& work) {
-  while (power.watchdog_start(10'000)) // milliseconds; each call begins again
+  while (power.watchdog_start(vtr::time::seconds(10))) // each call begins again
     if (!work())
       break;
   power.watchdog_stop();
@@ -249,9 +249,9 @@ away: the Pi on the mast stays dark. If yours must come back, change `finish` in
 platform's `board.cpp`](../../platforms/aarch64-kernel/src/board.cpp), so that it calls
 `reset()` and not `power_off()`. Nobody has tried that.
 
-**The chip cannot count to 16 seconds.** Above `pi::watchdog_max_ms`, which is 15,999,
-`watchdog_start` returns false and starts nothing. QEMU cannot show the watchdog at work:
-it restarts its Pi at once when the watchdog starts.
+**The chip cannot count to 16 seconds.** Above `pi::watchdog_max`, a moment less than
+that, `watchdog_start` returns false and starts nothing. QEMU cannot show the watchdog at
+work: it restarts its Pi at once when the watchdog starts.
 
 `power.reset()` restarts the board now, and `power.power_off()` turns it off.
 
@@ -320,7 +320,9 @@ These have no guide. The comment at the top of each header says how to use it:
 - **`rng.hpp`**: random numbers from the chip.
 - **`aux_uart.hpp`**: the Pi 3's second serial port, which is the one on the header's pins
   while Bluetooth has the first. The first one is a PL011: [`arm`](../arm/USAGE.md) reads
-  it.
+  it. For whole lines from either, there is
+  [`serial-port`](../../libraries/platform/serial-port/USAGE.md), and on a Pi 3
+  [`pi::serial_port`](../raspberry-pi/USAGE.md#a-scale-at-the-serial-port).
 - **`sdhost.hpp`**: the SD card, when the other controller is taken by Wi-Fi.
 - **`dma.hpp`**: copies memory while the program does something else.
 - **`gpclk.hpp`**: a clock on a pin, for a chip that needs one.
@@ -359,14 +361,11 @@ Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rub
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
-  breaks 1: four numbers that a program copies. Wanted: a Pi 3 that hands out its parts.
-- `while (power.watchdog_start(10'000)) // milliseconds; each call begins again` breaks 2:
-  whoever thinks in seconds and writes 10 has a board that restarts all the time. Wanted:
-  it takes a duration.
+  breaks 1: four numbers that a program copies. On a Pi 3,
+  [`raspberry-pi`](../raspberry-pi/USAGE.md) hands out its parts without them. Wanted: this
+  example uses it.
 - `mast::work_guarded(power, work);` breaks 4: it brings the board back after a hang, and
   not after a crash. Wanted: a program can choose that it starts again.
-- "Firmware calls beside live work" breaks 4: a program that serves a network cannot ask
-  whether the supply is weak. Wanted: a question that is awaited.
 - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
   `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
   `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,

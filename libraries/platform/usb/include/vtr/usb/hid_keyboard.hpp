@@ -240,7 +240,8 @@ public:
     return run(stop, vtr::lease::borrow(std::span(buf_.bytes)), []() noexcept {});
   }
   // The same into `buffer`, of max_report_packet bytes or more, and `read()` is called after each
-  // report. A controller that stops and cannot say that it is done with the buffer keeps it.
+  // read, also one that brought no report or failed: stats() says so. A controller that stops and
+  // cannot say that it is done with the buffer keeps it.
   template <class Read>
   task<void> run(io::cancel_token stop, vtr::lease buffer, Read read) {
     if (!ready_)
@@ -254,7 +255,6 @@ public:
       buffer = std::move(c.buffer);
       if (c.status) {
         take(buffer.bytes());
-        read();
       } else if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed) {
         break;
       } else if (c.status.error() == io::error::unsupported) { // halted: clear it (9.4.5)
@@ -271,6 +271,7 @@ public:
       } else if (c.status.error() != io::error::timed_out) {
         ++stats_.read_errors;
       }
+      read();
       // Every read waits the period: a failing endpoint is not a spin.
       co_await io::pause_until(*timers_, timers_->now() + poll_period, stop);
     }

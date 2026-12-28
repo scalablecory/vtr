@@ -411,6 +411,10 @@ I only know hello
   and `port.receive(f)` in its handler, which gives `f` each character. Turn the interrupt
   on again after that, not before.
 - With `aarch64-kernel` the port is already the console. Print with that there.
+- **For a device that sends lines, a scale or a GPS receiver,** `co_await
+  port.read_line(room)` gives whole ones and drops what was damaged or lost. That is
+  [`serial-port`](../../libraries/platform/serial-port/USAGE.md) over
+  `vtr::cadence::uart_receiver`, from `<vtr/cadence/uart_receiver.hpp>`.
 
 This part needs `vtr::cadence` alone, from `<vtr/cadence/uart.hpp>`.
 
@@ -499,5 +503,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `card.set_link(*link); // the controller has to send at that speed` breaks 1: the
   program carries the speed from the PHY to the controller, and the clock is not done at
   all. Wanted: `co_await card.link_up(stop)`.
-- `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: a program asks the serial
-  port again and again. Wanted: `co_await port.read_line(line)`.

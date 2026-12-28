@@ -18,6 +18,70 @@ block that is not there, and that no memory is still mapped for the USB controll
 - The question is cleaned out of the caches, and the answer is read past them.
 - Each error of the firmware keeps its words through a `failure`, and has a code.
 
+## raspberry_pi_computer_test
+
+- The heat and the power supply, asked with an interrupt for each answer, and without one.
+- A firmware that is silent, refuses, or answers wrong is "not known", with the reason,
+  and is known again when it answers. The mailbox of a stopped one fills up.
+- Tasks that ask at once, one that ends while it asks, and a part that starts meanwhile.
+- A part sits in the loop from its start to its shutdown. A start-up that cannot do what a
+  part needs is named by that part.
+- To destroy the computer while the firmware owes it an answer panics, as the answer would
+  be written into memory that somebody else has by then.
+
+## raspberry_pi_screen_test
+
+- A picture that a text grid fills, in both orders of colors, with a longer line than it
+  asked for. `text_screen` has no page before its start, nor after one that failed.
+- Each way in which there is no picture has its words, and gives back what it took.
+- It starts at each place in a page of memory, also where its question to the firmware
+  lies across two.
+
+## raspberry_pi_parcels_test
+
+The usage guide's parcel counter, by what its screen shows.
+
+- A firmware that is silent for a while: no old heat, and no parcel lost.
+- Each split transaction of a scan in turn comes late, or stays without an answer, with
+  one scanner and with two that type at once, and with 0.3 to 3 s between two parcels.
+  Every scan is on the screen as it was, or the person is asked for the last ones again.
+  Nothing else is there. Whoever then scans all of them again, as long as the screen asks,
+  has each on the list once.
+- A poll that is lost while nobody scans, and two reads that fail after a parcel was
+  counted: nothing is counted twice.
+- A scanner whose reads all fail, and a loop that is late at each of them: the screen says
+  so within two seconds, and again every ten.
+- A scanner that is closed: why stays on the screen, and the program goes on, since at its
+  end the Pi switches off.
+
+## raspberry_pi_serial_port_test
+
+- Two lines by the interrupt, one without it within `look_period`, and one on a board with
+  a loop of its own.
+- The pins: the header's two get the UART, the radio's two let go of it, and the receiver's
+  is pulled up. No refused access and no misuse of the UART in any case.
+- A damaged character, and more than the UART holds while the loop is busy: neither line
+  is given, the next one is.
+- A character that waited in the UART at the start, and the rest of its line at once, a
+  second and 100 seconds later: that rest is not given. QEMU showed this first.
+- Starts that fail: a baud rate, a clock of 0, a silent firmware, an interrupt that cannot
+  be bound; the next start runs. A shutdown while a task waits.
+
+## raspberry_pi_scale_test
+
+- The cable is out between two lines and back within the next, twice, at different places:
+  the port gives the rests, and the screen never shows one. A cable that cuts two lines in
+  a row at the same place is not caught, and the guide says so.
+- A cable that is plugged in seconds after the start, and a scale below zero.
+- Lines in a form that the program does not know stand on the screen as they came; after a
+  scale that is off, no old line does.
+
+## raspberry_pi_watchdog_test
+
+- The Pi starts again when its time is over, not before, and not while it is called again
+  or after a stop. The simulated chip counts the world's time, also while the program does
+  nothing. A time that it cannot count is refused, and one that runs goes on.
+
 ## raspberry_pi_card_slot_test
 
 - A card met, written and read, with interrupts and with a line that never fires, and the

@@ -34,6 +34,10 @@ inline constexpr pin_function pwm_18_19[] = {{18, f::alt5}, {19, f::alt5}}; // P
 inline constexpr pin_function pwm_40_41[] = {{40, f::alt0}, {41, f::alt0}}; // PWM0, PWM1
 inline constexpr pin_function pcm[] = {
     {18, f::alt0}, {19, f::alt0}, {20, f::alt0}, {21, f::alt0}}; // CLK, FS, DIN, DOUT
+// TXD0, RXD0: the PL011 at a Pi's header. A Pi 3's firmware may have it at the Bluetooth radio, at
+// 32 and 33 (alt3 there): those go to inputs first, as the receiver has one pin at a time.
+inline constexpr pin_function uart0[] = {{14, f::alt0}, {15, f::alt0}};
+inline constexpr pin_function uart0_bluetooth_off[] = {{32, f::input}, {33, f::input}};
 inline constexpr pin_function gpclk0[] = {{4, f::alt0}};
 inline constexpr pin_function gpclk1[] = {{5, f::alt0}};
 inline constexpr pin_function gpclk2[] = {{6, f::alt0}};

@@ -10,7 +10,7 @@ character or pull the plug, so you can try that before you have a board.
 The port has to be a PL011, Arm's own: Raspberry Pis have one, and so has QEMU's `virt`
 board. A character has 8 bits, no parity and one stop bit; nothing else can be set. The
 library has two more of Arm's parts,
-[a clock and an interrupt controller](#the-date-and-the-interrupts).
+[a clock and an interrupt controller](#whole-lines-the-date-and-the-interrupts).
 
 **Where it works today:**
 
@@ -398,7 +398,11 @@ The end works the other way round, too: `scanner.close()`, or `shutdown_write()`
 BREAK when the last byte is out. Keep polling the port until then, and call `port.stop()`
 only after it.
 
-## The date, and the interrupts
+## Whole lines, the date, and the interrupts
+
+**`arm::pl011::receiver`** is the same port for a program that wants whole lines and
+nothing else: [`serial-port`](../../libraries/platform/serial-port/USAGE.md) gives them,
+and drops those of which a character was damaged or lost.
 
 **`arm::pl031::read_seconds`** reads Arm's PL031, a clock that counts seconds: on QEMU's
 `virt` it is the seconds since 1970. It gives `stopped` if the clock does not run, and

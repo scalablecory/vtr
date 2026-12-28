@@ -1,15 +1,16 @@
-# raspberry-pi: the keyboards, the card and the network of a Pi 3, without Linux
+# raspberry-pi: a device made of a Raspberry Pi 3, without Linux
 
-You have a program that runs on a Raspberry Pi 3 by itself. It wants a keyboard, the card
-in the slot, or the network. On the way to each is a list that no manual has in one place:
-ask the firmware for power, take the pins away from another controller, find out how fast
-a clock is, give addresses to devices in a form that they understand, wait between two
-writes because this chip forgets the second one. Here that list is one call, `start()`,
-and when it cannot be done, you are told what was missing.
+A parcel counter by the door: a Pi in a closed box, a barcode scanner, a screen. It is on
+a few seconds after the power is, and does one thing for years. Your program is all that
+runs on it.
 
-Then you use the keyboard and the card with [`usb`](../../libraries/platform/usb/USAGE.md)
-and [`sd`](../../libraries/storage/sd/USAGE.md). At your PC the same program runs on a
-Pi made of models.
+You write what the device does. The screen, the scanner, a scale at the serial port, the
+card and the network are objects that start with one call, and when one cannot start, you
+are told why. No address, no interrupt number and no other number of the chip is in your
+program.
+
+It has run on QEMU's Raspberry Pi 3B and on a Pi made of models, on which it also runs at
+your PC. **No real Pi has run it yet.**
 
 If you do not have to be alone on the Pi, Linux has all of this, and has met the devices
 of millions of people. Without it, [Circle](https://github.com/rsta2/circle) runs on real
@@ -20,7 +21,7 @@ Where it works today:
 | your board | |
 | --- | --- |
 | our models of the Pi | yes: that is where it was written and tested |
-| QEMU's Raspberry Pi 3B | yes: tests boot the second and the third program on this page there |
+| QEMU's Raspberry Pi 3B | yes: tests boot the parcel counter, the scale, the desk and the library there |
 | a real Raspberry Pi 3 A+, B or B+, a Zero 2 W, a Compute Module 3, or a 2B v1.2 | not tried; nothing of it has met a real Pi |
 | its network, by the chip of a 3B or a 2B v1.2 | on our model of the chip only. QEMU has no such chip, so its test says nothing about it |
 | its network, by a USB adapter with CDC-ECM | on QEMU's adapter and on our model of one; no real one was tried |
@@ -30,8 +31,257 @@ Where it works today:
 
 ## A first program
 
-It says which card is in the slot, and shows each line that is typed on any keyboard,
-until somebody types "bye". Here a Pi, a keyboard and a card are made of models:
+The parcel counter, all of it, in two files. The first is what the Pi starts. This
+repository's own start-up is one line of it, `raspberry_pi_start_up`:
+
+<!-- example: examples/parcel_counter_pi.cpp -->
+```cpp
+// The parcel counter as the image that a Raspberry Pi's firmware starts, on this project's own
+// start-up. platforms/aarch64-kernel makes it and boots it on QEMU's raspi3b; no real Pi has.
+#include "parcel_counter.hpp"
+#include <vtr/core/failure.hpp>
+#include <vtr/platform/platform.hpp>
+#include <vtr/platform/raspberry_pi.hpp>
+
+int vtr::platform::app_main() noexcept try {
+  static pi::computer<raspberry_pi_start_up> computer;
+  parcel_counter(computer); // until the power is off
+  return 0;
+} catch (const vtr::failure& failed) { // no part of it runs yet, and there may be no screen
+  print("The parcel counter does not start: %s\n", failed.what());
+  return 1;
+}
+```
+
+The second is the device, `parcel_counter.hpp`. A barcode scanner is a USB keyboard that
+types a number and presses Enter, so any keyboard will do to try it:
+
+<!-- example: examples/parcel_counter.hpp#parcels -->
+```cpp
+namespace pi = vtr::raspberry_pi;
+namespace text = vtr::text_grid;
+
+// The parcels so far, and the codes of the last thousand of them.
+struct parcel_list {
+  using code = std::array<char, 48>; // the longest on a parcel, and zeros behind a shorter one
+  std::array<code, 1000> last{};
+  std::size_t count = 0;
+};
+
+// Shows each parcel that is scanned with its number. One that is on the list already is not
+// counted again, so whoever is asked to scan again never has to remember what was counted.
+vtr::task<void> count_parcels(auto& scanner, text::grid& page, parcel_list& list,
+                              vtr::io::cancel_token stop) {
+  for (;;) {
+    parcel_list::code room{};
+    const auto code = co_await scanner.read_line(room, stop);
+    if (!code)
+      break;
+    if (!code->good()) {
+      page.write("Please scan the last parcels again: ", {text::color::bright_red});
+      page.write(describe(code->why()), {text::color::bright_red});
+    } else if (std::ranges::contains(list.last, room)) {
+      page.write(code->text(), {text::color::bright_white});
+      page.write(" is on the list already", {});
+    } else {
+      list.last[list.count++ % list.last.size()] = room;
+      page.write(vtr::charconv::digits(list.count), {text::color::bright_green});
+      page.write("  ", {});
+      page.write(code->text(), {text::color::bright_white});
+    }
+    page.end_line();
+    page.paint();
+  }
+}
+
+// The heat of the processor in the top line, on red while the power supply is too weak.
+vtr::task<void> watch_box(auto& computer, text::grid& page, vtr::io::cancel_token stop) {
+  do {
+    const auto heat = co_await computer.temperature();
+    const auto supply = co_await computer.power_supply();
+    page.status(heat.known() ? std::string_view(heat.text()) : "The heat is not known.",
+                {text::color::bright_white, supply.weak() ? text::color::red : text::color::blue});
+    page.paint();
+  } while (co_await computer.time().sleep_for(vtr::time::seconds(5), stop));
+}
+
+vtr::task<void> work(auto& computer, auto& scanner, text::grid& page, parcel_list& list,
+                     vtr::io::cancel_token stop) {
+  try {
+    co_await vtr::exec::when_all(
+        stop, [&](auto until) { return count_parcels(scanner, page, list, until); },
+        [&](auto until) { return watch_box(computer, page, until); });
+  } catch (const vtr::failure& failed) {
+    page.status(failed.what(), {text::color::bright_white, text::color::red});
+    page.paint();
+  }
+  // After a failure it stays on the screen, for the person at the box: at the program's end the Pi
+  // switches off.
+  co_await computer.time().sleep_until(vtr::time::instant::max(), stop);
+  co_await scanner.close();
+}
+
+// Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
+void parcel_counter(auto& computer, vtr::io::cancel_token stop = {}) {
+  static pi::text_screen<640, 360> screen(computer); // at the HDMI socket
+  static pi::usb_port usb(computer);
+  static vtr::usb::any_scanner scanner(usb, computer.time()); // in any USB socket
+  static parcel_list list;
+
+  screen.start();
+  usb.start();
+  scanner.start();
+  computer.run(work(computer, scanner, screen.page(), list, stop));
+}
+```
+
+On the simulated Pi the scanner reads some parcels, the Pi's firmware is silent for a
+while, and then the scanner's cable loses a digit. The screen shows:
+
+<!-- output: examples/parcel_counter.out -->
+```text
+two parcels:
+  | 47 °C
+  | 1  4006381333931
+  | 2  5901234123457
+the firmware is silent:
+  | The heat is not known.
+  | 1  4006381333931
+  | 2  5901234123457
+  | 3  9771234567003
+it answers again:
+  | 47 °C
+  | 1  4006381333931
+  | 2  5901234123457
+  | 3  9771234567003
+a digit was lost, and the last two parcels scanned again:
+  | 47 °C
+  | 1  4006381333931
+  | 2  5901234123457
+  | 3  9771234567003
+  | Please scan the last parcels again: a part of one was lost
+  | 9771234567003 is on the list already
+  | 4  8712345678906
+```
+
+**What you see as the person at the box:**
+
+- **A number is whole, or it is not shown.** When a digit is lost, the screen asks you to
+  scan again.
+- **It counts a parcel once, however often you scan it,** as long as it is among the last
+  thousand. The same code on a second parcel is not counted either.
+- **You may be asked to scan again although the scan was good.** The program cannot always
+  tell. Scan it: what is on the list already is not counted twice.
+- **Your scanner has to send Enter after each number.** Most do when they are new. If not,
+  the sheet that came with it has a code to scan for that.
+- **"The heat is not known." is no stop.** The Pi's firmware did not answer. Scanning goes
+  on, and the program asks again every five seconds.
+
+**What may be new to you in the code:**
+
+- `co_await` is where a task waits, and meanwhile the others run. There is one thread:
+  between two `co_await`s nobody interrupts you, so `page` needs no lock.
+- `when_all(stop, ...)` runs the two tasks side by side and ends when both have. If one
+  fails, the other is asked to stop. `until` is how each hears of that.
+- `stop` is for the tests. A device runs until its power is off, and calls
+  `parcel_counter(computer)`.
+- `while (co_await ...sleep_for(seconds(5), stop))` is "every five seconds, until stopped".
+- `page.write` puts text on the page, `page.status` puts it in the top line, and nothing
+  is on the screen before `page.paint()`. The page is there after `screen.start()`.
+- **The parts are `static`** because the chip writes into them by itself: the USB
+  controller puts what it reads into `usb`. Memory of a function that has returned belongs
+  to somebody else by then. Give the objects a place that lasts.
+- **A question to the firmware gives an answer that is known or not.** It is no exception:
+  a device that runs for months meets a silent firmware, and goes on.
+
+**What it costs:** `read_line` has two coroutine frames for each call, which the compiler
+often puts into the caller's. `computer.temperature()` has none. `scanner.start()` takes
+the frames that serve the sockets, and each device that is plugged in takes its own and a
+buffer of 2 KB. After that, scanning allocates nothing that lasts.
+
+Link `vtr::raspberry-pi`, `vtr::executor` and `vtr::pools`, and for the models
+`vtr::simulation`.
+
+### Boot it
+
+1. In `platforms/aarch64-kernel/CMakeLists.txt` stands `vtr_kernel_image(NAME
+   parcel_counter_pi SOURCES parcel_counter_pi.cpp DEPS aarch64-kernel raspberry-pi)`,
+   with the path of the file. For a program of yours, add such a line with your file.
+2. `tools/check.py build -p qemu-aarch64-kernel parcel_counter_pi,raspi3b_dtb` makes
+   `parcel_counter_pi.img`, which a Pi starts, and `raspi3b.dtb`, which tells it what is on
+   the board. Both are in `build/qemu-aarch64-kernel/vtr/aarch64-kernel`.
+3. There, `qemu-system-aarch64 -M raspi3b -kernel parcel_counter_pi.img -dtb raspi3b.dtb
+   -device usb-hub,port=1 -device usb-kbd,port=1.3 -display none -serial null -monitor
+   stdio` runs it. `sendkey 4` and `sendkey ret` type on its keyboard, and `screendump
+   pi.ppm` takes a picture of its screen. With a QEMU that opens windows, leave out
+   `-display none`.
+
+`tools/check.py test -p qemu-aarch64-kernel kernel_parcel_counter_qemu` does all three,
+types three numbers and reads the screen.
+
+For a real Pi the image is `kernel8.img` on the card. Nobody has done it: [the check sheet
+for the first time](../../plan/phase-13k-hardware-ready.md) has the other files.
+
+### With a start-up of your own
+
+`pi::computer<yours>` takes a type of yours in the place of `raspberry_pi_start_up`. It
+has the processor running, the caches on, and memory for coroutines and exceptions. It
+gives a `clock`, an `idle` source that puts the processor to sleep, the type `memory`, and
+four functions:
+
+| | what it has to do |
+| --- | --- |
+| `map_registers(at, size)` | make these physical addresses readable and writable as device memory, under the same numbers |
+| `map_screen(at, size)` | the same for the picture, whose writes may be combined; any address will do |
+| `bind(source, bank, number, line)` | from now on your interrupt handler answers this interrupt of the chip with `source.raise(line)`, and shuts it |
+| `open(line)` | open a line that the handler has shut: these devices hold their interrupt until they were served |
+
+`pi::start_up` in [`computer.hpp`](include/vtr/raspberry_pi/computer.hpp) says each in
+full, and [ours](../../platforms/aarch64-kernel/include/vtr/platform/raspberry_pi.hpp) is
+short enough to copy.
+
+[In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
+library.
+
+## Start again when it hangs
+
+Nobody comes by to pull the plug. The chip has a watchdog, which starts the Pi again when
+the program has not called it for a while:
+
+<!-- example: examples/raspberry_pi_guard.cpp#guard -->
+```cpp
+// The Pi starts again when the program has not come by here for ten seconds.
+vtr::task<void> guard(auto& computer, vtr::io::cancel_token stop) {
+  pi::watchdog dog(computer);
+  do
+    dog.start(seconds(10)); // each call begins again
+  while (co_await computer.time().sleep_for(seconds(2), stop));
+  dog.stop();
+}
+```
+
+It is a task beside the others. A program that works for a minute, and then stays in one
+place for half of one:
+
+<!-- output: examples/raspberry_pi_guard.out -->
+```text
+after a minute the Pi has started again 0 times
+after 30 seconds in one place: 1
+```
+
+- **It takes less than 16 seconds,** and `start` throws for more.
+- **It says that the loop goes round, not that your work gets done.** If one task matters,
+  call `dog.start` there.
+- **A crash is something else.** After one, this repository's start-up switches the Pi
+  off, and the watchdog with it. The box stays dark.
+- **Leave it out on QEMU,** whose Pi starts again at once when the watchdog is started.
+
+## A keyboard and a card, with a loop of your own
+
+`pi::computer` has the loop and the interrupts of the program. If yours has them already,
+`pi::board` takes its place, and you bind each interrupt and list each part. This program
+says which card is in the slot, and shows each line that is typed on any keyboard, until
+somebody types "bye". Here a Pi, a keyboard and a card are made of models:
 
 <!-- example: examples/raspberry_pi_first.cpp -->
 ```cpp
@@ -183,9 +433,6 @@ vtr::task<void> sit_at_desk(Slot& slot, Usb& usb, vtr::exec::executor& time, aut
 
 Link `vtr::raspberry-pi`, `vtr::executor` and `vtr::pools`, and for the models
 `vtr::simulation`.
-
-[In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
-library.
 
 ## Put it on the Pi
 
@@ -365,7 +612,7 @@ vtr::task<void> run_desk(auto& sockets, auto& network, auto& keys, net::stack& m
   vtr::io::cancel_source closed; // the first task that ends stops the others
   const auto until = closed.token();
   co_await vtr::exec::when_any(
-      closed, sockets.run(until), network.run(until),
+      closed, sockets.run(until),
       open_desk(keys, network, machine, time, buffers, secret, server, print, until));
   co_await keys.close(); // every keyboard has a task of its own
 }
@@ -401,28 +648,189 @@ Fahrenheit 451: lent until Monday
   without a network socket gets one.
 - **`network.start()` asks the firmware for the Pi's address.** The chip does not know it.
   An adapter has one of its own.
-- **`network.run` starts the chip, and starts it again** when it fails or was pulled out.
-  A start that fails is tried again after a second. After three in a row the chip's place
-  on the hub is reset. The keyboards do not notice.
+- **`sockets.run` runs the network socket too.** It starts the chip, and starts it again
+  when that fails or was pulled out. A start that fails is tried again after a second.
+  After three in a row the chip's place on the hub is reset. The keyboards do not notice.
 - **`network.started()` waits until the chip runs.** Before that an adapter has no address
   that the stack could use.
 - **While there is no chip, sending and receiving throw.** `net::receive_loop` waits then,
   and tries again. Your own loop has to do the same.
 - **`network.running()` says whether the chip runs,** `last_failure()` why it does not,
   and `link_up()` whether the cable is in.
-- **To send or receive allocates nothing.** While all is quiet `network.run` holds about a
+- **To send or receive allocates nothing.** While all is quiet the socket holds about a
   kilobyte of the heap for its tasks, and one of `buffers`. While the chip starts it needs
   up to 4.4 KB more, and one more buffer.
-- **Before your program ends,** it stops `run`, closes the keyboards, and shuts the USB
-  port down, as here.
+- **Before your program ends,** it stops `sockets.run`, closes the keyboards, and shuts
+  the USB port down, as here.
 
 Link `vtr::netstack`, `vtr::net-config` and `vtr::http` too.
+
+## A scale at the serial port
+
+A scale has a serial plug and sends its weight as a line of text. `pi::serial_port` gives
+the program whole lines, and the display shows them:
+
+<!-- example: examples/scale_display.hpp#scale -->
+```cpp
+namespace pi = vtr::raspberry_pi;
+namespace text = vtr::text_grid;
+using vtr::time::seconds;
+
+// This scale sends its weight each second. When none was shown for so long, nobody knows it.
+constexpr vtr::time::duration longest_silence = seconds(4);
+
+struct scale_state {
+  vtr::time::instant shown;                   // when a weight was last shown
+  std::array<std::array<char, 80>, 2> room{}; // for the last line, and the one before it
+  std::string_view refused{};                 // the last line, when it was not shown
+};
+
+// Whether it is a number with its unit, "12.50 kg" or "-0.05 kg". The scale has other lines too.
+bool is_weight(std::string_view line) {
+  constexpr std::string_view unit = " kg";
+  if (line.starts_with('-') || line.starts_with('+'))
+    line.remove_prefix(1);
+  return line.ends_with(unit) && line.size() > unit.size() &&
+         line.find_first_not_of("0123456789.") == line.size() - unit.size();
+}
+
+// "No weight for 5 s. The scale says: ERR"
+auto no_weight(std::int64_t seconds, std::string_view refused) {
+  return vtr::charconv::text<160>([&](std::span<char, 160> out) {
+    char* end = out.data();
+    const auto add = [&end](std::string_view part) { end = std::ranges::copy(part, end).out; };
+    add("No weight for ");
+    add(vtr::charconv::digits(seconds).view());
+    add(refused.empty() ? " s" : " s. The scale says: ");
+    add(refused);
+    return static_cast<std::size_t>(end - out.data());
+  });
+}
+
+// Shows a weight in the top line when the scale has sent it twice in a row. "2.50 kg" may be the
+// rest of "12.50 kg", when somebody has just put the plug in. The next line is whole again.
+vtr::task<void> show_weights(auto& computer, auto& scale, text::grid& page, scale_state& state,
+                             vtr::io::cancel_token stop) {
+  std::string_view before;
+  for (unsigned n = 0;; n ^= 1) {
+    const auto line = co_await scale.read_line(state.room[n], stop);
+    if (!line)
+      break;
+    const bool twice = *line == before;
+    before = state.refused = *line;
+    if (!twice || !is_weight(*line))
+      continue;
+    state.refused = {};
+    state.shown = computer.time().now();
+    page.status(*line, {text::color::bright_white, text::color::blue});
+    page.paint();
+  }
+}
+
+// Takes a weight off the screen that is not true any more, and tells of a cable that is bad.
+vtr::task<void> watch_scale(auto& computer, auto& scale, text::grid& page, const scale_state& state,
+                            vtr::io::cancel_token stop) {
+  std::uint64_t known = 0;
+  while (co_await computer.time().sleep_for(seconds(1), stop)) {
+    const auto silent = computer.time().now() - state.shown;
+    if (silent >= longest_silence)
+      page.status(no_weight(silent.ns / seconds(1).ns, state.refused),
+                  {text::color::bright_white, text::color::red});
+    const auto& lines = scale.stats(); // the start of the program cuts one, and that is no fault
+    if (const auto bad = lines.dropped() - lines.cut; bad != known) {
+      known = bad;
+      page.write("Is the cable loose? Bad lines so far: ", {text::color::bright_red});
+      page.write(vtr::charconv::digits(bad), {text::color::bright_red});
+      page.end_line();
+    }
+    page.paint();
+  }
+}
+
+vtr::task<void> weigh(auto& computer, auto& scale, text::grid& page, vtr::io::cancel_token stop) {
+  scale_state state{.shown = computer.time().now()};
+  co_await vtr::exec::when_all(
+      stop, [&](auto until) { return show_weights(computer, scale, page, state, until); },
+      [&](auto until) { return watch_scale(computer, scale, page, state, until); });
+}
+
+// Runs until `stop`, which a device does without. Throws vtr::failure when it cannot start.
+void scale_display(auto& computer, vtr::io::cancel_token stop = {}) {
+  static pi::text_screen<640, 360> screen(computer); // at the HDMI socket
+  static pi::serial_port scale(computer, 9600);      // at pin 10 of the header
+
+  screen.start();
+  scale.start();
+  computer.run(weigh(computer, scale, screen.page(), stop));
+}
+```
+
+On a simulated Pi, with a spark on the cable, a scale that has no weight to tell, and a
+cable that is out for a moment and then for an hour, the screen shows this. The top line
+is in brackets:
+
+<!-- output: examples/scale_display.out -->
+```text
+the Pi is on
+  [ 12.50 kg ]
+after a spark on the cable
+  [ 13.25 kg ]
+  | Is the cable loose? Bad lines so far: 1
+the cable was out for a moment
+  [ 13.25 kg ]
+  | Is the cable loose? Bad lines so far: 1
+somebody leans on the scale
+  [ No weight for 4 s. The scale says: ERR ]
+  | Is the cable loose? Bad lines so far: 1
+it is empty again
+  [ -0.05 kg ]
+  | Is the cable loose? Bad lines so far: 1
+the cable is pulled
+  [ No weight for 5 s ]
+  | Is the cable loose? Bad lines so far: 1
+  | Is the cable loose? Bad lines so far: 2
+an hour later it is back
+  [ 14.75 kg ]
+  | Is the cable loose? Bad lines so far: 1
+  | Is the cable loose? Bad lines so far: 2
+```
+
+- **Pin 10 of the header receives, pin 8 sends, pin 6 is ground.** They carry 3.3 V, and a
+  scale's plug (RS-232) has 12: put a level converter between them, or the Pi is damaged.
+- **The rest of a weight looks like a weight:** "2.50 kg" of "12.50 kg". The port drops a
+  line that began before the program ran, and one with a damaged or lost character. When
+  the cable is plugged in, nothing on the wire tells it, and it gives the rest. So the
+  display waits until a weight came twice in a row.
+- **That needs a scale that sends all the time.** One that sends when somebody presses its
+  button sends each weight once: let it send a check sum, or a fixed number of characters,
+  and look at that instead.
+  [`serial-port`](../../libraries/platform/serial-port/USAGE.md#can-i-trust-a-line) says
+  what else can go wrong.
+- **When there is no weight, the top line says what the scale sends instead,** so whoever
+  stands there sees whether it is an error, another form or nothing at all.
+- **To ask the scale for a weight,** send with `scale.uart().put('S')`. That holds the
+  screen and everything else while the UART is full: a line of 20 characters at 9600 baud
+  takes 21 ms.
+- **Messages of the start-up go.** On a Pi 3 this repository's start-up prints at the same
+  two pins. From `scale.start()` on they are the scale's.
+- **Bluetooth goes too.** The Pi 3 has its radio on this UART otherwise.
+
+A test boots it on QEMU's Pi, is the scale, and reads the screen. QEMU knows neither the
+pins nor the baud rate, so nothing but our reading of the manuals says that those are
+right.
 
 ## When it goes wrong
 
 `start()` throws, and `what()` is for the person in front of the Pi. After it the part
 holds nothing, and `start()` may be called again.
 
+- **The screen stays dark.** The program did not come as far as its screen, or
+  `screen.start()` threw. After a crash the Pi switches off, and nothing starts it again.
+- **"Please scan the last parcels again", though the scan was good.** On a 3B a slow
+  scanner can lose a digit while the program paints. A parcel that is scanned again counts
+  once.
+- **"No weight for ... s" with nothing behind it:** the scale is off, its cable is out, or
+  the baud rate is wrong. `scale.stats()` says what the port dropped.
 - **"the program was made for another board: this one is a ..."** Nothing was touched.
 - **The firmware does not answer.** It is asked for a second. On a real board that means
   that the registers are not mapped, or are mapped as ordinary memory.
@@ -448,7 +856,11 @@ slot with a card, and a USB port for the models of `usb`. It can also be broken:
 - `chip.break_line(pi::usb_interrupt)` has an interrupt that never comes.
 - `chip.firmware` is what the firmware says. Give it another board's number, or no power
   for USB.
-- `chip.mailbox` is the way to it, which can be silent.
+- `chip.mailbox` is the way to it, which can be silent for a while. Does your screen say
+  so?
+- `chip.serial_sends("12.50 kg\r\n")` is the device at the serial port, at the port's
+  speed. Send half a line, or nothing for an hour.
+- `chip.picture()` is what the screen shows.
 - `chip.slot`, `chip.card` and `chip.usb` are the models of the three, with faults of
   their own.
 - The network chip is a model of [`lan95xx`](../lan95xx/USAGE.md#testing-your-program)
@@ -462,14 +874,18 @@ both are.
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
-Three parts of the board, and all on models and QEMU only. The first keyboard on a real Pi
-is what is missing most, and then the first frame from its network chip.
+A device with a scanner, a scale and a screen is a program of a screenful, and has run on
+models and QEMU only. The first scan on a real Pi is what is missing most, and then the
+first frame from its network chip.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `struct board_lines { // your start-up's: opens a line that its interrupt handler shut`
-  breaks 1: each program repeats three lines about interrupts, and binds the numbers.
-  Wanted: `pi::interrupts` that does both.
-- `co_await vtr::exec::when_any(` breaks 1: the program runs the USB sockets, the network
-  socket, the receive loop and the address beside its own work, a task each. Wanted: one
-  `run` for the board and one for the network.
+- `co_await vtr::exec::when_any(` breaks 1: the program runs the USB sockets, the receive
+  loop and the address beside its own work, a task each. Wanted: one `run` for the
+  network.
+- "To ask the scale for a weight" breaks 4: the screen stands still while the UART is
+  full. Wanted: `co_await scale.write("S\r\n");`.
+- "On a 3B a slow scanner can lose a digit while the program paints" breaks 4: a good scan
+  is asked for again. Wanted: a paint in pieces, which gives the loop its turn.
+- "After a crash the Pi switches off" breaks 4: a device in a closed box stays dark.
+  Wanted: a start-up that lets the watchdog start it again.
