@@ -400,6 +400,30 @@ class CompilerContracts(unittest.TestCase):
             self.test, str(self.bdir), str(self.root / 'libraries'), fingerprints, run.stat_of)
         self.assertNotEqual(before, after)
 
+    def test_a_tools_change_invalidates_only_tests_that_run_python(self):
+        script = self.root / 'tools/usage/run.py'
+        script.parent.mkdir(parents=True)
+        script.write_text('print(1)\n')
+        helper = self.root / 'tools/netns/helper.py'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('x = 1\n')
+        binary = self.bdir / 'vtr/example_test'
+        binary.parent.mkdir(parents=True)
+        binary.write_text('')
+        run.subprocess.run.return_value.stdout = json.dumps(dict(tests=[
+            dict(name='binary_test', command=[str(binary)], properties=[]),
+            dict(name='script_test', command=['/usr/bin/python3', str(script)],
+                 properties=[])]))
+        def units():
+            run._py_fp = None
+            run._stat_cache.clear()
+            return dict(run.test_units('linux-clang', []))
+        before = units()
+        helper.write_text('x = 12345\n')
+        after = units()
+        self.assertEqual(before['binary_test'], after['binary_test'])
+        self.assertNotEqual(before['script_test'], after['script_test'])
+
 
 class ToolchainDefinitions(unittest.TestCase):
     def test_mcu_definitions_survive_stale_flags_without_discarding_custom_flags(self):
