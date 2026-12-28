@@ -12,6 +12,9 @@
 // The two are named where they are given: in the other order the content would be in no box, and
 // gone with the program's copy of it.
 //
+// Somebody who knows two keys can make a box that opens under both, with a content for each. So a
+// box does not show which key was meant; a file of passphrase_box opens under one passphrase only.
+//
 // One key is good for 2^32 boxes, in all its life. The chance that two of them had the same nonce
 // is then one in 2^33, and such a pair gives both contents away. The box does not count them.
 //
@@ -54,7 +57,8 @@ public:
 } // namespace detail
 
 // What to lock, and the name that opens it: `{.name = "letter.txt", .content = text}`. It looks at
-// the caller's bytes, as `input` does.
+// the caller's bytes, as `input` does, so it is written in the call: `lock` takes none that was
+// kept, whose bytes may be gone.
 struct to_lock {
   detail::by_name_only names_please{};
   detail::needed_input name;
@@ -81,9 +85,9 @@ public:
   // The box, `overhead` bytes longer than the content. Throws: `io_failure`
   // (`error::entropy_failure`) when `chance` cannot deliver, `invalid_argument` for content
   // over 256 GiB, and std::bad_alloc.
-  [[nodiscard]] std::vector<std::byte> lock(const to_lock& what) const {
+  [[nodiscard]] std::vector<std::byte> lock(to_lock&& what) const {
     std::vector<std::byte> out(size_for(what.content));
-    (void)lock(out, what);
+    (void)lock(out, static_cast<to_lock&&>(what));
     return out;
   }
   // The content. Nothing when `locked` is no box of this key and name, or was changed; not
@@ -102,7 +106,7 @@ public:
   // `room`, anywhere. Throws, with `room` unchanged: `io_failure` and `invalid_argument` as
   // above, `out_of_space` when `room` is too small, and `invalid_argument` when the name lies
   // where the box goes.
-  [[nodiscard]] std::span<std::byte> lock(std::span<std::byte> room, const to_lock& what) const;
+  [[nodiscard]] std::span<std::byte> lock(std::span<std::byte> room, to_lock&& what) const;
   // The same into `room`; returns the filled part, at its beginning. The box may lie in `room`,
   // anywhere. `room` is unchanged unless the content is good. Throws, with `room` unchanged:
   // `out_of_space` when it is too small, and `invalid_argument` when the name lies where the

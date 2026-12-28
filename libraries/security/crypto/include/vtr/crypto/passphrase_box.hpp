@@ -28,9 +28,9 @@
 //
 // A file may come from a stranger, and says itself what it costs to open. `open` looks at that
 // first, and takes neither memory nor time for more than `most`: if the caller names no other,
-// argon2_cost::few_seconds(), so a stranger's file can make a program take 1 GiB for a few seconds.
-// One that asks for very little harms nothing: it opens only for who knows its words, and then a
-// person who knew them made it.
+// passphrase_box::most_allowed(), so a stranger's file can make a program take 1 GiB for a few
+// seconds. One that asks for very little harms nothing: it opens only for who knows its words, and
+// then a person who knew them made it.
 //
 // The words are bytes. A line that was read with its end in it is another passphrase than the one
 // without. The same words typed on two systems open the file if both give them as UTF-8; a letter
@@ -41,6 +41,7 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -63,9 +64,10 @@ namespace vtr::crypto {
 
 // Why a file did not open.
 enum class passphrase_refusal : std::uint8_t {
-  not_locked_so,    // it does not begin as such a file does
+  not_locked_so,    // its first 8 bytes are not those of such a file
+  cut_short,        // it is shorter than one with no content; nobody looked at the words
   too_costly,       // it asks for more memory or time than the caller allows
-  wrong_passphrase, // other words; or its first 96 bytes were changed or cut, which looks the same
+  wrong_passphrase, // other words; or its first 68 bytes were changed, which looks the same
   damaged,          // the words are right, and the rest was changed or cut, or has another name
 };
 
@@ -73,7 +75,10 @@ enum class passphrase_refusal : std::uint8_t {
 [[nodiscard]] constexpr const char* describe(passphrase_refusal why) noexcept {
   switch (why) {
   case passphrase_refusal::not_locked_so:
-    return "this file was not locked with a passphrase by this program";
+    return "this file was not locked with a passphrase by this program, or its beginning is "
+           "damaged";
+  case passphrase_refusal::cut_short:
+    return "the file is cut short: it ends before its content begins";
   case passphrase_refusal::too_costly:
     return "to open this file takes more memory or time than is allowed here: it may be a "
            "stranger's or damaged, or your own from a program that allowed more";
@@ -102,17 +107,20 @@ template <class Content>
 struct passphrase_opened;
 
 namespace detail {
-// The cost that `make` is given: one that is enough(), or a weak_cost.
+// The cost that `make` is given: one that is enough(), or a weak_cost. Its type is written in the
+// call: these are templates, which take no braces alone, as one pair more could mean a weak_cost.
 struct accepted_cost {
   argon2_cost cost;
   // Throws: `invalid_argument` (`error::cost_too_low`, or for a cost that is not valid()).
-  accepted_cost(const argon2_cost& asked) : cost(asked) {
+  template <std::same_as<argon2_cost> C>
+  accepted_cost(const C& asked) : cost(asked) {
     if (!asked.valid())
       raise<invalid_argument>(errc::invalid_argument);
     if (!asked.enough())
       raise<invalid_argument>(error::cost_too_low);
   }
-  accepted_cost(const weak_cost& asked) : cost(asked.cost) {
+  template <std::same_as<weak_cost> C>
+  accepted_cost(const C& asked) : cost(asked.cost) {
     if (!cost.valid())
       raise<invalid_argument>(errc::invalid_argument);
   }
@@ -160,6 +168,13 @@ class passphrase_box {
 public:
   // How much longer a file is than its content.
   static constexpr std::size_t overhead = detail::passphrase_header::size + box::overhead;
+  // What `open` allows a file when it is not told otherwise: argon2_cost::few_seconds(), in up to
+  // 64 lanes, which are 2 MiB more to go through beside its 4 GiB.
+  static constexpr argon2_cost most_allowed() noexcept {
+    argon2_cost most = argon2_cost::few_seconds();
+    most.lanes = 64;
+    return most;
+  }
 
 #if __STDC_HOSTED__
   // From new words, with a salt from `chance`, which must outlive the box. `cost` is an
@@ -184,15 +199,14 @@ public:
   template <random::entropy_source E>
   [[nodiscard]] static std::expected<passphrase_opened<std::vector<std::byte>>,
                                      passphrase_not_opened>
-  open(input words, input name, input file, E& chance,
-       const argon2_cost& most = argon2_cost::few_seconds());
+  open(input words, input name, input file, E& chance, const argon2_cost& most = most_allowed());
 
   // The file for this content and name. Throws as box::lock.
-  [[nodiscard]] std::vector<std::byte> lock(const to_lock& what) const {
+  [[nodiscard]] std::vector<std::byte> lock(to_lock&& what) const {
     if (what.content.size() > box::cipher::max_message)
       raise<invalid_argument>(errc::invalid_argument);
     std::vector<std::byte> out(what.content.size() + overhead);
-    (void)lock(out, what);
+    (void)lock(out, static_cast<to_lock&&>(what));
     return out;
   }
 #endif
@@ -221,12 +235,11 @@ public:
   template <random::entropy_source E>
   [[nodiscard]] static std::expected<passphrase_opened<std::span<std::byte>>, passphrase_not_opened>
   open(std::span<std::byte> room, input words, input name, input file, E& chance,
-       std::span<argon2_block> memory,
-       std::uint64_t most_work_kib = argon2_cost::few_seconds().work_kib());
+       std::span<argon2_block> memory, std::uint64_t most_work_kib = most_allowed().work_kib());
 
   // The file into `room`; returns the filled part, at its beginning. The content may lie in `room`,
   // anywhere. Throws as box::lock in a buffer, with `room` unchanged.
-  [[nodiscard]] std::span<std::byte> lock(std::span<std::byte> room, const to_lock& what) const;
+  [[nodiscard]] std::span<std::byte> lock(std::span<std::byte> room, to_lock&& what) const;
 
   // What it took to make this. A program on a faster machine can make a new box at a higher cost,
   // and lock the content again with that.

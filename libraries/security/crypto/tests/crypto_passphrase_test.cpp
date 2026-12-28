@@ -31,7 +31,7 @@ constexpr std::string_view words = "correct horse", name = "notes", content = "W
 constexpr argon2_cost cost{.memory_kib = 67, .passes = 2, .lanes = 2};
 constexpr crypto::weak_cost weak{cost};
 constexpr argon2_cost most{.memory_kib = 128, .passes = 2};
-const crypto::to_lock notes{.name = name, .content = content};
+crypto::to_lock notes() { return {.name = name, .content = content}; }
 
 // Made with tools/crypto-vectors/argon2_model.py and pyca/cryptography 41.0.7. The salt is 1 to
 // 16 and the nonce 17 to 28, as counting_source gives them.
@@ -76,7 +76,7 @@ TEST_CASE("passphrase: a file is what other programs make of the same words and 
   auto chance = counting_source();
   const auto mine = passphrase_box::make(words, weak, chance);
   CHECK(mine.cost() == cost);
-  const bytes file = mine.lock(notes);
+  const bytes file = mine.lock(notes());
   CHECK(file.size() == content.size() + passphrase_box::overhead);
   CHECK(passphrase_box::overhead == 96);
   CHECK(same(file, known_file()));
@@ -102,8 +102,8 @@ TEST_CASE("passphrase: an opened box locks again, and the words open what it loc
 
 TEST_CASE("passphrase: two boxes of the same words have two salts and two keys") {
   auto chance = counting_source();
-  const bytes a = passphrase_box::make(words, weak, chance).lock(notes);
-  const bytes b = passphrase_box::make(words, weak, chance).lock(notes);
+  const bytes a = passphrase_box::make(words, weak, chance).lock(notes());
+  const bytes b = passphrase_box::make(words, weak, chance).lock(notes());
   CHECK(!same(std::span(a).subspan(20, 16), std::span(b).subspan(20, 16)));
   // b's content under a's salt.
   bytes mixed = b;
@@ -115,8 +115,8 @@ TEST_CASE("passphrase: two boxes of the same words have two salts and two keys")
 TEST_CASE("passphrase: a file opens under one passphrase, whatever its maker put together") {
   // The same salt for both, so that each half is good for its own words.
   auto first = counting_source(), second = counting_source();
-  const bytes one = passphrase_box::make(words, weak, first).lock(notes);
-  const bytes other = passphrase_box::make("letmein", weak, second).lock(notes);
+  const bytes one = passphrase_box::make(words, weak, first).lock(notes());
+  const bytes other = passphrase_box::make("letmein", weak, second).lock(notes());
   bytes mixed = one;
   std::ranges::copy(std::span(other).subspan(68), mixed.begin() + 68);
   const auto refusal = [&](crypto::input w) {
@@ -169,7 +169,7 @@ TEST_CASE("passphrase: a cut file and one with more behind it stay shut") {
     }
     REQUIRE(!opened);
     CHECK(opened.error().why == (size < 8    ? why::not_locked_so
-                                 : size < 96 ? why::wrong_passphrase
+                                 : size < 96 ? why::cut_short
                                              : why::damaged));
   }
 }
@@ -198,11 +198,15 @@ TEST_CASE("passphrase: a file may cost what the caller allows, and not one KiB m
   CHECK(open({64, 1, 5}, bound) == why::wrong_passphrase); // a lane is as much as 32 KiB
   CHECK(open({64, 1, 6}, bound) == why::too_costly);
 
-  // Without a bound of the caller's: the highest named cost, and 4 TiB for a hundred years.
+  // Without a bound of the caller's: the highest named cost in up to 64 lanes, and 4 TiB for a
+  // hundred years. The named cost in 65 lanes is one lane too many.
   constexpr std::uint32_t all = std::numeric_limits<std::uint32_t>::max();
   constexpr argon2_cost named = argon2_cost::few_seconds();
   CHECK(open({named.memory_kib + 4, 1, 1}) == why::too_costly);
   CHECK(open({named.memory_kib, named.passes + 1, 1}) == why::too_costly);
+  CHECK(open({named.memory_kib, named.passes, 65}) == why::too_costly);
+  static_assert(argon2_cost{named.memory_kib, named.passes, 64}.work_kib() ==
+                passphrase_box::most_allowed().work_kib());
   CHECK(open({all, all, 1}) == why::too_costly);
   CHECK(open({8, all, 1}) == why::too_costly); // 2^35 KiB of work, which 32 bits do not hold
   CHECK(open({1u << 31, 2, 1}) == why::too_costly);
@@ -260,7 +264,7 @@ TEST_CASE("passphrase: in the caller's memory it is the same file, and nothing s
   const auto mine = passphrase_box::make(words, weak, chance, memory);
   CHECK(zeros());
   std::array<std::byte, 140> room{};
-  const auto file = mine.lock(room, notes);
+  const auto file = mine.lock(room, notes());
   CHECK(file.data() == room.data());
   CHECK(same(file, known_file()));
   CHECK(room[file.size()] == std::byte{});
@@ -314,13 +318,13 @@ TEST_CASE("passphrase: a room too small or with the name in it is refused, and u
   std::array<std::byte, 140> room{};
   constexpr std::size_t whole = content.size() + passphrase_box::overhead;
   for (const std::size_t size : {std::size_t{0}, std::size_t{67}, std::size_t{68}, whole - 1})
-    CHECK(thrown([&] { (void)mine.lock(std::span(room).first(size), notes); }) == 's');
+    CHECK(thrown([&] { (void)mine.lock(std::span(room).first(size), notes()); }) == 's');
   // The last byte of the header, the first of the box, the last of the box, and behind it.
   const auto in_room = [&](std::size_t at) { return std::span(room).subspan(at, 1); };
   for (const std::size_t at : {std::size_t{0}, std::size_t{67}, std::size_t{68}, whole - 1})
     CHECK(thrown([&] { (void)mine.lock(room, {.name = in_room(at), .content = content}); }) == 'i');
   chance.good = chance.draws;
-  CHECK(thrown([&] { (void)mine.lock(room, notes); }) == 'e');
+  CHECK(thrown([&] { (void)mine.lock(room, notes()); }) == 'e');
 
   const auto open = [&](std::span<std::byte> to, crypto::input under) {
     return thrown([&] { (void)passphrase_box::open(to, words, under, file, chance, memory); });
@@ -335,8 +339,12 @@ TEST_CASE("passphrase: a room too small or with the name in it is refused, and u
 
 TEST_CASE("passphrase: each refusal has a text of its own") {
   const std::string_view a = describe(why::not_locked_so), b = describe(why::too_costly),
-                         c = describe(why::wrong_passphrase), d = describe(why::damaged);
+                         c = describe(why::wrong_passphrase), d = describe(why::damaged),
+                         e = describe(why::cut_short);
   CHECK((a != b && a != c && a != d && b != c && b != d && c != d));
+  CHECK((e != a && e != b && e != c && e != d));
+  CHECK(a.contains("damaged"));
+  CHECK(e.contains("cut short"));
   CHECK(b.contains("your own"));
   CHECK(c.contains("passphrase is wrong"));
   CHECK(d.contains("passphrase is right"));

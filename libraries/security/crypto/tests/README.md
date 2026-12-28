@@ -55,7 +55,8 @@ in turn, and what Argon2 gives back to the heap is zeros, whether the file opene
 ## crypto_lock_names
 
 `lock` with content and name in the wrong order, without their names, or with one of them
-left out does not compile, for `box` and `passphrase_box` (`crypto_lock_names.cpp`, ten
+left out does not compile, for `box` and `passphrase_box`; nor does a `to_lock` that was
+kept, or a weak cost that is only one more pair of braces (`crypto_lock_names.cpp`, 14
 wrong calls, and case 0 with the right ones).
 
 ## crypto_aead_test

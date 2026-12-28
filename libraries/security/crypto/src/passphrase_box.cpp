@@ -32,7 +32,7 @@ detail::passphrase_header::read(std::span<const std::byte> file, std::uint64_t m
   if (file.size() < magic.size() || as_text(file.first(magic.size())) != magic)
     return no(passphrase_refusal::not_locked_so);
   if (file.size() < passphrase_box::overhead)
-    return no(passphrase_refusal::wrong_passphrase);
+    return no(passphrase_refusal::cut_short);
   passphrase_header header{.cost = {.memory_kib = load_le32(&file[memory_at]),
                                     .passes = load_le32(&file[passes_at]),
                                     .lanes = load_le32(&file[lanes_at])},
@@ -72,13 +72,13 @@ void passphrase_box::check_room(std::span<const std::byte> room, input name, inp
     raise<invalid_argument>(errc::invalid_argument);
 }
 
-std::span<std::byte> passphrase_box::lock(std::span<std::byte> room, const to_lock& what) const {
+std::span<std::byte> passphrase_box::lock(std::span<std::byte> room, to_lock&& what) const {
   constexpr std::size_t start = detail::passphrase_header::size;
   if (room.size() < start)
     raise<out_of_space>(errc::no_space);
   if (!detail::apart(what.name.view(), room.first(start)))
     raise<invalid_argument>(errc::invalid_argument);
-  const auto locked = box_.lock(room.subspan(start), what);
+  const auto locked = box_.lock(room.subspan(start), static_cast<to_lock&&>(what));
   // After the content has been read, which may have lain here.
   header_.write(room.first<start>());
   return room.first(start + locked.size());

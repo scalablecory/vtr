@@ -67,7 +67,8 @@ cryptographer. The wishes are Claude's, from the examples; the PC lead chose amo
 - **8. A cost is always named by the caller.** Three have names that say who waits
   (`small_machine`, `half_a_second`, `few_seconds`). `passphrase_box::make` refuses one
   below the least on OWASP's list for passwords, because `{64, 3}`, meant as MiB, is 64
-  KiB; `weak_cost` is the way past it, for tests and tiny machines.
+  KiB; `weak_cost` is the way past it, for tests and tiny machines. The type is written in
+  the call: braces alone do not compile, as one pair more would have made a `weak_cost`.
 - **9. `passphrase_box` keeps in the file all that it takes to open it but the words:**
   the cost, the salt, a check and a `box`. Its header changes the key and the check, so a
   changed one does not open.
@@ -76,11 +77,12 @@ cryptographer. The wishes are Claude's, from the examples; the PC lead chose amo
   be told from "damaged". It tells somebody who tries words nothing new: the box's tag
   says the same for the same price.
 - **11. A stranger's file cannot take what it likes.** `open` reads the cost first, and
-  refuses more than `most` before it takes memory. The default is `few_seconds`, and the
-  refusal says what the file asked for. A lane counts in the work as 32 KiB.
+  refuses more than `most` before it takes memory. The default is `few_seconds` in up to
+  64 lanes, and the refusal says what the file asked for. A lane counts in the work as 32
+  KiB.
 - **12. `lock` takes its two texts by name:** `lock({.name = ..., .content = ...})`, for
-  `box` too. Without the names it does not compile. This replaces the form in decision
-  0242.
+  `box` too. Without the names it does not compile, nor with a `to_lock` that was kept,
+  whose bytes may be gone. This replaces the form in decision 0242.
 
 ### Not now
 

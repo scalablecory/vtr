@@ -10,7 +10,7 @@ vtr_library(NAME crypto KIND portable DEPS core random SOURCES src/sha2.cpp
   src/ed25519.cpp src/rsa_pkcs1.cpp src/rsa_pss.cpp src/box.cpp
   src/blake2b.cpp src/argon2.cpp src/passphrase_box.cpp)
 foreach(t hash aead crypto_overlap crypto_box crypto_keys aes_gcm drbg mp x25519 ecdsa
-          crypto_signing ed25519 rsa argon2 passphrase)
+          crypto_signing ed25519 rsa crypto_argon2 crypto_passphrase)
   # The public-key suites run every Wycheproof case at both limb widths: in a debug build
   # 37 s (ecdsa) and 32 s (rsa) alone, at load 15 (2026-12-12), and three times that under
   # ASan. They run as shards (crypto_ecdsa_test_1 to _6, crypto_rsa_test_1 to _4; every
@@ -36,7 +36,8 @@ foreach(t hash aead crypto_overlap crypto_box crypto_keys aes_gcm drbg mp x25519
 endforeach()
 # It replaces operator new, which ThreadSanitizer's runtime defines.
 if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
-  vtr_test(NAME crypto_passphrase_memory_test SOURCES tests/passphrase_memory_test.cpp DEPS crypto)
+  vtr_test(NAME crypto_passphrase_memory_test SOURCES tests/crypto_passphrase_memory_test.cpp
+           DEPS crypto)
 endif()
 # A dropped answer to "is it genuine?" draws a warning: tests/crypto_dropped.cpp.
 if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
@@ -66,8 +67,9 @@ if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
         PASS_REGULAR_EXPRESSION "same bytes again after a restart")
     endif()
   endforeach()
-  # Content and name do not compile in each other's place: tests/crypto_lock_names.cpp.
-  foreach(n 0 1 2 3 4 5 6 7 8 9 10)
+  # Content and name do not compile in each other's place, nor a weak cost without its name:
+  # tests/crypto_lock_names.cpp.
+  foreach(n RANGE 14)
     add_test(NAME crypto_lock_names_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_lock_names.cpp)
@@ -75,7 +77,8 @@ if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
       "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_lock_names.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(crypto_lock_names_${n} PROPERTIES
-        PASS_REGULAR_EXPRESSION "error: (no matching|use of deleted|converting to)")
+        PASS_REGULAR_EXPRESSION
+          "error: (no matching|use of deleted|converting to|cannot bind rvalue)")
     endif()
   endforeach()
 endif()

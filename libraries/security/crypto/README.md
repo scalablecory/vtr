@@ -202,9 +202,9 @@ failures as `std::expected`. All others are `noexcept`.
   has probability below 2^-32, so reaching the bound reports `retries_exhausted`.
 - One `box::key` is good for 2^32 boxes: the chance that two of them had the same nonce is
   then 2^-33. Nothing counts them.
-- `passphrase_box::open` allows what `argon2_cost::few_seconds()` asks for, unless it is
-  told another bound: 1 GiB, and 4 GiB gone through in all. `make` takes less than 7 MiB,
-  or than 35 MiB gone through, only as a `weak_cost`.
+- `passphrase_box::open` allows what `argon2_cost::few_seconds()` asks for, in up to 64
+  lanes, unless it is told another bound: 1 GiB, and 4 GiB gone through in all. `make`
+  takes less than 7 MiB, or than 35 MiB gone through, only as a `weak_cost`.
 - No coroutines.
 
 ## Known hazards
