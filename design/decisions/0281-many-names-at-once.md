@@ -140,8 +140,37 @@ rows: a request each 100 ms, limit 1 s, server 300 ms, the first packet lost.
 | 16,000 lookups of one name canceled at once | 1.6 s | 0.007 s |
 | the longest that a port took questions, 1,500 slow names a second | 10.7 s | 2.0 s |
 
-It costs an image 2.2 KB. All of this record together adds 14.8 KB of code and 0.5 KB of
-constants to `fridge_uefi` (`kvm-x86_64`), and nothing to `.data` and `.bss`.
+It costs an image 2.2 KB.
+
+**The question's frame** comes from the pool that all coroutine frames come from, the
+default one, when the first lookup for a name begins, and goes back when the question
+ends. In `fridge_uefi` (Clang, `kvm-x86_64`) it has 3,928 bytes. 3,416 of them are the
+frame of the resolver's lookup, which Clang puts inside and which each lookup had before;
+the rest is mostly the copy of the name. A lookup that only waits has a frame of 512 bytes
+for that. GCC makes the resolver's frames one by one. Without memory for the question's
+frame the lookup that would begin it throws `out_of_space`, as for its own frame, and
+nothing of the question is left; the next lookup tries to begin one. Without memory for a
+frame below it, the question lives and the lookup that has waited longest throws; for the
+others it is asked anew, at once, so with no memory at all each of them throws in the
+same moment.
+
+**What an image pays.** `fridge_uefi` (`kvm-x86_64`) looks up one name now and then. It
+grows by 14.8 KB of code (506,626 to 521,394 bytes) and 0.5 KB of constants, and by
+nothing in `.data` and `.bss`. By function:
+
+| part | bytes | used with one lookup at a time |
+|---|---|---|
+| one question for one name (`put`, `ask`, `same_questions`) | 5,500 | yes, but for `threw` (195) |
+| places on ports, the turn to read (`shared_ports`) | 3,022 | yes; the handing on finds nobody |
+| the places, the turns and the pace in `resolver::ask` | 3,019 | in part |
+| listening in the pace's line (`listen_in_line`, `keep`) | 2,122 | **no** |
+| a turn in that line (`turn::leave`, its end) | 231 | leaves at once |
+| constructors, the number of ports, `take_servers` | 705 | yes |
+
+Of the search for services nothing is in it. So 2.1 KB are linked and never run unless
+more than 64 questions leave at once: whether a program will do that is not known when it
+is compiled. A `net::resolver` with a compile-time choice for "one at a time" would save
+them and is not built: it would be a limit to know of.
 
 ## Not done
 
@@ -167,5 +196,7 @@ constants to `fridge_uefi` (`kvm-x86_64`), and nothing to `.data` and `.bss`.
 - `libraries/net/dns/tests/dns_crowd_test.cpp`: rows of requests for one name against a
   name each, with a first packet lost; the end of a question at every quarter of a
   millisecond, canceled and destroyed; every moment of joining beside a dead server.
+- `libraries/net/dns/tests/dns_crowd_memory_test.cpp`: each frame refused in turn, by its
+  size, while five lookups of one name begin.
 - `libraries/net/dns/tests/dns_pace_test.cpp`, and
   `libraries/net/net-config/tests/net_config_machine_crowd.cpp`.

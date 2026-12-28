@@ -364,6 +364,10 @@ child's own body records no chain at the child and gets the connect's chain at i
   attempt's frames to their size with no async frame header (`tests/frames.json`). The
   IPv4 connect's frame is the default pool's, and so is any frame of the stream source's
   own: `uring::tcp_stream_source` has one for each connection it makes.
+- Frames of the finished forms: each question that lookups share has one, from the default
+  pool, for as long as somebody wants its answer: 3,928 bytes in an image (Clang), in
+  which the resolver's lookup lies. Each lookup that waits for it has 512 bytes for that.
+  A refused one is `out_of_space`, thrown by the lookup that would begin the question.
 - Concurrency: a dual-stack connect has at most 2 lookups and as many attempts as
   addresses in flight; its decisions (`happy_eyeballs`) hold 8 addresses.
 
@@ -432,7 +436,8 @@ case) runs crowds of lookups over shared ports and, in the same world, over a po
 each: every one ends alike and at the same nanosecond. `dns_pace_test` (4 cases) compares
 when questions leave with the rule, `dns_crowd_test` (26 cases) lets one of many fail: its
 port, its ID, its connection, the lookup that began a question for others. It also sends
-requests with little patience after one another for one name, and counts, over
+requests with little patience after one another for one name (`dns_crowd_memory_test`, 1
+case, refuses each frame while such lookups begin), and counts, over
 minutes of silent servers, the open ports and how old one is that takes a question, and
 runs minutes of names that many want, at random, against what their servers say.
 `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,

@@ -292,6 +292,8 @@ struct crowd {
       found = co_await in.names.resolve(name, kind, stop);
     } catch (const receive_failed&) {
       threw = true;
+    } catch (const out_of_space&) { // for a frame
+      threw = true;
     }
     in.ends[at] = {threw ? std::nullopt : std::optional(found.code), threw, found.v4(0),
                    in.bench.loop.now() - from};
