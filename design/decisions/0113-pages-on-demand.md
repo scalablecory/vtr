@@ -258,68 +258,68 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
 - **7. Buffer pools grow by slabs** (D2): `buffer_pool` keeps its interface
   (`try_acquire`, leases, `pool_stats`) and gains growth through two function pointers;
   `paged_buffer_pool<A = alloc::pages>` supplies them. A slab is a run of pages from `A`:
-  for a buffer of up to an eighth of 64 KiB, a 64 KiB run holding a header (the pool,
-  the free count, one state byte per buffer) and the buffers; for a larger buffer, one
-  run of exactly the buffer's pages rounded to a power of two, its state byte kept in
-  the page heap's chunk header (a byte a page, beside the side table), so a 128 KiB
-  receive buffer costs 128 KiB. A double release and a foreign pointer still panic. An
-  empty pool takes a slab; `A` refusing is an empty lease and `acquire_failures`
-  counted, as an exhausted pool is today. A slab with no buffer leased goes back to `A`
-  when the pool holds another free slab's worth of buffers (C3). The span constructor
-  stays for memory a caller owns (a test's array, a device window); `fixed_buffer_pool`
-  stays for tests only, and no composition under `platforms/` or `examples/` names it
-  (a lint).
-  Built (step (d)): `paged_buffer_pool<A>` (`paged_buffer_pool.hpp`), `A` any allocator of
-  the family (`alloc::pages` by default; a stateful one as `allocator_ref`). The large
-  buffer's state byte: the brief for (d) first settled the open question for a small
-  per-run tag API in the page heap, rather than the pool reading the chunk header's
-  layout; at build both were dropped for a record per large buffer (decided by Claude under
-  the delegation, 2026-12-16). Neither page-heap form covers every `A` the pool takes: the
-  sanitizer presets' `pages` is `::operator new` (no chunk header), the no-MMU `page_heap`
-  has no such byte, runs above half a chunk come from the source with no header, and a
-  span provider or a test's allocator has none; and a tag found by masking a released
-  pointer reads memory the pool may not hold when the pointer is foreign. So each lease's
-  context is its buffer's slab header: for a small buffer the header at its 64 KiB slab's
-  start, for a large one a 56-byte record (the same header and one state byte) in a 4 KiB
-  record page from `A`, 72 to a page, given back with its last record. A release checks
-  the pointer against that slab's buffers and the state byte, so a foreign or misaligned
-  pointer and a double release panic with no read outside the pool's own memory; a
-  second release after the slab went back reads freed memory (a hazard in the README).
-  A 128 KiB buffer costs 128 KiB of pages plus its 56-byte record. The base pool's free
-  nodes carry the buffer's state byte and the lease context, so the acquire fast path is
-  the same code for both pools and does no division (`pools_bench` under `insn.py`: a
-  transmit frame's life 172.2 instructions against 223.2 before). The one spare: a slab
-  that empties goes back when the pool's other free buffers fill a slab, else it is kept,
-  and a release into the current slab gives the kept one back under the same rule; the
-  current slab is never given back, so an idle pool holds it and at most one spare.
-  Measured against main (`footprint.py diff --symbols`), with no composition naming the
-  paged pool yet (step (f)): on kvm-x86_64 hello_web .text -6,352 (symbols -6,338) and
-  hello_minimal .text -1,024 (symbols -1,061), .data +128 on both (two function pointers
-  in each pool object); on qemu-aarch64 hello_web .text -6,144 (symbols -5,952, .data
-  +144) and hello_minimal .text +0 (symbols -340, .data +120); .bss +0 on all four: the
-  base pool's acquire is shorter, and its span
-  constructor is out of line, one copy for every static initializer. The paged pool's
-  own members total about 2.4 KB in `pools_bench` (linux-clang; `take_slab` 1,011 with
-  the record page inlined, `release` 446), against item 14's estimate of 600 bytes for
-  slab growth and give-back.
-  Built (step (f), the slab's header): every slab's header is a record, whatever the
-  stride (decided by Claude under the delegation, 2026-12-17, over a header in the slab
-  below a stride of 1 KiB and a record from 1 KiB up). With the header at the slab's start,
-  a run of a power-of-two size held one buffer fewer than it fits when the stride divides
-  it (31 of 32 at 2 KiB, 15 of 16 at 4 KiB: the receive and transmit pools and the response
-  buffers, 3 to 6% of each slab). A record holds the 48-byte header and one state byte a
-  buffer (up to 1,024 at a 64-byte stride, three such records a page), so a slab's run is
-  exactly `slab_bytes / stride` buffers at any stride; one form deletes the in-slab
-  header's fit loop (the 302-byte constructor) and its branch in taking and giving back a
-  slab. Its cost: a pool's first slab also takes a 4 KiB record page, which a pool of small
-  strides (the NTP service's 128-byte buffers) did not need before; the threshold would
-  have kept that page and both code paths. In `pools_bench` (linux-clang) the members fell
-  from 2,271 to 2,123 bytes.
-  Built (after step (f), small pools): a slab is sized to its stride, and its record comes
-  from `alloc::default_pool` (both, approved by the lead, 2026-12-17). A slab is the
-  smallest power-of-two run of pages holding four buffers, a page at least
-  (`slab_count`): 32 buffers of 128 bytes in a page, 4 of 2 KiB in 8 KiB, 4 of 8 KiB in
-  32 KiB; a stride above 8 KiB is a run of its own. A record is one fixed size
+  for a buffer of up to an eighth of 64 KiB, a 64 KiB run holding a header (the pool, the
+  free count, one state byte per buffer) and the buffers; for a larger buffer, one run of
+  exactly the buffer's pages rounded to a power of two, its state byte kept in the page
+  heap's chunk header (a byte a page, beside the side table), so a 128 KiB receive buffer
+  costs 128 KiB. A double release and a foreign pointer still panic. An empty pool takes a
+  slab; `A` refusing is an empty lease and `acquire_failures` counted, as an exhausted
+  pool is today. A slab with no buffer leased goes back to `A` when the pool holds another
+  free slab's worth of buffers (C3). The span constructor stays for memory a caller owns
+  (a test's array, a device window); `fixed_buffer_pool` stays for tests only, and no
+  composition under `platforms/` or `examples/` names it (a lint). Built (step (d)):
+  `paged_buffer_pool<A>` (`paged_buffer_pool.hpp`), `A` any allocator of the family
+  (`alloc::pages` by default; a stateful one as `allocator_ref`). The large buffer's state
+  byte: the brief for (d) first settled the open question for a small per-run tag API in
+  the page heap, rather than the pool reading the chunk header's layout; at build both
+  were dropped for a record per large buffer (decided by Claude under the delegation,
+  2026-12-16). Neither page-heap form covers every `A` the pool takes: the sanitizer
+  presets' `pages` is `::operator new` (no chunk header), the no-MMU `page_heap` has no
+  such byte, runs above half a chunk come from the source with no header, and a span
+  provider or a test's allocator has none; and a tag found by masking a released pointer
+  reads memory the pool may not hold when the pointer is foreign. So each lease's context
+  is its buffer's slab header: for a small buffer the header at its 64 KiB slab's start,
+  for a large one a 56-byte record (the same header and one state byte) in a 4 KiB record
+  page from `A`, 72 to a page, given back with its last record. A release checks the
+  pointer against that slab's buffers and the state byte, so a foreign or misaligned
+  pointer and a double release panic with no read outside the pool's own memory; a second
+  release after the slab went back reads freed memory (a hazard in the README). A 128 KiB
+  buffer costs 128 KiB of pages plus its 56-byte record. The base pool's free nodes carry
+  the buffer's state byte and the lease context, so the acquire fast path is the same code
+  for both pools and does no division (`pools_bench` under `insn.py`: a transmit frame's
+  life 172.2 instructions against 223.2 before). The one spare: a slab that empties goes
+  back when the pool's other free buffers fill a slab, else it is kept, and a release into
+  the current slab gives the kept one back under the same rule; the current slab is never
+  given back, so an idle pool holds it and at most one spare. Since 2026-12-28 a buffer of
+  another slab that comes back while the current slab has none free waits on the pool's
+  own list for the next acquire, one at a time; its slab counts it as leased meanwhile,
+  and the last buffer to come back never waits there, so the bound holds. Measured against
+  main (`footprint.py diff --symbols`), with no composition naming the paged pool yet
+  (step (f)): on kvm-x86_64 hello_web .text -6,352 (symbols -6,338) and hello_minimal
+  .text -1,024 (symbols -1,061), .data +128 on both (two function pointers in each pool
+  object); on qemu-aarch64 hello_web .text -6,144 (symbols -5,952, .data +144) and
+  hello_minimal .text +0 (symbols -340, .data +120); .bss +0 on all four: the base pool's
+  acquire is shorter, and its span constructor is out of line, one copy for every static
+  initializer. The paged pool's own members total about 2.4 KB in `pools_bench`
+  (linux-clang; `take_slab` 1,011 with the record page inlined, `release` 446), against
+  item 14's estimate of 600 bytes for slab growth and give-back. Built (step (f), the
+  slab's header): every slab's header is a record, whatever the stride (decided by Claude
+  under the delegation, 2026-12-17, over a header in the slab below a stride of 1 KiB and
+  a record from 1 KiB up). With the header at the slab's start, a run of a power-of-two
+  size held one buffer fewer than it fits when the stride divides it (31 of 32 at 2 KiB,
+  15 of 16 at 4 KiB: the receive and transmit pools and the response buffers, 3 to 6% of
+  each slab). A record holds the 48-byte header and one state byte a buffer (up to 1,024
+  at a 64-byte stride, three such records a page), so a slab's run is exactly
+  `slab_bytes / stride` buffers at any stride; one form deletes the in-slab header's fit
+  loop (the 302-byte constructor) and its branch in taking and giving back a slab. Its
+  cost: a pool's first slab also takes a 4 KiB record page, which a pool of small strides
+  (the NTP service's 128-byte buffers) did not need before; the threshold would have kept
+  that page and both code paths. In `pools_bench` (linux-clang) the members fell from
+  2,271 to 2,123 bytes. Built (after step (f), small pools): a slab is sized to its
+  stride, and its record comes from `alloc::default_pool` (both, approved by the lead,
+  2026-12-17). A slab is the smallest power-of-two run of pages holding four buffers, a
+  page at least (`slab_count`): 32 buffers of 128 bytes in a page, 4 of 2 KiB in 8 KiB, 4
+  of 8 KiB in 32 KiB; a stride above 8 KiB is a run of its own. A record is one fixed size
   (`detail::slab_record_bytes`, 112 bytes: the header and a state byte for each of a
   page's 64-byte buffers), so `default_pool`'s bucket is chosen at compile time; a record
   freed on another CPU goes to its owner's inbox (a test gives a slab back on another
@@ -329,14 +329,14 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   64 KiB slab. Together, measured: the hosted test of a used and emptied pool holds 4,096
   bytes of buffers at 128 bytes and 8,192 at 2 KiB, and the image's memory report (now
   `/metrics`' memory gauges) at idle showed the NTP pool at 4,096 bytes and DHCPv6's and
-  mDNS's at 8,192 each (the
-  slab and its 112-byte record; at most one spare beside them). The pool's members in
-  hello_web fell to 1,355 bytes on kvm-x86_64 and 1,428 on qemu-aarch64 (`nm`; `release`
-  467 and 396, `take_slab` 287 and 284), still above item 14's 600. A slab's fixed cost
-  fell (about 290 instructions against 321 in `pools_bench`), but a churn loop that takes
-  and gives back a slab per four buffers pays it more often: 186.6 instructions a buffer
-  against 132.4 with 64 KiB slabs. With doubly linked slab lists and a 32-bit index
-  division, `release` is 327 bytes on kvm-x86_64 (the destructor 93, `give_slab` 146).
+  mDNS's at 8,192 each (the slab and its 112-byte record; at most one spare beside them).
+  The pool's members in hello_web fell to 1,355 bytes on kvm-x86_64 and 1,428 on
+  qemu-aarch64 (`nm`; `release` 467 and 396, `take_slab` 287 and 284), still above item
+  14's 600. A slab's fixed cost fell (about 290 instructions against 321 in
+  `pools_bench`), but a churn loop that takes and gives back a slab per four buffers pays
+  it more often: 186.6 instructions a buffer against 132.4 with 64 KiB slabs. With doubly
+  linked slab lists and a 32-bit index division, `release` is 327 bytes on kvm-x86_64 (the
+  destructor 93, `give_slab` 146).
 - **8. TCP buffers are leases** (E2): the stack takes a receive pool and a send pool
   (`buffer_pool&`, of the configured `tcp_rx_buffer` and `tcp_tx_buffer` sizes) instead of
   `tcp_memory`; `alloc_conn` leases both and the slot's release returns them;

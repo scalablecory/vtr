@@ -39,6 +39,7 @@
 #include <vtr/net/testing/made_up_chance.hpp>
 #include <vtr/net/testing/made_up_links.hpp>
 #include <vtr/net/testing/made_up_ports.hpp>
+#include <vtr/sim/doorbell.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/x509/pem.hpp>
 
@@ -203,6 +204,8 @@ public:
   // " (seed 1)" once random numbers took part, for the text of a test that fails.
   [[nodiscard]] std::string seed_note() const;
   [[nodiscard]] detail::network_state& state() noexcept { return *state_; }
+  // For sync::workers, whose jobs then run on the loop, and sync::mailbox.
+  friend sim::doorbell doorbell_for(made_up_network& net);
 
 private:
   detail::network_state* state_; // its own

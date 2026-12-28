@@ -84,4 +84,7 @@ private:
   state* state_ = nullptr;
 };
 
+// For sync::mailbox and sync::workers (decision 0283). Throws: as doorbell::open.
+inline doorbell doorbell_for(port& owner) { return doorbell::open(owner); }
+
 } // namespace vtr::iocp

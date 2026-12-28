@@ -3,6 +3,7 @@
 
 #include <initializer_list>
 #include <new>
+#include <utility>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace vtr {
@@ -62,6 +63,7 @@ bool paged_buffer_pool<A>::grow(buffer_pool& base) noexcept {
       return false;
   }
   self.current_ = s;
+  self.guest_ = false;
   self.free_ = s->free;
   s->free = nullptr;
   return true;
@@ -86,27 +88,41 @@ void paged_buffer_pool<A>::release(void* ctx, std::byte* storage) noexcept {
   self.stats_.live_bytes -= self.size_;
   self.stats_.cached_bytes += self.size_;
   fill_returned(storage, self.size_);
-  const std::size_t slab_worth = std::size_t{self.size_} * self.per_slab_;
-  if (home == self.current_) {
-    self.push(storage, state, home);
-    if (slab* spare = self.spare_; spare != nullptr && self.stats_.cached_bytes >= 2 * slab_worth) {
-      self.spare_ = nullptr;
-      self.give_slab(spare);
-    }
-    return;
+  if (self.guest_ && self.free_ != nullptr) { // not taken again: it goes home
+    node* guest = std::exchange(self.free_, nullptr);
+    self.join(static_cast<slab*>(guest->ctx), reinterpret_cast<std::byte*>(guest), guest->state);
   }
+  // Beside the current slab's buffers there is no place for a guest, and the last buffer to
+  // come back is none, so an idle pool holds no slab for one.
+  self.guest_ = self.free_ == nullptr && home != self.current_ && self.stats_.live_bytes != 0;
+  if (self.guest_ || home == self.current_)
+    self.push(storage, state, home);
+  else
+    self.join(home, storage, state);
+  if (home != self.current_)
+    return;
+  if (slab* spare = self.spare_;
+      spare != nullptr && self.stats_.cached_bytes >= 2 * self.slab_worth()) {
+    self.spare_ = nullptr;
+    self.give_slab(spare);
+  }
+}
+
+// Puts a free buffer on the list of its slab, which is not current, and gives the slab back
+// when that was the last one missing and the other free buffers fill a slab.
+template <alloc::allocator A>
+void paged_buffer_pool<A>::join(slab* home, std::byte* storage, std::uint8_t* state) noexcept {
   put(home, storage, state);
   if (++home->unused == 1) {
     unlink(home);
-    link(self.partial_, home);
+    link(partial_, home);
   }
   if (home->unused != home->count)
     return;
-  if (self.stats_.cached_bytes >= 2 * slab_worth) { // the others fill a slab: give it back
-    self.give_slab(home);
-  } else {
-    self.spare_ = home;
-  }
+  if (stats_.cached_bytes >= 2 * slab_worth())
+    give_slab(home);
+  else
+    spare_ = home;
 }
 
 // Puts `storage`, whose state byte is `state`, on its slab's own free list.

@@ -24,6 +24,9 @@ Usage guide unchanged: it is `net-linux`'s, and names a file for `web::kept_in` 
   beside Windows' responder. Tried on the computer's own link alone. `called()` is the
   computer's DNS host name.
 Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
+- A `sync::mailbox` and `sync::workers` take the network (`doorbell_for`, decision 0283), so
+  that another thread's values and answers reach a task of its loop.
+Usage guide unchanged: sync's guide shows both, on this network too.
 - `system_time::unix_ns`: the time of day in nanoseconds, which Windows tells in steps of
   100.
 Usage guide unchanged: `ntp::ask` reads it, and a program does not.

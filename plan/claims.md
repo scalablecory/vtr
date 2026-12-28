@@ -431,10 +431,13 @@ Claude's reading, the protocol both leads follow:
   be extremely efficient, at compile time."): decision 0259 has landed, no trie any more;
   what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
-- **PC lead, work from another thread** (2026-12-28, 12m's `sync::mailbox` with several
-  senders, `buffer`'s and `parse`'s open items, `object_pool` in random order):
-  `libraries/core/sync`, `pools`, `buffer`, `parse`, and `hal/windows/iocp`'s executor for
-  its doorbell. What `uring` needs for the same comes to you as a finding with a patch.
+- **PC lead, work from another thread** (2026-12-28): has landed, decision 0283:
+  `sync::workers`, `sync::mailbox` and `exec::program`. A tiny addition in your `uring`:
+  `doorbell_for(ring&)` in `doorbell.hpp`, a call that nothing there makes. For you to
+  judge, with no failure seen: `plan/reviews/2026-12-28-uring-doorbell-end.md`. A buffer
+  that comes back to a full pool is the next one lent (`pools`; 226 bytes in
+  `hello_web`). What stays: corrections and the open sub-items in `libraries/core/sync`,
+  `pools`, `buffer` and `exec::program`.
 - **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
   `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
   of `coro` and `sync` and later corrections. One forced addition in yours,

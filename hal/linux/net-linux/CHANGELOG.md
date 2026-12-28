@@ -37,6 +37,9 @@ Usage guide unchanged: `net::machine_name` reads it, and a program does not.
   `system_listener` and `system_socket` (`system_sockets.hpp`) are what the network's
   connections, listeners and UDP sockets are now. What needs an IPv6 address there throws
   `system_error::no_ipv6`.
+- A `sync::mailbox` and `sync::workers` take the network (`doorbell_for`, decision 0283), so
+  that another thread's values and answers reach a task of its loop.
+Usage guide unchanged: sync's guide shows both, on this network too.
 - `system_time::unix_ns`: the time of day as fine as the system tells it.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A container's link does not count by itself.

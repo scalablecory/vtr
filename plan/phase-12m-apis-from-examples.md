@@ -918,7 +918,14 @@ Each batch of 12l appends its components' items under its own heading below.
         (`git grep`, 2026-12-25; `io_vector` had no user either and is gone): only
         `lease.hpp` is included outside `buffer`. Use them where a body is sent to many, a
         head arrives in pieces or a peer sends lines, or remove them. hello-web's log page
-        is no such place (decision 0256 item 34).
+        is no such place (decision 0256 item 34). Looked for again (2026-12-28) in
+        `libraries/` and `hal/` without `http`, `http2`, `web`, `quic`, `tls*`, `netstack`
+        and `async-io`: no place becomes simpler. What reads lines there gets one
+        character at a time and keeps time between them (`serial-port`), checks a frame
+        with a checksum (`nmea`, and `hatproto` over it), or has the whole text (`dns`'s
+        `hosts` and `resolv.conf`, `topology-linux`, `log-linux`). No component there
+        counts owners of a buffer, and none keeps a list of leases to read as one text.
+        What is left are the components not looked at.
   - [x] A `chain` that was moved from is empty, and a move onto itself changes nothing
         (found by a reader, 2026-12-24, as a read past the array in `consume`).
   - [x] A piece of no bytes takes no place in a `chain`: `push_back` lets it go and says
@@ -949,10 +956,20 @@ Each batch of 12l appends its components' items under its own heading below.
         `channel::lost()` counts a value that could not go back into a full channel. The
         alternative for the last, a place kept free for each value handed over, would
         make senders wait for a receiver that has yet to run.
-  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends (a thread has
-        `ring.wait(bell)`). Decision 0252 item 17 is its design, as
-        proposed, and a prototype ran there. Also to settle: an executor over `uring` or
-        `iocp`, whose doorbells have to be joined to it, and more than one sender.
+  - [x] `sync::mailbox<T, N>`: a task awaits what other threads send, and what they threw;
+        `sync::workers`: `co_await crew.run(work)` does the work on another thread and
+        brings the answer back (decision 0283). Both run on `exec::program`, `uring::ring`,
+        `iocp::port`, the network of `net::run` on Linux and Windows, a made-up network and
+        a simulated world (`sync_machines_test`). The guide's program is a kitchen timer
+        that reads the keyboard, not `sync_levels.cpp`, whose two threads have no loop.
+  - [ ] A task awaits room in another loop's box: `sender::send` blocks its thread, and
+        with it that thread's whole loop, so between two executors the sending side has
+        `try_send` alone. Room is made on the other core, so the sender's own machine
+        would need a doorbell in the box (decision 0283, "Consequences").
+  - [ ] A mailbox between two cores of an image, where there are no threads: `mailbox.hpp`
+        is an `#error` there that names the rings.
+  - [ ] The mailbox's and the workers' numbers on a quiet machine: those in the README were
+        taken at a load of 6.6 (`sync_bench`).
   - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
         `mutex::lock(stop)` can be called off; a time limit goes around either (decision
         0252 item 16).
@@ -1092,8 +1109,8 @@ Each batch of 12l appends its components' items under its own heading below.
 - [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
       call, the pool says how many are out, and old bytes do not look new. Decision 0251.
       Target example: examples/pools_example.cpp, the guide's first.
-      - "An object pool is slow in random order." breaks 4: wanted one that is never
-        slower than the general heap.
+      - "An object pool is slow with 100,000 objects alive." breaks 4: wanted one that is
+        never slower than the general heap.
       - Holds 1: text goes in with `append(text)`, and `in_use()` says how many are out.
       - Holds 2: an empty lease or handle is the one answer for "none left".
       - Holds 3: a `buffer_pool&` is a pool that grows or one that does not.
@@ -1119,32 +1136,27 @@ Each batch of 12l appends its components' items under its own heading below.
         **Oldest first:** measured, the pool turns slower than `new` between 20,000 and
         30,000 objects of 1500 bytes, which is where they outgrow the 32 MiB of L3 that
         this machine's cores share; `new` stays at 18 ns, and both make the next object
-        where the last one was. A guess, not measured: a slab has 5 such places, so every
-        fifth pair moves two slabs between the lists and writes to their neighbours'
-        records, and each pair reads the slab's record and the object, which are far apart
-        and by then both out of the cache; glibc's header lies beside its block. Counting
-        cache misses (`perf stat`, not possible under WSL2) settles it.
-        **Random order:** almost every pair moves two slabs. The slab of the object that
-        goes back is usually full, so `release` unlinks it from `full_` and links it into
-        `partial_`; the current slab has no free buffer left, so the next `try_acquire`
-        goes through `grow`, which links that one into `full_` and takes the other out of
-        `partial_` again, with one free buffer in it. Counted (2026-12-24): 3.99 to 4.02
-        list moves a pair with 100,000 alive; with 1000 alive 2.76 for 20 bytes, 3.79 for
-        200 and 3.98 for 1500. But they are not what makes it slow, as was guessed here: a
-        pool without its list of full slabs makes 2.0, and is no faster with 1000 alive
-        (18 to 19 ns, `new` 10, on a loaded machine). The next thing to try is one free
-        list for the whole pool, so that the object just given back is the next one taken
-        and no slab is looked for; that changes when slabs go back, and so decision 0113's
-        item 7.
+        where the last one was.
         The probes are `op_fair.cpp` and `op_queue.cpp` in `research/object-pool-order/`,
-        with every number in `results-2026-12-24.txt` there; their cases belong in
-        `pools_bench`. Every allocator there must construct the same object: a first
-        measurement zeroed the pool's and not the heap's, and said wrongly that large
-        objects take twice as long in the pool.
-        Measured again after decision 0251 (2026-12-25, load 1.0, three runs;
-        `results-2026-12-25.txt`): the same picture. In random order, GCC 14, pool, `new`
-        and `gheap`: 1000 alive, 18.0, 9.7 and 10.1 for 20 bytes, 18.7, 19.5 and 19.2 for
-        1500; 100,000 alive, 49.7, 27.3 and 19.6, and 115.4, 85.4 and 68.8.
+        with the numbers in the `results-` files there. Every allocator must construct the
+        same object: a first measurement zeroed the pool's and not the heap's.
+    - [x] With 1000 alive the cost was the four list moves a pair (a full slab gets a free
+          buffer, the current one is full, and they change places). A buffer that comes
+          back to a full pool is now the next one lent, wherever it lies, and no slab
+          moves (2026-12-28). GCC 14, 20 bytes: 151.8 to 107.9 instructions a pair, 18.5
+          to 13.1 ns; with Clang 9.0 ns against 10.1 for `new` (`pools_bench` has both
+          cases now). An object that comes and goes costs what it did. Images: 226 bytes
+          in kvm-x86_64's hello_web, 232 in qemu-aarch64's. The alternative, one list for
+          the whole pool, would not know when a slab is empty without a search.
+    - [ ] With 100,000 alive about half of the time is address translation: in pages of 2
+          MiB the pool takes 26 to 28 ns for 20 bytes, in those of 4 KiB 50 to 70, and
+          `new` 28. The hosted page source (`hal/linux/allocators-hosted`) gives 4 KiB
+          pages; `gheap` asks for huge ones itself. To settle there, not in `pools`: when
+          a source that has given out many slabs may ask for huge pages.
+    - [ ] The queue of 100,000 objects of 1500 bytes: 24 ns against 18 for `new`
+          (2026-12-28, a busy machine). Neither guess holds: the pool misses the second
+          cache 1.73 times a pair and `new` 1.63, and huge pages gain about 1 ns.
+    - [ ] The guide's table once more on a quiet machine, all columns on one day.
   - [x] The times of `arena_bench` and `pools_bench` before and after decision 0251
         (`1a7571b73` against `c6da6d28b`; 2026-12-25, Ryzen 9 5950X, linux-clang, load
         0.93 to 1.11): no cost shown. The arena's inline calls and `rewind` are within
@@ -1525,11 +1537,23 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 4: a list of buffers, a buffer that is used again, the end of the input, and a
         test of every cut.
       - Holds 5: nothing is worked around.
-  - [ ] A `step` that hands something out and then returns `need_more` does so twice, and
-        only `check_parser` finds it: the library could compare what the sink got only by
-        standing between the two.
-  - [ ] A program that never calls `finish()` on its feeder is told nothing. A destructor
-        that ends the program would punish the one whose connection was closed by an error.
+  - [x] Closed without the change: a `step` that hands something out and then returns
+        `need_more` does so twice, and only `check_parser` finds it. Two ways to tell the
+        author at once were thought through (2026-12-28), and neither was built. **An
+        object between the parser and its sink** that notes a call: a sink is an `auto&`,
+        and parsers use its members (`settings.set(...)` in examples/parse_settings.cpp),
+        which an object in between does not have, so correct parsers would stop compiling.
+        It would also speak only when a cut goes through the wrong place, which
+        `check_parser` tries without a peer, and end a server where a word came twice.
+        **Comparing the parser's bytes** before and after the call: `mail_text` clears a
+        flag and then asks for more, which is right since it does the same again.
+  - [x] Closed without the change: a program that never calls `finish()` on its feeder is
+        told nothing. The feeder sees only its own end, and that looks the same for a
+        program that forgot, for one whose connection broke and for one that hung up on
+        its peer; a message there would be wrong for the last two, which are ordinary
+        ends. What would settle it is a call that reads a stream to its end and says
+        `finish()` itself. Nothing in the tree reads a stream with a `step` yet, so it
+        has no user (2026-12-28).
   - [ ] The first parser of a program costs 2,246 bytes with Clang and 2,570 with GCC, not
         the 1,120 to 1,500 that the record wanted; each further one 1,119 and 470.
 - [x] `wide` ([guide](../libraries/core/wide/USAGE.md)) and `wide-text`
