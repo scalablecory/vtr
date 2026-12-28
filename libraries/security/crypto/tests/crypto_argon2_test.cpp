@@ -14,6 +14,7 @@
 #include <vtr/crypto/hex.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/testing/own_stack.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -125,6 +126,17 @@ TEST_CASE("crypto-argon2: blake2b refuses a key that is none") {
   (void)keyed(std::span(key).first(1));
   CHECK(refuses<vtr::invalid_argument>(errc::invalid_argument, [] { (void)keyed({}); }));
   CHECK(refuses<vtr::invalid_argument>(errc::invalid_argument, [&] { (void)keyed(key); }));
+  // The state under it has no refusal: too long a key is its caller's broken promise.
+  static void (*volatile state)(std::size_t) = [](std::size_t size) {
+    const std::array<std::byte, 65> zeros{};
+    crypto::detail::blake2b_state one(32, std::span(zeros).first(size));
+    std::array<std::byte, 32> out{};
+    one.finish(out);
+  };
+  state(64);
+  const auto [ended, why] = testing::panics_with([] { state(65); });
+  CHECK(ended);
+  CHECK(why.contains("key.size() <= max_size"));
 }
 
 TEST_CASE("crypto-argon2: argon2id gives the RFC's, the reference's and the model's answers") {

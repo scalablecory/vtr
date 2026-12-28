@@ -210,6 +210,7 @@ TEST_CASE("passphrase: a file may cost what the caller allows, and not one KiB m
   CHECK(open({all, all, 1}) == why::too_costly);
   CHECK(open({8, all, 1}) == why::too_costly); // 2^35 KiB of work, which 32 bits do not hold
   CHECK(open({1u << 31, 2, 1}) == why::too_costly);
+  CHECK(argon2_cost{8, 1u << 29, 1}.work_kib() > passphrase_box::most_allowed().work_kib()); // 2^32
   // What nobody can have locked it with is damage.
   CHECK(open({64, 0, 1}) == why::wrong_passphrase);
   CHECK(open({64, 1, 0}) == why::wrong_passphrase);
@@ -326,12 +327,15 @@ TEST_CASE("passphrase: a room too small or with the name in it is refused, and u
   chance.good = chance.draws;
   CHECK(thrown([&] { (void)mine.lock(room, notes()); }) == 'e');
 
-  const auto open = [&](std::span<std::byte> to, crypto::input under) {
-    return thrown([&] { (void)passphrase_box::open(to, words, under, file, chance, memory); });
-  };
-  CHECK(open(std::span(room).first(content.size() - 1), name) == 's');
-  CHECK(open(room, in_room(content.size() - 1)) == 'i');
-  CHECK(open(room, in_room(content.size())) == '-');
+  // The program's mistake is told whatever was typed, not only to who knows the words.
+  for (const std::string_view typed : {words, std::string_view("no")}) {
+    const auto open = [&](std::span<std::byte> to, crypto::input under) {
+      return thrown([&] { (void)passphrase_box::open(to, typed, under, file, chance, memory); });
+    };
+    CHECK(open(std::span(room).first(content.size() - 1), name) == 's');
+    CHECK(open(room, in_room(content.size() - 1)) == 'i');
+    CHECK(open(room, in_room(content.size())) == '-');
+  }
   CHECK(room == std::array<std::byte, 140>{});
   CHECK(!passphrase_box::open(room, "no", name, file, chance, memory));
   CHECK(room == std::array<std::byte, 140>{});
