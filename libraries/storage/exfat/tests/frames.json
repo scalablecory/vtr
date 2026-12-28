@@ -88,7 +88,7 @@
    "vtr::exfat::volume<>::grow_dir": 1344,
    "vtr::exfat::volume<>::locate": 256,
    "vtr::exfat::volume<>::mkdir": 640,
-   "vtr::exfat::volume<>::mount_with": 1792,
+   "vtr::exfat::volume<>::mount_with": 1728,
    "vtr::exfat::volume<>::next": 2688,
    "vtr::exfat::volume<>::open": 704,
    "vtr::exfat::volume<>::put_set": 896,

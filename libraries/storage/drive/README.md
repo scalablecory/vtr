@@ -216,27 +216,28 @@ What a program links, in bytes, over the same program with the device alone (Cla
 
 | the program | code | constants |
 |---|---|---|
-| calls `append()`, for names in every alphabet | 230,576 | 10,256 |
-| the same with `fat::ascii_letters` | 230,000 | 9,528 |
-| and calls `list()` | +5,744 | +80 |
-| or calls `keep()` | +8,848 | +192 |
-| calls `load()` alone, and so has no code that writes | 119,552 | 8,336 |
-| the first line's, and calls `erase_and_format()` | +40,176 | +520 |
-| or calls `erase_whole_disk()` | +25,744 | +340 |
-| or calls `partition_to_erase()` and `erase_partition()` | +46,128 | +600 |
+| calls `append()`, for names in every alphabet | 240,128 | 11,208 |
+| the same with `fat::ascii_letters` | 239,552 | 10,480 |
+| and calls `list()` | +5,792 | +128 |
+| or calls `keep()` | +8,864 | +176 |
+| calls `load()` alone, and so has no code that writes | 115,408 | 8,984 |
+| the first line's, and calls `erase_and_format()` | +40,848 | +844 |
+| or calls `erase_whole_disk()` | +25,936 | +556 |
+| or calls `partition_to_erase()` and `erase_partition()` | +46,832 | +924 |
 
 Each further type of device has nearly all of this code once more. Of the first line about
-75,000 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in
-each line: a program with one coroutine has them too, as its calls go through the same
-code. Dates, `changed()`, `read()`, `remove()` and the erasing add no code where nobody
-calls them. Each erasing call links its own steps alone: `erase_whole_disk()`, which asks
-nothing of the disk, has none of the code that looks whose it is.
+81,000 are the volume's functions and 57,000 those of its repair, both in
+[fat](../fat/README.md#size). The turns are in each line: a program with one coroutine has
+them too, as its calls go through the same code. Dates, `changed()`, `read()`, `remove()`
+and the erasing add no code where nobody calls them. Each erasing call links its own steps
+alone: `erase_whole_disk()`, which asks nothing of the disk, has none of the code that
+looks whose it is.
 
-On a Cortex-M33 (GCC, `-Os`) `append()` takes 140,440 bytes of code on FAT and 133,820 on
-exFAT, and `load()` alone 67,128 and 68,928. **Who has no room for that takes
-[fat](../fat/README.md) itself:** mounting, writing a file and unmounting are 50,040
-bytes. The program then finds the partition, decides when to repair, and writes again what
-a failed flush lost.
+On a Cortex-M33 (GCC, `-Os`) `append()` takes 140,752 bytes of code on FAT and 135,388 on
+exFAT, and `load()` alone 67,088 and 70,144. **Who has no room for 140,752 bytes takes
+[fat](../fat/README.md) itself, with 50,040** for mounting, writing a file and
+unmounting. The program then finds the partition, decides when to repair, and writes again
+what a failed flush lost.
 
 ## Known hazards
 
