@@ -10,6 +10,7 @@
                        [-j N] [-k] [TEST,...]                build what they need, run them
   tools/check.py test  --changed [-p PRESET]         the tests of the components whose code the
                                                      branch changed, on linux-gcc and linux-clang
+  tools/check.py test  --users A,B [--yes]           the tests of the programs they are in
   tools/check.py test  --dependents A,B [--yes]      the tests of what uses these components
   tools/check.py test  --show REGEX TEST[,TEST...]   its matching output lines, passing or not
   tools/check.py test  --repeat N[--load K] [--before DIR] TEST[,TEST...]   flaky or not
@@ -875,17 +876,19 @@ def component_test_names(preset, name, cdir, known):
 
 def selected_tests(args, preset, several=False):
     """The test names from TEST, --like WORD (every test name holding WORD, as `check.py list WORD`
-    shows them), --component-set A,B (every test of those components) and --dependents A,B (those
-    of others that are built from them), in that order, each once; None after printing why when
-    the selection fails. `several`: other presets are tested too, so one without any of the tests
-    is no failure."""
+    shows them), --component-set A,B (every test of those components), --users A,B (those of the
+    compositions that they are in, component_users.py) and --dependents A,B (those of others that
+    are built from them), in that order, each once; None after printing why when the selection
+    fails. `several`: other presets are tested too, so one without any of the tests is no
+    failure."""
     names = [n for n in (args.test or '').split(',') if n]
     like = getattr(args, 'like', None)
-    comps = [c for c in (getattr(args, 'component_set', None) or '').split(',') if c]
-    used = [c for c in (getattr(args, 'dependents', None) or '').split(',') if c]
-    if like or comps or used:
+    comps, within, used = ([c for c in (getattr(args, o, None) or '').split(',') if c]
+                           for o in ('component_set', 'users', 'dependents'))
+    asked = like or comps or within or used
+    if asked:
         if args.filter is not None:
-            print('[FAIL] FILTER applies to one TEST, not to --like, --component-set or '
+            print('[FAIL] FILTER applies to one TEST, not to --like, --component-set, --users or '
                   '--dependents')
             return None
         known = test_names(preset)
@@ -907,6 +910,16 @@ def selected_tests(args, preset, several=False):
             if not own:
                 print('[skip] --component-set: %s has no test on %s' % (c, preset))
             names += own
+        for c in within:
+            import component_users  # what it imports is dear, and only this needs it
+            cdir = component_dir(c)
+            if cdir is None:
+                print('[FAIL] --users: no component %r (tools/check.py list %s)' % (c, c))
+                return None
+            users = component_users.users_tests(preset, c, cdir, ROOT)
+            if users is None:
+                return None
+            names += users
         if used:
             users = dependents_tests(preset, used, known)
             if users is None:
@@ -916,11 +929,11 @@ def selected_tests(args, preset, several=False):
                       % (preset, ', '.join(used)))
             names += users
     names = list(dict.fromkeys(names))
-    if like or comps or used:
+    if asked:
         print('test: %d test(s) selected: %s' % (len(names), ', '.join(names[:12]) +
                                                  (' ...' if len(names) > 12 else '')))
-    if not names and not (several and (like or comps or used)):
-        print('[FAIL] no test to run: give TEST, --like WORD, --component-set A,B or '
+    if not names and not (several and asked):
+        print('[FAIL] no test to run: give TEST, --like WORD, --component-set A,B, --users A,B or '
               '--dependents A,B')
         return None
     return names
@@ -942,16 +955,17 @@ def dependents_tests(preset, names, known):
 
 
 def dependents_too_long(args, preset, names):
-    """Prints how long the tests of a --dependents run will take. Whether that is over the time for
-    the end of a batch, without --yes: then the command that goes on is printed, and the
-    components whose tests they are, to choose some."""
+    """Prints how long the tests of a --dependents or --users run will take. Whether that is over
+    the time for the end of a batch, without --yes: then the command that goes on is printed, and
+    the components whose tests they are, to choose some."""
     import merge_cost  # it imports this module, and only this needs it
     build, tests, never = merge_cost.one_run(
         ROOT, preset, names, test_jobs.jobs(getattr(args, 'jobs', None)),
         gate_price.mutate_times.worktrees(ROOT))
-    print('[note] --dependents: %d tests of %s, likely %s to build (less by what ccache '
+    print('[note] %s: %d tests of %s, likely %s to build (less by what ccache '
           'has) and %s to run%s' % (
-        len(names), preset, merge_cost.length(build), merge_cost.length(tests),
+        '--dependents' if getattr(args, 'dependents', None) else '--users', len(names), preset,
+        merge_cost.length(build), merge_cost.length(tests),
         ', %d of them never timed' % never if never else ''), flush=True)
     if getattr(args, 'yes', False) or build + tests <= gate_price.LIMIT:
         return False
@@ -1213,10 +1227,10 @@ def run_found(args, preset, infos, fresh, several):
             return 1
     whole_tree = any(t is None for t in per_test.values())
     targets = set().union(*(t for t in per_test.values() if t is not None))
-    priced = getattr(args, 'dependents', None)
+    priced = getattr(args, 'dependents', None) or getattr(args, 'users', None)
     too_long = priced and dependents_too_long(args, preset, list(per_test))
     if getattr(args, 'plan', False):
-        # A dry run for each of hundreds takes minutes: for --dependents the price is the plan.
+        # A dry run for each of hundreds takes minutes: for these two the price is the plan.
         return 0 if priced else print_plan(build_dir, per_test)
     if too_long:
         return DID_NOT_RUN
@@ -2101,11 +2115,15 @@ def main():
                    'any case; check.py list WORD shows them)')
     t.add_argument('--component-set', metavar='A,B',
                    help='every test these components add, of those the preset registers')
+    t.add_argument('--users', metavar='A,B',
+                   help='the tests of the twins, hosts and images that these components are in, as '
+                   '`list --users` picks them: one of each program, those named for the component '
+                   'and those whose script plays its peer; over 20 minutes of them need --yes')
     t.add_argument('--dependents', metavar='A,B',
                    help='the tests of other components that are built from the include/ or src/ of '
                    'these; over 20 minutes of them need --yes')
     t.add_argument('--yes', action='store_true',
-                   help='run --dependents also when it likely takes over 20 minutes')
+                   help='run --users and --dependents also when it likely takes over 20 minutes')
     t.add_argument('--without', metavar='LABEL[,LABEL]',
                    help='leave out, with a [skip] line, the tests with one of these ctest labels')
     t.add_argument('-j', '--jobs', type=positive, metavar='N',

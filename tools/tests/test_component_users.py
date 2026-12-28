@@ -53,7 +53,7 @@ class Users(unittest.TestCase):
         self.tests, self.now = TESTS, None
         for one in (patch.object(component_users.cmake_tests, 'interpret', side_effect=self.read),
                     patch.object(component_users.cmake_tests, 'dirs_of', side_effect=lambda *_: {
-                        t: d for t, (d, _) in self.now.items()})):
+                        t: d for t, (d, *_) in self.now.items()})):
             one.start()
             self.addCleanup(one.stop)
 
@@ -62,7 +62,8 @@ class Users(unittest.TestCase):
             raise component_users.cmake_tests.Unsupported('x() is not known')
         self.now = self.tests.get(name, {})
         return preset(self.root, {**SOURCES, 'own2': SOURCES['sim']}, {},
-                      {t: ([p], []) for t, (_, p) in self.now.items()})
+                      {t: ([p, *(os.path.join(self.root, s) for s in scripts)], [])
+                       for t, (_, p, *scripts) in self.now.items()})
 
     def show(self, name, directory):
         out, err = io.StringIO(), io.StringIO()
@@ -80,6 +81,44 @@ class Users(unittest.TestCase):
         self.assertEqual(status, 1)  # one preset could not be read
         self.assertIn('[INCOMPLETE] windows-clang: x() is not known', err)
         self.assertIn('one test of each program', err)
+
+    def test_each_script_that_plays_the_component_s_peer_is_listed_too(self):
+        """hello_web_now_linux counts the questions of dns, and only its script says so."""
+        for path, text in (('late.py', 'class NearServer:\n    pass\n'), ('t.py', '# near\n')):
+            Path(self.root, 'examples/app', path).write_text(text)
+        app = 'examples/app'
+        self.tests = {'linux-gcc': {
+            'app_late': (app, 'sim', app + '/late.py'), 'app': (app, 'sim', app + '/t.py'),
+            'app_other_script': (app, 'sim', app + '/t.py'),
+            'app_without': (app, 'other', app + '/late.py')}}
+        self.assertEqual(self.show('near', 'libraries/net/near')[1][0],
+                         'tools/check.py test -p linux-gcc app,app_late  # of 3')
+
+    def test_what_plays_a_peer(self):
+        for name, line in (('dns', 'class DnsServer:'), ('dns', '    def start_dns(self):'),
+                           ('dns', 'class LateDnsServer(Base):'),
+                           ('dns-sd', 'def _dns_sd_reply():'), ('dns-sd', 'class DnsSdPeer:'),
+                           ('mdns', 'def mdns_probes(x):')):
+            self.assertTrue(component_users.plays_peer('import os\n' + line, name), line)
+        for name, line in (('dns', 'def mdns_probes(x):'), ('dns', 'def test_dns_is_quiet(self):'),
+                           ('dns', '# class DnsServer'), ('dns', 'SERVER = DnsServer()'),
+                           ('ip', 'def ipv6_only():'), ('ip', 'def clip_it():')):
+            self.assertFalse(component_users.plays_peer('import os\n' + line, name), line)
+
+    def test_the_tests_to_run_are_one_preset_s_with_what_is_left(self):
+        def users(preset, name='big-bus', directory='hal/big-bus'):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                return component_users.users_tests(preset, name, directory, self.root), \
+                    out.getvalue()
+        tests, out = users('kvm-x86_64')  # app_sim too, which linux-gcc has as well
+        self.assertEqual(tests, ['app_qemu', 'app_sim'])
+        self.assertIn('[note] --users big-bus: 2 of the 2 tests of kvm-x86_64 that have it: ', out)
+        self.assertIn('; tools/check.py list --users big-bus has those of the other presets', out)
+        self.assertEqual(users('windows-clang'), (None, '[FAIL] --users: tools/cmake_tests.py '
+                                                  'cannot read windows-clang: x() is not known\n'))
+        tests, out = users('qemu-aarch64')
+        self.assertEqual(tests, [])
+        self.assertIn('[skip] --users: no composition on qemu-aarch64 has big-bus; ', out)
 
     def test_what_no_composition_has(self):
         self.tests = {'linux-gcc': {'app_other': ('examples/app', 'other')}}
