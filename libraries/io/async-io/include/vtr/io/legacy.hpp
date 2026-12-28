@@ -209,6 +209,14 @@ public:
   auto connect(typename Src::endpoint_type to, cancel_token token) {
     return make_legacy_op([&] { return Src::connect(to, token); });
   }
+  // Src's connect with a watch of what it waits on, where Src takes one (netstack's
+  // tcp_stream_source: net::tcp_watch).
+  template <class Watch>
+  auto connect(typename Src::endpoint_type to, cancel_token token, Watch& watch)
+    requires requires(Src& source) { source.connect(to, token, watch); }
+  {
+    return make_legacy_op([&] { return Src::connect(to, token, watch); });
+  }
 };
 
 // A converted datagram socket in the old form: receive_from and send_to return every code

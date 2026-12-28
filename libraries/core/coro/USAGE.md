@@ -301,9 +301,11 @@ vtr::task<void> show_page(event_loop& loop) {
 With `when_all` the exception comes when all are done, here at 20 ms although the price
 failed at 10. If several fail you get the one that failed first, and the others are
 dropped. A failure stops none of them, and what they returned is gone with it. To show the
-stock without a price, catch in `price` and let it return a `std::optional<int>`. To wait
-for something more after a failure, do it below the `catch`, since C++ allows no
-`co_await` inside one.
+stock without a price, catch in `price` and let it return a `std::optional<int>`. **Beside
+a task that runs until it is told to stop, the exception never comes**: there use
+`exec::when_all` of the `executor` library, which tells the others to stop. To wait for
+something more after a failure, do it below the `catch`, since C++ allows no `co_await`
+inside one.
 
 **Nobody catches it.** Then the handler given to `vtr::start` gets it:
 

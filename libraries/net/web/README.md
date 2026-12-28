@@ -161,7 +161,9 @@ passed, whatever other gets of the fetcher do meanwhile. A host names the type
 with `web::ipv6` a handler names `web::fetcher6` instead (`platforms/web-host/README.md`).
 `basic_fetcher`'s third parameter is its hook: `no_fetch_hook` (the default) holds and tests
 nothing; `fetch_hook`, which the hosts' `web::fetcher` takes, reports each get to the
-host's event log.
+host's event log, and where the connector has `connect_watched` (`dns::connector` over
+netstack's streams) the get is its connect's watch: `connect_waiting` hears the wait for
+the SYN-ACK with its retransmission deadline (decision 0244 amendment A4).
 
 Examples: the usage guide's (`examples/web_first.cpp`, the lamps of `examples/lamps.hpp`
 served with an events route; `examples/web_lamps_test.cpp`, the same table asked without a

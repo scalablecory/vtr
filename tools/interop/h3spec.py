@@ -37,7 +37,7 @@ SKIP = 77
 GROUPS = {'quic': 'QUIC servers', 'http3': 'HTTP/3 servers'}
 
 # Cases vtr fails where an RFC reading backs what vtr does (each listed as a finding in
-# plan/phase-11-http2-http3.md under the h3spec item: change both).
+# plan/done/phase-11-http2-http3.md under the h3spec item: change both).
 FINDINGS = {
     'treats a repeated setting identifier as an error whatever its value [HTTP/3 7.2.4]':
         'RFC 9114 7.2.4: the sender MUST NOT repeat an identifier; the receiver MAY treat '

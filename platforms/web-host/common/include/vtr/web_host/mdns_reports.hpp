@@ -61,6 +61,16 @@ struct watched_names {
   {
     inner.probe_sent(round, rounds, hostname);
   }
+  void waiting(const vtr::mdns::wait& started) noexcept
+    requires requires(Inner& each) { each.waiting(started); }
+  {
+    inner.waiting(started);
+  }
+  void waited() noexcept
+    requires requires(Inner& each) { each.waited(); }
+  {
+    inner.waited();
+  }
 };
 // What the event log calls a responder state.
 constexpr std::string_view describe(vtr::mdns::state now) noexcept {
@@ -118,6 +128,15 @@ struct reported_states {
   void probe_sent(unsigned round, unsigned rounds, const char* /*hostname*/) noexcept {
     reports->mdns_probed(claim, round, rounds);
   }
+  // The probe interval's timer after a probe, a wait of the open claim until the next step
+  // (decision 0244 amendment A4). Its end writes no record: the step that ends it writes the
+  // next probe, announcing or another wait in the same turn, which takes the wait away, so
+  // /log's ring holds one line per wait.
+  void waiting(const vtr::mdns::wait& started) noexcept {
+    if (claim.id != 0)
+      reports->mdns_claim_waiting(claim, started.until);
+  }
+  void waited() noexcept {}
   // The whole set of addresses after a change, and what changed, before the state it
   // causes: the event log's cause line.
   void addresses_changed(const vtr::mdns::address_change& change, const char* hostname) noexcept {

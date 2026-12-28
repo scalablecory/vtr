@@ -41,6 +41,7 @@ only here.
 | `sdhci/` | SD Host Controller (the BCM283x Arasan "EMMC" block, QEMU `raspi3b` and `sdhci-pci`), an `sd::host_controller` by programmed I/O or ADMA2 (decision 0080) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
 | `rp2350/` | Raspberry Pi RP2350 peripherals for the GPSDO HAT: clocks and PLLs with a glitch-free XIN switch, the 64-bit timer, also as a clock, GPIO and pads, pins that a task waits for, PIO (encoder, block driver, edge capture and PPS programs), the SPI master and slave, the I2C master with bus recovery, the UARTs (on `arm`'s PL011) and the receiver's UART switch, DMA (paced and chained channels, the capture ring, SPI by DMA); tested against register models | driver |
+| `pico2/` | A Raspberry Pi Pico 2 as one object that is given the list of what a program uses, over `rp2350`, and a simulated Pico 2 (decision 0276) | driver |
 | `rp1/` | The Raspberry Pi RP1 (Pi 5) over PCIe: identification, BARs, blocks claimed once with their clocks and sources, MSI-X routing with IACK, reset recovery, PLLs and clock generators, GPIO bank 0 with its mux, pads and interrupts, the I²C, SPI, I²S and DMA blocks (on `designware`; DMA within RP1's SRAM), the PWM blocks, clock outputs and the ADC; the simulated RP1 the RP1 block drivers' tests use (decision 0097) | driver |
 | `ti/` | Texas Instruments parts on SPI and I2C: the DAC8830 DAC and the TMP117 temperature sensor (GPSDO HAT) | driver |
 | `sciosense/` | ScioSense parts on SPI: the AS6500 time-to-digital converter (GPSDO HAT) | driver |
@@ -82,6 +83,7 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | SMSC LAN9514 and other LAN95xx (USB Ethernet) | `hal/lan95xx` | |
 | SDHCI (the BCM283x Arasan "EMMC", `sdhci-pci`) | `hal/sdhci` | |
 | A Raspberry Pi 3's card slot and USB port, each started by one call | `hal/raspberry-pi` | `card_slot.hpp`, `usb_port.hpp` |
+| A Raspberry Pi Pico 2, started by one call | `hal/pico2` | `computer.hpp` |
 | SDHOST (the BCM283x's own SD controller) | `hal/bcm2835` (decision 0080) | `sdhost.hpp` |
 | SD memory cards (the card protocol) | `libraries/storage/sd` | |
 | NVIC, CMSDK timers and UART (Cortex-M) | `hal/cortex_m` | `cmsdk_timer.hpp`, `cmsdk_uart.hpp` |

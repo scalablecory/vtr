@@ -13,10 +13,13 @@
   conversions that never finish (bounded), the reset value and implausible readings,
   Data_Ready clearing, an earlier result not taken for the new one, three sensors on one
   bus.
-- TMP117, looked at now and then (`latest`): set up at the first look, each value given
-  once, missing at the start and plugged in later, without power between two looks,
-  another part left alone, a set-up that fails half way done again.
 - Bus errors from every operation, and no spin on a failing bus.
+
+`ti_thermometer_test` awaits `tmp117::thermometer::latest` over the TMP117's model, with
+one time for the program and the part: set up at the first look, each value given once,
+missing at the start and plugged in later, without power between two looks, another part
+left alone and exchanged for the sensor, a failure at each transfer of the set-up, a start
+that never ends, settings that do not stay, and the name of each failure of a controller.
 
 `ti_tasks_test` has no driver of this library in it. It puts the two models on the simulated
 controllers of `serial-bus`, those under `i2c::immediate` and `spi::immediate`, and lets a

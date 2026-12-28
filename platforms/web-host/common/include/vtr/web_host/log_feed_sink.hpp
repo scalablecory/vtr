@@ -38,6 +38,10 @@ public:
   void write(const log::record& rec) noexcept {
     if (rec.where->quiet) // a status: the console's line is none, so the feed has no entry
       return;
+    // A wait's end (log's `waited`): the display drops the wait at it; in the feed's ring it
+    // would push out lines a later reader needs (the boot's), so it takes no slot.
+    if (rec.where->wait == log::wait_mark::over)
+      return;
     feed_->begin();
     console_.write(rec);
     feed_->commit(rec.lvl());

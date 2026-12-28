@@ -217,6 +217,11 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
     }
     if (w.written == 0 && !w.ended) // no room until the flush
       break;
+    if constexpr (tells_windows) {
+      static_assert(noexcept(h_->window_waited(id)), "window_waited is noexcept");
+      if (c->window_until != time::instant{})
+        h_->window_waited(id); // its wait, told by arm_windows, ends
+    }
     c->window_until = {}; // it sent: a wait for window starts again (arm_windows)
     out_.commit(static_cast<std::uint32_t>(w.written));
     if (c->fwd)

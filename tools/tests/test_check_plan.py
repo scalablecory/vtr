@@ -78,6 +78,19 @@ class Plan(unittest.TestCase):
         self.assertEqual(out.getvalue(), 'plan t2: 3 steps (t2)\n')
         self.assertFalse(os.path.exists(os.path.join(build, 'a.o')))
 
+    def test_an_option_of_a_run_is_refused_by_name(self):
+        for more, said in ((['--repeat', '5'], '--repeat'), (['--show', 'x'], '--show'),
+                           (['--yes'], '--yes'), (['-j', '2', '-k'], '--jobs, --keep-going'),
+                           (['--repeat', '5', '--load', '3', '--before', 'd', '--timeout', '9'],
+                            '--repeat, --load, --before, --timeout')):
+            out = io.StringIO()
+            with patch.object(sys, 'argv', ['check.py', 'test', '--plan', 't2', *more]), \
+                    patch.object(check, 'test_preset', side_effect=AssertionError('planned')), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(check.main(), check.DID_NOT_RUN)
+            self.assertEqual(out.getvalue(), '[FAIL] --plan builds and runs nothing, so it does '
+                             'not go with %s\n' % said)
+
     def test_a_failing_dry_run_fails(self):
         code, out = self.plan({'x_test': {'no_such_target'}})
         self.assertEqual(code, 1)

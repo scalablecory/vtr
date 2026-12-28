@@ -34,7 +34,8 @@ Footprint gate: `rp2350_footprint`.
   750 to 1600 MHz, FBDIV 16 to 320, post dividers 1 to 7, the output's maximum);
   `checked_plan<...>()` refuses a plan outside them at compile time. `plan_12mhz` (the
   TCXO) and `plan_10mhz` (the OCXO) both give clk_sys 150 MHz and clk_usb 48 MHz.
-  `clocks<B>::start(plan)` brings the tree up from the boot ROM's state;
+  `clocks<B>::start(plan)` brings the tree up from the boot ROM's state or from an earlier
+  program's: each clock is moved only to one that runs, over the ROSC, which it starts;
   `switch_reference(plan, change_xin)` moves every clock to the ROSC through the
   glitchless muxes, stops clk_usb and clk_adc and the PLLs, calls `change_xin` (the board
   flips its XIN select), checks the new XIN with the XOSC's counter, and brings the PLLs
@@ -130,12 +131,28 @@ Footprint gate: `rp2350_footprint`.
   and RX requests, the chip select held across it; an aborted exchange resets the SSP so
   nothing queued goes out later. `open` during an exchange is refused (false) and touches
   nothing.
-- `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's own
-  and for a board's twin: `testing/clocks_model.hpp`, `testing/models.hpp` (the timer and
-  the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp` (bodies
-  in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
-  `testing/i2c_model.hpp`, `testing/dma_model.hpp`, and `testing/model_bus.hpp`, the bus
-  with the atomic aliases under all of them.
+- `vtr/rp2350/pwm.hpp`: `pwm_slice<B>`, one counter of the PWM block (12.5) as `pwm`'s
+  controller with two outputs, whose waveforms a task awaits. A new duty begins with a
+  period, so no pulse is cut; a new period or polarity goes through the inactive level.
+  The outputs have one period: another one is `unsupported` while the other output is
+  enabled. It raises its interrupt only while an apply waits for a wrap.
+- `vtr/rp2350/watchdog.hpp`: `watchdog<B>` (12.9), a countdown that starts the whole chip
+  anew but for its oscillators. `prepare` sets its tick and stops one that already runs,
+  `start` begins the count again, `started_the_chip` says whether it was the cause. Its
+  count comes from the crystal, and stops with it.
+- `vtr/rp2350/earlier_program.hpp`: `end_earlier_program`, for a start-up. A debugger's
+  restart resets the processor alone, so it stops the second core, the watchdog and every
+  block but the flash's and the clocks', and lets every clock run again. Pins that a reset
+  has frozen go to the levels that it is given (`pin_levels`); the others are let go.
+- `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's
+  own and for a board's twin: `testing/clocks_model.hpp` (its longer bodies in
+  `testing/detail/clocks_model_impl.hpp`), `testing/models.hpp` (the timer
+  and the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp`
+  (bodies in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
+  `testing/i2c_model.hpp`, `testing/dma_model.hpp`, `testing/pwm_model.hpp`,
+  `testing/watchdog_model.hpp`, `testing/ticks_model.hpp` (the tick generators, which
+  `pico2`'s simulated board uses), and `testing/model_bus.hpp`, the bus with the atomic
+  aliases under all of the others.
 - `tests/dma_model.hpp`: only includes the DMA model, for an old path.
 
 ## Ownership, cancellation, allocation
@@ -148,17 +165,19 @@ waits for it ends `disarmed`; the bank outlives its pins.
 
 ## Limits and frames
 Every register poll (a reset's RESET_DONE, the glitchless muxes' SELECTED, a generator's
-ENABLED, the XOSC's STABLE and COUNT, a PLL's LOCK, the tick generator's RUNNING) gives up
-after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a full and
-`get` on an empty FIFO return false. An SPI transfer gives up (`timeout`) after
-`max_polls` status reads without progress; the SPI slave's calls never wait. An I2C
-transaction gives up after `max_polls` reads without progress; its abort and its disable
-are bounded the same way, and the bus recovery waits at most twenty half periods for SCL
-at each step and clocks at most nine pulses. A DMA abort and an error clear poll at most
-`max_polls` times; a running DMA channel and an SPI exchange are polled by the caller,
-whose deadline ends them (`abort`, `abort_exchange`). `gpio_bank::poll()` reads one
-register for each eight pins of which one is waited for, and none otherwise. Under
-`i2c::immediate` and `spi::immediate` a transaction holds the core until it is done.
+ENABLED, the ROSC's STABLE, the XOSC's STABLE and COUNT, a PLL's LOCK, the tick
+generator's RUNNING) gives up after `max_polls` reads with an error. The PIO FIFO calls
+never wait: `put` on a full and `get` on an empty FIFO return false. An SPI transfer gives
+up (`timeout`) after `max_polls` status reads without progress; the SPI slave's calls
+never wait. An I2C transaction gives up after `max_polls` reads without progress; its
+abort and its disable are bounded the same way, and the bus recovery waits at most twenty
+half periods for SCL at each step and clocks at most nine pulses. A DMA abort and an error
+clear poll at most `max_polls` times; a running DMA channel and an SPI exchange are polled
+by the caller, whose deadline ends them (`abort`, `abort_exchange`). `gpio_bank::poll()`
+reads one register for each eight pins of which one is waited for, and none otherwise.
+Under `i2c::immediate` and `spi::immediate` a transaction holds the core until it is done.
+An `apply` of `pwm_slice` waits for a wrap without a limit: the counter runs from the
+processor's own clock. A watchdog counts up to 16.7 seconds.
 
 ## Known hazards
 - XIN changes while the ROSC runs the chip: `switch_reference`'s `change_xin` runs with
@@ -173,6 +192,11 @@ register for each eight pins of which one is waited for, and none otherwise. Und
 - The edge capture's count is 32 bits of two-cycle units: it wraps every 2^33 clk_sys
   cycles (57 s at 150 MHz). `resolve` is right while captures are read within that time
   of their edge.
+- A PWM output goes on when the program stands still or has panicked: use the watchdog
+  where that does harm.
+- `pwm_slice` assumes that TOP and CC, written while the slice is stopped, are in effect
+  when it starts. The datasheet does not say so. If a chip kept the old values, the first
+  period after a stop would be the one of before.
 - A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
   `take_flags(sm).rx_stall` reports it.
 
@@ -190,17 +214,24 @@ register for each eight pins of which one is waited for, and none otherwise. Und
   OUT_STICKY and inline OUT enables, and the PIO interrupt lines beyond the raw flags
   are not driven by the drivers (the model counts their use as `unsupported`).
 - Clocks: the ROSC's frequency control, the LPOSC, clk_hstx, the frequency counter, the
-  resus, dormant and sleep; clock dividers other than 1; GPIN inputs.
+  resus (which `start` switches off), dormant and sleep; clock dividers other than 1; GPIN
+  inputs.
 - GPIO: the QSPI bank, the processor 1 and dormant-wake interrupt sets, overrides other
   than the defaults. In `gpio_bank`: `pin_mux` and `pad_control` (they are `gpio`'s).
-- An object for a board: a program names the addresses, the reset bits and the clocks
-  itself.
+- PWM: phase-correct counting, counting the edges of a pin, the divider's sixteenths,
+  slices 8 to 11, PWM's DMA requests and its second interrupt line.
+- Watchdog: its scratch registers, a reset of single blocks (RESETS' WDSEL), and a choice
+  of what pauses it: a debugger that holds core 0 or uses JTAG does, one at core 1 does
+  not.
+- An object for a board, which is [pico2](../pico2/README.md)'s: a program names the
+  addresses, the reset bits and the clocks itself.
 
 ## Verification
 Nothing has run on the chip (QEMU has no RP2350): each block is tested against a register
 model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the atomic aliases.
 - `rp2350_clocks_test`: the clock tree's glitch rules (8.1.3.2), start from the boot
-  state, the TCXO and OCXO switches, a dead OCXO, a PLL that never locks, a stuck mux.
+  state, the TCXO and OCXO switches, a dead OCXO, a PLL that never locks, a stuck mux,
+  and a start after a program that stopped the ROSC, the PLL of clk_sys or clk_peri.
 - `rp2350_timer_gpio_test`: the carry-safe count, alarms across the wrap, the isolation
   latch and output ordering, interrupts, the open-drain I2C recovery lines.
 - `rp2350_pio_test`: a cycle-by-cycle PIO model running the encoder's output, the edge
@@ -211,6 +242,10 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   the edge-capture ring.
 - `rp2350_tasks_test`: `gpio_bank` through the `gpio` contract suite, `timer_clock`, and
   the two masters under `i2c::immediate` and `spi::immediate`.
+- `rp2350_pwm_test` (17 cases): `pwm`'s contract suite with and without the interrupt,
+  each period and duty on the pins, that no pulse is cut, two outputs of one counter.
+- `rp2350_watchdog_test` (7 cases): the end of the count, what it resets, a tick that does
+  not start, one that an earlier program left running.
 - `rp2350_target_probe` compiles every block for the Cortex-M33 over the real addresses.
 The models and cases are in `tests/README.md`; the mutation specs in `tests/mutations.json`.
 

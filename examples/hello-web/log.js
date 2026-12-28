@@ -10,15 +10,16 @@
 // and the zones know this page's lines; untag takes the tag out of what is shown, anybody's
 // (zones.js's rows too), so a path reads as it was asked for. A text log, it leaves out the
 // asides the console leaves out and /log sends for waterfall.js and the zones: a request's
-// "acked at" (event_log.hpp's request_acked) and the boot's steps, cat::boot (host_log.hpp):
-// mirrored there, change both. Uses the page's $ and you.
+// "acked at" (event_log.hpp's request_acked), the boot's steps, cat::boot (host_log.hpp),
+// and the waits, "=" (decision 0244 amendment A4, vtr/log/console.hpp): mirrored there,
+// change both. Uses the page's $ and you.
 const logLane=['http','tls','dns','dhcp','mdns','net','ntp'],
 logLevel={D:'text-faint',I:'text',N:'info-text',W:'warning-text',E:'danger-text'},
 logMark={'>':'text','~':'text-soft','<':'success-text',x:'danger-text'},
 untag=s=>s.replace(/([?&])(you=[^ &]*&?)+/g,(x,p)=>x.endsWith('&')?p:'');
 function logLine(t){const d=document.createElement('div'),r=untag(t.replace(/\x1b\[\d+m/g,'')),
-m=/^(\S+) ([A-Z]) (\S+)( +)(?:([>~<x])( #\d+ (?:\([^)]*\) )?))?(.*)$/.exec(r);
-if(m&&(m[3]=='boot'||m[3]=='http'&&m[5]=='~'&&m[7].startsWith('acked at ')))return;
+m=/^(\S+) ([A-Z]) (\S+)( +)(?:([>~<x=])( #\d+ (?:\([^)]*\) )?))?(.*)$/.exec(r);
+if(m&&(m[3]=='boot'||m[5]=='='||m[3]=='http'&&m[5]=='~'&&m[7].startsWith('acked at ')))return;
 const put=(s,v)=>{if(!s)return;const e=document.createElement('span');
 if(v)e.style.color='var(--'+v+')';e.textContent=s;d.append(e)};
 if(!m)put(r);else{const[,at,lv,c,gap,k,op,msg]=m,i=logLane.indexOf(c),

@@ -758,16 +758,16 @@ TEST_CASE("bcm2835 rng: without a device the source reports nothing") {
 TEST_CASE("bcm2835 pm: the watchdog resets after its timeout unless restarted") {
   m::pm_model hw;
   pm<m::bus> p(hw.s.bus());
-  CHECK(p.watchdog_start(1000));
+  CHECK(p.watchdog_start(time::seconds(1)));
   CHECK_EQ(hw.wdog, 65536u); // Linux's SECS_TO_WDOG_TICKS(1)
   CHECK_EQ(hw.rstc & pm_regs::wrcfg_mask, pm_regs::wrcfg_full_reset);
-  CHECK_EQ(p.watchdog_left_ms(), 1000u);
+  CHECK_EQ(p.watchdog_left().ns, time::seconds(1).ns);
   hw.run(60000);
   CHECK_EQ(hw.resets, 0u);
-  CHECK(p.watchdog_start(1000)); // the keep-alive
+  CHECK(p.watchdog_start(time::seconds(1))); // the keep-alive
   hw.run(60000);
   CHECK_EQ(hw.resets, 0u);
-  CHECK_EQ(p.watchdog_left_ms(), 84u); // 5536 ticks
+  CHECK_EQ(p.watchdog_left().ns, 84'472'656); // 5536 ticks
   hw.run(5536);
   CHECK_EQ(hw.resets, 1u);
   CHECK_EQ(hw.bad_passwords, 0u);
@@ -777,28 +777,40 @@ TEST_CASE("bcm2835 pm: the watchdog resets after its timeout unless restarted") 
 TEST_CASE("bcm2835 pm: a time the watchdog cannot count is refused, and nothing changes") {
   m::pm_model hw;
   pm<m::bus> p(hw.s.bus());
-  for (const std::uint32_t ms : {watchdog_max_ms + 1, 60'000u, UINT32_MAX})
-    CHECK(!p.watchdog_start(ms));
+  for (const time::duration after :
+       {watchdog_max + time::nanoseconds(1), time::seconds(60), time::duration::max(),
+        time::duration{}, time::nanoseconds(-1), time::duration::min()})
+    CHECK(!p.watchdog_start(after));
   hw.run(2'000'000);
   CHECK_EQ(hw.resets, 0u); // it was not started
-  CHECK(p.watchdog_start(1000));
-  CHECK(!p.watchdog_start(60'000));
-  CHECK_EQ(p.watchdog_left_ms(), 1000u); // the one that runs keeps its time
-  CHECK(p.watchdog_start(watchdog_max_ms));
-  CHECK_EQ(p.watchdog_left_ms(), 15'998u); // 15,999 ms in whole ticks, rounded down twice
+  CHECK(p.watchdog_start(time::seconds(1)));
+  CHECK(!p.watchdog_start(time::seconds(60)));
+  CHECK_EQ(p.watchdog_left().ns, time::seconds(1).ns); // the one that runs keeps its time
+  CHECK(p.watchdog_start(watchdog_max));
+  CHECK_EQ(hw.wdog, watchdog_max_ticks);
+  CHECK_EQ(p.watchdog_left().ns, watchdog_max.ns);
   CHECK_EQ(hw.resets, 0u);
+}
+
+TEST_CASE("bcm2835 pm: the watchdog never fires before its time") {
+  m::pm_model hw;
+  pm<m::bus> p(hw.s.bus());
+  CHECK(p.watchdog_start(time::nanoseconds(1)));
+  CHECK_EQ(hw.wdog, 1u); // no tick at all would be no watchdog
+  CHECK(p.watchdog_start(time::milliseconds(1)));
+  CHECK_EQ(hw.wdog, 66u); // 65.536
 }
 
 TEST_CASE("bcm2835 pm: stop, reset and power-off") {
   m::pm_model hw;
   pm<m::bus> p(hw.s.bus());
-  CHECK(p.watchdog_start(1000));
+  CHECK(p.watchdog_start(time::seconds(1)));
   p.watchdog_stop();
-  CHECK_EQ(p.watchdog_left_ms(), 0u); // though WDOG still holds its count
+  CHECK_EQ(p.watchdog_left().ns, 0); // though WDOG still holds its count
   CHECK_EQ(hw.wdog, 65536u);
   hw.run(1'000'000);
   CHECK_EQ(hw.resets, 0u);
-  CHECK(p.watchdog_start(16'000 - 1)); // reset() does not wait for it
+  CHECK(p.watchdog_start(watchdog_max)); // reset() does not wait for it
   p.reset();
   hw.run(10);
   CHECK_EQ(hw.resets, 1u);

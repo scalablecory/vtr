@@ -148,6 +148,13 @@ struct harness : tcp::testing::line {
   void connect(std::uint32_t iss0 = 1000, std::uint32_t iss1 = 5000) {
     c[0].open_active({iss0}, now, 0);
     flush(0);
+    // On a bad wire the SYN may be lost, and the client's timer sends the next.
+    while (w.on_way.empty()) {
+      now = c[0].next_deadline();
+      VTR_ASSERT(now != instant::max());
+      c[0].on_timer(now);
+      flush(0);
+    }
     // Deliver the SYN to a "listener": open_passive on side 1.
     packet p = std::move(w.on_way.front());
     w.on_way.pop_front();

@@ -130,6 +130,17 @@ class Run(Processes):
         self.assertEqual((p.returncode, p.stdout), (0, 'done\n'))
         self.assert_ended()
 
+    def test_a_zombie_below_is_still_a_descendant(self):
+        # end_descendants waits until every process below is reaped, not only dead: a run
+        # that ends leaves nothing of its command in /proc (test_build_at's stop test).
+        child = subprocess.Popen(['true'])
+        self.addCleanup(child.wait)
+        self.wait_until('the child to end', lambda: Path('/proc/%d/stat' % child.pid)
+                        .read_text().rpartition(')')[2].split()[0] == 'Z')
+        self.assertIn(child.pid, contain.descendants())
+        child.wait()
+        self.assertNotIn(child.pid, contain.descendants())
+
     def test_a_process_that_ignores_sigterm_is_killed(self):
         start = time.monotonic()
         contain.run("trap '' TERM; " + self.script(end=''))

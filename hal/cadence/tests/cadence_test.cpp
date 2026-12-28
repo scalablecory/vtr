@@ -5,7 +5,9 @@
 #include <deque>
 #include <string>
 #include <vtr/cadence/uart.hpp>
+#include <vtr/cadence/uart_receiver.hpp>
 #include <vtr/regs/sim.hpp>
+#include <vtr/serial/testing/contract.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -37,7 +39,12 @@ struct model {
       latched |= u::int_rtrig;
     return latched;
   }
+  static constexpr std::size_t depth = 64;
   void arrive(char c) {
+    if (received.size() == depth) {
+      latched |= 1u << 5; // ROVR, until it is written back
+      return;
+    }
     received.push_back(c);
     const auto wm = s.peek(u::rxwm::offset);
     if (event && wm && received.size() == wm)
@@ -139,7 +146,53 @@ struct model {
     return (cr & u::txen) && !(cr & u::txdis);
   }
 };
+
+// The UART as a serial::receiver, with RTRIG as an event or as a level.
+template <bool Event>
+struct receiver_rig {
+  static constexpr std::size_t depth = model::depth;
+  model hw;
+  uart_receiver<space::bus_type> port{hw.s.bus()};
+
+  receiver_rig() {
+    hw.event = Event;
+    set_up();
+  }
+  void set_up() { CHECK(port.init(100'000'000, 115'200)); }
+  auto& uart() { return port; }
+  void arrives_before_it_is_set_up(char c) {
+    hw.arrive(c);
+    set_up();
+  }
+  void arrives(char c) { hw.arrive(c); }
+  void arrives_late(char c) { hw.arrive_after_empty.push_back(c); }
+  void arrives_damaged(char c) {
+    hw.arrive(c);
+    hw.latched |= 1u << 6; // FRAME
+  }
+  bool raised() { return hw.irq(); }
+};
+static_assert(serial::receiver<uart_receiver<space::bus_type>>);
 } // namespace
+
+TEST_CASE("cadence uart receiver: it keeps what a serial receiver promises") {
+  CHECK_EQ(serial::testing::broken_promise<receiver_rig<true>>(), "");
+  CHECK_EQ(serial::testing::broken_promise<receiver_rig<false>>(), "");
+}
+
+TEST_CASE("cadence uart receiver: a wrong parity is damage, and a loss beside it is told as one") {
+  receiver_rig<true> on;
+  on.arrives('a');
+  on.hw.latched |= 1u << 7; // PARE
+  auto all = serial::testing::take_all(on);
+  CHECK(all.what == serial::flaw::damaged);
+  CHECK_EQ(all.unplaced, 1u);
+  on.arrives('b');
+  on.hw.latched |= 1u << 7 | 1u << 5;
+  all = serial::testing::take_all(on);
+  CHECK(all.what == serial::flaw::lost);
+  CHECK_EQ(all.unplaced, 1u);
+}
 
 TEST_CASE("cadence uart: divisors for 115200 from QEMU's 100 MHz and a 50 MHz clock") {
   const auto a = uart_baud(100'000'000, 115200);

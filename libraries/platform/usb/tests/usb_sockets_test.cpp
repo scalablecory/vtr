@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/panics.hpp>
@@ -159,6 +160,87 @@ TEST_CASE("usb sockets: a port that somebody else has enabled panics, and so doe
   });
   CHECK(again);
   CHECK(std::string_view(reason).find("after a stop") != std::string_view::npos);
+}
+
+namespace {
+
+// A taker with work of its own, which ends after `works`, or with the sockets if that is 0.
+template <bool Asks>
+struct worker {
+  static constexpr bool runs_in_sockets = Asks;
+  exec::executor* timers;
+  time::duration works{};
+  bool fails = false;
+  int began = 0, ended = 0;
+  bool connected(usb::socket, const usb::device&, std::span<const std::byte>) { return false; }
+  task<void> disconnected(usb::socket) { co_return; }
+  task<void> run(io::cancel_token stop) {
+    ++began;
+    co_await io::pause_until(*timers, timers->now() + (works.ns != 0 ? works : time::seconds(99)),
+                             stop);
+    ++ended;
+    if (fails)
+      vtr::raise<vtr::io_failure>(io::error::io_failure);
+  }
+};
+
+// The sockets with the takers beside a stop after 5 seconds: how long they ran, and what they
+// threw, in milliseconds and words.
+struct outcome {
+  std::int64_t ms = 0;
+  std::string threw;
+};
+template <class... Takers>
+task<void> serve(bed& on, outcome& out, Takers&... each) {
+  usb::sockets sockets(on.hc, on.ex, on.pool, each...);
+  io::cancel_source stop;
+  const exec::executor::deadline end(on.ex, stop, on.ex.now() + time::seconds(5));
+  const time::instant from = on.ex.now();
+  try {
+    co_await sockets.run(stop.token());
+  } catch (const vtr::io_failure& e) {
+    out.threw = e.what();
+  }
+  out.ms = (on.ex.now() - from).ns / 1'000'000;
+}
+template <class... Takers>
+outcome run_with(bed& b, Takers&... takers) {
+  outcome seen;
+  exec::run(b.ex, serve(b, seen, takers...), b.world, b.hc);
+  return seen;
+}
+
+} // namespace
+
+TEST_CASE("usb sockets: a taker that asks for it is run beside the sockets, and one that does not "
+          "is not") {
+  bed b;
+  worker<true> first{&b.ex}, second{&b.ex};
+  worker<false> silent{&b.ex};
+  const outcome seen = run_with(b, first, silent, second);
+  CHECK_EQ(seen.threw, "");
+  CHECK_EQ(seen.ms, 5000);
+  for (const auto* one : {&first, &second}) {
+    CHECK_EQ(one->began, 1);
+    CHECK_EQ(one->ended, 1); // by the sockets' stop, and before their run() returned
+  }
+  CHECK_EQ(silent.began, 0);
+}
+
+TEST_CASE("usb sockets: they go on without a taker whose work has ended, and end with one whose "
+          "work has failed") {
+  bed b;
+  worker<true> done{&b.ex, time::seconds(1)};
+  const outcome without = run_with(b, done);
+  CHECK_EQ(done.ended, 1);
+  CHECK_EQ(without.threw, "");
+  CHECK_EQ(without.ms, 5000);
+  worker<true> broken{&b.ex, time::seconds(1), true}, other{&b.ex};
+  const outcome with = run_with(b, other, broken);
+  CHECK(!with.threw.empty());
+  CHECK(with.ms >= 1000);
+  CHECK(with.ms < 1200);
+  CHECK_EQ(other.ended, 1);
 }
 
 TEST_CASE("usb sockets: it runs again once the controller has stopped and started") {

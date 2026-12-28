@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `fetch_hook::connect_waiting`: a reported get is its connect's watch where the connector
+  has `connect_watched` (`dns::connector` over netstack's streams), and the hook hears the
+  wait for the SYN-ACK with its retransmission deadline (decision 0244 amendment A4). A
+  fetcher with `no_fetch_hook` is unchanged.
+Usage guide unchanged: the guide's fetch reports nothing.
 - With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 items 4 and 5) a handler's task
   enters the running frame when it starts and leaves it when it ends, as coro's tasks do;
   the error page shows the server's coroutines under a handler that is no coroutine, and a

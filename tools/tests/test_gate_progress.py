@@ -241,6 +241,13 @@ class Gate(gate_fakes.Alone):
         self.assertEqual(status, 0)
         self.assertEqual(out.count('[note] 2 entries skip here'), 1)
 
+    def test_entries_that_passed_at_older_code_are_counted_when_the_tests_passed(self):
+        self.older.return_value = ['[note] 3 are old', '    a command']
+        for asked, said in (({}, True), ({'only': 'tests'}, True), ({'only': 'lint'}, False)):
+            status, out = self.run_gate(**asked)
+            self.assertEqual((status, out[-3:-1] == self.older.return_value), (0, said), out)
+        self.assertNotIn('    a command', self.run_gate('tests p1')[1])
+
     def test_how_far_main_is_ahead_comes_before_the_first_step(self):
         self.behind.return_value = 'main is 3 ahead'
         self.assertEqual(self.run_gate()[1][0], 'main is 3 ahead')

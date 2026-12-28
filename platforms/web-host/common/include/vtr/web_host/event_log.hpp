@@ -15,6 +15,7 @@
 //                                                to a conflict, replaced by a lease or
 //                                                dropped (web::link_local)
 //   dns   lookup_started(name, type),            each lookup, from the resolvers
+//         lookup_waiting(op, server, until),     each wait for a server's answer
 //         answered(op, name, type, answer)
 //   http  request_started(head, peer),           each request, through logged_handler
 //         request(op, head, peer, status),       (request_log.hpp); a throw is an error
@@ -329,6 +330,18 @@ public:
       op.template failed<"{type} {name}: {answer}">(kind, asked, lookup_text(answer.code));
     }
   }
+  // The lookup's wait for `server`'s answer until `until`, the resolver's deadline for it
+  // (decision 0244 amendment A4: lookup_waits.hpp; a mapped IPv4 address as IPv4); the
+  // executor's clock is the logger's.
+  template <class Address>
+  void lookup_waiting(lookup_op& op, const Address& server, time::instant until) noexcept {
+    if constexpr (std::is_same_v<Address, io::ipv6_address>)
+      if (server.is_v4_mapped()) {
+        op.template wait<"answer from {server}">(until, server.v4());
+        return;
+      }
+    op.template wait<"answer from {server}">(until, server);
+  }
   // The same through a seam that holds the token's parts (dns_hook: reports.hpp, a fetcher's
   // resolver), the child of `parent`: the operation of the get that asked for it, which its
   // connector passes to the resolver (dns::connector's context), 0 for none.
@@ -479,6 +492,15 @@ public:
     request_op op = resumed<log::cat::http>(held.op);
     op.template progress<"sending {status}">(held.status);
     held.op = parts_of(std::move(op));
+  }
+  // Then what it waits on in the transport (deliveries::say_sending): tcp_waits.hpp.
+  void request_send_waiting(held_request& held, const send_wait& wait) noexcept {
+    send_waiting(*this, held, wait);
+  }
+  // HTTP/2 stream `stream`'s response waits for window (logged_handler): h2_waits.hpp.
+  template <class Wait>
+  void window_waiting(connection_watch& conn, std::uint32_t stream, const Wait& wait) noexcept {
+    h2_window_waiting(*this, conn, stream, wait);
   }
   // A held request's end (deliveries, once its response is sent or its connection closed).
   void request_delivered(const held_request& held, connection_watch& conn) noexcept {
@@ -771,6 +793,13 @@ public:
     op.template progress<"probe {round} of {rounds}">(round, rounds);
     claim = parts_of(op);
   }
+  // The claim's wait for the probe interval's timer until `until` (mdns::responder's observer
+  // `waiting`; its Timers are the executor, whose clock the logger reads).
+  void mdns_claim_waiting(operation_parts& claim, time::instant until) noexcept {
+    claim_op op = resumed<log::cat::mdns>(claim);
+    op.template wait<"timer">(until);
+    claim = parts_of(op);
+  }
   void mdns_claimed(operation_parts& claim, std::string_view hostname, bool renamed) noexcept {
     claim_op op = resumed<log::cat::mdns>(claim);
     claim = {};
@@ -964,3 +993,7 @@ private:
 };
 
 } // namespace vtr::web_host
+
+#include <vtr/web_host/h2_waits.hpp>  // IWYU pragma: export
+#include <vtr/web_host/tcp_waits.hpp> // IWYU pragma: export
+#include <vtr/web_host/tls_waits.hpp> // IWYU pragma: export

@@ -627,6 +627,89 @@ TEST_CASE("tls stream: the pump's hook counts a transport write that takes part 
 
 namespace {
 
+// A pump hook that also follows the reads' waits: "f<have>" for the peer's flight, "r<have>/
+// <need>" for a record's rest, "n" for the next record.
+struct waits_hook {
+  std::string told;
+  void sealed(std::size_t /*plaintext*/, std::size_t /*queued*/) noexcept {}
+  void written(std::size_t /*bytes*/) noexcept {}
+  void reading(const tls::read_wait& wait) noexcept {
+    switch (wait.what) {
+    case tls::read_wait::on::peer_flight:
+      told += "f" + std::to_string(wait.have) + " ";
+      break;
+    case tls::read_wait::on::record_rest:
+      told += "r" + std::to_string(wait.have) + "/" + std::to_string(wait.need) + " ";
+      break;
+    case tls::read_wait::on::next_record:
+      told += "n" + std::to_string(wait.have) + " ";
+      break;
+    }
+  }
+};
+using waits_duo = basic_gated_duo<waits_hook>;
+static_assert(tls::read_wait_hook<waits_hook>);
+static_assert(!tls::read_wait_hook<recording_hook>);
+
+task<void> served_hello(waits_duo& d, std::string* got, ending* eof) {
+  ending r;
+  co_await when_all(
+      write_one(d.server->state, "hello", io::write_option::flush_and_shutdown_write, &r),
+      read_all(d.client->state, got, eof));
+}
+
+// The words of `told`, in order.
+std::vector<std::string> told_words(const std::string& told) {
+  std::vector<std::string> words;
+  for (std::size_t at = 0; at < told.size();) {
+    const std::size_t end = told.find(' ', at);
+    words.push_back(told.substr(at, end - at));
+    at = end + 1;
+  }
+  return words;
+}
+
+} // namespace
+
+TEST_CASE("tls stream: a read tells its hook what it waits on: the peer's flight, then a "
+          "record's rest with the record's length, or the next record") {
+  // Pieces of at most 4 bytes, so a record's header and its rest come apart.
+  waits_duo d("server.test", sim::stream_config{.max_chunk = 4});
+  REQUIRE(connect(d));
+  const auto shake = told_words(d.client->state.hook().told);
+  REQUIRE(!shake.empty());
+  CHECK_EQ(shake.front(), "f0"); // the ServerHello, before any byte of it
+  for (const auto& word : shake)
+    CHECK_EQ(word.front(), 'f');
+  d.client->state.hook().told.clear();
+  std::string got;
+  ending eof;
+  REQUIRE(d.w.run(served_hello(d, &got, &eof)));
+  CHECK_EQ(got, "hello");
+  const auto words = told_words(d.client->state.hook().told);
+  REQUIRE(!words.empty());
+  CHECK_EQ(words.front(), "n0");
+  // "hello" is a record of 5 + 1 + 16 bytes after its 5-byte header: 27 in all.
+  bool rest_with_length = false;
+  for (const auto& word : words) {
+    if (word.front() != 'r')
+      continue;
+    const std::size_t slash = word.find('/');
+    const std::size_t have = std::stoul(word.substr(1, slash - 1));
+    const std::size_t need = std::stoul(word.substr(slash + 1));
+    CHECK(have > 0u);
+    if (have >= 5u) {
+      CHECK(need > have);
+      rest_with_length = rest_with_length || need == 27u;
+    } else {
+      CHECK_EQ(need, 0u); // the header not whole yet
+    }
+  }
+  CHECK(rest_with_length);
+}
+
+namespace {
+
 task<void> truncate_then_read(duo& d, std::string* got, ending* end) {
   ending r;
   co_await write_one(d.client->state, "partial", io::write_option::flush, &r);

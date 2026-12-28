@@ -17,7 +17,7 @@ line), each part's absence still proven by a footprint gate.
 
 ## Items
 
-- [ ] hello-web, the full demo (the owner, 2026-12-14): every HTTP version, time from
+- [x] hello-web, the full demo (the owner, 2026-12-14): every HTTP version, time from
   NTP, and JSON in and out, all in the same one-screen `hello.cpp` (count its lines in
   the README; the owner accepted 80 lines in their layout, 2026-12-15). Each part opts in with an
   argument to `web::run`, as `web::https` and `web::mdns` do, so `hello_web`'s
@@ -1003,7 +1003,7 @@ line), each part's absence still proven by a footprint gate.
         line, so the serial log is the replay, with no `screen:` echo;
       - the Linux process's stderr: colored on a terminal, plain otherwise. Landed in
         `hello_web_linux`: plain on a pipe, coloured on a pty, plain with `NO_COLOR`.
-  - [ ] (e) IPv6 and mDNS in hello-web itself (the owner, 2026-12-14).
+  - [x] (e) IPv6 and mDNS in hello-web itself (the owner, 2026-12-14).
     - IPv6: the UEFI hosts run dual-stack. That means SLAAC with DHCPv6 for the DNS
       server (`dhcp6`), HTTP, HTTPS and HTTP/3 listening on both families, the
       resolver asking AAAA as well as A, and NTP over either family. The Linux host
@@ -1145,10 +1145,6 @@ line), each part's absence still proven by a footprint gate.
                 broadcast host, INIT-REBOOT's REQUEST after the link returns leaves from
                 0.0.0.0"), its mutation in `libraries/net/dhcp/tests/mutations.json`;
                 `research/protocols/compliance/rfc2131.md` row 32.
-                - [ ] The client's frames grow with it for a host that is not a
-                      `broadcast_host`: `dhcp_cost`'s peak is 1696 bytes with Clang
-                      (1616 before, +80), 2328 with GCC as before. Not looked into: the
-                      send's awaiter is one type either way.
         - [x] The event-log GIF at the head of the showcase is retaken with the full
               address set: vtr.local's "advertises" lines name each address (the lease's
               IPv4 address, "1 of 2, added", and the link-local IPv6 one, "2 of 2"), and
@@ -1160,7 +1156,7 @@ line), each part's absence still proven by a footprint gate.
               same traffic). Eight new entries killed in
               `tools/tests/screenshots_mutations.json`; the showcase's caption and the
               README teaser's alt text name the three protocols and the time source.
-    - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
+    - [x] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
       - [x] UEFI and simulated hosts: `web::ipv6` (`ipv6_option.hpp`, its `needs` sizing
@@ -1353,12 +1349,6 @@ line), each part's absence still proven by a footprint gate.
         HTTPS/1.1) are one copy in `sim/tls_client.hpp`, its authenticator and clock each
         test's own; HTTP/2's GET was never mirrored and stays in `twin_https.cpp`.
         `hello_web_twin` and `hello_web_events_twin` on linux-gcc and linux-clang.
-      - [ ] Rerun the older entries of examples/hello-web/tests/mutations.json (the NTP,
-        event-log and IPv6 ones, about 45) that `mutate.py --spec ... --since main`
-        selected only because the twin's sources changed; the fold reran the 34 whose
-        test or file it changed. The https credentials and mDNS-rename work adds 60 more
-        whose files it changed (56 in hello-web's spec, 52 linux-gcc and 4 kvm-x86_64; 4
-        in web-app's, kvm-x86_64), not rerun: `--since main` selected 235 (about 5.3 h).
       - [x] `hello_web_qemu` on kvm-x86_64 passes 20 runs in 20 (it failed 2 in 20, both
         on the `~`-stamped GET /now line): the log's sinks printed a record with the UTC
         offset in force when they printed it, not when it was logged, so a GET /now
@@ -1879,7 +1869,7 @@ line), each part's absence still proven by a footprint gate.
       - [x] Before `/metrics`: the page grows by separate script routes (amendment A1);
         the host view is bound into the router; the twin's fixture is in `sim/twin.hpp`
         and the metrics cases in `sim/twin_metrics.cpp`.
-  - [ ] (j) Concurrency made visible: the asynchronous log (the owner, 2026-12-24). The
+  - [x] (j) Concurrency made visible: the asynchronous log (the owner, 2026-12-24). The
     owner's words, in order:
     - "I would like to add a second log renderer for the kvm/hyperv/native display
       output. It would split the screen into zones. one zone is HTTP logs, one might be
@@ -2016,12 +2006,6 @@ line), each part's absence still proven by a footprint gate.
             now grow over `environment::conn_pages` and `resp_pages`, which a test limits
             (the limits twin's dry-pool case does), the client's pool is 64, and `get`
             ends every reply with a code (negative for its own failures).
-        - [ ] A burst of SYNs to a server the client has no neighbour entry for waits for
-              ARP, and the client's queue drops those past it, so they come a second later
-              with the SYN's retransmission (24 at once from a cold cache: 16 together, 8
-              at 1 s). The case warms the cache first; the native stack's neighbour queue
-              and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
-              netstack's to revisit.
     - [x] (j8) Fewer lanes (the owner, 2026-12-26): "DNS, mDNS, DHCP, BOOT, NTP -- lets merge
           those into an OTHER row in the operations list to save some space." The
           operations panel keeps HTTP, TLS and NET, and has one OTHER lane for the rest; the
@@ -2123,9 +2107,6 @@ line), each part's absence still proven by a footprint gate.
             the screenshots lab's dnsmasq record, the twin's cases, `now_linux_test.py`,
             the live-ntp relay's names, the showcase's and README's excerpts, the website's
             expected keys and its NTP rows.
-        - [ ] `libraries/core/log`'s operation test and `libraries/media/canvas`'s
-              zoned-display example, guide and screen fixture still show `time.local` as a
-              sample server name; they do not name hello.cpp's server, and were left.
       - [x] The GIF, event-log.png, the error pages and the dashboard retaken with it
             (2026-12-25, one boot, under the measurement lock: the 1-minute load 0.92 at
             the start and 7.75 at the end, as docs/README.md records). The guest resolved
@@ -2142,10 +2123,7 @@ line), each part's absence still proven by a footprint gate.
             delay added, and that mDNS and IPv6 are not the LAN's; the lab's 150 ms
             sentences are gone where they described these pictures. The website's mDNS row
             is `unseen` now (its lines have scrolled off the last frame).
-        - [ ] The end load (7.75) was another job's, arrived during the run; the guest's
-              own busy share on the status bar is its core's, but a retake at a quiet end
-              would make the record cleaner.
-    - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
+    - [x] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
           anti-aliased activity ring while live, a check or a cross at the end, the
@@ -2371,9 +2349,6 @@ line), each part's absence still proven by a footprint gate.
                   (+156); hello_minimal and web_app_uefi +0 on kvm-x86_64 and
                   qemu-aarch64. Tests: hello_web_console_queue's 5 cases; hello_web_qemu
                   boots the default.
-                - [ ] The console line for an option that is not valid is printed by no
-                      test: no image is built with such an option (the queue it builds,
-                      none, is tested hosted).
           - [x] HTTP/2 requests on the native stack end when their own response's last
                 byte is sent, as HTTP/1.1's do: http2's server tells a handler with
                 `response_written(stream)` each stream once the write carrying its
@@ -2476,10 +2451,6 @@ line), each part's absence still proven by a footprint gate.
               queued and copied in one pass once it is drawn whole, rows that follow one
               another as one rectangle (`zoned_stats::copies`). Test: canvas_zoned_test's
               "a frame reaches the screen in one pass once it is drawn whole ...".
-          - [ ] A screendump during that copy pass can still mix two frames (GOP's
-                framebuffer has no page flip); the pass is a few row copies long, against
-                the whole frame's drawing before. Not reproduced either way: the next
-                retake's frames are read for it.
       - [x] Frame cost (canvas_bench, linux-clang, i7-4810MQ): a frame with one live line
             193,387 ns, a still frame 228 ns; at the paint task's 20 frames a second while
             something is live, about 0.4% of a core per live line.
@@ -2581,7 +2552,7 @@ line), each part's absence still proven by a footprint gate.
             it was against now (`waterfall.js` 3,523 bytes). Test: "bars keep their place
             when the times go from uptime to UTC" (a bar ended across the change, one
             started after it, a live row's elapsed time).
-    - [ ] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
+    - [x] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
           be even better?"): a QR code for `http://vtr.local` on the display, with a
           visitor's own request highlighted when it lands; the core's busy share beside
           the in-flight count ("41 in flight, 3% busy", from the executor's halts); a
@@ -2723,9 +2694,6 @@ line), each part's absence still proven by a footprint gate.
               busy share failed on both machines: found_nic's own run loops now time their
               idle waits (run_loop's `Timed`). `hello_web_hyperv_qemu` and
               `hello_web_hyperv_on_kvm_qemu` pass on kvm-x86_64 (30.0 s, 28.8 s).
-          - [ ] netvsc's loop times its idle waits too, but no QEMU test runs it (QEMU offers
-                no network adapter on its VMBus): its mutation entry is an expected
-                survivor in `platforms/hyperv-x86_64/tests/mutations.json`.
         - [x] `hello_web_hyperv_dns6_late_qemu`'s "the responder was not told of fd00:…
               within 5 s" was the test's: in the failing run (the (j8) worker's log) the
               routes were checked while the responder's claim of the lease's address was
@@ -2751,14 +2719,101 @@ line), each part's absence still proven by a footprint gate.
               the starts `+5`, `+5`, `~08:12:13`, `~08:12:22`, `~08:12:23`, in order
               (29.3 s). Cases: canvas_scan_test's 800-wide case, test_screen_text's
               short-start row. The pictures (1280 by 800) do not change: no retake.
-      - [ ] What a live operation waits on ("timer, 180 ms left"): not built. The waits
-            the event log already sees say it now: "reading body" and "streaming" for a
-            request, "sending N" for a held response, a pending NTP query. The waits a
-            reader would want named (a TCP send window, a DNS answer, an HTTP/2 or HTTP/3
-            stream's flow-control credit, a TLS record) are inside `tcp`, `dns`, `http`
-            and `tls`, whose waiting points do not report to the event log; naming them
-            needs a hook in each, behind the same static knob, which is work in those
-            libraries.
+      - [x] What a live operation waits on ("timer, 180 ms left"), the lead's proposal
+            (j5): the hook's shape (decision 0244 amendment A4, proposed) and the waits
+            of the DHCP lease, the mDNS claim, DNS lookups, TCP's connect and send,
+            HTTP/2's flow-control credit and TLS's reads. Each library defines a `wait`
+            and an optional concept (`dhcp::wait_host`, mdns's observer,
+            `dns::lookup_watch`, `net::tcp_watch`, `tls::read_wait_hook`), called under
+            `if constexpr`, and an HTTP/2 handler's `window_waiting` and `window_waited`.
+            Its gaps moved to phase 12h (ten, under "From phase 12g, what a live
+            operation waits on:") and phase 11e (HTTP/3 flow-control credit).
+            - The log writes `op.wait<S>(until)` as an aside marked `site::wait`.
+            - The display (canvas's zoned_sink) and `/log`'s dashboard (zones.js) show
+              "probe 1 of 3 · timer, 180 ms left", counting down at each paint. The time
+              shown is the armed timer's deadline, and none is shown under a millisecond.
+            - The console and the text log leave waits out. The operation's next record
+              takes a wait away. A wait that ends while its operation goes on (a TCP send
+              wait, an HTTP/2 window wait, a TLS record's rest) also writes its end
+              (`op.waited()`, "resumed"), which the display reads at once and `/log`'s
+              feed skips at intake (`log_feed_sink`), so it takes no slot of the ring.
+            - Tests: `log_wait_test` and `canvas_wait_test`; dhcp's and mdns's cases;
+              `dns_test`'s and `dns_order_test`'s watched lookups; the twins' claim rounds
+              and the NTP lookups' waits, and the NTP lookups' rounds on a link losing
+              20 % (`hello_web_twin`, six seeds: each round's wait once, 2.0 s then
+              4.0 s); `hello_web_dashboard_waits`; `hello_web_qemu_no_rtc` reading the
+              lease's "offer, 5.0 s left" from the screen. It reads the "offer" wait
+              because a normal boot shows no wait reliably: each passes before a paint can
+              catch it.
+            - hello.cpp asks for `web::live_log{.records = 128}`, 64 lines more at 320
+              bytes, 20 KB of page heap in hello-web alone. The default ring was near full
+              by the lease on kvm-x86_64: about 53 lines before "address". The boot's
+              twelve waits pushed the boot lines out of the replay that
+              `hello_web_qemu`'s BootWatch reads.
+            - [x] TCP's send window and connect's SYN-ACK wait. tcp's core gives
+                  `retransmit_deadline()` and `persist_deadline()`. netstack has
+                  `net::tcp_wait` and `net::tcp_watch` (`vtr/net/tcp_waits.hpp`), with
+                  watched overloads of `tcp_connect` and `tcp_stream::write`, and
+                  `tcp_stream::send_wait()`. `dns::connector::connect_watched` and
+                  `io::legacy_stream_source` pass a watch on; `web`'s reported fetch is
+                  its connect's watch (`fetch_hook::connect_waiting`). The host writes
+                  "SYN-ACK, 1.0 s left" on a fetch's operation. It writes "peer's window"
+                  or "acknowledgment" with its timer's deadline on a request whose
+                  response the transport holds unsent, once, after its "sending" step, and
+                  that wait's end once, at the first look after it ends: a wait for the
+                  peer's window when the transport no longer says it is closed (a
+                  zero-window probe's byte is no end), one for acknowledgments when the
+                  sent mark moves. A send that ends the response ends the wait with it.
+                  Tests: `netstack_watch_test` (3 cases), `dns_connect_test`'s watched
+                  connect, `web_fetch_test`'s, `hello_web_delivery`'s, and four
+                  `hello_web_events_twin` cases: on a clean link; on one losing 20 %
+                  (eight seeds; the deadline told is the timer a retransmission armed, not
+                  the clean link's 200 ms, on some); and a client pausing its reads over a
+                  sweep of 34 runs, clean and losing 5 %, each wait and its end once.
+                  Measured under the lock on kvm-x86_64, base and branch interleaved twice
+                  (60 s idle, then 60 s of keep-alive GET /dashboard.js; load 0.72 to
+                  1.52):
+                  - busy share 0 to 1 % idle on both; under the bulk, base 39–43 and
+                    37–42 %, branch 37–45 and 36–44 %;
+                  - 3.00 records per request on all four runs, 13,081.7 and 13,370.4
+                    records/s on base, 12,904.9 and 13,688.8 on the branch. No response
+                    over the lab's tap was held unsent, so this load wrote no wait.
+            - [x] HTTP/2 flow-control credit. `http2::window_wait` (the stream's or the
+                  connection's window, its credit, the bytes held, the deadline) is told
+                  through a handler's `window_waiting(stream, wait)` from `arm_windows`,
+                  once each time a response starts to wait under `window_timeout`, and its
+                  end through `window_waited(stream)` from `fill_output` when a DATA frame
+                  of it goes again (none for a stream reset while it waits).
+                  `logged_handler` passes both on, and the host writes "stream's window"
+                  or "connection's window" with the reset's deadline on the held request,
+                  then "resumed". hello.cpp's handler on TCP 443 is the Alt-Svc wrapper
+                  over web::metrics' counter, and each passes them on. Tests: three
+                  `http2_window_test` cases, two `hello_web_events_h2_twin` cases
+                  ("stream's window, 30.0 s left", nothing for /; and a client that
+                  reopens the window: "resumed" a round trip on, no reset) and two
+                  `hello_web_h3_twin` cases through both wrappers. Footprint against
+                  6cecdd276: `http2_hello`, without the hook, +0 on linux-gcc and
+                  linux-clang; hello_minimal and web_app_uefi +0 on kvm-x86_64 and
+                  qemu-aarch64. hello_web's .text grew 7,056 bytes for every wait of the
+                  batch on kvm-x86_64 (+6,576 before HTTP/2's) and 8,192 on qemu-aarch64
+                  (unchanged by HTTP/2's). Of those, `h2_window_waiting` is 329 and
+                  `arm_windows` 131 more on kvm-x86_64. With the waits' ends (TCP and
+                  HTTP/2), against 90a8ece77: `http2_hello` +0 on linux-gcc and
+                  linux-clang; hello_minimal and web_app_uefi +0 on both image presets;
+                  hello_web .text +7,504, .rodata +1,392, .data +960 on kvm-x86_64, and
+                  .text +8,192, .rodata +1,424, .data +960 on qemu-aarch64, for every wait
+                  of the batch.
+            - [x] TLS: `tls::read_wait` and `read_wait_hook`. A pump hook with
+                  `reading(wait)` is told before each transport read what the read waits
+                  for: the peer's flight, a record's rest (the bytes held and the record's
+                  length) or the next record. web-host's `tls_pump_marks` tells the
+                  handshake's operation "client's flight" once, until the handshake's
+                  deadline. It tells the connection's operation "rest of a TLS record" once
+                  when a read stops inside a record, and that wait's end ("resumed") at the
+                  next record boundary; a bulk upload gives one pair. Tests:
+                  `tls_stream_test`'s read waits, and two `hello_web_events_twin` cases.
+                  hello_web grew 933 bytes more on kvm-x86_64 and 817 on qemu-aarch64;
+                  hello_minimal and web_app_uefi are +0.
       - [x] `hello_web_trace_names_size` holds the name table to 32 bytes a function
             (`--max-bytes-per-function`; the fixed 65,536 went, which 80,035 bytes had
             passed): the history ran 29.50 to 30.79 bytes a function from 1,584 to 2,618
@@ -2797,7 +2852,7 @@ line), each part's absence still proven by a footprint gate.
               at one start, a block past or running past its part, 2,618 random rows read
               back, refused part sizes; the tool's random round trip and the appended
               seed.
-    - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
+    - [x] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
           12g should be making use of the media color library to create a color theme
           with fantastic color theory."). Claude's reading:
           - The palette is computed in OKLCH at compile time and gamut-mapped to sRGB
@@ -2846,11 +2901,6 @@ line), each part's absence still proven by a footprint gate.
               rest were remarks: 0.0273 (light, lanes 1 and 5, protan) at 7 lanes, 0.0249
               (light, lanes 0 and 7, deutan) at 8. Text stays at 4.5:1 on its surface and
               the bars at 3:1 (`for_marks`).
-          - [ ] The lanes against the status colours stay remarks under protan vision:
-                0.0200 (light, lane 1 and info) and 0.0211 (dark, lane 3 and info),
-                below 0.05; `clear_of` at 0.03 or 0.04 does not compile.
-        - [ ] The theme as an example in color's (or theme's) USAGE.md: those components
-              are the Windows PC's; hello-web's colors.cpp is the example to take.
       - [x] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
             alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
             --- this sounds like a really powerful compile-time theming library could be
@@ -2946,12 +2996,8 @@ line), each part's absence still proven by a footprint gate.
             - [x] A brand that only a color-blind reader takes for the red of `danger`
               (#466713, a dark green, 0.021 apart) has a remark: 744 of 16,000 themes
               are under 0.05 with `accent`, 159 with `second`.
-            - [ ] Other code writes hex digits with loops of its own, which
-              `charconv::format_hex` could do: `json`'s writer, `http`'s request head and
-              server response, `web`'s error page, `log`'s text form, `core`'s printf and
-              the UEFI runtime. `core` is below `charconv` and keeps its own.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
-  - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
+  - [x] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
     each marked as awaited and named by its `Symbols` (the destroy function's name
     stripped of its clone suffix), and its causes (13j's T6) under "caused by".
@@ -3068,12 +3114,6 @@ line), each part's absence still proven by a footprint gate.
         compile it). Not a rename (the `desc` local crashed it too): the bound is the
         qualified `detail::member_count<M>`; `json_fields_test` declares `count`, `desc`
         and `seen` at namespace scope and crashes GCC 14.2 with the old header.
-      - [ ] Rerun `examples/hello-web/tests/mutations.json` over the entries whose file or
-        oracle these changes touched: `--since main` selected all 136 (about 2.8 h, 37 of
-        them on QEMU), since hello.cpp and the web-host headers feed every oracle. The 22
-        entries this work added ran (18 killed, 4 expected survivors); the other 114 did
-        not. Split the run by `--match` into jobs under the outer tier's budget, or run
-        it in a quiet window.
     - [x] Causes under "caused by" (13j's T6): `/fail` wraps the raise in its own
       `order_failed`; the page shows it, then the raise under "caused by" with its trace
       and awaited frames (`hello_web_qemu`, `hello_web_twin`, `hello_web_linux`).
@@ -3464,7 +3504,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               AArch64 +0/+400/+96/+8192; single-core +432/+240/+64/+0.
               This records the selected feature cost and the reserved showcase
               deliverable; it is not an implementation gap or a budget waiver.
-  - [ ] T3. The full tier, `VTR_ASYNC_FRAMES` (0107 items 4 and 5): a build-wide
+  - [x] T3. The full tier, `VTR_ASYNC_FRAMES` (0107 items 4 and 5): a build-wide
         option in `vtr_profile`; a per-core current frame (a global on single-core
         images, `thread_local` on Linux, `vtr_cpu_index()` on multicore images until
         T5); enter and leave per frame in the promise's `await_transform` and in
@@ -3530,46 +3570,6 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               `coro_off_test` runs the off path; the identity was shown once (`.text` and
               `.rodata` equal at dbba2eb0c). The alternative was digests refreshed by
               hand. The finding: the check above is one run of two configured trees.
-        - [ ] Measured regression, M6 performance work (phase 13's perf milestone): every
-              task await costs 29 instructions more with the option on, the default on
-              Linux and on the kvm-x86_64, kvm-x86_64-1core, qemu-aarch64 and
-              qemu-aarch64-kernel images. Instructions per operation (`insn.py`,
-              linux-clang, off against on):
-
-              | benchmark | off | on |
-              |---|---|---|
-              | coro create+await+destroy child (default pool) | 48.1 | 77.1 |
-              | coro chain of 8 awaits, the leaf returns | 1861.2 | 1963.2 |
-              | coro chain of 8, the leaf throws | 177249.7 | 177272.7 |
-              | http client sequential | 3443.2 | 3742.2 |
-              | http client pipelined, one coroutine | 4959.2 | 5515.2 |
-              | http client pipelined, eight coroutines | 4539.0 | 5058.4 |
-
-              Wall time, ns/op (`tools/bench/collect.py --ab`, 5 runs, fastest median;
-              Intel Core i7-4810MQ, 8 hardware threads, not pinned, clang 20 optimized;
-              under the lock, 1-minute load 0.95 to 0.99):
-
-              | benchmark | off | on | on/off |
-              |---|---|---|---|
-              | coro chain of 8 awaits, the leaf returns | 162.9 | 173.6 | 1.066 |
-              | coro chain of 8, the leaf throws | 17321.9 | 17171.2 | 0.991 |
-              | coro create+await+destroy child (default pool) | 5.3 | 10.0 | 1.876 |
-              | coro create+await+destroy child (single-instance pool) | 5.3 | 9.9 | 1.859 |
-              | http client sequential | 353.6 | 413.1 | 1.168 |
-              | http client pipelined, one coroutine | 560.2 | 621.1 | 1.109 |
-              | http client pipelined, eight coroutines | 510.1 | 573.6 | 1.124 |
-
-              Claude's reading: the +4.7 ns an await costs, more than 29 instructions
-              take, comes from the dependent store and load through the TLS slot (each
-              enter reads what the leave before it wrote). Tried: a start and a task's
-              resume set the current frame without testing it (`async_enter_left`): 81.1
-              to 77.1 instructions, kept; folding leave and enter into one hand-over at
-              the await and at the task's end: 82.1, reverted; a global in place of the
-              `thread_local`: about one instruction an access, refused, since one build
-              holds threaded programs; the site from the awaiter's own return address
-              without `vtr_async_await`: not possible in portable code
-              (`__builtin_return_address(0)` there is the resume's caller, labels as
-              values stop inlining, inline assembly is barred).
         - [x] The microcontroller presets' flash and RAM with the option on, measured
               both ways: every image of qemu-cortex-m and qemu-riscv32 built at 4e833e1a3
               with `-DVTR_ASYNC_FRAMES=OFF` (the presets' default) and `=ON`, in scratch
@@ -3830,7 +3830,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 The owner moved security-related diagnostics, including the current HTTPS
 investigation and the individual held linked-shutdown/descriptor-reuse reproducer,
-to [M6's diagnostic handoff](phase-12h-showcase-performance.md#security-and-tls-diagnostics-the-owner-2026-12-19)
+to [M6's diagnostic handoff](../phase-12h-showcase-performance.md#security-and-tls-diagnostics-the-owner-2026-12-19)
 for another agent. M5 continues with features and ordinary functional regression
 coverage. Existing assertions remain unchanged; carried failures are not passes.
 The dated session execution record is preserved there as non-normative history.
@@ -4266,11 +4266,11 @@ The dated session execution record is preserved there as non-normative history.
       All fourteen closing mutations were killed with zero invalid or unchecked entries.
       GCC, Clang, ASan+UBSan and focused TSan checks pass; the component gate passes,
       with the separate ASan week-duration gap in
-      [upkeep](upkeep.md#slow-and-load-sensitive-tests). Native hello-web and M1 integration
+      [upkeep](../upkeep.md#slow-and-load-sensitive-tests). Native hello-web and M1 integration
       pass on single-core x86, ordinary x86 and AArch64. Unselected plaintext/ordinary
       HTTPS images retain identical sections and symbol names on both architectures;
       ordinary Linux GCC HTTPS is also unchanged. Detailed scope, costs and timings:
-      [the investigation record](adhoc/scratch-m5-host-https-failures.md).
+      [the investigation record](../adhoc/scratch-m5-host-https-failures.md).
       No spontaneous failure, cause or runtime correction is claimed; all three
       original scenarios remain open.
     - [x] Retain connection tuples and bounded TCP controls for the three Linux HTTPS
@@ -4289,7 +4289,7 @@ The dated session execution record is preserved there as non-normative history.
       passes in 2 s and source dependencies in 109 s. No C++/header/CMake/image inputs
       changed, and no new footprint claim is made. Exact scope, probe limitations,
       historical versus closing logs and timings are in
-      [the investigation record](adhoc/scratch-m5-host-https-failures.md).
+      [the investigation record](../adhoc/scratch-m5-host-https-failures.md).
       These checks establish metadata delivery; no spontaneous failure was reproduced
       and no cause or runtime correction is claimed.
       - [x] Retrieved actual CI primary-flow metadata from run 50551271073,

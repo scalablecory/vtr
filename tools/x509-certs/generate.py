@@ -439,7 +439,7 @@ def build():
     c['nc_in_leaf'] = leaf(exts=leaf_exts(K_ICA) + [nc(permitted=[('dns', 'example.com')])])
     c['aki_no_key_id'] = leaf(exts=leaf_exts(K_ICA, with_aki=False) + [ext('2.5.29.35', seq(
         ctx(1, general_name('dir', N_ROOT)), tlv(0x82, b'\x10\x01')))])
-    c['aki_critical'] =leaf(exts=leaf_exts(K_ICA, with_aki=False) + [aki(K_ICA, critical=True)])
+    c['aki_critical'] = leaf(exts=leaf_exts(K_ICA, with_aki=False) + [aki(K_ICA, critical=True)])
     c['ski_critical'] = leaf(exts=[ku('digitalSignature'), LEAF_SAN, ski(K_LEAF, critical=True),
                                    aki(K_ICA)])
     c['aia_malformed'] = leaf(exts=leaf_exts(K_ICA) + [ext('1.3.6.1.5.5.7.1.1', seq(oid('1.2.3')))])

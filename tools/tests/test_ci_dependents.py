@@ -544,6 +544,21 @@ class Share(unittest.TestCase):
         self.assertIn('1 stages failed: linux-asan', last)
         self.assertIn('linux-asan 1 (libraries/net/http)', last)
 
+    def test_compiler_contract_tests_run_first_in_a_round_of_their_own(self):
+        # tidy needs every compiler-contract test passed on the preset's ledger: the
+        # groups holding one run before the rest, alone, even when all would fit at once.
+        listing = json.loads(json.dumps(self.listing))
+        for t in listing['tests']:
+            if t['name'] == 'tcp_test':
+                t['properties'][0]['value'].append('compiler-contract:/probe.cpp')
+        self.listing = listing
+        status, last = self.last_line(1000)
+        self.assertEqual(status, 0)
+        self.assertEqual([r[0] for r in self.rounds],
+                         [['tcp_test'], ['core_test', 'dns_test']])
+        self.assertIn('3 of 4 groups tested in 2 rounds in a 600 s share', self.out)
+        self.assertIn('not reached in their shares: linux-asan 1 (libraries/net/http)', last)
+
     def test_a_round_stopped_at_its_share_is_not_reached_not_over_budget(self):
         self.state = 'left'
         status, last = self.last_line(1000)

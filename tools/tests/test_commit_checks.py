@@ -501,6 +501,7 @@ finally:
         self.write('tools/mutate.py', READS)
         self.git('add', 'tools/mutate.py')
         self.git('commit', '-q', '-m', 'c', 'tools/mutate.py')
+        self.subject('the subject')  # again: a second may have passed since, and it be too old
         self.write('libraries/a_mutations.json', 'stale\n')  # of an item that is not finished
         note = '[note] the mutation specs are checked as the commit holds them, without '
         # Staged: README.md, and a file of which the tree has a later text.

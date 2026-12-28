@@ -1,12 +1,12 @@
-// A stub resolver (RFC 1035 7, RFC 1123 6.1.3) with a cache (RFC 2181 8, RFC 2308 for
-// negative answers): asks recursive servers for A and AAAA records over UDP, generic over
-// a source of datagram sockets and a timer service. Each query takes a fresh socket (an
-// ephemeral port the source draws at random: the socket source contract checks it) and a
-// random ID, and an answer must come from the server's address and port and repeat the
-// question (RFC 5452 4, 9.1 and 10). Given a source of TCP connections too, it asks again
-// over TCP when an answer comes back truncated (RFC 7766 5). A lookup that failed is
-// remembered for some seconds, and is not asked about again until they end (RFC 9520 3.2,
-// decision 0236).
+// A stub resolver (RFC 1035 7, RFC 1123 6.1.3) with a cache (RFC 2181 8, RFC 2308 for negative
+// answers): asks recursive servers for A and AAAA records over UDP, generic over a source of
+// datagram sockets and a timer service. Each question takes a fresh socket (an ephemeral port the
+// source draws at random: the socket source contract checks it) and a random ID, and an answer must
+// come from the server's address and port and repeat the question (RFC 5452 4, 9.1 and 10). A
+// server that has not replied and is asked next gets the same packet again, so an answer that comes
+// late still counts. Given a source of TCP connections too, it asks again over TCP when an answer
+// comes back truncated (RFC 7766 5). A lookup that failed is remembered for some seconds, and is
+// not asked about again until they end (RFC 9520 3.2, decision 0236).
 #pragma once
 
 #include <algorithm>
@@ -21,6 +21,7 @@
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/dns/detail/next_question.hpp>
 #include <vtr/dns/host_text.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/dns/server_order.hpp>
@@ -194,12 +195,18 @@ struct config {
   // Keys the generator of query IDs (RFC 5452 9.2: unpredictable). From the platform
   // entropy source; no default, so a composition that forgets it does not compile.
   random::key seed;
-  time::duration timeout = time::seconds(2); // the first round's wait per server; doubles
-  unsigned attempts = 2;                     // rounds over the servers, 1 to max_attempts
-  std::uint32_t max_ttl = 86400;             // answers cached at most this long (seconds)
-  std::uint32_t max_negative_ttl = 3600;     // and negative ones (RFC 2308 5: 1 to 3 hours)
+  // How long a server gets in the first round over the servers; twice that in each later one.
+  time::duration timeout = time::seconds(2);
+  // How often a server is asked, 1 to max_attempts. With three, a network that loses one packet
+  // in ten fails one lookup in some 150; with two, one in 28. A lone server that is dead costs
+  // 10 s, not 6. One that said that it cannot say is asked again only when another was silent
+  // since: at once it would say the same.
+  unsigned attempts = 3;
+  std::uint32_t max_ttl = 86400;         // answers cached at most this long (seconds)
+  std::uint32_t max_negative_ttl = 3600; // and negative ones (RFC 2308 5: 1 to 3 hours)
   // How long a failed lookup is remembered (seconds), and what that grows to, doubling,
-  // while the lookup goes on failing: 1 to longest_failure_ttl (RFC 9520 3.2).
+  // while the lookup goes on failing: 1 to longest_failure_ttl (RFC 9520 3.2). So is a "no" of a
+  // server while one before it could not be asked (detail/next_question.hpp).
   std::uint32_t failure_ttl = 1;
   std::uint32_t max_failure_ttl = 30;
 
@@ -231,7 +238,8 @@ inline constexpr vtr::error_domain config_error_domain{
 constexpr const vtr::error_domain& domain_of(config_error) noexcept { return config_error_domain; }
 constexpr vtr::errc to_errc(config_error) noexcept { return vtr::errc::invalid_argument; }
 
-// `failure_hits`: lookups answered by a remembered failure, no server asked.
+// `failure_hits`: lookups answered by a remembered failure, no server asked; `negative_hits`: by a
+// remembered "no such name" or "no address of this kind".
 struct resolver_stats {
   std::uint64_t queries = 0, answers = 0, cache_hits = 0, negative_hits = 0, timeouts = 0,
                 server_failures = 0, truncated = 0, ignored = 0, no_socket = 0, no_buffer = 0,
@@ -244,17 +252,39 @@ struct resolver_tcp_stats {
   std::uint64_t queries = 0, failures = 0, timeouts = 0, too_long = 0;
 };
 
+// What a lookup waits on (decision 0244 amendment A4): `server`'s answer to the query that
+// left for it, until `until`, the deadline of the timer armed for that answer, when the next
+// server is asked or the round ends.
+template <class Endpoint>
+struct lookup_wait {
+  // What is awaited: a server's answer.
+  enum class on : std::uint8_t { answer };
+  on what;
+  Endpoint server;
+  time::instant until;
+};
+// A caller that follows what its lookup waits on (resolver::resolve's overload that takes
+// one): `waiting` each time a query has left over UDP and its answer is awaited, `waited`
+// when that wait is over (an answer, the deadline, a failure or `stop`). Both on the
+// resolver's core. A lookup answered from the cache, or by an address given as text, tells
+// none; neither is the retry over TCP of a truncated answer told.
+template <class W, class Endpoint>
+concept lookup_watch = requires(W& watch, const lookup_wait<Endpoint>& started) {
+  { watch.waiting(started) } noexcept;
+  { watch.waited() } noexcept;
+};
+
 namespace detail {
 // `c`, if a resolver can work with it. Throws: invalid_argument (a config_error).
 inline const config& checked(const config& c);
 } // namespace detail
 
-// `Slots`: cached answers and remembered failures (name and type); 0 keeps no answer, and
-// one failure. `Frames`: where the resolver's coroutine frames come from (decision 0040).
-// `Streams`: a stream_source for the TCP retry of a truncated answer (RFC 7766 5), or
-// no_streams. `Order`: as_given, or silent_last, which asks a dead server after the others
-// (server_order.hpp). The member functions' bodies are in detail/resolver_impl.hpp and
-// detail/in_turn_impl.hpp, included at the end.
+// `Slots`: cached answers and remembered failures (name and type); 0 keeps no answer, and one
+// failure. `Frames`: where the resolver's coroutine frames come from (decision 0040). `Streams`: a
+// stream_source for the TCP retry of a truncated answer (RFC 7766 5), or no_streams. `Order`:
+// as_given, or silent_last, which asks a dead server after the others, or silent_last_renewed,
+// which has look_before_each too (server_order.hpp). The member functions' bodies are in
+// detail/resolver_impl.hpp and detail/in_turn_impl.hpp, included at the end.
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
           class Frames = vtr::alloc::default_pool, class Streams = no_streams,
           class Order = as_given>
@@ -262,7 +292,8 @@ class resolver {
   static_assert(vtr::frame_allocator_source<Frames>);
   static constexpr bool has_tcp = !std::is_same_v<Streams, no_streams>;
   static_assert(!has_tcp || stream_source<Streams>);
-  static constexpr bool has_order = std::is_same_v<Order, silent_last>;
+  static constexpr bool has_order =
+      std::is_same_v<Order, silent_last> || std::is_same_v<Order, silent_last_renewed>;
   static_assert(has_order || std::is_same_v<Order, as_given>);
 
 public:
@@ -303,15 +334,22 @@ public:
   }
 
   // The recursive servers, asked in order (one named again and more than max_servers are
-  // dropped). Port 0 means 53. Clears the cache: answers from other servers may differ.
+  // dropped). Port 0 means 53. Clears the cache: answers from other servers may differ. A silent
+  // server that stays is still known to be silent.
   void set_servers(std::span<const endpoint> servers) noexcept;
+  // `look(who)` is called before each question of a lookup, and may call set_servers: a lookup
+  // whose servers are silent then asks one that the machine has heard of meanwhile, before it
+  // asks the others again. `who` outlives this.
+  void look_before_each(void (*look)(void* who) noexcept, void* who) noexcept
+    requires std::is_same_v<Order, silent_last_renewed>
+  {
+    order_.look_before_each(look, who);
+  }
   // Empties the cache, remembered failures too: for a host whose link or address is back. A
   // query under way still answers its own lookup, and its answer or failure is not kept: it
   // was asked for before. Which servers are silent is forgotten too.
   void flush() noexcept {
-    ++flushes_;
-    for (auto& e : cache_)
-      e.type = 0;
+    empty_cache();
     if constexpr (has_order)
       order_.forget();
   }
@@ -323,7 +361,15 @@ public:
   // "2001:db8::1") is its own answer for its type, `max_ttl` long, and no_data for the other;
   // no server is asked (RFC 1123 2.1).
   // `host` is read when the task runs: it must live until then.
-  vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop = {});
+  vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop = {}) {
+    return lookup(host, type, stop, no_watch{});
+  }
+  // The same, `watch` told what the lookup waits on (lookup_watch); it must live until the
+  // task ends. Only a lookup given a watch holds one in its frames.
+  template <lookup_watch<endpoint> W>
+  vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop, W& watch) {
+    return lookup(host, type, stop, &watch);
+  }
   // The same for a text of any kind, copied here: 256 bytes more in the lookup's frames.
   vtr::task<result> resolve(std::string_view host, family kind, io::cancel_token stop = {}) {
     return resolve_copy(host_text(host), record_type(kind), stop);
@@ -343,17 +389,81 @@ private:
     bool asked = false; // a query left for the server; set for a timeout alone
     result answer;
   };
+  // A lookup's last question, until its server replies. Asked next, the same server gets the same
+  // packet again, so its answer to the first one still counts when it comes late. Another server
+  // gets a question of its own, from another port (RFC 5452 9.2).
+  struct question {
+    std::optional<socket_type> socket; // none: nothing is open. The rest belongs to it
+    endpoint to{};
+    time::instant first_sent{};
+    std::uint32_t flushes = 0; // flushes_ then: the answer is kept only without a flush since
+    std::uint16_t id = 0;
+  };
 
   vtr::task<result> resolve_copy(host_text host, std::uint16_t type, io::cancel_token stop) {
     co_return co_await resolve(host.c_str(), type, stop);
   }
-  // resolve's questions to the servers, the silent ones last (server_order.hpp).
-  vtr::task<result> ask_in_turn(const name& wanted, std::uint16_t type, io::cancel_token stop)
-    requires has_order;
+  // The servers as one lookup saw them last, and what it knows of each: it knows this itself,
+  // since `order_` may forget it or learn from another lookup meanwhile.
+  struct asked_servers {
+    // A server's "no such name" or "no address of this kind", when it is said_no.
+    struct no_answer {
+      time::instant expires{};
+      std::uint32_t flushes = 0; // flushes_ at its question
+      status code = status::no_such_name;
+    };
+    std::array<endpoint, max_servers> each{};
+    std::array<detail::asked_server, max_servers> of{};
+    std::array<no_answer, max_servers> no{};
+    std::size_t count = 0;
+
+    // Whether `now` are others. One that stays keeps what is known of it.
+    bool take(std::span<const endpoint> now) noexcept {
+      const auto had = std::span<const endpoint>(each).first(count);
+      if (std::ranges::equal(had, now))
+        return false;
+      asked_servers next;
+      next.count = now.size();
+      for (std::size_t i = 0; i < now.size(); ++i) {
+        next.each[i] = now[i];
+        const auto old = static_cast<std::size_t>(std::ranges::find(had, now[i]) - had.begin());
+        if (old < count) {
+          next.of[i] = of[old];
+          next.no[i] = no[old];
+        }
+      }
+      *this = next;
+      return true;
+    }
+    // The one at `at` was silent, so one that failed before may know more by now.
+    void was_silent(std::size_t at) noexcept {
+      for (detail::asked_server& server : of)
+        if (server.last == detail::came::failure)
+          server.last = detail::came::failure_before;
+      of[at].last = detail::came::silence;
+    }
+    // The first in `order` that may still say something and was asked `so_often`; there is one.
+    [[nodiscard]] std::size_t first_in(const silent_last::order& order, unsigned so_often,
+                                       unsigned attempts) const noexcept {
+      std::size_t i = 0;
+      while (i + 1 < count && !(of[order[i]].times == so_often && of[order[i]].may_say(attempts)))
+        ++i;
+      return order[i];
+    }
+  };
+  // Writes which of them are known as silent now.
+  void look_who_is_silent(asked_servers& mine) const noexcept;
+
+  // The watch of a lookup that follows nothing: empty, so its frames hold no pointer.
+  struct no_watch {};
+  // Whether `W` (no_watch, or a pointer to a lookup_watch) is told of the waits.
+  template <class W>
+  static constexpr bool watches = !std::is_same_v<W, no_watch>;
+  // resolve's lookup, `watch` told of each wait for an answer.
+  template <class W>
+  vtr::task<result> lookup(const char* host, std::uint16_t type, io::cancel_token stop, W watch);
   // Where `server` is among the servers now; server_count_ when it is not.
-  std::size_t place_of(const endpoint& server) const noexcept
-    requires has_order
-  {
+  std::size_t place_of(const endpoint& server) const noexcept {
     const auto known = std::span(servers_).first(server_count_);
     return static_cast<std::size_t>(std::ranges::find(known, server) - known.begin());
   }
@@ -370,9 +480,16 @@ private:
     return true;
   }
 
-  // One query to one server, answered or not within `wait`.
-  vtr::task<attempt> ask(endpoint server, const name& q, std::uint16_t type, time::duration wait,
-                         io::cancel_token stop);
+  // What a server gets in the rounds after the first (RFC 1123 6.1.3.3 (5): a back-off with an
+  // upper bound).
+  [[nodiscard]] time::duration later_wait() const noexcept { return cfg_.timeout * 2; } // saturates
+
+  // One query to one server, answered or not within `wait`. `last` is the lookup's own; `watch`
+  // is told of the wait for its answer once the query has left, and its caller of the wait's
+  // end.
+  template <class W>
+  vtr::task<attempt> ask(question& last, endpoint server, const name& q, std::uint16_t type,
+                         time::duration wait, io::cancel_token stop, W watch);
 
   // What a response (not truncated) makes of the attempt.
   attempt judge(const response& r, std::uint16_t type, time::instant sent) noexcept;
@@ -396,9 +513,12 @@ private:
   struct entry {
     name q{};
     std::uint16_t type = 0; // 0: unused, and the rest means nothing
-    // Seconds that a failure is remembered; 0 for an answer. An ended one stays until its
-    // slot is needed: the next failure of the lookup is remembered for longer.
+    // Seconds that a failure is remembered, or a "no" that is not sure since a server before the
+    // one that said it could not be asked; 0 for an answer. An ended one stays until its slot is
+    // needed: the next failure of the lookup is remembered for longer.
     std::uint16_t held = 0;
+    // Of such a "no": the place of the server that said it. 0 for all else.
+    std::uint8_t no_from = 0;
     result answer{};
     [[nodiscard]] bool used() const noexcept { return type != 0; }
   };
@@ -410,9 +530,21 @@ private:
   // that fail, whoever chose the names, push out one answer at most.
   entry& make_room(bool failure) noexcept;
 
+  void empty_cache() noexcept {
+    ++flushes_;
+    for (auto& e : cache_)
+      e.type = 0;
+  }
   void store(const name& q, std::uint16_t type, const result& r) noexcept;
-  // Keeps the failure `r`, and sets how long in it (decision 0236 item 3).
-  void remember(const name& q, std::uint16_t type, result& r) noexcept;
+  static constexpr bool is_no(status code) noexcept {
+    return code == status::no_such_name || code == status::no_data;
+  }
+  // Keeps the failure `r`, and sets how long in it (decision 0236 item 3); or a "no" of the server
+  // at `place`, which is not sure, `until` its own end at most.
+  void remember(const name& q, std::uint16_t type, result& r,
+                time::instant until = time::instant::max(), std::uint8_t place = 0) noexcept;
+  // `server` answers questions: what one after it denied in its place is asked for anew.
+  void doubt_later_ones(const endpoint& server) noexcept;
 
   auto wait_out(time::instant until, io::cancel_token stop) noexcept {
     return io::pause_until(*timers_, until, stop);
@@ -470,7 +602,9 @@ struct located_set {
 // `host` and writes every address it gives (at most max_addresses per record type, and
 // `out.size()`) with `port` into `out`: A records for IPv4 endpoints; AAAA then A, mapped,
 // for IPv6 ones (a dual-stack socket reaches both). nullopt when no lookup gave an
-// address (each failure is the resolver's status: no such name, a timeout, ...).
+// address (each failure is the resolver's status: no such name, a timeout, ...). A resolver that
+// waits until an address can be connected to has `resolve_more` too, which does not: the A
+// records are asked for with it when there are AAAA ones.
 template <class Resolver>
 class named_pool {
 public:

@@ -28,7 +28,11 @@
 // sequences colour the level letter by level, the category by its palette colour, and a warning's
 // or error's message by its level; each coloured part is followed by SGR 0, so a colour never leaks
 // into the next part or line. A status (site::quiet) is no line; an aside (site::aside) is one
-// only with `console_options::asides` (the web host's live log sets it).
+// only with `console_options::asides` (the web host's live log sets it). A wait (an aside
+// marked site::wait, decision 0244 amendment A4) is `= #41 text` with its deadline as the time
+// left at the record's instant (`= #41 DNS answer from 10.0.0.1, 1.8 s left`; `, due` once
+// past), and its end `= #41 resumed`: the dashboard's zones (examples/hello-web/zones.js) read
+// them; change both.
 //
 // The output is the host's: anything with `void write(std::string_view) noexcept`, the
 // images' serial console (`x86_64::serial_console`, `aarch64`'s) or vtr/log/linux.hpp's
@@ -367,9 +371,10 @@ void console_sink<Out, Marks>::write(const record& rec) noexcept {
     ln.write(" ");
   ln.write(" ");
   const log::kind k = rec.kind();
+  const wait_mark wait = rec.where->wait;
   if (of_operation(k)) {
     sgr(ln, sgr_foreground(kind_color(k)));
-    ln.write(operation_marker(k));
+    ln.write(wait == wait_mark::none ? operation_marker(k) : std::string_view("="));
     sgr(ln, 0);
     ln.write(" #");
     write_unsigned(ln, rec.op_id());
@@ -384,6 +389,15 @@ void console_sink<Out, Marks>::write(const record& rec) noexcept {
   if (loud)
     sgr(ln, sgr_foreground(level_color(rec.lvl())));
   write_message(ln, rec);
+  if (wait == wait_mark::until) { // a deadline already past is due, never "0 us left"
+    if (rec.wait_left().ns > 0) {
+      ln.write(", ");
+      write_elapsed(ln, rec.wait_left());
+      ln.write(" left");
+    } else {
+      ln.write(", due");
+    }
+  }
   if (loud)
     sgr(ln, 0);
   if (k == log::kind::start && rec.parent() != 0) {

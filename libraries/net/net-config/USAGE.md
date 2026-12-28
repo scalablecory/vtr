@@ -478,7 +478,7 @@ no IPv6, and a shop that has closed:
   once with "no name server is known".
 - **Give it a limit** when somebody waits:
   `names.resolve(name, vtr::dns::family::ipv4, vtr::time::seconds(4), stop)`. Without one
-  it takes as long as the servers may, six seconds for one that is silent.
+  it takes as long as the servers may, ten seconds for one that is silent.
 - **Another network?** New servers are asked from the next lookup on, and what the old
   ones said is forgotten. After `cable_in()` of the address object call `flush()` here.
 - **To connect to a name** give the resolver to a `dns::connector`. The guide of
@@ -590,8 +590,12 @@ where others reach the machine, and `net.ipv4().now().trouble` why there is no a
 the words below.
 
 - **A network with IPv6 alone, or IPv4 alone,** needs nothing from you. An address of the
-  family that is missing fails at once, except in the first 15 seconds after the start or
-  the cable's return, when the answer may still be on its way.
+  family that is missing fails at once, except in the first 40 seconds after the start or
+  the cable's return (`.patience`), when the answer may still be on its way. A server that
+  answers under the family that is there is reached without that wait.
+- **A power cut ends, and the router starts with your machine.** For a minute or so its
+  name server says that it cannot answer. The first lookup asks it again for up to 40
+  seconds, and fails with `names_failed` when the router needs longer: ask again later.
 - **What was open when the cable went for long** ends with an error, and never hangs.
 
 The parts tell more. The network never makes `run` of an address object throw or give up.
@@ -653,7 +657,7 @@ any_address6:    1448 bytes
 machine_name:    1728 bytes, with a service 3000
 service_browser: 544 bytes
 lone_service_browser: 792 bytes
-resolver:        3448 bytes, with IPv6 3520
+resolver:        3456 bytes, with IPv6 3528
 frames sent:    15 in the first minute
                 107 after 23 hours, with a lease of an hour
 ```

@@ -1493,3 +1493,10 @@ parts of the same area, each closed as a batch.
   - [ ] The merge-worker brief template says a change updates the guide; `vtr-worker.md`
         does, but does not name the check or the CHANGELOG line. The Linux lead's files:
         the text is in the batch's self-review.
+- From phase 12g, time.local in log's and canvas's guides and fixtures:
+  - [ ] `libraries/core/log`'s operation test and `libraries/media/canvas`'s
+        zoned-display example, guide and screen fixture still show `time.local` as a
+        sample server name; they do not name hello.cpp's server, and were left.
+- From phase 12g, the theme's guide and example:
+  - [ ] The theme as an example in color's (or theme's) USAGE.md: those components
+        are the Windows PC's; hello-web's colors.cpp is the example to take.

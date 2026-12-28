@@ -482,8 +482,8 @@ the board's hub: not connected
   limit, and so does `stop` while a request runs. A controller that never does keeps the
   request. It is the one place here that a broken chip can hold up a program for good.
 - With slow devices behind the hub the loop has to come round more often than every 250
-  µs. `host.split_counts().late` counts the packets that came too late: a key may be
-  missing, or stay down.
+  µs. `host.split_counts().late` counts the packets that came too late. The read then
+  says `io_failure`: a key may be missing, or stay down.
 
 `host.stats()` counts the requests that failed on the wire, and
 `host.split_counts().retries` the packets that were tried again.

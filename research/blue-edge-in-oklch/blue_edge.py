@@ -55,7 +55,7 @@ def cubics(space, gamut, light, hue, m1=sp.OKLAB_M1, m2=sp.OKLAB_M2):
         weights, ends = sp.matmul(FROM_XYZ[gamut], sp.inverse(m1)), [0, 1]
     else:
         y = (light + 16) / 116
-        lines = [(y, c / 500),(y, 0.0), (y, -s / 200)]
+        lines = [(y, c / 500), (y, 0.0), (y, -s / 200)]
         weights = [[t * w for t, w in zip(r, sp.WHITE)] for r in FROM_XYZ[gamut]]
         bends = ((KINK - p) / q for p, q in lines if q)
         ends = sorted([0, 400] + [t for t in bends if 0 < t < 400])
@@ -262,7 +262,7 @@ def the_edge():
                 gamut, d, pieces[0][1], 100 * pieces[0][1] / c, pieces[-1][1],
                 100 * pieces[-1][1] / c))
     light, c, h = corner('Oklab', 'sRGB')
-    lab =[t * 0.29 / c for t in sp.oklab(mul(GAMUTS['sRGB'], (0, 0, 1)))]
+    lab = [t * 0.29 / c for t in sp.oklab(mul(GAMUTS['sRGB'], (0, 0, 1)))]
     rgb = mul(FROM_XYZ['sRGB'], sp.oklab_to_xyz([light, lab[1], lab[2]]))
     print('  on blue\'s own ray at chroma 0.29, linear RGB is %.5f %.5f %.5f' % tuple(rgb))
     cross_check()

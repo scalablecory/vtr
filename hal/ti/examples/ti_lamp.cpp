@@ -3,8 +3,12 @@
 #include "ti_lamp.hpp"
 
 #include <cstdio>
+#include <utility>
 #include <vtr/exec/run.hpp>
 #include <vtr/gpio/sim.hpp>
+#include <vtr/i2c/chip.hpp>
+#include <vtr/i2c/immediate.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/ti/testing/tmp117_model.hpp>
@@ -18,14 +22,16 @@ int main() {
   vtr::exec::executor time{vtr::time::clock_ref(clock)};
   vtr::serial_bus::sim::clock measures; // the thermometer's own time
   vtr::ti::testing::tmp117_model part(measures);
-  vtr::serial_bus::sim::i2c_controller<1> controller;
-  vtr::serial_bus::i2c_device chip(controller, 0x48);
-  vtr::ti::tmp117::sensor sensor(chip, measures);
+  vtr::serial_bus::sim::i2c_controller<1> wire;
+  vtr::paged_buffer_pool<> buffers(16); // before the bus
+  vtr::i2c::immediate bus(wire, 400'000);
+  auto chip = vtr::i2c::chip_at(bus, buffers, 0x48, 400'000);
   vtr::gpio::sim::bank<32> pins;
   auto lamp = pins.take_output<17>(true);
   auto button = pins.take_input<4>(vtr::gpio::pull::up);
-  if (!controller.attach(0x48, part) || !lamp || !button)
+  if (!wire.attach(0x48, part) || !chip || !lamp || !button)
     return 1;
+  vtr::ti::tmp117::thermometer sensor(*std::move(chip), time);
 
   const auto at = [&](int ms, auto what) { world.after(milliseconds(ms), what); };
   for (int second = 0; second < 11; ++second)
@@ -54,5 +60,9 @@ int main() {
   vtr::io::cancel_source stop;
   at(10'900, [&] { stop.request_cancel(); });
   const auto say = [](const char* text) { std::printf("      %s\n", text); };
-  vtr::exec::run(time, guard(time, sensor, *button, *lamp, say, stop.token()), world, pins);
+  struct {
+    void start(vtr::time::duration) {}
+  } dog; // models hang nobody up
+  vtr::exec::run(time, guard(time, sensor, *button, *lamp, dog, say, stop.token()), world, pins,
+                 bus);
 }

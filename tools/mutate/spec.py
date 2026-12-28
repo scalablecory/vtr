@@ -309,6 +309,15 @@ def read_text(path):
         return f.read()
 
 
+def preset_names(root):
+    """The configure presets that a build can use; None in a tree that says nothing of them."""
+    path = os.path.join(root, 'CMakePresets.json')
+    if not os.path.isfile(path):
+        return None
+    presets = json.loads(read_text(path))['configurePresets']
+    return [p['name'] for p in presets if not p.get('hidden') and p['name'] != 'base']
+
+
 def tracked_specs(root):
     """Every tracked `*mutations.json` outside plan/."""
     p = subprocess.run(['git', 'ls-files', '*mutations.json'], cwd=root,

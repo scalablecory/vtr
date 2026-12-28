@@ -85,6 +85,13 @@ public:
   {
     inner_->response_written(conn, stream);
   }
+  // HTTP/2 stream `stream`'s response waits for window (logged_handler::window_waiting).
+  template <class Wait>
+  void window_waiting(connection_watch& conn, std::uint32_t stream, const Wait& wait) noexcept
+    requires requires(Events& e) { e.window_waiting(conn, stream, wait); }
+  {
+    inner_->window_waiting(conn, stream, wait);
+  }
   // A live request's step (request_log.hpp's request_step), passed on: counted nowhere.
   template <class Step>
   void request_step(op_type& op, Step step) noexcept
