@@ -495,10 +495,15 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, what 300 bad networks find in our own tests** (2026-12-27, 12m's
   `simulation`, "Five of our loops say more than is so"): `libraries/net/net-config`,
   `net-config-testing` and `dns` (how often and how long a lookup asks), and `tcp`'s
-  tests. In
-  your `quic` and `http3` nothing is changed: their two loops (seed 101 of the handshake,
-  seed 95 of `answers_acknowledged`) are looked into, and what is found goes to
+  tests. In your `quic` and `http3` nothing is changed: their two loops (seed 101 of the
+  handshake, seed 95 of `answers_acknowledged`) are looked into, and what is found goes to
   `plan/reviews/` with a patch and a line here.
+- **PC lead, a thousand bad days for a drive** (2026-12-27, 12m's `simulation` item on
+  our loops over seeds, and the open sub-items of `fat`, `exfat`, `kept` and `drive` on
+  what a power cut leaves): `libraries/storage/`, tests and what they find in the code.
+  Not phase 12e's store, and nothing in `hal/`.
+- **PC lead, tools batch 25** (2026-12-27): what a closing gate told hours late (C80, C81,
+  G75), and N160 to N163. Nothing in `tools/ci/`; in `tools/mutate/` only what N163 needs.
 - **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
   `bcm2835`, `lan95xx`, `cadence` and `usb`): has landed, decision 0273: `pi::computer`
   and its parts, `usb::any_scanner` and `any_keyboard`, and the library `serial-port`.
