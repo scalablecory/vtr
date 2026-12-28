@@ -5,7 +5,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # Hosted-only: uses the standard library heap and containers (see README). netstack and
 # executor for vtr/net/testing/sim_network.hpp, the simulated network of native stacks.
 vtr_library(NAME simulation KIND portable DEPS async-io allocators pools random netstack executor
-  SOURCES src/world.cpp src/devices.cpp src/exchange_stream.cpp)
+  SOURCES src/world.cpp src/devices.cpp src/exchange_stream.cpp src/trial.cpp src/test_bench.cpp
+    src/search.cpp)
 vtr_test(NAME simulation_contracts_test SOURCES tests/contracts_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_exchange_test SOURCES tests/simulation_exchange_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_pipe_test SOURCES tests/simulation_pipe_test.cpp DEPS simulation pools)
@@ -18,6 +19,10 @@ if(TARGET simulation_stall_test)
   set_target_properties(simulation_stall_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(simulation_stall_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
+vtr_test(NAME simulation_search_test SOURCES tests/simulation_search_test.cpp
+  DEPS simulation executor pools)
+vtr_test(NAME simulation_story_test SOURCES tests/simulation_story_test.cpp
+  DEPS simulation executor netstack pools)
 vtr_benchmark(NAME simulation_bench SOURCES benchmarks/simulation_bench.cpp DEPS simulation pools)
 vtr_example(NAME simulation_pizza
   SOURCES examples/simulation_pizza.cpp examples/evening.hpp examples/pizza.hpp

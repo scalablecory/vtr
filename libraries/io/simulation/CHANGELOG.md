@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `sim::search(seeds, test)`: a test names what must be true (`must`, `always`, or the
+  harness's `CHECK`), and gets the first seed that breaks it, with the story of its run.
+  `VTR_SEED=n` runs that seed alone and tells its whole story. `sim::test_bench` is a
+  world with a clock, a network and an executor in it, and the loop that turns them;
+  `sim::trial` the same without the world, for a test that has one (decision 0275).
+- `sim::buffers`: a pool that a test can make refuse.
+- `datagram_network::config()`: the weather can change while a test runs.
+- `world::watch`: a `watcher` hears of each message that the world's networks carry. No
+  draw and no trace depends on it.
+- Known hazards (README): A search says nothing of the seeds that it did not run.
+- Known hazards (README): What a test's function refers to outlives a broken run.
+- Known hazards (README): A panic ends the program, not the run.
+- Known hazards (README): A pool that a test destroys while its tasks still hold leases
+  panics as a leak.
 - `stream_config::capacity`: a write to a peer that does not read waits, as a socket's
   does. `stream_config::through` and `sim::cable`: a cable that a test pulls out, and
   while it is out nothing arrives. Without either a stream is as it was, its trace too.

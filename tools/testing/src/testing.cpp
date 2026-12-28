@@ -1,5 +1,6 @@
 #include <vtr/testing/testing.hpp>
 
+#include <atomic>
 #include <csetjmp>
 #include <cstdio>
 #ifdef _WIN32
@@ -13,7 +14,26 @@ extern "C" __attribute__((weak)) int __llvm_profile_write_file(void);
 #endif
 
 namespace vtr::testing {
+// Who takes the checks that fail in a run of sim::search, which is on a thread of its own:
+// abort_test could not jump from there to the test case. The same lines are in
+// libraries/io/simulation/src/search.cpp, and nothing else ties the two together, so that
+// neither needs the other to be built. Null outside a search. In one, `here()` says whether
+// the calling thread is in a run, and `failed` ends that run and does not return.
+struct check_taker {
+  bool (*here)() noexcept;
+  void (*failed)(std::string_view what, std::string_view values, std::source_location at) noexcept;
+};
+inline std::atomic<const check_taker*> takes_checks{nullptr};
+
 namespace {
+const check_taker* taker_here() noexcept {
+  const check_taker* const taker = takes_checks.load();
+  return taker != nullptr && taker->here() ? taker : nullptr;
+}
+// What detail_print_pair writes for a taker, before the check is reported.
+char taken_values[256];
+std::size_t taken_size = 0;
+
 test_case* head = nullptr;
 test_case** tail = &head;
 std::size_t failure_count = 0;
@@ -32,7 +52,32 @@ test_case* first_test() noexcept { return head; }
 void write(std::string_view s) noexcept { std::fwrite(s.data(), 1, s.size(), stderr); }
 void write_int(long long v) noexcept { std::fprintf(stderr, "%lld", v); }
 
+void write_value(std::string_view s) noexcept {
+#ifdef _WIN32
+  if (replaying_child())
+    return; // as report_failure
+#endif
+  if (taker_here() == nullptr)
+    return write(s);
+  s = s.substr(0, sizeof taken_values - taken_size);
+  s.copy(taken_values + taken_size, s.size());
+  taken_size += s.size();
+}
+void write_value(long long v) noexcept {
+  char digits[24];
+  write_value(std::string_view(
+      digits, static_cast<std::size_t>(std::snprintf(digits, sizeof digits, "%lld", v))));
+}
+bool values_first() noexcept { return taker_here() != nullptr; }
+
 void report_failure(std::string_view expr, std::source_location loc) noexcept {
+  if (const check_taker* const taker = taker_here()) {
+    std::string_view values(taken_values, taken_size);
+    taken_size = 0;
+    if (values.starts_with("    values: ") && values.ends_with('\n'))
+      values = values.substr(12, values.size() - 13);
+    taker->failed(expr, values, loc);
+  }
 #ifdef _WIN32
   if (replaying_child())
     return; // the parent reported it
@@ -46,6 +91,8 @@ void report_failure(std::string_view expr, std::source_location loc) noexcept {
 [[noreturn]] void abort_test() noexcept { std::longjmp(abort_point, 1); }
 
 [[noreturn]] void skip_test(std::string_view why) noexcept {
+  if (const check_taker* const taker = taker_here())
+    taker->failed("a test that cannot run here says SKIP before its search", why, {});
   std::fprintf(stderr, "skipped: %.*s\n", static_cast<int>(why.size()), why.data());
   std::longjmp(abort_point, 2);
 }

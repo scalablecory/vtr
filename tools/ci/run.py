@@ -2140,6 +2140,7 @@ def parse(argv):
 def main():
     global RUN
     RUN = None  # status reads what completed runs recorded, and no run of its own
+    os.environ.pop('VTR_SEED', None)  # a tier runs every seed of a sim::search
     args = scope.configure(sys.argv[1:])
     mode, name, budget, names = parse(args)
     scope.announce()

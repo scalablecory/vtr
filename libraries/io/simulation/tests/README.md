@@ -4,6 +4,15 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 `mutations.json` (`tools/mutate.py --spec libraries/io/simulation/tests/mutations.json`),
 each killed.
 
+- `simulation_search_test.cpp` (`simulation_search_test`, 28 cases): a good search's
+  counts; the first bad seed, and it again; whole stories, short and cut; the rules that
+  hold unasked (stuck, spinning, late, a task that ignores `closing()`, `run()` twice,
+  late or never); `after`, `when` and `always`; the harness's checks in a run and after
+  it; what a panic, an exception and a pool destroyed too early say; `VTR_SEED`; what a
+  search leaves; the weather's bounds; `buffers`.
+- `simulation_story_test.cpp` (`simulation_story_test`, 6 cases): TCP, UDP, ICMP, ARP and
+  other frames in words, over IPv4 and IPv6; a frame for one card and for all; a world
+  that the test brought; and `fixed_traces.hpp`'s twelve hashes, watched and not.
 - `contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with chunked
   deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints), packet, clock
   (standing still, and moving at each reading), memory-provider and entropy contracts,

@@ -37,7 +37,10 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
 - `src/model_switch.cpp`: the fibers' context switch on x86-64 and AArch64, registers
   only (ucontext's swapcontext also sets the signal mask, a system call at every step).
 - `src/testing.cpp`: the registry, output, failure counting, filtering and sharding of
-  `run_all`, and the exit status (all skipped maps to ctest's skip code).
+  `run_all`, and the exit status (all skipped maps to ctest's skip code). In a run of
+  `sim::search` (`libraries/io/simulation`), which is on a thread of its own, a check that
+  fails, a `REQUIRE` or a `SKIP` is a broken rule of that run: `takes_checks`, which both
+  define with the same lines (tested by `simulation_search_test`).
 - `src/main.cpp`: the hosted `main`: line-buffered stdout (unbuffered on Windows), then a
   case-name filter, `--list` and `--shard=K/N`.
 - `src/fuzz_replay.cpp`: a `main` that replays every file in the given directories

@@ -476,6 +476,8 @@ void serve(datagram_end& e) {
 datagram_network::datagram_network(io_backend& b, datagram_config cfg)
     : b_(&b), n_(b.make<detail::datagram_net>(detail::datagram_net{&b, cfg, {}, 49152})) {}
 
+datagram_config& datagram_network::config() noexcept { return n_->cfg; }
+
 namespace detail {
 
 datagram_end* bind_datagram(datagram_network& net, io::ipv4_endpoint ep) {
@@ -549,6 +551,17 @@ datagram_recv_ops::result_type datagram_recv_ops::finish(io_backend&, table_type
   return {info, std::move(s.buffer)};
 }
 
+static passage passage_of(io::ipv4_endpoint from, io::ipv4_endpoint to,
+                          std::span<const std::byte> bytes, int copies) noexcept {
+  const auto number = [](io::ipv4_endpoint end) {
+    return std::uint64_t{end.address().value} << 16 | end.port();
+  };
+  return {.from = number(from),
+          .to = number(to),
+          .bytes = bytes,
+          .copies = static_cast<unsigned>(copies)};
+}
+
 io::result<bool> datagram_send_ops::submit(io_backend& b, table_type::slot& s,
                                            const params_type& p) {
   auto* e = p.first;
@@ -558,8 +571,9 @@ io::result<bool> datagram_send_ops::submit(io_backend& b, table_type::slot& s,
   auto& w = b.w();
   auto* n = e->n;
   int copies = w.random().chance(n->cfg.loss) ? 0 : (w.random().chance(n->cfg.duplicate) ? 2 : 1);
+  passage seen = passage_of(e->local, p.second, data, copies);
   for (int i = 0; i < copies; ++i) {
-    duration delay = n->cfg.latency;
+    duration& delay = seen.late[i] = n->cfg.latency;
     if (n->cfg.jitter.ns > 0)
       delay += duration{static_cast<std::int64_t>(
           w.random().below(static_cast<std::uint64_t>(n->cfg.jitter.ns)))};
@@ -581,6 +595,7 @@ io::result<bool> datagram_send_ops::submit(io_backend& b, table_type::slot& s,
     });
   }
   w.trace("udp.send", e->local.port(), data.size());
+  w.passed(seen);
   s.result = static_cast<std::int64_t>(data.size());
   return true;
 }
@@ -638,6 +653,14 @@ void serve(port_impl& p) {
     b.complete_now(id, fill_frame(*s, f));
   }
 }
+
+// As sim::passage has it.
+std::uint64_t number_of(const io::mac_address& mac) noexcept {
+  std::uint64_t number = 0;
+  for (const std::uint8_t byte : mac.bytes)
+    number = number << 8 | byte;
+  return number;
+}
 } // namespace detail
 
 ethernet_segment::ethernet_segment(io_backend& b, link_config cfg)
@@ -689,22 +712,31 @@ io::outcome<void> packet_port::try_transmit(vtr::lease l) {
   for (auto* dst : seg->ports) {
     if (dst == p_)
       continue;
+    passage seen{.frame = true,
+                 .from = detail::number_of(p_->mac),
+                 .to = detail::number_of(dst->mac),
+                 .bytes = frame};
     if (w.random().chance(seg->cfg.loss)) {
       w.trace("eth.loss", static_cast<std::uint64_t>(dst->mac.bytes[5]), frame.size());
+      seen.copies = 0;
+      w.passed(seen);
       continue;
     }
     int copies = w.random().chance(seg->cfg.duplicate) ? 2 : 1;
+    seen.copies = static_cast<unsigned>(copies);
     for (int i = 0; i < copies; ++i) {
       auto f = frame;
       if (!f.empty() && w.random().chance(seg->cfg.corrupt)) {
         f[w.random().below(f.size())] ^=
             std::byte{static_cast<unsigned char>(1 + w.random().below(255))};
         w.trace("eth.corrupt", dst->mac.bytes[5], f.size());
+        seen.damaged = true;
       }
       duration delay = seg->cfg.latency + p_->egress;
       if (seg->cfg.jitter.ns > 0)
         delay += duration{static_cast<std::int64_t>(
             w.random().below(static_cast<std::uint64_t>(seg->cfg.jitter.ns)))};
+      seen.late[i] = delay;
       w.after(delay, [dst, f = std::move(f)]() mutable {
         if (dst->rx.size() >= dst->rx_limit) {
           ++dst->stats.rx_queue_drops;
@@ -715,6 +747,7 @@ io::outcome<void> packet_port::try_transmit(vtr::lease l) {
         detail::serve(*dst);
       });
     }
+    w.passed(seen);
   }
   return {};
 }

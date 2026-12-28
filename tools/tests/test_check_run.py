@@ -18,6 +18,23 @@ def alive(pid):
         return False
 
 
+class OneSeed(unittest.TestCase):
+    def test_a_run_that_names_a_case_keeps_the_seed_on_windows_too(self):
+        env = {'VTR_SEED': '7'}
+        check.seed_for_one_case('a case', env)
+        self.assertEqual(env, {'VTR_SEED': '7', 'WSLENV': 'VTR_SEED'})
+        env = {'VTR_SEED': '7', 'WSLENV': 'A/p'}
+        check.seed_for_one_case('a case', env)
+        self.assertEqual(env['WSLENV'], 'A/p:VTR_SEED')
+
+    def test_any_other_run_goes_without_it(self):
+        env = {'VTR_SEED': '7', 'A': 'b'}
+        check.seed_for_one_case(None, env)
+        self.assertEqual(env, {'A': 'b'})
+        check.seed_for_one_case('a case', env)
+        self.assertEqual(env, {'A': 'b'})
+
+
 class Run(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

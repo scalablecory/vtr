@@ -1943,6 +1943,15 @@ def positive(text):
     return value
 
 
+def seed_for_one_case(case, env):
+    """VTR_SEED makes every sim::search run one seed, which proves nothing of the others: it is
+    for the `case` that a person names, and any other run goes without."""
+    if case is None:
+        env.pop('VTR_SEED', None)
+    elif 'VTR_SEED' in env:  # only what WSLENV names reaches a Windows program
+        env['WSLENV'] = ':'.join(filter(None, [env.get('WSLENV'), 'VTR_SEED']))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -2091,6 +2100,7 @@ def main():
                     help='the tests of the twins, hosts and images that the component NAME is in, '
                          'as commands to run before its gate (about 20 s)')
     args = ap.parse_args()
+    seed_for_one_case(args.filter if args.cmd == 'test' else None, os.environ)
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')
     this = sys.modules[__name__]
