@@ -533,6 +533,11 @@ Claude's reading, the protocol both leads follow:
     `platforms/aarch64-kernel/demo/guides_{desk,library,usb}_demo.cpp`, which
     `pi::computer` would replace. May we rewrite those three files and their `SOURCES` and
     `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
+- **PC lead, 12k's items 3 and 11** (2026-12-28, free since M5 is declared): what small
+  copies cost in an image, and a link-time optimized build tried once. In
+  `platforms/uefi-common/src/runtime.cpp` and its benchmark, one added line in each
+  freestanding file of `cmake/toolchains/`, and a preset only if the trial gains.
+  Anything else in `platforms/` stays yours.
 - **PC lead, a hundred names at once, and every printer found** (2026-12-28, 12m's open
   sub-items under "Five of our loops say more than is so" and decision 0261's G; may take
   decision 0281): many lookups at once without a socket for each, a search that says
