@@ -6,7 +6,8 @@
 //   pico::say("ready");                      // or vtr::platform::print("%d degrees\n", n)
 //
 // To read it on a PC, take an adapter from USB to a serial port of 3.3 V, and connect its RX to
-// the pin and its ground to the board's. **The USB cable that powers the board shows nothing.**
+// the pin and its ground to the board's. Without an adapter, take `usb_text` (usb_text.hpp): the
+// cable that powers the board shows it.
 //
 // It starts before the other parts of the list, wherever it stands in it. So a panic is said in
 // words too, and also that another part did not start. The first five of start_error come before

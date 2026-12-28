@@ -3,7 +3,9 @@
 - Status: proposed
 - Date: 2026-12-28
 - Phase: 12m
-- Governs: `libraries/platform/usb-device/`
+- Governs: `libraries/platform/usb-device/`,
+  `hal/rp2350/include/vtr/rp2350/usb_device.hpp`,
+  `hal/pico2/`, `platforms/rp2350-pico2/`
 
 ## Context
 
@@ -75,6 +77,19 @@ the program can do nothing any more.
 8. **The setting of an interface can be chosen again**, although there is only one. USB
    2.0 lets such a device refuse (9.4.10). It obeys, since a host may ask without need:
    halts end and toggles begin with DATA0 (9.1.1.5), and what was to be sent goes on.
+9. **For a slow reader the program is held for 2 ms at once and a fifth of its time**, and
+   then the oldest text goes. Without any hold, a page of text said at once would lose its
+   beginning with a terminal that reads well. A longer one would be a gap in a sound of
+   the same list, or a watchdog's restart: text is worth less than either.
+10. **After the program's end the port goes on**, a panic's end too, so that a terminal
+    opened later shows why. The start-up asks the part that takes text whether it wants
+    that; a program whose list has none is the same to the byte. The processor does not
+    sleep then.
+11. **A panic's words outlive the watchdog's restart.** Else a program that panics soon
+    after each start comes and goes, and nobody learns why. The first 500 characters lie
+    in memory that no start-up clears, with a mark and a sum, since that memory holds
+    noise after power-on. The program that begins next says them before its own, and
+    forgets them once a computer has taken them. A newer panic writes over an older one.
 
 ## Consequences
 
@@ -85,6 +100,10 @@ the program can do nothing any more.
   never twice, could lose one, and a lost line is worse in a log than a double one.
 - A lost acknowledgement may cost a computer one more request, or a second meeting. A
   program that is late then may answer a request with 0 bytes or with an old answer.
+- Item 11 assumes that the RP2350's memory keeps its content over the watchdog's reset and
+  that the boot ROM leaves that place alone. The datasheet says neither. When it is wrong,
+  the sum does not fit and nothing is said.
+- What somebody types is thrown away: hearing it needs an answer to a port that echoes.
 
 ## Evidence
 
@@ -93,5 +112,9 @@ the program can do nothing any more.
   a simulated host that does what Linux is documented to do. No real computer has met it.
 - `rp2350_usb_device_test`: item 5 at each cycle of a setup packet's arrival, on a model
   of the controller; and a host that goes on while the program is inside a call.
+- `pico2_usb_text_test`: items 2 and 9 to 11 with the whole list on a simulated Pico 2, a
+  sound and the watchdog beside the text. `pico2_start_served_qemu` and
+  `pico2_start_kept_qemu`: the start-up's half of items 10 and 11, on QEMU's Cortex-M33,
+  which has no USB controller. `pico2_blink_footprint`: a program without it has none.
 - `usb_device_fuzz`: a host that does anything, and each character read or counted.
 - USB 2.0 chapters 5, 8 and 9; USB CDC 1.2; PSTN 1.2.

@@ -11,7 +11,8 @@
 //   pwm<16>, pwm<16, inverted>            pwm.hpp     a pin that switches by itself: speed, light
 //   i2s_out<20, 18>                       i2s.hpp     sound, for an amplifier with three wires
 //   watchdog                              watchdog.hpp  starts the board anew when a task hangs
-//   text<0>                               text.hpp    where `say` and `print` go
+//   usb_text                              usb_text.hpp  where `say` and `print` go: the USB cable
+//   text<0>                               text.hpp    or a pin, for a serial adapter
 //
 // The names come in the order of the list. A pin that is in the list twice, or that cannot do
 // what it is named for, does not compile.
@@ -35,12 +36,23 @@
 #include <vtr/pico2/i2c.hpp>
 #include <vtr/pico2/i2s.hpp>
 #include <vtr/pico2/input.hpp>
+#include <vtr/pico2/last_words.hpp>
 #include <vtr/pico2/parts.hpp>
 #include <vtr/pico2/pins.hpp>
 #include <vtr/pico2/pwm.hpp>
 #include <vtr/pico2/text.hpp>
+#include <vtr/pico2/usb_text.hpp>
 #include <vtr/pico2/watchdog.hpp>
 #include <vtr/regs/regs.hpp>
+
+#if defined(__arm__)
+// platforms/rp2350-pico2/src/serving.cpp: an image has it only when a part of its list goes on
+// after the program's end.
+extern "C" {
+extern vtr::pico2::last_words vtr_pico2_last_words;
+extern const vtr::pico2::after_end* vtr_pico2_after_end;
+}
+#endif
 
 namespace vtr::pico2 {
 
@@ -55,9 +67,16 @@ struct mapped_chip : rp2350::mapped_chip {
   // An enabled interrupt that is pending ends it, although it is masked. The barrier: what was
   // written to a block has arrived before the core stops.
   static void sleep() noexcept { asm volatile("dsb\n\twfi" ::: "memory"); }
+  static last_words& words() noexcept { return vtr_pico2_last_words; }
+  static void go_on_after_end(const after_end* what) noexcept { vtr_pico2_after_end = what; }
 #else // compiled on a development machine, where it does not run
   static void mask_interrupts() noexcept {}
   static void sleep() noexcept {}
+  static last_words& words() noexcept {
+    static last_words none{};
+    return none;
+  }
+  static void go_on_after_end(const after_end*) noexcept {}
 #endif
 };
 

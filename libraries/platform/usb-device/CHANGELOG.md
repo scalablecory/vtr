@@ -11,3 +11,4 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   "A packet may come twice when its acknowledgement was lost", "A lost acknowledgement may
   cost the computer a request", "A computer gives up a device that does not answer in
   time".
+- A usage guide with two examples.

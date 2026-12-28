@@ -15,3 +15,5 @@ vtr_fuzz(NAME usb_device_fuzz SOURCES fuzz/usb_device_fuzz.cpp DEPS usb-device
 vtr_benchmark(NAME usb_device_bench SOURCES benchmarks/usb_device_bench.cpp DEPS usb-device)
 vtr_example(NAME usb_device_first SOURCES examples/usb_device_first.cpp DEPS usb-device
   OUTPUT examples/usb_device_first.out FOOTPRINT usb-device)
+vtr_example(NAME usb_device_judge SOURCES examples/usb_device_judge.cpp DEPS usb-device
+  OUTPUT examples/usb_device_judge.out)

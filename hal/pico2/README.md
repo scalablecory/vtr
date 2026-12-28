@@ -1,14 +1,15 @@
 # pico2
 
-Status: experimental (0.1.0). Decisions 0276, 0278.
+Status: experimental (0.1.0). Decisions 0276, 0278, 0280.
 
 Names: target `vtr::pico2`, include `<vtr/pico2/...>`, namespace `vtr::pico2`.
 
-A Raspberry Pi Pico 2 as one object, for who writes a program for it. The object is given the
-list of all that the program uses, brings the chip up in the right order, and sleeps while
-nothing is to be done. It is made of the chip's drivers ([rp2350](../rp2350/README.md)). The
-start-up and the file for the board come from
-[rp2350-pico2](../../platforms/rp2350-pico2/README.md).
+A Raspberry Pi Pico 2 as one object, for who writes a program for it. The object is given
+the list of all that the program uses, brings the chip up in the right order, and sleeps
+while nothing is to be done. It is made of the chip's drivers
+([rp2350](../rp2350/README.md)). The start-up and the file for the board come from
+[rp2350-pico2](../../platforms/rp2350-pico2/README.md). [USAGE.md](USAGE.md) shows it in
+use.
 
 **It has not run on a board yet.** Its tests run it on register models that were written from
 the chip's datasheet, and its sleep on QEMU's Cortex-M33.
@@ -23,7 +24,9 @@ the chip's datasheet, and its sleep on QEMU's Cortex-M33.
 - Sound for an I2S amplifier, which the chip sends by itself: a program that is late is
   heard as silence and told so.
 - A watchdog, which starts the board anew when a task hangs.
-- Text on a serial wire, which also says why a panic came.
+- Text over the USB cable that powers the board: a computer sees a serial port, and any
+  terminal shows what the program says, also what it said before the terminal was open.
+- Text on a serial wire. Both also say why a panic came.
 - A start that fails throws, says what failed, stops what had started, and may be tried again.
 - The processor sleeps between events, and no handler has to be written.
 - A panic blinks the board's own lamp: a failed start by its number.
@@ -32,9 +35,10 @@ the chip's datasheet, and its sleep on QEMU's Cortex-M33.
 API: `vtr/pico2/computer.hpp` (`computer`), `vtr/pico2/pins.hpp` (`led`, `output`),
 `vtr/pico2/input.hpp` (`input`), `vtr/pico2/i2c.hpp` (`i2c`, `i2c_error`),
 `vtr/pico2/i2s.hpp` (`i2s_out`), `vtr/pico2/pwm.hpp` (`pwm`), `vtr/pico2/watchdog.hpp`
-(`watchdog`, `watchdog_error`), `vtr/pico2/text.hpp` (`text`), `vtr/pico2/text_sink.hpp`
-(`say`), `vtr/pico2/start_error.hpp` (`start_error`), `vtr/pico2/testing/sim_pico.hpp`
-(`sim_pico`).
+(`watchdog`, `watchdog_error`), `vtr/pico2/usb_text.hpp` (`usb_text`, `usb_text_as`),
+`vtr/pico2/text.hpp` (`text`), `vtr/pico2/text_sink.hpp` (`say`),
+`vtr/pico2/start_error.hpp` (`start_error`), `vtr/pico2/testing/sim_pico.hpp`
+(`sim_pico`), `vtr/pico2/testing/sim_usb.hpp` (`sim_computer`).
 
 ```cpp
 static pico::computer computer(pico::led);
@@ -48,14 +52,15 @@ int vtr::platform::app_main() noexcept {
 Examples: [`blink.cpp`](../../platforms/rp2350-pico2/examples/blink.cpp), a whole program,
 [`ti_lamp_pico2.hpp`](../ti/examples/ti_lamp_pico2.hpp), a thermometer, a button and a
 lamp, [`i2s_tea_pico2.hpp`](../../libraries/platform/i2s/examples/i2s_tea_pico2.hpp), a
-timer for tea with a bell, and [`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the
+timer for tea with a bell, [`pico2_hello.hpp`](examples/pico2_hello.hpp), a first program
+that talks over the cable, and [`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the
 lights of a crossing on the simulated board.
 
 Standards: the RP2350 datasheet (resets 7.5, clocks 8.1, ticks 8.5, GPIO 9, PIO 11, UART
-12.1, I2C 12.2, PWM 12.5, DMA 12.6, timer 12.8, watchdog 12.9).
+12.1, I2C 12.2, PWM 12.5, DMA 12.6, USB 12.7, timer 12.8, watchdog 12.9).
 
-Untrusted input: none
-Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
+Untrusted input: what a computer sends over the USB cable (`usb_device_fuzz`)
+Footprint gate: `pico2_blink_footprint`, `pico2_hello_footprint` (qemu-cortex-m)
 
 ## Files
 
@@ -73,10 +78,13 @@ Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
 - `include/vtr/pico2/pwm.hpp`: `pwm`, an output that switches by itself, and `inverted`.
 - `include/vtr/pico2/watchdog.hpp`: `watchdog`, and `watchdog_error`.
 - `include/vtr/pico2/text.hpp`: `text`, a serial port for what the program says.
+- `include/vtr/pico2/usb_text.hpp`: `usb_text`, the same over the USB cable.
+- `include/vtr/pico2/last_words.hpp`: a panic's words, kept over the watchdog's restart.
 - `include/vtr/pico2/text_sink.hpp`: `say`, and `console`, where a program's text goes.
 - `include/vtr/pico2/testing/sim_pico.hpp`: the simulated Pico 2, and
   `testing/sim_wires.hpp`, the chips on its I2C buses and who hears its text;
-  `testing/sim_sound.hpp`, the amplifier, and the chip's PIO and DMA with their time.
+  `testing/sim_sound.hpp`, the amplifier, and the chip's PIO and DMA with their time;
+  `include/vtr/pico2/testing/sim_usb.hpp`, the computer at its USB cable.
   `include/vtr/pico2/testing/detail/sim_pico_blocks.hpp`: which model is at which address.
 
 ## Ownership, interrupts, allocation
@@ -104,7 +112,7 @@ or `timer`, or with a part's own error: `i2c_error::silent`, `watchdog_error::no
 The parts that had started are stopped, each output has the level of the list, and it may
 be called again. Each has a number of blinks of the board's lamp. A `start_error` comes
 before a serial port works, so the blinks are all there is; a part's error is also said by
-the `text` of the list, which starts first.
+the `text` or `usb_text` of the list, which starts first.
 
 `run()` is `noexcept`: an exception that leaves its task is a panic. So are a second
 `start()`, and `run()` or a part by its name before it.
@@ -116,6 +124,11 @@ pieces. `run` has one frame of its own. A PWM period has 27 nanoseconds to 111
 milliseconds, and the two outputs of one counter (GPIO 16 and 17, 18 and 19) share theirs.
 The watchdog takes up to 16.7 seconds. A list has one `i2s_out`, which takes PIO0 and DMA
 channels 0 and 1; 48,000 frames a second are exact, and 44,100 are 0.004 % slow.
+
+`usb_text` keeps the last 1,024 characters for a terminal that is not open. For one that
+reads too slowly, `say` holds the core for 2 ms at the most, and for a fifth of the time
+over a longer while; then the oldest text goes, and a line says how much. A panic's first
+500 characters outlive the watchdog's restart.
 
 ## Known hazards
 
@@ -147,12 +160,31 @@ channels 0 and 1; 48,000 frames a second are exact, and 44,100 are 0.004 % slow.
 - **A sound that is cut off clicks**: `stop()`, the program's end and a panic are silence
   at once, wherever the sound is. Let it fade before; `i2s`'s guide shows a bell that
   does.
+- **A long computation while the computer meets the board**: `usb_text` answers while the
+  program waits and at the end of each line it says. A computer waits 50 ms for an answer,
+  and gives up after some tries. Start such work a second after `start()`, or let it wait
+  now and then.
+- **The number that the computer sees**: `usb_text` shows 1209:0001, a test number that
+  anybody may use at a desk. A board that you give away needs a number of its own
+  (`usb_text_as`).
 
 ## Not supported
 
 - The Pico 2 W's lamp, which its radio chip switches. Its panics show nothing.
 - The second core, the RISC-V cores, and the chip's deep sleep.
-- ADC, SPI and USB. Sound in, from a microphone, and a second sound out.
+- ADC and SPI. Sound in, from a microphone, and a second sound out.
+- What somebody types into the terminal: it is thrown away. Over USB, anything but text.
+
+### What the first board has to show
+
+Nobody has seen these; each is an assumption of the code or a promise that is not made:
+
+- A computer meets the board, on Windows, Linux and macOS, and a terminal shows the text.
+- On Windows, whether what was kept comes first. Its driver may read before a terminal is
+  open, and the text would be gone.
+- On Linux, whether ModemManager, where it runs, takes the port for a modem and reads.
+- The words of a panic after the watchdog's restart. The datasheet does not say that the
+  memory keeps them through it, nor that the boot ROM leaves that place alone.
 
 ## Verification
 
@@ -178,7 +210,12 @@ channels 0 and 1; 48,000 frames a second are exact, and 44,100 are 0.004 % slow.
   text beside a sound; `stop()`, the computer's end, a panic, the watchdog's and a
   debugger's restart and a later part that fails, each in the middle of a sound; other
   pins, rates and widths; what a list refuses.
-- `pico2_crossing_runs`: the example's lights, second by second.
+- `pico2_usb_text_test` (14 cases): a simulated computer meets the board and reads what
+  was said before and after it opened the port; a slow reader, one who stops, and one
+  beside a sound and a watchdog; a start that fails; a panic's words, read at once and
+  after the watchdog's restart, and memory that holds noise.
+- `pico2_hello_runs`, `pico2_named_runs` and `pico2_crossing_runs`: what the examples
+  print.
 - `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform, and
   `i2s_pico2_test`, the sound of `i2s`'s guide.
 - The mutations: `tests/mutations.json`.

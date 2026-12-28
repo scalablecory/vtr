@@ -1,6 +1,7 @@
 // The runtime that a Pico 2 image needs from its platform: the C memory functions (and the ARM
 // EABI's __aeabi_ names that GCC calls for them), the system pages behind tasks, text, panic
-// and terminate, and the end of the program.
+// and terminate, and the end of the program. Panic and end are weak: serving.cpp has others, for a
+// list with a part that goes on after the end.
 // All but text, panic and the end is mirrored in platforms/mps2-an505/src/runtime.cpp: change
 // both.
 #include <cstdarg>
@@ -13,6 +14,7 @@
 #include <vtr/pico2/computer.hpp>
 #include <vtr/pico2/panic_lamp.hpp>
 #include <vtr/pico2/text_sink.hpp>
+#include <vtr/platform/detail/panic_text.hpp>
 #include <vtr/platform/platform.hpp>
 
 // The system pages (decision 0113 item 6): every byte of RAM between the end of .bss and the
@@ -69,7 +71,7 @@ void print(const char* format, ...) noexcept {
   va_end(arguments);
 }
 
-[[noreturn]] void finish(int status) noexcept {
+[[noreturn, gnu::weak]] void finish(int status) noexcept {
   if (status != 0)
     vtr_panic_handler("the program ended with a failure", "", 0);
   vtr_pico2_rest();
@@ -164,24 +166,11 @@ int atexit(void (*)()) { return 0; }
 
 // The pins first, for a text takes milliseconds. The text goes to who takes text, if anybody does;
 // the lamp shows it to everybody.
-[[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
+[[noreturn, gnu::weak]] void vtr_panic_handler(const char* message, const char* file,
+                                               unsigned line) noexcept {
   vtr::pico2::mapped_chip::mask_interrupts();
   vtr_pico2_rest();
-  using vtr::platform::detail::say;
-  say("\nvtr panic: ");
-  say(message);
-  if (line != 0) {
-    char digits[10];
-    std::size_t first = sizeof digits;
-    for (; line != 0; line /= 10)
-      digits[--first] = static_cast<char>('0' + line % 10);
-    say(" (");
-    say(file);
-    say(":");
-    vtr::platform::write(digits + first, sizeof digits - first);
-    say(")");
-  }
-  say("\n");
+  vtr::platform::detail::say_panic(message, file, line);
   vtr::pico2::show_panic(vtr::pico2::mapped_chip{});
 }
 }

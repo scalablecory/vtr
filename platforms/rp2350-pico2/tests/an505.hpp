@@ -84,7 +84,8 @@ extern "C" void vtr_pico2_begin() noexcept {
 #endif
 }
 // This one is said instead.
-extern "C" void vtr_pico2_rest() noexcept {
+extern "C" [[gnu::weak, gnu::alias("vtr_pico2_pins_rest")]] void vtr_pico2_rest() noexcept;
+extern "C" void vtr_pico2_pins_rest() noexcept {
 #if defined(VTR_CASE_early)
   // What the real one and the text after it read has its first value.
   vtr::cortex_m::semihosting_exit(

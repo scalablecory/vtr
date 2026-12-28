@@ -10,6 +10,7 @@ port: the computer has the driver for it, and any terminal shows what the progra
 runs over the driver of any USB controller that is a device, which is twelve functions
 about whole packets. Whoever only wants text on a board's cable uses the board's own part;
 this library is for who writes that part, or another function than text.
+[USAGE.md](USAGE.md) shows it in use.
 
 - `usb_device::serial<Kept>`: text to the computer. It never holds the program up, keeps
   the last `Kept` characters while nobody reads, and tells a reader what is missing.
@@ -39,7 +40,8 @@ for (;;) { // whenever the controller interrupts, and after add()
 }
 ```
 
-Example: `examples/usb_device_first.cpp` (a lamp and a computer, both simulated).
+Examples: `examples/usb_device_first.cpp` (a lamp and a computer, both simulated) and
+`examples/usb_device_judge.cpp` (a driver under a computer that judges it).
 
 Standards: USB 2.0 chapters 8 and 9 for a full-speed device, USB CDC 1.2 and PSTN 1.2 for
 the serial port; no matrix.

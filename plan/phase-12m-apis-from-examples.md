@@ -3337,8 +3337,31 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                   by it, in its board's constructor alone; the Pico's images 8 to 16 bytes
                   shorter.
             - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
-            - [ ] Text over the USB cable that powers the board: the tree has no USB
-                  device stack, so a program's text needs a USB-to-serial adapter.
+            - [x] Text over the USB cable that powers the board (decision 0280):
+                  `pico::usb_text` in the list, over the new `usb-device` and a driver of
+                  the RP2350's controller. The program never waits for a computer, who
+                  opens a terminal late reads the last 1,024 characters, and a panic's
+                  words outlive the watchdog's restart (`pico2_usb_text_test`,
+                  `pico2_start_kept_qemu`). `pico2_hello` is a first program with it. Run
+                  on simulated hosts and register models only.
+                  - [ ] What somebody types: `read_line(room)` and `read()`. Before it,
+                        the board finds out whether the port echoes, or its own words come
+                        back as commands: once per opening it sends one SOH (0x01) after
+                        the 100 ms, and when that returns it hears nothing until the port
+                        is closed, and says the `stty` line. Typed text before the first
+                        `read_line` is thrown away.
+                  - [ ] A judge that is a real computer's USB stack: Linux's `vhci_hcd`
+                        (USB/IP) with the simulated device behind it, run by hand, since
+                        loading the module needs root.
+                  - [ ] On a board: whether Windows' driver reads with no program at the
+                        port, what ModemManager does, macOS, and whether the memory keeps
+                        a panic's words over the watchdog's reset and the boot ROM.
+                  - [ ] The board does not see whether a cable is in (a Pico 2 has a pin
+                        for it), draws what it draws while the computer sleeps, has no
+                        serial number, and cannot be sent to its boot loader over USB.
+                  - [ ] Other functions than text: CDC-ECM (a board that is a network
+                        adapter), mass storage, HID; and DWC2's device mode, for a
+                        Raspberry Pi Zero 2 W, under the same `usb-device`.
       - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
             while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
             survived there.
@@ -4474,6 +4497,31 @@ does not follow. Not `color`, `theme` and `text-grid`.
         and `digital_output` cannot ask. Wanted: the concepts of `gpio` have a form that can
         say `fault`, on every bank that sits behind a bus.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `pico2` ([guide](../hal/pico2/USAGE.md)): a program that can be asked something.
+      Target example: examples/pico2_target.cpp (new): the lamp is switched by what
+      somebody types into the terminal.
+      - `auto [lamp, text] = computer.start(); // in the order of the list` breaks 2:
+        wanted names that come from the list.
+      - "What somebody types into the terminal: it is thrown away" breaks 4: wanted
+        `co_await text.read_line(room)`.
+      - "It has not run on a board yet" breaks 4: wanted a run on a board, with each of
+        the three systems.
+      - Holds 1: a list, `start()` and `run()`; nothing is copied without a meaning.
+      - Holds 3: the serial wire, a number of one's own and the simulated board are a word
+        away.
+      - Holds 5: no example reaches into `detail/`.
+- [ ] `usb-device` ([guide](../libraries/platform/usb-device/USAGE.md)): a board that is
+      more than a port that talks.
+      Target example: examples/usb_device_target.cpp (new): a device that answers what is
+      typed, and one that is a network adapter.
+      - "Text from the computer: what it sends is taken and thrown away" breaks 4: wanted
+        `text.read()`.
+      - "Network adapters (CDC-ECM), disks and keyboards: no function here does them yet"
+        breaks 4: wanted a board that is a network adapter.
+      - Holds 1: an identity, a controller and a function, and three calls.
+      - Holds 2: the names are the reader's: a cable, a computer, text.
+      - Holds 3: another controller or function is another type.
+      - Holds 5: no example reaches into `detail/`.
 - [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
       Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
       `start` names the program, the pin and the time of a step, once each.

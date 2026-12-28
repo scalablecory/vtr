@@ -28,7 +28,8 @@ in `hal/pico2`. Nothing of this has run on a board.
 | clock gates WAKE_EN, SLEEP_EN | stay | `end_earlier_program`: all on |
 | CLK_SYS_RESUS | stays | `clocks::start`: cleared and off, after clk_sys is on a clock that runs (8.1.5). Until then a rescued clk_sys runs from clk_ref |
 | the sources and dividers of clk_ref, clk_sys, clk_peri; XOSC; both PLLs | stay | `clocks::start`, in an order without a glitch, each clock moved only to one that runs (`pico2_ends_test`). Until then the processor runs at what it had |
-| clk_usb, clk_adc, clk_hstx, the GPOUT clocks | stay | do not matter: no part of a list uses them. A GPOUT needs its pin's function, which is reset |
+| clk_usb | stays | `clocks::start`: from PLL_USB, for `usb_text` |
+| clk_adc, clk_hstx, the GPOUT clocks | stay | do not matter: no part of a list uses them. A GPOUT needs its pin's function, which is reset |
 | ROSC | stays, after the watchdog's reset too | `clocks::start` goes over it on its way, so it enables it and waits for STABLE first; four blinks when it does not come, as when it was sent to its dormant state. Its range and divider stay: the way takes longer then |
 | TICKS | stays | a part writes the generator that it uses, stopped first |
 | every block in RESETS but six | runs on | `end_earlier_program` holds it, `start()` releases what it uses |
@@ -42,6 +43,7 @@ in `hal/pico2`. Nothing of this has run on a board.
 | ACCESSCTRL | stays | **not written**: an earlier program that took blocks from the Secure side is a program of the same owner, and power-on ends it |
 | DMA's channels, PIO: a sound that plays | run on | in the row of RESETS; `pico2_sound_test` hears the amplifier fall silent |
 | `.data`, `.bss` | stay | copied and cleared after all of the above |
+| `.noinit`: a panic's words, in a program with `usb_text` | assumed to stay | kept on purpose: `last_words` believes them only with their mark and sum. The datasheet says nothing of this memory at the watchdog's reset, nor of what the boot ROM writes on its way. If they are lost, nothing is said (`pico2_start_kept_qemu`, `pico2_usb_text_test`) |
 
 What the start-up itself uses on its way is a row above too: the clock that it finds, the
 ROSC, the stack, the timer's tick (stopped and set by `start()`). RESETS and PSM no

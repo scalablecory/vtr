@@ -135,6 +135,43 @@ constexpr std::uintptr_t systick = 0xe000e010, icsr = 0xe000ed04, scr = 0xe000ed
   expect((at(icsr) & 1u << 26) == 0 && !is_pending(other_line), "nothing pends to end a sleep");
 }
 
+#if defined(VTR_CASE_kept) || defined(VTR_CASE_served)
+// A part that goes on after the program's end, as `usb_text` does.
+constinit bool is_over = false;
+void over() noexcept {
+  is_over = true;
+  to_uart("it is over\n", 11);
+}
+void serve() noexcept {
+  static unsigned times = 0;
+  if (++times == 3)
+    vtr::cortex_m::semihosting_exit(is_over ? 33 : 35);
+  to_uart("served\n", 7);
+}
+constexpr pico::after_end ends{&over, &serve};
+#endif
+#if defined(VTR_CASE_kept)
+// The end of a panic's words, where the watchdog would start the board anew.
+void keep_and_start_anew(const char* text, std::size_t size) noexcept {
+  to_uart(text, text[size - 1] == '\n' ? size - 1 : size); // whose line's end would end QEMU
+  pico::mapped_chip::words().add({text, size});
+  if (size == 1 && *text == '\n' && pico::mapped_chip::words().view().ends_with("failure\r\n"))
+    asm volatile("b vtr_pico2_reset");
+}
+// Returns when the program before this one has left its words.
+void leave_words() noexcept {
+  volatile std::uint32_t* const been_here = __stack_bottom + 1;
+  if (*been_here == begun_mark)
+    return;
+  *been_here = begun_mark;
+  expect(!pico::mapped_chip::words().kept(), "no words in a fresh memory");
+  pico::mapped_chip::go_on_after_end(&ends);
+  pico::mapped_chip::words().begin();
+  pico::console = keep_and_start_anew;
+  vtr::platform::finish(1);
+}
+#endif
+
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -177,5 +214,16 @@ int vtr::platform::app_main() noexcept {
 #elif defined(VTR_CASE_ended)
   an505::end_is_good = true;
   return 0;
+#elif defined(VTR_CASE_served)
+  pico::mapped_chip::go_on_after_end(&ends);
+  return 0;
+#elif defined(VTR_CASE_kept)
+  leave_words();
+  expect(pico::mapped_chip::words().kept() &&
+             pico::mapped_chip::words().view() ==
+                 "[said before the board started anew:]\r\n"
+                 "\r\nvtr panic: the program ended with a failure\r\n",
+         "the words of the program before are here");
+  vtr::cortex_m::semihosting_exit(good ? 33 : 35);
 #endif
 }
