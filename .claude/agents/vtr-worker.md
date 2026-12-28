@@ -106,9 +106,9 @@ the lead's messages are lost with it. This file stays.
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
   outside that the record names. Without either, the few lines go into the guide.
-- **Early checks:** `check.py precheck NAME`, which runs no clang-tidy, and
-  `check.py gate NAME --only standalone,lint,release` after a component's first code
-  commit and after its last. In the commit that changes a public template: its `_frames`
+- **Early checks:** `check.py precheck NAME` after each commit of code, and the commands
+  that its last lines name (what it did not look at), `check.py gate NAME --only
+  standalone,lint` first, after a component's first code commit and after its last. In the commit that changes a public template: its `_frames`
   test, and `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit
   preset. For `coro` and `core`, which everybody uses: every `*_frames` and `*_cost_runs`
   test on linux-clang.

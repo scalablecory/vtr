@@ -13,7 +13,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check # noqa: E402  its functions, read when a gate runs (it imports this module)
+import check  # noqa: E402  its functions, read when a gate runs (it imports this module)
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import ctest_out  # noqa: E402  the tests that ctest lists as failed
 import gate_checks  # noqa: E402  the checks that need no test, and what Windows has not run
@@ -220,11 +220,21 @@ def standalone_build(name, cdir, progress=None):
 
 
 def gate_script(label, cmd, timeout=3600):
+    return tell_script(label, *run_script(label, cmd, timeout))
+
+
+def run_script(label, cmd, timeout=3600):
+    """(exit status, output, seconds, log) of a step's command; prints nothing."""
     log = check.log_path('gate-' + label)
     if cmd[0] == 'ctest':  # the standalone build's tests, with the settings of every other run
         st, out, secs, _ = check.run_test('standalone', cmd, log, timeout, keep=False)
     else:
         st, out, secs = check.run(cmd, log, timeout=timeout)
+    return st, out, secs, log
+
+
+def tell_script(label, st, out, secs, log):
+    """Prints what run_script gave; whether the step passed."""
     lines = [l for l in out.splitlines()[1:] if l.strip()]
     check.report(st == 0, label, secs, check.keep_failed(log) if st else log,
                  [check.rel(l)[:300] for l in lines[-12:]])
@@ -473,7 +483,7 @@ def cmd_gate(args):
         # What fails most gates and needs no test comes before clang-tidy's minutes.
         progress.start('precheck')
         bad = gate_checks.prechecks(names, dirs, base, not args.no_fix, bool(probe) and not (
-            reach and reach.probe_left_out(probe)))
+            reach and reach.probe_left_out(probe)), steps)
         pre_ok = not bad
         if bad and whole:  # with `--only early` one call shows what the standalone step says too
             progress.stop('precheck (%s)' % ', '.join(bad))

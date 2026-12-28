@@ -995,22 +995,25 @@ Done:
 - [x] `check.py lint --changed` checks changed Python files (`tools/lint/py_lint.py`,
   2026-12-15).
 
-- [ ] **C20.** `check.py precheck NAME` runs `tools/boards.py check` when NAME is on a
-  board's support page, since a change to such a component leaves the generated page stale
-  until the gate's deps step.
+- [x] **C20.** `check.py precheck NAME` runs `tools/boards.py check` when the branch changed
+  a file that the pages are made from: a change to such a component left the generated page
+  stale until the gate's deps step. (Tools batch 25, 2026-12-27, with C80 and C81.)
 - [ ] **C26.** `check.py gate` refused at its budget suggests the split by `--presets` that
   fits, not `--yes`; and its estimate counts a cold preset (none built since the last
   merge) at its cold build time. (From the 12g leftovers 3 self-review, 2026-12-27.)
-- [ ] **C80.** `check.py precheck NAME` also runs clang-tidy on the `.cpp` files that
-  the branch changed, when linux-clang is configured; it only looks whether they have a
-  compile command today. Capturing coroutine lambdas in a test were told at the closing
-  gate, over an hour after they were written; that gate's tidy step took 7 s for the 59
-  files of seven components, on a built tree. (From the self-review of a chip on a wire,
+- [x] **C80.** `check.py precheck NAME` also runs clang-tidy on the `.cpp` files of NAME
+  that the branch changed, the newest first and no more than fit in 20 s; the others, and
+  those that a changed header would add, are named with the command. It only looked whether
+  they had a compile command: capturing coroutine lambdas in a test were told at the closing
+  gate, over an hour after they were written. (From the self-review of a chip on a wire,
   2026-12-27.)
-- [ ] **C81.** `check.py precheck NAME` also runs the `*_frames` tests of NAME whose
-  program is built (about 2 s each). A new coroutine in `usb::sockets` had no budget: that
-  was told by the closing gate, over three hours after its commit, and the gate had to run
-  again. (From the self-review of a Pi in a screenful, 2026-12-27.)
+- [x] **C81.** `check.py precheck NAME` also runs the `*_frames` tests of NAME, on linux-gcc
+  and linux-clang, whose program is built or at most six build steps from it; the others are
+  named. A new coroutine in `usb::sockets` had no budget: that was told by the closing gate,
+  over three hours after its commit, and the gate had to run again. (From the self-review of
+  a Pi in a screenful, 2026-12-27.)
+  - [x] What takes seconds of a gate is in `precheck`, and it names every other step that the
+    change needs with its command, and what it had nothing to look at for.
 
 ## D. footprint.py and image sizes
 
