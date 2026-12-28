@@ -3373,9 +3373,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                         after the 100 ms, and when that returns it hears nothing until the
                         port is closed, and says the `stty` line. Typed text before the
                         first `read_line` is thrown away.
-                  - [ ] On a board: whether Windows' driver reads with no program at the
-                        port, what ModemManager does, macOS, and whether the memory keeps
-                        a panic's words over the watchdog's reset and the boot ROM.
+                  - [ ] On the first board: the six questions in the README of
+                        `platforms/rp2350-pico2`, "To try on the first board".
                   - [ ] The board does not see whether a cable is in (a Pico 2 has a pin
                         for it), draws what it draws while the computer sleeps, has no
                         serial number, and cannot be sent to its boot loader over USB.
