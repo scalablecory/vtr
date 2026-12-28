@@ -10,6 +10,7 @@ vtr_library(NAME pico2 KIND driver HEADER_ONLY
     usb-device)
 vtr_test(NAME pico2_usb_text_test SOURCES tests/pico2_usb_text_test.cpp
   DEPS pico2 usb-device i2s)
+vtr_test(NAME pico2_typing_test SOURCES tests/pico2_typing_test.cpp DEPS pico2 usb-device)
 vtr_test(NAME pico2_sound_test SOURCES tests/pico2_sound_test.cpp DEPS pico2 i2s random)
 vtr_test(NAME pico2_computer_test SOURCES tests/pico2_computer_test.cpp DEPS pico2 regs)
 vtr_test(NAME pico2_wires_test SOURCES tests/pico2_wires_test.cpp DEPS pico2 gpio i2c ti)

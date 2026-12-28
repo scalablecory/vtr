@@ -33,6 +33,11 @@
 // and that the computer did not ask for again, comes twice: after a reset of the bus, or when it
 // was taken back. So an empty packet goes after one that was taken back: the computer may drop it
 // for a repeated one, and the text after it arrives.
+//
+// **What the computer sends** is thrown away, until typing.hpp asks for it with listen_until().
+// Then a packet stays in the controller until it is wanted, and the computer waits with the next.
+// From then on each opening begins with a question of two bytes, which no terminal shows: a port
+// with its echo on sends them back, and with them all that the board says (typing.hpp).
 #pragma once
 
 #include <array>
@@ -40,6 +45,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vtr/time/time.hpp>
 #include <vtr/usb/cdc_descriptors.hpp>
 #include <vtr/usb_device/descriptors.hpp>
@@ -88,6 +94,12 @@ public:
   static constexpr time::duration taken_within = time::milliseconds(50);
   // Empty packets that are taken too soon after DTR fell, until no more is laid.
   static constexpr unsigned early_packets = 10;
+  // The question (above). Linux sends a control character back as '^' and a letter.
+  static constexpr std::string_view question = "\x01\x02", question_shown = "^A^B";
+  // An answer that has not begun so long after the computer took the question is none, for now.
+  static constexpr time::duration answered_within = time::milliseconds(100);
+  // The same for a computer that does not take the question: it takes no text either.
+  static constexpr time::duration asked_within = time::seconds(1);
 
   // The clock outlives it, and so do the texts of `who`.
   serial(const identity& who, time::clock_ref clock) noexcept
@@ -118,6 +130,41 @@ public:
     return reader_ == reader::there && !asleep_ &&
            (flying_ == packet::none || clock_.now() - sent_at_ < taken_within);
   }
+  static constexpr std::size_t kept = Kept;
+
+  // For typing.hpp only: what the computer sends.
+  //
+  // Somebody wants it until `end`; what comes later is thrown away. The first call begins to ask.
+  void listen_until(time::instant end) noexcept;
+  [[nodiscard]] bool listening() const noexcept { return clock_.now() < listens_until_; }
+  [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
+  // The packet that waits: its size, or 0. take() copies it, and lets the next one come.
+  [[nodiscard]] std::size_t waits() const noexcept { return waits_; }
+  void take(auto& cable, std::span<std::byte> out) noexcept;
+  // A port was opened or closed before the packet that waits: what came until then is another
+  // program's. `doubtful`: that may have been the board's own text, sent back.
+  struct border {
+    bool here = false, doubtful = false;
+  };
+  [[nodiscard]] border opened() const noexcept { return border_; }
+  void passed_border() noexcept { border_ = {}; }
+  // The question of this opening. While it is open, an echo may still come; while it is also not
+  // quiet, all that comes may be one. `after_text`: other text went out before it.
+  struct asking {
+    bool open = false, quiet = false, after_text = false;
+  };
+  [[nodiscard]] const asking& asked() const noexcept { return asked_; }
+  // Somebody types here. A question that the computer has not taken yet stays open.
+  void close_question() noexcept { asked_.open = to_ask_; }
+  // An echo came: nothing is heard until the port is opened again. True for the first time since
+  // the computer met the device.
+  bool deafen() noexcept;
+  // What was thrown away since the last call, and its last character.
+  struct gone {
+    bool any = false;
+    char last = '\n';
+  };
+  [[nodiscard]] gone take_gone() noexcept { return std::exchange(gone_, {}); }
 
   // For device.hpp only (device_function).
   [[nodiscard]] std::span<const std::byte> about() const noexcept { return about_; }
@@ -139,7 +186,7 @@ private:
     there,
   };
   // What the controller has for the computer. `knock` is the empty one.
-  enum class packet : std::uint8_t { none, knock, first, note, text };
+  enum class packet : std::uint8_t { none, knock, ask, first, note, text };
   using count = std::uint16_t; // positions in the ring; they count up and wrap
 
   [[nodiscard]] std::size_t size() const noexcept { return static_cast<count>(tail_ - head_); }
@@ -152,6 +199,9 @@ private:
   void taken(auto& cable) noexcept;
   // Whether the empty packet still has to be laid for one who may come.
   [[nodiscard]] bool may_come() const noexcept { return !port_closed_ || early_ < early_packets; }
+  void ask() noexcept;
+  void mark_border() noexcept;
+  void hear(auto& cable) noexcept;
   void send_next(auto& cable) noexcept;
   void send_note(auto& cable) noexcept;
   void send_first(auto& cable) noexcept;
@@ -181,6 +231,18 @@ private:
   std::uint8_t early_ = 0;   // then: the empty packets that were taken at once
   bool empty_first_ = false; // a packet was taken back, and none was sent since
   bool watching_ = false;    // the frames
+  // What the computer sends. `next_border_` is the one behind the packet that waits.
+  bool asks_ = false;      // listen_until() was called
+  bool to_ask_ = false;    // the question has to go out, or is flying
+  bool said_ = false;      // text went out since the port was opened
+  bool deaf_ = false;      // this opening's port sends back what it gets
+  bool told_deaf_ = false; // and one of this meeting did
+  std::uint8_t waits_ = 0; // the size of the packet that waits
+  border border_{}, next_border_{};
+  asking asked_{};
+  gone gone_{};
+  time::instant listens_until_{}; // the past: nobody wants it
+  time::instant asked_at_{};      // when it was to be asked, was taken, or something came since
   // The rate and so on that the computer has set (PSTN 1.2, table 17): 115,200 baud, 8 bits. It
   // means nothing on this cable, and a computer reads back what it wrote. A new one arrives in
   // the second.
