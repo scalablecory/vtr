@@ -239,7 +239,10 @@ task<void> start(exec::program& here) {
   co_await kitchen(here.loop(), typed);
 }
 
-int main() { exec::run(start); }
+int main() {
+  exec::run(start);
+  return end_of_output(); // 1 when a full disk did not take all of it
+}
 ```
 
 <!-- output: examples/sync_kitchen.out -->
@@ -371,7 +374,7 @@ $ sync_drive letter.txt
 Dear Ada,
 $ sync_drive gone.txt
 the drive does not answer
-vtr: the end of sync::workers (sync_drive.cpp:23) waits for a thread that is still at work, 3.0 seconds now, and the loop stands still meanwhile
+vtr: the end of sync::workers (sync_drive.cpp:24) waits for a thread that is still at work, 3.0 seconds now, and the loop stands still meanwhile
 ```
 
 The answer came after two seconds. But the read itself still hung, and a thread cannot be

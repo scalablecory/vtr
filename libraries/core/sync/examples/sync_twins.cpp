@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <vtr/core/output.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/exec/program.hpp>
 #include <vtr/exec/with_scope.hpp>
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
   }
   try {
     exec::run([&](exec::program& loop) { return look_through(loop, argv[1]); });
+    return end_of_output(); // 1 when a full disk did not take all of it
   } catch (const files::filesystem_error& failure) {
     std::puts(failure.what());
     return 1;

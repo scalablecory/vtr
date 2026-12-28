@@ -5,6 +5,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/exec/program.hpp>
 
 // guide: thread
@@ -24,5 +25,8 @@ task<void> start(exec::program& here) {
   co_await kitchen(here.loop(), typed);
 }
 
-int main() { exec::run(start); }
+int main() {
+  exec::run(start);
+  return end_of_output(); // 1 when a full disk did not take all of it
+}
 // guide: end

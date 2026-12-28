@@ -4,6 +4,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/exec/program.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/sync/workers.hpp>
@@ -34,6 +35,7 @@ int main(int argc, char** argv) {
   }
   try {
     exec::run([&](exec::program& here) { return show(here, argv[1]); });
+    return end_of_output(); // 1 when a full disk did not take all of it
   } catch (const std::exception& failure) {
     std::puts(failure.what());
     return 1;
