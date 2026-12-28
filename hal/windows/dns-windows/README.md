@@ -117,7 +117,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Verification
 
-- `dns_windows_test` (20 cases), on Windows (decision 0210 item 5), in the `windows-clang`
+- `dns_windows_test` (21 cases), on Windows (decision 0210 item 5), in the `windows-clang`
   preset, with settings and a hosts file of its own and two scripted servers on kernel
   sockets of the loopback: which source answers which name; suffixes, also those that end
   in `.local`; settings that change or are refused, with a watch that Windows grants,

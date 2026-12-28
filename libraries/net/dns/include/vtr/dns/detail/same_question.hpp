@@ -4,7 +4,13 @@
 // (RFC 5452 5), so a hundred of them would make it a hundred times as likely.
 //
 // When the one that asks ends without an answer for all (it was canceled, threw, or its frame was
-// destroyed), those that wait for it look again: the one that has waited longest asks anew.
+// destroyed), the question passes to the one that has waited longest, before anything else runs: a
+// lookup that begins then finds it taken and waits behind. So one that is patient is never
+// overtaken by those that come again and again with less patience, and nobody waits twice.
+//
+// That a server did not answer in time, or that this machine had no socket, says nothing to one
+// that has only just come. Such a failure is for those that have waited as long; the first of the
+// others asks anew.
 #pragma once
 
 #include <cstddef>
@@ -14,50 +20,91 @@
 #include <vtr/core/intrusive.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::dns::detail {
 
 class same_questions {
 public:
-  // A lookup that waits for what another one is told. `wake` is canceled when `told` is there, or
-  // when it has to look again, and is on no list then.
-  struct waiting : auto_unlink_hook {
-    explicit waiting(io::cancel_source& to_wake) noexcept : wake(&to_wake) {}
-    io::cancel_source* wake;
-    std::optional<result> told;
-  };
-  // The question of the lookup that asks. `host` outlives it, and all are gone before `of`.
-  class asked : public auto_unlink_hook {
+  // One that joined so little later than the asker began has waited as long as it.
+  static constexpr time::duration as_long = time::seconds(1);
+
+  // One lookup's part in a question: it asks, or it waits for the one that does. `host` outlives
+  // it, and all are gone before `of`.
+  class lookup : public auto_unlink_hook {
   public:
-    asked(same_questions& of, std::string_view host, std::uint16_t type) noexcept
-        : host_(host), type_(type), network_(of.network_) {
-      of.asked_.push_back(*this);
+    lookup(same_questions& of, std::string_view host, std::uint16_t type,
+           time::instant now) noexcept
+        : of_(&of), host_(host), type_(type), network_(of.network_), since_(now) {}
+    lookup(const lookup&) = delete;
+    lookup& operator=(const lookup&) = delete;
+    ~lookup() { pass_on(); }
+
+    // It asks from now on, and others may join it. Also for one that took the question over.
+    void asks(time::instant now) noexcept {
+      since_ = now;
+      if (!linked())
+        of_->asking_.push_back(*this);
     }
-    asked(const asked&) = delete;
-    asked& operator=(const asked&) = delete;
-    ~asked() { end(nullptr); }
-    void join(waiting& other) noexcept { others_.push_back(other); }
-    // Tells all who wait.
-    void tell(const result& found) noexcept { end(&found); }
+    // `other` waits for what this one is told. `wake` is canceled when it is told too, or has taken
+    // the question over.
+    void join(lookup& other, io::cancel_source& wake) noexcept {
+      other.wake_ = &wake;
+      others_.push_back(other);
+    }
+    // What the asker was told, for one that joined; none while it waits, and when it is to ask.
+    [[nodiscard]] const std::optional<result>& told() const noexcept { return told_; }
+    // Until when the servers' failure is remembered that ended the question before this lookup
+    // took it over: they are not to be asked before (RFC 9520 3.2). In the past without one.
+    [[nodiscard]] time::instant not_before() const noexcept { return not_before_; }
+
+    // Tells those that wait; for whom a failure says nothing, the question goes on.
+    void tell(const result& found, time::instant now) noexcept {
+      const bool for_all = found.code != status::timed_out && found.code != status::no_resources;
+      for (auto at = others_.begin(); at != others_.end();) {
+        lookup& each = *at;
+        ++at;
+        if (!for_all && each.since_ > since_ + as_long)
+          continue;
+        intrusive_list<lookup>::erase(each);
+        each.told_ = found;
+        each.wake_->request_cancel();
+      }
+      // One that is remembered for longer has happened again and again: it is told as it is.
+      if (found.expires <= now + as_long)
+        not_before_ = found.expires;
+      pass_on();
+    }
 
   private:
     friend class same_questions;
-    void end(const result* found) noexcept {
-      while (waiting* const each = others_.pop_front()) {
-        if (found != nullptr)
-          each->told = *found;
-        each->wake->request_cancel();
-      }
+    void pass_on() noexcept {
+      lookup* const heir = others_.pop_front();
+      if (heir == nullptr)
+        return;
+      while (lookup* const each = others_.pop_front())
+        heir->others_.push_back(*each);
+      heir->not_before_ = not_before_;
+      if (linked()) // no longer the one to join
+        intrusive_list<lookup>::erase(*this);
+      of_->asking_.push_back(*heir);
+      heir->wake_->request_cancel();
     }
+
+    same_questions* of_;
     std::string_view host_;
     std::uint16_t type_;
     std::uint32_t network_;
-    intrusive_list<waiting> others_;
+    time::instant since_;                             // it has asked, or waited
+    time::instant not_before_ = time::instant::min(); // passes on with the question
+    io::cancel_source* wake_ = nullptr;               // of one that joined
+    std::optional<result> told_;
+    intrusive_list<lookup> others_; // in the order that they came
   };
 
-  // The same question of another lookup; null when nobody asks it.
-  [[nodiscard]] asked* find(std::string_view host, std::uint16_t type) noexcept {
-    for (asked& each : asked_)
+  // The lookup that asks the same; null without one.
+  [[nodiscard]] lookup* find(std::string_view host, std::uint16_t type) noexcept {
+    for (lookup& each : asking_)
       if (each.type_ == type && each.network_ == network_ && same_name(each.host_, host))
         return &each;
     return nullptr;
@@ -79,7 +126,7 @@ private:
     return true;
   }
 
-  intrusive_list<asked> asked_;
+  intrusive_list<lookup> asking_;
   std::uint32_t network_ = 0; // counts other_network
 };
 

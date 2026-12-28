@@ -22,15 +22,36 @@ descriptors end somewhere too.
 ## Decision
 
 1. **Questions share ports**, in the resolvers that take their servers from the machine
-   (`dns::machine_resolver`: `net::resolver` and the two `system_resolver`s). While fewer
-   than 12 ports are open, a question gets one of its own; then it joins the one with the
-   fewest questions. 12 are a stack's 16 sockets less the 4 that a `net::machine` needs,
-   and `net::resolver` does the same sum with the number that the program has set.
-2. **What a forger has to guess stays the same.** Port and ID of each question are drawn
+   (`dns::machine_resolver`: `net::resolver` and the two `system_resolver`s). Never more
+   than 12 are open, which are a stack's 16 sockets less the 4 that a `net::machine`
+   needs; `net::resolver` does the same sum with the number that the program has set. A
+   port is to one server. It takes questions for a youth `t` and closes with its last one,
+   which lasts 10 s at most (three waits). Each of `s` servers has `r` ports in reserve,
+   and a port of the reserve is opened only when its server has no young one. So they
+   begin `t` apart, and with `t` = 10 s / (`r` - 1) the first has closed when the last
+   grows old. The ports beyond `s` times `r` are for whoever comes, one for each question;
+   after those a question joins the young port with the fewest.
+
+   | ports, servers | for whoever comes | reserve of each | a port takes questions for |
+   |---|---|---|---|
+   | 12, 1 | 6 | 6 | 2 s |
+   | 12, 2 | 2 | 5 | 2.5 s |
+   | 12, 3 | 3 | 3 | 5 s |
+   | 4, 1 | 0 | 4 | 3.4 s |
+   | 2, 1 | 0 | 2 | 10 s |
+
+   A system may give fewer sockets than that. Then the youngest port takes questions
+   alone until the others have closed: 12 s at most, with 4 sockets and one server. **With
+   fewer than two sockets for each server there is no bound**, and questions to two
+   servers may share a port: the lookup is worth more than the port.
+2. **What a forger has to guess for one question stays the same.** Port and ID are drawn
    at random, an answer counts for the one question that it repeats, and two questions on
-   one port to one server never have the same ID. What gets worse: who has found out one
-   port needs only the ID, for each question on it. So a port takes questions for 2 s
-   only.
+   one port to one server never have the same ID. Three things get worse:
+   - Who has found out one port needs only the ID, one of 65,536, for each question on it.
+     Hence the short youth, and the port that no other server learns.
+   - A port stands open before the question that he waits for: he can look for it before
+     he makes somebody ask, for as long as the port takes questions.
+   - A crowd's questions are on fewer ports, so what he finds is worth more.
 3. **One lookup reads a port for all on it.** When it ends (answered, canceled, by an
    exception, or because its frame is destroyed) the next one reads. There is no task in
    the background that would have to be started, stopped and waited for.
@@ -38,12 +59,19 @@ descriptors end somewhere too.
    is about, and anybody can forge one.
 5. **One question for one name and type**, whose answer all get who want it meanwhile. A
    hundred identical questions make a forged answer a hundred times as likely (RFC 5452
-   5). When the lookup that asks goes without an answer, the one that has waited longest
-   asks anew. What it has waited is lost to it: the alternative, to hand the open question
-   over, needs a question that belongs to no lookup.
+   5). When the lookup that asks goes without an answer, the question passes to the one
+   that has waited longest, before anything else runs. So a program that asks again and
+   again with less patience than the server needs stands behind it, and nobody waits
+   twice. It asks anew, and what it has waited is lost to it: the alternative, to hand the
+   open question over with its port and ID, needs a question that belongs to no lookup.
+   That a server was silent, or a socket missing, is told only to those that have waited
+   as long, but for a second. The first of the others asks anew after the second for which
+   RFC 9520 3.2 wants the failure remembered. One that has happened again and is
+   remembered for longer is told to all, as it is to a lookup that begins then.
 6. **A pace: 64 questions at once, then one each 0.5 ms**, first askings and repeated ones
    in one line. That is a rate and not a resource, so 0124 does not forbid the wait: it
-   ends at a known time. A lookup that goes meanwhile has used nothing.
+   ends at a known time. A lookup that goes meanwhile has used nothing. One that stands in
+   the line to ask again listens, and does not ask when its answer comes.
 7. **`dns::resolver` alone has none of this**: no byte and no branch.
 
 ## Alternatives, with numbers
@@ -77,7 +105,24 @@ so together. 64 and 0.5 ms are chosen on the careful side of these: `dnsmasq`, t
 server of many routers, takes 150 questions at once unless it is told otherwise (its
 manual, `--dns-forward-max`). It was not measured against a real router.
 
+Without the rule of item 1 (a question took a port of its own while fewer than 12 *young*
+ones were open), 5 slow names a second, 16 sockets, on the simulated network:
+
+| | without | with |
+|---|---|---|
+| the longest that a port took questions | 118 s | 1.8 s |
+| sockets that lookups held | 16 of 16 | 11 |
+| ports that two servers saw, of all | 12 of 24 | 0 of 4 |
+| a lookup beside one that asks again each second, server takes 1.2 s | never, in 120 s | 2.1 s |
+
+The price: twelve questions at once had a port each, and now the first six have.
+
 ## Not done
+
+- A datagram that io_uring has taken for a receive whose task is destroyed is lost, though
+  it may be the answer of another lookup, which asks again after 2 s. A cancel token does
+  not have that. On IOCP none was lost. To mend it the receive would have to belong to the
+  port.
 
 - The TCP connections for truncated answers have no pace of their own.
 - A lookup that is started behind a thousand others waits its turn, 0.47 s, though it may
@@ -87,5 +132,11 @@ manual, `--dns-forward-max`). It was not measured against a real router.
 
 - `libraries/net/dns/tests/dns_shared_ports_test.cpp`: each lookup of a crowd compared
   with the same one on a port of its own, end and nanosecond.
+- `libraries/net/dns/tests/dns_crowd_ports_test.cpp`: the bounds of item 1 over three
+  minutes of silent servers, with 16, 8 and 4 sockets and one to three servers.
+- `libraries/net/dns/tests/dns_crowd_model_test.cpp`: two minutes of names that many want,
+  at random, with the pace and 16 sockets, against what their servers say.
+- `hal/linux/dns-linux/tests/dns_linux_dropped_test.cpp` and `dns_windows_test`: the task
+  that reads destroyed, on the systems' own sockets.
 - `libraries/net/dns/tests/dns_pace_test.cpp`, `dns_crowd_test.cpp` beside it, and
   `libraries/net/net-config/tests/net_config_machine_crowd.cpp`.

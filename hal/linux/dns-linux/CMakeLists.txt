@@ -7,6 +7,8 @@ vtr_library(NAME dns-linux KIND hosted
   SOURCES src/system_resolver.cpp)
 # Each sets up a ring, and names uring for that: none is registered where there is no io_uring.
 vtr_test(NAME dns_linux_test SOURCES tests/dns_linux_test.cpp DEPS dns-linux uring)
+vtr_test(NAME dns_linux_dropped_test SOURCES tests/dns_linux_dropped_test.cpp
+  DEPS dns-linux uring)
 vtr_test(NAME dns_linux_search_test SOURCES tests/dns_linux_search_test.cpp DEPS dns-linux uring)
 vtr_test(NAME dns_linux_family_test SOURCES tests/dns_linux_family_test.cpp DEPS dns-linux uring)
 # In a network namespace of its own, with a small DNS server: no question leaves the machine.

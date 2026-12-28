@@ -95,7 +95,8 @@ protected:
   };
 
   // `timers` outlives this. An answer over TCP has to fit into `buffer_size` bytes; over UDP it
-  // is 512 at most. Each of `most_ports` ports takes one question before two share one.
+  // is 512 at most. Its lookups never have more than `most_ports` UDP sockets open; with fewer
+  // than two for each server a port may take questions without end (detail/shared_ports.hpp).
   machine_resolver(Timers& timers, Sockets sockets, Streams streams, const random::key& seed,
                    std::uint32_t buffer_size, std::size_t most_ports = detail::usual_ports)
       : timers_(&timers), sockets_(std::move(sockets), timers, most_ports),
@@ -119,6 +120,7 @@ protected:
     std::ranges::copy(now, servers_.begin());
     server_count_ = now.size();
     questions_.other_network();
+    sockets_.share_among(server_count_);
     resolver_.set_servers(servers());
   }
 
@@ -147,31 +149,37 @@ protected:
 
 private:
   vtr::task<result> ask_alone(const host_text& host, std::uint16_t type, io::cancel_token stop) {
-    detail::same_questions::asked mine(questions_, host.view(), type);
+    detail::same_questions::lookup mine(questions_, host.view(), type, now());
+    mine.asks(now());
     const result found = co_await resolver_.resolve(host.c_str(), type, stop);
     if (found.code != status::canceled)
-      mine.tell(found);
+      mine.tell(found, now());
     co_return found;
   }
-  // When the other lookup ends without an answer, this one asks in its place, unless one has
-  // begun to that waited longer.
+  // When the other lookup ends without an answer for this one, the question may pass to it.
   vtr::task<result> ask_with_another(const host_text& host, std::uint16_t type,
                                      io::cancel_token stop) {
-    while (detail::same_questions::asked* const other = questions_.find(host.view(), type)) {
+    detail::same_questions::lookup mine(questions_, host.view(), type, now());
+    {
       io::linked_cancel_source wake(stop);
-      detail::same_questions::waiting here(wake.source());
-      other->join(here);
+      questions_.find(host.view(), type)->join(mine, wake.source());
       co_await io::pause_until(*timers_, time::instant::max(), wake.token());
-      if (here.told)
-        co_return *here.told;
-      if (stop.requested()) {
-        result given_up;
-        given_up.type = type;
-        given_up.code = status::canceled;
-        co_return given_up;
-      }
     }
-    co_return co_await ask_alone(host, type, stop);
+    if (mine.told())
+      co_return *mine.told();
+    if (now() < mine.not_before() && !stop.requested())
+      co_await io::pause_until(*timers_, mine.not_before(), stop);
+    if (stop.requested()) {
+      result given_up;
+      given_up.type = type;
+      given_up.code = status::canceled;
+      co_return given_up;
+    }
+    mine.asks(now());
+    const result found = co_await resolver_.resolve(host.c_str(), type, stop);
+    if (found.code != status::canceled)
+      mine.tell(found, now());
+    co_return found;
   }
 
   Timers* timers_;

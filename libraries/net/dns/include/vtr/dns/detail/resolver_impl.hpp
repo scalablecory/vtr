@@ -152,6 +152,27 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
+vtr::task<void> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::listen_in_line(
+    socket_type& place, time::instant until, io::linked_cancel_source& wake)
+  requires shares_ports
+{
+  if (place.may_receive()) {
+    vtr::lease into = pool_->try_acquire();
+    if (!into.empty()) {
+      typename Timers::deadline end(*timers_, wake.source(), until);
+      if (place.keep(co_await place.receive_from(std::move(into), wake.token())))
+        co_return;
+    }
+    place.rest(); // it cannot read: another one may
+    co_await io::pause_until(*timers_, until, wake.token());
+  } else {
+    const typename socket_type::waiting turn(place, wake.source());
+    co_await io::pause_until(*timers_, until, wake.token());
+  }
+}
+
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams, class Order>
 template <class W>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& last, endpoint server,
                                                                    const name& q,
@@ -162,17 +183,27 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
   attempt a;
   if constexpr (shares_ports) { // many lookups send through it: not all in one instant
     typename Sockets::turn_to_ask turn(sockets_->line());
-    while (!turn.may_leave(timers_->now())) {
-      io::linked_cancel_source src(stop);
-      const typename Sockets::turn_to_ask::waiting here(turn, src.source());
-      co_await io::pause_until(*timers_, turn.wait_until(), src.token());
+    const bool again = last.socket && last.to == server;
+    // An answer to the first asking may still come, and then there is nothing to ask again.
+    while (!(again && last.socket->has_answer()) && !turn.may_leave(timers_->now())) {
       if (stop.requested())
         co_return a;
+      io::linked_cancel_source src(stop);
+      const typename Sockets::turn_to_ask::waiting here(turn, src.source());
+      if (again)
+        co_await listen_in_line(*last.socket, turn.wait_until(), src);
+      else
+        co_await io::pause_until(*timers_, turn.wait_until(), src.token());
     }
   }
   if (!last.socket || !(last.to == server)) {
     last.socket.reset(); // before the next is taken: a lookup needs one at a time
-    auto opened = sockets_->open();
+    auto opened = [&] {
+      if constexpr (shares_ports)
+        return sockets_->open(server);
+      else
+        return sockets_->open();
+    }();
     if (!opened) {
       ++stats_.no_socket;
       a.kind = outcome::no_resources;
@@ -187,34 +218,37 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     else
       last.id = static_cast<std::uint16_t>(rng_.next32());
   }
-  vtr::lease l = pool_->try_acquire();
-  if (l.empty()) {
-    ++stats_.no_buffer;
-    a.kind = outcome::no_resources;
-    co_return a;
-  }
-  const std::size_t n = build_query(l.spare(), last.id, q, type);
-  if (n == 0) {
-    a.kind = outcome::failure;
-    co_return a;
-  }
-  l.commit(static_cast<std::uint32_t>(n));
   const time::instant sent = timers_->now();
   const time::instant until = sent + wait;
-  auto asked = co_await last.socket->send_to(std::move(l), server, stop);
-  asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
-  // Any other failure to send is a query lost on its way: a wait bounds it.
-  if (!asked.status && ran_short(asked.status.error())) {
-    a.kind = outcome::no_resources;
-    co_return a;
+  if (!answer_is_here(last)) {
+    vtr::lease l = pool_->try_acquire();
+    if (l.empty()) {
+      ++stats_.no_buffer;
+      a.kind = outcome::no_resources;
+      co_return a;
+    }
+    const std::size_t n = build_query(l.spare(), last.id, q, type);
+    if (n == 0) {
+      a.kind = outcome::failure;
+      co_return a;
+    }
+    l.commit(static_cast<std::uint32_t>(n));
+    auto asked = co_await last.socket->send_to(std::move(l), server, stop);
+    asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
+    // Any other failure to send is a query lost on its way: a wait bounds it.
+    if (!asked.status && ran_short(asked.status.error())) {
+      a.kind = outcome::no_resources;
+      co_return a;
+    }
+    a.asked = asked.status.has_value();
+    if (!a.asked) // the lookup has another server to ask meanwhile, or waits
+      co_return a;
   }
-  a.asked = asked.status.has_value();
-  if (!a.asked) // the lookup has another server to ask meanwhile, or waits
-    co_return a;
   if constexpr (watches<W>) // a lookup that follows its waits (decision 0244 amendment A4)
     watch->waiting(lookup_wait<endpoint>{
         .what = lookup_wait<endpoint>::on::answer, .server = server, .until = until});
-  while (!stop.requested() && timers_->now() < until) {
+  // One that another lookup has read counts, also in the moment in which the time ends.
+  while (answer_is_here(last) || (!stop.requested() && timers_->now() < until)) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);
     if constexpr (shares_ports) { // another lookup may read for this one too

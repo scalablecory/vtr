@@ -1,0 +1,167 @@
+// The ports and the pace of many lookups through one machine_resolver when servers are slow and
+// sockets few: how old a port is that still takes questions, how many are open, who learns of
+// them, and what a question does while it stands in line to be asked again.
+#include "crowd.hpp"
+
+using namespace crowds;
+
+namespace {
+constexpr auto silent = dns::testing::server_script::reply::silent;
+
+// Five names a second for three minutes, and forty more at once each twenty seconds, of `servers`
+// that say nothing.
+task<void> slow_minutes(crowd& in, std::size_t servers) {
+  const std::array all{server, nobody, third};
+  in.names.take_servers(std::span(all).first(servers));
+  int next = 0;
+  for (int i = 0; i < 900; ++i) {
+    for (int k = 0; k < (i % 100 == 50 ? 40 : 1); ++k)
+      in.start(std::format("name{}.test", next++));
+    (void)co_await in.bench.loop.sleep_for(milliseconds(200));
+  }
+  (void)co_await in.bench.loop.sleep_for(seconds(40));
+}
+struct scarcity {
+  std::size_t sockets, ports, servers;
+  duration oldest; // a port that takes a question is younger
+};
+} // namespace
+
+TEST_CASE("dns crowd: under slow servers for minutes no port takes questions for long, and there "
+          "is always a socket for the rest") {
+  // The questions' way to the server and the pace are in the last 100 ms of each bound.
+  for (const scarcity& now : {
+           scarcity{16, 12, 1, milliseconds(2100)},
+           scarcity{1000, 12, 1, milliseconds(2100)},
+           scarcity{16, 12, 2, milliseconds(2600)},
+           scarcity{16, 12, 3, milliseconds(5100)},
+           scarcity{8, 4, 1, milliseconds(3440)},
+           scarcity{4, 12, 1, milliseconds(12100)}, // fewer than it was told
+           scarcity{4, 2, 1, milliseconds(10100)},
+       }) {
+    crowd in(now.ports);
+    in.sockets.limit = now.sockets;
+    in.script.mode = silent;
+    in.start_server(nobody);
+    in.start_server(third);
+    in.run(slow_minutes(in, now.servers));
+    CHECK(in.sockets.most_open <= now.ports);
+    CHECK(in.oldest_port_joined() < now.oldest);
+    CHECK_EQ(in.ports_seen_by_two(), 0u);
+    CHECK_EQ(in.sockets.open_now, 0u);
+    // Nobody was refused for it.
+    for (const ending& each : in.ends)
+      CHECK(each.code == status::timed_out);
+  }
+}
+
+TEST_CASE("dns crowd: with a single socket the questions to two servers share its port, and all "
+          "are answered") {
+  crowd in(1);
+  in.start_server(nobody);
+  in.react = [](const seen_query& query) {
+    reaction how;
+    how.script.any_other = address;
+    how.script.mode = query.to == server ? silent : how.script.mode;
+    how.delay = milliseconds(300);
+    return how;
+  };
+  in.run([](crowd& on) -> task<void> {
+    const std::array both{server, nobody};
+    on.names.take_servers(both);
+    for (int i = 0; i < 40; ++i) {
+      on.start(std::format("name{}.test", i));
+      (void)co_await on.bench.loop.sleep_for(milliseconds(100));
+    }
+    (void)co_await on.bench.loop.sleep_for(seconds(20));
+  }(in));
+  CHECK_EQ(in.found(), 40u);
+  CHECK_EQ(in.sockets.most_open, 1u);
+  CHECK(in.ports_seen_by_two() > 0);
+}
+
+TEST_CASE("dns crowd: a question that stands in line to be asked again takes the answer that comes "
+          "meanwhile, and is not asked again") {
+  crowd in(12);
+  in.delay = milliseconds(2100);
+  in.run([](crowd& on) -> task<void> {
+    for (int i = 0; i < 20; ++i)
+      on.start(std::format("early{}.test", i));
+    (void)co_await on.bench.loop.sleep_for(milliseconds(1990));
+    for (int i = 0; i < 1000; ++i) // the line is half a second long when the first ask again
+      on.start(std::format("late{}.test", i));
+    (void)co_await on.bench.loop.sleep_for(seconds(20));
+  }(in));
+  CHECK_EQ(in.found(), 1020u);
+  for (std::size_t i = 0; i < 20; ++i)
+    CHECK(in.ends[i].took == milliseconds(2102));
+  CHECK_EQ(std::ranges::count_if(in.queries,
+                                 [](const seen_query& each) { return each.name.starts_with('e'); }),
+           20);
+}
+
+TEST_CASE("dns crowd: an answer that another lookup has read counts, though the time ends in the "
+          "same moment") {
+  crowd in(1);
+  in.run([](crowd& on) -> task<void> {
+    std::vector<io::cancel_source> ends(10);
+    for (std::size_t i = 0; i < ends.size(); ++i)
+      on.start(std::format("name{}.test", i), ends[i].token());
+    // One of them reads all ten answers in one go, and the others have not run since.
+    (void)co_await on.bench.loop.sleep_for(milliseconds(12));
+    while (on.names.stats().answers == 0)
+      co_await on.bench.loop.yield();
+    CHECK(on.found() < 5);
+    for (io::cancel_source& each : ends)
+      each.request_cancel();
+    (void)co_await on.bench.loop.sleep_for(seconds(1));
+  }(in));
+  CHECK_EQ(in.found(), 10u);
+}
+
+TEST_CASE("dns crowd: an answer with a question's ID and another name takes nobody's place, and a "
+          "second answer does not replace the first") {
+  for (const bool forged : {false, true}) {
+    crowd in;
+    in.forged_first = forged;
+    in.another_after = !forged;
+    in.run([](crowd& on) -> task<void> {
+      for (int i = 0; i < 10; ++i)
+        on.start(std::format("name{}.test", i));
+      (void)co_await on.bench.loop.sleep_for(seconds(20));
+    }(in));
+    CHECK_EQ(in.found(), 10u);
+    for (const ending& each : in.ends)
+      CHECK(each.took == milliseconds(12));
+  }
+}
+
+TEST_CASE("dns crowd: a lookup whose question cannot leave lets the others on its port read") {
+  crowd in;
+  in.delay = milliseconds(2500);
+  in.run([](crowd& on) -> task<void> {
+    on.start("first.test");
+    (void)co_await on.bench.loop.sleep_for(milliseconds(1));
+    on.start("second.test");
+    (void)co_await on.bench.loop.sleep_for(seconds(1));
+    // The second asking of the first one, which reads. It then waits for as long as it would for
+    // an answer.
+    on.sockets.sends_that_fail = 1;
+    (void)co_await on.bench.loop.sleep_for(seconds(20));
+  }(in));
+  CHECK_EQ(in.found(), 2u);
+  CHECK(in.ends[0].took == seconds(6));
+  CHECK(in.ends[1].took == milliseconds(2502));
+}
+
+TEST_CASE("dns crowd: a socket that reports refused datagrams without end is given up") {
+  crowd in;
+  in.sockets.always_reports = true;
+  in.run([](crowd& on) -> task<void> {
+    on.start("www.test");
+    (void)co_await on.bench.loop.sleep_for(seconds(20));
+  }(in));
+  CHECK(in.ends[0].code == status::timed_out);
+  CHECK(in.sockets.reports >= 3u * 100);
+  CHECK(in.sockets.reports <= 3u * 101);
+}

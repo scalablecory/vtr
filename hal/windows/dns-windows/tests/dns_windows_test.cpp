@@ -15,6 +15,7 @@
 #include <vector>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/system_resolver.hpp>
+#include <vtr/dns/testing/dropped_readers.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/iphelper/testing/made_up_registry.hpp>
@@ -568,6 +569,24 @@ TEST_CASE("dns windows: IPv4 sockets ask the servers where no IPv6 one can be op
   exec::run(t.loop, look_with(asked, &found), t.port);
   CHECK_EQ(found->code, status::ok);
   CHECK(found->v4(0) == found_at(10));
+}
+
+TEST_CASE(
+    "dns windows: when the task of a lookup that reads for others is destroyed as their answers "
+    "come, all are found, and one of each port asks again at most") {
+  lab t;
+  system_now.names.servers = {io::ipv6_address::mapped(t.address(2))};
+  auto server = iocp::udp_socket::bind(t.port, {t.address(2), dns::server_port});
+  for (int turns = 0; turns < 8; ++turns) {
+    dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+    dns::testing::dropped_readers seen;
+    exec::run(t.loop, dns::testing::drop_the_readers(t.loop, asked, server, turns, seen), t.port);
+    std::printf("after %d turns: %zu found at once, %zu asked again\n", turns, seen.at_once,
+                seen.asked_again);
+    CHECK_EQ(seen.found, 12u);
+    CHECK_EQ(seen.asked_again, 12 - seen.at_once);
+    CHECK(seen.asked_again <= 6u);
+  }
 }
 
 TEST_CASE("dns windows: on this system's own settings it has its servers and suffixes, and knows "

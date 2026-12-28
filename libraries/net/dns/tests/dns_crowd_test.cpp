@@ -1,250 +1,14 @@
 // Many lookups through one machine_resolver, when something goes wrong for one of them: with the
 // port that it shares, or with the question that others wait for. (That they come out as they
-// would alone is dns_shared_ports_test, and when their questions leave dns_pace_test.)
-#include <algorithm>
-#include <coroutine>
-#include <cstdint>
-#include <cstring>
-#include <format>
-#include <map>
-#include <optional>
-#include <set>
-#include <span>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
-#include <vtr/core/endian.hpp>
-#include <vtr/dns/detail/shared_ports.hpp>
-#include <vtr/dns/machine_resolver.hpp>
-#include <vtr/dns/testing/server.hpp>
-#include <vtr/io/testing/failing.hpp>
-#include <vtr/pools/paged_buffer_pool.hpp>
-#include <vtr/sim/devices.hpp>
-#include <vtr/sim/test_bench.hpp>
-#include <vtr/testing/testing.hpp>
+// would alone is dns_shared_ports_test, when their questions leave dns_pace_test, how old their
+// ports grow dns_crowd_ports_test.cpp, and all of it at random dns_crowd_model_test.cpp.)
+#include "crowd.hpp"
 
-using namespace vtr;
-using namespace vtr::time;
-using dns::status;
+#include <vtr/dns/detail/shared_ports.hpp>
+
+using namespace crowds;
 
 namespace {
-constexpr io::ipv4_endpoint server{io::ipv4_address::from_octets(10, 0, 1, 1), 53};
-constexpr io::ipv4_endpoint nobody{io::ipv4_address::from_octets(10, 0, 1, 2), 53};
-constexpr auto address = io::ipv4_address::from_octets(192, 0, 2, 7);
-
-struct receive_failed {};
-// What the sockets do, and how many were opened.
-struct sockets_script {
-  std::size_t limit = 100, open_now = 0, opened = 0;
-  int throws = 0; // so many receives that have waited end so
-  int fails = 0;  // and so many with `failure`
-  io::error failure = io::error::closed;
-};
-// Sockets of a simulated network, whose receives can be made to fail.
-struct scripted_sockets {
-  class socket_type {
-    using plain = sim::legacy::datagram_socket;
-    using operation =
-        decltype(std::declval<plain&>().receive_from(vtr::lease(), io::cancel_token()));
-
-  public:
-    using endpoint_type = io::ipv4_endpoint;
-    socket_type(plain from, sockets_script& of) : socket_(std::move(from)), of_(&of) {
-      ++of.opened;
-      ++of.open_now;
-    }
-    socket_type(socket_type&& from) noexcept
-        : socket_(std::move(from.socket_)), of_(std::exchange(from.of_, nullptr)) {}
-    socket_type& operator=(socket_type&&) = delete;
-    ~socket_type() {
-      if (of_ != nullptr)
-        --of_->open_now;
-    }
-    struct reading {
-      sockets_script* of;
-      operation read;
-      bool await_ready() noexcept { return read.await_ready(); }
-      auto await_suspend(std::coroutine_handle<> who) noexcept { return read.await_suspend(who); }
-      auto await_resume() {
-        auto got = read.await_resume();
-        if (got.status && of->throws > 0) {
-          --of->throws;
-          throw receive_failed{};
-        }
-        if (got.status && of->fails > 0) {
-          --of->fails;
-          got.status = std::unexpected(of->failure);
-        }
-        return got;
-      }
-    };
-    reading receive_from(vtr::lease buffer, io::cancel_token stop = {}) {
-      return {of_, socket_.receive_from(std::move(buffer), stop)};
-    }
-    auto send_to(vtr::lease buffer, io::ipv4_endpoint to, io::cancel_token stop = {}) {
-      return socket_.send_to(std::move(buffer), to, stop);
-    }
-    [[nodiscard]] io::ipv4_endpoint local_endpoint() const { return socket_.local_endpoint(); }
-
-  private:
-    plain socket_;
-    sockets_script* of_;
-  };
-  io::result<socket_type> open() {
-    if (of->open_now >= of->limit)
-      return std::unexpected(io::error::no_descriptors);
-    auto made = socket_type(*sim::legacy::datagram_socket::bind(
-                                *network, {io::ipv4_address::from_octets(10, 0, 0, 1), 0}),
-                            *of);
-    return made;
-  }
-  sim::datagram_network* network;
-  sockets_script* of;
-};
-
-// Connections to a server that answers over TCP at once.
-struct tcp_script {
-  unsigned connects = 0;
-  int throws = 0; // so many connects end so
-};
-struct tcp_server {
-  using endpoint_type = io::ipv4_endpoint;
-  using done = io::testing::ready<io::completion<std::size_t>>;
-  struct stream_type {
-    std::vector<std::byte> query{};
-    done write(vtr::lease buffer, io::cancel_token = {},
-               io::write_option = io::write_option::none) {
-      const auto bytes = buffer.bytes();
-      query.insert(query.end(), bytes.begin(), bytes.end());
-      return {{bytes.size(), std::move(buffer)}};
-    }
-    done read(vtr::lease buffer, io::cancel_token = {}) {
-      dns::reader in(std::span<const std::byte>(query).subspan(2));
-      const auto header = in.read_header();
-      dns::reader::question of;
-      REQUIRE(header && in.read_question(of));
-      dns::testing::server_script script;
-      script.any_other = address;
-      const std::size_t size =
-          dns::testing::build_reply(script, header->id, of, buffer.spare().subspan(2));
-      store_be16(buffer.spare().data(), static_cast<std::uint16_t>(size));
-      buffer.commit(static_cast<std::uint32_t>(size + 2));
-      return {{size + 2, std::move(buffer)}};
-    }
-    io::result<void> shutdown_write() { return {}; }
-    void close() noexcept {}
-  };
-  io::testing::ready<io::result<stream_type>> connect(endpoint_type, io::cancel_token) {
-    ++plan->connects;
-    if (plan->throws > 0) {
-      --plan->throws;
-      throw receive_failed{};
-    }
-    return {stream_type{}};
-  }
-  tcp_script* plan;
-};
-static_assert(dns::stream_source<tcp_server>);
-
-struct resolver : dns::machine_resolver<scripted_sockets, tcp_server, exec::executor> {
-  using base = dns::machine_resolver<scripted_sockets, tcp_server, exec::executor>;
-  resolver(exec::executor& loop, scripted_sockets from, tcp_server tcp, std::size_t ports)
-      : base(loop, from, tcp, {1, 2}, 2048, ports) {}
-  task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop) {
-    const counted mine(*this);
-    co_return co_await ask(host, type, stop);
-  }
-  using base::take_servers;
-};
-
-struct seen_query {
-  std::uint16_t port, id;
-  std::string name;
-  std::uint16_t type;
-  instant at;
-};
-struct ending {
-  std::optional<status> code; // none while it runs, and when it threw
-  bool threw = false;
-  io::ipv4_address found;
-  duration took{};
-};
-
-// A machine with a resolver, and a name server 1 ms away that takes `delay` for an answer.
-struct crowd {
-  explicit crowd(std::size_t ports = 1) : most_ports(ports) {
-    bench.network().config().latency = milliseconds(1);
-    bench.network().config().refuse_unbound = true;
-    script.any_other = address;
-    names.take_servers(std::span(&server, 1));
-    bench.start("server", serve(*this));
-  }
-  void run(task<void> work) { bench.run(std::move(work)); }
-
-  static task<void> reply(crowd& in, sim::legacy::datagram_socket& socket, std::uint16_t id,
-                          dns::reader::question of, io::ipv4_endpoint to) {
-    co_await io::pause_until(in.bench.loop, in.bench.loop.now() + in.delay, in.bench.closing());
-    auto out = in.buffers.try_acquire();
-    out.commit(
-        static_cast<std::uint32_t>(dns::testing::build_reply(in.script, id, of, out.spare())));
-    (void)co_await socket.send_to(std::move(out), to);
-  }
-  static task<void> serve(crowd& in) {
-    auto socket = sim::legacy::datagram_socket::bind(in.bench.network(), server);
-    REQUIRE(socket);
-    while (!in.bench.closing().requested()) {
-      const auto got = co_await socket->receive_from(in.buffers.try_acquire(), in.bench.closing());
-      if (!got.status)
-        continue;
-      dns::reader read(got.buffer.bytes());
-      const auto header = read.read_header();
-      dns::reader::question of;
-      REQUIRE(header && read.read_question(of));
-      // The first label of its name, behind the byte that is its length.
-      const std::string label(reinterpret_cast<const char*>(of.qname.bytes) + 1, of.qname.bytes[0]);
-      in.queries.push_back(
-          {got.status->source.port(), header->id, label, of.type, in.bench.loop.now()});
-      if (in.script.mode != dns::testing::server_script::reply::silent)
-        in.bench.loop.spawn(reply(in, *socket, header->id, of, got.status->source));
-    }
-  }
-  // Starts a lookup whose end is in `ends` at the same place.
-  static task<void> look(crowd& in, std::string name, std::size_t at, io::cancel_token stop,
-                         dns::family kind) {
-    const instant from = in.bench.loop.now();
-    bool threw = false;
-    dns::result found;
-    try {
-      found = co_await in.names.resolve(name, kind, stop);
-    } catch (const receive_failed&) {
-      threw = true;
-    }
-    in.ends[at] = {threw ? std::nullopt : std::optional(found.code), threw, found.v4(0),
-                   in.bench.loop.now() - from};
-  }
-  std::size_t start(std::string name, io::cancel_token stop = {},
-                    dns::family kind = dns::family::ipv4) {
-    ends.push_back({});
-    bench.loop.spawn(look(*this, std::move(name), ends.size() - 1, stop, kind));
-    return ends.size() - 1;
-  }
-  [[nodiscard]] std::size_t found() const {
-    return static_cast<std::size_t>(std::ranges::count_if(
-        ends, [](const ending& each) { return each.code == status::ok && each.found == address; }));
-  }
-
-  std::size_t most_ports;
-  paged_buffer_pool<> buffers{2048};
-  dns::testing::server_script script;
-  duration delay = milliseconds(10);
-  std::vector<seen_query> queries;
-  std::vector<ending> ends;
-  sockets_script sockets;
-  tcp_script tcp;
-  sim::test_bench bench;
-  resolver names{bench.loop, {&bench.network(), &sockets}, {&tcp}, most_ports};
-};
 task<void> all_ten_and(crowd& in, duration wait) {
   for (int i = 0; i < 10; ++i)
     in.start(std::format("name{}.test", i));
@@ -280,6 +44,17 @@ struct repeating {
   std::uint32_t next32() noexcept { return calls++ / 2; }
   std::uint32_t calls = 0;
 };
+
+// A program that asks for a name again at once whenever its short time is over.
+task<void> ask_again_and_again(crowd& in, std::string name, duration limit, io::cancel_token stop,
+                               int& rounds) {
+  while (!stop.requested()) {
+    const auto got = co_await in.names.resolve(name, dns::family::ipv4, limit, stop);
+    ++rounds;
+    if (got.code == status::ok)
+      break;
+  }
+}
 } // namespace
 
 TEST_CASE(
@@ -291,9 +66,9 @@ TEST_CASE(
   dns::name name;
   REQUIRE(name.assign("www.test"));
   repeating random;
-  auto first = places.open();
-  auto second = places.open();
-  auto elsewhere = places.open();
+  auto first = places.open(server);
+  auto second = places.open(server);
+  auto elsewhere = places.open(nobody);
   REQUIRE(first && second && elsewhere);
   CHECK_EQ(in.sockets.opened, 1u);
   CHECK_EQ(first->ask_as(random, server, name, dns::type_a), 0u);
@@ -349,28 +124,6 @@ TEST_CASE("dns crowd: without any socket a lookup ends at once, and with one all
       CHECK(each.took <= (limit == 0 ? duration{} : milliseconds(12)));
     }
   }
-}
-
-TEST_CASE("dns crowd: while new lookups always come, a port takes them for two seconds and then "
-          "closes") {
-  crowd in;
-  in.delay = milliseconds(500);
-  in.run([](crowd& on) -> task<void> {
-    for (int i = 0; i < 300; ++i) {
-      on.start(std::format("name{}.test", i));
-      (void)co_await on.bench.loop.sleep_for(milliseconds(100));
-    }
-    CHECK(on.sockets.open_now <= 2);
-    (void)co_await on.bench.loop.sleep_for(seconds(5));
-  }(in));
-  CHECK_EQ(in.found(), 300u);
-  CHECK_EQ(in.sockets.open_now, 0u);
-  CHECK_EQ(in.sockets.opened, 15u); // of 30 s
-  std::map<std::uint16_t, std::pair<instant, instant>> used;
-  for (const seen_query& each : in.queries)
-    used.try_emplace(each.port, each.at, each.at).first->second.second = each.at;
-  for (const auto& [port, times] : used)
-    CHECK(times.second - times.first < seconds(2));
 }
 
 TEST_CASE("dns crowd: truncated answers on a shared port are asked for again over TCP, each by its "
@@ -433,14 +186,15 @@ TEST_CASE(
   in.run([](crowd& on) -> task<void> {
     {
       std::optional<dropped> asks = look_until_dropped(on.names);
+      const dropped waits = look_until_dropped(on.names); // the first to take the question over
       for (int i = 0; i < 4; ++i)
         on.start("www.test");
       co_await on.bench.loop.yield();
-      const dropped waits = look_until_dropped(on.names);
+      const dropped waits_too = look_until_dropped(on.names);
       for (int i = 0; i < 4; ++i)
         on.start("www.test");
       (void)co_await on.bench.loop.sleep_for(milliseconds(5));
-      asks.reset(); // this wakes `waits` too, which is gone before it can run
+      asks.reset(); // this wakes `waits`, which is gone before it can run
     }
     (void)co_await on.bench.loop.sleep_for(seconds(1));
   }(in));
@@ -466,6 +220,55 @@ TEST_CASE("dns crowd: one that waits for another's answer ends when it is told t
   CHECK(in.ends[1].took == milliseconds(5));
   CHECK_EQ(in.found(), 2u);
   CHECK_EQ(in.queries.size(), 1u);
+}
+
+TEST_CASE("dns crowd: a patient lookup is answered beside programs that ask for the same name "
+          "again and again with less patience than the server needs") {
+  crowd in(12);
+  in.delay = milliseconds(1200);
+  std::array<int, 3> rounds{};
+  in.run([](crowd& on, std::array<int, 3>& count) -> task<void> {
+    io::cancel_source stop;
+    for (int& each : count) {
+      on.bench.loop.spawn(ask_again_and_again(on, "www.test", seconds(1), stop.token(), each));
+      (void)co_await on.bench.loop.sleep_for(milliseconds(100));
+    }
+    on.start("www.test");
+    (void)co_await on.bench.loop.sleep_for(milliseconds(150));
+    on.start("www.test");
+    (void)co_await on.bench.loop.sleep_for(seconds(60));
+    stop.request_cancel();
+    (void)co_await on.bench.loop.sleep_for(seconds(1));
+  }(in, rounds));
+  // The three that came before give up within a second of their start, and then it asks itself.
+  CHECK(in.ends[0].took == milliseconds(1200 - 300 + 1202));
+  CHECK(in.ends[1].took == in.ends[0].took - milliseconds(150));
+  for (const int each : rounds)
+    CHECK(each >= 2);
+}
+
+TEST_CASE("dns crowd: that a server did not answer in time is told to those that waited as long, "
+          "and the others ask it anew when the failure is forgotten") {
+  crowd in(12);
+  in.script.mode = dns::testing::server_script::reply::silent;
+  in.run([](crowd& on) -> task<void> {
+    on.start("www.test");
+    (void)co_await on.bench.loop.sleep_for(seconds(1));
+    on.start("www.test"); // it has waited as long, but for a second
+    (void)co_await on.bench.loop.sleep_for(milliseconds(8900));
+    on.script.mode = {};
+    on.start("www.test");
+    on.start("www.test");
+    (void)co_await on.bench.loop.sleep_for(seconds(20));
+  }(in));
+  CHECK(in.ends[0].code == status::timed_out);
+  CHECK(in.ends[1].code == status::timed_out);
+  CHECK(in.ends[1].took == seconds(9));
+  CHECK_EQ(in.found(), 2u);
+  // 100 ms to the end of the first, and a second in which no server may be asked (RFC 9520 3.2).
+  CHECK(in.ends[2].took == milliseconds(100 + 1000 + 12));
+  CHECK(in.ends[3].took == in.ends[2].took);
+  CHECK_EQ(in.queries.size(), 4u);
 }
 
 TEST_CASE("dns crowd: a name is asked for anew once the servers are forgotten or others") {
