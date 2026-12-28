@@ -246,8 +246,7 @@ void basic_computer<Chip, Wires...>::begin_chip() {
     detail::refuse(start_error::pins);
   detail::to_rest(chip_, rest);
   (part<Wires>().first(), ...);
-  clocks<registers> tree({chip_.at(base::clocks), chip_.at(base::xosc), chip_.at(base::pll_sys),
-                          chip_.at(base::pll_usb), chip_.at(base::resets), chip_.at(base::rosc)});
+  clocks<registers> tree(chip_);
   if (const auto settled = tree.start(plan_12mhz); !settled)
     detail::refuse(settled.error() == clock_error::xosc_not_stable ? start_error::crystal
                                                                    : start_error::clocks);

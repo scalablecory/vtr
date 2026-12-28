@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `clocks` is made from the chip, `rp::clocks clocks(rp::mapped_chip{})`, and
+  finds its six blocks itself; `clocks::buses` is gone. A chip is anything with
+  `at(address)`, `testing/clocks_model.hpp` too. The guide's boards are shorter by it.
 - `pwm_slice`, a counter of the PWM block as `pwm`'s controller with two outputs, and
   `watchdog`, with a register model of each in `testing/`, and one of the ticks. A new
   dependency on `pwm`. Known hazards: a PWM output that goes on after a panic, and what a

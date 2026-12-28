@@ -182,9 +182,7 @@ using registers = vtr::regs::mmio_bus<>;
 // Shows what `percent` says, twenty times a second. Returns false if the chip does not start.
 bool show_tank(int (*percent)()) {
   const registers resets(rp::base::resets);
-  rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
-                                registers(rp::base::pll_sys), registers(rp::base::pll_usb), resets,
-                                registers(rp::base::rosc)});
+  rp::clocks clocks(rp::mapped_chip{});
   if (!clocks.start(rp::plan_12mhz)) // the board's 12 MHz crystal; the processor gets 150 MHz
     return false;
   if (!rp::resets<registers>(resets).release(
@@ -403,9 +401,7 @@ constexpr std::uint32_t clock_hz = 150'000'000;
 // Returns false when the board does not start, and otherwise not at all.
 bool live_on_pico2(void (*show)(vtr::i2c::result<double>)) {
   const registers resets(rp::base::resets);
-  rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
-                                registers(rp::base::pll_sys), registers(rp::base::pll_usb), resets,
-                                registers(rp::base::rosc)});
+  rp::clocks clocks(rp::mapped_chip{});
   if (!clocks.start(rp::plan_12mhz) || // from the board's 12 MHz crystal
       !rp::resets<registers>(resets).release(
           rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0) |

@@ -41,10 +41,8 @@
 
 namespace vtr::pico2 {
 
-// The chip that the program runs on.
-struct mapped_chip {
-  using registers = regs::mmio_bus<>;
-  [[nodiscard]] static registers at(std::uintptr_t block) noexcept { return registers(block); }
+// The chip that the program runs on: its registers, and how its processor waits.
+struct mapped_chip : rp2350::mapped_chip {
 #if defined(__arm__)
   static void mask_interrupts() noexcept { asm volatile("cpsid i" ::: "memory"); }
   // An enabled interrupt that is pending ends it, although it is masked. The barrier: what was

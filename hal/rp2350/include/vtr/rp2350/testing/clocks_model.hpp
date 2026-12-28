@@ -21,13 +21,14 @@
 
 #include <array>
 #include <cstdint>
+#include <vtr/core/panic.hpp>
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/testing/model_bus.hpp>
 
 namespace vtr::rp2350::testing {
 
-// The clock tree: hand the five blocks' buses (`clocks.bus()` and so on) to clocks<bus>, then
-// ask what each clock runs at.
+// The clock tree: hand the model to rp2350::clocks as its chip, then ask what each clock runs
+// at.
 class clocks_model {
 public:
   // The index into `glitch`, as the header comment explains each.
@@ -98,6 +99,26 @@ public:
     resets.add<resets_regs::reset_done>(0, &r_reset_done, nullptr, this);
   }
   clocks_model(const clocks_model&) = delete;
+
+  // The registers of the block at `address` of rp2350::base. Panics for a block that the model
+  // does not have.
+  [[nodiscard]] sp::bus_type at(std::uintptr_t address) noexcept {
+    switch (address) {
+    case base::clocks:
+      return clocks.bus();
+    case base::xosc:
+      return xosc.bus();
+    case base::pll_sys:
+      return pll_sys.bus();
+    case base::pll_usb:
+      return pll_usb.bus();
+    case base::resets:
+      return resets.bus();
+    case base::rosc:
+      return rosc.bus();
+    }
+    vtr::panic("clocks_model: a block that is not of the clock tree");
+  }
 
   // The board switches the clock on XIN (the mux's select line).
   void set_xin(std::uint32_t hz) noexcept {
