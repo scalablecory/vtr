@@ -2866,6 +2866,27 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N165.** From the self-review of tools batch 25 (2026-12-27). At a load above 20
+  `check.py precheck` takes 86 to 127 s, and that is when it is used.
+  - [ ] It leaves the usage guides to its release check when that one runs, once it is
+    shown that nothing is lost by it; the checks that judge the whole tree and not the
+    component (boards, decisions, the matrices' cases, indexes) go to a second call.
+  - [ ] What the 18 to 20 s of the release check are (67 s at a load above 20).
+  - [ ] `tools/more_seeds.py` counts how often the loop is reached, and proposes a number
+    of seeds: `fat_crash_test.cpp`'s takes 5 s a seed, since it is run once for each cut.
+  - [ ] `mutate.py --check-spec` prints stale entries whole.
+- [ ] **N164.** What tools batch 25 found beside its items (2026-12-27).
+  - [ ] Five names are imported and not used, in three files that `py_lint.py` reads only
+    when they change: `socket` in `examples/web-app/tests/soak_test.py`, `symlib` and
+    `PAS` in `hardware/gpsdo-hat/design/sheet_ocxo.py`, `cos` and `sin` in
+    `libraries/media/color/tests/reference.py`. The three have lines over 100 characters
+    too.
+  - [ ] `hal/barrier/tests/asm_check.py` looks for headers with `recursive=True`, which
+    follows links, also one to a directory above; `py_lint.py` asks for `rglob`.
+  - [ ] GCC 14 ends with an internal error on a copy of
+    `libraries/io/simulation/tests/contracts_test.cpp` that has a `#line` with the
+    source's name before its first line, and compiles the copy without it, so
+    `tools/more_seeds.py` writes none.
 - [ ] **N163.** From the self-review of a test that finds its seed (2026-12-27).
   - [x] A `check.py gate` whose tests passed counts the branch's mutation entries that
     were killed at older code alone, and prints the command for exactly these. An entry
