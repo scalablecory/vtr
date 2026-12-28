@@ -77,17 +77,18 @@ build/probe/kit read test.wav "1 cable.wav" "2 blue.wav" blue "3 red.wav" red pa
 None of them opens a sound device or makes a sound.
 
 - `tests/run.py FOLDER` reads recordings of simulated devices whose answer is known: 38 of
-  `tests/simulate.cpp`, and those of `tests/trial.cpp` and `tests/trial_second.hpp`, which
-  somebody wrote who wanted to mislead the kit. Pairs of them try what one unit does that
-  the other does not. `run.py FOLDER second` tries a class, `run.py FOLDER NAME...` a few.
-  The first run in a new folder only makes the recordings, and the second reads them.
-- `tests/loudness.py PAGE` computes from a page alone that all forms of the song are
-  equally loud at 1 kHz.
+  `tests/simulate.cpp`, and those of `tests/trial.cpp`, `tests/trial_second.hpp` and
+  `tests/trial_third.hpp`, which somebody wrote who wanted to mislead the kit. Pairs of
+  them try what one unit does that the other does not. `run.py FOLDER second` tries a
+  class, `run.py FOLDER NAME...` a few. The first run in a new folder only makes the
+  recordings, and the second reads them.
+- `tests/loudness.py PAGE [LEAN]` computes from a page alone that all forms of the song
+  are equally loud at 1 kHz, and that a unit whose sides differ still leans by as much.
 - `tests/evening.cpp` is a whole evening with a simulated card and person: a device that
   is unplugged in the middle, other rates, another default device, a refused recording.
 - `tests/safety.cpp` has the ways from quiet to loud: old keys, a loop, a howl, mute, a
   unit that is off or turned up, and that nothing sounds before `off`. Both use
   `tests/pretended.hpp`.
 - `tests/page.py FOLDER` presses the page's buttons in a headless browser whose sound is a
-  pretended one.
+  pretended one: how fast it gets louder, and that nothing is louder than its slider.
 - `tests/song.cpp` reads a song through Windows.

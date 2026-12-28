@@ -4,7 +4,7 @@ something else (plan/adhoc/scratch-measuring-kit.md).
 
     run.py FOLDER [CASE|CLASS...] [-v]     every case, or those named; -v prints what the kit said
 
-The classes: cards, ours, poor (through a poor card), first and second (the trials by another
+The classes: cards, ours, poor (through a poor card), first, second and third (the trials by another
 author), pairs (two units, what one does that the other does not). No sound is played or recorded:
 everything is files. The recordings stay in FOLDER, and are made again only when the signal or a
 simulator changed. Four cases run at a time.
@@ -106,6 +106,31 @@ SECOND = {  # the same author's next trial, trial_second.hpp
 SECOND |= {name + '_poor': SECOND[name]
            for name in ('ring45', 'hums', 'notchy', 'slewing', 'capleak')}
 SECOND['slewing_poor'] = (-9, 'overtones | bends | unexplained')
+MISSING, SIDES = 'AGAIN channel is missing', 'THE TWO SIDES ARE NOT ALIKE'
+TREBLE = 'LOUD TREBLE COMES OUT SOFTER'
+THIRD = {'third_' + name: case for name, case in {  # and the last one, trial_third.hpp
+    'ring': ('auto', PLAIN), 'steep': (-35, PLAIN), 'notchy': ('auto', PLAIN),
+    'hums': (-9, PLAIN), 'hums_a': (-9, PLAIN), 'hums_b': (-9, PLAIN),
+    'jitter': (-9, 'noise'), 'capleak': (-9, 'mixes'), 'feedback': (-9, 'overtones | bends'),
+    'slewing': (-9, 'overtones', TREBLE), 'slewing_a': (-9, 'overtones | unexplained', TREBLE),
+    'slewing_b': (-9, 'overtones | bends', TREBLE),
+    'slowlift': (-9, 'follows | drifts', 'The bass may be fuller'),
+    'ceramic': (-9, 'overtones | bends'), 'gate': (-9, 'follows + noise'),
+    'heat': (-9, 'follows | drifts'), 'deesser': (-9, 'follows + overtones'),
+    'bassducks': (-9, 'follows + overtones'), 'oneside': (-9, 'bends | overtones'),
+    'grid': (-9, 'overtones | noise + overtones'), 'hunting': (-9, 'follows + overtones'),
+    'ringfollow': ('auto', 'follows + overtones'),
+    'nothing': (-2, PLAIN, 'IT CHANGES NOTHING'),
+    'leftdead': (-9, MISSING), 'dead_a': (-9, MISSING), 'dead_b': (-9, MISSING),
+    'under': (-9, 'unexplained', 'too small to hear'),
+    'tremolo': (-9, 'wanders'), 'tremolo_a': (-9, 'wanders'), 'tremolo_b': (-9, 'wanders'),
+    'echo': (-9, PLAIN),  # which "What this does not tell" names
+    'lopsided': (-9, PLAIN, SIDES), 'lopsided_a': (-9, PLAIN, SIDES),
+    'lopsided_b': (-9, PLAIN, SIDES), 'swapped': (-9, PLAIN, 'or in the unit itself'),
+}.items()}
+THIRD |= {name + '_poor': THIRD[name] for name in map('third_{}'.format, (
+    'ring', 'steep', 'deesser', 'slowlift', 'tremolo'))}
+TRIALS = SECOND | THIRD
 # Two units with one cable: the words that must be there, and those that must not.
 CURVES, SAME = 'Their curves are up to', 'finds nothing that one does'
 PAIRS = {
@@ -117,11 +142,13 @@ PAIRS = {
     'f1+f2': ([CURVES, 'In silence f1 has'], ['turns', 'adds', 'bends']),
     'a1_poor+a2_poor': (['a1_poor (adds|bends)'], ['a2_poor (adds|bends|has|turns)']),
     'd1_poor+d1_again_poor': ([SAME], [CURVES]),
+    'third_e1+third_e2': (['e2 is slower than third_e1: when', 'e2 is slower than third_e1: after'],
+                          [CURVES, 'e1 is slower']),
 }
 CLASSES = {'cards': CARDS, 'ours': [each for each in OURS if 'poor' not in each],
-           'poor': [each for each in (*OURS, *SECOND) if 'poor' in each],
+           'poor': [each for each in (*OURS, *TRIALS) if 'poor' in each],
            'first': BLIND, 'second': [each for each in SECOND if 'poor' not in each],
-           'pairs': PAIRS}
+           'third': [each for each in THIRD if 'poor' not in each], 'pairs': PAIRS}
 
 
 def build(path):
@@ -165,19 +192,19 @@ def digest(path):
     return KNOWN[path]
 
 
-def found_wrong(wanted, said):
-    """What is wrong with the answer, or nothing."""
+def found_wrong(wanted, said, channel='FOUND'):
+    """What is wrong with the answer, or nothing; of the left channel, or of the right one."""
     if wanted.startswith('AGAIN'):
         lines = [each for each in said.splitlines() if 'AGAIN' in each]
         return '' if any(wanted[6:] in each for each in lines) else 'must ask again: ' + wanted[6:]
-    match = re.search(r'FOUND: ?(.*)', said)
+    match = re.search(channel + r': ?(.*)', said)
     if not match:
         return 'no answer'
     got = set(match[1].split())
     must, _, may = wanted.partition('+')
     if not any(set(each.split()) <= got and got <= set(each.split()) | set(may.split())
                for each in must.split('|')):
-        return 'found "%s", true is "%s"' % (match[1], wanted)
+        return '%s "%s", true is "%s"' % (channel, match[1], wanted)
     return ''
 
 
@@ -193,17 +220,17 @@ def against(measured, truth):
     return (*gain, *turn)
 
 
-Second = re.compile('(%s)(_again)?(_poor)?' % '|'.join(
-    [*(each for each in SECOND if 'poor' not in each), 'a2', 'b1', 'b2', 'c1', 'd1', 'd2', 'f1',
-     'f2']))
+Later = re.compile('(%s)(_again)?(_poor)?' % '|'.join(  # a device of the later trials
+    [*(each for each in TRIALS if 'poor' not in each), 'a2', 'b1', 'b2', 'c1', 'd1', 'd2', 'f1',
+     'f2', 'third_e1', 'third_e2']))
 
 
 def make(folder, name):
     """The recordings of a case, the cable's and the device's, and the simulator's words."""
     cable = folder / 'cable.wav'
     truth = folder / (name + '.truth')
-    if name in SECOND or Second.fullmatch(name):
-        what, again, poor = Second.fullmatch(name).groups()
+    if later := Later.fullmatch(name):
+        what, again, poor = later.groups()
         at = int(hashlib.sha256(name.encode()).hexdigest()[:4], 16)
         words = []
         if poor:
@@ -213,7 +240,7 @@ def make(folder, name):
                 ['gain=0.3', 'treble=-0.05', 'noise=4.25' if poor else 'noise=1.12']
         out, said = recorded(folder, name, TRIAL,
                              [what, 1 + at % 400 / 100, 0.1 + at % 60 / 100, at % 90 - 40, at,
-                              SECOND.get(what, (-9,))[0], *words])
+                              TRIALS.get(what, (-9,))[0], *words])
         cable = folder / ('second_cable%s.wav' % (poor or ''))
     elif name in BLIND:
         at = list(BLIND).index(name)
@@ -234,8 +261,13 @@ def make(folder, name):
 
 def judge(folder, name, said):
     """What the kit said, and what is wrong with it."""
-    wanted = (CARDS.get(name) or OURS.get(name) or BLIND.get(name) or SECOND[name])[1]
-    wrong = found_wrong(wanted, said)
+    _, wanted, *words = CARDS.get(name) or OURS.get(name) or BLIND.get(name) or TRIALS[name]
+    wrong = found_wrong(wanted, said) or found_wrong(wanted, said, 'right')
+    for each in words:
+        if not wrong and each not in said:
+            wrong = 'does not say "%s"' % each
+    if not wrong and SIDES in said and SIDES not in words:
+        wrong = 'says "%s"' % SIDES
     if (name in OURS and 'moving' not in name and 'AGAIN' not in wanted and not wrong and
             (folder / (name + '.csv')).exists()):
         off = against(folder / (name + '.csv'), folder / (name + '.truth'))

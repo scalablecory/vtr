@@ -95,7 +95,9 @@ each two things that stand between and fail apart from each other. The kit's tes
 | The unit is off in the test, and comes on in the middle | without the soft chirp's return nothing loud is played | nobody wears headphones |
 | The program stands still, and goes on in the middle | a pause of 0.4 s, or lost sound, ends the take | the next one begins softly |
 | A file with samples beyond full scale, or none that are numbers | cut off when it is read, or refused | cut off once more before the card |
-| Play, with Windows' volume at its end, since the unit's own knob did the work before | the page begins 30 dB below the song's own level each time it is opened, and nothing but its slider changes that | the program's last sentence and the page say, before the headphones go in: Windows' volume down to a tenth, Play, then up. Every rise takes 1.5 s |
+| Play, with Windows' volume at its end, since the unit's own knob did the work before | the page begins 30 dB below the song's own level each time it is opened, and nothing but its slider changes that | the program's last sentence and the page say: plug the headphones in, not yet on the ears, Windows' volume down to a tenth, then on, Play, and the page's slider first. What gets louder does so by 8 dB a second, a form with more bass too |
+| A click, a tap or a swipe puts the page's slider at its end | the sound rises by 8 dB a second only, 4 s for all of it | End, Home, PageUp and PageDown do nothing there |
+| The headphones go into another output while the page plays, whose volume Windows keeps apart | a change of the sound devices, or a pause that the browser makes, is silence at once | Play begins 30 dB down again |
 | Two starts of the song on the page | one owner of all that sounds, and its button is off until it plays | Stop, a new place and a new start fade |
 | Our stopping does not end a howl that Windows makes | the message says to pull the cable out, first | nothing: only the cable ends it |
 
@@ -127,9 +129,21 @@ what explains the rest. Each answer needs a sign of its own:
 | noise comes with the sound | more of it under the tones than in silence |
 | mixes the channels | always told, against the cable's |
 | changes slowly | the chirps get louder or softer from one to the next, whatever lies between |
+| goes up and down by itself | the chirps go both ways by more than 0.1 dB, and so do the soft steps of at least two tones; then nothing is said of the level |
+| loud treble comes out softer, or louder | the sweeps differ where a wave's overtones would lie beyond 20 kHz; bent or turned down cannot be told |
+| the two sides are not alike | more than 1 dB apart at some pitch from 28 Hz to 16 kHz; the song keeps the difference |
 | rings longer than this can see | the curve is not yet over at the end of its window; then no more is said |
 | plain filter | what is left over is near what the sound card alone leaves |
+| changes nothing | the same, and both curves within 0.2 dB of the cable's |
 | so much is unexplained | none of these |
+
+Below each stands one line "to the ear": what it might sound like, and whether it is
+large, small or too small to hear. Its bounds are rules of thumb (Claude's), not measured,
+and the page says so.
+
+A channel that is missing ends the take: no verdict, and no form of the song. No form is
+ever raised by more than 24 dB (Claude's bound); one that would need it is left out, and
+the page says why.
 
 Noise and overtones are measured to understand the units. Nothing of that becomes an
 option of Contour ("lets drop Texture from vtr").
@@ -144,13 +158,18 @@ and an example for anybody with a sound device, come after the evening, as open 
 **What it would miss** so far: what the unit does with headphones as its load; a gain that
 moves by less than 0.1 dB; how fast a gain falls below 5 ms at 1 kHz; a constant delay;
 overtones above 20 kHz; what a warm unit or a low battery changes; noise under loud sounds
-in a unit whose gain moves too.
+in a unit whose gain moves too; an echo; clicks and short breaks from a worn plug or knob;
+up to 2 dB of a narrow peak in the bass; what moves the loudness, not always; a slow unit
+that has not recovered after a loud part. And it finds things far too small to hear, and
+cannot tell which of them makes a unit sound sterile or alive: only listening can. The
+page says these too.
 
 ## 6. What the trials showed
 
-The first version called 5 of 16 devices of another author by a wrong name. Now all 62
-simulated cases have the right one: 38 of the kit's author and those 16 with 8 more of the
-other author. **They are known devices now**: the limits below were chosen with them in
+The first version called 5 of 16 devices of another author by a wrong name. In the third
+trial 15 of 18 devices with new numbers were told right, and none of six new kinds fully.
+Now `run.py` passes with all of them, and with other numbers of the kit's author for those
+that had failed. **They are known devices now**: the limits below were chosen with them in
 view, so only new ones are a trial.
 
 | What was wrong | What it is now |
@@ -161,6 +180,11 @@ view, so only new ones are a trial.
 | overtones looked at in the two loudest steps | in all steps and all pitches of three sweeps, 13 dB above the noise beside them |
 | crosstalk and a widener called plain | the 72 tones; told with every device |
 | a hold not named | the wait before the gain comes back |
+| hum called a follower | soft tones that lie on something heard in the silence are left out |
+| overtones from one noisy step | the step beside it must have them too, but for the loudest; and those of the sweeps alone must be above the noise under the tones |
+| a soft tone moved by the noise in a soft recording | what noise alone does to it, four times, is taken off |
+| a missing channel judged and played, 71 dB louder | the take ends there; no form is raised by more than 24 dB |
+| both sides made equally loud, so that a lopsided unit was not heard | one correction for both |
 
 The song that a simulated evening recorded through a filter differs from the song computed
 through the same filter by -53 dB on the left and -47 dB on the right (up to 15 kHz).

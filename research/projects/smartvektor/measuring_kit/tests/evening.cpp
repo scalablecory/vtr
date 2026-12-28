@@ -41,7 +41,7 @@ TEST_CASE("an evening ends with recordings, their conditions and a page to liste
   CHECK(page.find("<box>") == std::string::npos);
   CHECK(page.find("18 dB softer, its curve is the same within 0.2 dB.") != std::string::npos);
   CHECK(page.find("straight in the computer") != std::string::npos);
-  CHECK(f.who.was_told("turn Windows' volume down to about a tenth"));
+  CHECK(f.who.was_told("do not put them on yet. Now turn Windows' volume down to about a tenth"));
   CHECK(page.find("What the unit does when it drives headphones") != std::string::npos);
   CHECK(f.who.was_told("your own player at its full volume"));
   // The page and the person are told the same of the test's loudness.

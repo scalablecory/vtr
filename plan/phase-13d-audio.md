@@ -239,13 +239,19 @@ The order is the close-out's ("Limitations and recommended order of further work
           splitter would have put headphones into the unit while the test plays, and the
           kit never plays with headphones on. A resistor of the headphones' impedance in
           their place would tell most of it (Claude's idea).
-    - [ ] New devices from the author of the first trial, which the kit's author has not
-          seen. The 24 of the first trial are known now, and the kit was mended with them.
+    - [x] Three blind trials by another author. In the last one, of 18 devices with new
+          numbers 15 were told right, 2 wrong and 1 in a way that misleads; 14 plain ones
+          were all called plain; of six kinds that the kit had never met none was fully
+          right. They are known now, the kit was mended with them, and its tests
+          try them all. What it cannot tell stands on its page.
     - [ ] A gain that rises a little after a long silence is told as "changes slowly",
           with a used battery and a cold start as other reasons: the signal has only one
           long silence. A second one near its end would tell them apart.
     - [ ] Noise that comes with loud sounds alone is not told from the trace of a gain
           that moves, when a device has both; the kit says so.
+    - [ ] An echo is called a plain filter, which is true and misleads; clicks and short
+          breaks from a worn plug may get any name; a narrow peak in the bass may be 2 dB
+          higher than drawn. The page says all three.
     - [ ] After the evening, the kit's `fourier.hpp`, `sweep.hpp` and `between.hpp` become
           libraries (Claude's names: `signal-spectrum`, `signal-response`; `between` may
           be a way into `signal-resample`), with an example for anybody who has a sound

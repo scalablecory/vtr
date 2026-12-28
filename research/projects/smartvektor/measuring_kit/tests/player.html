@@ -13,32 +13,40 @@ const check = (good, what) => {
   passed &&= good;
 };
 const made = [];
-// Notes its points in time, [seconds, value, whether a ramp leads there], and knows its value at
-// any time, as the real one has it.
+// Notes its points in time, [seconds, value, which ramp leads there], and knows its value at any
+// time, as the real one has it.
 class Gain {
   gain = {
     value: 1,
     points: [],
     cancelScheduledValues(t) { this.points = this.points.filter((p) => p[0] < t); },
-    setValueAtTime(v, t) { this.points.push([t, v, false]); },
-    linearRampToValueAtTime(v, t) { this.points.push([t, v, true]); },
+    setValueAtTime(v, t) { this.points.push([t, v, ""]); },
+    linearRampToValueAtTime(v, t) { this.points.push([t, v, "even"]); },
+    exponentialRampToValueAtTime(v, t) {
+      if (!(v > 0)) throw new Error("no such ramp");
+      this.points.push([t, v, "even in dB"]);
+    },
     at(t) {
       let last = [-1e9, this.value];
       for (const p of this.points) {
+        const part = (t - last[0]) / (p[0] - last[0]);
         if (p[0] > t)
-          return p[2] ? last[1] + (p[1] - last[1]) * (t - last[0]) / (p[0] - last[0]) : last[1];
+          return p[2] === "even" ? last[1] + (p[1] - last[1]) * part
+            : p[2] ? last[1] * (p[1] / last[1]) ** part : last[1];
         last = p;
       }
       return last[1];
     },
   };
   connect(to) { this.to = to; }
+  disconnect() { this.to = null; }
 }
 class Pretended {
   sources = [];
   gains = [];
   currentTime = 10;
   destination = {};
+  state = "running";
   constructor(how) { this.how = how; made.push(this); }
   createBuffer(channels, frames, rate) {
     const data = Array.from({ length: channels }, () => new Float32Array(frames));
@@ -51,15 +59,23 @@ class Pretended {
     return one;
   }
   // As long as a real device may take, so that somebody can press again meanwhile.
-  async resume() { await new Promise((done) => setTimeout(done, 300)); }
+  async resume() { await new Promise((done) => setTimeout(done, 300)); this.state = "running"; }
 }
 try {
-  const text = await (await fetch("/page.html")).text();
+  const text = (await (await fetch("/page.html")).text())
+    .replace("<script>", "<script>window.AudioContext = parent.Pretended;<\/script><script>");
   const frame = document.querySelector("iframe");
-  frame.srcdoc = text.replace("<script>", "<script>window.AudioContext = parent.Pretended;<\/script><script>");
   window.Pretended = Pretended;
-  await new Promise((done) => { frame.onload = done; });
-  let page = frame.contentDocument;
+  let page;
+  const opened = async (words) => {
+    const done = new Promise((is) => { frame.onload = is; });
+    frame.srcdoc = words;
+    await done;
+    page = frame.contentDocument;
+  };
+  await opened(text);
+  // How loud each form is as a whole, as the page has it.
+  const louds = [...page.querySelectorAll("script.version")].map((one) => +one.dataset.loud);
   const button = (words) => [...page.querySelectorAll("button")].find((b) => b.textContent === words);
   const waited = async (is_so) => {
     for (let i = 0; i < 400 && !is_so(); ++i) await new Promise((r) => setTimeout(r, 25));
@@ -84,7 +100,7 @@ try {
   const [sound] = made;
   // What of a source reaches the page's own level at a time: nothing before it starts or after it
   // ends. Behind that level is the computer's output.
-  const level = sound.gains[0];
+  let level = sound.gains[0];
   const comes = (s, t) => (t < s.when || t >= (s.until ?? Infinity) ? 0
     : s.to.gain.at(t) * s.to.to.gain.at(t) *
       (s.to.to.to === level && level.to === sound.destination ? 1 : NaN));
@@ -92,7 +108,7 @@ try {
   const db = (x) => 20 * Math.log10(x);
   // The loudest that comes out in the next seconds, dB against the song itself; and nothing goes
   // to the output beside the one level.
-  const loudest_from = (from, seconds = 3) => {
+  const loudest_from = (from, seconds = 5) => {
     let most = 0;
     for (let t = from; t < from + seconds; t += 0.005)
       most = Math.max(most, all_at(t) * level.gain.at(t));
@@ -114,11 +130,17 @@ try {
   check(presses > 5 && made.length === 1 && sound.sources.length === 5, `many presses are one start: ${sound.sources.length}`);
   check(sound.how.sampleRate === 48000, "at the song's own rate");
   check(sound.sources.every((s) => s.when === sound.sources[0].when && s.at === 0 && s.loop), "at one moment");
-  const heard = () => sound.sources.slice(-5).map((s) => comes(s, sound.currentTime + 2).toFixed(0)).join("");
+  const heard = () => sound.sources.slice(-5).map((s) => comes(s, sound.currentTime + 5).toFixed(0)).join("");
+  // Whether something is so loud at some moments, [seconds, dB], within 0.3 dB.
+  const goes = (what, at, moments) => {
+    const is = moments.map(([t]) => at(t));
+    check(moments.every(([, due], i) => Math.abs(is[i] - due) < 0.3),
+      `${what}: ${is.map((x) => x.toFixed(1))} dB at ${moments.map(([t]) => t.toFixed(2))} s`);
+  };
   check(level.gain.value === Math.pow(10, -30 / 20) && +volume().value === -30, "the first level is 30 dB down");
   check(Math.abs(below("the first Play") + 30) < 0.01, "and it does get there");
-  check(all_at(12) === 1 && steepest(10, 2) < 0.002, `it begins slowly: ${steepest(10, 2)}`);
-  check(all_at(10.6) < 0.5, `half of it is not there after half a second: ${all_at(10.6)}`);
+  goes("Play rises by 8 dB a second", (t) => db(all_at(t)), [[10.1, -24], [11, -16.6], [12, -8.6], [12.9, -1.4], [13.2, 0]]);
+  check(steepest(10, 4) < 0.004, `and begins without a click: ${steepest(10, 4)}`);
   check(heard() === "01000", "the chosen one alone is heard");
   sound.currentTime = 20;
   const levels = level.gain.points.length;
@@ -128,16 +150,43 @@ try {
   }
   check(heard() === "00001" && steepest(20) < 0.05, "another name changes it softly");
   check(level.gain.points.length === levels, "and never the level");
+
+  // A form that is louder as a whole begins as loud as the one before and rises as slowly.
+  const loudest_form = louds.indexOf(Math.max(...louds)), softest_form = louds.indexOf(Math.min(...louds));
+  const more = louds[loudest_form] - louds[softest_form];
+  check(more > 1, `the forms are not equally loud as a whole: ${more} dB`);
+  button(names[softest_form]).click();
+  sound.currentTime = 30;
+  const whole = (t) => db(Math.max(...sound.sources.map((s, i) => comes(s, t) * 10 ** (louds[i] / 20)))) - louds[softest_form];
+  button(names[loudest_form]).click();
+  goes("a louder form comes slowly", whole, [[30.03, 0], [30.28, 2], [30.03 + more / 8, more], [35, more]]);
+  check(steepest(30) < 0.05, "and without a click");
+  sound.currentTime = 40;
+  button(names[softest_form]).click();
+  goes("a softer one at once", whole, [[40.03, 0], [41, 0]]);
+  sound.currentTime = 50;
+  button(names[4]).click();
+  const told = page.getElementById("listen").textContent + page.body.textContent;
+  check(told.includes(`up to ${more.toFixed(1)} dB here`) && told.includes("listen for the character"), "the page says how much louder");
+  check(told.includes(`The loudest is ${names[loudest_form]}`), "and which form is the loudest");
+  check(/Plain: -\d/.test(told), "and how much softer Plain was made");
+
   // The slider: up slowly wherever it was put, down at once.
   const put = (value) => { volume().value = value; volume().oninput(); };
+  sound.currentTime = 60;
   put(0);
-  check(db(level.gain.at(20.1)) < -15 && level.gain.at(22) === 1, `the slider's end comes slowly: ${db(level.gain.at(20.1))}`);
-  sound.currentTime = 20.5;
+  goes("the slider's end comes slowly", (t) => db(level.gain.at(t)), [[60.03, -30], [60.28, -28], [61.03, -22], [62.03, -14], [63.8, 0]]);
+  sound.currentTime = 62.03;
+  put(-10);
+  goes("a second pull goes on from there", (t) => db(level.gain.at(t)), [[62.06, -14], [62.31, -12], [62.6, -10]]);
   put(-20);
-  check(db(level.gain.at(20.54)) < -19.9, "down it goes at once, also in the middle of a rise");
-  below("the slider at -20", -20, 20.54);
+  goes("down it goes at once, also in the middle of a rise", (t) => db(level.gain.at(t)), [[62.07, -20], [70, -20]]);
+  below("the slider at -20", -20, 62.07);
   check(page.getElementById("loud").textContent.includes("-20 dB"), "the level is told");
-  sound.currentTime = 24;
+  const pressed = (key) => volume().dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+  check(["End", "Home", "PageUp", "PageDown"].every((key) => !pressed(key)), "no key goes far on the slider");
+  check(pressed("ArrowUp") && pressed("ArrowDown") && pressed("Tab"), "single steps and Tab do as always");
+  sound.currentTime = 70;
   check(sound.sources.length === 5, "without a new start");
   const loudest = sound.sources.map((s) => s.buffer.data.map((d) => d.reduce((a, x) => Math.max(a, Math.abs(x)), 0)));
   check(loudest.flat().every((x) => x > 0.02 && x < 0.9), "every form has sound in both channels, below the end");
@@ -172,51 +221,78 @@ try {
   button("Show the names").click();
   below("Show the names");
   // Another place, twice at once, as somebody who drags the slider does it.
-  sound.currentTime = 30;
+  sound.currentTime = 80;
   const seek = page.getElementById("place");
   for (const value of [300, 500]) {
     seek.value = value;
     seek.oninput();
   }
   below("another place");
-  check(steepest(30) < 0.05 && sound.sources.length === 15, `seeking is soft: ${steepest(30)}`);
+  check(steepest(80) < 0.05 && sound.sources.length === 15, `seeking is soft: ${steepest(80)}`);
   const middle = sound.sources[0].buffer.duration / 2;
   check(Math.abs(sound.sources.at(-1).at - middle) < 0.01, "it goes on at the new place");
-  check(all_at(32) === 1, `one start alone is heard: ${all_at(32)}`);
-  sound.currentTime = 33;
+  check(all_at(84) === 1, `one start alone is heard: ${all_at(84)}`);
+  sound.currentTime = 83;
   button("Stop").click();
-  check(all_at(33.1) === 0 && steepest(33) < 0.05, `Stop stops all, softly: ${steepest(33)}`);
-  check(sound.sources.every((s) => s.until < 33.1), "and no source runs on");
+  check(all_at(83.1) === 0 && steepest(83) < 0.05, `Stop stops all, softly: ${steepest(83)}`);
+  check(sound.sources.every((s) => s.until < 83.1), "and no source runs on");
   button("Play").click();
   check(await waited(() => sound.sources.length === 20), "Play goes on");
   check(Math.abs(sound.sources.at(-1).at - middle - 2.95) < 0.01, "from where it was");
   below("Play once more");
   // Over the song's end, where it begins again, and from there Stop and Play.
-  sound.currentTime = 34 + 2 * middle;
+  sound.currentTime = 84 + 2 * middle;
   below("the song's second time");
   button("Stop").click();
   button("Play").click();
   check(await waited(() => sound.sources.length === 25), "Play after the song's end");
   below("Play after the song's end");
-  // Away from the page and back, with the level turned up before.
+  // Whatever may put another output under it: silence at once, and from 30 dB down again.
+  const stopped_by = async (what, happens) => {
+    put(0);
+    sound.currentTime += 8;
+    happens();
+    level = sound.gains.find((g) => g.to === sound.destination);
+    check(+volume().value === -30 && all_at(sound.currentTime) === 0 && !!button("Play"), `${what} stops it`);
+    check(level.gain.at(sound.currentTime) <= 10 ** (-30 / 20), "and it is 30 dB down");
+    const many = sound.sources.length;
+    button("Play").click();
+    check(await waited(() => sound.sources.length === many + 5), `Play after ${what}`);
+    below(`Play after ${what}`);
+  };
+  await stopped_by("coming back to the page", () =>
+    page.defaultView.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+  await stopped_by("a change of the sound devices", () =>
+    page.defaultView.navigator.mediaDevices.dispatchEvent(new Event("devicechange")));
+  await stopped_by("the browser's own pause", () => {
+    sound.state = "interrupted";
+    sound.onstatechange?.();
+  });
+  // Loaded again, with the level turned up before; and as the browser saves it.
+  const plays = async (what) => {
+    const one = made.length;
+    check(page.querySelectorAll("#play").length === 1 && page.querySelectorAll("#volume").length === 1, `one player ${what}`);
+    check(+volume().value === -30 && volume().autocomplete === "off", `${what} it is 30 dB down`);
+    put(0); // before Play has ever been pressed
+    page.getElementById("play").click();
+    check(await waited(() => made[one]?.sources.length === 5), `and plays ${what}`);
+    const { gain, to } = made[one].gains[0];
+    check(to === made[one].destination && gain.value === Math.pow(10, -30 / 20) && Math.abs(db(gain.at(11.03)) + 22) < 0.3, `from that level up slowly: ${db(gain.at(11.03))}`);
+    check(made[one].sources.every((s) => s.buffer.duration === 2 * middle), "all of the song");
+  };
   put(0);
-  sound.currentTime += 5;
-  page.defaultView.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-  check(+volume().value === -30 && all_at(sound.currentTime + 0.1) === 0, "back on the page it is silent, and 30 dB down");
-  sound.currentTime += 1; // what played before has faded
-  button("Play").click();
-  check(await waited(() => sound.sources.length === 30), "Play after coming back");
-  below("Play after coming back");
-  // Loaded again, with the level turned up before.
-  put(0);
-  const again = new Promise((done) => { frame.onload = done; });
-  frame.srcdoc = `${frame.srcdoc} `;
-  await again;
-  page = frame.contentDocument;
-  check(+volume().value === -30 && volume().autocomplete === "off", "loaded again it is 30 dB down");
+  await opened(`${text} `);
+  await plays("loaded again");
+  await opened(`<!doctype html>${page.documentElement.outerHTML}`);
+  await plays("saved while it played");
+  // A page of which a part was lost.
+  let count = 0;
+  await opened(text.replace(/(class=version [^>]*>)/g, (all) => (count++ === 1 ? `${all}!!!` : all)));
   page.getElementById("play").click();
-  check(await waited(() => made[1]?.sources.length === 5), "and plays");
-  check(made[1].gains[0].gain.value === Math.pow(10, -30 / 20) && made[1].gains[0].to === made[1].destination, "at that level");
+  check(await waited(() => page.getElementById("said").textContent.includes("cannot be played")), "a broken page says so");
+  await new Promise((r) => setTimeout(r, 200));
+  check(page.getElementById("play").disabled, "and its Play stays off");
+  check(made.at(-1).sources.length === 0, "nothing of it is heard");
 } catch (error) {
   check(false, String(error?.stack ?? error));
 }

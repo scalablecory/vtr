@@ -109,6 +109,9 @@ inline under_many many_of(const signal& heard, const signal& due, const stereo& 
     }
     return sums;
   };
+  // What is heard at each place without any tone: a hum and its overtones, or a whistle.
+  const auto still = transformed(silence.first(n), n),
+             later = transformed(silence.subspan(n, n), n);
   const auto in_db = [](double power) { return 10 * std::log10(std::max(power, 1e-20)); };
   const auto at_level = [&](const piece& p) {
     const auto from = static_cast<std::size_t>(std::lround((p.start + many_tones::before) * rate));
@@ -120,9 +123,13 @@ inline under_many many_of(const signal& heard, const signal& due, const stereo& 
     double all = 0, both = 0, own = 0;
     for (const std::size_t at : mine) {
       all += 4 * std::norm(whole[at]) / (double(n) * double(n));
+      // A tone that something else is less than 30 dB below says nothing of the gain.
+      if (std::max(std::norm(still[at]), std::norm(later[at])) > 1e-3 * std::norm(should[at]))
+        continue;
       both += (whole[at] * std::conj(should[at])).real(), own += std::norm(should[at]);
     }
-    under_many::one_level one{.tones_db = in_db(all), .gain = db(std::max(1e-9, both / own))};
+    under_many::one_level one{.tones_db = in_db(all),
+                              .gain = own > 0 ? db(std::max(1e-9, both / own)) : 0};
     const auto sums = split(rest);
     for (std::size_t r = 0; r < ranges; ++r)
       // Less than a tenth of the noise is not told from it.

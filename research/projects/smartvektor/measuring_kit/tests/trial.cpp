@@ -6,8 +6,9 @@
 //         gain=N treble=N]
 //
 // OUTGAIN_DB `auto` brings the loudest to -4 dB. A poor card has noise=3.8 bend=2e-4 wander=0.3.
-// The second trial's devices are in trial_second.hpp. Of the first, all but `allpass` and `widener`
-// have a bass of +8 dB, one pole at 80 Hz. Said of them before (dB at the device's input):
+// The later trials' devices are in trial_second.hpp and trial_third.hpp. Of the first, all but
+// `allpass` and `widener` have a bass of +8 dB, one pole at 80 Hz. Said of them before (dB at the
+// device's input):
 //   cable       nothing
 //   ring        PLAIN: a peak of +14 dB at 38 Hz, Q 8. ring2: +18 dB at 32 Hz, Q 20. ring28,
 //   ring39:
@@ -220,6 +221,7 @@ struct Dev {
 };
 } // namespace
 #include "trial_second.hpp"
+#include "trial_third.hpp"
 namespace {
 // Windowed sinc, cut at 22.8 kHz, half width 32 samples of 48 kHz.
 constexpr int HW = 32, OS = 4096;
@@ -305,6 +307,8 @@ int main(int c, char** v) {
   Dev D[2]{{name, seed * 7 + 1}, {name, seed * 7 + 2}};
   Second S[2]{{name, seed * 7 + 1}, {name, seed * 7 + 2}};
   const bool second = Second::has(name);
+  const auto* third = Third::of(name);
+  Third T[2]{{third, 0, seed * 7 + 1}, {third, 1, seed * 7 + 2}};
   P1 dc[2]{P1(2.5), P1(2.5)};
   Bq tr[2]{mk('p', 19000, .8, -.6 + option("treble=", 0)),
            mk('p', 18500, .8, -.7 + option("treble=", 0))},
@@ -330,7 +334,9 @@ int main(int c, char** v) {
         x[ch] = (y + 6e-5 * y * y * y) * (ch ? 1.006 : 1) + 1.2e-5 * N(r);
       }
     for (int ch = 0; ch < 2; ++ch) {
-      double y = second ? S[ch](x[ch], x[1 - ch], t) : D[ch](x[ch], x[1 - ch], t);
+      double y = third    ? T[ch](x[ch], x[1 - ch], t)
+                 : second ? S[ch](x[ch], x[1 - ch], t)
+                          : D[ch](x[ch], x[1 - ch], t);
       if (!clean)
         y = tr[ch](y + (name == "cable" ? 0 : 2e-5 * N(r)));
       out[ch][i] = y;

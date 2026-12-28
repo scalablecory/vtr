@@ -24,7 +24,7 @@ inline double without(double all, double part) { // the power that is left
 struct findings {
   // Several may hold at once; `plain` only alone, and `unexplained` only when nothing else does.
   bool plain = false, follows = false, bends = false, overtones = false, noise = false,
-       mixes = false, drifts = false, rings = false, unexplained = false;
+       mixes = false, drifts = false, wanders = false, rings = false, unexplained = false;
 
   // A gain that a detector moves.
   double steady = 0, steady_hz = 0; // dB that a loud tone comes out louder than a soft one
@@ -34,6 +34,7 @@ struct findings {
   // (`apart_loud`, dB) has a higher curve than the softer, and what no bending can have done.
   double apart = 0, apart_hz = 0, apart_beyond = 0, apart_loud = 0, apart_soft = 0;
   bool apart_unclear = false; // it is where overtones are too high to be heard
+  bool treble_apart = false;  // and it is enough to be told
   double quiet = 0;     // dB that very soft tones are louder than due; 0 when bending explains it
   double explained = 0; // dB less left over of the song when the gain may move
   // A wave that is bent: gain and overtones change together, at once.
@@ -45,6 +46,7 @@ struct findings {
   bool noise_hidden = false;                   // it may be noise, or the moving gain's own trace
   double leak = 0, leak_hz = 0, card_leak = 0; // the worst from the other channel, dB
   double drift = 0;                            // dB from the first mark to the last
+  double wander = 0;                           // dB between the loudest and the softest mark
   double left_over = 0, expected = 0; // of the song, dB; and by the card and the noise alone
 
   [[nodiscard]] std::string names() const { // for tests, and beside a kept take
@@ -56,6 +58,7 @@ struct findings {
                                    {noise, "noise"},
                                    {mixes, "mixes"},
                                    {drifts, "drifts"},
+                                   {wanders, "wanders"},
                                    {rings, "rings"},
                                    {unexplained, "unexplained"}})
       if (is)
@@ -71,14 +74,19 @@ inline double more_overtones(double its, double cards, double its_db, double car
   return std::max(0., its - 1.5 * std::max(1., from_db(its_db - cards_db)) * cards);
 }
 struct step {
-  double level, gain, overtones;
+  double level, gain, overtones; // dB, dB, percent
+  double unsure;                 // dB by which noise alone moves the gain, as a rule
 };
 inline std::vector<step> steps_of(const ear& run, const ear& card, std::size_t tone) {
   std::vector<step> out;
   for (std::size_t i = 0; i < static_cast<std::size_t>(stairs); ++i) {
     const stair &a = run.stairs[tone][i], &b = card.stairs[tone][i];
-    out.push_back(
-        {a.level, a.gain - b.gain, more_overtones(a.distortion, b.distortion, a.heard, b.heard)});
+    // Of a hiss, a tone's window of 0.5 s takes in 3 Hz out of 24,000, and half of that is in its
+    // phase.
+    const double hiss = std::pow(10, (run.noise - a.heard) / 10) * 3 / 24000 / 2;
+    out.push_back({a.level, a.gain - b.gain,
+                   more_overtones(a.distortion, b.distortion, a.heard, b.heard),
+                   8.7 * std::sqrt(hiss)});
   }
   return out;
 }
@@ -96,15 +104,22 @@ inline void look_at_tones(findings& out, const ear& run, const ear& card) {
         if (high.level <= low.level || low.overtones > 5 || high.overtones > 5)
           continue;
         const double moved = high.gain - low.gain;
-        const double beyond = std::fabs(moved) - loss_for(low.overtones + high.overtones);
+        const double beyond = std::fabs(moved) - loss_for(low.overtones + high.overtones) -
+                              4 * std::hypot(low.unsure, high.unsure);
         if (beyond > out.beyond)
           out.beyond = beyond, out.steady = moved, out.steady_hz = tones[t];
       }
+    // Noise makes overtones at one level by accident, a device at the next one too. Only the
+    // loudest step may have them alone: there the noise is lowest, and a device may just begin.
+    for (std::size_t i = 0; i < all.size(); ++i) {
+      const double beside = i + 1 == all.size()
+                                ? all[i].overtones
+                                : std::max(all[i + 1].overtones, i > 0 ? all[i - 1].overtones : 0);
+      if (const double sure = std::min(all[i].overtones, beside); sure > out.most_overtones)
+        out.most_overtones = sure, out.overtones_hz = tones[t], out.overtones_level = all[i].level;
+    }
     double worst_soft = 0, worst_loud = 0;
     for (const auto& each : all) {
-      if (each.overtones > out.most_overtones)
-        out.most_overtones = each.overtones, out.overtones_hz = tones[t],
-        out.overtones_level = each.level;
       auto& worst = &each - all.data() < stairs / 2 ? worst_soft : worst_loud;
       worst = std::max(worst, each.overtones);
       // Against the neighbor that is bent least.
@@ -184,7 +199,9 @@ inline void look_at_levels(findings& out, const ear& run, const ear& card) {
                : 0;
   };
   for (double hz = 25; hz < 17000; hz *= std::exp2(1. / 3)) {
-    const bool unclear = hz > 6600;
+    // With its neighbors it reaches a sixth of an octave higher, and above 6.6 kHz the third
+    // harmonic is not heard: a wave that is bent there seems to be turned down.
+    const bool unclear = hz * std::exp2(1. / 6) > 6600;
     if (unclear && !out.apart_unclear) {
       if (out.apart_beyond > 0.1)
         return;
@@ -215,6 +232,7 @@ inline findings judge(const take& run, const take& card, std::size_t side = 0) {
   if (!run.whole || !card.whole || out.rings)
     return out;
   detail::look_at_tones(out, ear, dry);
+  const double tones_have = out.most_overtones;
   detail::look_at_sweeps(out, ear, dry);
 
   // The other channel.
@@ -248,6 +266,19 @@ inline findings judge(const take& run, const take& card, std::size_t side = 0) {
     (way[i] > way[i - 1] ? there : back) += std::fabs(way[i] - way[i - 1]);
   out.drift = way.back() - way.front();
   out.drifts = std::fabs(out.drift) > 0.1 && std::min(there, back) < 0.1 * std::max(there, back);
+  // Up and down again, and two of the steady tones too, from step to step while they are soft: that
+  // is its own doing. A gain that the level moves goes one way there, and so does what cools down.
+  // In the softest step a gain may still come back from the loud sound before it.
+  out.wander = *std::ranges::max_element(way) - *std::ranges::min_element(way);
+  int up_and_down = 0;
+  for (std::size_t t = 0; t < std::min(ear.stairs.size(), dry.stairs.size()); ++t) {
+    const auto all = detail::steps_of(ear, dry, t);
+    double up = 0, down = 0;
+    for (std::size_t i = 2; i < 5; ++i)
+      (all[i].gain > all[i - 1].gain ? up : down) += std::fabs(all[i].gain - all[i - 1].gain);
+    up_and_down += std::min(up, down) > 0.1;
+  }
+  out.wanders = out.wander > 0.1 && up_and_down >= 2;
 
   // A gain that a detector moves: a change of a steady tone that no overtones go with, or of one
   // sweep against another, or of what is very soft; a tone that takes its time; or a song of which
@@ -286,9 +317,11 @@ inline findings judge(const take& run, const take& card, std::size_t side = 0) {
   });
   // A bent wave is known at a few levels alone, and its overtones hide in noise at others.
   const bool apart = out.apart_beyond > (out.bends ? 0.5 : 0.1);
-  out.follows = in_song || (out.beyond > 0.1 && !out.drifts) || takes_time ||
-                (apart && !out.apart_unclear) || quiet_moves;
-  if (!quiet_moves)
+  // What goes up and down by itself looks like all of these.
+  out.follows = !out.wanders && (in_song || (out.beyond > 0.1 && !out.drifts) || takes_time ||
+                                 (apart && !out.apart_unclear) || quiet_moves);
+  out.treble_apart = apart && out.apart_unclear && !out.wanders;
+  if (!quiet_moves || out.wanders)
     out.quiet = 0;
 
   out.overtones = !out.bends && out.most_overtones > 0.02;
@@ -315,15 +348,20 @@ inline findings judge(const take& run, const take& card, std::size_t side = 0) {
     look(many.soft, cards.soft, out.noise_soft);
   }
   // A gain that moves makes such a rest of its own, where the sound is loud enough to move it.
-  out.noise_hidden = out.follows && out.noise_loud > -200 && out.noise_soft <= -200;
+  out.noise_hidden =
+      (out.follows || out.wanders) && out.noise_loud > -200 && out.noise_soft <= -200;
   out.noise = std::max(out.noise_loud, out.noise_soft) > -200 && !out.noise_hidden;
+  // Overtones that the sweeps alone have, softer than such a noise, may be that noise.
+  if (out.noise && out.most_overtones > tones_have &&
+      out.most_overtones < 100 * from_db(out.noise_loud))
+    out.overtones = false;
 
   // What is left over, and what must be left over.
   out.left_over = song.left_over;
   out.expected =
       added(without(dry.song->left_over, dry.noise - dry.song->level), ear.noise - song.level);
-  const bool named =
-      out.follows || out.bends || out.overtones || out.noise || out.mixes || out.drifts;
+  const bool named = out.follows || out.bends || out.overtones || out.noise || out.mixes ||
+                     out.drifts || out.wanders;
   // The simulated devices that are plain filters are at most 2 dB over what is expected.
   const bool near = song.left_over < out.expected + 4 && !apart;
   out.plain = !named && near;

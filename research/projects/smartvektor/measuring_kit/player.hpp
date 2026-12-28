@@ -3,8 +3,10 @@
 // sounds, and no sound device is opened, before a button says "play".
 //
 // The headphones are straight in the computer's output then, and its volume may be at its end. So
-// it begins 30 dB below the song's own level each time the page is opened, a slider of the page
-// alone changes that, and every rise takes its time: Play, another place, and the slider too.
+// it begins 30 dB below the song's own level each time the page is opened, and a slider of the page
+// alone changes that. Whatever gets louder does so by 8 dB a second, so that one can still react:
+// the slider, wherever a click or a swipe put it; Play and another place, from 24 dB down; and a
+// form that is louder as a whole than the one before. What gets softer does so at once.
 #pragma once
 
 namespace kit {
@@ -20,14 +22,16 @@ border-radius:6px;background:#fff;color:inherit;cursor:pointer;min-height:44px}
 #said{min-height:3em}
 )css";
 
-// Finds the versions in `<script type="text/plain" class="version" data-name="...">`, each 16-bit
-// stereo at 48 kHz in base64.
+// Finds the versions in `<script type="text/plain" class="version" data-name="..."
+// data-loud="...">`, each 16-bit stereo at 48 kHz in base64; `loud` is how loud it is as a whole,
+// dB. The controls go into `#player`, which a page that a browser has saved has already.
 inline constexpr const char* player_script = R"js(
 (() => {
-  const RATE = 48000, box = document.getElementById('listen');
+  const RATE = 48000, box = document.getElementById('player');
   const versions = [...document.querySelectorAll('script.version')].map(from => ({
-    name: from.dataset.name, letters: from }));
+    name: from.dataset.name, loud: Number(from.dataset.loud) || 0, letters: from }));
   if (!box || !versions.length) return;
+  box.replaceChildren();
   const make = (what, into, text) => {
     const made = document.createElement(what);
     if (text) made.textContent = text;
@@ -37,28 +41,44 @@ inline constexpr const char* player_script = R"js(
   // `run` is what sounds, and the only thing that does: its sources, one for each version, each
   // with a gain, and one gain behind all of them, by which it begins and ends. Behind that is
   // `level`, the only one between it and the computer's output. `opening`: the sound device is,
-  // and nothing can be pressed twice.
-  let context = null, level = null, run = null, opening = false, place = 0, now = 0;
-  const RAMP = 0.03, RISE = 1.5, FIRST = -30; // seconds, seconds, dB
+  // and nothing can be pressed twice. `broken`: not all of the page is there.
+  let context = null, level = null, run = null, opening = false, broken = false;
+  let place = 0, now = 0;
+  const RAMP = 0.03, RISE = 8; // seconds; dB a second
+  const gain = db => Math.pow(10, db / 20);
+  const FIRST = -30, FLOOR = gain(-24); // dB; where Play begins, below the page's level
   // A gain that never jumps, and knows itself where it is: not every browser says so in a ramp.
   const sliding = (value, into) => {
     const node = context.createGain(), g = node.gain;
-    let from = value, to = value, since = 0, takes = RAMP;
+    let points = [[0, value]]; // seconds, value, and whether it goes there evenly in dB
     g.value = value;
     node.connect(into);
-    const slide = (goal, when = context.currentTime, seconds = RAMP) => {
+    const at = () => {
       const t = context.currentTime;
-      from += (to - from) * Math.min(1, Math.max(0, (t - since) / takes));
-      to = goal;
-      since = when;
-      takes = seconds;
-      g.cancelScheduledValues(t);
-      g.setValueAtTime(from, t);
-      if (when > t) g.setValueAtTime(from, when);
-      g.linearRampToValueAtTime(goal, when + seconds);
+      let last = points[0];
+      for (const next of points) {
+        const part = (t - last[0]) / (next[0] - last[0]);
+        if (next[0] > t)
+          return next[2] ? last[1] * Math.pow(next[1] / last[1], part)
+            : last[1] + (next[1] - last[1]) * part;
+        last = next;
+      }
+      return last[1];
     };
-    const at = () => from + (to - from) *
-      Math.min(1, Math.max(0, (context.currentTime - since) / takes));
+    // From `when` on: to `begins` at once, and from there up to `goal` slowly.
+    const slide = (goal, begins = goal, when = context.currentTime) => {
+      const t = context.currentTime;
+      points = [[t, at()]];
+      if (when > t) points.push([when, points[0][1]]);
+      points.push([when + RAMP, begins]);
+      if (begins < goal)
+        points.push([when + RAMP + 20 * Math.log10(goal / begins) / RISE, goal, true]);
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(points[0][1], t);
+      for (const [time, value, even] of points.slice(1))
+        if (even) g.exponentialRampToValueAtTime(value, time);
+        else g.linearRampToValueAtTime(value, time);
+    };
     return {node, slide, at};
   };
   const length = () => versions[0].buffer.duration;
@@ -72,7 +92,6 @@ inline constexpr const char* player_script = R"js(
         to[i] = (v > 32767 ? v - 65536 : v) / 32768;
       }
     }
-    one.letters.textContent = '';
   };
   const where = () => run
     ? Math.max(0, context.currentTime - run.begun) % length() : place;
@@ -97,33 +116,59 @@ inline constexpr const char* player_script = R"js(
       source.start(when, place);
       return source;
     });
-    all.slide(1, when, RISE);
+    all.slide(1, FLOOR, when);
   };
-  // All of them run all the time, so a change is a change of who is heard.
+  // All of them run all the time, so a change is a change of who is heard. A form that is louder
+  // as a whole begins as loud as what was heard, which may be the end of several.
   const hear = which => {
+    if (run) {
+      const as_loud = Math.max(...run.forms.map((one, i) =>
+        one.at() * gain(versions[i].loud - versions[which].loud)));
+      run.forms.forEach((one, i) =>
+        i === which ? one.slide(1, Math.min(1, Math.max(0.001, as_loud))) : one.slide(0));
+    }
     now = which;
-    if (run) run.forms.forEach((one, i) => one.slide(i === which ? 1 : 0));
+    show();
+  };
+  // Another sound device may be under it now, or somebody comes back to the page: silence at once,
+  // and as if the page was opened anew. The context may stand still, so nothing can fade.
+  const halt = () => {
+    if (run) {
+      place = where();
+      run.all.node.disconnect();
+      run.sources.forEach(one => one.stop());
+      run = null;
+    }
+    volume.value = FIRST;
+    if (level) {
+      level.node.disconnect();
+      level = sliding(gain(FIRST), context.destination);
+    }
+    volume.oninput();
     show();
   };
   const play = make('button', make('p', box), 'Play');
   play.id = 'play';
   play.onclick = async () => {
-    if (opening) return;
+    if (opening || broken) return;
     if (run) { stop(); show(); return; }
     opening = true;
     show();
     try {
       await new Promise(done => setTimeout(done, 30));
       if (!context) {
-        const made = new AudioContext({sampleRate: RATE});
-        context = made;
-        level = sliding(wanted(), context.destination);
+        context = new AudioContext({sampleRate: RATE});
+        context.onstatechange = () => { if (run && context.state !== 'running') halt(); };
+        level = sliding(gain(FIRST), context.destination);
+        volume.oninput();
+        broken = true;
         versions.forEach(read);
+        broken = false;
       }
       await context.resume();
       start();
     } catch (error) {
-      said.textContent = 'This browser cannot play it: ' + error.message;
+      said.textContent = 'It cannot be played: ' + error.message;
     } finally {
       opening = false;
       show();
@@ -136,20 +181,19 @@ inline constexpr const char* player_script = R"js(
   Object.assign(volume, {type: 'range', min: -60, max: 0, step: 1, value: FIRST, id: 'volume'});
   volume.autocomplete = 'off'; // or a browser puts it back where it was, after a reload
   says.htmlFor = 'volume';
-  const wanted = () => Math.pow(10, volume.value / 20);
   volume.oninput = () => {
+    const wanted = gain(volume.value);
     says.textContent = `Volume of this page: ${volume.value} dB`;
-    if (level) level.slide(wanted(), context.currentTime, wanted() > level.at() ? RISE : RAMP);
+    if (level) level.slide(wanted, Math.min(wanted, level.at()));
+  };
+  // These mean the page more often than the slider.
+  volume.onkeydown = event => {
+    if (['End', 'Home', 'PageUp', 'PageDown'].includes(event.key)) event.preventDefault();
   };
   volume.oninput();
-  // Back to this page from another: as if it was opened.
-  addEventListener('pageshow', event => {
-    if (!event.persisted) return;
-    stop();
-    volume.value = FIRST;
-    volume.oninput();
-    show();
-  });
+  addEventListener('pageshow', event => { if (event.persisted) halt(); });
+  // Not every browser has it for a page from the disk.
+  navigator.mediaDevices?.addEventListener('devicechange', halt);
   make('label', box, 'Place in the song').htmlFor = 'place';
   const seek = make('input', box);
   Object.assign(seek, {type: 'range', min: 0, max: 1000, value: 0, id: 'place'});
@@ -224,7 +268,7 @@ inline constexpr const char* player_script = R"js(
     else hide();
   };
   const show = () => {
-    play.disabled = opening;
+    play.disabled = opening || broken;
     play.textContent = opening ? 'One moment' : run ? 'Stop' : 'Play';
     ask.textContent = order ? 'Show the names' : 'Hide the names';
     names.hidden = !!order;

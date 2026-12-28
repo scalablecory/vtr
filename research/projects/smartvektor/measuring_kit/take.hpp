@@ -174,18 +174,25 @@ inline take receive(const score& what, const stereo& sent, const vtr::wav::sound
                                                   mark_seconds)) +
                              1e-20);
     };
-    out.left_leak = power(0, 1) - power(0, 0);
-    out.right_leak = power(1, 0) - power(1, 1);
+    const double left = power(0, 0), right = power(1, 1);
+    out.left_leak = power(0, 1) - left;
+    out.right_leak = power(1, 0) - right;
     if (out.left_leak > 6 && out.right_leak > 6) {
-      out.note.push_back("Left and right are swapped somewhere in the cables. The program swaps "
-                         "them back.");
+      out.note.push_back("Left and right are exchanged: in the cables, or in the unit itself. When "
+                         "the cable alone had them right, and these are the same cables, it is the "
+                         "unit. The program changes them back, in the song too.");
       swapped = true;
       out.left_leak = -out.left_leak, out.right_leak = -out.right_leak;
     } else if (out.left_leak > -6 && out.right_leak > -6) {
       out.note.push_back("Both channels have the same sound in them: a mono cable or input, or a "
                          "plug that is not all the way in. The curves are of the mix.");
-    } else if (out.left_leak > -6 || out.right_leak > -6) {
-      out.note.push_back("One channel is missing or very soft. Look at the plugs.");
+    } else if (out.left_leak > -6 || out.right_leak > -6 || std::fabs(left - right) > 20) {
+      // Its hiss would be read as if it was the unit's sound.
+      stop(trouble::one_channel,
+           say("The %s channel is missing, or almost. Is each plug all the way in? If it stays so "
+               "with another cable, it is the unit. Then there is nothing to measure: type skip.",
+               left < right ? "left" : "right"));
+      return out;
     }
   }
   if (swapped)

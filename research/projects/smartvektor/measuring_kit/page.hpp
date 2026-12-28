@@ -216,30 +216,45 @@ inline std::vector<version> versions_of(const std::vector<unit>& units, const sc
   for (const auto& each : units) {
     if (!each.of.run.whole || !each.of.run.ears[0].song || !each.of.run.ears[1].song)
       continue;
-    out.push_back(as_heard(each.name, each.of, *each.card, what));
+    auto its = as_heard(each.name, each.of, *each.card, what);
+    if (!match_at_1k(its, plain.sound))
+      continue; // and the page says so
+    out.push_back(std::move(its));
     auto near = through_contour(plain.sound, each.of.like.bass, each.of.like.treble);
+    match_at_1k(near, plain.sound);
     if (std::ranges::none_of(contours, [&](const version& v) { return v.name == near.name; }))
       contours.push_back(std::move(near));
   }
   if (out.empty())
     return out;
   std::ranges::move(contours, std::back_inserter(out));
-  for (auto& each : out)
-    match_at_1k(each, plain.sound);
   out.push_back(std::move(plain));
   make_room(out);
   return out;
 }
 
+// What follows for the ear from being equally loud at 1 kHz alone; empty when nothing does.
+inline std::string about_the_louder(const std::vector<version>& versions) {
+  const auto [softest, loudest] = std::ranges::minmax_element(versions, {}, &version::loud);
+  const double more = loudest->loud - softest->loud;
+  if (more < 0.5)
+    return "";
+  return say("A form with more bass is louder as a whole, up to %.1f dB here. The louder one often "
+             "seems better, so listen for the character. The loudest is ",
+             more) +
+         loudest->name + ": set the volume with that one.";
+}
 // What was done to each form so that all are equally loud at 1 kHz.
 inline std::string about_loudness(const std::vector<version>& versions) {
-  std::string out = "Equally loud at 1 kHz means:";
+  const version& first = versions.front();
+  std::string out = "Equally loud at 1 kHz, and none too loud for the computer, means:";
+  if (first.to - first.from > 300)
+    out = say("Your song has too little near 1 kHz, so the forms are equally loud from %.0f to "
+              "%.0f Hz instead. That means:",
+              first.from, first.to);
   for (const auto& each : versions) {
-    const auto [left, right] = each.matched;
     out += (&each == versions.data() ? " " : "; ") + each.name + ": ";
-    out += std::fabs(left) < 0.05 && std::fabs(right) < 0.05 ? "as it is"
-           : std::fabs(left - right) < 0.1                   ? say("%+.1f dB", (left + right) / 2)
-                                           : say("%+.1f dB left and %+.1f right", left, right);
+    out += std::fabs(each.matched) < 0.05 ? "as loud as it was" : say("%+.1f dB", each.matched);
     if (each.wanders > 0.2)
       out += say(" (its 1 kHz moves by %.1f dB during the song, so only the mean is equal)",
                  each.wanders);
@@ -249,8 +264,9 @@ inline std::string about_loudness(const std::vector<version>& versions) {
 
 // On the page, and where the program sends somebody to it.
 inline constexpr const char* before_the_page =
-    "Before you put your headphones into the computer, turn Windows' volume down to about a tenth. "
-    "Then put them on, press Play, and turn it up.";
+    "Plug your headphones into the computer, but do not put them on yet. Now turn Windows' volume "
+    "down to about a tenth: it has one for each output. Put them on, press Play, and turn up the "
+    "slider on the page first; Windows' volume only if that is not enough.";
 
 // `versions` may be empty; then there is nothing to listen to.
 inline std::string page_of(const std::vector<unit>& units, const std::vector<version>& versions) {
@@ -271,7 +287,8 @@ inline std::string page_of(const std::vector<unit>& units, const std::vector<ver
             " forms, all equally loud at 1 kHz. Change while it plays.</p><p><b>" +
             escaped(before_the_page) +
             "</b> Listen with your headphones straight in the computer's output, not through the "
-            "unit: what the unit does is in the recording already.</p></section><p>" +
+            "unit: what the unit does is in the recording already.</p><p>" +
+            escaped(about_the_louder(versions)) + "</p><div id=player></div></section><p>" +
             escaped(about_loudness(versions)) + "</p>";
   for (const auto& each : units) {
     const auto text = about_device(each.of, *each.card);
@@ -280,6 +297,12 @@ inline std::string page_of(const std::vector<unit>& units, const std::vector<ver
       page += "<p>" + escaped(each.how) + "</p>";
     for (const auto& one : each.of.run.note)
       page += "<p>Note: " + escaped(one) + "</p>";
+    if (each.of.run.ears[0].song &&
+        std::ranges::none_of(versions, [&](const version& v) { return v.name == each.name; }))
+      page += say("<p>Note: it is not among the forms of the song. It was recorded more than %.0f "
+                  "dB too softly, and raised by so much its hiss would be loud. Turn the unit or "
+                  "the input's level up, and measure it again.</p>",
+                  raised_at_most);
     for (const auto& one : text.answers)
       page += "<p class=answer>" + escaped(one) + "</p>";
     page += "<ul>";
@@ -302,7 +325,16 @@ inline std::string page_of(const std::vector<unit>& units, const std::vector<ver
           "its own full volume, and Windows' volume where it was in the test. If the player was 6 "
           "dB lower, or makes all songs equally loud and turned yours down by that, the unit got 6 "
           "dB more here than when you listened, and does by so much more what it does to loud "
-          "sounds.";
+          "sounds.<li>What of it matters. It finds things far too small to hear, and cannot tell "
+          "which of them makes a unit sound sterile or alive: only listening can. What is said "
+          "\"to the ear\" goes by rules of thumb and was not measured.<li>What moves the "
+          "loudness. That it moves is seen well, and why is sometimes a guess. After a loud part "
+          "a slow unit may not be itself again when the next one begins, and then what follows is "
+          "off too.<li>An echo. A soft copy of the sound a little later is a plain filter to this, "
+          "and it is not named: the curve has many small even waves then.<li>Clicks and short "
+          "breaks, as a worn plug or knob makes them. They may get any of the names here. When you "
+          "hear them on this page, clean the plug or turn the knob a few times, and measure again."
+          "<li>How high a narrow peak in the bass is: it may be 2 dB more than the picture has.";
   if (!units.empty())
     page += "<li>What the test may do to it that your song does not. " +
             escaped(about_the_test(units[0].of.run.over_song));
@@ -321,8 +353,8 @@ inline std::string page_of(const std::vector<unit>& units, const std::vector<ver
     page += "<details><summary>More of " + escaped(each.name) + "</summary>" +
             detail::pictures_of(each.of, *each.card) + "</details>";
   for (const auto& each : versions)
-    page += "<script type='text/plain' class=version data-name='" + escaped(each.name) + "'>" +
-            in_letters(each.sound) + "</script>";
+    page += "<script type='text/plain' class=version data-loud=" + say("%.1f", each.loud) +
+            " data-name='" + escaped(each.name) + "'>" + in_letters(each.sound) + "</script>";
   if (!versions.empty())
     page += "<script>" + std::string(player_script) + "</script>";
   return page;

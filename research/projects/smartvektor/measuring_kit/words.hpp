@@ -16,6 +16,10 @@ struct result {
   findings found, right;      // in the left channel, and in the right one
   std::array<curve, 2> shape; // of each channel
   nearest like;               // to the left one
+  // dB that the right channel is louder: at 1 kHz, and where they differ most.
+  struct {
+    double at_1k = 0, most = 0, hz = 0;
+  } apart;
 };
 inline result result_of(take run, const take& card) {
   result out;
@@ -24,8 +28,25 @@ inline result result_of(take run, const take& card) {
   for (std::size_t side = 0; side < 2; ++side)
     out.shape[side] = compare(run.ears[side].filter, card.ears[side].filter);
   out.like = contour_like(out.shape[0]);
+  const auto &left = out.shape[0], &right = out.shape[1];
+  out.apart.at_1k = right.at_1k - left.at_1k;
+  for (std::size_t i = 0; i < left.hz.size(); ++i)
+    if (const double by = right.gain[i] - left.gain[i] + out.apart.at_1k;
+        left.hz[i] > 28 && left.hz[i] < 16000 && std::max(left.gain[i], right.gain[i]) > -30 &&
+        std::fabs(by) > std::fabs(out.apart.most))
+      out.apart.most = by, out.apart.hz = left.hz[i];
   out.run = std::move(run);
   return out;
+}
+// Whether neither channel does more than a wire.
+inline bool changes_nothing(const result& of) {
+  return of.found.plain && of.right.plain && std::ranges::all_of(of.shape, [](const curve& c) {
+           for (std::size_t i = 0; i < c.hz.size(); ++i)
+             if (c.hz[i] > 28 && c.hz[i] < 16000 &&
+                 (std::fabs(c.gain[i] + c.at_1k) > 0.2 || std::fabs(c.excess[i]) > 5))
+               return false;
+           return !c.inverted;
+         });
 }
 
 // Why the sound card, or what Windows does to the sound, is not fit for this. Empty when it is.
@@ -110,6 +131,42 @@ inline std::string times_of(const ear& run, bool bass) {
   return out + ".";
 }
 
+// For who is no engineer, below each finding: is it much, and what might it sound like? The bounds
+// are rules of thumb for music, not measured, and the page says so.
+inline std::string to_the_ear(double much, double small, double large, const char* like) {
+  return much < small   ? "To the ear: too small to hear, as a rule."
+         : much < large ? say("To the ear: small. %s", like)
+                        : say("To the ear: large enough to hear. %s", like);
+}
+// The same of a gain that moves, by where in the song it moves most.
+inline std::string follower_to_the_ear(const findings& f, const ear& of) {
+  std::array<double, ranges> swing{};
+  for (std::size_t b = 0; b < ranges; ++b)
+    swing[b] = of.song->bands[b].high - of.song->bands[b].low;
+  const double most = *std::ranges::max_element(swing);
+  const double apart = f.apart_unclear ? 0 : f.apart;
+  const double moved = std::fabs(apart) > std::fabs(f.steady) ? apart : f.steady;
+  if (std::fabs(f.quiet) > 2 * std::max(most, std::fabs(moved)))
+    return to_the_ear(std::fabs(f.quiet), 0.5, 6,
+                      f.quiet < 0 ? "Echoes and the ends of notes may fade away too soon."
+                                  : "Echoes and the ends of notes may stay longer.");
+  if (most < 0.2) { // this song does not move it, so the test's tones tell where it would
+    const auto far = [&](std::size_t tone) {
+      const auto& all = of.stairs[tone];
+      return std::fabs(all.back().gain - all.front().gain);
+    };
+    swing = {far(0), far(2), f.apart_hz > 3000 ? std::fabs(apart) : 0};
+  }
+  const bool bass = swing[0] > 2 * swing[1], treble = swing[2] > 2 * swing[1];
+  return to_the_ear(
+      std::max(most, std::fabs(moved)), 0.3, 1,
+      moved > 0 ? "Loud passages may stand out more than in the song."
+      : bass    ? "The bass may be fuller in quiet passages than in loud ones."
+      : treble
+          ? "Loud cymbals and s sounds may come out softer than in the song."
+          : "Loud passages are held back, so the music may sound denser and calmer, or flatter.");
+}
+
 inline void tell_findings(account& out, const result& it, const take& card, std::size_t side) {
   const auto& f = side == 0 ? it.found : it.right;
   const auto &ear = it.run.ears[side], &dry = card.ears[side];
@@ -118,9 +175,11 @@ inline void tell_findings(account& out, const result& it, const take& card, std:
     say_so.push_back("IT RINGS LONGER THAN THIS CAN HEAR: some pitch goes on for seconds. The "
                      "curve below is only near there, and nothing else can be said.");
   if (f.plain)
-    say_so.push_back(say("IT IS A PLAIN FILTER, as far as this can see. The curve alone gives the "
-                         "song but for a rest at %.0f dB, and the sound card and the noise alone "
-                         "leave one at %.0f.",
+    say_so.push_back(say("%s, as far as this can see. The curve alone gives the song but for a "
+                         "rest at %.0f dB, and the sound card and the noise alone leave one at "
+                         "%.0f.",
+                         changes_nothing(it) ? "IT CHANGES NOTHING, like a piece of wire"
+                                             : "IT IS A PLAIN FILTER",
                          f.left_over, f.expected));
   if (f.follows) {
     std::string text = "IT FOLLOWS THE LEVEL.";
@@ -148,25 +207,49 @@ inline void tell_findings(account& out, const result& it, const take& card, std:
     say_so.push_back(say("Of the song the curve alone leaves a rest at %.0f dB, a gain that moves "
                          "in three bands one at %.0f, and the sound card alone %.0f.",
                          ear.song->left_over, ear.song->left_after_moving, dry.song->left_over));
+    say_so.push_back(follower_to_the_ear(f, ear));
   }
-  if (f.bends)
+  if (f.wanders) {
+    say_so.push_back(say("ITS LOUDNESS GOES UP AND DOWN BY ITSELF, by about %.1f dB: the same "
+                         "sound, played again and again, came out louder and softer by turns, soft "
+                         "tones too. That is no heat. Whether it follows the level besides cannot "
+                         "be told.",
+                         f.wander));
+    say_so.push_back(to_the_ear(f.wander, 0.3, 1, "Long tones may tremble or swell."));
+  }
+  if (f.bends) {
     say_so.push_back(
         f.soft_end
             ? say("IT BENDS SOFT SOUNDS: a %.0f Hz at %.0f dB has %.1f %% overtones and comes out "
-                  "%.1f dB softer than a loud one. If that is heard at all, then as something "
-                  "rough on quiet tones and on the ends of notes, which goes when it gets louder.",
+                  "%.1f dB softer than a loud one.",
                   f.bent_hz, f.bent_level, f.bent_percent, f.bent)
             : say("IT IS OVERLOADED BY LOUD SOUNDS at this setting: a %.0f Hz at %.0f dB comes out "
                   "%.1f dB softer than its curve and has %.1f %% overtones. Both come at once: the "
                   "wave is bent, not turned down.",
                   f.bent_hz, f.bent_level, f.bent, f.bent_percent));
-  if (f.overtones)
+    say_so.push_back(f.soft_end
+                         ? to_the_ear(f.bent_percent, 1, 1e9,
+                                      "Quiet tones and the ends of notes may be a little rough, "
+                                      "which goes when it gets louder.")
+                         : to_the_ear(f.bent_percent, 0.3, 3, "Loud notes may be rough or fuzzy."));
+  }
+  if (f.overtones) {
     say_so.push_back(say("IT ADDS OVERTONES: %.2f %% to a %.0f Hz at %.0f dB.", f.most_overtones,
                          f.overtones_hz, f.overtones_level));
-  if (f.noise)
+    // Those of a soft tone are softer still.
+    say_so.push_back(
+        f.overtones_level < -24
+            ? to_the_ear(f.most_overtones, 1, 1e9,
+                         "Quiet tones and the ends of notes may be a little rough.")
+            : to_the_ear(f.most_overtones, 0.1, 1, "Tones may be a little fuller, or rougher."));
+  }
+  if (f.noise) {
+    const double most = std::max(f.noise_loud, f.noise_soft);
     say_so.push_back(say("NOISE COMES WITH THE SOUND: under many tones there is up to %.0f dB more "
                          "of it than in silence, and it lies %.0f dB below them.",
-                         f.noise_more, -std::max(f.noise_loud, f.noise_soft)));
+                         f.noise_more, -most));
+    say_so.push_back(to_the_ear(most, -70, -50, "A hiss may come and go with the music."));
+  }
   if (f.noise_hidden)
     out.details.push_back(say("Under many loud tones something like noise lies %.0f dB below them. "
                               "A gain that moves leaves such a trace too, so whether noise comes "
@@ -181,27 +264,57 @@ inline void tell_findings(account& out, const result& it, const take& card, std:
                          "of the left (with the cable alone %.0f). So a sound in one channel alone "
                          "has another curve than below, by up to %+.1f dB at %.0f Hz.",
                          f.leak_hz, f.leak, std::max(-120., f.card_leak), apart, apart_hz));
+    say_so.push_back(
+        to_the_ear(f.leak, -30, -15, "The music may stand narrower, or wider, between your ears."));
   }
-  if (f.drifts)
+  if (f.drifts) {
     say_so.push_back(say("IT CHANGES SLOWLY: the same sound went %+.1f dB from the beginning of "
                          "this take to its end. Either it was switched on not long ago, or its "
                          "battery is low, or it turns the sound up after a long silence. The next "
                          "take tells: only the last comes again.",
                          f.drift));
-  if (f.unexplained)
-    say_so.push_back(say("SOMETHING IS LEFT UNEXPLAINED: a rest at %.0f dB of the song, where the "
-                         "sound card and the noise alone leave one at %.0f. So it is no plain "
-                         "filter, and this cannot tell what else it does.",
-                         f.left_over, f.expected));
-  if (f.apart_beyond > (f.bends ? 0.5 : 0.1) && f.apart_unclear)
+    say_so.push_back(to_the_ear(std::fabs(f.drift), 0.3, 1,
+                                "Hardly within a song, but it misleads who compares two units."));
+  }
+  if (f.unexplained) {
+    say_so.push_back(say("SOMETHING IS LEFT UNEXPLAINED: a rest %.0f dB softer than the song "
+                         "(%.1g %% of it), and the sound card and the noise alone leave one that "
+                         "is %.0f dB softer. So it is no plain filter, and this cannot tell what "
+                         "else it does.",
+                         -f.left_over, 100 * from_db(f.left_over), -f.expected));
+    say_so.push_back(to_the_ear(f.left_over, -45, -30, "Only listening tells as what."));
+  }
+  if (f.treble_apart) {
+    const bool softer = f.apart < 0;
     say_so.push_back(
-        say("THE TREBLE DEPENDS ON THE LEVEL: %+.1f dB at %.0f Hz between the sweep at "
-            "%.0f dB and the one at %.0f. Whether it is turned down or its wave is "
-            "bent cannot be told%s: overtones of such a pitch are too high to be heard.",
-            f.apart, f.apart_hz, f.apart_soft, f.apart_loud,
+        say("LOUD TREBLE COMES OUT %s: %+.1f dB at %.0f Hz between the sweep at %.0f dB and the "
+            "one at %.0f. Whether it is bent or turned %s cannot be told%s: overtones of such a "
+            "pitch are too high to be heard.",
+            softer ? "SOFTER" : "LOUDER", f.apart, f.apart_hz, f.apart_soft, f.apart_loud,
+            softer ? "down" : "up",
             f.bends ? " from this alone, though the bending above would do it" : ""));
+    say_so.push_back(to_the_ear(std::fabs(f.apart), 0.3, 1,
+                                softer ? "Loud cymbals and s sounds may be softer, or rough."
+                                       : "Loud cymbals and s sounds may be sharper."));
+  }
   for (auto& each : say_so)
-    out.answers.push_back((side == 0 ? "" : "In the right channel: ") + std::move(each));
+    out.answers.push_back(
+        (side == 0 || each.starts_with("To the ear") ? "" : "In the right channel: ") +
+        std::move(each));
+}
+// When the two channels are not alike, by more than the knob of a good unit is off.
+inline void tell_sides(account& out, const result& it) {
+  const auto& by = it.apart;
+  if (std::fabs(by.most) <= 1)
+    return;
+  const auto one = [](double much) {
+    return say("%.1f dB %s", std::fabs(much), much < 0 ? "softer" : "louder");
+  };
+  out.answers.push_back("THE TWO SIDES ARE NOT ALIKE: at 1 kHz the right one is " + one(by.at_1k) +
+                        " than the left one, and at " + say("%.0f Hz ", by.hz) + one(by.most) +
+                        ".");
+  out.answers.push_back(to_the_ear(
+      std::fabs(by.most), 1, 3, "The music, or its bass or treble alone, may lean to one side."));
 }
 } // namespace detail
 
@@ -215,6 +328,8 @@ inline std::string about_the_test(const std::array<double, 3>& over) {
 inline account about_device(const result& it, const take& card) {
   account out;
   const auto& f = it.found;
+  if (!f.rings && !it.right.rings)
+    detail::tell_sides(out, it);
   // Never better than the worse channel, and that one is told first when the left is plain.
   const bool apart = it.right.names() != f.names();
   if (apart && f.plain && !it.right.names().empty()) {
@@ -226,7 +341,7 @@ inline account about_device(const result& it, const take& card) {
       detail::tell_findings(out, it, card, 1);
   }
   const auto &ear = it.run.ears[0], &dry = card.ears[0];
-  const auto &left = it.shape[0], &right = it.shape[1];
+  const auto& left = it.shape[0];
   auto& more = out.details;
   const auto top = std::ranges::max_element(left.gain) - left.gain.begin();
   more.push_back(say("Curve: %+.1f dB at %.0f Hz, against 1 kHz, which comes out %+.1f dB against "
@@ -237,19 +352,18 @@ inline account about_device(const result& it, const take& card) {
                      "dB at %.0f Hz.",
                      it.like.bass, it.like.treble, it.like.typical, it.like.worst,
                      it.like.worst_hz));
-  double turn = 0, turn_at = 0, sides = 0;
-  for (std::size_t i = 0; i < left.hz.size(); ++i) {
+  double turn = 0, turn_at = 0;
+  for (std::size_t i = 0; i < left.hz.size(); ++i)
     if (left.hz[i] > 28 && left.hz[i] < 12000 && std::fabs(left.excess[i]) > std::fabs(turn))
       turn = left.excess[i], turn_at = left.hz[i];
-    sides = std::max(sides, std::fabs(left.gain[i] + left.at_1k - right.gain[i] - right.at_1k));
-  }
   more.push_back(std::fabs(turn) < 8
                      ? say("Phase: what a filter with this curve has, within %.0f degrees.",
                            std::ceil(std::fabs(turn)))
                      : say("Phase: %+.0f degrees at %.0f Hz beyond what the curve explains. Some "
                            "pitches come later, and are not louder for it.",
                            turn, turn_at));
-  more.push_back(say("Left and right have the same curve within %.1f dB.", sides));
+  more.push_back(
+      say("Left and right have the same curve within %.1f dB.", std::fabs(it.apart.most)));
   if (apart)
     more.push_back("The two channels give different signs. What follows is of the left one.");
   if (!ear.many || !dry.many) {
@@ -388,6 +502,8 @@ inline std::vector<std::string> between_two(const result& a, const std::string& 
     };
     more(f.follows, g.follows, swing(x), swing(y), 1.5,
          say("turns the sound up and down with its level, by %.1f dB in the song", swing(x)));
+    more(f.wanders, g.wanders, f.wander, g.wander, 1.5,
+         say("gets louder and softer by itself, by %.1f dB", f.wander));
     more(f.bends, g.bends, f.bent_percent, g.bent_percent, 2,
          say("bends %s sounds, with up to %.1f %% overtones", f.soft_end ? "soft" : "loud",
              f.bent_percent));
