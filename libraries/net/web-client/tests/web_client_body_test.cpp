@@ -442,6 +442,105 @@ TEST_CASE("web client body: a no that comes before the end is the answer, and en
   });
 }
 
+TEST_CASE("web client body: a server that said no gets a part of the request and not a byte more") {
+  both_ways([](sender& s) {
+    const std::string text = text_of(20'000'000);
+    for (const bool in_pieces : {false, true}) {
+      s.impatient_after = 1'000;
+      s.answer = [&s](const std::string&) {
+        s.impatient_after = 0;
+        return reply{std::string(no_room)}; // and it goes on listening
+      };
+      sized_source pieces{{.total = text.size()}, {}};
+      CHECK_EQ(in_pieces ? s.post(pieces) : s.post_text(text), "413 Content Too Large: too large");
+      REQUIRE(s.came.size() == 2);
+      const std::string_view got = s.came[0];
+      const std::size_t head = got.find("\r\n\r\n") + 4;
+      REQUIRE(head > 4 && head < got.size());
+      CHECK(got.starts_with("POST / HTTP/1.1\r\n"));
+      CHECK(got.size() < text.size());
+      CHECK(text.starts_with(got.substr(head)));
+    }
+  });
+}
+
+TEST_CASE("web client body: a redirect from a server that does not take the rest gets it whole") {
+  both_ways([](sender& s) {
+    const std::string text = text_of(3'000'000);
+    for (const bool in_pieces : {false, true}) {
+      s.impatient_after = 1'000;
+      s.answer = [&s](const std::string&) {
+        if (std::exchange(s.impatient_after, 0) != 0)
+          return reply{moved(307, "/second").bytes, then::hangs_up};
+        return ok("hello");
+      };
+      source_again pieces;
+      pieces.total = text.size();
+      CHECK_EQ(in_pieces ? s.post(pieces) : s.post_text(text), "200 OK: hello");
+      REQUIRE(s.heard.size() == 3);
+      CHECK(s.heard[0].size() < text.size());
+      CHECK_EQ(first_line(s.heard[1]), "POST /second HTTP/1.1");
+      CHECK(body_of(s.heard[1]) == text);
+    }
+  });
+}
+
+// What the next read of `from` gives, with room for so much.
+static task<std::string> read_of(auto& from, std::size_t room) {
+  std::string out(room, '\0');
+  const auto got = co_await from.read(vtr::lease::borrow(std::as_writable_bytes(std::span(out))));
+  out.resize(got.status.value_or(0));
+  co_return out;
+}
+
+TEST_CASE("web client body: an early answer is read in pieces, and by nobody else") {
+  made_up_network net;
+  net::run(net, [](auto& on) -> task<void> {
+    using wire_type = web::detail::wire<made_up_network::stream_type, false>;
+    auto door = on.listen({loopback, 0});
+    const auto there = door.local_endpoint();
+    paged_buffer_pool<> buffers(4096);
+    const auto hears = [&buffers](wire_type& wire, std::string_view text) {
+      vtr::lease early = buffers.try_acquire();
+      std::memcpy(early.append(text.size()).data(), text.data(), text.size());
+      wire.hear_first(std::move(early));
+    };
+    wire_type wire;
+    std::string got;
+
+    auto first = co_await on.connect(there);
+    auto its_end = co_await door.accept({});
+    REQUIRE(first && its_end);
+    wire.open(wire_type::line_type(std::move(*first)));
+    plain_peer<made_up_network::stream_type> peer{std::move(*its_end)};
+    hears(wire, "early answer");
+    co_await peer.say(" and the rest");
+    for (const std::string_view piece : {"early", " answ", "er"}) {
+      CHECK_EQ(buffers.in_use(), 1u);
+      got = co_await read_of(wire, 5);
+      CHECK_EQ(got, piece);
+    }
+    CHECK_EQ(buffers.in_use(), 0u);
+    got = co_await read_of(wire, 64);
+    CHECK_EQ(got, " and the rest");
+
+    hears(wire, "of the first");
+    wire.close();
+    CHECK_EQ(buffers.in_use(), 0u); // its memory does not wait for the next connection
+
+    auto second = co_await on.connect(there);
+    auto other_end = co_await door.accept({});
+    REQUIRE(second && other_end);
+    hears(wire, "of nobody");
+    wire.open(wire_type::line_type(std::move(*second)));
+    peer.stream = std::move(*other_end);
+    co_await peer.say("of the second");
+    got = co_await read_of(wire, 64);
+    CHECK_EQ(got, "of the second");
+    wire.close();
+  });
+}
+
 TEST_CASE("web client body: a yes that comes before the end does not end the sending") {
   both_ways([](sender& s) {
     s.impatient_after = 1'000;

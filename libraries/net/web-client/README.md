@@ -145,8 +145,9 @@ or over 16 KiB. The rest of shorter ones is waited for 100 ms.
   the time limit at each step.
 - `web_client_kept_test` (25 cases), plain and secure: which request goes over which
   connection, for how long one is kept, how it ends, and what is never sent twice.
-- `web_client_body_test` (18 cases), plain and secure: bodies in pieces with and without a
-  size, their limits and failures, and a server that answers in the middle of one.
+- `web_client_body_test` (21 cases), plain and secure: bodies in pieces with and without a
+  size, their limits and failures, and a server that answers in the middle of one, which
+  gets nothing behind the part that it has.
 - `web_client_file_test` (7 cases): files of the disk, one that is cut off meanwhile, and
   on Linux a pipe.
 - `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
