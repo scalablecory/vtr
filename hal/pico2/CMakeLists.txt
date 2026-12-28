@@ -6,8 +6,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # 0276), over the chip's drivers in rp2350. Header-only. platforms/rp2350-pico2 has the
 # start-up and makes the images.
 vtr_library(NAME pico2 KIND driver HEADER_ONLY
-  DEPS core regs time coro executor async-io buffer gpio i2c i2s pools pwm serial-bus arm rp2350
-    usb-device)
+  DEPS core regs time coro executor async-io buffer adc gpio i2c i2s pools pwm serial-bus arm
+    rp2350 usb-device)
+vtr_test(NAME pico2_adc_test SOURCES tests/pico2_adc_test.cpp DEPS pico2 adc)
 vtr_test(NAME pico2_usb_text_test SOURCES tests/pico2_usb_text_test.cpp
   DEPS pico2 usb-device i2s)
 vtr_test(NAME pico2_typing_test SOURCES tests/pico2_typing_test.cpp DEPS pico2 usb-device)

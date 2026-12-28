@@ -73,12 +73,16 @@ public:
     if (dead)
       return;
     for (const std::uint64_t end = now_ + cycles * 256;;) {
-      if (!busy_ || hung_ || done_at_ > end) {
+      const std::uint64_t next = sampled_ ? done_at_ : began_at_;
+      if (!busy_ || hung_ || next > end) {
         now_ = end;
         return;
       }
-      now_ = done_at_;
-      land();
+      now_ = next;
+      if (sampled_)
+        land();
+      else
+        sample();
     }
   }
   // Cycles until a conversion ends that raises the interrupt, or 0 when none will.
@@ -128,7 +132,14 @@ private:
     done_at_ = at + conversion;
     hung_ = hang_next;
     hang_next = false;
-    held_ = code(); // the input is sampled at the start: AINSEL can change while it converts
+    sampled_ = false;
+    if (at <= now_)
+      sample();
+  }
+  // The input is taken at the start: AINSEL can change while it converts.
+  void sample() noexcept {
+    held_ = code();
+    sampled_ = true;
   }
   [[nodiscard]] std::uint32_t code() noexcept {
     const std::uint32_t input =
@@ -238,6 +249,7 @@ private:
   std::uint32_t was_ = 0;            // CS before the write that a hook sees
   std::uint32_t held_ = 0;           // the code of the conversion that runs
   bool busy_ = false, hung_ = false; // a conversion runs, or is to begin at began_at_
+  bool sampled_ = false;             // and its input has been taken
   bool over_ = false, under_ = false, failed_ = false, sticky_ = false;
   std::array<std::uint32_t, depth> entries_{};
   std::uint32_t head_ = 0, level_ = 0;

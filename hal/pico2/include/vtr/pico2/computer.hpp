@@ -9,6 +9,7 @@
 //   input<4>, input<4, pull::none>        input.hpp   one that it looks at or waits for
 //   i2c<2, 3>, i2c<2, 3, 100'000>         i2c.hpp     a bus with SDA and SCL, for chips
 //   pwm<16>, pwm<16, inverted>            pwm.hpp     a pin that switches by itself: speed, light
+//   adc<26>, temperature                  adc.hpp     a voltage in volts, and the chip's warmth
 //   i2s_out<20, 18>                       i2s.hpp     sound, for an amplifier with three wires
 //   watchdog                              watchdog.hpp  starts the board anew when a task hangs
 //   usb_text                              usb_text.hpp  where `say` and `print` go: the USB cable
@@ -32,6 +33,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vtr/pico2/adc.hpp>
 #include <vtr/pico2/basic_computer.hpp>
 #include <vtr/pico2/i2c.hpp>
 #include <vtr/pico2/i2s.hpp>

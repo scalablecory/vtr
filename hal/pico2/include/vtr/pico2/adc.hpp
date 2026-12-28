@@ -33,6 +33,7 @@
 #pragma once
 
 #include <coroutine>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <utility>
@@ -76,7 +77,9 @@ class adc_converter {
   using clock_type = rp2350::timer_clock<adc_registers<Chip>>;
 
 public:
-  using block_type = rp2350::adc_block<adc_registers<Chip>, clock_type>;
+  // A place for each input, when a task reads each of them at the same moment, and three more.
+  static constexpr std::size_t requests = 8;
+  using block_type = rp2350::adc_block<adc_registers<Chip>, clock_type, requests>;
 
   explicit adc_converter(const Chip& chip) noexcept
       : clock_(rp2350::timer<adc_registers<Chip>>(chip.at(rp2350::base::timer0)), 1'000'000),
@@ -206,7 +209,7 @@ struct temperature_t : detail::adc_wiring {
   public:
     explicit part(const Chip&) noexcept {}
     // The chip's temperature in degrees Celsius, or an adc::error: canceled, no_buffer_space
-    // when four requests wait already, or what the converter said.
+    // when eight requests wait already, or what the converter said.
     auto read_celsius(io::cancel_token stop = {}) noexcept {
       return detail::celsius_awaiter<decltype(this->read_sum(1))>(*this, stop);
     }

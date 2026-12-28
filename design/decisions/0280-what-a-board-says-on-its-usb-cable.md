@@ -114,9 +114,12 @@ the program can do nothing any more.
     - The part that says and the part that hears are one, `usb_text`, for it is one cable
       and one port, and a list with two parts would let somebody choose the second alone.
       The hearing is called through a pointer that the first read sets, so a program that
-      only says has 312 bytes for it and no reader. The alternative, a second part
-      `usb_keys` beside `usb_text`, would make that 0, and "why does it not hear me?" the
-      first question of whoever forgot it.
+      only says has 312 bytes for it and no reader (`pico2_hello`, GCC 16.1). 96 of them
+      look at the last byte of each packet that is thrown away while nobody listens. It
+      tells whether the first line that is read has lost its beginning. Without it,
+      everybody who typed before the first read, which everybody does, would have to press
+      Enter first. The alternative, a second part `usb_keys` beside `usb_text`, would make
+      it all 0, and "why does it not hear me?" the first question of whoever forgot it.
 13. **The port is asked whether it sends back what it gets**, by a program that reads, at
     each opening: SOH and STX, which no terminal shows and no person types. Linux opens a
     port with its echo on. The board's own words would come back as commands, and what the

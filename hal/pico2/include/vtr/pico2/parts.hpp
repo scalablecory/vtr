@@ -24,7 +24,8 @@
 // What several parts have in common (the counter behind two PWM pins) is a type that each of
 // them names as `common`, made of the same Chip, with a poll() and a stop() of its own. The
 // computer has one of each type, polls it after the parts and stops it after them. A part takes
-// it in its start(), as `computer.template common<T>()`.
+// it in its start(), as `computer.template common<T>()`. When it has something to do at a time
+// that no interrupt tells, a `next_deadline()` ends the processor's sleep then.
 #pragma once
 
 #include <cstdint>

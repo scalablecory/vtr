@@ -34,6 +34,7 @@
 #include <vtr/core/panic.hpp>
 #include <vtr/pico2/basic_computer.hpp>
 #include <vtr/pico2/last_words.hpp>
+#include <vtr/pico2/testing/sim_adc.hpp>
 #include <vtr/pico2/testing/sim_sound.hpp>
 #include <vtr/pico2/testing/sim_usb.hpp>
 #include <vtr/pico2/testing/sim_wires.hpp>
@@ -112,6 +113,8 @@ public:
   std::array<sim_i2c, 2> i2c;
   std::array<sim_uart, 2> uart{sim_uart(0), sim_uart(1)};
   rp2350::testing::pwm_model pwm;
+  // What lies at the analogue pins, and the chip's warmth: `adc.apply(26, 1.5)`, `adc.warm(40)`.
+  sim_adc adc;
   // PIO0, the DMA, and an amplifier: `sound.connect(20, 18)`.
   sim_sound sound{pins};
   // The USB socket, for a sim_computer (sim_usb.hpp).
@@ -194,7 +197,8 @@ public:
     return in_reset + unknown + ticks.unknown + taken + clocks.faults() + pins.faults() +
            timer.s.faults() + i2c[0].faults() + i2c[1].faults() + uart[0].faults() +
            uart[1].faults() + pwm.registers.faults() + pwm.cut + pwm.unmodelled + sound.faults() +
-           dog.registers.faults() + dog.psm.faults() + (dog.ended ? 1 : 0) + usb.faults();
+           dog.registers.faults() + dog.psm.faults() + (dog.ended ? 1 : 0) + usb.faults() +
+           adc.faults();
   }
   // The interrupt lines that the program has enabled.
   [[nodiscard]] std::uint64_t enabled() const noexcept { return enabled_; }
@@ -244,6 +248,8 @@ private:
       detail::give_levels(pwm, pins);
       sound.give_levels(pins);
     }
+    if (block == rp2350::base::adc)
+      adc.before(offset, value, pins);
     with(block, [&](auto bus, unsigned bit) {
       if (held(bit) && !is_pll(bit))
         ++in_reset;
@@ -277,6 +283,8 @@ private:
     pins.reset(lost(block_reset::io_bank0), lost(block_reset::pads_bank0));
     if (lost(block_reset::pwm))
       pwm.reset();
+    if (lost(block_reset::adc))
+      adc.model.reset();
     if (lost(block_reset::dma))
       sound.dma.reset();
     if (lost(block_reset::pio0))
@@ -316,6 +324,8 @@ private:
         up |= std::uint64_t{1} << io_bank0_line;
     if (pwm.interrupt())
       up |= std::uint64_t{1} << rp2350::pwm_interrupt_line;
+    if (adc.model.interrupt())
+      up |= std::uint64_t{1} << rp2350::adc_interrupt_line;
     if (usb.model.interrupts())
       up |= std::uint64_t{1} << usb_line;
     return up | sound.lines();
@@ -362,6 +372,7 @@ private:
     };
     timer.advance(counted(part_, counts_hz()));
     pwm.advance(counted(pwm_part_, clocks.sys_hz()));
+    adc.model.advance(counted(adc_part_, clocks.adc_hz()));
     sound.pass(counted(sound_part_, clocks.sys_hz()));
     dog.tick(counted(dog_part_, runs(3u << 17) ? ticks.watchdog.hz(clocks.ref_hz()) : 0));
     now_ns_ = ns;
@@ -386,13 +397,15 @@ private:
     }
     return least;
   }
-  // How long until a PWM counter raises its interrupt, or -1.
-  [[nodiscard]] std::int64_t until_pwm() const noexcept {
-    const std::uint64_t cycles = pwm.until_interrupt(), hz = clocks.sys_hz();
+  // `least`, or less when a block raises its interrupt in so many cycles of its clock, 0 for never;
+  // `part` is what it counts of the next one. Less than 0 is never too.
+  static std::int64_t sooner(std::int64_t least, std::uint64_t cycles, std::uint64_t hz,
+                             wide part) noexcept {
     if (cycles == 0 || hz == 0)
-      return -1;
-    return static_cast<std::int64_t>(
-        (static_cast<wide>(cycles) * 1'000'000'000 - pwm_part_ + hz - 1) / hz);
+      return least;
+    const auto wait =
+        static_cast<std::int64_t>((static_cast<wide>(cycles) * 1'000'000'000 - part + hz - 1) / hz);
+    return least < 0 || wait < least ? wait : least;
   }
   void sleep() noexcept {
     ++sleeps;
@@ -400,9 +413,8 @@ private:
     look();
     asleep_ = true;
     while ((pending_ & enabled_) == 0) {
-      std::int64_t next = until_alarm();
-      if (const std::int64_t wrap = until_pwm(); wrap >= 0 && (next < 0 || wrap < next))
-        next = wrap;
+      std::int64_t next = sooner(until_alarm(), pwm.until_interrupt(), clocks.sys_hz(), pwm_part_);
+      next = sooner(next, adc.model.until_interrupt(), clocks.adc_hz(), adc_part_);
       if (!events_.empty()) {
         const std::int64_t event = events_.begin()->first - now_ns_;
         next = next < 0 || event < next ? (event < 0 ? 0 : event) : next;
@@ -425,9 +437,9 @@ private:
   static constexpr std::int64_t sound_look_ns = 3'400;
 
   std::int64_t now_ns_ = 0;
-  // Parts of a count, in billionths: of the timer, of the clock of PWM and sound, and of the
-  // watchdog.
-  wide part_ = 0, pwm_part_ = 0, sound_part_ = 0, dog_part_ = 0;
+  // Parts of a count, in billionths: of the timer, of the clock of PWM and sound, of the
+  // watchdog, and of the converter.
+  wide part_ = 0, pwm_part_ = 0, sound_part_ = 0, dog_part_ = 0, adc_part_ = 0;
   std::multimap<std::int64_t, std::function<void()>> events_;
   std::uint64_t enabled_ = 0, pending_ = 0;
 };

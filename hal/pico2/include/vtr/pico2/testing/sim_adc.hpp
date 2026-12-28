@@ -14,7 +14,8 @@ namespace vtr::pico2::testing {
 class sim_adc {
 public:
   rp2350::testing::adc_model model;
-  unsigned digital = 0; // conversions of a pin whose pad was not made analogue
+  unsigned digital = 0;   // conversions of a pin whose pad was not made analogue
+  unsigned unclocked = 0; // accesses while clk_adc did not run at 48 MHz
 
   sim_adc() noexcept {
     model.cycles_per_access = 0; // the board's own time moves it
@@ -45,7 +46,7 @@ public:
       ++digital;
   }
   [[nodiscard]] unsigned faults() const noexcept {
-    return model.registers.faults() + model.unmodelled + model.started_busy + digital;
+    return model.registers.faults() + model.unmodelled + model.started_busy + digital + unclocked;
   }
 };
 
