@@ -5045,3 +5045,7 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
             deadline, and those for a machine wait for an interrupt.
       - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous
         transfers.
+- From phase 12g, the theme's lanes under protan vision:
+  - [ ] The lanes against the status colours stay remarks under protan vision:
+        0.0200 (light, lane 1 and info) and 0.0211 (dark, lane 3 and info),
+        below 0.05; `clear_of` at 0.03 or 0.04 does not compile.
