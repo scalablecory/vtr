@@ -4,15 +4,17 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
-- `tmp117::sensor::latest(config)`: the newest reading of a sensor that converts by
-  itself, which it sets up when it has to. A program that looks now and then needs no
-  start. A value that the bus failed to bring comes at the next look.
+- `tmp117::thermometer` (`vtr/ti/tmp117_thermometer.hpp`), for a program of tasks:
+  `co_await sensor.latest(config)` gives the newest temperature of a sensor that converts
+  by itself, which it sets up when it has to. A program that looks now and then needs no
+  start. A value that the bus failed to bring comes at the next look. It works on every
+  `i2c::controller`. The library now needs `i2c`, `coro`, `time` and `async-io` too.
+- Removed: `tmp117::sensor::latest()`, which waited without letting other tasks run. Use
+  `thermometer`, or in a program without tasks `configure()`, `data_ready()` and `read()`.
 - The guide's board is a whole device: a lamp that warns of heat, with a button for the
   limit. It is lit before all else and goes dark only for a new temperature. It runs on
   models through each of its faults and compiles for a Raspberry Pi Pico 2; it replaces
   `ti_board.cpp`.
-- `tmp117::sensor::probe()` that finds another part, or none, makes the next `latest()`
-  ask for the identity again.
 - `tmp117::decode_temperature` also takes the `std::byte`s that `i2c::read_register<2>`
   gives.
 - `start_one_shot()`, and so `measure()`, shuts a sensor down that is converting by

@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <vtr/cortex_m/cortex_m.hpp>
 #include <vtr/exec/run.hpp>
+#include <vtr/i2c/chip.hpp>
+#include <vtr/i2c/immediate.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/gpio_bank.hpp>
@@ -41,13 +44,15 @@ const char* run_guard(const registers& resets, auto& gpio, auto& pins, auto& lam
                             rp::gpio_i2c_lines(gpio, 2, 3), clock, clock_hz, 400'000);
   if (!controller.open())
     return "the thermometer's bus did not start";
-  vtr::serial_bus::i2c_device chip(controller, 0x48);
-  vtr::ti::tmp117::sensor sensor(chip, clock);
+  vtr::paged_buffer_pool<> buffers(16); // before the bus
+  vtr::i2c::immediate bus(controller);
+  auto chip = vtr::i2c::chip_at(bus, buffers, 0x48, 400'000);
   auto button = pins.template take_input<4>(vtr::gpio::pull::up);
-  if (!button)
+  if (!chip || !button)
     return "the button's pin cannot be used";
+  vtr::ti::tmp117::thermometer sensor(*std::move(chip), time);
 
-  vtr::exec::run(time, guard(time, sensor, *button, lamp, say), pins);
+  vtr::exec::run(time, guard(time, sensor, *button, lamp, say), pins, bus);
   return "the lamp's program ended";
 }
 

@@ -28,11 +28,12 @@ API:
   `out_of_range` before the bus; mode, CONV, AVG, DR/Alert, read back: `verify_failed`),
   `start_one_shot()`, `data_ready()`, `read()` (refuses the reset value 0x8000 as
   `not_ready` and anything outside -60 to +160 °C as `bad_value`), `measure()` (one-shot,
-  waited for), `latest(config)` (the newest reading of a sensor that converts by itself,
-  which it sets up first when it has to: a new sensor or one that lost its power; `empty`
-  when there is none since the last look), `soft_reset()`. `decode_temperature(bytes)` is
-  the parser, `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per
-  LSB).
+  waited for), `soft_reset()`. `decode_temperature(bytes)` is the parser,
+  `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per LSB).
+- `vtr/ti/tmp117_thermometer.hpp`: `thermometer(chip, timers)` for a program of tasks, on
+  a chip of any `i2c::controller`: `co_await latest(config)` is the newest reading of a
+  sensor that converts by itself, which it sets up first when it has to: a new sensor or
+  one that lost its power; `empty` when there is none since the last look.
 
 Examples: `examples/ti_thermometer.cpp` (a TMP117 read, waiting), `examples/ti_loop.cpp`
 (read from a program's own loop), `examples/ti_voltage.cpp` (the DAC8830 set in volts),
@@ -48,10 +49,12 @@ Footprint gate: `ti_footprint`.
 - `include/vtr/ti/dac8830.hpp`: the DAC8830 driver.
 - `include/vtr/ti/tmp117.hpp`: the TMP117 registers, configuration word and its
   `valid()`, reading decoder and driver.
+- `include/vtr/ti/tmp117_thermometer.hpp`: the TMP117 for a task.
 - `include/vtr/ti/testing/dac8830_model.hpp`, `include/vtr/ti/testing/tmp117_model.hpp`:
   the register models, for the tests of programs that use the parts.
 - `tests/ti_test.cpp`, `tests/ti_tasks_test.cpp`, `tests/ti_lamp_test.cpp`: the drivers
   over the models; the models under a program's own tasks; the lamp of the examples.
+- `tests/ti_thermometer_test.cpp`, over the bench in `tests/bench.hpp`: the thermometer.
 - `tests/mutations.json`: the mutations the tests kill.
 
 ### Where it lives, and why
@@ -78,21 +81,29 @@ follows the existing pattern and keeps the gates per vendor; the HAT's other par
   never finish, an EEPROM that stays busy, an address that is NAKed.
 
 ## Ownership, cancellation, allocation
-Nothing is allocated. A driver holds pointers to its endpoint and delay, which must
-outlive it. Every call is synchronous; nothing is left in flight to cancel.
+`dac` and `sensor` allocate nothing. They hold pointers to their endpoint and delay, which
+must outlive them. Each of their calls is synchronous; nothing is left in flight to
+cancel.
+
+`thermometer` owns its chip's binding and refers to the timers. Each `latest()` allocates
+one coroutine frame, and nothing else but what the bus takes for a transaction. It takes
+no stop token: it ends by itself, after ten milliseconds and seven transactions at the
+most when the sensor is there. A call that is destroyed while it waits leaves the
+thermometer usable.
 
 ## Limits and frames
 TMP117 waits: `measure` at most 17.5 ms x the averaged conversions (SNOSD82D 6.5's worst
 case), the EEPROM load at most 10 ms, the soft reset 2 ms and then the EEPROM bound. A
 wait looks at once, then after each `poll_us`, and for the last time when its bound is
 over; a look that comes early reads "not yet" and disturbs nothing (7.5.1.1, 7.6.3). A bus
-error ends a wait at once (no retry). `latest` waits only for a sensor that is loading its
-EEPROM. No coroutines.
+error ends a wait at once (no retry). `latest`, the one coroutine, waits for the bus and
+for a sensor that is loading its EEPROM: a look every millisecond, at most ten after the
+first.
 
 ## Known hazards
 - **Blocking waits.** `measure()` blocks for the whole conversion (15.5 ms, or 124 ms at 8
-  averages) through the delay. A cooperative composition uses `start_one_shot`,
-  `data_ready` and `read` from its own loop instead.
+  averages) through the delay. A program of tasks uses `thermometer`, one with a loop of
+  its own `start_one_shot`, `data_ready` and `read`.
 - **The DAC8830's output is unknown after a failed write.** The driver says so
   (`code()` empty) but does not rewrite by itself; the caller (the two-DAC actuator, L5)
   must rewrite before relying on the output.
@@ -127,6 +138,8 @@ EEPROM. No coroutines.
   identity, start-up load, configuration, conversions and readings, each with its bound
   and its refusals; bus errors from every operation. Case by case:
   [tests/README.md](tests/README.md).
+- `ti_thermometer_test`: what a task's look at the TMP117 finds, does and says, with each
+  fault of the model and of the bus.
 - `ti_tmp117_fuzz`: a sensor whose every byte and acknowledgement comes from the input;
   every operation ends within its bound of waits and every reading returned is plausible.
 - `ti_tasks_test`: a task of the program reads the TMP117's model, sees it unplugged and

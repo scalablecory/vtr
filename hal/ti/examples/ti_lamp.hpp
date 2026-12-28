@@ -11,7 +11,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/io/within.hpp>
-#include <vtr/ti/tmp117.hpp>
+#include <vtr/ti/tmp117_thermometer.hpp>
 
 // guide: lamp
 constexpr double first_limit = 30, highest_limit = 40; // degrees
@@ -21,7 +21,7 @@ constexpr double first_limit = 30, highest_limit = 40; // degrees
 vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& lamp,
                       const double& limit, void (*say)(const char*), vtr::io::cancel_token stop) {
   while (!stop.requested()) {
-    const auto now = sensor.latest({.cycle = 2}); // cycle 2: four measurements a second
+    const auto now = co_await sensor.latest({.cycle = 2}); // four measurements a second
     lamp.write(!now || now->celsius() > limit);
     if (!now)
       say(describe(now.error()));

@@ -2,8 +2,12 @@
 // rest, and a program that ends while the lamp is dark.
 #include "../examples/ti_lamp.hpp"
 
+#include <utility>
 #include <vtr/exec/run.hpp>
 #include <vtr/gpio/sim.hpp>
+#include <vtr/i2c/chip.hpp>
+#include <vtr/i2c/immediate.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -20,9 +24,9 @@ struct bench {
   exec::executor time{vtr::time::clock_ref(clock)};
   serial_bus::sim::clock measures; // the thermometer's own time
   ti::testing::tmp117_model part{measures};
-  serial_bus::sim::i2c_controller<1> controller;
-  serial_bus::i2c_device<decltype(controller)> chip{controller, 0x48};
-  ti::tmp117::sensor<decltype(chip), serial_bus::sim::clock> sensor{chip, measures};
+  serial_bus::sim::i2c_controller<1> wire;
+  fixed_buffer_pool<16, 1> buffers;
+  i2c::immediate<serial_bus::sim::i2c_controller<1>> bus{wire, 400'000};
   gpio::sim::bank<32> pins;
   io::cancel_source stop;
 
@@ -30,7 +34,10 @@ struct bench {
   std::pair<bool, bool> run(int seconds) {
     auto lamp = pins.take_output<17>(true);
     auto button = pins.take_input<4>(gpio::pull::up);
-    REQUIRE(controller.attach(0x48, part));
+    auto chip = i2c::chip_at(bus, buffers, 0x48, 400'000);
+    REQUIRE(wire.attach(0x48, part));
+    REQUIRE(chip.has_value());
+    ti::tmp117::thermometer sensor(*std::move(chip), time);
     REQUIRE(lamp.has_value());
     REQUIRE(button.has_value());
     for (int second = 0; second < seconds; ++second)
@@ -38,8 +45,9 @@ struct bench {
     bool lit = false;
     world.after(milliseconds(1000 * seconds - 500), [&] { lit = pins.level(17); });
     world.after(milliseconds(1000 * seconds), [this] { stop.request_cancel(); });
-    exec::run(time,
-              guard(time, sensor, *button, *lamp, [](const char*) {}, stop.token()), world, pins);
+    exec::run(
+        time,
+        guard(time, sensor, *button, *lamp, [](const char*) {}, stop.token()), world, pins, bus);
     return {lit, pins.level(17)};
   }
 };

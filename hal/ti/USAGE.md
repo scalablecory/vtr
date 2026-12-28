@@ -94,7 +94,7 @@ constexpr double first_limit = 30, highest_limit = 40; // degrees
 vtr::task<void> watch(auto& time, auto& sensor, vtr::gpio::digital_output auto& lamp,
                       const double& limit, void (*say)(const char*), vtr::io::cancel_token stop) {
   while (!stop.requested()) {
-    const auto now = sensor.latest({.cycle = 2}); // cycle 2: four measurements a second
+    const auto now = co_await sensor.latest({.cycle = 2}); // four measurements a second
     lamp.write(!now || now->celsius() > limit);
     if (!now)
       say(describe(now.error()));
@@ -164,13 +164,15 @@ const char* run_guard(const registers& resets, auto& gpio, auto& pins, auto& lam
                             rp::gpio_i2c_lines(gpio, 2, 3), clock, clock_hz, 400'000);
   if (!controller.open())
     return "the thermometer's bus did not start";
-  vtr::serial_bus::i2c_device chip(controller, 0x48);
-  vtr::ti::tmp117::sensor sensor(chip, clock);
+  vtr::paged_buffer_pool<> buffers(16); // before the bus
+  vtr::i2c::immediate bus(controller);
+  auto chip = vtr::i2c::chip_at(bus, buffers, 0x48, 400'000);
   auto button = pins.template take_input<4>(vtr::gpio::pull::up);
-  if (!button)
+  if (!chip || !button)
     return "the button's pin cannot be used";
+  vtr::ti::tmp117::thermometer sensor(*std::move(chip), time);
 
-  vtr::exec::run(time, guard(time, sensor, *button, lamp, say), pins);
+  vtr::exec::run(time, guard(time, sensor, *button, lamp, say), pins, bus);
   return "the lamp's program ended";
 }
 
@@ -286,10 +288,10 @@ of simulated time. On a board, `clock` is anything whose `now_us()` counts micro
 - **For the next reading**, call `start_one_shot()` again; `probe()` and `configure()`
   only after an error. `probe()` waits up to 10 ms for a sensor that is starting, and no
   time for one that is not there.
-- **To let the sensor convert by itself**, call `latest({.cycle = 2})` now and then, and
-  nothing else: no `probe()`, no `configure()`. It sets the sensor up, also one that is
-  plugged in later or was without power, and gives each measurement once. When there is no
-  new one its error is `empty`. Cycle 2 measures four times a second; look less often.
+- **In a program of tasks**, as the lamp above, take `tmp117::thermometer` and
+  `co_await sensor.latest({.cycle = 2})` now and then. It needs no start. When there is no
+  new measurement its error is `empty`. Cycle 2 measures four times a second; look less
+  often.
 
 A sensor that lost its power for a moment is back to its stored settings, the factory's
 unless somebody changed them. `latest` sees that and sets it up again. After a
