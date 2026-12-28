@@ -1,0 +1,330 @@
+// A simulated Pico 2 for a program's own tests: the register models of vtr/rp2350/testing
+// behind one chip, with a time that passes and a processor that sleeps (decision 0276). Not for
+// images.
+//
+//   pico::testing::sim_pico board;
+//   pico::basic_computer computer(board.chip(), pico::led);
+//   board.at(time::seconds(3), [&] { ... what happens in the world ... });
+//   auto [lamp] = computer.start();
+//   computer.run(blink_for(computer.time(), lamp, time::seconds(5)));
+//   CHECK_EQ(board.pins.transitions(25), 10u);
+//
+// What it does as the chip's datasheet says, and what it notices:
+//   - A block is in reset until the program takes it out. A register that is read or written
+//     before that is counted in `in_reset`; on the chip it is a bus fault.
+//   - The timer counts what its tick generator gives, from the clock that the program set up. So
+//     a wrong divider gives a wrong time.
+//   - The processor sleeps until an interrupt that is enabled is pending. One that comes while
+//     it is awake stays pending until it is cleared, and at once again while its cause lasts.
+//     A sleep that nothing would end panics: "the program sleeps for ever".
+//   - `taken`: interrupts that came while they were not masked. A vtr program has no handler for
+//     one.
+//
+// What it does not know: how long the processor computes. Time passes with each access to a
+// register (access_ns) and in the sleep, and nowhere else.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <utility>
+#include <vtr/core/panic.hpp>
+#include <vtr/pico2/basic_computer.hpp>
+#include <vtr/regs/regs.hpp>
+#include <vtr/rp2350/gpio.hpp>
+#include <vtr/rp2350/rp2350.hpp>
+#include <vtr/rp2350/testing/clocks_model.hpp>
+#include <vtr/rp2350/testing/models.hpp>
+#include <vtr/rp2350/timer.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::pico2::testing {
+
+// The board: its blocks, its time, and what happens to it.
+class sim_pico {
+public:
+  // The registers of one block.
+  class registers {
+  public:
+    registers() noexcept = default;
+    registers(sim_pico* of, std::uintptr_t block) noexcept : of_(of), block_(block) {}
+    template <regs::word T>
+    [[nodiscard]] T read(std::uint32_t offset) noexcept {
+      return static_cast<T>(of_->read(block_, offset));
+    }
+    template <regs::word T>
+    void write(std::uint32_t offset, T value) noexcept {
+      of_->write(block_, offset, static_cast<std::uint32_t>(value));
+    }
+
+  private:
+    sim_pico* of_ = nullptr;
+    std::uintptr_t block_ = 0;
+  };
+  // What a basic_computer takes as its chip. The board outlives it.
+  class chip_type {
+  public:
+    using registers = sim_pico::registers;
+    explicit chip_type(sim_pico& of) noexcept : of_(&of) {}
+    [[nodiscard]] registers at(std::uintptr_t block) const noexcept { return {of_, block}; }
+    void mask_interrupts() const noexcept { of_->masked = true; }
+    void sleep() const noexcept { of_->sleep(); }
+
+  private:
+    sim_pico* of_;
+  };
+
+  sim_pico() noexcept { timer.per_read = 0; } // the board's own time moves it
+  sim_pico(const sim_pico&) = delete;
+  sim_pico& operator=(const sim_pico&) = delete;
+
+  [[nodiscard]] chip_type chip() noexcept { return chip_type(*this); }
+
+  // Time since the board got its power.
+  [[nodiscard]] time::duration now() const noexcept { return time::nanoseconds(now_ns_); }
+  // Does `what` at that time, or with the next access if it has passed.
+  void at(time::duration when, std::function<void()> what) {
+    events_.emplace(when.ns, std::move(what));
+  }
+
+  rp2350::testing::clocks_model clocks;
+  rp2350::testing::gpio_model pins;
+  rp2350::testing::timer_model timer;
+
+  // --- faults to plant ---------------------------------------------------------------------
+  // The crystal is `clocks.xin_hz = 0`, a clock that does not settle `clocks.pll_never_locks`.
+  std::uint32_t stuck_in_reset = 0; // blocks that never come out, as bits of RESETS
+  bool tick_is_dead = false;        // the timer's tick generator does not start
+
+  // --- what was seen -----------------------------------------------------------------------
+  unsigned in_reset = 0;     // accesses to a block that was in its reset
+  unsigned unknown = 0;      // accesses to an address where the chip has no block of these
+  unsigned taken = 0;        // interrupts that came unmasked
+  unsigned sleeps = 0;       // how often the processor slept
+  std::int64_t slept_ns = 0; // and how long together
+  bool masked = false;       // whether interrupts are masked
+  std::int64_t access_ns = 20;
+
+  // Everything that a correct program never causes. 0, or how many.
+  [[nodiscard]] unsigned faults() const noexcept {
+    return in_reset + unknown + taken + clocks.glitches() + clocks.clocks.faults() +
+           clocks.xosc.faults() + clocks.pll_sys.faults() + clocks.pll_usb.faults() +
+           clocks.resets.faults() + pins.io.faults() + pins.pads.faults() + pins.sio.faults() +
+           pins.contention + timer.s.faults();
+  }
+  // The interrupt lines that the program has enabled.
+  [[nodiscard]] std::uint64_t enabled() const noexcept { return enabled_; }
+
+private:
+  static constexpr unsigned no_reset = 32; // a block that is always there
+  __extension__ using wide = unsigned __int128;
+
+  // The block at `base`, given to `act` as its bus, and its bit in RESETS.
+  template <class F>
+  void with(std::uintptr_t base, F&& act) noexcept {
+    namespace at = rp2350::base;
+    using rp2350::block_reset;
+    const auto bit = [](block_reset b) { return static_cast<unsigned>(b); };
+    switch (base) {
+    case at::resets:
+      return act(clocks.resets.bus(), no_reset);
+    case at::clocks:
+      return act(clocks.clocks.bus(), no_reset);
+    case at::xosc:
+      return act(clocks.xosc.bus(), no_reset);
+    case at::pll_sys:
+      return act(clocks.pll_sys.bus(), bit(block_reset::pll_sys));
+    case at::pll_usb:
+      return act(clocks.pll_usb.bus(), bit(block_reset::pll_usb));
+    case at::io_bank0:
+      return act(pins.io.bus(), bit(block_reset::io_bank0));
+    case at::pads_bank0:
+      return act(pins.pads.bus(), bit(block_reset::pads_bank0));
+    case at::sio:
+      return act(pins.sio.bus(), no_reset);
+    case at::timer0:
+      return act(timer.s.bus(), bit(block_reset::timer0));
+    default:
+      ++unknown;
+    }
+  }
+  [[nodiscard]] bool held(unsigned bit) const noexcept {
+    return bit < 32 && (((clocks.resets.peek(0) | stuck_in_reset) >> bit) & 1u) != 0;
+  }
+
+  std::uint32_t read(std::uintptr_t block, std::uint32_t offset) noexcept {
+    pass(access_ns);
+    if (block == rp2350::base::ticks)
+      return read_tick(offset);
+    if (block == nvic::base)
+      return 0; // the driver reads none
+    std::uint32_t value = 0;
+    with(block, [&](auto bus, unsigned bit) {
+      // The clocks' driver writes a PLL's power register while the PLL is in reset, which the
+      // chip allows; the others are not there.
+      if (held(bit) && !is_pll(bit)) {
+        ++in_reset;
+        return;
+      }
+      value = bus.template read<std::uint32_t>(offset);
+      if (block == rp2350::base::resets && offset == rp2350::resets_regs::reset_done::offset)
+        value &= ~stuck_in_reset;
+    });
+    return value;
+  }
+  void write(std::uintptr_t block, std::uint32_t offset, std::uint32_t value) noexcept {
+    pass(access_ns);
+    if (block == rp2350::base::ticks)
+      return write_tick(offset, value);
+    if (block == nvic::base)
+      return write_nvic(offset, value);
+    with(block, [&](auto bus, unsigned bit) {
+      if (held(bit) && !is_pll(bit))
+        ++in_reset;
+      else
+        bus.template write<std::uint32_t>(offset, value);
+    });
+    if (block == rp2350::base::resets && held(static_cast<unsigned>(rp2350::block_reset::timer0)))
+      forget_timer();
+    look();
+  }
+  // TIMER0's state goes in its reset (the other blocks keep theirs, which the chip's do not).
+  void forget_timer() noexcept {
+    namespace t = rp2350::timer_regs;
+    auto bus = timer.s.bus();
+    bus.write<std::uint32_t>(t::armed::offset, 0xf);
+    bus.write<std::uint32_t>(t::inte::offset, 0);
+    bus.write<std::uint32_t>(t::intr::offset, 0xf);
+    bus.write<std::uint32_t>(t::source::offset, 0);
+    timer.count = 0;
+    part_ = 0;
+  }
+  static constexpr bool is_pll(unsigned bit) noexcept {
+    return bit == static_cast<unsigned>(rp2350::block_reset::pll_sys) ||
+           bit == static_cast<unsigned>(rp2350::block_reset::pll_usb);
+  }
+
+  // The tick generator of TIMER0 (datasheet 8.5); the others are not here.
+  std::uint32_t read_tick(std::uint32_t offset) noexcept {
+    namespace t = rp2350::ticks_regs;
+    if (offset != t::timer0 + t::ctrl) {
+      ++unknown;
+      return 0;
+    }
+    return tick_on_ ? t::ctrl_enable | (tick_is_dead ? 0 : t::ctrl_running) : 0;
+  }
+  void write_tick(std::uint32_t offset, std::uint32_t value) noexcept {
+    namespace t = rp2350::ticks_regs;
+    if (offset == t::timer0 + t::ctrl)
+      tick_on_ = (value & t::ctrl_enable) != 0;
+    else if (offset == t::timer0 + t::cycles)
+      tick_cycles_ = value;
+    else
+      ++unknown;
+  }
+  void write_nvic(std::uint32_t offset, std::uint32_t value) noexcept {
+    const std::uint64_t bits = std::uint64_t{value} << ((offset & 4) * 8);
+    switch (offset & ~std::uint32_t{4}) {
+    case nvic::enable:
+      enabled_ |= bits;
+      break;
+    case nvic::disable:
+      enabled_ &= ~bits;
+      break;
+    case nvic::clear_pending:
+      pending_ &= ~bits;
+      break;
+    default:
+      ++unknown;
+    }
+    look();
+  }
+
+  // The interrupt lines that are up now (datasheet 3.2).
+  [[nodiscard]] std::uint64_t lines() noexcept {
+    std::uint64_t up = (timer.s.peek(rp2350::timer_regs::intr::offset) |
+                        timer.s.peek(rp2350::timer_regs::intf::offset)) &
+                       timer.s.peek(rp2350::timer_regs::inte::offset);
+    for (std::uint32_t bank = 0; bank < 6; ++bank)
+      if (pins.io.bus().read<std::uint32_t>(rp2350::gpio_regs::proc0_ints0 + 4 * bank) != 0)
+        up |= std::uint64_t{1} << io_bank0_line;
+    return up;
+  }
+  void look() noexcept {
+    pending_ |= lines();
+    if (!masked && (pending_ & enabled_) != 0)
+      ++taken;
+  }
+
+  // The timer's counts in one second.
+  [[nodiscard]] std::uint64_t counts_hz() const noexcept {
+    if (held(static_cast<unsigned>(rp2350::block_reset::timer0)))
+      return 0;
+    if ((timer.s.peek(rp2350::timer_regs::source::offset) & 1u) != 0)
+      return clocks.sys_hz();
+    return tick_on_ && !tick_is_dead && tick_cycles_ != 0 ? clocks.ref_hz() / tick_cycles_ : 0;
+  }
+  // Time passes, with what happens in it. An event may be due in the middle.
+  void pass(std::int64_t ns) noexcept {
+    const std::int64_t end = now_ns_ + ns;
+    while (!events_.empty() && events_.begin()->first <= end) {
+      auto due = events_.extract(events_.begin());
+      move_to(due.key() > now_ns_ ? due.key() : now_ns_);
+      due.mapped()();
+      look();
+    }
+    move_to(end);
+    look();
+  }
+  void move_to(std::int64_t ns) noexcept {
+    const std::uint64_t hz = counts_hz();
+    part_ += static_cast<wide>(ns - now_ns_) * hz;
+    now_ns_ = ns;
+    timer.advance(static_cast<std::uint64_t>(part_ / 1'000'000'000));
+    part_ %= 1'000'000'000;
+  }
+  // How long until the next of the timer's alarms, or -1.
+  [[nodiscard]] std::int64_t until_alarm() const noexcept {
+    const std::uint64_t hz = counts_hz();
+    std::int64_t least = -1;
+    for (unsigned n = 0; hz != 0 && n < 4; ++n) {
+      if (((timer.s.peek(rp2350::timer_regs::armed::offset) >> n) & 1u) == 0)
+        continue;
+      const auto away = static_cast<std::uint32_t>(timer.alarm[n] - timer.count);
+      const std::uint64_t counts = away == 0 ? std::uint64_t{1} << 32 : away;
+      const auto wait = static_cast<std::int64_t>(
+          (static_cast<wide>(counts) * 1'000'000'000 - part_ + hz - 1) / hz);
+      if (least < 0 || wait < least)
+        least = wait;
+    }
+    return least;
+  }
+  void sleep() noexcept {
+    ++sleeps;
+    const std::int64_t from = now_ns_;
+    look();
+    while ((pending_ & enabled_) == 0) {
+      std::int64_t next = until_alarm();
+      if (!events_.empty()) {
+        const std::int64_t event = events_.begin()->first - now_ns_;
+        next = next < 0 || event < next ? (event < 0 ? 0 : event) : next;
+      }
+      if (next < 0)
+        vtr::panic("sim_pico: the program sleeps for ever: no interrupt that it enabled can come");
+      pass(next);
+    }
+    slept_ns += now_ns_ - from;
+  }
+
+  static constexpr unsigned io_bank0_line = 21;
+
+  std::int64_t now_ns_ = 0;
+  wide part_ = 0; // of a count of the timer, in billionths
+  std::multimap<std::int64_t, std::function<void()>> events_;
+  bool tick_on_ = false;
+  std::uint32_t tick_cycles_ = 0;
+  std::uint64_t enabled_ = 0, pending_ = 0;
+};
+
+} // namespace vtr::pico2::testing

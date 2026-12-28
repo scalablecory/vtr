@@ -3203,6 +3203,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
             a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
             waited for, and the Pico's never does.
+            - [x] `pico2::computer` (`hal/pico2`, decision 0276): one object that is given
+                  the list of what a program uses, with outputs, the timer and the sleep,
+                  and a simulated Pico 2 (`pico2_computer_test`).
+            - [x] The start-up and the file for the board (`platforms/rp2350-pico2`,
+                  `vtr_pico2_image`): `pico2_blink.uf2`, and the start-up on QEMU's
+                  `mps2-an505` (`pico2_start_ok_qemu`). Nothing has run on a board.
+            - [ ] Inputs, I2C, text on a serial port, PWM, the watchdog and sound as parts
+                  of the list.
+            - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
+            - [ ] Text over the USB cable that powers the board: the tree has no USB
+                  device stack, so a program's text needs a USB-to-serial adapter.
       - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
             while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
             survived there.

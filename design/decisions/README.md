@@ -214,6 +214,7 @@ record needs only its file; the record holds the full status.
 | [0271](0271-a-devices-program-on-a-desk.md) | A device's program on a computer with Linux | auto-accepted |
 | [0272](0272-a-table-made-by-a-device.md) | A partition table that a device makes and repairs by itself | auto-accepted |
 | [0274](0274-a-chip-on-a-wire.md) | A chip on a wire, in the words of its data sheet | auto-accepted |
+| [0276](0276-a-pico-2-in-one-object.md) | A Pico 2 in one object | auto-accepted |
 
 Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md).
 <!-- end generated -->

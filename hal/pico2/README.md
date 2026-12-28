@@ -1,0 +1,115 @@
+# pico2
+
+Status: experimental (0.1.0). Decision 0276.
+
+Names: target `vtr::pico2`, include `<vtr/pico2/...>`, namespace `vtr::pico2`.
+
+A Raspberry Pi Pico 2 as one object, for who writes a program for it. The object is given the
+list of all that the program uses, brings the chip up in the right order, and sleeps while
+nothing is to be done. It is made of the chip's drivers ([rp2350](../rp2350/README.md)). The
+start-up and the file for the board come from
+[rp2350-pico2](../../platforms/rp2350-pico2/README.md).
+
+**It has not run on a board yet.** Its tests run it on register models that were written from
+the chip's datasheet, and its sleep on QEMU's Cortex-M33.
+
+- One list, and one call that starts all of it: clocks at 150 MHz, the timer, each part.
+- A pin that is named twice does not compile.
+- An output has its level before the clocks start.
+- A start that fails throws, says what failed, stops what had started, and may be tried again.
+- The processor sleeps between events, and no handler has to be written.
+- A panic blinks the board's own lamp: a failed start by its number.
+- A simulated Pico 2 that runs the same tasks and the same list in a test.
+
+API: `vtr/pico2/computer.hpp` (`computer`), `vtr/pico2/pins.hpp` (`led`, `output`),
+`vtr/pico2/start_error.hpp` (`start_error`), `vtr/pico2/testing/sim_pico.hpp` (`sim_pico`).
+
+```cpp
+static pico::computer computer(pico::led);
+int vtr::platform::app_main() noexcept {
+  auto [lamp] = computer.start();
+  computer.run(blink(computer.time(), lamp));
+  return 0;
+}
+```
+
+Examples: [`blink.cpp`](../../platforms/rp2350-pico2/examples/blink.cpp), a whole program, and
+[`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the lights of a crossing on the simulated
+board.
+
+Standards: the RP2350 datasheet (resets 7.5, clocks 8.1, ticks 8.5, timer 12.8).
+
+Untrusted input: none
+Footprint gate: `pico2_blink_footprint` (qemu-cortex-m)
+
+## Files
+
+- `include/vtr/pico2/computer.hpp`: `computer`, and `mapped_chip`, the real chip.
+- `include/vtr/pico2/basic_computer.hpp`: `basic_computer`, the same over any chip.
+- `include/vtr/pico2/parts.hpp`: `parts`, the list, and what a part of it is (`wiring`).
+- `include/vtr/pico2/pins.hpp`: `output`, `led`.
+- `include/vtr/pico2/start_error.hpp`: why a start failed.
+- `include/vtr/pico2/panic_lamp.hpp`: what the lamp shows after a panic.
+- `include/vtr/pico2/text_sink.hpp`: `console`, where a program's text goes.
+- `include/vtr/pico2/testing/sim_pico.hpp`: the simulated Pico 2.
+
+## Ownership, interrupts, allocation
+
+The computer is static, and holds its parts; what `start()` gives are references to them.
+Nothing here allocates. The tasks of the program do: their frames come from the default pool.
+
+`computer.run` masks nothing and unmasks nothing: `start()` masks all interrupts, and they
+stay so. The lines of the timer and of the parts are enabled in the interrupt controller, and
+one that is pending ends the sleep. A program that unmasks them gets a panic.
+
+`start()` holds the core until the crystal and the PLL run, about a millisecond by the
+datasheet's figures.
+
+### Errors
+
+`start()` throws `io_failure` with a `start_error`: `pins`, `crystal`, `clocks`, `blocks` or
+`timer`. The parts that had started are stopped, outputs keep their levels, and it may be
+called again. The first three come before the crystal's clock runs, so a text about them
+cannot be read on a serial wire. The lamp's blinks tell them apart.
+
+`run()` is `noexcept`: an exception that leaves its task is a panic. So are a second
+`start()`, and `run()` or a part by its name before it.
+
+## Limits and frames
+
+GPIO 0 to 29. One core. The timer's alarm reaches 35 minutes; a longer sleep is taken in
+pieces. `run` has one frame of its own.
+
+## Known hazards
+
+- **Two names swapped**: in `auto [fan, heater] = computer.start()` the names stand in the
+  order of the list. Two outputs in the wrong order compile. `computer[fan]` has the name
+  beside the pin.
+- **An unmasked interrupt**: a program that unmasks interrupts panics with the first one.
+- **A wait that holds the core**: `clock().wait_us` and a long computation keep every other
+  task waiting.
+
+## Not supported
+
+- The Pico 2 W's lamp, which its radio chip switches. Its panics show nothing.
+- The second core, the RISC-V cores, and the chip's deep sleep.
+- ADC, SPI and USB.
+
+## Verification
+
+- `pico2_computer_test` (15 cases): blinking to the microsecond, the clocks, an output before
+  the clocks, each failure of a start and the start after it, the parts that are stopped when
+  a later one fails, what an earlier program left behind, waits around the time that arming
+  takes, sleeps longer than the alarm's reach, one that nothing can end, the panics, and the
+  lamp's blinks.
+- `pico2_crossing_runs`: the example's lights, second by second.
+- `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform.
+- The mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+`pico2_bench` times one sleep and one turn of a blinking task on the simulated board, whose
+own work is nearly all of it, so it finds a change and says nothing about the chip. AMD Ryzen
+9 5950X, GCC 14, a busy machine (load average 29): 58 and 98 microseconds. What a task and an
+exception cost the processor is in
+[rp2350-pico2](../../platforms/rp2350-pico2/README.md#benchmarks)'s table.

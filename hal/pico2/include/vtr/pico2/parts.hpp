@@ -1,0 +1,72 @@
+// The list of what a program uses of its Pico 2, and what the compiler checks in it (decision
+// 0276). For those who write a part; a program needs computer.hpp alone.
+//
+// A part is named by a value whose type is a `wiring`:
+//
+//   struct my_part_t : wiring {
+//     static constexpr std::uint64_t pins = pin_bit<17>(); // it has them to itself
+//     static constexpr std::uint32_t blocks = ...;         // and these, as bits of RESETS
+//     template <class Chip> class part { ... };            // what the program gets
+//   };
+//
+// The part is made before the chip runs: its constructor touches no register. Then:
+//
+//   part(const Chip&)     the chip's registers are `chip.at(address)`
+//   first() noexcept      the pads and pins are there, and no other clock or block: for what
+//                         must have its level at once
+//   start(computer&)      everything runs. Throws when it does not start
+//   poll() noexcept       in each round of the loop. True when it resumed a task
+//   stop() noexcept       the end, also when start() of this part or of another one threw, so it
+//                         may come without a start(). After it the chip uses none of the part's
+//                         memory
+#pragma once
+
+#include <cstdint>
+
+namespace vtr::pico2 {
+
+// GPIO 0 to 29; not all of them are on the board's edge.
+inline constexpr unsigned pin_count = 30;
+template <unsigned Pin>
+consteval std::uint64_t pin_bit() {
+  static_assert(Pin < pin_count, "a Pico 2 has GPIO 0 to 29");
+  return std::uint64_t{1} << Pin;
+}
+
+// What a part takes, each nothing unless it says otherwise.
+struct wiring {
+  static constexpr std::uint64_t pins = 0;       // GPIOs that are its own
+  static constexpr std::uint32_t blocks = 0;     // blocks of the chip that are its own (RESETS)
+  static constexpr std::uint32_t shared = 0;     // blocks that several parts may use
+  static constexpr std::uint32_t channels = 0;   // PWM outputs: bit 2 * slice, + 1 for B
+  static constexpr std::uint64_t interrupts = 0; // the lines that end the processor's sleep
+};
+
+namespace detail {
+template <class... Mask>
+consteval bool apart(Mask... masks) {
+  [[maybe_unused]] std::uint64_t all = 0;
+  bool good = true;
+  ((good = good && (all & masks) == 0, all |= masks), ...);
+  return good;
+}
+template <class... W>
+consteval bool check_apart() {
+  static_assert(apart(W::pins...), "a pin is in the list twice");
+  static_assert(apart(W::blocks...),
+                "two parts of the list need the same block of the chip: other pins have another");
+  static_assert(apart(W::channels...),
+                "two PWM pins of the list are the same output of the chip: take another pin");
+  return true;
+}
+} // namespace detail
+
+// A list to give to a computer, for a program that runs on the board and in a test:
+//
+//   constexpr pico::parts wires(pico::output<17>, pico::input<4>);
+template <class... W>
+struct parts {
+  constexpr explicit parts(W...) noexcept {}
+};
+
+} // namespace vtr::pico2

@@ -1,0 +1,14 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-pico2 VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# A Raspberry Pi Pico 2 as one object that is given the list of what a program uses (decision
+# 0276), over the chip's drivers in rp2350. Header-only. platforms/rp2350-pico2 has the
+# start-up and makes the images.
+vtr_library(NAME pico2 KIND driver HEADER_ONLY DEPS core regs time coro executor rp2350)
+vtr_test(NAME pico2_computer_test SOURCES tests/pico2_computer_test.cpp DEPS pico2 regs)
+vtr_benchmark(NAME pico2_bench SOURCES benchmarks/pico2_bench.cpp DEPS pico2)
+vtr_example(NAME pico2_crossing SOURCES examples/pico2_crossing.cpp examples/pico2_crossing.hpp
+  DEPS pico2 OUTPUT examples/pico2_crossing.out)
+vtr_example(NAME pico2_crossing_board SOURCES examples/pico2_crossing_board.cpp
+  examples/pico2_crossing.hpp DEPS pico2 BOARD arm)

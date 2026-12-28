@@ -1,0 +1,82 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-rp2350-pico2 VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# Programs for a Raspberry Pi Pico 2 (decision 0276): the start-up, the C and C++ runtime, the
+# linker script, and vtr_pico2_image, which makes the file for the board. QEMU has no RP2350:
+# the images are built and checked, not run. On a development machine the component is empty,
+# and its tests run the example programs on the simulated Pico 2 of hal/pico2.
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+  include(${VTR_ROOT}/cmake/vtr-pico2.cmake)
+  vtr_library(NAME rp2350-pico2 KIND platform
+    DEPS core allocators coro executor unwind cortex_m pico2
+    SOURCES src/startup.cpp src/runtime.cpp ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
+  # The memory functions must not be recognized as themselves (a loop turned into a call).
+  set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
+    "-fno-builtin;-fno-tree-loop-distribute-patterns")
+  target_compile_options(vtr_rp2350_pico2 PRIVATE -ffunction-sections -fdata-sections)
+
+  if(VTR_BUILD_EXAMPLES)
+    vtr_pico2_image(NAME pico2_blink SOURCES examples/blink.cpp)
+  endif()
+
+  if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES)
+    foreach(image pico2_blink)
+      add_test(NAME ${image}_file COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/image-builder/elf2uf2_test.py $<TARGET_FILE:${image}>
+        $<TARGET_FILE_DIR:${image}>/${image}.uf2)
+      set_tests_properties(${image}_file PROPERTIES LABELS "build-target:${image}")
+    endforeach()
+    # The start-up on a Cortex-M33 that QEMU has, and each way in which a program ends
+    # (tests/rp2350_pico2_start.cpp): the vector table, the variables, the sleep with interrupts
+    # masked, and what a panic says.
+    foreach(case ok uncaught overflow fault unmasked failed)
+      vtr_mcu_image(NAME pico2_start_${case} SOURCES tests/rp2350_pico2_start.cpp
+        DEPS rp2350-pico2 cortex_m LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)
+      target_compile_definitions(pico2_start_${case} PRIVATE VTR_CASE_${case})
+      target_link_options(pico2_start_${case} PRIVATE -Wl,--defsym=vtr_test_ram=0x38000000)
+    endforeach()
+    vtr_qemu_test(NAME pico2_start_ok_qemu IMAGE pico2_start_ok TIMEOUT 20
+      ARGS --forbid WRONG
+      EXPECT "before the sleep ends it: ok" "comes in the sleep ends it: ok"
+      "is pending again: ok" "cause is gone: ok" "end it for good: ok" "start-up ok")
+    vtr_qemu_test(NAME pico2_start_uncaught_qemu IMAGE pico2_start_uncaught TIMEOUT 20
+      ARGS --expect-status 35 EXPECT "vtr panic: std::terminate"
+      "uncaught N3vtr10io_failureE: the crystal does not start")
+    vtr_qemu_test(NAME pico2_start_overflow_qemu IMAGE pico2_start_overflow TIMEOUT 20
+      ARGS --expect-status 35 EXPECT "vtr panic: the stack is full"
+      "vtr exception 0000000[36]: cfsr 00100000")
+    vtr_qemu_test(NAME pico2_start_fault_qemu IMAGE pico2_start_fault TIMEOUT 20
+      ARGS --expect-status 35 EXPECT "vtr panic: cpu exception"
+      "vtr exception 00000003: cfsr 00010000 .* pc 1000")
+    vtr_qemu_test(NAME pico2_start_unmasked_qemu IMAGE pico2_start_unmasked TIMEOUT 20
+      ARGS --expect-status 35 EXPECT "vtr panic: an interrupt was taken: .* keeps them masked")
+    vtr_qemu_test(NAME pico2_start_failed_qemu IMAGE pico2_start_failed TIMEOUT 20
+      ARGS --expect-status 35 EXPECT "vtr panic: the program ended with a failure")
+    # What the runtime costs in instructions, which QEMU counts: the same in every run.
+    vtr_mcu_image(NAME pico2_runtime_bench SOURCES benchmarks/runtime_bench.cpp
+      DEPS rp2350-pico2 cortex_m LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld)
+    target_link_options(pico2_runtime_bench PRIVATE -Wl,--defsym=vtr_test_ram=0x38000000)
+    vtr_qemu_test(NAME pico2_runtime_bench_qemu IMAGE pico2_runtime_bench TIMEOUT 60
+      ARGS --icount --forbid WRONG EXPECT "runtime bench ok")
+    # A program has what is in its list and nothing else: no I2C, PWM, PIO or serial port, no
+    # other board, and no heap.
+    add_test(NAME pico2_blink_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:pico2_blink>
+      --forbid "vtr::cortex_m::" --forbid "vtr::designware::" --forbid "vtr::arm::"
+      --forbid "vtr::ti::" --forbid "vtr::rp2350::pio" --forbid "vtr::rp2350::dma"
+      --forbid "vtr::rp2350::spi" --forbid "::testing::" --forbid "malloc"
+      --require "vtr::pico2::" --require "vtr::rp2350::" --require "vtr::exec::")
+    set_tests_properties(pico2_blink_footprint PROPERTIES
+      LABELS "footprint;build-target:pico2_blink")
+  endif()
+else()
+  vtr_library(NAME rp2350-pico2 KIND platform HEADER_ONLY DEPS pico2)
+  vtr_test(NAME rp2350_pico2_examples_test SOURCES tests/rp2350_pico2_examples_test.cpp
+    DEPS rp2350-pico2 pico2)
+  if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+    add_test(NAME elf2uf2_test COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/image-builder/elf2uf2_test.py)
+    set_tests_properties(elf2uf2_test PROPERTIES LABELS build-nothing)
+  endif()
+endif()

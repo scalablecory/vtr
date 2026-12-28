@@ -1,0 +1,10 @@
+[
+ {"file": "tools/image-builder/elf2uf2.py", "from": "kind, offset, _, address, length = struct", "to": "kind, offset, address, _, length = struct", "cmd": "python3 tools/image-builder/elf2uf2_test.py", "why": "a variable's first value lies in the flash, not where the program reads it"},
+ {"file": "tools/image-builder/elf2uf2.py", "from": "RP2350_ARM_S = 0xE48BFF59", "to": "RP2350_ARM_S = 0xE48BFF56", "cmd": "python3 tools/image-builder/elf2uf2_test.py", "why": "the boot ROM takes the family of the RP2350's Arm cores, not the RP2040's"},
+ {"file": "tools/image-builder/elf2uf2.py", "from": "FAMILY_ID_PRESENT, first + n * PAGE, PAGE, n, pages", "to": "FAMILY_ID_PRESENT, first + n * PAGE, PAGE, n, pages + 1", "cmd": "python3 tools/image-builder/elf2uf2_test.py", "why": "the board starts the program once it has all blocks that the count says"},
+ {"file": "tools/image-builder/elf2uf2.py", "from": "or address + length > FLASH.stop", "to": "or address > FLASH.stop", "cmd": "python3 tools/image-builder/elf2uf2_test.py", "why": "what runs over the end of the flash is refused"},
+ {"file": "tools/image-builder/elf2uf2.py", "from": "    return sorted(parts)", "to": "    return parts", "cmd": "python3 tools/image-builder/elf2uf2_test.py", "why": "segments may stand in any order"},
+ {"file": "tools/image-builder/elf2uf2.py", "from": "        if at < len(image):", "to": "        if False:", "cmd": "python3 tools/image-builder/elf2uf2_test.py", "why": "two segments in one place are refused"},
+ {"file": "tools/image-builder/elf2uf2.py", "from": "    if first != FLASH.start:", "to": "    if False:", "cmd": "python3 tools/image-builder/elf2uf2_test.py", "why": "an image that does not begin where the boot ROM looks is refused"},
+ {"file": "tools/image-builder/elf2uf2.py", "from": "        if offset + length > len(elf):", "to": "        if False:", "cmd": "python3 tools/image-builder/elf2uf2_test.py", "why": "a file that was cut off is refused"}
+]
