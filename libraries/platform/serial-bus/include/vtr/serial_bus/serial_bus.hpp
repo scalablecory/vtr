@@ -4,9 +4,9 @@
 // template over an endpoint concept, so a board's controller (the RP2350's, later) and the
 // register models of the tests (sim.hpp) plug in alike, and an unselected bus adds nothing.
 //
-//   bus_error           how a transfer failed: a NAK, a lost or stuck bus, a timeout
-//   device_error        what a device driver reports: the bus errors, then the device's
-//                       own (wrong identity, a read-back that differs, never ready, ...)
+//   device_error        how a call failed: the transfer (a NAK, a lost or stuck bus, a
+//                       timeout), or the device (wrong identity, a read-back that differs,
+//                       never ready, ...); `bus_error` is the same type, in a controller
 //   spi_controller      transfer(config, write, read): one chip-select assertion
 //   spi_device<C>       a binding: one chip select, mode and clock on a controller
 //   spi_endpoint        what an SPI driver takes: transfer(write, read)
@@ -15,6 +15,8 @@
 //   i2c_endpoint        what an I2C driver takes: write_read, write, read
 //   delay               wait_us(n): how a driver waits for a device; every wait a driver
 //                       makes on a device is a bounded number of these
+//
+// A driver is written with driver.hpp: registers, bounded waits, an address in front of data.
 #pragma once
 
 #include <concepts>
@@ -24,39 +26,14 @@
 
 namespace vtr::serial_bus {
 
-// How a bus transfer failed. A controller reports one of these and nothing else.
-enum class bus_error : std::uint8_t {
-  nak_address, // I2C: nothing acknowledged the address (no device, or one busy and silent)
-  nak_data,    // I2C: the device refused a byte written to it
-  arbitration, // I2C: arbitration lost, or a line held low (a stuck bus)
-  timeout,     // the controller did not finish within its own bound (clock stretching, DMA)
-  fault,       // any other controller failure (an SPI transfer that did not complete)
-};
-// `why` in words for the person who runs the program.
-[[nodiscard]] constexpr const char* describe(bus_error why) noexcept {
-  switch (why) {
-  case bus_error::nak_address:
-    return "nobody answers at this address: check the wiring and the address pins";
-  case bus_error::nak_data:
-    return "the device refused a byte that was written to it";
-  case bus_error::arbitration:
-    return "another controller took the bus, or a line is held low: look for a short, a missing "
-           "pull-up or a stuck device";
-  case bus_error::timeout:
-    return "the transfer did not finish in time: on I2C, a device may hold the clock line";
-  case bus_error::fault:
-    return "the bus controller failed";
-  }
-  return "unknown error";
-}
-
-// What a device driver reports. The first five are the bus errors, in the same order.
+// How a call to a device failed. The first five are what a bus's controller reports, and it
+// reports nothing else; a driver passes them on as they are and adds what the device does.
 enum class device_error : std::uint8_t {
-  nak_address,
-  nak_data,
-  arbitration,
-  timeout,
-  fault,
+  nak_address,   // I2C: nothing acknowledged the address (no device, or one busy and silent)
+  nak_data,      // I2C: the device refused a byte written to it
+  arbitration,   // I2C: arbitration lost, or a line held low (a stuck bus)
+  timeout,       // the controller did not finish within its own bound (clock stretching, DMA)
+  fault,         // any other controller failure (an SPI transfer that did not complete)
   wrong_id,      // the device answered as another part (an identity register, or a
                  // configuration that reads back as all zeros or all ones: nothing there)
   verify_failed, // a register read back other than it was written
@@ -70,15 +47,20 @@ enum class device_error : std::uint8_t {
   restarted,     // the device has started anew since the driver set it up (its power was
                  // gone): its settings are lost, and it has to be started again
 };
-// `why` in words for the person who runs the program; a bus error's as above.
+// `why` in words for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(device_error why) noexcept {
   switch (why) {
   case device_error::nak_address:
+    return "nobody answers at this address: check the wiring and the address pins";
   case device_error::nak_data:
+    return "the device refused a byte that was written to it";
   case device_error::arbitration:
+    return "another controller took the bus, or a line is held low: look for a short, a missing "
+           "pull-up or a stuck device";
   case device_error::timeout:
+    return "the transfer did not finish in time: on I2C, a device may hold the clock line";
   case device_error::fault:
-    return describe(static_cast<bus_error>(why));
+    return "the bus controller failed";
   case device_error::wrong_id:
     return "another part answers here, or nothing is connected: check the wiring";
   case device_error::verify_failed:
@@ -102,16 +84,16 @@ enum class device_error : std::uint8_t {
 }
 
 template <class T>
-using bus_result = std::expected<T, bus_error>;
-template <class T>
 using result = std::expected<T, device_error>;
 
-constexpr device_error to_device_error(bus_error e) noexcept {
-  return static_cast<device_error>(static_cast<std::uint8_t>(e));
-}
-// The bus error a device error came from, if it is one.
-constexpr bool is_bus_error(device_error e) noexcept {
-  return static_cast<std::uint8_t>(e) <= static_cast<std::uint8_t>(device_error::fault);
+// The same two under the names that a controller uses, which reports the first five alone.
+using bus_error = device_error;
+template <class T>
+using bus_result = result<T>;
+
+// Whether `why` is one that a controller reports: the transfer failed, and not the device.
+constexpr bool is_bus_error(device_error why) noexcept {
+  return static_cast<std::uint8_t>(why) <= static_cast<std::uint8_t>(device_error::fault);
 }
 
 // --- SPI --------------------------------------------------------------------------------
@@ -163,7 +145,12 @@ private:
 // read is not empty) a repeated START, the address with read, read.size() bytes (the last
 // one not acknowledged), STOP. With `write` empty only the read half happens; with `read`
 // empty only the write half. A NAK of the address or of a written byte ends the
-// transaction with a STOP and the matching error.
+// transaction with a STOP and the matching error. With both empty nothing is asked: not every
+// block can send an address alone (RP2350 answers `fault`), so probe() reads a byte.
+//
+// A device that was interrupted while it sent a 0 holds SDA low. A controller that can move
+// its lines frees such a bus itself, before it answers `arbitration` or `timeout`: a caller
+// has nothing to do but to ask again. A transaction is never repeated by the controller.
 template <class C>
 concept i2c_controller =
     requires(C& c, std::uint8_t addr, std::span<const std::uint8_t> w, std::span<std::uint8_t> r) {

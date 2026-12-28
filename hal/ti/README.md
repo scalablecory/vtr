@@ -22,14 +22,17 @@ API:
   last write that succeeded; none before the first, and none after a failed write, since
   a cut word leaves the latch holding a mix of two words). `spi_mode_required` (mode 0)
   and `max_hz` (50 MHz) for the binding; `volts(code, vref)`.
-- `vtr/ti/tmp117.hpp` (`vtr::ti::tmp117`): `sensor<I2c, Delay>`: `probe()` (Device_ID
-  low 12 bits 0x117, else `wrong_id`; then EEPROM_Busy polled clear: writes during the
-  POR load are ignored by the part), `configure(config)` (`config::valid()` first, else
+- `vtr/ti/tmp117.hpp` (`vtr::ti::tmp117`): `sensor<I2c, Delay>`: `probe()` (Device_ID low
+  12 bits 0x117, else `wrong_id`; then EEPROM_Busy polled clear: writes during the POR
+  load are ignored by the part), `configure(config)` (`config::valid()` first, else
   `out_of_range` before the bus; mode, CONV, AVG, DR/Alert, read back: `verify_failed`),
   `start_one_shot()`, `data_ready()`, `read()` (refuses the reset value 0x8000 as
-  `not_ready` and anything outside -60 to +160 °C as `bad_value`), `measure()`
-  (one-shot, waited for), `soft_reset()`. `decode_temperature(bytes)` is the parser,
-  `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per LSB).
+  `not_ready` and anything outside -60 to +160 °C as `bad_value`), `measure()` (one-shot,
+  waited for), `latest(config)` (the newest reading of a sensor that converts by itself,
+  which it sets up first when it has to: a new sensor or one that lost its power; `empty`
+  when there is none since the last look), `soft_reset()`. `decode_temperature(bytes)` is
+  the parser, `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per
+  LSB).
 
 Examples: `examples/ti_thermometer.cpp` (a TMP117 read, waiting), `examples/ti_loop.cpp`
 (read from a program's own loop), `examples/ti_voltage.cpp` (the DAC8830 set in volts),
@@ -77,10 +80,12 @@ Nothing is allocated. A driver holds pointers to its endpoint and delay, which m
 outlive it. Every call is synchronous; nothing is left in flight to cancel.
 
 ## Limits and frames
-TMP117 waits: `measure` at most 17.5 ms x the averaged conversions / `poll_us` + 2 polls
-(SNOSD82D 6.5's worst case), the EEPROM load at most 10 ms / `poll_us` + 2, the soft reset
-2 ms then the EEPROM bound. Each poll is one `delay::wait_us(poll_us)`; a bus error ends a
-wait at once (no retry). No coroutines.
+TMP117 waits: `measure` at most 17.5 ms x the averaged conversions (SNOSD82D 6.5's worst
+case), the EEPROM load at most 10 ms, the soft reset 2 ms and then the EEPROM bound. A
+wait looks at once, then after each `poll_us`, and for the last time when its bound is
+over; a look that comes early reads "not yet" and disturbs nothing (7.5.1.1, 7.6.3). A bus
+error ends a wait at once (no retry). `latest` waits only for a sensor that is loading its
+EEPROM. No coroutines.
 
 ## Known hazards
 - **Blocking waits.** `measure()` blocks for the whole conversion (15.5 ms, or 124 ms at 8
@@ -92,8 +97,10 @@ wait at once (no retry). No coroutines.
 - **A DAC8830 that is not there takes every write.** The part has no data output, so
   `write` succeeds on a loose wire or an empty footprint, and `code()` holds the code.
 - **A TMP117 that lost its power for a moment converts with the EEPROM's settings again.**
-  In continuous mode nothing reports it: the readings are good, their cycle and averaging
-  are the factory's. `measure` and `start_one_shot` write the averaging each time.
+  In continuous mode `data_ready` and `read` do not report it: the readings are good,
+  their cycle and averaging are the factory's. `latest` compares the settings at each look
+  and sets the sensor up again; `measure` and `start_one_shot` write the averaging each
+  time.
 - **Neither driver has met its part.** The models are this library's reading of the data
   sheets.
 

@@ -3125,31 +3125,25 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batch 10, platform, the buses
 
-- [ ] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
-      that reads like its data sheet. Target example: examples/serial_bus_target.cpp
-      (new): the memory of `examples/serial_bus_eeprom.cpp` with neither a copy nor a
-      loop for its wait.
-      - `const std::array<std::uint8_t, 1> first_register{0x00};` breaks 1: wanted
-        `chip.read_registers(0x00, r)`.
-      - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
-        `return done;`.
-      - [x] Its two error types have a text for each value.
+- [x] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
+      reads like its data sheet (decision 0274; `vtr/serial_bus/driver.hpp`,
+      `vtr/serial_bus/pin_spi.hpp`): registers with a number and a type, one error type,
+      an address in front of data, and waits with a limit.
+      `examples/serial_bus_eeprom.cpp` and the drivers of `hal/ti`, `hal/skyworks` and
+      `hal/sciosense` are written with it.
+      - [x] Its errors have a text for each value.
       - [x] A transfer whose result is dropped is a compiler warning.
-      - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
-        `bus_.write(address_bytes, data)`, one transaction from two spans.
-      - `for (int ms = 0;; ++ms) {` breaks 4: wanted
-        `sb::retry_for(delay_, 10ms, transaction)`.
-      - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: wanted
-        `bus.probe(address)`; `rp2350`'s controller refuses an empty write, and the
-        concept does not say that one may.
-      - `return; // and it would be so at every other address` breaks 4: wanted
-        `bus.recover()` in the concept.
-      - `if (const auto done = chip.transfer({}, in); !done) {` breaks 4: wanted
-        `chip.exchange(out, in)`, full duplex.
-      - `pins_.select(true);` breaks 4: wanted `sb::pin_spi bus(clock, out, in, select);`,
-        on `gpio` pins.
+      - [ ] `sb::spi_device flash(bus, {.chip_select = 0, .max_hz = 1'000'000});` breaks
+            2: without `max_hz` it compiles, and is refused when it runs. Wanted a
+            compiler error, as in `spi` below.
+      - Not built, with the reasons in 0274: a transaction of two spans in the controllers
+        (a second loop in each cost 104 to 374 bytes; `sb::write` copies instead),
+        `bus.recover()` (a controller that can free its lines does it before it answers)
+        and a full-duplex `exchange` (no driver in the tree needs one).
       - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
+      - Holds 1: a register is a line that names it, and an error is returned as it came.
       - Holds 3: the bus and the delay are types that the caller gives.
+      - Holds 4: the wait, the scan and a bus on pins are calls, with their limits.
       - Holds 5: the simulated bus calls a chip as a wire would, faults included.
   - [x] `rp2350`'s I2C looks at the lines after an abort that finished, as its contract said
         (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet (12.2.10.4)

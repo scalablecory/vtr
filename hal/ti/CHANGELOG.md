@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `tmp117::sensor::latest(config)`: the newest reading of a sensor that converts by
+  itself, which it sets up when it has to. A program that looks now and then needs no
+  start.
+- Changed: a wait looks at once instead of after `poll_us`, and for the last time when its
+  bound is over instead of up to two looks later: 140 ms instead of 142 for a conversion
+  that never ends.
+- The drivers are written with `serial_bus/driver.hpp` (decision 0274).
 - The models serve a program's own tasks too, under `i2c::immediate` and `spi::immediate`:
   the guide says so, and `ti_tasks_test` does it. `ti_board.cpp` takes its delay from
   `rp2350::timer_clock`.

@@ -208,12 +208,9 @@ TEST_CASE("serial_bus: injected I2C faults, at the address, a byte, the read and
   CHECK(dev.write_read(w, r).has_value());
 }
 
-TEST_CASE("serial_bus: device errors keep the bus error they came from") {
-  CHECK(to_device_error(bus_error::nak_address) == device_error::nak_address);
-  CHECK(to_device_error(bus_error::nak_data) == device_error::nak_data);
-  CHECK(to_device_error(bus_error::arbitration) == device_error::arbitration);
-  CHECK(to_device_error(bus_error::timeout) == device_error::timeout);
-  CHECK(to_device_error(bus_error::fault) == device_error::fault);
+TEST_CASE("serial_bus: a driver passes a bus's error on, and it is told from the device's") {
+  static_assert(std::is_same_v<bus_result<int>, result<int>>);
+  CHECK(is_bus_error(device_error::nak_address));
   CHECK(is_bus_error(device_error::fault));
   CHECK(!is_bus_error(device_error::wrong_id));
 }
@@ -228,10 +225,6 @@ TEST_CASE("serial_bus: the simulated clock counts its waits") {
   CHECK_EQ(c.waited_us(), 105u);
 }
 
-TEST_CASE("serial_bus: each error has a text of its own, a bus error the same as a device's") {
-  CHECK_EQ(vtr::testing::error_text_fault(bus_error::nak_address, bus_error::fault), "");
+TEST_CASE("serial_bus: each error has a text of its own") {
   CHECK_EQ(vtr::testing::error_text_fault(device_error::nak_address, device_error::restarted), "");
-  for (const bus_error e : {bus_error::nak_address, bus_error::nak_data, bus_error::arbitration,
-                            bus_error::timeout, bus_error::fault})
-    CHECK_EQ(std::string_view(describe(e)), describe(to_device_error(e)));
 }

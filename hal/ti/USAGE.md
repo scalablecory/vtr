@@ -200,15 +200,16 @@ of simulated time. On a board, `clock` is anything whose `now_us()` counts micro
 - **Each look** is a transfer of five bytes, about 0.1 ms on a 400 kHz bus. With less time
   than that, look less often.
 - **For the next reading**, call `start_one_shot()` again; `probe()` and `configure()`
-  only after an error. `probe()` waits up to 12 ms for a sensor that is starting, and no
+  only after an error. `probe()` waits up to 10 ms for a sensor that is starting, and no
   time for one that is not there.
-- **To let the sensor convert by itself**, configure `mode::continuous` and leave out
-  `start_one_shot()`. A reading comes once a second unless `cycle` says otherwise. A look
-  that says yes also clears the flag: read then, for the next look says no. `measure()`
-  and `start_one_shot()` end this mode.
+- **To let the sensor convert by itself**, call `latest({.cycle = 2})` now and then, and
+  nothing else: no `probe()`, no `configure()`. It sets the sensor up, also one that is
+  plugged in later or was without power, and gives each measurement once. When there is no
+  new one its error is `empty`. Cycle 2 measures four times a second; look less often.
 
 A sensor that lost its power for a moment is back to its stored settings, the factory's
-unless somebody changed them, and nothing tells you. In continuous mode it goes on with
+unless somebody changed them. `latest` sees that and sets it up again. After a
+`configure()` of your own for `mode::continuous` nothing tells you, and it goes on with
 those. `start_one_shot()` sends the averaging along each time.
 
 Several sensors share one controller: give each its own `i2c_device`, with its address,
@@ -280,7 +281,7 @@ Write again before you rely on the voltage.
 
 Every call returns its result or a `serial_bus::device_error`. The driver's own waits all
 end, as long as your delay and your controller come back: a sensor that never finishes
-costs `measure()` 142 ms at eight averages, and the bus time of 142 looks. A loop of yours
+costs `measure()` 140 ms at eight averages, and the bus time of 141 looks. A loop of yours
 needs a bound of its own, like the second above. `describe` puts an error into words for
 the person in front of the program:
 

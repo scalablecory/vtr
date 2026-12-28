@@ -104,7 +104,7 @@ TEST_CASE("si534x: a device that never becomes ready is not_ready, untouched, in
   CHECK(e.error() == sb::device_error::not_ready);
   CHECK_EQ(r.hw.writes, 0u);
   CHECK_EQ(r.hw.early, 0u);
-  CHECK_EQ(r.clock.waits(), s::timing{}.ready_max_us / s::timing{}.poll_us + 2);
+  CHECK_EQ(r.clock.waited_us(), s::timing{}.ready_max_us); // the last look comes when it is over
 }
 
 TEST_CASE("si534x: another part is wrong_id, and nothing is configured") {
