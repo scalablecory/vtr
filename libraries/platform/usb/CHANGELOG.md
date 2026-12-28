@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `root_watch_contract` ends each case with its `run()`s, has a case for what comes after
+  them, and takes a millisecond a turn on a bed with a `turn` while nothing moves.
+  Usage guide unchanged: the contract is for the tests of controllers.
 - `usb::any_scanner` (`vtr/usb/any_scanner.hpp`, decision 0273): whole lines from barcode
   scanners and number pads, with nothing beside it. A line of which something was lost is
   never given: `read_line()` says in its turn that there was one, and why; or that one may

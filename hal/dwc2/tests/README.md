@@ -81,7 +81,8 @@ hub.
 ## dwc2_root_watch_test
 
 `tests/dwc2_root_watch_test.cpp`: `usb::root_watcher`'s contract
-(`vtr/usb/testing/root_watch.hpp`) on the core's one port, with one `run()` and with two.
+(`vtr/usb/testing/root_watch.hpp`) on the core's one port, with one `run()` and with two. A
+turn is a microframe while something moves, and up to a millisecond while nothing does.
 The mutation entries are in `libraries/platform/usb/tests/root_watch_mutations.json`.
 
 ## dwc2_sockets_test

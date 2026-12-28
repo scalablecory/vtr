@@ -4647,15 +4647,14 @@ Decision 0246 has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
       - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
       - [x] `describe(started.error())` says why the controller does not start, and the
             model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
-      - [ ] `dwc2_root_watch_test` takes 19 to 75 s on linux-gcc and 93 to over 120 s in
-            the unoptimized standalone build, whose limit is 120 s: a gate failed by it
-            once and passed the next time, with main's build of the test as slow as the
-            branch's. `dwc2_next_port_test` takes 63 s there. Each of its two cases makes
-            566 beds of 3.9 simulated seconds, with a look every 125 µs: 17.7 million
-            looks. More than half of that time is the end of a bed: `~watch_case()` always
-            lets 2 s go by. In a changed copy that stops when each `run()` has ended it was
-            8.6 million, and the contract still held. Wanted: that, after a look at what
-            an early end no longer sees (a watcher that acts after its `run()`).
+      - [x] `dwc2_root_watch_test` takes 1.5 s on linux-gcc, not 18.2, and 4.8 s at `-O0`
+            (the standalone build took 93 to over 120 s); `dwc2_next_port_test` 1.0 s, not
+            8.3, and 4.4 s. A bed ends with its `run()`s. While nothing moves a turn is up
+            to a millisecond, not a microframe, as on the other controllers' beds; that
+            was the larger part. The time without frames now begins at every turn, not at
+            every seventh. What an early end does not see, a watcher that acts after its
+            `run()`, has a case of its own ("after a run that ended"), which the old end
+            did not check: it let the time go by and looked at nothing.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by

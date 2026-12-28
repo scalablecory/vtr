@@ -156,6 +156,9 @@ and for two:
   device is connected, or told as gone, once there is memory. All 127 addresses in use.
 - A task that still uses its device when it is gone: nobody gets the address, and its port
   is left alone until it lets go.
+- After a `run()` that a stop or the controller ended, in a try and beside a connected
+  device: no timer is left, and nobody is told or asked anything while the device leaves
+  and comes again. Every other case ends with its `run()`s and sees nothing later.
 - With several ports: how long a mute device holds up another; a second try that gives way
   three times; a slow device beside a plug that is loose, in three rhythms; a failed device
   exchanged beside a try.
