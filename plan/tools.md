@@ -2925,16 +2925,22 @@ Done:
 
 ## N. Other tools
 
-- [ ] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
+- [x] **N166.** From the self-review of a Pi that loses no scan (2026-12-28).
   - [x] `VTR_SEEDS=301-30000` for `sim::search`: it runs that range, prints the seeds that
     break a rule and the first three stories, and stops at 100 of them or where a repeat
     does not end, with the range that is left. 29,000 evenings of the guide's careful shop
     took 0.24 s in one process. Without it a search reads one variable more. A shell loop
     with a process for each seed did it eight times. (Tools batch 26, 2026-12-28.)
-  - [ ] `check.py gate --price` counts a preset that is not built in minutes, inside its
+  - [x] `check.py gate --price` counts a preset that is not built in minutes, inside its
     estimate (8 min 55 s to 18 min 44 s were told, 20 min 13 s it took), and proposes no
-    part that the gate itself then refuses (`bcm2835,dwc2,usb`).
-  - [ ] Its number for `tests linux-asan bcm2835` is 2 min 50 s, and it took 5 min 0 s.
+    part that the gate itself then refuses. `bcm2835,dwc2,usb` on a tree without builds is
+    16 min 40 s to 33 min 54 s now, 10 min 28 s of it the builds with their first tests;
+    its parts are `dwc2,usb`, and `bcm2835` alone, with `--yes` or after `warm bcm2835`.
+    (Tools batch 26, 2026-12-28.)
+  - [x] Its number for `tests linux-asan bcm2835` was 2 min 50 s, and it took 5 min 0 s:
+    another checkout's first gate after `warm`, 84.8 s, counted as one that built, times
+    two. `warm` notes what a build from nothing took, and a first gate after it counts as
+    a later one. (Tools batch 26, 2026-12-28.)
 - [ ] **N165.** From the self-review of tools batch 25 (2026-12-27). At a load above 20
   `check.py precheck` takes 86 to 127 s, and that is when it is used.
   - [x] It checks the usage guides in the process of its release check when that one runs,

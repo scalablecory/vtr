@@ -107,11 +107,24 @@ class Warm(unittest.TestCase):
                          [(4, 8), (3, 4), (2, 6), (1, 7), (1, 3), (1, 2)])
         self.assertGreaterEqual(warm.shares(1, {})[1], 1)
 
-    def one(self, tests=('t',), built=True, probes=True, probe=False, names=('a', 'b')):
+    def one(self, tests=('t',), built=True, probes=True, probe=False, names=('a', 'b'), before=()):
         with patch.object(gate, 'build_tests', return_value=(tests, built)) as build, \
+                patch.object(warm.gate_record, 'load', return_value={'p': before}), \
+                patch.object(warm.gate_record, 'warmed') as noted, \
+                patch.object(warm.time, 'monotonic', side_effect=iter(range(0, 999, 7))), \
                 patch.object(check, 'build', return_value=probes) as other:
             ok = warm.one('p', list(names), probe)
+        self.noted = [c.args[1:] for c in noted.call_args_list]
         return ok, [c.args[1] for c in build.call_args_list], other.call_count
+
+    def test_what_a_build_from_nothing_took_is_noted(self):
+        self.one()
+        self.assertEqual(self.noted, [('p', 'a', 7), ('p', 'b', 7)])
+        self.one(before=['a'])  # a second build of a takes no time
+        self.assertEqual(self.noted, [('p', 'b', 7)])
+        for bad in ({'tests': None}, {'built': False}):
+            self.one(**bad)
+            self.assertEqual(self.noted, [])
 
     def test_one_preset(self):
         self.assertEqual(self.one(), (True, ['a', 'b'], 0))
@@ -122,11 +135,14 @@ class Warm(unittest.TestCase):
 
     def test_a_gate_names_it_when_two_presets_were_never_tested_here(self):
         each = {'a': ['tests p a', 'tests q a', 'release a'], 'b': ['tests q b']}
-        times, built = SimpleNamespace(own={}), {}
+        times, built = SimpleNamespace(own={}, likely=lambda steps: 40 * len(steps)), {}
         with patch.object(warm.gate_record, 'load', side_effect=lambda *_: built):
             self.assertEqual(warm.note(times, each), (
-                '[note] p, q may still have to be built, one after another: side by side with '
-                'tools/check.py warm a,b'))
+                '[note] p, q may still have to be built, one after another, likely 2 min 00 s of '
+                'the estimate with their first tests: side by side with tools/check.py warm a,b'))
+            times.likely = lambda _: 0
+            self.assertIn(', which nobody timed and the estimate does not have: ',
+                          warm.note(times, each))
             more = warm.options(argparse.Namespace(only='tests', presets='p,q'))
             self.assertTrue(warm.note(times, each, more).endswith(
                 'tools/check.py warm a,b --only tests --presets p,q'))
