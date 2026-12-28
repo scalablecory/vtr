@@ -8,6 +8,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME usb KIND portable HEADER_ONLY DEPS core buffer coro time async-io pools)
 vtr_test(NAME usb_test SOURCES tests/usb_test.cpp tests/recovery_test.cpp
   tests/usb_hub_watch_test.cpp DEPS usb executor pools simulation)
+vtr_test(NAME usb_pull_out_test SOURCES tests/usb_pull_out_test.cpp
+  DEPS usb executor pools simulation)
 vtr_test(NAME usb_hid_test SOURCES tests/hid_test.cpp DEPS usb executor pools simulation)
 vtr_test(NAME usb_mass_storage_test SOURCES tests/usb_mass_storage_test.cpp DEPS usb executor simulation)
 vtr_test(NAME usb_refused_test SOURCES tests/usb_refused_test.cpp

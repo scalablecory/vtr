@@ -21,6 +21,12 @@ test_case* first_test() noexcept;
 // Output hook: hosted default writes to stderr.
 void write(std::string_view s) noexcept;
 void write_int(long long v) noexcept;
+// For CHECK_EQ. In a run of sim::search (vtr/sim/search.hpp) a failed check ends the run and
+// is told with it, so `values_first` then asks for the values before the report, and
+// `write_value` keeps them for it. Elsewhere they are written after it.
+void write_value(std::string_view text) noexcept;
+void write_value(long long number) noexcept;
+bool values_first() noexcept;
 
 // Called by failing checks.
 void report_failure(std::string_view expr, std::source_location loc) noexcept;
@@ -97,6 +103,8 @@ void detail_print_pair(const A& a, const B& b) noexcept;
 template <class A, class B>
 void detail_check_eq(const A& a, const B& b, const char* expr, std::source_location loc) noexcept {
   if (!(a == b)) {
+    if (values_first())
+      detail_print_pair(a, b);
     report_failure(expr, loc);
     detail_print_pair(a, b);
   }
@@ -107,20 +115,20 @@ void detail_print_pair(const A& a, const B& b) noexcept {
                   static_cast<long long>(a);
                   static_cast<long long>(b);
                 }) {
-    write("    values: ");
-    write_int(static_cast<long long>(a));
-    write(" vs ");
-    write_int(static_cast<long long>(b));
-    write("\n");
+    write_value("    values: ");
+    write_value(static_cast<long long>(a));
+    write_value(" vs ");
+    write_value(static_cast<long long>(b));
+    write_value("\n");
   } else if constexpr (requires {
                          std::string_view(a);
                          std::string_view(b);
                        }) {
-    write("    values: \"");
-    write(std::string_view(a));
-    write("\" vs \"");
-    write(std::string_view(b));
-    write("\"\n");
+    write_value("    values: \"");
+    write_value(std::string_view(a));
+    write_value("\" vs \"");
+    write_value(std::string_view(b));
+    write_value("\"\n");
   }
 }
 } // namespace vtr::testing

@@ -52,3 +52,14 @@ TEST_CASE("an early crash: the case fails on its way to the call") {
     ::RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
   CHECK(!panics([] {}));
 }
+// For a run by hand (`testing_child_steps_test "many calls"`): it takes a minute, so it is no
+// ctest. It ends the program with its reason, like the cases below.
+TEST_CASE("many calls: more than a command line holds") {
+  for (int i = 0; i < 4000; ++i)
+    CHECK(vtr::testing::holds_in_child([] { return true; }));
+}
+TEST_CASE("an inner call: a child makes a child call of its own") {
+  CHECK(!vtr::testing::panics_with([] {
+           (void)vtr::testing::holds_in_child([] { return true; });
+         }).first);
+}

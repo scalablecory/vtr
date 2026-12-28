@@ -1,0 +1,108 @@
+diff --git a/libraries/net/netstack/README.md b/libraries/net/netstack/README.md
+index b26962241..f1d43a414 100644
+--- a/libraries/net/netstack/README.md
++++ b/libraries/net/netstack/README.md
+@@ -691,7 +691,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
+
+ ## Verification
+
+-- `netstack_test` (72 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
++- `netstack_test` (73 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
+   `netstack_ipv4_test`,
+   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
+   `netstack_tso_test` and `netstack_steering_test`: simulated hosts on a shared segment
+diff --git a/libraries/net/netstack/tests/README.md b/libraries/net/netstack/tests/README.md
+index 724e778f9..573b51a4b 100644
+--- a/libraries/net/netstack/tests/README.md
++++ b/libraries/net/netstack/tests/README.md
+@@ -8,7 +8,9 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
+ `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
+ (`simulation`'s `vtr/net/testing/sim_network.hpp`): the stream and datagram contract
+ suites (also over loss, duplication, jitter and corruption), ARP and ICMP, hostile random
+-frames, zero windows, refused and timed-out connects, slot recycling, keyed ISNs and ports
++frames, a 2 MiB upload over a bad line, also when nothing passes for 0.3 to 8 s in the
++middle of it, zero windows, refused and timed-out connects, slot recycling, keyed ISNs and
++ports
+ (an open skipping only a four-tuple a connection holds, the port shared with other
+ destinations). Its fixture is `tests/netstack_test.hpp`. Over the lossy link the stream
+ contract runs without its abort cases: nothing acknowledges an RST, so a lost one leaves
+diff --git a/libraries/net/netstack/tests/netstack_test.cpp b/libraries/net/netstack/tests/netstack_test.cpp
+index 3272b2ac9..4f73bd42b 100644
+--- a/libraries/net/netstack/tests/netstack_test.cpp
++++ b/libraries/net/netstack/tests/netstack_test.cpp
+@@ -1,5 +1,7 @@
+ #include "netstack_test.hpp"
+
++#include <vtr/sim/search.hpp>
++
+ namespace {
+ struct datagram_fixture {
+   using socket_type = net::udp_socket;
+@@ -629,29 +631,45 @@ task<void> bulk(stream_fixture& f, std::size_t total, std::size_t* sent, std::si
+ }
+ } // namespace
+
+-TEST_CASE("netstack: a bulk transfer completes over delay, jitter, loss, duplication, corruption") {
+-  // The interop run's last netem row (delay 15 ms 5 ms, loss 1%, duplicate 1%, corrupt
+-  // 0.5%), which stalled an upload to the image for minutes.
+-  int stalled = 0;
+-  for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+-    sim::link_config link;
+-    link.latency = milliseconds(10);
+-    link.jitter = milliseconds(10);
+-    link.loss = 0.01;
+-    link.duplicate = 0.01;
+-    link.corrupt = 0.005;
+-    // The web app's receive buffer (128 KiB: window scaling) and a sender that fills it.
+-    stream_fixture f(seed, link, 128 * 1024, 128 * 1024);
+-    constexpr std::size_t total = 2u << 20;
+-    std::size_t sent = 0, got = 0;
+-    const bool done = f.n.run(bulk(f, total, &sent, &got), seconds(900));
+-    if (!done || got != total) {
+-      ++stalled;
+-      std::fprintf(stderr, "  seed %llu: sent %zu, received %zu of %zu\n",
+-                   static_cast<unsigned long long>(seed), sent, got, total);
+-    }
++namespace {
++// The interop run's last netem row (delay 15 ms 5 ms, loss 1%, duplicate 1%, corrupt 0.5%),
++// which stalled an upload to the image for minutes.
++constexpr sim::link_config bad_line{.latency = milliseconds(10),
++                                    .jitter = milliseconds(10),
++                                    .loss = 0.01,
++                                    .duplicate = 0.01,
++                                    .corrupt = 0.005};
++// 2 MiB over that line; with `outage`, for a while at a time that the seed chooses nothing
++// passes at all, however often it is sent again.
++void upload(sim::trial& trial, bool outage) {
++  // The web app's receive buffer (128 KiB: window scaling) and a sender that fills it.
++  stream_fixture f(trial.seed(), bad_line, 128 * 1024, 128 * 1024);
++  trial.watch(f.n.w);
++  if (outage) {
++    const auto begins = trial.between(milliseconds(50), milliseconds(1500));
++    const auto lasts = trial.between(milliseconds(300), seconds(8));
++    f.n.w.after(begins, [&f, &trial] {
++      trial.note("nothing passes from here on");
++      f.n.seg.config().loss = 1;
++    });
++    f.n.w.after(begins + lasts, [&f, &trial] {
++      trial.note("it passes again");
++      f.n.seg.config().loss = bad_line.loss;
++    });
+   }
+-  CHECK_EQ(stalled, 0);
++  constexpr std::size_t total = 2u << 20;
++  std::size_t sent = 0, got = 0;
++  trial.must(f.n.run(bulk(f, total, &sent, &got), seconds(900)),
++             "the upload ends within 900 s: {} sent and {} received of {}", sent, got, total);
++  trial.must(got == total, "all of it arrives: {} of {}", got, total);
++}
++} // namespace
++
++TEST_CASE("netstack: a bulk transfer completes over delay, jitter, loss, duplication, corruption") {
++  CHECK(sim::search(20, upload, false));
++}
++TEST_CASE("netstack: a bulk transfer completes after some seconds in which nothing passed") {
++  CHECK(sim::search(50, upload, true));
+ }
+
+ TEST_CASE("netstack: corrupted frames are rejected by checksums, not delivered") {

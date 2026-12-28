@@ -25,9 +25,13 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   `testing_own_stack_test`, used by `crypto_aes_gcm_test` and `crypto_ecdsa_stack_test`).
 - `src/child_posix.cpp`, `src/child_windows.cpp`, `src/child_windows.hpp`: that child, by
   `fork` and on Windows by starting the program again (decision 0210 item 6). There a case
-  that takes other steps the second time fails the program, and a program that an uncaught
-  exception ends names it, which Microsoft's runtime does not
+  that takes other steps the second time fails the program; on its way there the child
+  prints nothing of a check that fails, which the parent has reported. A program that an
+  uncaught exception ends names it, which Microsoft's runtime does not
   (`tests/child_steps_windows.cpp`).
+- `src/child.hpp`: what the child tells the harness first. In a run of `sim::search` a
+  check that fails in the child is the child's, not a rule of the run
+  (`simulation_asked_test`).
 - `tests/catch_on_stack_windows.py`: the Windows preset's compiler plugin and the guard in
   `vtr/core/panic.hpp` (decision 0210 item 9). Its mutations: `tests/mutations.json`.
 - `include/vtr/testing/model.hpp`: a model checker for cross-core algorithms, which runs a
@@ -37,7 +41,10 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
 - `src/model_switch.cpp`: the fibers' context switch on x86-64 and AArch64, registers
   only (ucontext's swapcontext also sets the signal mask, a system call at every step).
 - `src/testing.cpp`: the registry, output, failure counting, filtering and sharding of
-  `run_all`, and the exit status (all skipped maps to ctest's skip code).
+  `run_all`, and the exit status (all skipped maps to ctest's skip code). In a run of
+  `sim::search` (`libraries/io/simulation`), which is on a thread of its own, a check that
+  fails, a `REQUIRE` or a `SKIP` is a broken rule of that run: `takes_checks`, which both
+  define with the same lines (tested by `simulation_search_test`).
 - `src/main.cpp`: the hosted `main`: line-buffered stdout (unbuffered on Windows), then a
   case-name filter, `--list` and `--shard=K/N`.
 - `src/fuzz_replay.cpp`: a `main` that replays every file in the given directories

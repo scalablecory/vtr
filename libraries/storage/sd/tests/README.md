@@ -33,6 +33,9 @@ in use. The second card is full of one byte, and is read whole afterwards.
 - An unreadable CID, and an empty slot when the card is looked for: the same.
 - The same card, reset within a write: identified again, and the write repeated. A cancel,
   or a failure after the CID, leaves the identification to the next request.
+- A search over 500 seeds for each class: ten pages are saved, and after a block that the
+  seed chooses the card leaves the slot, and it or another one is put in. The same card has
+  every page in the end, and another one is as it was.
 
 `tests/sd_high_speed_test.cpp`, in the same binary, over `high_speed_card`. The simulated
 card checks the controller's clock and timing against its own speed at every command:

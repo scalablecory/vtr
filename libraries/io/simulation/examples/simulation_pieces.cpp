@@ -3,12 +3,10 @@
 #include <cstring>
 #include <string>
 #include <string_view>
-#include <vtr/coro/when_all.hpp>
-#include <vtr/exec/event_loop.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/stream.hpp>
-#include <vtr/sim/world.hpp>
+#include <vtr/sim/test_bench.hpp>
 
 using namespace vtr;
 
@@ -53,24 +51,17 @@ task<void> say(sim::stream& line, paged_buffer_pool<>& papers, std::string_view 
   (void)co_await io::write_all(line, std::move(paper)); // write() may take only a part
 }
 
-task<void> both(task<void> first, task<void> second) {
-  co_await when_all(std::move(first), std::move(second));
-}
-
 // guide: call
 void call(const char* name, auto shop) {
-  sim::world world;
-  sim::virtual_clock clock(world);
-  sim::io_backend devices(world);
-  auto [here, there] = sim::make_stream_pair(devices, {.max_chunk = 4, .partial_write = 0.5});
-  // guide: end
-
+  sim::test_bench bench;
+  auto [here, there] = sim::make_stream_pair(bench.devices, {.max_chunk = 4, .partial_write = 0.5});
   paged_buffer_pool<> papers(100);
-  exec::executor ex{time::clock_ref(clock)};
   std::string order;
-  exec::run(ex, both(shop(there, papers, order), say(here, papers, "one pizza\n")), world);
+  bench.start("customer", say(here, papers, "one pizza\n"));
+  bench.run(shop(there, papers, order));
   std::printf("%s heard \"%s\"\n", name, order.substr(0, order.find('\n')).c_str());
 }
+// guide: end
 
 } // namespace
 
