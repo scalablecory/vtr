@@ -31,12 +31,13 @@ it never changes a setting of the computer. Every sound begins softly.
    the headphones on a splitter, and their song plays until they say that it sounds right.
    The program writes down what they say of gain, step and battery, and reads the volume.
    Only the *input* is fitted, when it is too loud or too soft. Then comes the take: the
-   test signal and 40 s of the song, 2:20 in all, and after it 0:32 of the signal 18 dB
+   test signal and 40 s of the song, 2:12 in all, and after it 0:31 of the signal 18 dB
    softer, for the curve below any overload. **After this the main question has an answer,
    and the song can be compared.**
 3. **The other unit**, at the setting that sounds most like it. The page then has both.
-4. Any more settings, for as long as they like: a short take of 0:32 for the curve. The
-   program proposes them: the other steps, treble without bass, without the headphones.
+4. Any more settings, for as long as they like: with the song again, or 0:31 for the curve
+   alone. The program proposes them: the other steps, treble without bass, without the
+   headphones.
 
 Which units they are the program does not know; it takes any name.
 
@@ -63,7 +64,7 @@ has another rate, one is refused, and once the default device changes. **Nobody 
 person starts the program itself**, since even a list of devices is a look at their
 computer.
 
-## 3. The signal: 1:36, then the song
+## 3. The signal: 1:32, then the song
 
 Silence, a chirp left and one right, sweeps at -18, -6 and -30 dB, steady tones in steps
 of 6 dB, two jumps, bass blows; between them chirps, all alike, that give the clock. Two
@@ -86,7 +87,7 @@ what explains the rest. Each answer needs a sign of its own:
 | adds overtones | at any step or pitch, above the noise |
 | noise comes with the sound | more of it under the tones than in silence |
 | mixes the channels | always told, against the cable's |
-| changes with time | the chirps get louder or softer from one to the next, whatever lies between |
+| changes slowly | the chirps get louder or softer from one to the next, whatever lies between |
 | rings longer than this can see | the curve is not yet over at the end of its window; then no more is said |
 | plain filter | what is left over is near what the sound card alone leaves |
 | so much is unexplained | none of these |
@@ -103,4 +104,23 @@ and an example for anybody with a sound device, come after the evening, as open 
 
 **What it would miss** so far: a gain that moves by less than 0.1 dB; how fast a gain
 falls below 5 ms at 1 kHz; a constant delay; overtones above 20 kHz; what a warm unit or a
-low battery changes.
+low battery changes; noise under loud sounds in a unit whose gain moves too.
+
+## 6. What the trials showed
+
+The first version called 5 of 16 devices of another author by a wrong name. Now all 62
+simulated cases have the right one: 38 of the kit's author and those 16 with 8 more of the
+other author. **They are known devices now**: the limits below were chosen with them in
+view, so only new ones are a trial.
+
+| What was wrong | What it is now |
+|---|---|
+| "follows the level" for noise, overtones, a crossover, a bent curve, filters that ring | a change of a steady tone counts beyond five times its overtones; or the moving gain takes 3 dB off the rest of the song, 6 dB when the wave is bent |
+| the response cut at 1.2 s | 8 s below 150 Hz; one that is not over by then is told, and nothing else |
+| "the treble moves by 41.5 dB" | the clock follows the marks only when that leaves 3 dB less over |
+| overtones looked at in the two loudest steps | in all steps and all pitches of three sweeps, 13 dB above the noise beside them |
+| crosstalk and a widener called plain | the 72 tones; told with every device |
+| a hold not named | the wait before the gain comes back |
+
+The song that a simulated evening recorded through a filter differs from the song computed
+through the same filter by -53 dB on the left and -47 dB on the right (up to 15 kHz).
