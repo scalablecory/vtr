@@ -212,11 +212,13 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A31.** Every entry gets a timeout scaled from its oracle, so a hanging mutant is
   killed fast; today only a script mutant's is scaled (36d1ca924). (From the uring
   exchange self-review, 2026-12-18.) What exists (tools batch 9, 2026-12-23): 300 s for a
-  "cmd"; for a script's mutant 5 times the baseline, at least 20 s; for a "test" only twice
-  its ctest TIMEOUT, 1,200 s by default. Of the 628 mutant runs of "test" oracles in the
-  PC's `times.json`, 3 took more than 5 times the baseline and 20 s (96 s for a 14 s
+  "cmd"; for a script's mutant 5 times the baseline, at least 20 s; for a "test" only
+  twice its ctest TIMEOUT, 1,200 s by default. Of the 628 mutant runs of "test" oracles in
+  the PC's `times.json`, 3 took more than 5 times the baseline and 20 s (96 s for a 14 s
   baseline the longest), so 10 times the baseline's run, at least 60 s, would have cut
-  none: pass it as `check.py test --timeout`, which bounds the run and not the build.
+  none: pass it as `check.py test --timeout`, which bounds the run and not the build. Seen
+  again (a chip on a wire, 2026-12-27): 15 entries of `i2s`, estimated at 42 to 104 s,
+  took about seven minutes, with two stretches of two minutes in which none ended.
 - [ ] **A32.** Measure the scaled mutant limit's constants (5 times the baseline, 20 s
   floor) under two build-heavy agents' load. (From the mutate tool items self-review,
   2026-12-15.)
@@ -999,6 +1001,12 @@ Done:
 - [ ] **C26.** `check.py gate` refused at its budget suggests the split by `--presets` that
   fits, not `--yes`; and its estimate counts a cold preset (none built since the last
   merge) at its cold build time. (From the 12g leftovers 3 self-review, 2026-12-27.)
+- [ ] **C-new.** `check.py precheck NAME` also runs clang-tidy on the `.cpp` files that
+  the branch changed, when linux-clang is configured; it only looks whether they have a
+  compile command today. Capturing coroutine lambdas in a test were told at the closing
+  gate, over an hour after they were written; that gate's tidy step took 7 s for the 59
+  files of seven components, on a built tree. (From the self-review of a chip on a wire,
+  2026-12-27.)
 
 ## D. footprint.py and image sizes
 
