@@ -169,6 +169,44 @@ TEST_CASE("i2s stream: a player that is late is told so once, two calls later") 
   CHECK(gaps[5]); // the fourth call was late, and its block has been played before the sixth
 }
 
+TEST_CASE("i2s stream: a player has the time of the other half, and no more") {
+  for (const int ms : {9, 11, 20}) { // of the 10 that the other half plays
+    bench b;
+    int calls = 0, told = 0;
+    b.world.after(milliseconds(135), [&b] { b.stop.request_cancel(); });
+    (void)b.run(i2s::play(
+        b.port, b.memory,
+        [&](i2s::frames block) {
+          told += block.after_gap() ? 1 : 0;
+          if (++calls == 4)
+            b.busy(ms);
+        },
+        b.stop.token()));
+    CHECK_EQ(told, ms > 10 ? 1 : 0);
+    CHECK_EQ(b.far.silent > 0, ms > 10);
+  }
+}
+
+TEST_CASE("i2s stream: a second sound on a port that went on tells of the pause before it") {
+  for (const bool playing : {true, false}) {
+    bench b;
+    std::vector<bool> gaps;
+    const auto look = [&](auto block) { gaps.push_back(block.after_gap()); };
+    for (const std::size_t told : {std::size_t{99}, playing ? std::size_t{2} : std::size_t{0}}) {
+      gaps.clear();
+      b.stop.reset();
+      b.world.after(milliseconds(125), [&b] { b.stop.request_cancel(); }); // 50 of them pause
+      CHECK_EQ(b.run(playing ? i2s::play(b.port, b.memory, look, b.stop.token())
+                             : i2s::record(b.port, b.memory, look, b.stop.token())),
+               error::canceled);
+      REQUIRE(gaps.size() > 4);
+      for (std::size_t at = 0; at < gaps.size(); ++at)
+        CHECK_EQ(gaps[at], at == told);
+      b.busy(50);
+    }
+  }
+}
+
 TEST_CASE("i2s stream: a listener that is late is told how the block came after a loss") {
   bench b;
   std::vector<std::int32_t> first;

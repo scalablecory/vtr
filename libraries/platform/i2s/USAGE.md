@@ -108,7 +108,8 @@ second voice is added with `+=`.
 `play` divides the memory in two. One half plays while your function fills the other, so
 it has 10 ms at most for that here, and less on a controller that your program has to
 serve ([below](#put-it-on-a-board)). When it took longer, the listener heard silence, and
-two calls later `after_gap()` says so. All of the memory is also the delay between your
+two calls later `after_gap()` says so. It also tells of the pause between two sounds on
+one port. All of the memory is also the delay between your
 function and the ear. The memory must outlive the controller that reads it, so declare it
 first.
 

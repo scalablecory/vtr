@@ -129,13 +129,19 @@ constexpr double speed_at(double celsius) {
 // Looks at the thermometer, a TMP117, and sets the fan, once a second until `stop`.
 vtr::task<void> cool(auto& time, vtr::i2c::chip auto& thermometer, vtr::pwm::channel auto& fan,
                      void (*say)(const char*), vtr::io::cancel_token stop = {}) {
-  constexpr std::array again{std::byte{0x02}, std::byte{0x20}}; // measure once a second
-  bool measures = false;
+  constexpr std::array four_a_second{std::byte{0x01}, std::byte{0x20}};
+  constexpr std::byte new_value{0x20};
+  bool started = false;
   while (!stop.requested()) {
     double speed = 1; // while nobody knows how warm it is
-    if (!measures) {  // somebody may have stopped it: it would tell its last value for ever
-      const auto begun = co_await vtr::i2c::write_register(thermometer, 0x01, again);
-      measures = begun.has_value();
+    const auto state = co_await vtr::i2c::read_register<2>(thermometer, 0x01);
+    if (!state) {
+      say(describe(state.error()));
+    } else if (!started || (state->front() & new_value) == std::byte{}) {
+      if (started)
+        say("the thermometer has stopped, and is started again");
+      const auto begun = co_await vtr::i2c::write_register(thermometer, 0x01, four_a_second);
+      started = begun.has_value();
       if (!begun)
         say(describe(begun.error()));
     } else if (const auto bytes = co_await vtr::i2c::read_register<2>(thermometer, 0x00); !bytes) {
@@ -154,9 +160,9 @@ vtr::task<void> cool(auto& time, vtr::i2c::chip auto& thermometer, vtr::pwm::cha
 }
 ```
 
-Nothing ends it but `stop`. While the thermometer does not answer, the fan turns at full
-speed, and the next look asks again. The task starts it before it believes it: a TMP117
-that an earlier program has stopped still answers, with its last value.
+Nothing ends it but `stop`. While the thermometer has no new value, the fan turns at full
+speed, and the next look asks again. So each look first reads the register that says what
+is new (0x01): a TMP117 that has stopped measuring still answers, with its last value.
 
 The same task runs on a Raspberry Pi 3 with no operating system. The fan is on GPIO 18,
 which is pin 12 of the header, and the thermometer on pins 3 and 5:
@@ -279,7 +285,8 @@ inversion is an option of the constructor, and `.commits = true` makes it take a
 `apply` first, as a board may.
 
 The box above runs in simulated time too, with a model of the thermometer. In the test the
-thermometer comes off for a second, and then the timer fails once:
+thermometer comes off for a second, the timer fails once, and at last the thermometer
+answers but measures no more:
 
 <!-- example: examples/pwm_cooler.cpp#bench -->
 ```cpp
@@ -303,7 +310,7 @@ vtr::sim::world world;
 vtr::sim::virtual_clock clock(world);
 vtr::exec::executor time{vtr::time::clock_ref(clock)};
 int second = 0;
-for (const double celsius : {25.0, 38.0, 50.0, 38.0, 38.0, 38.0, 38.0}) {
+for (const double celsius : {25.0, 38.0, 50.0, 38.0, 38.0, 25.0, 50.0, 38.0, 38.0}) {
   world.after(vtr::time::milliseconds(1000 * second + 500), [&, second, celsius] {
     const auto now = fan->current();
     std::printf("%d s: %.0f %%\n", second, 100.0 * now.duty_ns / now.period_ns);
@@ -311,6 +318,7 @@ for (const double celsius : {25.0, 38.0, 50.0, 38.0, 38.0, 38.0, 38.0}) {
     part.nak = second == 3; // it comes off, for a second
     if (second == 4)
       timer.fail_next(vtr::pwm::error::fault);
+    part.never_converts = second == 6; // it answers, but measures no more
     measures.advance(1'000'000);
   });
   ++second;
@@ -327,7 +335,10 @@ nobody answers at this address: check the wiring and the address pins
 4 s: 100 %
 the controller did not take the signal
 5 s: 100 %
-6 s: 58 %
+6 s: 30 %
+the thermometer has stopped, and is started again
+7 s: 100 %
+8 s: 58 %
 ```
 
 ## Where it stands

@@ -132,7 +132,8 @@ public:
   [[nodiscard]] detail::no_more_frames end() const noexcept { return {}; }
   [[nodiscard]] std::uint32_t size() const noexcept { return count_; }
   // Whether the listener heard silence because a call came too late. It is told once, two calls
-  // after that one: when the block behind the silence has been played.
+  // after that one: when the block behind the silence has been played. A second sound on a port
+  // that went on tells of the pause before it too, in its third call.
   [[nodiscard]] bool after_gap() const noexcept { return gap_; }
 
 private:
@@ -171,7 +172,8 @@ public:
   [[nodiscard]] iterator begin() const noexcept { return {bytes_, 0, bits_}; }
   [[nodiscard]] iterator end() const noexcept { return {bytes_, count_, bits_}; }
   [[nodiscard]] std::uint32_t size() const noexcept { return count_; }
-  // Whether frames were lost between the block before and this one: the function was late.
+  // Whether frames were lost between the block before and this one: the function was late. The
+  // first block tells of those since an earlier recording on the same port.
   [[nodiscard]] bool after_gap() const noexcept { return gap_; }
 
 private:
@@ -276,8 +278,9 @@ inline result<std::size_t> half_of(const stream_config& config,
 // `fill` is called with an i2s::frames, first for the two blocks with which the sound begins.
 // After `stop` what is left of the blocks is not played, and the port goes on: one port can
 // play and record at once, each from a memory of its own, and any other end stops both.
-// `fill` ends the sound with that token. A port.stop() in there lets the block play that it
-// is making, and in the first call it stops nothing, since nothing is played yet.
+// `fill` ends the sound with that token. A port.stop() in there still plays the block that it
+// is making, for which the port starts again and goes on with silence; in the first call it
+// stops nothing, since nothing is played yet.
 // `port`, `memory` and what `fill` refers to outlive the task.
 // Throws: what `fill` throws, once the port is stopped; out_of_space (no_space) when there is
 // no memory for the coroutines, before anything is played.

@@ -1,5 +1,5 @@
-// The fan of pwm_cooler.hpp on a simulated thermometer and timer: the box gets warm, and then
-// the thermometer comes off.
+// The fan of pwm_cooler.hpp on a simulated thermometer and timer: the box gets warm, the
+// thermometer comes off, the timer fails, and the thermometer stops while it still answers.
 #include "pwm_cooler.hpp"
 
 #include <cstdio>
@@ -36,7 +36,7 @@ int main() {
   vtr::sim::virtual_clock clock(world);
   vtr::exec::executor time{vtr::time::clock_ref(clock)};
   int second = 0;
-  for (const double celsius : {25.0, 38.0, 50.0, 38.0, 38.0, 38.0, 38.0}) {
+  for (const double celsius : {25.0, 38.0, 50.0, 38.0, 38.0, 25.0, 50.0, 38.0, 38.0}) {
     world.after(vtr::time::milliseconds(1000 * second + 500), [&, second, celsius] {
       const auto now = fan->current();
       std::printf("%d s: %.0f %%\n", second, 100.0 * now.duty_ns / now.period_ns);
@@ -44,12 +44,13 @@ int main() {
       part.nak = second == 3; // it comes off, for a second
       if (second == 4)
         timer.fail_next(vtr::pwm::error::fault);
+      part.never_converts = second == 6; // it answers, but measures no more
       measures.advance(1'000'000);
     });
     ++second;
   }
   // guide: end
-  world.after(vtr::time::milliseconds(6900), [&] { stop.request_cancel(); });
+  world.after(vtr::time::milliseconds(8900), [&] { stop.request_cancel(); });
   vtr::exec::run(
       time,
       cool(

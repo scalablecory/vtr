@@ -22,13 +22,19 @@ constexpr double speed_at(double celsius) {
 // Looks at the thermometer, a TMP117, and sets the fan, once a second until `stop`.
 vtr::task<void> cool(auto& time, vtr::i2c::chip auto& thermometer, vtr::pwm::channel auto& fan,
                      void (*say)(const char*), vtr::io::cancel_token stop = {}) {
-  constexpr std::array again{std::byte{0x02}, std::byte{0x20}}; // measure once a second
-  bool measures = false;
+  constexpr std::array four_a_second{std::byte{0x01}, std::byte{0x20}};
+  constexpr std::byte new_value{0x20};
+  bool started = false;
   while (!stop.requested()) {
     double speed = 1; // while nobody knows how warm it is
-    if (!measures) {  // somebody may have stopped it: it would tell its last value for ever
-      const auto begun = co_await vtr::i2c::write_register(thermometer, 0x01, again);
-      measures = begun.has_value();
+    const auto state = co_await vtr::i2c::read_register<2>(thermometer, 0x01);
+    if (!state) {
+      say(describe(state.error()));
+    } else if (!started || (state->front() & new_value) == std::byte{}) {
+      if (started)
+        say("the thermometer has stopped, and is started again");
+      const auto begun = co_await vtr::i2c::write_register(thermometer, 0x01, four_a_second);
+      started = begun.has_value();
       if (!begun)
         say(describe(begun.error()));
     } else if (const auto bytes = co_await vtr::i2c::read_register<2>(thermometer, 0x00); !bytes) {
