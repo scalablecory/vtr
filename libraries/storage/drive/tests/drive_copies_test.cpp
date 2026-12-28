@@ -91,6 +91,67 @@ TEST_CASE("with a doubt whose the disk is it is read, and written to only by tha
   }
 }
 
+// The card was one volume with this program's file once. Then somebody gave it a partition where a
+// card's factory puts it, or a PC, and filled it. The old volume's copies still lie before it.
+TEST_CASE("an old volume's copy takes no partition from who has the card now") {
+  for (const std::size_t first : {2048u, 8192u, 32768u, 65536u, 131072u}) {
+    std::vector<std::byte> bytes = made();
+    bytes.resize(3 * blocks * 512);
+    const std::vector<std::byte> of_now = made(first, false, 2);
+    std::copy(of_now.begin() + static_cast<std::ptrdiff_t>(first * 512), of_now.end(),
+              bytes.begin() + static_cast<std::ptrdiff_t>(first * 512));
+    const pt::mbr_entry one[] = {
+        {.type = 0x0c, .first = static_cast<std::uint32_t>(first), .count = blocks}};
+    std::ranges::fill(std::span(bytes).first(512), std::byte{0});
+    REQUIRE(pt::build_mbr(std::span(bytes).first(512), one, 7));
+    worn disk(bytes);
+    disk.lose(0);
+    user<slot> r(disk.one);
+    const auto before = disk.one.bytes();
+    CHECK(!r.append(ours, "2\n").ok());
+    CHECK(!run(r.in, r.on.repair()).ok());
+    CHECK_EQ(r.in.changes(), 0u);
+    CHECK(disk.one.bytes() == before);
+    // Nor is what lies there now given as the old volume's file.
+    const std::string got = r.load(large);
+    CHECK(got == long_text() || got.size() < 400);
+  }
+}
+
+// A reader that has no number for its card and goes on with the next one after a request that
+// failed. The next card is a copy of the first, and its file has grown since.
+TEST_CASE("a card that is taken for the one before it keeps the rows that it has more") {
+  const std::string mine = "a,1\n", theirs = "a,1\nb,2\nc,3\nd,4\n";
+  const auto with = [](std::string_view text) {
+    card blank(4096);
+    bare_volume v(blank);
+    v.format();
+    REQUIRE(v.mount());
+    v.put(ours, text);
+    REQUIRE(v.unmount());
+    return v.bytes;
+  };
+  const std::vector<std::byte> first = with(mine), second = with(theirs);
+  unsigned failed = 0;
+  for (unsigned at = 1; at < 60; ++at) {
+    card one(first), next(second);
+    slot in;
+    in.put(one);
+    test_drive on(in, {.ours = ours});
+    REQUIRE(run(in, on.open()).ok());
+    in.failed = false;
+    in.fail_at = at;
+    in.unnoticed = &next;
+    (void)run(in, on.append(ours, "z,9\n"));
+    if (!in.failed)
+      break;
+    ++failed;
+    on.forget();
+    CHECK(loaded(next, ours).starts_with(theirs));
+  }
+  CHECK(failed > 4);
+}
+
 // At each read of a call: also the last one of a mount, after which nothing was asked of the card
 // again before the first write.
 TEST_CASE("whichever read fails, no write gets to the card that is there now") {
