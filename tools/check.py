@@ -107,7 +107,8 @@ first says how long it will take, by the last times of its steps in this checkou
 line names the files it rewrote, to read again and commit), then clang-tidy and `ci.sh deps`, before
 any test. A `[run]` line says when each step starts. The gate stops when one of these fails and at
 the first configure or build that fails, and its last lines then name the steps that did NOT RUN;
-`-k` (`--keep-going`) runs every step whatever fails. A failed test or release check stops nothing.
+`-k` (`--keep-going`) runs every step whatever fails, but for the checks that take seconds, which
+come first and end the gate. A failed test stops nothing.
 A component whose tests passed before on the very same files, with all that they were built from,
 the tools and the compilers, is not tested again and a line says so; `--again` tests it
 (tools/gate_record.py). When nothing failed but tests that skipped, the last line says whether each
@@ -2224,9 +2225,9 @@ def main():
                         "since main's merge base, without the steps their changed files "
                         'cannot reach, each named; a finished item needs `gate NAME`')
     g.add_argument('-k', '--keep-going', action='store_true',
-                   help='run every step whatever fails: without it the gate stops when lint '
-                        'or deps fails and at its first failed build, and names the steps '
-                        'that did not run')
+                   help='run every step whatever fails, but for the checks of seconds that come '
+                        'first: without it the gate stops when lint or deps fails and at its '
+                        'first failed build, and names the steps that did not run')
     g.add_argument('--slowest', type=positive, metavar='N',
                    help='name the N slowest tests of each preset')
     g.add_argument('--presets', default=None, metavar='PRESET[,PRESET]',
@@ -2237,7 +2238,7 @@ def main():
                    help='check formatting without rewriting files (CI)')
     g.add_argument('--only', metavar='STEP[,STEP]',
                    help='run only these steps (%s): rerun what failed; `early`: the checks of '
-                        'precheck, and the standalone step of what changed'
+                        'precheck, careless, and the standalone step of what changed'
                    % ', '.join(gate.GATE_STEPS))
     g.add_argument('--standalone', action='store_true',
                    help='run the standalone build even when nothing of the component, nor '

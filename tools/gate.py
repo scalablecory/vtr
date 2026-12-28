@@ -49,8 +49,9 @@ PROBE_PRESETS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cort
 def gate_steps(only):
     """The gate's steps to run: every one, or those `only` names (comma-separated). Raises
     ValueError naming a step it does not know. `early`, for the commits of an open batch, stands
-    for `precheck`'s checks and the standalone step; `examples` (tools/gate_examples.py) is no step
-    of the whole gate, whose tests hold what it runs."""
+    for `precheck`'s checks, the changed examples as a careless reader runs them, and the standalone
+    step; `examples` (tools/gate_examples.py) is no step of the whole gate, whose tests hold what it
+    runs."""
     if not only:
         return set(GATE_STEPS)
     steps = {s for s in only.split(',') if s}
@@ -60,7 +61,8 @@ def gate_steps(only):
             ', '.join(unknown) or repr(only), ', '.join(GATE_STEPS), gate_examples.STEP))
     if steps >= {'tests', gate_examples.STEP}:
         raise ValueError('tests and %s: the first holds what the second runs' % gate_examples.STEP)
-    return steps - {'early'} | {'precheck', 'standalone'} if 'early' in steps else steps
+    return steps - {'early'} | {'precheck', 'standalone', 'careless'} if 'early' in steps else \
+        steps
 
 
 def cmake_lists(top):
@@ -430,8 +432,9 @@ def cmd_gate(args):
                 if not (early and kind == 'release')]
     progress = gate_progress.Progress(
         ['precheck'] * early + [s for s in ('lint', 'deps') if s in steps] +
+        [label for one in shared_steps if one.first for label, _ in one.runs] +
         [s for n in names if n not in same for s in plan(n)] +
-        [label for one in shared_steps for label, _ in one.runs],
+        [label for one in shared_steps if not one.first for label, _ in one.runs],
         getattr(args, 'keep_going', False))
     for n in names:
         for kind in ('release', 'standalone'):
@@ -484,11 +487,12 @@ def cmd_gate(args):
     if early and not progress.stopped:
         # What fails most gates and needs no test comes before clang-tidy's minutes.
         progress.start('precheck')
+        looked = gate_checks.early_checks.Looked(ends=whole)
         bad = gate_checks.prechecks(names, dirs, base, not args.no_fix, bool(probe) and not (
-            reach and reach.probe_left_out(probe)), steps)
+            reach and reach.probe_left_out(probe)), steps, looked)
         wrong += ['precheck'] * bool(bad)
         if bad and whole:  # with `--only early` one call shows what the standalone step says too
-            progress.stop('precheck (%s)' % ', '.join(bad))
+            progress.stop('precheck (%s)' % ', '.join(bad), always=looked.ended)
     if 'lint' in steps and not progress.stopped:
         progress.start('lint')
         lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix,
@@ -519,6 +523,30 @@ def cmd_gate(args):
         if not gate_script('deps', ['tools/ci.sh', 'deps']):
             wrong.append('deps')
             progress.stop('deps')
+    untimed = set()
+
+    def make(rows):
+        """Makes these of the shared steps, until one stops the gate."""
+        for one in rows:
+            if one.left_out and not progress.stopped:
+                print('[skip] ' + one.left_out)
+            for label, run in one.runs:
+                if progress.stopped:
+                    break
+                progress.start(label)
+                noted = len(failures.found)
+                if run():
+                    continue
+                if len(failures.found) == noted:  # what failed printed it itself
+                    failures.note(label)
+                if one.builds:
+                    progress.stop('its first failed build (%s on %s)' % (
+                        one.builds, label.split()[-1]))
+                    untimed.update(other for other, _ in one.runs)
+                said = one.builds or label
+                if said not in wrong:
+                    wrong.append(said)
+    make(one for one in shared_steps if one.first)
     failed = {n: [] for n in names}
     verdicts = []
     for n in names:
@@ -539,24 +567,7 @@ def cmd_gate(args):
             getattr(args, 'slowest', 0) or 0, progress=progress)))
         if memory:
             memory.keep(n, progress.built)
-    untimed = set()
-    for one in shared_steps:
-        if one.left_out and not progress.stopped:
-            print('[skip] ' + one.left_out)
-        for label, run in one.runs:
-            if progress.stopped:
-                break
-            progress.start(label)
-            noted = len(failures.found)
-            if run():
-                continue
-            if len(failures.found) == noted:  # what failed printed it itself
-                failures.note(label)
-            if one.builds:
-                progress.stop('its first failed build (%s on %s)' % (one.builds, label.split()[-1]))
-                untimed.update(other for other, _ in one.runs)
-            said = one.builds or label
-            wrong += [said] if said not in wrong else []
+    make(one for one in shared_steps if not one.first)
     ok = not wrong and all(v for _, v in verdicts)
     # Tests that skipped, and nothing else: the gate has failed all the same.
     verdict = progress.only_skips() if progress.skips and not wrong and \

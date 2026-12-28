@@ -817,11 +817,12 @@ Done:
   built, with their presets. `--only release,lint` passed for an example that no hosted
   compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
   2026-12-24.)
-- [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`,
-  `check_deps`, `usage.py check`) before the tool tests of `deps` and stops there, also
-  with `-k`. Two gates of minutes ended on such a check. (From the firmware-guides
-  self-review, 2026-12-24; that a gate says how far origin/main is ahead landed with tools
-  batch 15.)
+- [x] **C69.** `check.py gate` runs the checks of seconds (`boards.py check`,
+  `check_deps`, `usage.py check`, the release check) before clang-tidy, the builds and the
+  tool tests of `deps`, and stops there, also with `-k`; the changed examples run
+  carelessly before the tests, and with `--only early`. Two gates of minutes ended on such
+  a check. (From the firmware-guides self-review, 2026-12-24; that a gate says how far
+  origin/main is ahead landed with tools batch 15; the rest with batch 27, 2026-12-28.)
 - [ ] **C68.** `check.py test --affected HEADER[,..] [--exclude REGEX]`: builds and runs the
   tests that use a changed header, which `affected-tests` only names. Its size on the preset
   first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects
@@ -2971,10 +2972,12 @@ Done:
     linux-gcc and runs nothing: `net-linux` leaked the name `vtr::secrets` into each
     network program, and 820 `.cpp` files say `using namespace vtr;`.
   - [ ] It says which `vtr` headers and namespaces a public header newly brings.
-  - [ ] `mutate.py` names the case that skips in an oracle and proposes a `filter`, before
-    it compiles the mutants.
-  - [ ] 41 entries that had been run from a list in the scratchpad counted as "never ran"
-    at the gate: why?
+  - [x] `mutate.py` names the case that skips in an oracle and proposes a `filter`, before
+    it compiles the mutants (tools batch 27, 2026-12-28).
+  - [x] 41 entries that had been run from a list in the scratchpad counted as "never ran"
+    at the gate: a `CMakeLists.txt` was edited while they ran, so no proof was kept, and
+    ten later runs pushed the file of their verdicts out. Such a run is kept now, and
+    counted in a note (tools batch 27, 2026-12-28).
   - [ ] `check.py test NAME -p A,B` runs the presets side by side.
 - [ ] **N169.** A check that notices LLVM #230940, where Clang for Windows loses a value
   on its way out of a `try` and a destructor may act twice

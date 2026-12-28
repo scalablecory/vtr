@@ -88,10 +88,10 @@ class Gate(gate_fakes.Alone):
                 CARELESS_NAMES(names, dirs, {dirs['tcp'] + '/' + changed}))):
             return self.run_gate(failing, **args)
 
-    def test_a_changed_example_is_run_carelessly_after_the_tests(self):
+    def test_a_changed_example_is_run_carelessly_before_the_tests(self):
         status, out = self.careless()
         self.assertEqual((status, self.ran),
-                         (0, ['lint', 'deps'] + self.TCP + ['careless'] + self.PROBES))
+                         (0, ['lint', 'deps', 'careless'] + self.TCP + self.PROBES))
         self.assertNotIn('[skip] careless', '\n'.join(out))
         for changed in ('tests/a.cpp', 'examples.md'):
             status, out = self.careless(changed=changed)
@@ -111,7 +111,7 @@ class Gate(gate_fakes.Alone):
         self.assertEqual(self.ran, ['lint'])
         status, out = self.careless('lint')  # not after a gate has stopped
         self.assertEqual((status, self.ran), (1, ['lint']))
-        self.assertIn('careless, link probe', out[-2])
+        self.assertIn('NOT RUN: deps, careless, tests p1', out[-2])
 
     def test_a_new_public_header_is_compiled_beside_every_library_s(self):
         self.new_headers.return_value = ['libraries/net/tcp/include/vtr/tcp/new.hpp']
@@ -274,6 +274,19 @@ class Gate(gate_fakes.Alone):
         self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED. Failed: precheck'))
         self.assertIn('gate tcp: precheck failed (shared by all)', out)
         self.assertEqual(self.ran, ['lint', 'deps'] + self.TCP + self.PROBES)
+
+    def test_a_check_of_seconds_that_fails_ends_the_gate_with_keep_going_too(self):
+        def prechecks(*args):
+            looked = args[-1]
+            self.assertTrue(looked.ends)
+            looked.ended = True
+            return ['boards']
+        self.prechecks.side_effect = prechecks
+        status, out = self.run_gate(keep_going=True)
+        self.assertEqual((status, self.ran), (1, []))
+        self.assertIn(' (what a check of seconds finds ends a gate, with --keep-going too)',
+                      out[-2])
+        self.assertIn('gate tcp: FAILED at precheck (boards); fix it', out[-1])
 
     def test_only_some_steps_run_no_precheck(self):
         self.run_gate(only='lint')

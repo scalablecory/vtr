@@ -63,10 +63,13 @@ FRAMES_STEPS = 6  # to build, of all presets together: a program or two and what
 
 class Looked:
     """What precheck had nothing to look at for, [(check, why)], and what it left, [line]. `tree`:
-    whether it makes the checks of TREE too, which are left to another call else."""
+    whether it makes the checks of TREE too, which are left to another call else. `ends`: whether
+    one that fails of those that take seconds and build nothing ends it, as it does a whole gate,
+    those of `ci.sh deps` among them; then `ended` is set."""
 
-    def __init__(self, tree=True):
+    def __init__(self, tree=True, ends=False):
         self.nothing, self.left, self.tree = [], [], tree
+        self.ends, self.ended = ends, False
 
     def without_tree(self, scripts):
         """`scripts` without those that another call makes, of which there is a line."""
