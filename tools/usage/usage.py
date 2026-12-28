@@ -131,7 +131,7 @@ class Release:
     def __init__(self, presets, ratchet):
         self.presets, self.ratchet = presets, ratchet
         self.tree = readme_checks.Tree(presets.tests, check_release.cmake_tests_presets(),
-                                       check_release.test_sources())
+                                       presets.sources)
         entries = check_release.components(list(presets.components.values()))
         self.scopes = readme_checks.matrix_scopes(entries)
 
