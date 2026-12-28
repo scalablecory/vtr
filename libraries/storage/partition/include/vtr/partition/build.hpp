@@ -99,7 +99,8 @@ inline bool entries_fit(std::span<const mbr_entry> entries, std::uint64_t disk_b
   const std::size_t array_bytes = std::size_t{entry_count} * 128;
   // The entry array, primary copy.
   std::byte* primary = image.data() + 2 * std::size_t{block_size};
-  std::memset(primary, 0, l.array_blocks * block_size);
+  const auto whole_blocks = static_cast<std::size_t>(l.array_blocks * block_size); // of `image`
+  std::memset(primary, 0, whole_blocks);
   for (std::size_t i = 0; i < parts.size(); ++i) {
     std::byte* e = primary + 128 * i;
     detail::put_guid(e, parts[i].type);
@@ -113,7 +114,8 @@ inline bool entries_fit(std::span<const mbr_entry> entries, std::uint64_t disk_b
   const std::uint32_t array_crc = crc32(std::span<const std::byte>(primary, array_bytes));
   // The backup array just before the backup header (the disk's last block).
   const std::uint64_t backup_array = blocks - 1 - l.array_blocks;
-  std::memcpy(image.data() + backup_array * block_size, primary, l.array_blocks * block_size);
+  std::memcpy(image.data() + static_cast<std::size_t>(backup_array * block_size), primary,
+              whole_blocks);
   // Protective MBR.
   std::byte* m = image.data();
   std::memset(m, 0, block_size);
@@ -124,7 +126,7 @@ inline bool entries_fit(std::span<const mbr_entry> entries, std::uint64_t disk_b
   m[510] = std::byte{0x55};
   m[511] = std::byte{0xaa};
   std::byte* h1 = image.data() + block_size;
-  std::byte* h2 = image.data() + (blocks - 1) * block_size;
+  std::byte* h2 = image.data() + static_cast<std::size_t>((blocks - 1) * block_size);
   std::memset(h1, 0, block_size);
   std::memset(h2, 0, block_size);
   detail::put_header(h1, 1, blocks - 1, l, disk, 2, entry_count, array_crc);

@@ -4,6 +4,24 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `tmp117::sensor::latest(config)`: the newest reading of a sensor that converts by
+  itself, which it sets up when it has to. A program that looks now and then needs no
+  start. A value that the bus failed to bring comes at the next look.
+- The guide's board is a whole device: a lamp that warns of heat, with a button for the
+  limit. It is lit before all else and goes dark only for a new temperature. It runs on
+  models through each of its faults and compiles for a Raspberry Pi Pico 2; it replaces
+  `ti_board.cpp`.
+- `tmp117::sensor::probe()` that finds another part, or none, makes the next `latest()`
+  ask for the identity again.
+- `tmp117::decode_temperature` also takes the `std::byte`s that `i2c::read_register<2>`
+  gives.
+- `start_one_shot()`, and so `measure()`, shuts a sensor down that is converting by
+  itself, before it starts. A conversion that ended between its two transfers could be
+  taken for the new one. It costs two transfers more, for such a sensor alone.
+- Changed: a wait looks at once instead of after `poll_us`, and for the last time when its
+  bound is over instead of up to two looks later: 140 ms instead of 142 for a conversion
+  that never ends.
+- The drivers are written with `serial_bus/driver.hpp` (decision 0274).
 - The models serve a program's own tasks too, under `i2c::immediate` and `spi::immediate`:
   the guide says so, and `ti_tasks_test` does it. `ti_board.cpp` takes its delay from
   `rp2350::timer_clock`.

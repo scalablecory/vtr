@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The Python checks of `tools/check.py lint`: a changed `.py` file must compile, import
-nothing it does not use, and keep the lines a change adds within 100 characters.
+nothing it does not use, and keep the lines a change adds within 100 characters and free of a
+search that follows links (`glob` with `recursive=True`, `os.walk` with `followlinks=True`).
 
   py_lint.py FILE ...                 check these files, every line's length
   py_lint.py --changed [REV]          the .py files changed since REV's merge base (main)
-                                      and in the working tree; lengths of added lines only
+                                      and in the working tree; lengths and searches of added
+                                      lines only
 
 There is no third-party Python linter on the machine, and nothing checked Python files
 before (tools batch 4 self-review: line lengths checked with awk). An import is unused
@@ -50,9 +52,20 @@ def problems(path, text, added=None):
             if i in refill:
                 why += '; refill it: tools/lint/rewrap.py %s %d' % (path, i)
             out.append((i, why))
+    out += [(line, why) for line, why in followed_links(tree) if added is None or line in added]
     if not os.path.basename(path) == '__init__.py':
         out += unused_imports(tree, lines)
     return sorted(out)
+
+
+def followed_links(tree):
+    """The searches of a directory that go through a link: one to a directory above it is
+    searched some forty times over, each inside the other."""
+    return [(k.value.lineno, '%s=True follows links, also one to a directory above: use '
+             "pathlib's rglob, or os.walk without followlinks" % k.arg)
+            for node in ast.walk(tree) if isinstance(node, ast.Call) for k in node.keywords
+            if k.arg in ('recursive', 'followlinks', 'recurse_symlinks')
+            and isinstance(k.value, ast.Constant) and k.value.value is True]
 
 
 def unused_imports(tree, lines):

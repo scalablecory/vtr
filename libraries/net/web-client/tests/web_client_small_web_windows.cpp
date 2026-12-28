@@ -132,7 +132,16 @@ struct plain_peer {
   }
 };
 
-// Answers each request for a page, none of which has a body.
+// How long the body behind this head is, which web-client says in these words.
+std::size_t body_of(std::string_view head) {
+  constexpr std::string_view field = "\r\nContent-Length: ";
+  const std::size_t at = head.find(field);
+  return at == std::string_view::npos
+             ? 0
+             : std::strtoull(head.substr(at + field.size()).data(), nullptr, 10);
+}
+
+// Answers each request for a page once all of it is there.
 task<void> talk(const site& at, auto& peer) {
   try {
     for (std::string request;;) {
@@ -145,7 +154,15 @@ task<void> talk(const site& at, auto& peer) {
       const std::size_t from = request.find(' ') + 1;
       const auto page = at.pages.find(request.substr(from, request.find(' ', from) - from));
       const std::string answer = page != at.pages.end() ? page->second : at.pages.at("*");
-      request.erase(0, request.find("\r\n\r\n") + 4);
+      const std::size_t head = request.find("\r\n\r\n") + 4;
+      const std::size_t whole = head + body_of(request.substr(0, head));
+      while (request.size() < whole) {
+        const std::string more = co_await peer.hear();
+        if (more.empty())
+          co_return;
+        request += more;
+      }
+      request.erase(0, whole);
       co_await peer.say(answer);
     }
   } catch (const failure&) { // the client hung up

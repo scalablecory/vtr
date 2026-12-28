@@ -198,8 +198,15 @@ TEST_CASE("web client: the machine's own trouble is named in place of a server t
       expect_failure(net, ask_plain, why);
       plain.works_again();
     }
+    // A POST that a server may have got says that, and one that nobody got what is wrong here.
+    const auto post = [](auto& on) { return request(on, "POST", "https://lab.example/", "x"); };
+    lab.hang_after(0);
+    expect_failure(net, post, web::error::timed_out);
+    lab.hang_up_after(0);
+    expect_failure(net, post, web::error::maybe_done);
     lab.refuse_connections();
     expect_failure(net, ask, why);
+    expect_failure(net, post, why);
     lab.works_again();
     lab.certificate_expired(); // a server that answered is to blame itself
     expect_failure(net, ask, web::error::certificate_expired);

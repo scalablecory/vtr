@@ -1,17 +1,15 @@
 // A jukebox counts its coins and remembers its volume, on a small card with FAT and on a large one
 // with exFAT. The program is the same. The cards are pieces of memory here.
 #include <array>
-#include <cstddef>
 #include <cstdio>
 #include <string_view>
-#include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/exfat/drive.hpp>
 #include <vtr/fat/drive.hpp>
 
-using card_type = vtr::block::memory_device<>;
+using card_type = vtr::block::simulated_disk;
 
 // Names that no other program gives a file.
 constexpr const char* coins = "/jukebox-coins.txt";
@@ -34,9 +32,7 @@ vtr::task<void> evening(auto& drive, const char* card) {
 }
 
 int main() {
-  std::vector<std::byte> small(1 << 20), large(1 << 20);
-  card_type small_card({.volatile_cache = false}, small, {}, {});
-  card_type large_card({.volatile_cache = false}, large, {}, {});
+  card_type small_card({.blocks = 2048}), large_card({.blocks = 2048});
 
   vtr::fat::drive fat(small_card, {.ours = coins});
   vtr::exfat::drive exfat(large_card, {.ours = coins});

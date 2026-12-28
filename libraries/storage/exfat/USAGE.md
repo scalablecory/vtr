@@ -175,7 +175,9 @@ constexpr const char* settings = "/foxcam-settings.txt";
 constexpr const char* log = "/foxcam-log.txt";
 
 // `done` counts the calls that have returned.
-vtr::task<void> night(drive_type& drive, std::string_view wanted, int& done) {
+vtr::task<void> night(card_type& card, std::string_view wanted, int& done) {
+  drive_type drive(card, {.ours = settings});
+  done = 0;
   co_await drive.open(); // until close(); it repairs the card if the power went the last time
   co_await drive.append(log, "19:02 armed\n");
   ++done;
@@ -204,7 +206,7 @@ times with other damage:
 
 <!-- output: examples/exfat_drive.out -->
 ```text
-1400 power cuts, something lost 0 times
+1500 power cuts, something lost 0 times
 ```
 
 A card can also fail a write while the power is on. A drive then mounts the volume again

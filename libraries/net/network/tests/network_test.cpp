@@ -16,6 +16,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/dns/resolver.hpp>
+#include <vtr/exec/quiet_timer.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/http/pipeline.hpp>
 #include <vtr/io/legacy.hpp>
@@ -311,6 +312,29 @@ TEST_CASE("network: run waits for what the program left, also after a throw") {
       [&] { net::run([&](auto& net) { return leaves(net, a_moment, &ended, true); }); });
   CHECK(caught.kind == io::testing::thrown::io_failure);
   CHECK(ended);
+}
+
+TEST_CASE("network: run waits for no quiet timer, also after a throw") {
+  net::system_network own; // outlives the run, as what the timer belongs to
+  int fired = 0;
+  exec::quiet_timer quiet(own.loop(), &fired,
+                          [](void* count) noexcept { ++*static_cast<int*>(count); });
+  const auto start = own.loop().now();
+  quiet.arm(start + time::seconds(50));
+  constexpr time::duration a_moment = time::milliseconds(20);
+  bool ended = false;
+  net::run(own, [&](auto& net) { return leaves(net, a_moment, &ended, false); });
+  CHECK(ended); // the others are waited for
+  ended = false;
+  const auto caught = io::testing::caught_from(
+      [&] { net::run(own, [&](auto& net) { return leaves(net, a_moment, &ended, true); }); });
+  CHECK(caught.kind == io::testing::thrown::io_failure);
+  CHECK(ended);
+  CHECK(own.loop().now() - start < time::seconds(20));
+  CHECK_EQ(fired, 0);
+  quiet.arm(own.loop().now()); // it fires in the next run
+  net::run(own, [&](auto& net) { return leaves(net, a_moment, &ended, false); });
+  CHECK_EQ(fired, 1);
 }
 
 TEST_CASE("network: run waits for what a function started that then threw before its task began") {

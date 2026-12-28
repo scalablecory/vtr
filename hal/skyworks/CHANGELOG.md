@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Changed: `wait_ready` and `wait_lock` look for the last time when their bound is over,
+  20 ms and 500 ms, instead of up to two looks later. They are written with
+  `serial_bus/driver.hpp` (decision 0274).
 - A chip that lost its power is noticed: `set_offset`, `set_numerator`, `write_numerator`,
   `check_dco` and `dco::open` look first, with the new `synth::check_running`, and give
   `restarted`. Before, a step reported success and its bytes went to other registers. A

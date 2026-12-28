@@ -63,6 +63,15 @@
                                                  instructions' diff, addresses masked;
                                                  whole listings in build/disasm/. Exits 2
                                                  when it matches none (disasm_diff.py)
+  footprint.py diff --symbols ... --part NAME=REGEX [--part ...]
+                                                 also a line for each part: the bytes of the
+                                                 symbols that REGEX finds and no part before
+                                                 it did, and of the rest. With A B, two
+                                                 images: what one costs over the other
+  footprint.py repeats BINARY [--top N]          the names that occur more than once when
+                                                 template arguments are left out: bytes in
+                                                 all, how many, the largest; those that one
+                                                 shared body could save most first
   footprint.py probe BINARY REGEX... [--top N]   per REGEX, the symbols it matches in an
                                                  existing image (as check's patterns
                                                  search), their bytes and the N largest;
@@ -89,6 +98,7 @@ import build_at  # noqa: E402  a past revision's binaries
 import by_function  # noqa: E402  a coroutine's pieces as one
 import disasm_diff  # noqa: E402  what changed inside a function
 import merge_base  # noqa: E402  what a branch is compared with
+import once  # noqa: E402  an option given twice
 
 NM = 'llvm-nm-20'
 SIZE = 'llvm-size-20'
@@ -550,6 +560,55 @@ def symbol_diff(a, b, top=20, ignore=None, out=print, show_all=False, match=None
     return rows
 
 
+def part(text):
+    """(name, compiled REGEX) of --part's NAME=REGEX."""
+    name, eq, regex = text.partition('=')
+    if not eq or not name:
+        raise argparse.ArgumentTypeError('%r is not NAME=REGEX' % text)
+    try:
+        return name, re.compile(regex)
+    except re.error as e:
+        raise argparse.ArgumentTypeError('%r is no regular expression: %s' % (regex, e))
+
+
+def part_lines(before, after, parts):
+    """What each of `parts`, [(name, regex)], takes in two binaries' [(symbol, bytes)], and the
+    rest; a symbol belongs to the first that finds it."""
+    names = [name for name, _ in parts] + ['the rest']
+    sums = {name: [0, 0, 0, 0] for name in names}  # bytes and symbols, before and after
+    for side, syms in enumerate((before, after)):
+        for symbol, size in syms:
+            found = sums[next((n for n, rx in parts if rx.search(symbol)), 'the rest')]
+            found[side] += size
+            found[2 + side] += 1
+    return ['part %-20s %+8d %8d -> %-8d %s' % (n, a - b, b, a, 'in %d -> %d symbols' % (cb, ca)
+                                                if cb or ca else 'matches nothing')
+            for n, (b, a, cb, ca) in sums.items()]
+
+
+def with_parts(compare, parts, a, b, *more, **options):
+    """`compare`, symbol_diff or function_diff, and then a line for each of `parts`."""
+    rows = compare(a, b, *more, **options)
+    if rows is not None:
+        print('\n'.join(part_lines(sized_symbols(a), sized_symbols(b), parts)))
+    return rows
+
+
+def repeat_lines(syms, top=20):
+    """The names that `syms`, [(name, bytes)], hold more than once when template arguments are
+    left out, the most bytes beyond the largest first: that much one shared body could save."""
+    groups = {}
+    for name, size in syms:
+        groups.setdefault(fold(name), []).append(size)
+    rows = sorted(((sum(s) - max(s), sum(s), len(s), max(s), n) for n, s in groups.items()
+                   if len(s) > 1 and sum(s)), key=lambda r: (-r[0], r[4]))
+    lines = ['%d names occur more than once: %d bytes, %d of them beyond the largest of each' % (
+        len(rows), sum(r[1] for r in rows), sum(r[0] for r in rows))]
+    lines += ['%8d  x%-4d largest %-7d %s' % (total, count, largest, name[:150])
+              for _, total, count, largest, name in rows[:top]]
+    return lines + (['(%d more; --top N)' % (len(rows) - top)] if len(rows) > top else [])
+
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -639,20 +698,26 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
         os.makedirs(workdir, exist_ok=True)
     changed, ok, summary, matched, named = [], True, [], disasm is None, not match
     for preset in presets:
-        dirs, shown = base_files(sha, targets, preset, workdir, root), []
-        files = {} if heads else footprint_due.digests(
-            root, sha, footprint_due.since.changed_files(sha, root))
-        made = heads(preset) if heads and dirs else None
-        if heads and not made:  # it is said
-            ok = False
-            continue
-        for target in targets if dirs else ():
-            head = made[target] if heads else build_target(root, target, preset)
-            base = head and os.path.join(dirs[target], os.path.basename(head))
-            if not base or not os.path.exists(base):
-                print('footprint: %s' % ('%s is not among the files of %s at %s' % (
-                    os.path.basename(head), target, sha[:12]) if head else
-                    '%s did not build here' % target))
+        shown, made, files = [], {}, {}
+        if not heads:  # these first: an unknown target is said before a base takes its minutes
+            files = footprint_due.digests(root, sha, footprint_due.since.changed_files(sha, root))
+            made = {t: build_target(root, t, preset) for t in targets}
+            for target in (t for t in targets if not made[t]):
+                print('footprint: %s did not build here' % target)
+                ok = False
+        here = [t for t in targets if heads or made[t]]
+        dirs = base_files(sha, here, preset, workdir, root) if here else {}
+        if heads:
+            made = heads(preset) if dirs else None
+            if not made:  # it is said
+                ok = False
+                continue
+        for target in here if dirs else ():
+            head = made[target]
+            base = os.path.join(dirs[target], os.path.basename(head))
+            if not os.path.exists(base):
+                print('footprint: %s is not among the files of %s at %s' % (
+                    os.path.basename(head), target, sha[:12]))
                 ok = False
                 continue
             if len(targets) * len(presets) > 1:
@@ -674,6 +739,16 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
     if summary:
         print('\n' + '\n'.join(summary))
     return changed if ok and matched and named else None
+
+
+def without_effect(ap, args):
+    """The options of `diff` that were given and that this form of it does not read, with what
+    they go with: `--same` without --symbols passed every move, whatever it had changed."""
+    needs = {'--symbols': (args.symbols, ('same', 'top', 'ignore', 'all')),
+             '--disasm': (args.disasm is not None, ('lines',)),
+             'a target to build, not two binaries': (args.b is None, ('preset', 'workdir'))}
+    return ['--%s goes with %s' % (name, what) for what, (there, names) in needs.items()
+            if not there for name in names if getattr(args, name) != ap.get_default(name)]
 
 
 def main(argv=None):
@@ -709,7 +784,7 @@ def main(argv=None):
     d.add_argument('--patch', metavar='FILE',
                    help='with --symbols and without B: compare A at the base with the same and '
                         'FILE applied, in a scratch copy')
-    d.add_argument('-p', '--preset', default='linux-clang',
+    d.add_argument('-p', '--preset', default='linux-clang', metavar='PRESET[,PRESET]',
                    help='without B: the preset, or several with commas between them')
     d.add_argument('--workdir', help='without B: where the temporary worktree goes '
                                      '(default: the system temporary directory)')
@@ -730,6 +805,11 @@ def main(argv=None):
                    help='with --symbols: what changed inside the functions it matches')
     d.add_argument('--lines', type=int, default=60,
                    help='with --disasm: the lines shown of each function\'s diff')
+    d.add_argument('--part', metavar='NAME=REGEX', type=part, action='append', default=[],
+                   help='with --symbols: what the names that REGEX finds take, as one line')
+    rp = sub.add_parser('repeats')
+    rp.add_argument('binary')
+    rp.add_argument('--top', type=int, default=20)
     pr = sub.add_parser('probe')
     pr.add_argument('binary')
     pr.add_argument('patterns', nargs='+', metavar='REGEX')
@@ -740,7 +820,7 @@ def main(argv=None):
     u.add_argument('--manifest', required=True)
     u.add_argument('--also', action='append', default=[],
                    help='other components the example uses on purpose (e.g. an executor)')
-    args = ap.parse_args(argv)
+    args = once.refuse_two(ap).parse_args(argv)
     if args.cmd == 'consumer':
         return consumer(args.binary, args.component, args.manifest, args.also)
     if args.cmd == 'report':
@@ -748,12 +828,18 @@ def main(argv=None):
         return 0
     if args.cmd == 'probe':
         return probe(args.binary, args.patterns, args.top)
+    if args.cmd == 'repeats':
+        print('\n'.join(repeat_lines(sized_symbols(args.binary), args.top)))
+        return 0
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
                      args.atomics_only_in, args.max_size, args.alias, args.max_text,
                      args.no_larger)
     if (args.base and args.b) or (args.b is None and not args.symbols):
         ap.error('diff takes A B, or --symbols [--base REV] TARGET[,TARGET...]')
+    idle = without_effect(d, args)
+    if idle:
+        ap.error('; '.join(idle))
     if args.patch is not None and (args.b or not os.path.isfile(args.patch)):
         ap.error('--patch takes a file and a target to build, not two binaries' if args.b else
                  '--patch: no file %s' % args.patch)
@@ -778,10 +864,12 @@ def main(argv=None):
         def disasm(a, b, name):
             return disasm_diff.show(a, b, args.disasm, fold,
                                     os.path.join(ROOT, 'build', 'disasm', name), args.lines)
-    if args.by_function and not args.symbols:
-        ap.error('--by-function goes with --symbols')
+    if (args.by_function or args.part) and not args.symbols:
+        ap.error('--by-function and --part go with --symbols')
     if args.symbols:
         compare = function_diff if args.by_function else symbol_diff
+        if args.part:
+            compare = functools.partial(with_parts, compare, args.part)
         if args.b is None:
             made = functools.partial(patch_diff, args.patch) if args.patch else base_diff
             rows = made(args.base, args.a.split(','), args.preset.split(','), args.workdir,

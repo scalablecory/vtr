@@ -2,6 +2,7 @@
 """The table of a README that says what each call adds to a program, measured again.
 
     size_table.py COMPONENT [--write | --built PROGRAM...]
+    size_table.py COMPONENT --alike [--built PROGRAM...]
 
 COMPONENT's tests/sizes.json names the programs, those of a vtr_size_programs() in its
 CMakeLists.txt, and the rows:
@@ -24,8 +25,13 @@ README has them all as they are; 1 the table is old, or lacks a row (what the RE
 printed; --write puts the measured rows in, and passes when each had its place); 2 nothing was
 measured.
 
+--alike names instead each two rows over one program whose code differs by less than 1 %: calls
+that do different things and cost the same, since one links the other's steps, or both link the
+same ones. It is a question to the library, not a fault: exit status 0.
+
 Tests: tools/tests/test_size_table.py; mutations: tools/tests/size_table_mutations.json."""
 import argparse
+import itertools
 import json
 import re
 import subprocess
@@ -82,6 +88,16 @@ def rows(asked, sizes):
     return out
 
 
+def alike(asked, sizes):
+    """A line for each two rows over one program whose code differs by less than 1 %."""
+    def added(row):
+        return sizes['%s_%d' % (asked['programs'], row['part'])][0] - sizes[
+            '%s_%d' % (asked['programs'], row['over'])][0]
+    return ['%s: %+d\n    %s: %+d' % (a['text'], added(a), b['text'], added(b))
+            for a, b in itertools.combinations(asked['rows'], 2) if a['over'] == b['over'] and
+            abs(added(a) - added(b)) * 100 < max(abs(added(a)), abs(added(b)))]
+
+
 def compared(text, measured_rows, roughly=False):
     """README `text` with the measured rows in their places, and what was wrong there, lines.
     `roughly`: a row that is near() is right."""
@@ -103,7 +119,10 @@ def main(argv, root=Path(check.ROOT)):
     how = parser.add_mutually_exclusive_group()
     how.add_argument('--write', action='store_true', help='put the rows into the README')
     how.add_argument('--built', nargs='+', metavar='PROGRAM', help='the programs; builds none')
+    parser.add_argument('--alike', action='store_true', help='the rows that add the same code')
     args = parser.parse_args(argv)
+    if args.alike and args.write:
+        parser.error('--alike reads no README, so --write has nothing to put in')
     try:
         directory = check.component_dir(args.component, str(root))
         if not directory:
@@ -113,11 +132,16 @@ def main(argv, root=Path(check.ROOT)):
             raise Unready('%s has no tests/sizes.json' % directory)
         asked = json.loads(spec.read_text(encoding='utf-8'))
         parts = sorted({row[k] for row in asked['rows'] for k in ('part', 'over')})
-        found = rows(asked, measured(['%s_%d' % (asked['programs'], p) for p in parts], root,
-                                     args.built))
+        sizes = measured(['%s_%d' % (asked['programs'], p) for p in parts], root, args.built)
+        found = rows(asked, sizes)
     except Unready as why:
         print('size_table: %s' % why)
         return 2
+    if args.alike:
+        pairs = alike(asked, sizes)
+        print('size_table: %s: %d pairs of %d rows add nearly the same code%s' % (
+            directory, len(pairs), len(found), ''.join('\n  ' + pair for pair in pairs)))
+        return 0
     print('\n'.join(row for _, row in found))
     readme = root / directory / 'README.md'
     new, wrong = compared(readme.read_text(encoding='utf-8'), found, args.built is not None)

@@ -103,5 +103,6 @@
  {"file": "tools/frames/frames.py", "why": "--depth shows a level too few", "from": "nested(f, by_name, demangled, deepest or 32)", "to": "nested(f, by_name, demangled, (deepest or 32) - 1)", "cmd": "python3 -m unittest -q -f tools/tests/test_frames.py"},
  {"file": "tools/frames/try_copy.py", "why": "a header that the tree does not have is refused", "from": "    if meant and not found:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
  {"file": "tools/frames/try_copy.py", "why": "a new header that nobody reads gives the frames of the tree as those with it", "from": "    if unread:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/frames.py", "why": "budgets are written for a key that ends in -async twice", "from": "    if key.endswith('-async'):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_frames.py"},
  {"file": "tools/frames/try_copy.py", "why": "a mutant in the tree is built as the tree", "from": "    why = held.refusal(ROOT)", "to": "    why = None", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"}
 ]

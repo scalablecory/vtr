@@ -100,10 +100,45 @@ edges, and anything with a `write(bool)`. The 20 ms need a clock, which an
 task and gives back what it returned. For two buttons, one task spawns both in an
 `exec::task_scope` and awaits its `join()`, as [the usb guide](../usb/USAGE.md) does.
 
-Each call of a task takes a frame from the heap until it ends, and so does each
-`pressed()`. `wait_edge` and `wait_level` take nothing.
+Each call of a task takes a frame from the heap until it ends. The waits for a pin or a
+button take nothing.
 
 `stop` ends the wait from outside. `pressed` then returns `canceled`.
+
+## Tell a long press from a short one
+
+`released` waits until the button is up again. With a limit it says which press it was:
+
+<!-- example: examples/gpio_dimmer.cpp#dimmer -->
+```cpp
+// `show` is told how bright the lamp is to be, 0 to 3. Returns why it ended.
+vtr::task<gpio::error> dimmer(io::timer_service auto& time, gpio::edge_input auto& pin, auto& show,
+                              io::cancel_token stop) {
+  gpio::button button(pin, time);
+  for (int level = 0;;) {
+    if (const auto press = co_await button.pressed(stop); !press)
+      co_return press.error();
+    const auto up = co_await io::within(time, milliseconds(800), stop,
+                                        [&](auto end) { return button.released(end); });
+    if (!up && up.error() != gpio::error::timed_out)
+      co_return up.error();
+    level = up ? level % 3 + 1 : 0; // held for longer: off
+    show(level);
+  }
+}
+```
+
+<!-- output: examples/gpio_dimmer.out -->
+```text
+ 220 ms: 1 of 3
+ 620 ms: 2 of 3
+1820 ms: 0 of 3
+4120 ms: 1 of 3
+canceled
+```
+
+The lamp goes out while the finger is still on the button, because the limit ends the wait
+and not the finger. The next `pressed` waits for a new press, not for the end of this one.
 
 ## Wait for a chip, but not for ever
 
@@ -286,7 +321,7 @@ and in a test without a change.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `co_await button.pressed(stop)` breaks 4: a long press, a double press and a repeat
-  while it is held are left to the program. Wanted: `co_await button.released(stop)`, from
-  which all three can be made.
+- `pi::gpio_bank<registers, true> pins(registers(0x3f20'0000)); // true: with edges`
+  breaks 1: a bare `true` says what the pins can do. Wanted: a bank whose pins have edges
+  when a program waits for one, as those of the Pico 2 do.
 - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.

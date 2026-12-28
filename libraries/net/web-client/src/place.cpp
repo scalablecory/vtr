@@ -88,6 +88,27 @@ bool has_a_body(std::string_view method) noexcept {
   return method == "POST" || method == "PUT" || method == "PATCH";
 }
 
+std::optional<time::duration> announced_pause(std::string_view field) noexcept {
+  while (!field.empty()) {
+    const std::size_t end = std::min(field.find(','), field.size());
+    std::string_view one = field.substr(0, end);
+    field.remove_prefix(std::min(end + 1, field.size()));
+    one.remove_prefix(std::min(one.find_first_not_of(" \t"), one.size()));
+    constexpr std::string_view name = "timeout=";
+    if (one.size() <= name.size() || !http::iequal(one.substr(0, name.size()), name))
+      continue;
+    std::int64_t seconds = 0;
+    for (const char digit : one.substr(name.size())) {
+      if (digit < '0' || digit > '9')
+        break;
+      seconds = std::min<std::int64_t>(seconds * 10 + (digit - '0'), 1'000'000);
+    }
+    const time::duration said = time::seconds(seconds);
+    return said - std::min(time::seconds(1), said / 2);
+  }
+  return std::nullopt;
+}
+
 bool becomes_get(int status, std::string_view method) noexcept {
   return (status == 303 && method != "HEAD") ||
          ((status == 301 || status == 302) && method == "POST");
@@ -95,6 +116,25 @@ bool becomes_get(int status, std::string_view method) noexcept {
 
 bool is_redirect(int status) noexcept {
   return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+}
+
+int early_status(std::string_view text) noexcept {
+  // "HTTP/1.1 100 "
+  while (text.size() >= 12 && text.starts_with("HTTP/1.")) {
+    int status = 0;
+    for (const char digit : text.substr(9, 3)) {
+      if (digit < '0' || digit > '9')
+        return 0;
+      status = status * 10 + (digit - '0');
+    }
+    if (status / 100 != 1 || status == 101)
+      return status;
+    const std::size_t end = text.find("\r\n\r\n");
+    if (end == std::string_view::npos)
+      return 0;
+    text.remove_prefix(end + 4);
+  }
+  return 0;
 }
 
 http::prepared_view image_of(std::span<const http::field> fields, going_along which,

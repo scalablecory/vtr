@@ -53,6 +53,8 @@ struct executor_stats {
 };
 
 class executor {
+  friend class quiet_timer; // which armed_timers() leaves out
+
 public:
   // The clock, or what has one (a simulated world, a board's machine), outlives the executor.
   explicit executor(time::clock_ref clock) noexcept : clock_(clock) {}
@@ -112,6 +114,7 @@ public:
       timers_.erase(t);
   }
   [[nodiscard]] time::instant next_timer() const noexcept { return timers_.next(); }
+  // But for the quiet ones (vtr/exec/quiet_timer.hpp).
   [[nodiscard]] std::size_t armed_timers() const noexcept { return timers_.size(); }
   std::size_t fire_timers() noexcept {
     std::size_t n = 0;

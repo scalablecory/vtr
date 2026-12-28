@@ -42,10 +42,11 @@ class Decl:
     a type's body holds anything (`struct tag {};` does not). `line` is its first line (the
     `template` line when it has one), `last` the line where its statement or body ends. `scope` is 'namespace' or 'class'; `public` is false inside a `detail` or
     anonymous namespace, under `private:`/`protected:`, or inside a non-public class.
-    `text` is the blanked head (no comments, literals emptied)."""
+    `text` is the blanked head (no comments, literals emptied). `space` is the namespace,
+    `vtr::web::detail`, an anonymous one in it as an empty part: `vtr::web::`."""
 
     __slots__ = ('kind', 'key', 'name', 'qual', 'line', 'last', 'scope', 'public', 'body',
-                 'text')
+                 'text', 'space')
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -194,7 +195,8 @@ def declarations(src):
         out.append(Decl(kind=kind, name=name, key=key or name, qual=qual,
                         line=first_line(hstart, head), last=src.line_of(end_offset),
                         scope='class' if top[0] == 'class' else 'namespace', public=public,
-                        body=body, text=head.strip()))
+                        body=body, text=head.strip(),
+                        space='::'.join(e[1] or '' for e in stack if e[0] == 'namespace')))
 
     for m in re.finditer(r'[{};]', code):
         i, c = m.start(), m.group(0)

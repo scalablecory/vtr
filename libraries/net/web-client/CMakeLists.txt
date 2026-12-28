@@ -13,11 +13,14 @@ if(WIN32)
 endif()
 vtr_test(NAME web_client_test SOURCES tests/web_client_test.cpp ${plain_sockets}
   DEPS web-client net-system)
-foreach(t web_client_redirect_test web_client_unasked_test)
+foreach(t web_client_redirect_test web_client_unasked_test web_client_file_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-system)
 endforeach()
 vtr_test(NAME web_client_made_up_test SOURCES tests/web_client_made_up_test.cpp
   DEPS web-client network-testing)
+foreach(t web_client_kept_test web_client_body_test)
+  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-system network-testing)
+endforeach()
 # These two also take the network's own resolver, for addresses that it answers by itself.
 vtr_test(NAME web_client_https_test SOURCES tests/web_client_https_test.cpp
   DEPS web-client net-system ASKS_NAMES)
@@ -43,10 +46,11 @@ vtr_example(NAME trains SOURCES examples/trains.cpp examples/trains.hpp ${small_
   OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web-client)
 vtr_example(NAME trains_test SOURCES examples/trains_test.cpp
   DEPS web-client json network-testing OUTPUT examples/trains_test.out)
-vtr_example(NAME fetch SOURCES examples/fetch.cpp ${small_web} DEPS web-client net-system
-  ASKS_NAMES OUTPUT examples/fetch.out DRIVER examples/fetch.py)
+foreach(x fetch upload)
+  vtr_example(NAME ${x} SOURCES examples/${x}.cpp ${small_web} DEPS web-client net-system
+    ASKS_NAMES OUTPUT examples/${x}.out DRIVER examples/${x}.py)
+endforeach()
 # What it prints is the compiler's: how many frames a request has is Clang's or GCC's choice.
-# GCC makes one for each read, so there the last digit depends on how the bytes arrive.
 set(web_cost_output "")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING OR CMAKE_CXX_FLAGS)
   # no output to compare with
@@ -57,4 +61,4 @@ elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
   set(web_cost_output OUTPUT examples/web_client_cost.clang.out DRIVER examples/web_client_cost.py)
 endif()
 vtr_example(NAME web_client_cost SOURCES examples/web_client_cost.cpp
-  DEPS web-client net-linux uring ${web_cost_output})
+  DEPS web-client net-linux uring network-testing ${web_cost_output})

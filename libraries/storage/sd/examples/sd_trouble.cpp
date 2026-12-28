@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <vtr/block/read_write.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/sd/card.hpp>
@@ -13,16 +14,11 @@ namespace sd = vtr::sd;
 using card_type = sd::card<sd::testing::sim_host, vtr::exec::executor>;
 
 // guide: read
-struct alignas(4) sector { // not a variable with alignas: GCC 14 ignores that in a coroutine
-  std::array<std::byte, 512> bytes;
-};
-
 vtr::task<void> read(card_type& card, const char* when) {
-  sector block;
+  std::array<std::byte, 512> bytes;
   const char* said = "read";
   try {
-    const auto done = co_await card.read_blocks(7, 1, vtr::lease::borrow(block.bytes));
-    done.status.value();
+    co_await vtr::block::read(card, 7, bytes);
   } catch (const vtr::failure& e) {
     said = e.what();
   }

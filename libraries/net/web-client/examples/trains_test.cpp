@@ -9,7 +9,8 @@ int main() {
   const auto ask = [](auto& net) { return show_trains(net, "Utrecht"); };
   net::testing::made_up_network net;
   web::testing::server trains(net, "https://trains.example");
-  trains.answer("/next?from=Utrecht", R"([{"to": "Leiden", "minutes": 4}])");
+  trains.answer("/next?from=Utrecht", R"([{"number": 2865, "to": "Leiden", "minutes": 4}])");
+  trains.answer("/trains/2865", R"({"platform": "11b"})");
   net::run(net, ask);
 
   trains.certificate_expired();

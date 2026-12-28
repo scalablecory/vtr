@@ -18,6 +18,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Out of time on a network that knows its machine's trouble (`net::trouble_of`), `connect`
   and `over` throw that: `net::connect_error::no_cable`, `no_address` or `not_running`.
   Usage guide unchanged: its programs run on a system's network, which tells of no trouble.
+- New: `secure_stream::certificate_ends()`, for whoever keeps a connection for later use.
+  Usage guide unchanged: a program that uses its connection at once has no need of it.
 - Fix: it builds for a board again, without `<vector>`.
 - Known hazard (README): Windows is asked on the loop's thread.
 - For tests: a server's end with the certificate and the manners that a test wants.

@@ -339,6 +339,57 @@ TEST_CASE("partition: a FAT volume of sectors that no volume has is not looked f
   }
 }
 
+TEST_CASE("partition: a block that no longer begins a volume is judged as such when it is read") {
+  // Another card's: it has the fields of a FAT volume but for one, and what they lead to.
+  fat_fields no_fats{.fats = 0};
+  sparse_disk none{.blocks = 40000};
+  put_fat(none, no_fats);
+  none.bytes(8 * 512, 2)[0] = std::byte{0xf8};
+  none.bytes(8 * 512, 2)[1] = std::byte{0xff};
+  CHECK(is_whole(none, contents::fat) == false);
+  CHECK_EQ(none.reads.size(), 1u);
+  sparse_disk nothing_reserved{.blocks = 40000}; // so that the first table lies in block 0
+  put_fat(nothing_reserved, {.reserved = 0});
+  CHECK(is_whole(nothing_reserved, contents::fat) == false);
+  CHECK_EQ(nothing_reserved.reads.size(), 1u);
+  sparse_disk no_jump{.blocks = 40000};
+  put_fat(no_jump, {});
+  CHECK(is_whole(no_jump, contents::fat) == true);
+  no_jump.at(0)[0] = std::byte{0};
+  CHECK(is_whole(no_jump, contents::fat) == false);
+  // One of another kind than the caller has judged.
+  sparse_disk ntfs{.blocks = 1 << 20};
+  put_ntfs(ntfs, 8, 8, (1 << 20) - 1, 100);
+  CHECK(is_whole(ntfs, contents::fat) == false);
+  ntfs.at(0)[3] = std::byte{'M'};
+  CHECK(is_whole(ntfs, contents::ntfs) == false);
+  // The 55AAh is no part of it: a format takes that away first.
+  sparse_disk begun{.blocks = 40000};
+  put_fat(begun, {});
+  put(begun, 510, "\0\0"sv);
+  CHECK(is_whole(begun, contents::fat) == true);
+}
+
+TEST_CASE(
+    "partition: a disk that has another size after a look was exchanged, and nothing is known") {
+  for (const std::uint64_t blocks : {39999u, 80000u})
+    for (const std::size_t number : {1u, 2u, 3u}) {
+      sparse_disk d{.blocks = 40000};
+      put_fat(d, {.total_32 = 30000}); // it fits on all of them
+      d.resized_at = number;
+      d.blocks_then = blocks;
+      CHECK(is_whole(d, contents::fat) == std::unexpected(pt::error::io));
+      CHECK(is_whole(d, contents::fat) == true); // of the disk that is there now
+      sparse_disk other{.blocks = 40000};
+      other.resized_at = number;
+      other.blocks_then = blocks;
+      CHECK(find_mark(other) == std::unexpected(pt::error::io));
+      const marks again = find_mark(other);
+      REQUIRE(again.has_value());
+      CHECK(!again->has_value());
+    }
+}
+
 TEST_CASE("partition: another system's mark is found where that system writes it") {
   constexpr std::uint64_t disk = (std::uint64_t{64} << 20) + 5 * 4096; // no round size
   constexpr std::uint64_t labels = std::uint64_t{64} << 20;            // of whole 256 KiB

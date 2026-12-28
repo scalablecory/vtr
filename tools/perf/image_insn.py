@@ -4,8 +4,8 @@ that it translated and how often the block ran; a block belongs to the function 
 first instruction, so a function inlined into another counts as the other. A block that an
 interrupt or a fault cut short counts whole: 331 instructions in 3.2 billion."""
 import bisect
-import glob
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -43,7 +43,7 @@ def plugin():
     source = os.environ.get('VTR_QEMU_SRC') or os.path.expanduser(
         '~/.local/src/' + os.path.basename(prefix))
     places = [os.path.join(source, 'build', 'contrib', 'plugins'),
-              *glob.glob(os.path.join(prefix, 'lib', '**', 'plugins'), recursive=True)]
+              *map(str, pathlib.Path(prefix, 'lib').rglob('plugins'))]
     for place in places:
         path = os.path.join(place, 'libhotblocks.so')
         if os.path.exists(path):

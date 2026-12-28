@@ -1,52 +1,36 @@
-// Makes the image of a disk with three partitions, lists them, scratches the beginning of the
-// disk, and lists them again.
-#include "partition_list.hpp"
+// The door opens on three days, with a card that was blank on the first one. Then that first day
+// is tried again, with a power cut at each of its writes to the card.
+#include "door.hpp"
 
-#include <array>
 #include <cstddef>
+#include <cstdio>
 #include <vector>
-#include <vtr/block/legacy.hpp>
-#include <vtr/coro/detached.hpp>
-#include <vtr/partition/build.hpp>
+#include <vtr/block/at_every_cut.hpp>
+#include <vtr/exec/run.hpp>
 
-namespace partition = vtr::partition;
-using disk_type = vtr::block::legacy::memory_device<>;
+vtr::task<std::uint32_t> start(vtr::io::block_device auto& card,
+                               vtr::random::entropy_source auto& chance) {
+  co_await door::make_partitions(card, chance);
+  co_return co_await door::count_opening(card);
+}
 
-void run(disk_type& disk, vtr::task<void> work) {
-  vtr::start_detached(std::move(work));
-  while (disk.poll()) { // brings each answer of the disk to the task that waits for it
-  }
+vtr::task<bool> opens_once(vtr::io::block_device auto& card,
+                           vtr::random::entropy_source auto& chance) {
+  const std::uint32_t opened = co_await start(card, chance);
+  co_return opened == 1;
 }
 
 int main() {
-  // guide: make
-  using partition::guid;
-  std::vector<std::byte> image(8 << 20); // 16384 blocks of 512 bytes
-  const std::array parts{
-      partition::gpt_spec{.type = partition::type_guid::efi_system,
-                          .unique = guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D01"),
-                          .first = 2048,
-                          .last = 4095,
-                          .name = "start"},
-      partition::gpt_spec{.type = partition::type_guid::linux_data,
-                          .unique = guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D02"),
-                          .first = 4096,
-                          .last = 14335,
-                          .name = "system"},
-      partition::gpt_spec{.type = partition::type_guid::basic_data,
-                          .unique = guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D03"),
-                          .first = 14336,
-                          .last = 16350,
-                          .name = "photos"}};
-  if (!partition::build_gpt(image, 512, guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D00"), parts))
-    return 1; // too small for a table, or too many partitions
-  // guide: end
+  vtr::random::seeded_source chance(1);              // a real door: vtr::random::system_source
+  vtr::block::simulated_disk card({.blocks = 8192}); // 4 MiB of zeros
+  for (int day = 1; day <= 3; ++day)
+    std::printf("openings so far: %u\n", vtr::exec::run(start(card, chance), card));
 
-  disk_type disk({.volatile_cache = false}, image, {}, {});
-  run(disk, listing::show(disk));
-
-  for (std::size_t i = 512; i < 34 * 512; ++i) // a tool wrote something else over the table
-    image[i] = std::byte{0x20};
-  std::puts("");
-  run(disk, listing::show(disk));
+  const std::vector<std::byte> blank(4 << 20);
+  const auto tried = vtr::block::at_every_cut(
+      blank, [&](auto& disk) { return door::make_partitions(disk, chance); },
+      [&](auto& disk) { return opens_once(disk, chance); }, {.tries = 3});
+  std::printf("%d power cuts, and the next start was wrong after %d of them\n",
+              static_cast<int>(tried.cuts), static_cast<int>(tried.wrong));
+  return tried.ok() ? 0 : 1;
 }

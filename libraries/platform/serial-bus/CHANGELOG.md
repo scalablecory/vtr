@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `driver.hpp`, what the driver of a chip is written with: `register_of`, `read_register`,
+  `write_register`, `read_registers`, `bytes`, `write` for an address in front of data,
+  `probe`, `when_ready` and `wait_until` (decision 0274). Known hazards: a half-written
+  register; `when_ready` around a command and its answer.
+- `pin_spi.hpp`: an SPI controller made of ordinary pins, in all four modes.
+- Breaking: one error type. `bus_error` is another name of `device_error`, whose first
+  five values it always had, and `bus_result` of `result`; `to_device_error` is gone,
+  since a driver returns the bus's error as it is. A `switch` over a `bus_error` now has
+  to have a `default`.
 - Breaking: the transfers of `spi_device`, `i2c_device` and the simulated controllers are
   `[[nodiscard]]`: a dropped result is a compiler warning.
 - `device_error::restarted`, a new last value: the device has started anew since its driver

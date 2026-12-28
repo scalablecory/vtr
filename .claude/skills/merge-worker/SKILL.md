@@ -139,7 +139,10 @@ design choice in it skips this.
   (content type). A gate already runs `ci.sh deps`: ask for it alone only after a change
   since the gate. A size target is given per architecture, from that architecture's
   measurement. A step conditional on something existing (a benchmark) is settled by a grep
-  before the brief is sent. A brief asking for a test to be made deterministic names the
+  before the brief is sent. A brief that asks what a controller cannot do also asks what
+  it demands of its caller and how soon, for every bus of the batch. A condition ("dark
+  only while a fresh reading says so") asks for the list of all ways to break it, beyond
+  those that the brief names. A brief asking for a test to be made deterministic names the
   boot or input that produces the state, after checking that one exists. A brief that
   wires an external suite asks for a timed sweep of every case before any fix and after,
   how many runs decide "under a minute" for a case whose time varies, and the failing
@@ -421,8 +424,9 @@ finding was resolved.
    -d <branch>`), and only after the self-review's merge commit exists: a worker whose
    worktree is gone cannot be resumed. In one command chain, a merge that stops on a
    conflict must stop the chain (`&&`, not `;`). A worktree that is kept, so that its
-   worker can be resumed, loses its presets' build directories (`build/<preset>`, tens of
-   GB); the worker's notes in `build/` stay. Under WSL the disk's file on `C:` grows with
+   worker can be resumed, loses its presets' build directories (tens of GB) by
+   `tools/merge.py builds --delete NAME`, which says why another one stays; the worker's
+   notes in `build/` stay. Under WSL the disk's file on `C:` grows with
    builds and does not shrink by itself: look at `df -h /mnt/c` when you start a worker.
 7. File the self-review's recommendations in the same turn, one commit ("File the <slug>
    self-review: ..."). Grep first: a recommendation already filed or done is skipped, and

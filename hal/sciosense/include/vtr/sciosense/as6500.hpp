@@ -274,9 +274,7 @@ private:
   }
   serial_bus::result<void> transfer(std::span<const std::uint8_t> w,
                                     std::span<std::uint8_t> r) noexcept {
-    if (auto x = spi_->transfer(w, r); !x)
-      return std::unexpected(serial_bus::to_device_error(x.error()));
-    return {};
+    return spi_->transfer(w, r);
   }
   serial_bus::result<void> command(std::uint8_t op) noexcept {
     return transfer(std::array<std::uint8_t, 1>{op}, {});

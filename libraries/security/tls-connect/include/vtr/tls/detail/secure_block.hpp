@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <optional>
 #include <span>
@@ -99,7 +100,7 @@ public:
       return refuse(own.error());
     const auto path = check(trusted_.certificates_for(*own));
     if (path)
-      return own->key;
+      return accept(*own);
     // The system may have an authority that its list did not show, or a better one than an
     // expired one of the same name. It is believed for this check only.
     if (trusted_.system() != nullptr &&
@@ -111,14 +112,20 @@ public:
       };
       trusted_.system()->authority_for(chain, now, try_it);
       if (good)
-        return own->key; // the server's bytes, and none of the authority's
+        return accept(*own); // the server's bytes, and none of the authority's
     }
     return refuse(path.error());
   }
   // Empty while no certificate was refused.
   [[nodiscard]] std::optional<connect_error> why() const noexcept { return why_; }
+  // The last second of the certificate that was accepted, since 1970; before that the least.
+  [[nodiscard]] std::int64_t ends() const noexcept { return ends_; }
 
 private:
+  x509::public_key_view accept(const x509::certificate& own) noexcept {
+    ends_ = own.not_after;
+    return own.key;
+  }
   // The server's own certificate when it is the one with the SHA-256 `expected`, and in its
   // dates. That the server has its key is for the caller to check, as with every other.
   result<x509::public_key_view> the_one(certificate_chain chain,
@@ -135,7 +142,7 @@ private:
       return refuse(x509::error::not_yet_valid);
     if (now > own->not_after)
       return refuse(x509::error::expired);
-    return own->key;
+    return accept(*own);
   }
   // Whether `why` is about the path and not about the server's own certificate, nor about a
   // chain that is made to keep others busy.
@@ -167,6 +174,7 @@ private:
   x509::trusted_view trusted_;
   exact_certificate exactly_;
   std::optional<connect_error> why_;
+  std::int64_t ends_ = std::numeric_limits<std::int64_t>::min();
 };
 
 // The connection: its buffers, its keys and its stream over `Stream`. It never moves.
@@ -226,6 +234,7 @@ public:
 
   [[nodiscard]] state_type& state() noexcept { return state_; }
   [[nodiscard]] const client_type& client() const noexcept { return client_; }
+  [[nodiscard]] const remembering_authenticator& checks() const noexcept { return checks_; }
   [[nodiscard]] exec::executor& loop() const noexcept { return *loop_; }
 
   // Ends the block and leaves zeros in its place: what was sent and heard passed through it in
