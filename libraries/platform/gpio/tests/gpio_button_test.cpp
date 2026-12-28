@@ -286,26 +286,270 @@ TEST_CASE("button: a wait that is destroyed leaves neither a timer nor a waiter 
     {
       auto wait = button.pressed(b.stop.token());
       REQUIRE(!wait.await_ready());
-      REQUIRE(wait.await_suspend(std::noop_coroutine()));
+      wait.await_suspend(std::noop_coroutine());
       if (moving) {
         b.pins.drive(4, false);
         b.pins.poll();
       }
       CHECK_EQ(b.time.armed_timers(), moving ? 1u : 0u);
       auto second = button.pressed();
-      REQUIRE(!second.await_ready());
-      CHECK(!second.await_suspend(std::noop_coroutine()));
+      REQUIRE(second.await_ready());
       CHECK_EQ(second.await_resume().error_or(error::fault), error::busy);
     }
     CHECK_EQ(b.time.armed_timers(), 0u);
     {
       auto next = button.pressed();
-      REQUIRE(!next.await_ready());
-      CHECK(next.await_suspend(std::noop_coroutine())); // the pin is free
+      CHECK(!next.await_ready()); // the pin is free
     }
     b.stop.request_cancel(); // calls nobody
     b.pins.poll();
   }
+}
+
+TEST_CASE("button: an edge at the end of the rest begins it anew") {
+  {
+    bench b;
+    button_type button(b.pin, b.time);
+    b.at(100, false); // two touches of 1 ms, 20 ms apart
+    b.at(101, true);
+    b.at(121, false);
+    b.at(122, true);
+    b.stop_at(500);
+    CHECK(b.run(presses(b, button)).presses.empty());
+  }
+  {
+    bench b;
+    button_type button(b.pin, b.time);
+    b.at(100, false); // held to the end, but for two gaps of 1 ms
+    b.at(200, true);
+    b.at(201, false);
+    b.at(221, true);
+    b.at(222, false);
+    b.stop_at(900);
+    REQUIRE(b.run(one_press(button)).has_value());
+    CHECK_EQ(b.run(up_at(b, button)), -static_cast<int>(error::canceled));
+    CHECK_EQ(b.now_ms(), 900);
+  }
+}
+
+TEST_CASE("button: a level whose edge the driver has not delivered yet is no rest") {
+  bench b;
+  button_type button(b.pin, b.time);
+  b.at(100, false);
+  REQUIRE(b.run(one_press(button)).has_value());
+  CHECK(!button.pressed().await_ready());  // a press that lasts is given once
+  CHECK(!button.released().await_ready()); // it is down
+  b.pins.drive(4, true);                   // and up, 0 ms ago
+  CHECK(!button.released().await_ready());
+  CHECK_EQ(b.run(up_at(b, button)), 140);
+  CHECK(button.released().await_ready());
+}
+
+namespace {
+// Time that a test sets, for a program that held the core meanwhile.
+struct hand_clock {
+  time::instant at{};
+  [[nodiscard]] time::instant now() const noexcept { return at; }
+};
+// A pin behind a link, as RP1's: one that dropped reads as high and raises no interrupt, and the
+// poll that finds it ends the waits.
+struct linked_pin {
+  gpio::edge_latch latch;
+  bool gone = false;
+  [[nodiscard]] bool read() noexcept { return gone; }
+  gpio::result<void> arm(gpio::edge edges) noexcept {
+    latch.arm(edges);
+    return {};
+  }
+  void disarm() noexcept { latch.disarm(); }
+  gpio::edge_awaiter wait_edge(io::cancel_token stop = {}) noexcept { return {latch, stop}; }
+  bool poll() noexcept {
+    if (gone)
+      latch.end(error::fault);
+    return latch.service();
+  }
+};
+} // namespace
+
+TEST_CASE("button: a program that was away until after a press sees none") {
+  hand_clock clock;
+  exec::executor time{vtr::time::clock_ref(clock)};
+  pins_type pins;
+  pin_type pin = *pins.take_input<4>(gpio::pull::up);
+  gpio::button button(pin, time);
+  const auto turn = [&](int ms) {
+    clock.at = time::instant{} + milliseconds(ms);
+    time.fire_timers();
+    pins.poll();
+  };
+  auto wait = button.pressed();
+  REQUIRE(!wait.await_ready());
+  wait.await_suspend(std::noop_coroutine());
+  pins.drive(4, false);
+  turn(100);
+  pins.drive(4, true); // the program is back at 150, and does not know when this was
+  turn(150);
+  turn(200);
+  CHECK_EQ(time.armed_timers(), 0u);
+  CHECK(button.released().await_ready()); // `busy`, for the press is still waited for
+  pins.drive(4, false);
+  turn(300);
+  turn(320);
+  CHECK(!button.released().await_ready());
+}
+
+TEST_CASE("button: a pin that is lost in the middle of a bounce is an error and no press") {
+  hand_clock clock;
+  exec::executor time{vtr::time::clock_ref(clock)};
+  linked_pin pin;
+  gpio::button button(pin, time, pressed_is::high);
+  auto wait = button.pressed();
+  REQUIRE(!wait.await_ready());
+  wait.await_suspend(std::noop_coroutine());
+  pin.latch.deliver(gpio::edge::both);
+  CHECK(pin.poll());
+  pin.gone = true;
+  clock.at = clock.at + milliseconds(20);
+  time.fire_timers(); // which is what wakes the program
+  CHECK(pin.poll());
+  CHECK_EQ(wait.await_resume().error_or(error::canceled), error::fault);
+}
+
+TEST_CASE("button: a press that released() came across is given to pressed(), once") {
+  bench b;
+  button_type button(b.pin, b.time);
+  CHECK_EQ(b.run(up_at(b, button)), 0);
+  b.at(10, false);
+  b.run(elsewhere(b, 50));
+  b.stop_at(100);
+  CHECK_EQ(b.run(up_at(b, button)), -static_cast<int>(error::canceled));
+  b.stop.reset();
+  b.stop_at(300);
+  const log seen = b.run(presses(b, button));
+  CHECK(seen.presses == std::vector<int>({150})); // it is still down
+  CHECK_EQ(b.now_ms(), 450);
+}
+
+TEST_CASE("button: a press that released() came across is given to pressed(), once, after a gap") {
+  bench b;
+  button_type button(b.pin, b.time);
+  CHECK_EQ(b.run(up_at(b, button)), 0);
+  b.at(10, false);
+  b.at(60, true); // the contacts slip for 1 ms
+  b.at(61, false);
+  b.run(elsewhere(b, 5));
+  b.stop_at(100);
+  b.at(10, false);
+  b.run(elsewhere(b, 6)); // down, and released() asked at once
+  CHECK_EQ(b.run(up_at(b, button)), -static_cast<int>(error::canceled));
+  b.stop.reset();
+  b.stop_at(100);
+  CHECK(b.run(presses(b, button)).presses == std::vector<int>({105}));
+}
+
+TEST_CASE("button: a stop that came before the call ends it at once") {
+  bench b;
+  button_type button(b.pin, b.time);
+  b.stop.request_cancel();
+  CHECK_EQ(b.run(up_at(b, button)), -static_cast<int>(error::canceled)); // though it is up
+  auto wait = button.pressed(b.stop.token());
+  REQUIRE(wait.await_ready());
+  CHECK_EQ(wait.await_resume().error_or(error::fault), error::canceled);
+}
+
+TEST_CASE("button: released() waits for the end of a bounce that nobody waited for") {
+  bench b;
+  button_type button(b.pin, b.time);
+  CHECK_EQ(b.run(up_at(b, button)), 0);
+  b.at(10, false);
+  b.at(11, true); // up at the call, and down again 1 ms later
+  b.at(13, false);
+  b.at(100, true);
+  b.run(elsewhere(b, 12));
+  CHECK_EQ(b.run(up_at(b, button)), 120);
+}
+
+TEST_CASE("button: after its pin was switched off the next call switches it on again") {
+  bench b;
+  button_type button(b.pin, b.time);
+  b.world.after(milliseconds(50), [&b] { b.pin.disarm(); });
+  CHECK_EQ(b.run(one_press(button)).error_or(error::fault), error::disarmed);
+  b.at(50, false);
+  REQUIRE(b.run(one_press(button)).has_value());
+  CHECK_EQ(b.now_ms(), 120);
+  b.pin.disarm(); // while nobody waits
+  CHECK_EQ(b.run(one_press(button)).error_or(error::fault), error::disarmed);
+  b.at(100, true);
+  b.at(200, false);
+  REQUIRE(b.run(one_press(button)).has_value());
+  CHECK_EQ(b.now_ms(), 340);
+
+  b.at(10, true); // off in the middle of a bounce: how the pin is at the next call counts
+  b.stop_at(15);
+  CHECK_EQ(b.run(up_at(b, button)), -static_cast<int>(error::canceled));
+  b.stop.reset();
+  b.pin.disarm();
+  CHECK_EQ(b.run(up_at(b, button)), -static_cast<int>(error::disarmed));
+  CHECK_EQ(b.run(up_at(b, button)), 355);
+}
+
+TEST_CASE("button: a pin that is switched off as the rest ends is no press") {
+  bench b;
+  button_type button(b.pin, b.time);
+  b.at(100, false);
+  b.world.after(milliseconds(120), [&b] { b.pin.disarm(); });
+  CHECK_EQ(b.run(one_press(button)).error_or(error::fault), error::disarmed);
+}
+
+TEST_CASE("button: a stop that is taken back before the driver's poll still ends the wait") {
+  bench b;
+  button_type button(b.pin, b.time);
+  auto wait = button.pressed(b.stop.token());
+  REQUIRE(!wait.await_ready());
+  wait.await_suspend(std::noop_coroutine());
+  b.pins.drive(4, false);
+  b.pins.poll();
+  b.stop.request_cancel();
+  b.stop.reset();
+  CHECK(b.pins.poll());
+  CHECK_EQ(wait.await_resume().error_or(error::fault), error::canceled);
+}
+
+TEST_CASE("button: random contacts give the presses that a plain count of rests gives") {
+  std::size_t all = 0, at_the_end = 0;
+  for (std::uint32_t seed = 1; seed <= 300; ++seed) {
+    std::uint32_t state = seed * 2'654'435'761u;
+    const auto draw = [&state](std::uint32_t below) {
+      state ^= state << 13;
+      state ^= state >> 17;
+      state ^= state << 5;
+      return static_cast<int>(state % below);
+    };
+    bench b;
+    button_type button(b.pin, b.time);
+    // The plain way: an edge that no other follows within 20 ms, nor at their end, is a rest.
+    std::vector<int> expected;
+    bool level = true, rested_down = false;
+    int at = 10;
+    for (int edges = 0; edges < 40; ++edges) {
+      level = !level;
+      b.at(at, level);
+      const int gap = draw(3) == 0 ? 20 + draw(3) - 1 : 1 + draw(40);
+      at_the_end += gap == 20 ? 1 : 0;
+      if (gap > 20) {
+        if (!level && !rested_down)
+          expected.push_back(at + 20);
+        rested_down = !level;
+      }
+      at += gap;
+    }
+    b.stop_at(at);
+    const log seen = b.run(presses(b, button));
+    CHECK(seen.presses == expected);
+    all += expected.size();
+  }
+  CHECK(all > 500);
+  CHECK(at_the_end > 500);
 }
 
 TEST_CASE("button: a wait for a press that nobody will make panics in a simulation") {

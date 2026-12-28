@@ -95,7 +95,8 @@ and have none of their own.
 ## Known hazards
 - **A press is lost while nobody waits.** `button::pressed` does not report one that came
   and went between two calls. Where each press counts, give the button a task that only
-  waits.
+  waits. The same for a press that is over before a program that held the core comes back
+  to the driver's `poll()`: no edge says when it came.
 - **Edges are latched, not counted.** Two edges between polls are one observation; a
   protocol that needs every edge (a counter, a decoder) needs a counting peripheral (PWM
   capture, PIO), not GPIO edges.
@@ -128,8 +129,10 @@ and have none of their own.
 - `gpio_button_test`: `button` on the simulated bank and virtual time: when a press is
   reported and how often; one too short, one with a gap, one held at the start, one that
   nobody waited for; short, long and double presses told apart by `released`, which
-  returns at once at rest and not in a bounce; a stop at rest and in a bounce; each error;
-  a wait destroyed while it waits; the pin's edges after it.
+  returns at once at rest and not in a bounce; an edge, a disarm, a lost pin and a stop in
+  the moment in which the rest ends; a stop at rest and in a bounce; each error; a wait
+  destroyed while it waits; the pin's edges after it; and 300 random runs of contacts,
+  against a plain count of their rests.
 - The mutation specs, killed by the two tests, are in `tests/mutations.json`.
 - The examples of the usage guide run as tests; `kernel_guides_raspi3b_qemu`
   (`platforms/aarch64-kernel`) boots `examples/gpio_pi.cpp` up to its wait for a button.

@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `driver.hpp`, what the driver of a chip is written with: `register_of`, `read_register`,
   `write_register`, `read_registers`, `bytes`, `write` for an address in front of data,
-  `probe`, `when_ready` and `wait_until` (decision 0274).
+  `probe`, `when_ready` and `wait_until` (decision 0274). Known hazards: a half-written
+  register; `when_ready` around a command and its answer.
 - `pin_spi.hpp`: an SPI controller made of ordinary pins, in all four modes.
 - Breaking: one error type. `bus_error` is another name of `device_error`, whose first
   five values it always had, and `bus_result` of `result`; `to_device_error` is gone,

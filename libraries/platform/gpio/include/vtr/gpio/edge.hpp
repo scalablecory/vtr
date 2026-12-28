@@ -60,8 +60,8 @@ public:
   // Stops latching; a waiter completes with error::disarmed at the next service().
   inline void disarm() noexcept;
   // Ends the wait under way with `why` at the next service(), for a driver whose hardware
-  // failed; the latch stays armed. An edge already latched is reported instead, and nothing
-  // happens when nobody waits: a later wait is not ended.
+  // failed; the latch stays armed. An edge already latched is reported instead, a cancel is
+  // not, and nothing happens when nobody waits: a later wait is not ended.
   inline void end(error why) noexcept;
   [[nodiscard]] edge armed() const noexcept { return armed_; }
 
@@ -202,12 +202,14 @@ inline bool edge_latch::service() noexcept {
   edge_awaiter* w = waiter_;
   if (w == nullptr)
     return false;
-  if (w->cancel_requested_)
-    w->result_ = std::unexpected(error::canceled);
-  else if (!ended_) {
-    if (!pending())
+  // An end comes before a cancel: who set a time limit has to hear that the pin is gone.
+  if (!ended_) {
+    if (w->cancel_requested_)
+      w->result_ = std::unexpected(error::canceled);
+    else if (pending())
+      w->result_ = take();
+    else
       return false;
-    w->result_ = take();
   }
   waiter_ = nullptr;
   ended_ = false;

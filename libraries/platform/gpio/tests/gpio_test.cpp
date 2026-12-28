@@ -225,7 +225,7 @@ TEST_CASE("gpio: a driver ends a wait with its own error, and the latch stays ar
   CHECK(latch.pending());
 }
 
-TEST_CASE("gpio: an end loses no edge that is latched, and a cancel wins over it") {
+TEST_CASE("gpio: an end loses no edge that is latched, and wins over a cancel") {
   gpio::edge_latch latch;
   latch.arm(edge::rising);
   gpio::result<edge_event> ev{std::unexpected(error::busy)};
@@ -243,7 +243,7 @@ TEST_CASE("gpio: an end loses no edge that is latched, and a cancel wins over it
   latch.end(error::fault);
   stop.request_cancel();
   CHECK(latch.service());
-  CHECK_EQ(canceled.await_resume().error_or(error::busy), error::canceled);
+  CHECK_EQ(canceled.await_resume().error_or(error::busy), error::fault);
 }
 
 TEST_CASE("gpio: an edge latched before the wait completes it without suspending") {

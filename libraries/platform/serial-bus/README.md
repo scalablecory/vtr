@@ -60,7 +60,8 @@ The concept asks for no transaction with both halves empty: the RP2350's control
 send an address alone. So `probe` reads a byte. A line that a chip holds low is freed by
 the controller where it can move its lines, before it answers; no transaction is repeated
 by the library or a controller. `when_ready` alone asks again, and only while the chip
-refuses its address, when it has taken nothing.
+refuses its address. In one write or one read it has taken nothing then. In a
+`write_read` it may have taken the written half, which is sent again: see the hazards.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated. `write<Most>` puts its bytes together on the stack, in as many as
@@ -82,8 +83,15 @@ linear search. One injected fault at a time. No coroutines.
 - **A half-written register.** After an error of a write the chip may have taken a part of
   it. The error says so and nothing is written again: the driver knows whether that is
   safe.
+- **`when_ready` around a command and its answer.** A chip that is deaf once it has the
+  command refuses its address before the read, which looks like a chip that has taken
+  nothing. The command is then sent again. Send it once, and put `when_ready` around the
+  read alone. The number of a register or an address in a memory may be sent twice.
 
 ## Not supported
+- Register numbers of 16 bits in `read_register`, `write_register` and `read_registers`:
+  such a chip is read with `write_read(bytes(number >> 8, number), in)` and written with
+  `write<Most>`, as the memory in the guide is.
 - Full-duplex SPI (the bytes that arrive while `write` goes out are dropped); none of the
   drivers here needs it.
 - `pin_spi` above 500 kHz: it counts in whole microseconds.
@@ -99,8 +107,8 @@ linear search. One injected fault at a time. No coroutines.
 - `serial_bus_driver_test`: the bytes of each register width in both orders, one
   transaction for each call, every bus error passed on and nothing asked twice; `write`'s
   limit; the number and the times of the looks of `wait_until` and `when_ready`, which
-  repeats a refused address alone; `pin_spi` against a chip that watches the wires, in all
-  four modes, with its speed and its refusals.
+  repeats a refused address alone; a command that goes out once; `pin_spi` against a chip
+  that watches the wires, in all four modes, with its speed and its refusals.
 - The mutation specs are in `tests/mutations.json`.
 - The device drivers' tests (`hal/ti`, `hal/sciosense`, `hal/skyworks`) run every
   driver against its register model on these controllers.

@@ -149,8 +149,9 @@ private:
 // block can send an address alone (RP2350 answers `fault`), so probe() reads a byte.
 //
 // A device that was interrupted while it sent a 0 holds SDA low. A controller that can move
-// its lines frees such a bus itself, before it answers `arbitration` or `timeout`: a caller
-// has nothing to do but to ask again. A transaction is never repeated by the controller.
+// its lines frees such a bus itself, before it answers `arbitration` or `timeout`, and the
+// next transaction finds it free. A transaction is never repeated by the controller: the
+// driver knows whether what was interrupted may be sent again.
 template <class C>
 concept i2c_controller =
     requires(C& c, std::uint8_t addr, std::span<const std::uint8_t> w, std::span<std::uint8_t> r) {

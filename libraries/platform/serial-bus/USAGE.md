@@ -217,6 +217,10 @@ What carries over to other chips:
 - **A refused address is tried again, and nothing else is.** For `when_ready` it means
   "not yet". A missing chip gives the same answer, and so you hear "nobody answers" 10 ms
   later. A write that failed half way is yours to judge: the class says what may be left.
+- **Put `when_ready` around one write or one read,** as `write` does here. In `read` the
+  chip may take the address and refuse the rest, and then gets the address twice, which
+  does no harm. A command that starts something must go out once: write it by itself, and
+  put `when_ready` around the read of its answer.
 
 `sb::result` holds a `device_error`: the bus's own five errors, and what a chip or its
 caller can do wrong, among them `out_of_range`, `not_ready`, `wrong_id`, `verify_failed`

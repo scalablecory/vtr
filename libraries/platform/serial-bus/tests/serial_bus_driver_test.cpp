@@ -271,6 +271,45 @@ TEST_CASE("driver: when_ready repeats nothing but a refused address") {
   }
 }
 
+namespace {
+// A chip that starts something at each command and is deaf until it is done, so also to its
+// address in the middle of a transaction.
+struct starts_at_a_command final : sb::sim::i2c_target {
+  explicit starts_at_a_command(const sb::sim::clock& time) noexcept : clock(&time) {}
+  const sb::sim::clock* clock;
+  std::uint64_t deaf_until = 0;
+  int started = 0;
+  bool start(bool) noexcept override { return clock->now_us() >= deaf_until; }
+  bool write(std::uint8_t) noexcept override {
+    ++started;
+    deaf_until = clock->now_us() + 2'500;
+    return true;
+  }
+  std::uint8_t read() noexcept override { return 0x5a; }
+};
+} // namespace
+
+TEST_CASE("driver: a command goes out once when when_ready is around the read alone") {
+  sb::sim::clock clock;
+  sb::sim::i2c_controller<1> bus;
+  starts_at_a_command target{clock};
+  REQUIRE(bus.attach(0x40, target));
+  sb::i2c_device chip{bus, 0x40};
+  std::array<std::uint8_t, 1> in{};
+  // Around both the chip never gets to its answer: each repeat starts it anew.
+  const auto both =
+      sb::when_ready(clock, milliseconds(10), [&] { return chip.write_read(sb::bytes(0xf3), in); });
+  CHECK(both.error() == sb::device_error::nak_address);
+  CHECK(target.started > 1);
+
+  clock.advance(10'000);
+  target.started = 0;
+  REQUIRE(chip.write(sb::bytes(0xf3)));
+  REQUIRE(sb::when_ready(clock, milliseconds(10), [&] { return chip.read(in); }));
+  CHECK_EQ(target.started, 1);
+  CHECK_EQ(in[0], 0x5a);
+}
+
 // --- the controller made of pins --------------------------------------------------------
 
 namespace {

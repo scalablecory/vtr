@@ -19,8 +19,8 @@
 //   wait_until              asks for a status bit until it says yes
 //
 // These are for I2C, but for `bytes` and `wait_until`, which serve SPI too. `chip` is any
-// i2c_endpoint. Nothing is allocated, and each failure is returned as it came. No write is
-// repeated after a chip took a byte of it.
+// i2c_endpoint. Nothing is allocated, and each failure is returned as it came. Only when_ready
+// repeats a transaction, and it says which ones that is safe for.
 //
 // Every wait has a limit, which the caller gives from the data sheet; it counts the pauses
 // alone, and the time of the transactions comes on top. A pause is the `delay`'s, which may
@@ -180,6 +180,12 @@ result<void> when_ready_us(Delay& delay, std::uint32_t limit_us,
 // address: how a memory says that it is still storing what it got before. It returns a
 // result<void>. Every other error is returned at once, a refused byte too: the chip had taken
 // something by then.
+//
+// For one write or one read a refused address means that the chip took nothing. In a
+// write_read the chip may refuse its address the second time, before the read, and the error
+// is the same: what was written is then written again. The number of a register or a place in
+// a memory may be. **A command that starts or counts something may not:** write it once, and
+// wait with a when_ready around the read alone.
 //
 // **A chip that is not there refuses its address as well.** So `nak_address` comes back only
 // after `limit`, in which the chip did not answer once: nobody is there, or it needs longer

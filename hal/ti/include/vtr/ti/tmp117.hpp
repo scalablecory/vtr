@@ -7,8 +7,8 @@
 //   configure        mode (continuous or shutdown), conversion cycle, averaging; written
 //                    and read back (verify_failed if the writable bits differ); a config
 //                    that is not valid() is out_of_range, before the bus
-//   start_one_shot   clears Data_Ready, then one conversion, after which the sensor shuts
-//                    down
+//   start_one_shot   ends what the sensor is doing and clears Data_Ready, then one conversion,
+//                    after which the sensor shuts down
 //   data_ready       Data_Ready (configuration bit 13; reading the register clears it)
 //   read             the temperature register; refuses the reset value 0x8000 (-256 °C:
 //                    no conversion has finished) and anything outside -60 to +160 °C
@@ -141,12 +141,14 @@ public:
       return std::unexpected(serial_bus::device_error::wrong_id);
     if (auto r = wait_eeprom(); !r)
       return std::unexpected(r.error());
+    known_ = true;
     return static_cast<std::uint8_t>(*id >> 12);
   }
 
   serial_bus::result<void> configure(const config& c) noexcept {
     if (!c.valid())
       return std::unexpected(serial_bus::device_error::out_of_range);
+    owed_ = false;
     const std::uint16_t w = config_word(c, static_cast<std::uint8_t>(c.conversion_mode));
     if (auto r = serial_bus::write_register(*bus_, reg::configuration, w); !r)
       return r;
@@ -160,12 +162,21 @@ public:
   }
 
   // One conversion with the configured averaging (MOD = 11). The configuration is read
-  // first: an earlier result that nobody looked at (the part converts by itself from
-  // power-on) leaves Data_Ready set, only a read clears it, and `measure` would take that
-  // result for the new one.
+  // first: an earlier result that nobody looked at leaves Data_Ready set, only a read clears
+  // it, and `measure` would take that result for the new one. A sensor that is converting, as
+  // it does by itself from power-on, could end one just after that read. So it is shut down
+  // first, which ends the conversion under way (7.4.2), at the cost of two more transfers.
   serial_bus::result<void> start_one_shot() noexcept {
-    if (const auto cleared = data_ready(); !cleared)
-      return std::unexpected(cleared.error());
+    const auto now = serial_bus::read_register(*bus_, reg::configuration);
+    if (!now)
+      return std::unexpected(now.error());
+    if ((*now >> cfg::mod_shift & 3u) != 1) {
+      if (auto r = serial_bus::write_register(*bus_, reg::configuration, config_word(cfg_, 1)); !r)
+        return r;
+      if (const auto cleared = data_ready(); !cleared)
+        return std::unexpected(cleared.error());
+    }
+    owed_ = false;
     return serial_bus::write_register(*bus_, reg::configuration, config_word(cfg_, 3));
   }
 
@@ -181,6 +192,7 @@ public:
     const auto word = serial_bus::read_register(*bus_, reg::temperature);
     if (!word)
       return std::unexpected(word.error());
+    owed_ = false;
     auto t = decode_temperature(serial_bus::bytes(*word >> 8, *word));
     if (!t && t.error() == serial_bus::device_error::bad_value)
       ++implausible_;
@@ -207,8 +219,9 @@ public:
   // Each look reads the configuration first. When it is not `wanted`, this is probe() and
   // configure(), whose errors it returns, and then `empty`: the first measurement comes later.
   // `empty` too when no conversion has ended since the last look. So a temperature is always a
-  // new one. The identity is checked when the sensor is set up. Only a sensor that is just
-  // starting is waited for, for as long as probe() does.
+  // new one, and one that the bus failed to bring is there at the next look. The identity is
+  // checked when the sensor is set up, and at the first look if no probe() came before. Only a
+  // sensor that is just starting is waited for, for as long as probe() does.
   serial_bus::result<temperature> latest(config wanted) noexcept {
     wanted.conversion_mode = mode::continuous;
     if (!wanted.valid())
@@ -216,14 +229,17 @@ public:
     const auto now = serial_bus::read_register(*bus_, reg::configuration);
     if (!now)
       return std::unexpected(now.error());
-    if ((*now & cfg::writable) != config_word(wanted, 0)) {
+    const bool set_up = (*now & cfg::writable) == config_word(wanted, 0);
+    owed_ = owed_ || (*now & cfg::data_ready) != 0; // configure() takes it back
+    if (!set_up || !known_) {
       if (auto r = probe(); !r)
         return std::unexpected(r.error());
+    }
+    if (!set_up) {
       if (auto r = configure(wanted); !r)
         return std::unexpected(r.error());
-      return std::unexpected(serial_bus::device_error::empty);
     }
-    if ((*now & cfg::data_ready) == 0)
+    if (!owed_)
       return std::unexpected(serial_bus::device_error::empty);
     return read();
   }
@@ -235,6 +251,7 @@ public:
     if (auto r = serial_bus::write_register(*bus_, reg::configuration, now | cfg::soft_reset); !r)
       return r;
     delay_->wait_us(reset_us);
+    owed_ = false;
     cfg_ = config{mode::continuous, 4, averaging::x8, false};
     return wait_eeprom();
   }
@@ -265,6 +282,8 @@ private:
   Delay* delay_;
   timing t_;
   config cfg_{mode::continuous, 4, averaging::x8, false}; // the factory configuration
+  bool known_ = false;                                    // probe() has found this part here
+  bool owed_ = false; // latest() saw Data_Ready, which its look cleared, and has no value yet
   std::uint64_t timeouts_ = 0, implausible_ = 0;
 };
 

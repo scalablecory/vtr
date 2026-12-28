@@ -6,7 +6,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - `tmp117::sensor::latest(config)`: the newest reading of a sensor that converts by
   itself, which it sets up when it has to. A program that looks now and then needs no
-  start.
+  start. A value that the bus failed to bring comes at the next look.
+- `start_one_shot()`, and so `measure()`, shuts a sensor down that is converting by
+  itself, before it starts. A conversion that ended between its two transfers could be
+  taken for the new one. It costs two transfers more, for such a sensor alone.
 - Changed: a wait looks at once instead of after `poll_us`, and for the last time when its
   bound is over instead of up to two looks later: 140 ms instead of 142 for a conversion
   that never ends.
