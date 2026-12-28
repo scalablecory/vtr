@@ -35,3 +35,10 @@ if(TARGET contour_wav AND VTR_BUILD_TESTS)
   set_tests_properties(contour_wav_cli contour_wav_same_as_page PROPERTIES TIMEOUT 120
     LABELS "build-target:contour_wav")
 endif()
+
+# The kit that measures a device which this application is compared with. Its own file says why it
+# is added here.
+if(NOT WIN32)
+  add_subdirectory(${VTR_ROOT}/research/projects/smartvektor/measuring_kit
+    ${CMAKE_BINARY_DIR}/vtr/measuring-kit)
+endif()

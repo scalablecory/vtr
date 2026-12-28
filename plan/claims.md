@@ -533,6 +533,10 @@ Claude's reading, the protocol both leads follow:
     `platforms/aarch64-kernel/demo/guides_{desk,library,usb}_demo.cpp`, which
     `pi::computer` would replace. May we rewrite those three files and their `SOURCES` and
     `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
+- **PC lead, tools batch 26** (2026-12-28): N166, A51, B62, C82, N163's `traces.py`, N164
+  and N165 of `plan/tools.md`. In `tools/check.py` and what it calls, `tools/mutate/`,
+  `tools/frames/`, `tools/more_seeds.py`, and one environment variable in
+  `libraries/io/simulation/src/search.cpp`. Nothing in `tools/ci/`.
 - **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`, may
   take decision 0279): a key read, or made and kept, in one call; a file locked with a
   passphrase (Argon2id, its memory the caller's);
