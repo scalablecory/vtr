@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- What a read waits on (decision 0244 amendment A4): `read_wait` and `read_wait_hook`. A
+  pump hook with `reading(wait)` is told before each transport read whether it waits for
+  the peer's flight, a record's rest (the bytes held, the record's length once its header
+  is in) or the next record. A hook without it, and `no_pump_hook`, compile as before.
+Usage guide unchanged: the hook is for an observer of the wire, which no task in the guide
+needs.
+
 - The pump's hook: `stream_state` and `stream` take a fourth parameter, `Hook`
   (`no_pump_hook` by default, which adds nothing), told `sealed(n, queued)` after each seal
   and `written(taken)` after each transport write the pump makes, and `held_plaintext()`;

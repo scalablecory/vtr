@@ -97,12 +97,26 @@ marks_of(const std::optional<Marks>& got) noexcept {
 // written plaintext up to a seal's end is in the transport once `taken` reaches that seal's place;
 // TCP carries the TLS stream's bytes alone, so that place is a TCP sequence number too: the written
 // mark plus what is still to take. An HTTPS host without the event log uses tls::no_pump_hook.
+//
+// It also follows the stream's reads (tls::read_wait, decision 0244 amendment A4) and tells `waits`
+// once per wait: the peer's flights once a handshake (the handshake's operation has no record
+// between its start and its end that would take the wait away, and one deadline bounds them all),
+// the rest of a record once when a read first stops inside one, and that wait's end at the next
+// read that starts at a record's boundary. A bulk upload whose reads keep ending inside records
+// tells one wait and its end, not one per record; a read waiting for the next record is idle, not a
+// wait.
 struct tls_pump_marks {
+  // What `waits` is told.
+  enum class read_told : std::uint8_t { flight, record, record_over };
   std::uint64_t plain_sealed = 0; // plaintext sealed so far
   std::uint64_t last_place = 0;   // where the last seal's records end, counted as `taken`
   std::uint64_t taken = 0;        // bytes the transport took from the stream's `out` so far
   void (*moved)(void* ctx) noexcept = nullptr; // after each seal; null: nobody
   void* ctx = nullptr;                         // its argument (the connection_watch)
+  void (*waits)(void* ctx, read_told what) noexcept = nullptr; // the reads' waits; null: nobody
+  void* wait_ctx = nullptr;                                    // its argument (run_tls's)
+  bool flight_told = false;                                    // the peer's flights told
+  bool record_told = false; // a record's rest told, its end not yet
 
   void sealed(std::size_t plaintext, std::size_t queued) noexcept {
     plain_sealed += plaintext;
@@ -111,6 +125,27 @@ struct tls_pump_marks {
       moved(ctx);
   }
   void written(std::size_t bytes) noexcept { taken += bytes; }
+  // `Wait` is tls::read_wait: a template, so this header needs no tls.
+  template <class Wait>
+  void reading(const Wait& wait) noexcept {
+    using on = decltype(wait.what);
+    if (waits == nullptr)
+      return;
+    if (wait.what == on::peer_flight) {
+      if (!flight_told) {
+        flight_told = true;
+        waits(wait_ctx, read_told::flight);
+      }
+    } else if (wait.what == on::record_rest) {
+      if (!record_told) {
+        record_told = true;
+        waits(wait_ctx, read_told::record);
+      }
+    } else if (record_told) {
+      record_told = false;
+      waits(wait_ctx, read_told::record_over);
+    }
+  }
 };
 
 // One request end held until its response is sent (the header comment). Owns its slot

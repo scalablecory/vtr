@@ -554,6 +554,11 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/lookup_waits.hpp`: `reported_waits`, `reports_waits`: the
   watch that the reported resolvers give a `dns::resolver`, so that each wait for a
   server's answer goes to the lookup's operation (decision 0244 amendment A4).
+- `common/include/vtr/web_host/tls_waits.hpp`: `tls_flight_waiting`,
+  `tls_record_waiting`: what an HTTPS connection's reads wait on, from `tls_pump_marks`,
+  as wait records: the handshake's for the client's flights until its deadline, the
+  connection's for the rest of a TLS record and that wait's end (decision 0244 amendment
+  A4).
 - `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
 - `common/include/vtr/web_host/ntp_option.hpp`: `web::ntp`, `web::ntp_settings`.
 - `common/include/vtr/web_host/ntp_service.hpp`: `ntp_service`, the NTP client, pool and

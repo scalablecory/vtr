@@ -2782,11 +2782,21 @@ line), each part's absence still proven by a footprint gate.
             - [ ] HTTP/2 and HTTP/3 flow-control credit (stream or connection, and the
                   bytes): not built in this batch. The waiting points are in the send
                   paths of `http2` and `http3`.
-            - [ ] TLS: a read that waits for the rest of a record (N of M), and a
-                  handshake that waits for the peer's flight. Not built in this batch.
-                  `tls::pump_hook` (stream.hpp) and web-host's `tls_pump_marks`
-                  (delivery.hpp) are the route. `fill_input` would read the record's
-                  length from its header.
+            - [x] TLS: `tls::read_wait` and `read_wait_hook`. A pump hook with
+                  `reading(wait)` is told before each transport read what the read waits
+                  for: the peer's flight, a record's rest (the bytes held and the record's
+                  length) or the next record. web-host's `tls_pump_marks` tells the
+                  handshake's operation "client's flight" once, until the handshake's
+                  deadline. It tells the connection's operation "rest of a TLS record" once
+                  when a read stops inside a record, and that wait's end ("resumed") at the
+                  next record boundary; a bulk upload gives one pair. Tests:
+                  `tls_stream_test`'s read waits, and two `hello_web_events_twin` cases.
+                  hello_web grew 933 bytes more on kvm-x86_64 and 817 on qemu-aarch64;
+                  hello_minimal and web_app_uefi are +0.
+                - [ ] The record wait names no amount: its bytes held and the record's
+                      length would be stale for the later records of a bulk upload, which
+                      tells one wait. A per-record amount would need one record per TLS
+                      record.
             - [ ] NTP's poll: no wait row. A live operation per association would add rows
                   to the first screen. The alternative is ntp reporting its due time on
                   `queried`.

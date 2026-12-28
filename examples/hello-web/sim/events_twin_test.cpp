@@ -371,6 +371,30 @@ TEST_CASE("hello-web events twin: an HTTPS handshake is logged with its ALPN") {
   CHECK_EQ(t.lines("I http 10.0.0.4 GET / HTTP/1.1 TLS 200 ").size(), 1u);
 }
 
+TEST_CASE("hello-web events twin: a handshake tells its wait for the client's flights once, with "
+          "the handshake's deadline, and a request in one record gives no record wait") {
+  twin t;
+  CHECK_EQ(t.request_secure("/").code, 200);
+  std::string waits;
+  for (const auto& line : t.logged())
+    if (line.find(" = ") != std::string::npos)
+      waits += line + "\n";
+  CHECK_EQ(waits, "I tls = client's flight, 10.0 s left\n");
+}
+
+TEST_CASE("hello-web events twin: a request whose TLS record comes in several segments tells "
+          "the connection's wait for its rest once, and that wait's end") {
+  // Each frame delayed by up to 2 ms more: the record's segments come one by one.
+  twin t(1, sim::link_config{.jitter = milliseconds(2)});
+  const std::string path = "/" + std::string(3000, 'a'); // a record over a segment's size
+  (void)t.request_secure(path);
+  std::string waits;
+  for (const auto& line : t.logged())
+    if (line.starts_with("I net = "))
+      waits += line + "\n";
+  CHECK_EQ(waits, "I net = rest of a TLS record\nI net = resumed\n");
+}
+
 TEST_CASE("hello-web events twin: a line of HTTP/1.1 says TLS on the HTTPS port alone, a throw's "
           "too") {
   twin t;
