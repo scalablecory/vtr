@@ -16,6 +16,9 @@ enum class error : std::uint8_t {
   retries_exhausted,   // a rejection loop that should end at once did not (bounded)
   empty_passphrase,    // no words to make a key of
   cost_too_low,        // an argon2_cost with which words are tried too fast
+  not_a_kept_password, // what check_password was given to compare with is no line of
+                       // keep_password's
+  kept_too_costly,     // it is one, and asks for more memory or work than any check allows
 };
 
 // What happened, for whoever runs the program: a static text.
@@ -38,6 +41,13 @@ enum class error : std::uint8_t {
   case error::cost_too_low:
     return "the program asks for so little memory or work that many passphrases can be tried in a "
            "short time; argon2_cost counts KiB, so 64 MiB are 64 * 1024";
+  case error::not_a_kept_password:
+    return "what is kept for this user is no line that begins with $argon2id$v=19$ and is whole: "
+           "it may be the password itself, another program's form, or cut off by a column that "
+           "takes fewer than 118 characters";
+  case error::kept_too_costly:
+    return "the line that is kept for this user asks for more than 1 GiB of memory or many "
+           "seconds of work, which no login is worth: it may be damaged";
   }
   return "unknown error";
 }
@@ -52,6 +62,9 @@ constexpr errc to_errc(error why) noexcept {
   case error::entropy_failure:
   case error::retries_exhausted:
     return errc::io_failure;
+  case error::not_a_kept_password:
+  case error::kept_too_costly:
+    return errc::malformed;
   case error::request_too_large:
   case error::invalid_public_key:
   case error::invalid_private_key:

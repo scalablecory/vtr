@@ -318,14 +318,20 @@ TEST_CASE("error: each has a text of its own, and its kind") {
   for (const error why :
        {error::entropy_failure, error::request_too_large, error::invalid_public_key,
         error::invalid_private_key, error::zero_shared_secret, error::retries_exhausted,
-        error::empty_passphrase}) {
+        error::empty_passphrase, error::cost_too_low, error::not_a_kept_password,
+        error::kept_too_costly}) {
     texts.insert(crypto::describe(why));
     ++count;
     const bool source = why == error::entropy_failure || why == error::retries_exhausted;
-    CHECK(crypto::to_errc(why) == (source ? errc::io_failure : errc::invalid_argument));
+    const bool data = why == error::not_a_kept_password || why == error::kept_too_costly;
+    CHECK(crypto::to_errc(why) == (source ? errc::io_failure
+                                   : data ? errc::malformed
+                                          : errc::invalid_argument));
     try {
       if (source)
         raise<io_failure>(why);
+      if (data)
+        raise<malformed_data>(why);
       raise<invalid_argument>(why);
     } catch (const failure& e) {
       CHECK(e.is(why));
