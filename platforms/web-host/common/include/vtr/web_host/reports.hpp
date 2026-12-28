@@ -320,6 +320,18 @@ inline constexpr bool reports_anything = !std::is_same_v<Reports, no_reports>;
 // hooks alone (a host's diagnostics) does not give.
 template <class Reports>
 inline constexpr bool reports_events = requires(const Reports& reports) { reports.events; };
+// The type of `Reports`' events pointer (reports_events), or void* for a Reports without one,
+// so that a type naming it builds for every Reports.
+template <class Reports>
+struct reports_events_of {
+  using type = void*;
+};
+// A Reports with events: their pointer's own type.
+template <class Reports>
+  requires reports_events<Reports>
+struct reports_events_of<Reports> {
+  using type = decltype(std::declval<Reports&>().events);
+};
 
 // The fetcher's resolver's report (the header comment): unset, nothing is reported.
 // A lookup's operation crosses it as the token's parts (operation_parts), which the lookup

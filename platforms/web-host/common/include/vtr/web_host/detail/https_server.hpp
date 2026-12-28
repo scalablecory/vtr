@@ -261,7 +261,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     // With the event log, where the reads' waits go (tls_pump_marks' `waits`): the events
     // and the handshake's deadline.
     struct read_waits {
-      decltype(self.reports_.events) events = nullptr;
+      typename reports_events_of<Reports>::type events = nullptr;
       time::instant until{};
     };
     struct handshake_outcome {
