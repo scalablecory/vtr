@@ -191,9 +191,6 @@ too. `text.read()` gives one key at once, and shows nothing.
 A line comes whole or not at all. When the program was busy and a part of it is lost, the
 terminal says so, and nothing is done.
 
-The chip is warmer than the room, and its sensor can be wrong by some degrees. It is good
-for "warmer than before". [Voltages](#measure-a-voltage) come the same way.
-
 ### From a script
 
 A script writes its line to the port, as `printf 'temperature\n' > /dev/ttyACM0` does, and
@@ -203,6 +200,44 @@ reads the port. It gets its own line first and the answer after it, as below
 On Linux, run `stty -F /dev/ttyACM0 raw -echo` first, and again whenever the board has
 started anew. Without it Linux sends the board's own words back to it, and a board that
 notices does not listen until the port is closed.
+
+## Tell how warm the chip is
+
+The chip has a thermometer inside, so this needs nothing but the board and its cable. The
+program tells the temperature every second, and its lamp is lit above 40 degrees:
+
+<!-- example: examples/pico2_warmth.cpp#warmth -->
+```cpp
+constexpr pico::parts wires(pico::led, pico::temperature, pico::usb_text);
+
+// Tells every second how warm the chip is. The lamp is lit above 40 degrees.
+vtr::task<void> watch(auto& time, auto& lamp, auto& chip) {
+  for (;;) {
+    const auto degrees = co_await chip.read_celsius();
+    if (degrees) {
+      lamp.write(*degrees > 40);
+      pico::say(vtr::charconv::fixed(*degrees, 0), " degrees Celsius");
+    } else {
+      pico::say(describe(degrees.error()));
+    }
+    co_await time.sleep_for(vtr::time::seconds(1));
+  }
+}
+```
+
+On the simulated board, the chip gets warmer after the second reading:
+
+<!-- output: examples/pico2_warmth.out -->
+```text
+27 degrees Celsius
+27 degrees Celsius
+41 degrees Celsius
+(The lamp is lit.)
+0 faults
+```
+
+The chip is warmer than the room, and its sensor can be wrong by some degrees. It is good
+for "warmer than before". Link `vtr::charconv` too, which writes the number.
 
 ## Measure a voltage
 

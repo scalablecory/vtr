@@ -57,9 +57,10 @@ Examples: [`blink.cpp`](../../platforms/rp2350-pico2/examples/blink.cpp), a whol
 [`ti_lamp_pico2.hpp`](../ti/examples/ti_lamp_pico2.hpp), a thermometer, a button and a
 lamp, [`i2s_tea_pico2.hpp`](../../libraries/platform/i2s/examples/i2s_tea_pico2.hpp), a
 timer for tea with a bell, [`pico2_hello.hpp`](examples/pico2_hello.hpp), a first program
-that talks over the cable, [`pico2_dimmer.cpp`](examples/pico2_dimmer.cpp), a knob and a
-lamp, and [`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the lights of a crossing,
-the last two on the simulated board.
+that talks over the cable, [`pico2_warmth.cpp`](examples/pico2_warmth.cpp), one that tells
+how warm its chip is, [`pico2_dimmer.cpp`](examples/pico2_dimmer.cpp), a knob and a lamp,
+and [`pico2_crossing.cpp`](examples/pico2_crossing.cpp), the lights of a crossing, the
+last three on the simulated board.
 
 Standards: the RP2350 datasheet (resets 7.5, clocks 8.1, ticks 8.5, GPIO 9, PIO 11, UART
 12.1, I2C 12.2, SPI 12.3, ADC 12.4, PWM 12.5, DMA 12.6, USB 12.7, timer 12.8, watchdog
@@ -102,10 +103,9 @@ Footprint gate: `pico2_blink_footprint`, `pico2_hello_footprint` (qemu-cortex-m)
 
 The computer is static, and holds its parts; what `start()` gives are references to them.
 `i2c` and `spi` take the buffers of their transactions, 64 bytes each, from pages of
-memory when they are first wanted; nothing else here allocates. The memory that
-`adc::measure` fills may be a local of the task: a series that is given up writes nothing
-more into it. The tasks of the program do: their frames
-come from the default pool.
+memory when they are first wanted; nothing else here allocates. The tasks of the program
+do: their frames come from the default pool. The memory that `adc::measure` fills may be a
+local of the task: a series that is given up writes nothing more into it.
 
 `i2s_out` reads the memory that the program gives to `play` until `stop()` or the
 computer's end returns. After a panic it reads on for what was queued, at most that
@@ -244,8 +244,8 @@ Nobody has seen these; each is an assumption of the code or a promise that is no
   beside a sound and a watchdog; a start that fails, and a timer that stops; a panic's
   words, read at once and after the watchdog's restart, of the first of several ends, of
   another build, cut at their limit, and memory that holds noise.
-- `pico2_hello_runs`, `pico2_named_runs`, `pico2_dimmer_runs` and `pico2_crossing_runs`:
-  what the examples print.
+- `pico2_hello_runs`, `pico2_named_runs`, `pico2_warmth_runs`, `pico2_dimmer_runs` and
+  `pico2_crossing_runs`: what the examples print.
 - `rp2350_pico2_examples_test` and `pico2_start_ok_qemu` of the platform, and
   `i2s_pico2_test`, the sound of `i2s`'s guide.
 - The mutations: `tests/mutations.json`.
