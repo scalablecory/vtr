@@ -1,11 +1,19 @@
-"""For the tests of examples that make a file with a secret in it: whether the file was its user's
-alone from its first moment, or only at the end. Linux on x86-64 or AArch64."""
+"""For the tests of examples that make a file with a secret in it: where it goes, and whether the
+file was its user's alone from its first moment, or only at the end (Linux on x86-64 or AArch64)."""
 import ctypes
 import os
 import pathlib
 import signal
 
 PTRACE_TRACEME, PTRACE_SYSCALL = 0, 24  # linux/ptrace.h
+
+
+def keep_in(folder):
+    """What the programs that this script starts keep for their user (secrets::path_for) lies in
+    `folder` from now on, and not in this user's own."""
+    os.environ.update(XDG_DATA_HOME=str(folder), LOCALAPPDATA=str(folder))
+    # Only what this names reaches a Windows program that is started from Linux.
+    os.environ['WSLENV'] = ':'.join(filter(None, [os.environ.get('WSLENV'), 'LOCALAPPDATA/p']))
 
 
 def rights_at_each_stop(command, folder, file, changed_to=None):

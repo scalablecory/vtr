@@ -16,7 +16,7 @@ using secrets::typed;
 namespace {
 
 // Gives the keys of `input` one by one. A '|' in it is a pause: what is before it was all that had
-// been typed when the program looked.
+// been typed when the program looked. A '~' is a gap in a paste, after which more comes at once.
 struct made_up_console {
   std::string input;
   bool at_terminal = true;
@@ -41,7 +41,7 @@ struct made_up_console {
     hidden_now = false;
   }
   typed read() {
-    while (at < input.size() && input[at] == '|')
+    while (at < input.size() && (input[at] == '|' || input[at] == '~'))
       ++at;
     if (at == input.size())
       return {breaks ? typed::what::failed : typed::what::end};
@@ -49,7 +49,9 @@ struct made_up_console {
   }
   [[nodiscard]] bool waiting() const { return at < input.size() && input[at] != '|'; }
   void forget() {
-    while (waiting())
+    if (at < input.size() && input[at] == '~')
+      ++at;
+    while (waiting() && input[at] != '~')
       ++at;
   }
   void say(std::string_view text) { said += text; }
@@ -137,6 +139,16 @@ TEST_CASE("secrets console: what is no line of text is refused, never cut") {
   made_up_console console{.input = "first\rsecond\r|next\r"};
   CHECK_EQ(answer(console), "several lines");
   CHECK_EQ(answer(console), "[next]");
+  made_up_console pieces{.input = "first\r~second\r~third\r|next\r"};
+  CHECK_EQ(answer(pieces), "several lines");
+  CHECK_EQ(answer(pieces), "[next]");
+  // A key that is stuck does not hold the program for ever.
+  std::string stuck = "first\r";
+  for (int i = 0; i < 1000; ++i)
+    stuck += "~x";
+  made_up_console key{.input = stuck};
+  CHECK_EQ(answer(key), "several lines");
+  CHECK(key.at < stuck.size());
   made_up_console arrow{.input = "\x1b[A|next\r"};
   CHECK_EQ(answer(arrow), "not text");
   CHECK_EQ(answer(arrow), "[next]");

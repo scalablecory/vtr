@@ -47,6 +47,16 @@ refused refusal_of(Call call) {
   return {};
 }
 
+template <class Call>
+std::string_view thrown_kind(Call call) {
+  try {
+    call();
+  } catch (const invalid_argument&) {
+    return "invalid_argument";
+  }
+  return "";
+}
+
 struct drawing {
   std::string_view text = "drawn";
   int times = 0;
@@ -57,7 +67,7 @@ struct drawing {
 };
 
 std::string read_or_make(made_up_disk& disk, drawing& draw) {
-  return std::string(steps::read_or_make(disk, path, draw).text());
+  return std::string(steps::read_or_make(disk, path, draw).content.text());
 }
 
 std::size_t position(const made_up_disk& disk, std::string_view what) {
@@ -83,6 +93,150 @@ TEST_CASE("secrets: made once, and read after that") {
   draw.text = "another";
   CHECK_EQ(read_or_make(disk, draw), "drawn");
   CHECK_EQ(draw.times, 1);
+}
+
+TEST_CASE("secrets: a program learns that it made the secret just now, and only then") {
+  made_up_disk disk;
+  drawing draw;
+  CHECK(steps::read_or_make(disk, path, draw).made);
+  CHECK(!steps::read_or_make(disk, path, draw).made);
+  made_up_disk second;
+  second.before_name = [&] { second.put(path, "the other's"); };
+  CHECK(!steps::read_or_make(second, path, draw).made);
+}
+
+TEST_CASE("secrets: while a secret is drawn there is no file, though one could be made") {
+  made_up_disk disk;
+  bool drawn = false;
+  (void)steps::read_or_make(disk, path, [&] { // a person who ends the program here leaves nothing
+    drawn = true;
+    CHECK_EQ(disk.names.size(), 0u);
+    CHECK_EQ(disk.done.back(), "who_can");
+    return secrets::bytes(4);
+  });
+  CHECK(drawn);
+}
+
+TEST_CASE("secrets: a secret is returned when its name is on the disk, whoever made it") {
+  // The first program ends, or is slow, when its file has the name and the folder is not written.
+  for (const bool key : {false, true}) {
+    made_up_disk disk;
+    drawing first{.text = "first"}, second{.text = "second"};
+    int steps_of_all = 0;
+    {
+      made_up_disk whole;
+      (void)read_or_make(whole, first);
+      steps_of_all = whole.calls;
+      CHECK_EQ(whole.done.back(), "flush_name");
+    }
+    disk.cut_at = steps_of_all;
+    try {
+      (void)read_or_make(disk, first);
+      CHECK(false);
+    } catch (const power_cut&) {
+    }
+    CHECK_EQ(disk.text(path), "first");
+    CHECK_EQ(disk.flushed_names.size(), 0u);
+    disk.cut_at = 0;
+    if (key) {
+      const auto got = steps::read_closed(disk, path);
+      REQUIRE(got.has_value());
+      CHECK_EQ(got->text(), "first");
+    } else {
+      CHECK_EQ(read_or_make(disk, second), "first");
+    }
+    disk.names = disk.flushed_names; // the power goes
+    CHECK_EQ(read_or_make(disk, second), "first");
+  }
+  made_up_disk broken;
+  broken.put(path, "there");
+  drawing draw;
+  (void)read_or_make(broken, draw);
+  broken.fails_at = 2 * broken.calls; // the last of the same steps
+  CHECK(refusal_of([&] { (void)read_or_make(broken, draw); }) == error::perhaps_lost);
+}
+
+TEST_CASE("secrets: replace changes the file that a link leads to, and the link stays") {
+  made_up_disk disk;
+  disk.links[std::string(path)] = "real/key";
+  disk.put("real/key", "old");
+  steps::replace(disk, path, content_of("new"), secrets::privacy::required);
+  CHECK_EQ(disk.text("real/key"), "new");
+  CHECK_EQ(disk.names.size(), 1u);
+  CHECK_EQ(disk.links.size(), 1u);
+  CHECK(refusal_of([&] { steps::make(disk, path, content_of("x"), secrets::privacy::required); }) ==
+        error::already_there);
+  drawing draw;
+  CHECK_EQ(read_or_make(disk, draw), "new");
+  disk.circle = path;
+  CHECK(refusal_of([&] {
+          steps::replace(disk, path, content_of("x"), secrets::privacy::required);
+        }) == error::cannot_write);
+  CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::cannot_read);
+  CHECK_EQ(draw.times, 0);
+}
+
+TEST_CASE("secrets: a folder where others may write gets no secret, and none is taken from it") {
+  made_up_disk disk;
+  disk.folder = known::yes;
+  drawing draw;
+  CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::folder_is_open);
+  CHECK_EQ(draw.times, 0);
+  CHECK(refusal_of([&] {
+          steps::replace(disk, path, content_of("x"), secrets::privacy::required);
+        }) == error::folder_is_open);
+  CHECK_EQ(disk.names.size(), 0u);
+  disk.put(path, "mine");
+  CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::folder_is_open);
+  // `read` says it, and leaves it to the program.
+  const auto there = steps::read(disk, path, secrets::most_secret);
+  REQUIRE(there.has_value());
+  CHECK(there->others_can_read == known::no && there->others_can_write == known::yes);
+  std::vector<std::byte> room(9);
+  CHECK(steps::read(disk, path, std::span(room))->others_can_write == known::yes);
+  // The file's own rights come first: that is the nearer thing to mend.
+  disk.put(path, "mine", {known::yes, known::no, error::somebody_elses});
+  CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::somebody_elses);
+  disk.put(path, "mine", {known::yes, known::no, error::no_rights_here});
+  CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::no_rights_here);
+  disk.folder = known::not_known;
+  disk.put(path, "mine");
+  CHECK_EQ(read_or_make(disk, draw), "mine");
+}
+
+TEST_CASE("secrets: what an ended program left goes with the next call that may write") {
+  made_up_disk disk;
+  const std::vector<std::string> once{std::string(path)};
+  drawing draw;
+  (void)read_or_make(disk, draw);
+  CHECK(std::exchange(disk.swept, {}) == once);
+  (void)read_or_make(disk, draw);
+  CHECK(std::exchange(disk.swept, {}) == once);
+  steps::replace(disk, path, content_of("x"), secrets::privacy::required);
+  CHECK(std::exchange(disk.swept, {}) == once);
+  (void)steps::read(disk, path, secrets::most_secret);
+  (void)steps::read_closed(disk, path);
+  CHECK(disk.swept.empty());
+
+  using secrets::new_name::is_one;
+  const std::string beside =
+      "key" + secrets::new_name::drawn<char>(std::array<std::byte, 8>{
+                  std::byte{0x01}, std::byte{0x23}, std::byte{0x45}, std::byte{0x67},
+                  std::byte{0x89}, std::byte{0xab}, std::byte{0xcd}, std::byte{0xef}});
+  CHECK_EQ(beside, "key.0123456789abcdef.new");
+  CHECK(is_one<char>(beside, "key"));
+  for (const std::string_view no :
+       {"key", "key.new", "kex.0123456789abcdef.new", "key-0123456789abcdef.new",
+        "key.0123456789abcdeg.new", "key.0123456789ABCDEF.new", "key.0123456789abcdef.old",
+        "key.0123456789abcdef.new2", "key.123456789abcdef.new", "keys.0123456789abcdef.new"})
+    CHECK(!is_one<char>(no, "key"));
+}
+
+TEST_CASE("secrets: the name of a program or a file is one name") {
+  for (const std::string_view no : {"", ".", "..", "a/b", "a\\b", "c:", "a\nb"})
+    CHECK(thrown_kind([&] { steps::check_one_name(no); }) == "invalid_argument");
+  steps::check_one_name("garage.code");
+  steps::check_one_name("T\xc3\xbcr..");
 }
 
 TEST_CASE("secrets: what is there and is no good is refused, and never written over") {
@@ -115,11 +269,17 @@ TEST_CASE("secrets: what is there and is no good is refused, and never written o
   }
   {
     made_up_disk disk;
-    disk.dangling = path;
+    disk.links[std::string(path)] = "nothing";
     draw.times = 0;
     CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::cannot_read);
     CHECK_EQ(disk.names.size(), 0u);
-    CHECK_EQ(draw.times, 1);
+    CHECK_EQ(draw.times, 0);
+    // One that comes in between: nothing takes its place.
+    disk.links.clear();
+    disk.before_name = [&] { disk.links[std::string(path)] = "nothing"; };
+    CHECK(refusal_of([&] { (void)read_or_make(disk, draw); }) == error::cannot_read);
+    CHECK_EQ(disk.names.size(), 0u);
+    CHECK_EQ(disk.links.size(), 1u);
   }
 }
 
@@ -176,8 +336,15 @@ TEST_CASE("secrets: a call that fails anywhere leaves nothing behind, and says w
                                    : error::cannot_write));
       CHECK_EQ(disk.names.size(), 0u);
     }
-    CHECK_EQ(failed, 6);
+    // open, make_beside twice, write, flush, give_name, flush_name.
+    CHECK_EQ(failed, 7);
   }
+  // A name that is too long is no matter of the folder's.
+  made_up_disk longer;
+  longer.fails_at = 2;
+  longer.fails_with = outcome::too_long;
+  drawing never;
+  CHECK(refusal_of([&] { (void)read_or_make(longer, never); }) == error::name_too_long);
   // Reading.
   for (int at : {1, 3, 4}) {
     made_up_disk disk;
@@ -313,14 +480,16 @@ TEST_CASE("secrets: each error has its usual code") {
   using enum error;
   CHECK(to_errc(not_there) == errc::not_found);
   CHECK(to_errc(already_there) == errc::exists);
-  CHECK(to_errc(others_can_use) == errc::authentication);
   CHECK(to_errc(disk_full) == errc::no_space);
   for (const error one : {empty, too_long})
     CHECK(to_errc(one) == errc::malformed);
-  for (const error one : {no_rights_here, would_show})
+  for (const error one : {others_can_use, given_to_others, somebody_elses, folder_is_open})
+    CHECK(to_errc(one) == errc::authentication);
+  for (const error one : {no_rights_here, no_place, cannot_lock, would_show})
     CHECK(to_errc(one) == errc::unsupported);
   for (const error one : {cannot_read, cannot_write, perhaps_lost, no_answer})
     CHECK(to_errc(one) == errc::io_failure);
-  for (const error one : {nothing_to_keep, answer_too_long, not_text, several_lines, not_the_same})
+  for (const error one :
+       {nothing_to_keep, name_too_long, answer_too_long, not_text, several_lines, not_the_same})
     CHECK(to_errc(one) == errc::invalid_argument);
 }

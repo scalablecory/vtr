@@ -30,6 +30,7 @@ void read_a_file(std::span<const std::uint8_t> in) {
   const auto said = [&](int shift) { return static_cast<known>(((in[0] >> shift) & 3) % 3); };
   const secrets::rights who{said(0), said(2)};
   secrets::testing::made_up_disk disk;
+  disk.folder = said(4);
   const std::string_view content(reinterpret_cast<const char*>(in.data()) + 3, in.size() - 3);
   disk.put("key", content, who);
   disk.most_at_once = std::size_t{1} + in[1] * std::size_t{37};
@@ -41,13 +42,15 @@ void read_a_file(std::span<const std::uint8_t> in) {
   };
   const bool open = who.others_can_read == known::yes || who.others_can_write == known::yes;
   try {
-    const secrets::bytes got = secrets::file_steps::read_or_make(disk, "key", draw);
-    require(got.text() == content && !content.empty() && (!open || disk.fails_at != 0));
+    const auto got = secrets::file_steps::read_or_make(disk, "key", draw);
+    require(!got.made && got.content.text() == content && !content.empty() &&
+            disk.folder != known::yes && (!open || disk.fails_at != 0));
   } catch (const failure& e) {
-    require(e.is(secrets::error::cannot_read) ? disk.fails_at != 0
-            : e.is(secrets::error::others_can_use)
-                ? open
-                : e.is(secrets::error::empty) && content.empty());
+    require(
+        e.is(secrets::error::cannot_read) || e.is(secrets::error::perhaps_lost) ? disk.fails_at != 0
+        : e.is(secrets::error::folder_is_open) ? disk.folder == known::yes
+        : e.is(secrets::error::others_can_use) ? open
+                                               : e.is(secrets::error::empty) && content.empty());
   }
   require(drawn == 0 && disk.names.size() == 1 && disk.text("key") == content);
 }

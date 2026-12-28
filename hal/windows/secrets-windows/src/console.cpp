@@ -55,8 +55,17 @@ public:
     return {typed::what::byte, letter_[at_++]};
   }
 
-  // Letting go of a key waits too, and the mouse: only a letter counts.
   [[nodiscard]] bool waiting() const noexcept {
+    constexpr DWORD step_ms = 5;
+    for (int steps = 0; steps < 10; ++steps) {
+      if (letter_waits())
+        return true;
+      ::Sleep(step_ms);
+    }
+    return letter_waits();
+  }
+  // Letting go of a key waits too, and the mouse: only a letter counts.
+  [[nodiscard]] bool letter_waits() const noexcept {
     std::array<INPUT_RECORD, 128> events{};
     DWORD count = 0;
     if (::PeekConsoleInputW(keys_, events.data(), static_cast<DWORD>(events.size()), &count) == 0)
@@ -131,13 +140,25 @@ private:
 };
 static_assert(console_calls<windows_console>);
 
+// Held for a whole question. Of two at once the second would take the hidden console for the one to
+// go back to, and the first would show it while the other is answered.
+constinit SRWLOCK one_question = SRWLOCK_INIT;
+struct alone {
+  alone() noexcept { ::AcquireSRWLockExclusive(&one_question); }
+  ~alone() { ::ReleaseSRWLockExclusive(&one_question); }
+  alone(const alone&) = delete;
+  alone& operator=(const alone&) = delete;
+};
+
 } // namespace
 
 bytes ask_passphrase(std::string_view prompt) {
+  const alone now;
   windows_console console;
   return console_steps::ask(console, prompt);
 }
 bytes ask_new_passphrase(std::string_view prompt) {
+  const alone now;
   windows_console console;
   return console_steps::ask_new(console, prompt);
 }

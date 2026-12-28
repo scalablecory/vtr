@@ -5,5 +5,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - New (decision 0279): the calls of `secrets` over Linux's files and terminals.
-- Known hazards (README): "A lock is not seen on every network drive." and "A folder that
-  cannot be listed is not flushed."
+- Known hazards (README): "Whoever can open the folder can hold its lock." and "A folder
+  that cannot be listed is not flushed."

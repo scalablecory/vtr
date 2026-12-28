@@ -2,18 +2,26 @@
 input: the first run, the next, a new token, and careless answers. A person at a terminal is in
 the tests of secrets-linux and secrets-windows."""
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
+from watched import keep_in  # noqa: E402
+
 with tempfile.TemporaryDirectory() as name:
     folder = pathlib.Path(name)
-    kept = folder / 'weather.token'
+    keep_in(folder)
+    kept = folder / 'weather' / 'weather.token'
 
     def run(typed, *arguments):
         done = subprocess.run(sys.argv[1:] + list(arguments), cwd=folder, input=typed,
                               capture_output=True, check=False)
         said = (done.stdout + done.stderr).decode().replace('\r\n', '\n')
+        # Its folder is another one each time that this test runs.
+        said = re.sub(r'\S+[/\\]weather[/\\]weather\.token',
+                      '~/.local/share/weather/weather.token', said)
         for line in typed.split(b'\n'):
             if line and line.decode('latin-1') in said:
                 sys.exit('it shows the token')

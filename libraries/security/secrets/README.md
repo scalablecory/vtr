@@ -19,8 +19,8 @@ system. A program names `secrets-system` in CMake and includes `<vtr/secrets/sys
 - A passphrase from a terminal, or from the standard input of a script.
 - Memory that is erased when it goes.
 
-API: `vtr/secrets/calls.hpp` (`read_or_make`, `read_or_make_key`, `read_key`, `read`,
-`make`, `replace`, `lock`, `ask_passphrase`, `ask_new_passphrase`),
+API: `vtr/secrets/calls.hpp` (`path_for`, `read_or_make`, `read_or_make_key`, `read_key`,
+`read`, `make`, `replace`, `lock`, `ask_passphrase`, `ask_new_passphrase`),
 `vtr/secrets/bytes.hpp` (`bytes`), `vtr/secrets/error.hpp` (`error`).
 
 Untrusted input: a file that somebody else may have put in the secret's place, and what is typed or pasted at a terminal or comes from a script, fuzzed by `secrets_fuzz` (read whole or refused, never written over; a line is text or refused)
@@ -40,6 +40,7 @@ Footprint gate: `secrets_footprint`
 `bytes` owns its memory, which comes from the general heap, and erases it before it goes
 back. Nothing else is kept between calls, but for a `file_lock`, which holds until it
 goes. All calls block, a passphrase for as long as the person takes; nothing cancels them.
+They may run in several threads at once: a second question waits for the first answer.
 
 ### Errors
 
@@ -49,9 +50,10 @@ program has, for `lock`, are values: nothing. Memory that is not there is
 `std::bad_alloc`.
 
 After a throw no file was made and the old one is as it was, with one exception:
-`perhaps_lost` says that the file is written, but that the system could not promise that a
+`perhaps_lost` says that the file is there, but that the system could not promise that a
 power cut leaves it there. What `draw` throws passes through `read_or_make`, with nothing
-made. The terminal shows again, whatever was thrown.
+made; what `when_made` throws does too, and the file stays. The terminal shows again,
+whatever was thrown.
 
 The one conversion boundary is `ask_passphrase`: it catches a refused line to throw away
 the rest of what was pasted, and throws the same again.
@@ -62,19 +64,31 @@ the rest of what was pasted, and throws the same again.
   takes another limit.
 - A passphrase has up to 1024 bytes (`most_passphrase`). A longer one is refused, not cut.
 - `ask_new_passphrase` tries three times.
+- A lock is one for all files of a folder.
+- What an ended program left beside a file is removed by a call that comes a minute later.
 - No coroutines, no frames.
 
 ## Known hazards
 
-- **Whoever may write in the folder can put an old file back,** or take the file away, and
-  then the next start makes a new secret. Rights on the file do not prevent it.
+- **A path without a folder is another secret in each folder.** `"garage.code"` alone is
+  looked for where the program is started, and a new one is made there. `path_for` gives
+  one place, and `when_made` says that a secret is new.
+- **Only the file's own folder is looked at.** Whoever may write in a folder above it can
+  put another folder, with an old secret or theirs, in its place.
+- **In a folder like /tmp a stranger can come first.** Before the first start they can put
+  a link there, to a file of this user's whose content they know. Keep no secret there.
 - **A restored backup may stop the program.** Many tools give a file ordinary rights, and
   then it is refused until somebody closes it (`error::others_can_use`).
 - **A program that is killed while it asks leaves a terminal that shows nothing.** `reset`
   or `stty echo` brings it back. Ctrl-C is no such case.
-- **Swap is not covered.** The system may write a program's memory to the disk.
-- **An unfinished file may stay.** A power cut can leave `NAME.0123456789abcdef.new`, with
-  the secret or a part of it in it, for its user alone. Nothing reads it, or removes it.
+- **A pasted line that comes late is not seen.** Of several lines the rest is waited for
+  0.05 s after the first. What comes later goes to whoever reads next, such as the shell.
+- **Swap and crash files are not covered.** The system may write a program's memory to the
+  disk when memory is short, or all of it when the program crashes.
+- **An ended program can leave a second file with the secret.** It is
+  `NAME.0123456789abcdef.new`, for its user alone, and stays until a program that makes,
+  replaces or reads NAME (`read_or_make`) comes by a minute later. If none does, remove
+  it.
 
 ## Not supported
 
@@ -85,9 +99,10 @@ change together: keep both in one file, as [`x509`](../x509/USAGE.md)'s device d
 
 ## Verification
 
-- `secrets_test` (10 cases): the steps over a disk in memory whose every call can fail and
+- `secrets_test` (17 cases): the steps over a disk in memory whose every call can fail and
   whose power can go at each step; two programs at once; each state of the table in
-  `file_calls.hpp`; `bytes` erased.
+  `file_calls.hpp`; each error's kind and text.
+- `secrets_erase_test` (4 cases): no memory goes back to the heap with the secret in it.
 - `secrets_console_test` (5 cases): the keys of a person and the lines of a script.
 - `secrets_fuzz`: a stranger's file and what is typed.
 - The systems' own tests are in `secrets-linux` and `secrets-windows`: users, rights, full
@@ -97,4 +112,8 @@ change together: keep both in one file, as [`x509`](../x509/USAGE.md)'s device d
 
 ## Benchmarks
 
-None: a program calls this once, when it starts, and then it waits for the disk.
+`secrets_bench` is what a start pays. On Linux a key is read in 21 us, of which 13 us are
+the look at the folder and its flush; a key is replaced in 2.4 ms, nearly all of it the
+disk's. 2026-12-28, AMD Ryzen 9 5950X, clang 20.1.2 optimized (linux-clang), a virtual
+disk under WSL2, median of 5 runs beside other work (1-minute load average 7.7), not under
+the measurement lock: an order of size, not a promise.

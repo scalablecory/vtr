@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <csignal>
 #include <cstddef>
+#include <mutex>
 #include <poll.h>
 #include <string_view>
 #include <termios.h>
@@ -48,8 +49,14 @@ public:
     }
   }
   static bool waiting() noexcept {
+    constexpr int ms = 50;
     ::pollfd input{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
-    return ::poll(&input, 1, 0) > 0;
+    int ready = 0;
+    do
+      ready = ::poll(&input, 1, ms);
+    while (ready < 0 && errno == EINTR);
+    // A terminal that is gone is ready too, with nothing to read.
+    return ready > 0 && (input.revents & POLLIN) != 0;
   }
   static void forget() noexcept { (void)::tcflush(STDIN_FILENO, TCIFLUSH); }
   // The standard error, so that `program > file` still asks.
@@ -76,13 +83,19 @@ private:
 };
 static_assert(console_calls<linux_console>);
 
+// Held for a whole question. Of two at once the second would take the hidden terminal for the one
+// to go back to, and the first would show it while the other is answered.
+constinit std::mutex one_question;
+
 } // namespace
 
 bytes ask_passphrase(std::string_view prompt) {
+  const std::scoped_lock alone(one_question);
   linux_console console;
   return console_steps::ask(console, prompt);
 }
 bytes ask_new_passphrase(std::string_view prompt) {
+  const std::scoped_lock alone(one_question);
   linux_console console;
   return console_steps::ask_new(console, prompt);
 }

@@ -31,12 +31,17 @@ secrets::bytes new_code() {
   return code;
 }
 
-int main() try {
-  const auto code = secrets::read_or_make("garage.code", new_code);
-  std::println("Type this into the app on your phone: {}", code.text());
-} catch (const failure& e) { // others can read it, the disk is full, ...
-  std::println("garage.code: {}", e.what());
-  return 1;
+int main() {
+  std::string file = "garage.code";
+  try {
+    file = secrets::path_for("garage", "garage.code"); // the same place from every folder
+    const auto code = secrets::read_or_make(
+        file, new_code, [&] { std::println("I made a new code. It is kept in {}", file); });
+    std::println("Type this into the app on your phone: {}", code.text());
+  } catch (const failure& e) { // others can read it, the disk is full, ...
+    std::println("{}: {}", file, e.what());
+    return 1;
+  }
 }
 ```
 
@@ -45,18 +50,22 @@ The first start draws the code. Each one after that reads it back:
 <!-- output: examples/secrets_first.out -->
 ```text
 $ secrets_first
+I made a new code. It is kept in ~/.local/share/garage/garage.code
 Type this into the app on your phone: 482910375566
 # the next day
 $ secrets_first
 Type this into the app on your phone: 482910375566
 # somebody empties the file
 $ secrets_first
-garage.code: the file with the secret is empty: take the copy, or remove the file if nothing was ever made with it
+~/.local/share/garage/garage.code: the file with the secret is empty: take the copy, or remove the file if nothing was ever made with it
 ```
 
 Link `vtr::secrets-system` and include `<vtr/secrets/system.hpp>`. The same program runs
 on Linux and on Windows. What it does not leave to you:
 
+- **It is found again.** `path_for` gives the folder where this user's programs keep their
+  things. `"garage.code"` alone would be a file in whatever folder you start the program
+  from, with another code in each. So the program also says when it made a new one.
 - **The file is yours alone from its first moment.** It is not made and then closed to
   others: somebody could look in between. On a disk that knows no rights, such as most USB
   sticks, no file is made, and the program is told.
@@ -74,10 +83,10 @@ on Linux and on Windows. What it does not leave to you:
 ### Keep a private key
 
 A key from [`crypto`](../crypto/USAGE.md) goes in without a function of your own:
-`secrets::read_or_make_key<crypto::box::key>("backup.key", chance)` makes it once and
-reads it after that. A program that only opens what was locked calls
-`secrets::read_key<crypto::box::key>("backup.key")`, which never makes a new one: a new
-key opens nothing.
+`secrets::read_or_make_key<crypto::box::key>(file, chance)` makes it once and reads it
+after that. A program that only opens what was locked calls
+`secrets::read_key<crypto::box::key>(file)`, which never makes a new one: a new key opens
+nothing.
 
 ### Ask for it, instead of drawing it
 
@@ -86,10 +95,9 @@ The function that you give may ask a person. It is called only when there is no 
 <!-- example: examples/secrets_token.cpp#ask -->
 ```cpp
 // Typed or pasted once, by a person or a script, and read back in each run after that.
-secrets::bytes token() {
-  return secrets::read_or_make("weather.token", [] {
-    return secrets::ask_passphrase("The token from your weather account: ");
-  });
+secrets::bytes token(std::string_view file) {
+  return secrets::read_or_make(
+      file, [] { return secrets::ask_passphrase("The token from your weather account: "); });
 }
 ```
 
@@ -104,8 +112,8 @@ twice, as nobody sees a slip of the finger. Do not keep such a passphrase in a f
 
 <!-- example: examples/secrets_token.cpp#change -->
 ```cpp
-void change_token() {
-  const auto mine = secrets::lock("weather.token"); // one at a time, until this returns
+void change_token(std::string_view file) {
+  const auto mine = secrets::lock(file); // one at a time, until this returns
   if (!mine) {
     std::println("another window is changing it");
     return;
@@ -114,19 +122,20 @@ void change_token() {
   if (fresh.empty())
     std::println("nothing was typed, so the old one stays");
   else
-    secrets::replace("weather.token", fresh);
+    secrets::replace(file, fresh);
 }
 ```
 
 `replace` gives whoever reads at that moment the old token or the new one, never a half.
 `lock` holds until `mine` goes. It keeps out programs that ask for it too, and no others.
+It is one for all files of a folder.
 
 <!-- output: examples/secrets_token.out -->
 ```text
 $ secrets_token
-weather.token: nothing was typed or given where the program asked for it
+~/.local/share/weather/weather.token: nothing was typed or given where the program asked for it
 $ echo '' | secrets_token
-weather.token: the secret is empty, so there is nothing to keep, and no file was made
+~/.local/share/weather/weather.token: the secret is empty, so there is nothing to keep, and no file was made
 $ echo 'k7-Regen-in-Oslo' | secrets_token
 asking for the weather with a token of 16 letters
 $ secrets_token
@@ -154,10 +163,15 @@ computer. Print the name of the file in front of it, as the programs above do.
 
 | What you see | Why | What to do |
 |---|---|---|
-| "others on this computer can read or change the file" | it was copied or restored with ordinary rights | `chmod 600 FILE`; on Windows `icacls FILE /inheritance:r /grant:r YOU:F` |
-| "the file with the secret is empty" | a copy that failed, a disk that was full | take the copy that you put away |
-| "this disk knows no rights" | a USB stick or a camera's card with FAT | keep it on another disk |
-| "the file is there and cannot be read" | another user's, a folder, a link to nothing | look at it |
+| "others on this computer can read or change the file" | it was copied or restored with ordinary rights | `chmod 600 FILE`; on Windows `icacls FILE /reset`, then `icacls FILE /inheritance:r /grant:r YOU:F` |
+| the same, and "it looks as if somebody gave them that right" | it is the administrator's, or a group's, as for a service | if it is meant so, take the file with `secrets::read` |
+| "belongs to another user of this computer" | the program ran as somebody else before, or with `sudo` | start it as the same user each time |
+| "others can write in the folder of the secret" | they could put a file of theirs in its place | move it to a folder that is yours alone |
+| "the file with the secret is empty" | a copy that failed | take the copy that you put away |
+| "this disk does not keep a file for one user alone" | a USB stick or a camera's card with FAT | keep it on another disk |
+| "the file cannot be read" | another user's, a folder, a link to nothing | look at it |
+| "the system does not say where this user's programs keep their files" | a service has no home | give a whole path yourself |
+| "two programs cannot take turns with the file here" | the folder is not there, or a network drive knows no locks | make the folder, or keep the file on another disk |
 | "this terminal would show the passphrase" | the program cannot switch that off here | give it through a pipe |
 | "several lines were pasted" | the first line alone could be wrong without a word | paste one line |
 
@@ -166,8 +180,9 @@ then the program stops until somebody closes it.
 
 ## Testing your program
 
-Give it a folder of its own, start it twice, and look at the file. Do not test with a key
-that you use. The test of the first program above does that, and then empties the file
+Give it a folder of its own (`XDG_DATA_HOME`, on Windows `LOCALAPPDATA`, is where
+`path_for` looks), start it twice, and look at the file. Do not test with a key that you
+use. The test of the first program above does that, and then empties the file
 (`examples/secrets_first.py`).
 
 ## Where it stands
@@ -177,10 +192,12 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 It says no where a program would otherwise go on with a secret that is lost or known. What
 it cannot see, it does not promise:
 
-- Whoever may write in the folder can take the file away or put an old one back. Use a
-  folder that is yours. The administrator can read everything.
-- The secret is erased from the program's memory when it goes. A copy that you make, and
-  what the system writes to its swap file, are not.
+- It looks at the file and its folder, not at the folders above. Whoever may write in one
+  of those can put another folder in its place. The administrator can read everything.
+- The secret is erased from the program's memory when it goes. A copy that you make is
+  not, nor what the system writes to its swap file, or to a file when the program crashes.
+- What is pasted over several lines is refused when the rest comes within 0.05 s. What
+  comes later goes to whoever reads next.
 - The rights that a Windows service or a network drive give are read as Windows says them.
   This was not tried with every kind of drive.
 
@@ -188,7 +205,7 @@ What a program would want besides:
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `std::println("garage.code: {}", e.what());` breaks 2: the refusal does not say itself
+- `std::println("{}: {}", file, e.what());` breaks 2: the refusal does not say itself
   which file it means.
 - "The stores that systems have for passwords" breaks 4: the secret lies in a file, not in
   what Windows or a Linux desktop has for passwords.

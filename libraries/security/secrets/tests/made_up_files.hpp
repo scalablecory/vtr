@@ -1,7 +1,7 @@
 // A disk in memory for the steps of file_calls.hpp. Any call can fail, or be the last one before
 // the power goes: then the disk has only what was flushed, and a file whose name was not flushed
 // has the old name or the new. Two programs at one moment are the hook `before_name`, which runs
-// when a file is about to get its name. It does not know links to nothing, but `dangling`.
+// when a file is about to get its name. A link is a name in `links`, which leads to another.
 #pragma once
 
 #include <algorithm>
@@ -45,7 +45,9 @@ struct made_up_disk {
   std::map<std::string, std::shared_ptr<one_file>, std::less<>> names;
   std::map<std::string, std::shared_ptr<one_file>, std::less<>> flushed_names;
   rights new_files{known::no, known::no}; // of the disk
-  std::string dangling;                   // a name that is a link to nothing
+  known folder = known::no;               // whether others may write in it
+  std::map<std::string, std::string, std::less<>> links;
+  std::string circle; // a link that leads to itself
   std::function<void()> before_name;
   std::size_t most_at_once = 1000; // that one read gives
   int calls = 0;
@@ -78,7 +80,7 @@ struct made_up_disk {
   outcome open(std::string_view path, file& out) {
     if (!step("open"))
       return outcome::failed;
-    const auto at = names.find(path);
+    const auto at = names.find(follow(path).value_or(""));
     if (at == names.end())
       return outcome::nothing;
     out = {at->second, 0, false};
@@ -88,6 +90,14 @@ struct made_up_disk {
     if (!step("who_can"))
       return {known::not_known, known::not_known};
     return of.of->who;
+  }
+  // These two only look, and are no steps.
+  [[nodiscard]] known others_in_folder(std::string_view) const { return folder; }
+  [[nodiscard]] std::optional<std::string> follow(std::string_view path) const {
+    if (path == circle)
+      return std::nullopt;
+    const auto at = links.find(path);
+    return at == links.end() ? std::string(path) : at->second;
   }
   std::optional<std::size_t> read(file& from, std::span<std::byte> room) {
     if (!step("read"))
@@ -127,9 +137,10 @@ struct made_up_disk {
       return fails_with;
     if (names[made].use_count() > 1)
       return outcome::failed; // still open: Windows says no
-    if (!replace && (names.contains(path) || path == dangling))
+    if (!replace && (names.contains(path) || links.contains(path)))
       return outcome::exists;
     names[std::string(path)] = names[made];
+    links.erase(std::string(path));
     names.erase(made);
     return outcome::done;
   }
@@ -139,6 +150,8 @@ struct made_up_disk {
     flushed_names = names;
     return outcome::done;
   }
+  std::vector<std::string> swept; // the paths that it was called for
+  void sweep(std::string_view path) { swept.emplace_back(path); }
   void remove(const name& made) {
     if (cut_at != 0 && calls >= cut_at)
       return; // nobody is there to do it

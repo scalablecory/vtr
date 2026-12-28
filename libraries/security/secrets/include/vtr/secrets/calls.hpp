@@ -3,25 +3,33 @@
 // where these functions are for the system that it is built for.
 //
 //   // Made once, and read back in each run after that.
-//   const auto key = secrets::read_or_make_key<crypto::box::key>("backup.key", chance);
+//   const auto path = secrets::path_for("backup", "backup.key");
+//   const auto key = secrets::read_or_make_key<crypto::box::key>(path, chance);
 //
 // What is promised of a file that this makes:
 //   - It is for the program's user alone from the moment that it is there, or it is not made
 //     (error::no_rights_here): a stick with FAT gives everybody every right. That is looked at
 //     before the secret is drawn.
 //   - Under its name it is whole or not there, also after a power cut or on a full disk, and what
-//     a call returned is still there afterwards. A cut can leave a file `NAME.0123456789abcdef.new`
-//     behind, which nobody reads.
+//     a call returned is still there afterwards. The end of the program in the middle can leave a
+//     file `NAME.0123456789abcdef.new` behind with the secret in it, for this user alone. Nobody
+//     reads it, and the next `read_or_make`, `make` or `replace` of NAME that comes a minute later
+//     removes it.
 //   - Nothing takes the place of a file that was there, but by `replace`. Of two programs that
 //     start at one moment one makes the secret, and the other reads that one.
 //
-// What is promised of a file that is read: a secret that others on the computer can read or change
-// is refused (error::others_can_use) by the calls that end with a key or make one. `read` says it
-// instead. The administrator is no other: nothing is hidden from that person. Where the system
-// does not say who can, the calls go on without a word; `read` answers known::not_known.
+// What is promised of a file that is read: a secret that others on the computer can read, change or
+// exchange is refused by the calls that end with a key or make one (error::others_can_use and the
+// three behind it). `read` says it instead. Others can exchange it when they may write in its
+// folder, unless only the owner of a file may take it away there, as in /tmp. The folders above
+// that one are not looked at. The administrator is no other: nothing is hidden from that person.
+// Where the system does not say who can, the calls go on without a word; `read` answers
+// known::not_known.
 //
-// Not defended: whoever may write in the folder can take the file away or put an older one there;
-// and memory that the system writes to its swap file.
+// Not defended: whoever may write in a folder above can put another folder in its place; whoever
+// may write in one like /tmp before the first start can choose the secret, by a link to a file of
+// this user's whose content they know; and memory that the system writes to its swap file, or to a
+// file when the program crashes.
 //
 // A path is UTF-8 on every system. All calls block. They may run in several threads at once.
 #pragma once
@@ -31,8 +39,10 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/secrets/bytes.hpp>
@@ -47,7 +57,7 @@ enum class known : std::uint8_t { no, yes, not_known };
 struct found {
   std::size_t size;
   known others_can_read;
-  known others_can_write; // and so put a secret of theirs there
+  known others_can_write; // the file, or another one in its place, with a secret of theirs
 };
 // The same with the bytes.
 struct kept {
@@ -67,20 +77,32 @@ inline constexpr privacy if_possible = privacy::if_possible;
 inline constexpr std::size_t most_secret = std::size_t{1} << 20;
 inline constexpr std::size_t any_size = ~std::size_t{0};
 
+// The whole path of `file`, in the folder where the programs of this user keep their things. So a
+// program finds its secret again from whatever folder it is started: "garage.code" alone would be
+// another file, and another secret, in each. On Linux it is ~/.local/share/PROGRAM/FILE (or what
+// XDG_DATA_HOME says), on Windows %LOCALAPPDATA%\PROGRAM\FILE. The folder is made if it is not
+// there, for this user alone. A service, which has no such place, gives a path of its own. Throws:
+// `invalid_argument` for a name that is empty or has a slash in it; `io_failure` (`no_place`,
+// `cannot_write`); `out_of_space` (`disk_full`).
+[[nodiscard]] std::string path_for(std::string_view program, std::string_view file);
+
 // The file's content, or nothing when no file has the name (or its folder is not there). Throws:
 // `io_failure` (`cannot_read`) for a folder, a pipe, and what this user may not open;
-// `malformed_data` (`too_long`) for more than `most` bytes; std::bad_alloc.
+// `invalid_argument` (`name_too_long`); `malformed_data` (`too_long`) for more than `most` bytes;
+// std::bad_alloc.
 [[nodiscard]] std::optional<kept> read(std::string_view path, std::size_t most = most_secret);
 // The same into `room`, and no more than it holds.
 [[nodiscard]] std::optional<found> read(std::string_view path, std::span<std::byte> room);
 
-// Makes the file. Throws, and has made nothing: `state_conflict` (`already_there`);
-// `io_failure` (`no_rights_here`, `cannot_write`); `out_of_space` (`disk_full`). Also `io_failure`
-// (`perhaps_lost`) with the file made, when the system does not say that it is on the disk.
+// Makes the file. Throws, and has made nothing: `state_conflict` (`already_there`,
+// `folder_is_open`); `io_failure` (`no_rights_here`, `cannot_write`); `invalid_argument`
+// (`name_too_long`); `out_of_space` (`disk_full`). Also `io_failure` (`perhaps_lost`) with the file
+// made, when the system does not say that it is on the disk.
 void make(std::string_view path, std::span<const std::byte> content,
           privacy rights = privacy::required);
-// Puts the content in the place of what the file has, or makes it. Whoever reads meanwhile has the
-// old content or the new. Throws as `make`, with the old file as it was, but never `already_there`.
+// Puts the content in the place of what the file has, or makes it. When `path` is a link, that is
+// the file that it leads to, and the link stays. Whoever reads meanwhile has the old content or the
+// new. Throws as `make`, with the old file as it was, but never `already_there`.
 void replace(std::string_view path, std::span<const std::byte> content,
              privacy rights = privacy::required);
 
@@ -99,9 +121,10 @@ public:
 private:
   std::intptr_t what_;
 };
-// The lock for `path`, which need not be there; nothing when another program has it, or this one.
-// Where the file system knows no locks, or the folder is not there, it holds nothing. On Linux it
-// is one for all files of a folder.
+// The lock for `path`, which need not be there; nothing means that another program has it, or this
+// one, and never anything else. It is one for all files of a folder. On Windows it needs a file of
+// its own, `.vtr-secrets-lock`, which stays in the folder, hidden and empty. Throws: `io_failure`
+// (`cannot_lock`) when there can be none.
 [[nodiscard]] std::optional<file_lock> lock(std::string_view path);
 
 // Asks the person at the terminal for a passphrase, which is not shown as it is typed. Its bytes
@@ -109,6 +132,7 @@ private:
 // two ways, which are two passphrases. When the program is not at a terminal, it is the next line
 // of the standard input, and `prompt` is not shown. It is never cut: what is no single line of text
 // of up to 1024 bytes is not taken. Ctrl-C ends the program as always, with the terminal as before.
+// One question at a time: a second thread that asks waits for the answer to the first.
 // Throws: `io_failure` (`no_answer`; `would_show` when the terminal cannot stop showing it) and
 // `invalid_argument` (`answer_too_long`, `not_text`, `several_lines`).
 [[nodiscard]] bytes ask_passphrase(std::string_view prompt);
@@ -122,25 +146,44 @@ struct drawer {
   void* function;
   bytes (*call)(void*);
 };
-bytes read_or_make(std::string_view path, drawer draw);
+// The secret, and whether this call made it.
+struct answer {
+  bytes content;
+  bool made;
+};
+[[nodiscard]] answer read_or_make(std::string_view path, drawer draw);
 [[nodiscard]] bytes read_closed(std::string_view path);
+// For who does not ask whether the secret was made just now.
+struct say_nothing {
+  constexpr void operator()() const noexcept {}
+};
 } // namespace detail
 
 // The file's content, or that of `draw()`, a range of bytes, which is then kept there. `draw` is
-// called at most once, and only when a file for this user alone is ready to take it. Of a program
-// that starts twice at one moment, both return the same. Throws: as `read` and `make`;
-// `state_conflict` (`others_can_use`); `malformed_data` (`empty`); and with nothing made,
-// `invalid_argument` (`nothing_to_keep`) when `draw` gives no byte, and what `draw` throws.
-template <class Draw>
+// called at most once, and only when a file for this user alone can be made here. Of a program
+// that starts twice at one moment, both return the same.
+//
+// `when_made()` is called when this call made the file, and it is on the disk. It is the place to
+// say so, with the path: a person who did not expect a new secret sees that the old one is
+// somewhere else, before anything is locked with the new.
+//
+// Throws: as `read` and `make`; `state_conflict` (`others_can_use`, `given_to_others`,
+// `somebody_elses`, `folder_is_open`); `malformed_data` (`empty`); and with nothing made,
+// `invalid_argument` (`nothing_to_keep`) when `draw` gives no byte, and what `draw` throws. What
+// `when_made` throws passes through too, and the file stays.
+template <class Draw, std::invocable Made = detail::say_nothing>
   requires std::is_convertible_v<const std::invoke_result_t<Draw&>&, std::span<const std::byte>>
-[[nodiscard]] bytes read_or_make(std::string_view path, Draw&& draw) {
+[[nodiscard]] bytes read_or_make(std::string_view path, Draw&& draw, Made&& when_made = {}) {
   // An object also when `draw` is a function, whose address is no void*.
   auto drawn = [&draw] {
     const auto secret = draw();
     return bytes(std::span<const std::byte>(secret));
   };
-  return detail::read_or_make(
+  detail::answer got = detail::read_or_make(
       path, {&drawn, [](void* object) { return (*static_cast<decltype(drawn)*>(object))(); }});
+  if (got.made)
+    when_made();
+  return std::move(got.content);
 }
 
 // A private key: made of a source of chance, or of bytes that were kept (crypto::box::key,
@@ -152,19 +195,20 @@ concept private_key = requires(const K key, Chance& chance, std::span<const std:
   { key.view() } -> std::convertible_to<std::span<const std::byte>>;
 };
 
-// The key in the file. The first call makes it, from `chance`, and keeps it. Throws as
-// `read_or_make`, and what K throws: for a file that was cut, or never filled in.
-template <class K, random::entropy_source Chance>
+// The key in the file. The first call makes it, from `chance`, keeps it, and calls `when_made()`.
+// Throws as `read_or_make`, and what K throws: for a file that was cut, or never filled in.
+template <class K, random::entropy_source Chance, std::invocable Made = detail::say_nothing>
   requires private_key<K, Chance>
-[[nodiscard]] K read_or_make_key(std::string_view path, Chance& chance) {
-  return K::from_bytes(read_or_make(path, [&] {
-                         const K drawn = K::generate(chance);
-                         return bytes(drawn.view());
-                       }).view());
+[[nodiscard]] K read_or_make_key(std::string_view path, Chance& chance, Made&& when_made = {}) {
+  const auto draw = [&] {
+    const K drawn = K::generate(chance);
+    return bytes(drawn.view());
+  };
+  return K::from_bytes(read_or_make(path, draw, when_made).view());
 }
 
 // The key in the file, and never a new one: for a program that opens what was locked with it.
-// Throws as `read`; `state_conflict` (`not_there`, `others_can_use`); and what K throws.
+// Throws as `read_or_make`; `state_conflict` (`not_there`); and what K throws.
 template <class K>
 [[nodiscard]] K read_key(std::string_view path) {
   return K::from_bytes(detail::read_closed(path).view());

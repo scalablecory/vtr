@@ -1,5 +1,6 @@
 // The calls of <vtr/secrets/system.hpp> on Linux's own files and a terminal of this test's own. The
 // steps between them are tested over made-up ones, in secrets' tests.
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -11,9 +12,11 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <grp.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <optional>
+#include <pwd.h>
 #include <sched.h>
 #include <set>
 #include <span>
@@ -171,13 +174,17 @@ TEST_CASE("secrets linux: the administrator is no other, and any other user is")
   const auto own = secrets::read("/etc/passwd");
   REQUIRE(own.has_value());
   CHECK(own->others_can_write == known::no);
+  // Everybody can read it, and that is the administrator's will.
+  CHECK(refusal_of([] { (void)read_or_make("/etc/passwd"); }) == error::given_to_others);
   // In a user namespace that knows this user alone, root's files are somebody's.
   const int status = in_child([] {
     const std::string map = "0 " + std::to_string(::geteuid()) + " 1";
     if (::unshare(CLONE_NEWUSER) != 0 || !(std::ofstream("/proc/self/uid_map") << map).flush())
       return 77;
     const auto there = secrets::read("/etc/passwd");
-    return there && there->others_can_write == known::yes ? 0 : 1;
+    if (!there || there->others_can_write != known::yes)
+      return 1;
+    return refusal_of([] { (void)read_or_make("/etc/passwd"); }) == error::somebody_elses ? 0 : 2;
   });
   if (status == 77)
     SKIP("this system lets no user make a namespace");
@@ -319,8 +326,147 @@ TEST_CASE("secrets linux: one at a time has the lock, and it ends with it") {
     CHECK(!secrets::lock(at / "a.key").has_value());
   }
   CHECK(secrets::lock(at / "a.key").has_value());
-  CHECK(secrets::lock(at / "nowhere/a.key").has_value());
   CHECK_EQ(at.files(), 1u);
+}
+
+TEST_CASE("secrets linux: a link leads to the file, for a new secret and for the lock too") {
+  const directory at;
+  const std::string real = at / "real/a.key", link = at / "a.key";
+  REQUIRE(std::filesystem::create_directory(at / "real"));
+  secrets::make(real, bytes_of("old"));
+  REQUIRE(::symlink("real/a.key", (at / "middle").c_str()) == 0);
+  REQUIRE(::symlink((at / "middle").c_str(), link.c_str()) == 0);
+  {
+    const auto mine = secrets::lock(link);
+    CHECK(mine.has_value() && !secrets::lock(real).has_value());
+  }
+  secrets::replace(link, bytes_of("new"));
+  CHECK_EQ(secrets::read(real)->content.text(), "new");
+  CHECK(std::filesystem::is_symlink(link) && std::filesystem::is_symlink(at / "middle"));
+  CHECK_EQ(at.files(), 3u);
+  REQUIRE(::symlink("circle", (at / "circle").c_str()) == 0);
+  CHECK(refusal_of([&] { secrets::replace(at / "circle", bytes_of("x")); }) == error::cannot_write);
+  CHECK(refusal_of([&] { (void)read_or_make(at / "circle"); }) == error::cannot_read);
+}
+
+TEST_CASE("secrets linux: a folder where others may exchange the file is refused") {
+  const directory at;
+  const std::string folder = at / "open", path = folder + "/a.key", link = at / "link";
+  REQUIRE(std::filesystem::create_directory(folder));
+  const std::string first = read_or_make(path);
+  REQUIRE(::symlink(path.c_str(), link.c_str()) == 0);
+  const auto refused = [](const std::string& what) {
+    return refusal_of([&] { (void)read_or_make(what); }) == error::folder_is_open;
+  };
+  REQUIRE(::chmod(folder.c_str(), 0777) == 0);
+  CHECK(refused(path) && refused(link) && refused(folder + "/new.key"));
+  CHECK(refusal_of([&] { secrets::replace(path, bytes_of("x")); }) == error::folder_is_open);
+  secrets::replace(path, bytes_of("x"), secrets::if_possible);
+  CHECK(secrets::read(path)->others_can_write == known::yes);
+  REQUIRE(::chmod(folder.c_str(), 01777) == 0); // as /tmp
+  CHECK_EQ(read_or_make(path), "x");
+  // The other way round: the link lies where others may change it.
+  REQUIRE(::chmod(folder.c_str(), 0700) == 0);
+  REQUIRE(::chmod(at.path.c_str(), 0777) == 0);
+  CHECK(refused(link));
+  CHECK_EQ(read_or_make(path), "x");
+  REQUIRE(::chmod(at.path.c_str(), 0700) == 0);
+  // A group that many systems give each user has nobody else in it.
+  const ::passwd* const user = ::getpwuid(::geteuid());
+  const ::group* const group = ::getgrgid(::getegid());
+  if (user != nullptr && group != nullptr) {
+    const bool alone = std::string_view(user->pw_name) == group->gr_name;
+    REQUIRE(::chmod(folder.c_str(), 0775) == 0);
+    CHECK(refused(path) == !alone);
+  }
+  // Any other group has.
+  std::array<::gid_t, 64> groups{};
+  const int count = ::getgroups(static_cast<int>(groups.size()), groups.data());
+  for (int i = 0; i < count; ++i)
+    if (const ::gid_t other = groups[static_cast<std::size_t>(i)];
+        other != ::getegid() && ::chown(folder.c_str(), ~::uid_t{0}, other) == 0) {
+      REQUIRE(::chmod(folder.c_str(), 0775) == 0);
+      CHECK(refused(path));
+      // And a file for such a group was given to it: closing it could stop another program.
+      REQUIRE(::chmod(folder.c_str(), 0700) == 0);
+      REQUIRE(::chown(path.c_str(), ~::uid_t{0}, other) == 0);
+      REQUIRE(::chmod(path.c_str(), 0640) == 0);
+      CHECK(refusal_of([&] { (void)read_or_make(path); }) == error::given_to_others);
+      break;
+    }
+}
+
+TEST_CASE("secrets linux: the strictest umask and the longest name are no trouble") {
+  const directory at;
+  const ::mode_t before = ::umask(0777);
+  const std::string first = read_or_make(at / "a.key");
+  (void)::umask(before);
+  CHECK(read_or_make(at / "a.key") == first);
+  struct ::stat about{};
+  REQUIRE(::stat((at / "a.key").c_str(), &about) == 0);
+  CHECK_EQ(about.st_mode & 07777u, 0600u);
+  for (const std::size_t size : {std::size_t{233}, std::size_t{234}, std::size_t{255}}) {
+    const std::string path = at / std::string(size, 'n');
+    const std::string one = read_or_make(path);
+    CHECK(read_or_make(path) == one);
+  }
+  CHECK_EQ(at.files(), 4u);
+  CHECK(refusal_of([&] { (void)read_or_make(at / std::string(256, 'n')); }) ==
+        error::name_too_long);
+  CHECK(refusal_of([&] { secrets::replace(at / std::string(256, 'n'), bytes_of("x")); }) ==
+        error::name_too_long);
+}
+
+TEST_CASE("secrets linux: a program's place is in its user's home, and is made") {
+  const directory at;
+  const auto in_home = [&](auto call) {
+    return in_child([&] {
+      ::unsetenv("XDG_DATA_HOME");
+      if (::setenv("HOME", at.path.c_str(), 1) != 0)
+        return 10;
+      return call();
+    });
+  };
+  const std::string mine = at / ".local/share/garage/garage.code";
+  CHECK_EQ(in_home([&] {
+             const std::string path = secrets::path_for("garage", "garage.code");
+             if (path != mine)
+               return 1;
+             (void)read_or_make(path);
+             return secrets::path_for("garage", "garage.code") == mine ? 0 : 2;
+           }),
+           0);
+  CHECK(std::filesystem::exists(mine));
+  struct ::stat about{};
+  REQUIRE(::stat((at / ".local/share/garage").c_str(), &about) == 0);
+  CHECK_EQ(about.st_mode & 07777u, 0700u);
+  CHECK_EQ(in_home([&] {
+             if (::setenv("XDG_DATA_HOME", (at / "data").c_str(), 1) != 0 ||
+                 refusal_of([] { (void)secrets::path_for("a", "b"); }) != error::cannot_write ||
+                 ::mkdir((at / "data").c_str(), 0700) != 0 ||
+                 secrets::path_for("a", "b") != at / "data/a/b")
+               return 1;
+             // The specification: a path that is not whole is as good as none.
+             (void)::setenv("XDG_DATA_HOME", "data", 1);
+             if (secrets::path_for("a", "b") != at / ".local/share/a/b")
+               return 2;
+             (void)::unsetenv("HOME");
+             if (refusal_of([] { (void)secrets::path_for("a", "b"); }) != error::no_place)
+               return 3;
+             (void)::setenv("HOME", "home", 1);
+             return refusal_of([] { (void)secrets::path_for("a", "b"); }) == error::no_place ? 0
+                                                                                             : 4;
+           }),
+           0);
+  for (const auto& [program, file] : {std::pair("", "b"), std::pair("a", "../b")}) {
+    bool refused = false;
+    try {
+      (void)secrets::path_for(program, file);
+    } catch (const invalid_argument&) {
+      refused = true;
+    }
+    CHECK(refused);
+  }
 }
 
 TEST_CASE("secrets linux: a name without a directory is in the current one") {
@@ -383,10 +529,17 @@ public:
       }
       seen_ = screen.find(shown, seen_) + shown.size();
     };
-    for (const std::string& part : parts) {
+    for (std::string_view part : parts) {
       wait_for(": "); // which is said once the terminal hides
-      if (::write(keys_, part.data(), part.size()) != static_cast<::ssize_t>(part.size()))
-        return -2;
+      // A '~' is a gap of 5 ms, as in a paste over a line that is not here.
+      while (!part.empty()) {
+        const std::string_view piece = part.substr(0, part.find('~'));
+        if (::write(keys_, piece.data(), piece.size()) != static_cast<::ssize_t>(piece.size()))
+          return -2;
+        part.remove_prefix(std::min(part.size(), piece.size() + 1));
+        if (!part.empty())
+          std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
     }
     int how = 0;
     if (::waitpid(child, &how, 0) != child)
@@ -434,17 +587,56 @@ TEST_CASE("secrets linux: Ctrl-C ends the program, and the terminal shows again"
 }
 
 TEST_CASE("secrets linux: several lines pasted are no answer, nor the next one's") {
+  for (const std::string paste : {"one\rtwo\rthree\r", "one\r~two\r~three\r"}) {
+    terminal at;
+    REQUIRE(at.good());
+    CHECK_EQ(at.run(
+                 [] {
+                   if (asks("one") != 2)
+                     return 1;
+                   return asks("right");
+                 },
+                 {paste, "right\r"}),
+             0);
+    CHECK(at.screen.find("two") == std::string::npos);
+  }
+}
+
+TEST_CASE("secrets linux: two threads ask one after the other, and nothing shows") {
+  terminal at;
+  REQUIRE(at.good());
+  const ::tcflag_t before = at.mode();
+  CHECK_EQ(at.run(
+               [] {
+                 std::atomic<int> right = 0;
+                 {
+                   const auto ask = [&] {
+                     const auto words = secrets::ask_passphrase("Words: ");
+                     right += words.text() == "first" || words.text() == "second";
+                   };
+                   const std::jthread one(ask), other(ask);
+                 }
+                 return right == 2 ? 0 : 1;
+               },
+               {"first\r", "second\r"}),
+           0);
+  CHECK_EQ(at.screen, "Words: \r\nWords: \r\n");
+  CHECK_EQ(at.mode(), before);
+}
+
+TEST_CASE("secrets linux: Ctrl-C at the question of a first start leaves no file") {
+  const directory folder;
   terminal at;
   REQUIRE(at.good());
   CHECK_EQ(at.run(
-               [] {
-                 if (asks("one") != 2)
-                   return 1;
-                 return asks("right");
+               [&] {
+                 (void)secrets::read_or_make(folder / "a.token",
+                                             [] { return secrets::ask_passphrase("Token: "); });
+                 return 0;
                },
-               {"one\rtwo\rthree\r", "right\r"}),
-           0);
-  CHECK(at.screen.find("two") == std::string::npos);
+               {"\x03"}),
+           256 + SIGINT);
+  CHECK_EQ(folder.files(), 0u);
 }
 
 TEST_CASE("secrets linux: a new passphrase is typed twice") {

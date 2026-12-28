@@ -77,8 +77,56 @@ std::wstring wide(std::string_view path) {
   return out;
 }
 
+// The same back. Nothing for a name that is no text, which Windows allows.
+std::optional<std::string> as_utf8(std::wstring_view path) {
+  const int size = static_cast<int>(path.size());
+  std::string out(path.size() * 3, '\0'); // never more than that
+  const int made =
+      ::WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(), size, out.data(),
+                            static_cast<int>(out.size()), nullptr, nullptr);
+  if (made == 0)
+    return std::nullopt;
+  out.resize(static_cast<std::size_t>(made));
+  return out;
+}
+
+// A path as its folder, with what parts them at its end, and the name in it.
+struct parts {
+  std::wstring folder;
+  std::wstring name;
+};
+parts parts_of(const std::wstring& path) {
+  const std::size_t end = path.find_last_of(L"\\/:");
+  if (end == std::wstring::npos)
+    return {L".\\", path};
+  return {path.substr(0, end + 1), path.substr(end + 1)};
+}
+
+// How long the path is when it is written out from its disk on.
+std::size_t full_size(const std::wstring& path) noexcept {
+  const DWORD with_end = ::GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+  return with_end == 0 ? path.size() : with_end - 1;
+}
+constexpr std::size_t most_of_a_path = MAX_PATH - 1;
+constexpr std::size_t most_of_a_name = 255;
+
+// The name in front of the drawn part: cut, if the whole would be longer than Windows takes.
+std::wstring short_enough(const parts& path) {
+  const std::size_t folder = full_size(path.folder);
+  const std::size_t room = most_of_a_path > folder ? most_of_a_path - folder : 0;
+  const std::size_t whole = std::min(room, most_of_a_name);
+  return path.name.substr(0, whole > new_name::added ? whole - new_name::added : 0);
+}
+
+// What ERROR_PATH_NOT_FOUND means: Windows says it of a path that is too long, too.
+outcome no_such_folder(const std::wstring& path, outcome otherwise) noexcept {
+  return full_size(path) > most_of_a_path ? outcome::too_long : otherwise;
+}
+
 outcome why_not() noexcept {
   switch (::GetLastError()) {
+  case ERROR_FILENAME_EXCED_RANGE:
+    return outcome::too_long;
   case ERROR_DISK_FULL:
   case ERROR_HANDLE_DISK_FULL:
   case ERROR_DISK_QUOTA_EXCEEDED:
@@ -139,21 +187,34 @@ private:
                            .bInheritHandle = FALSE};
 };
 
+// The service that owns Windows' own folders.
+bool installer(PSID who) noexcept {
+  constexpr std::array<DWORD, 6> number{80,         956008885,  3418522649,
+                                        1831038044, 1853292631, 2271478464};
+  constexpr SID_IDENTIFIER_AUTHORITY nt = SECURITY_NT_AUTHORITY;
+  if (*::GetSidSubAuthorityCount(who) != number.size() ||
+      !std::ranges::equal(::GetSidIdentifierAuthority(who)->Value, nt.Value))
+    return false;
+  for (DWORD i = 0; i < number.size(); ++i)
+    if (*::GetSidSubAuthority(who, i) != number[i])
+      return false;
+  return true;
+}
+
 // Whether this is somebody else than the person, the system and the administrators. "Owner rights"
 // is whoever owns the file, who is asked about on its own.
 bool other(PSID who, const ourselves& us) noexcept {
   return ::EqualSid(who, us.number()) == 0 && ::IsWellKnownSid(who, WinLocalSystemSid) == 0 &&
          ::IsWellKnownSid(who, WinBuiltinAdministratorsSid) == 0 &&
-         ::IsWellKnownSid(who, WinCreatorOwnerRightsSid) == 0;
+         ::IsWellKnownSid(who, WinCreatorOwnerRightsSid) == 0 && !installer(who);
 }
 
-// What the list of a file's rights gives to others. A line that takes a right away is passed over:
-// what another line gave stays a yes.
-rights given_by(PACL list, const ourselves& us) noexcept {
-  // Who can change the list can do everything.
-  constexpr DWORD all = GENERIC_ALL | WRITE_DAC | WRITE_OWNER;
-  constexpr DWORD reads = all | GENERIC_READ | FILE_READ_DATA;
-  constexpr DWORD writes = all | GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA;
+// Who can change the list of rights can do everything.
+constexpr DWORD everything = GENERIC_ALL | WRITE_DAC | WRITE_OWNER;
+
+// What the list of a file's rights gives to others: whether one of the rights in `reads`, and in
+// `writes`. A line that takes a right away is passed over: what another line gave stays a yes.
+rights given_by(PACL list, const ourselves& us, DWORD reads, DWORD writes) noexcept {
   rights out{known::no, known::no};
   bool strange = false;
   for (DWORD i = 0; i < list->AceCount; ++i) {
@@ -198,20 +259,79 @@ bool in_the_end(Call call) noexcept {
   return false;
 }
 
+constexpr DWORD share_all = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
+// Whether others can take away what lies in this folder, or the folder's own rights. Who may only
+// make new files there cannot: our file's own rights keep them out.
+known others_in(const std::wstring& folder) noexcept {
+  const ourselves us;
+  PSID owner = nullptr;
+  PACL list = nullptr;
+  local<void> both;
+  if (!us.known() ||
+      ::GetNamedSecurityInfoW(folder.c_str(), SE_FILE_OBJECT,
+                              OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
+                              nullptr, &list, nullptr, &both.what) != ERROR_SUCCESS)
+    return known::not_known;
+  if (list == nullptr || (owner != nullptr && other(owner, us)))
+    return known::yes;
+  return given_by(list, us, 0, everything | FILE_DELETE_CHILD).others_can_write;
+}
+
 struct windows_files {
   using file = owned;
   using name = std::wstring;
 
   static outcome open(std::string_view path, file& out) {
-    out = file(::CreateFileW(wide(path).c_str(), GENERIC_READ,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!out.open()) {
+    const std::wstring its = wide(path);
+    // A folder is denied too, and for good.
+    const DWORD kind = ::GetFileAttributesW(its.c_str());
+    if (kind != INVALID_FILE_ATTRIBUTES && (kind & FILE_ATTRIBUTE_DIRECTORY) != 0)
+      return outcome::failed;
+    if (parts_of(its).name.size() > most_of_a_name)
+      return outcome::too_long;
+    if (!in_the_end([&] {
+          out = file(::CreateFileW(its.c_str(), GENERIC_READ, share_all, nullptr, OPEN_EXISTING,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr));
+          return out.open();
+        })) {
       const DWORD why = ::GetLastError();
-      return why == ERROR_FILE_NOT_FOUND || why == ERROR_PATH_NOT_FOUND ? outcome::nothing
-                                                                        : outcome::failed;
+      if (why != ERROR_FILE_NOT_FOUND && why != ERROR_PATH_NOT_FOUND)
+        return why == ERROR_FILENAME_EXCED_RANGE ? outcome::too_long : outcome::failed;
+      return why == ERROR_PATH_NOT_FOUND ? no_such_folder(its, outcome::nothing) : outcome::nothing;
     }
     return ::GetFileType(out.get()) == FILE_TYPE_DISK ? outcome::done : outcome::failed;
+  }
+
+  static known others_in_folder(std::string_view path) {
+    known out = others_in(parts_of(wide(path)).folder);
+    const auto real = follow(path);
+    if (out == known::yes || !real || *real == path)
+      return out;
+    const known there = others_in(parts_of(wide(*real)).folder);
+    return there == known::no ? out : there;
+  }
+
+  static std::optional<std::string> follow(std::string_view path) {
+    const std::wstring its = wide(path);
+    WIN32_FIND_DATAW about{};
+    const HANDLE found = ::FindFirstFileW(its.c_str(), &about);
+    if (found == INVALID_HANDLE_VALUE)
+      return std::string(path);
+    (void)::FindClose(found);
+    if ((about.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 ||
+        about.dwReserved0 != IO_REPARSE_TAG_SYMLINK)
+      return std::string(path);
+    const file there(::CreateFileW(its.c_str(), 0, share_all, nullptr, OPEN_EXISTING,
+                                   FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    if (!there.open())
+      return std::nullopt; // it leads nowhere
+    std::wstring room(32768, L'\0');
+    const DWORD size =
+        ::GetFinalPathNameByHandleW(there.get(), room.data(), static_cast<DWORD>(room.size()), 0);
+    if (size == 0 || size >= room.size())
+      return std::nullopt;
+    return as_utf8(std::wstring_view(room).substr(0, size));
   }
 
   static rights who_can(const file& of) noexcept {
@@ -221,7 +341,7 @@ struct windows_files {
     if (::GetVolumeInformationByHandleW(of.get(), nullptr, 0, nullptr, nullptr, &flags, nullptr,
                                         0) != 0 &&
         (flags & FILE_PERSISTENT_ACLS) == 0)
-      return everybody; // FAT
+      return {known::yes, known::yes, error::no_rights_here}; // FAT
     const ourselves us;
     PSID owner = nullptr;
     PACL list = nullptr;
@@ -231,10 +351,13 @@ struct windows_files {
                           OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr,
                           &list, nullptr, &both.what) != ERROR_SUCCESS)
       return nobody_says;
-    // No list is no limit, and whoever owns the file can change the list.
-    if (list == nullptr || (owner != nullptr && other(owner, us)))
+    // Whoever owns the file can change the list, and no list is no limit.
+    if (owner != nullptr && other(owner, us))
+      return {known::yes, known::yes, error::somebody_elses};
+    if (list == nullptr)
       return everybody;
-    return given_by(list, us);
+    return given_by(list, us, everything | GENERIC_READ | FILE_READ_DATA,
+                    everything | GENERIC_WRITE | FILE_WRITE_DATA | FILE_APPEND_DATA);
   }
 
   static std::optional<std::size_t> read(const file& from, std::span<std::byte> room) noexcept {
@@ -246,19 +369,17 @@ struct windows_files {
   }
 
   static outcome make_beside(std::string_view path, file& out, name& made) {
-    const std::wstring to = wide(path);
+    const parts to = parts_of(wide(path));
+    if (to.name.size() > most_of_a_name)
+      return outcome::too_long;
+    const std::wstring front = to.folder + short_enough(to);
     only_for_us rule;
     random::system_source chance;
-    for (int tries = 0; tries < 8 && rule.get() != nullptr && !to.empty(); ++tries) {
-      std::array<std::byte, 8> drawn;
+    for (int tries = 0; tries < 8 && rule.get() != nullptr && !to.name.empty(); ++tries) {
+      std::array<std::byte, new_name::digits / 2> drawn;
       if (!chance.fill(drawn))
         return outcome::failed;
-      made = to + L".";
-      for (const std::byte one : drawn) {
-        made += L"0123456789abcdef"[std::to_integer<unsigned>(one >> 4)];
-        made += L"0123456789abcdef"[std::to_integer<unsigned>(one & std::byte{15})];
-      }
-      made += L".new";
+      made = front + new_name::drawn<wchar_t>(drawn);
       out = file(::CreateFileW(made.c_str(), GENERIC_WRITE, 0, rule.get(), CREATE_NEW,
                                FILE_ATTRIBUTE_NORMAL, nullptr));
       if (out.open())
@@ -289,9 +410,10 @@ struct windows_files {
   static outcome give_name(const name& made, std::string_view path, bool replace) {
     const std::wstring to = wide(path);
     const DWORD how = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
-    return in_the_end([&] { return ::MoveFileExW(made.c_str(), to.c_str(), how) != 0; })
-               ? outcome::done
-               : why_not();
+    if (in_the_end([&] { return ::MoveFileExW(made.c_str(), to.c_str(), how) != 0; }))
+      return outcome::done;
+    return ::GetLastError() == ERROR_PATH_NOT_FOUND ? no_such_folder(to, outcome::failed)
+                                                    : why_not();
   }
 
   // MOVEFILE_WRITE_THROUGH has done it.
@@ -299,6 +421,28 @@ struct windows_files {
 
   static void remove(const name& made) noexcept {
     (void)in_the_end([&] { return ::DeleteFileW(made.c_str()) != 0; });
+  }
+
+  static void sweep(std::string_view path) {
+    constexpr ULONGLONG a_minute = 60ull * 10'000'000; // in pieces of 100 ns
+    const parts its = parts_of(wide(path));
+    const std::wstring front = short_enough(its);
+    FILETIME now{};
+    ::GetSystemTimeAsFileTime(&now);
+    const auto number = [](const FILETIME& time) {
+      return ULARGE_INTEGER{{time.dwLowDateTime, time.dwHighDateTime}}.QuadPart;
+    };
+    WIN32_FIND_DATAW one{};
+    const HANDLE all = ::FindFirstFileW((its.folder + front + L".*.new").c_str(), &one);
+    if (all == INVALID_HANDLE_VALUE)
+      return;
+    do {
+      if (new_name::is_one<wchar_t>(one.cFileName, front) &&
+          (one.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 &&
+          number(one.ftLastWriteTime) + a_minute < number(now))
+        (void)::DeleteFileW((its.folder + one.cFileName).c_str());
+    } while (::FindNextFileW(all, &one) != 0);
+    (void)::FindClose(all);
   }
 };
 static_assert(file_calls<windows_files>);
@@ -321,7 +465,7 @@ void replace(std::string_view path, std::span<const std::byte> content, privacy 
   windows_files calls;
   file_steps::replace(calls, path, content, rights);
 }
-bytes detail::read_or_make(std::string_view path, drawer draw) {
+detail::answer detail::read_or_make(std::string_view path, drawer draw) {
   windows_files calls;
   return file_steps::read_or_make(calls, path, [&] { return draw.call(draw.function); });
 }
@@ -335,21 +479,30 @@ bytes detail::read_closed(std::string_view path) {
 
 file_lock::~file_lock() {
   if (what_ != none)
-    (void)::CloseHandle(reinterpret_cast<HANDLE>(what_)); // which removes the file
+    (void)::CloseHandle(reinterpret_cast<HANDLE>(what_)); // which lets it go
 }
 std::optional<file_lock> lock(std::string_view path) {
-  const std::wstring beside = wide(path) + L".lock";
+  const auto real = windows_files::follow(path);
+  if (!real)
+    raise<io_failure>(error::cannot_lock);
+  // It stays where it is: removed, it could be gone while the next program is opening it.
+  const std::wstring beside = parts_of(wide(*real)).folder + L".vtr-secrets-lock";
   only_for_us rule;
-  const HANDLE file = ::CreateFileW(beside.c_str(), GENERIC_WRITE | DELETE, 0, rule.get(),
-                                    OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-  if (file != INVALID_HANDLE_VALUE)
-    return file_lock(reinterpret_cast<std::intptr_t>(file));
-  // It is open elsewhere, or is just being removed, which Windows calls a denied access. That is
-  // also its word where this program may make no file: writing the secret says so then.
-  const DWORD why = ::GetLastError();
-  if (why == ERROR_SHARING_VIOLATION || why == ERROR_ACCESS_DENIED)
-    return std::nullopt;
-  return file_lock(file_lock::none);
+  HANDLE file = INVALID_HANDLE_VALUE;
+  if (rule.get() == nullptr || !in_the_end([&] {
+        file = ::CreateFileW(beside.c_str(), GENERIC_READ | GENERIC_WRITE, share_all, rule.get(),
+                             OPEN_ALWAYS, FILE_ATTRIBUTE_HIDDEN, nullptr);
+        return file != INVALID_HANDLE_VALUE;
+      }))
+    raise<io_failure>(error::cannot_lock);
+  file_lock made(reinterpret_cast<std::intptr_t>(file));
+  // The lock itself, and not who has the file open: a virus scanner may, for a moment.
+  OVERLAPPED at{};
+  if (::LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at) != 0)
+    return made;
+  if (::GetLastError() != ERROR_LOCK_VIOLATION && ::GetLastError() != ERROR_IO_PENDING)
+    raise<io_failure>(error::cannot_lock);
+  return std::nullopt;
 }
 
 } // namespace vtr::secrets

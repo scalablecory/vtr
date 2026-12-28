@@ -17,10 +17,15 @@ secrets::bytes new_code() {
   return code;
 }
 
-int main() try {
-  const auto code = secrets::read_or_make("garage.code", new_code);
-  std::println("Type this into the app on your phone: {}", code.text());
-} catch (const failure& e) { // others can read it, the disk is full, ...
-  std::println("garage.code: {}", e.what());
-  return 1;
+int main() {
+  std::string file = "garage.code";
+  try {
+    file = secrets::path_for("garage", "garage.code"); // the same place from every folder
+    const auto code = secrets::read_or_make(
+        file, new_code, [&] { std::println("I made a new code. It is kept in {}", file); });
+    std::println("Type this into the app on your phone: {}", code.text());
+  } catch (const failure& e) { // others can read it, the disk is full, ...
+    std::println("{}: {}", file, e.what());
+    return 1;
+  }
 }

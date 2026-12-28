@@ -47,19 +47,30 @@ cryptographer. The wishes are Claude's, from the examples; the PC lead chose amo
 - **2. A secret is made under a drawn name, for its user alone, and gets its own name when
   it is whole and on the disk.** The name never takes the place of another file, so two
   programs that start at once end with one secret. The folder goes to the disk before the
-  call returns: a program may lock its only backup with the key at once. When the system
-  cannot promise that, the program is told (`perhaps_lost`).
-- **3. The rights are looked at after the file is made and before the secret is drawn.** A
-  stick with FAT is refused with no secret made.
-- **4. A secret that others can read or change stops the program.** So does one that is
-  another user's. The administrator is no other, as that one can read everything. The
-  message has the command that mends it, and the way for a container's secret, which is
-  open to all on purpose: `secrets::read`, which only tells. The price: a backup that was
-  restored with ordinary rights does not work until somebody acts. Where the system does
-  not say who can read a file, the program goes on.
+  call returns: a program may lock its only backup with the key at once. So it does when a
+  secret is only read, as another program may have made it a moment ago. When the system
+  cannot promise that, the program is told (`perhaps_lost`). What an ended program left
+  under a drawn name is removed by a later call, once it is a minute old.
+- **3. The rights are looked at on an empty file, before the secret is drawn.** A stick
+  with FAT is refused with no secret made. That file is removed again before a person is
+  asked, who may end the program there.
+- **4. A secret that others can read, change or exchange stops the program.** So does one
+  that is another user's, or in a folder where others may take it away. The folders above
+  are not looked at, and the README says so. The administrator is no other, as that one
+  can read everything. A message has a command only where one thing is right in every such
+  case, and names `secrets::read`, which only tells, where it may be meant so, as in a
+  container. The price: a backup that was restored with ordinary rights does not work
+  until somebody acts. Where the system does not say who can read a file, the program goes
+  on.
 - **5. What is there is never written over but by `replace`,** an empty file included.
 - **6. A passphrase is asked for without showing it, or not at all.** What is too long,
   has several lines or is no text is refused, never cut. A new one is asked twice.
+- **6a. The likeliest loss is a second secret somewhere else,** made without a word
+  because the program was started in another folder. So `path_for` gives one place for
+  each user and program, and `read_or_make` can say that it made something new.
+- **6b. `lock` answers "another has it" and nothing else that way;** every other reason is
+  thrown. On Windows it is a file of ours that stays, since one that goes away with the
+  lock could be a user's own, or be gone while the next program opens it.
 - **7. BLAKE2b (RFC 7693) and Argon2id (RFC 9106) join decision 0045's set.** Argon2id
   takes its memory from the caller, says how much it needs, and computes its lanes one
   after the other. Its first half does not depend on the passphrase in where it reads; the

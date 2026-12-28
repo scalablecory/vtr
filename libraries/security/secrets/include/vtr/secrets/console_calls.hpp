@@ -33,10 +33,12 @@ concept console_calls = requires(C& calls, std::string_view text) {
   { calls.hide() } -> std::same_as<bool>;
   { calls.show() } noexcept; // the terminal as it was before hide()
   { calls.read() } -> std::same_as<typed>;
-  { calls.waiting() } -> std::same_as<bool>; // whether something was typed that nobody read yet
-  { calls.forget() };                        // and throws it away
-  { calls.say(text) };                       // to the person, not to the program's output
-  { calls.interrupt() };                     // what Ctrl-C does to a program
+  // Whether something was typed that nobody read yet, or comes within some 50 ms: a paste over a
+  // slow line comes in pieces.
+  { calls.waiting() } -> std::same_as<bool>;
+  { calls.forget() };    // and throws it away
+  { calls.say(text) };   // to the person, not to the program's output
+  { calls.interrupt() }; // what Ctrl-C does to a program
 };
 
 namespace console_steps {
@@ -134,8 +136,11 @@ std::optional<bytes> typed_line(C& calls, std::string_view prompt) {
         words.add(next.value);
     }
   } catch (const invalid_argument&) {
-    // The rest of it must not become the answer to the next question, or a command of the shell.
+    // The rest of it must not become the answer to the next question, or a command of the shell. It
+    // may still be coming, but not for ever: a key may be stuck.
     calls.forget();
+    for (int pieces = 0; pieces < 200 && calls.waiting(); ++pieces)
+      calls.forget();
     calls.say("\n");
     throw;
   }

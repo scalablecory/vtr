@@ -2,8 +2,10 @@
 // at a console that shows nowhere. The steps between them are tested over made-up ones, in secrets'
 // tests. What a full disk and one with FAT do is not tried here: neither can be made without
 // changing the computer.
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -225,14 +227,127 @@ TEST_CASE("secrets windows: it is replaced while somebody reads it for a moment"
   CHECK_EQ(secrets::read(path)->content.text(), "new");
 }
 
-TEST_CASE("secrets windows: one at a time has the lock, and it ends with it") {
+TEST_CASE("secrets windows: it is read though somebody has it to themselves for a moment") {
   const directory at;
+  const std::string path = at / u8"a.key";
+  const std::string first = read_or_make(path);
+  const HANDLE alone = ::CreateFileW((at.path / "a.key").c_str(), GENERIC_READ, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+  REQUIRE(alone != INVALID_HANDLE_VALUE);
+  const std::jthread ends([&] {
+    ::Sleep(100);
+    (void)::CloseHandle(alone);
+  });
+  CHECK(read_or_make(path) == first);
+}
+
+TEST_CASE("secrets windows: a link leads to the file, and stays") {
+  const auto make_link = [](const directory& in) {
+    constexpr DWORD without_rights = 2; // SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
+    return ::CreateSymbolicLinkW((in.path / "link").c_str(), L"r\u00e9el.key", without_rights) != 0;
+  };
+  bool may = false;
+  {
+    const directory trial;
+    may = make_link(trial);
+  }
+  if (!may)
+    SKIP("this Windows lets no user make a link");
+  const directory at;
+  const std::string real = at / u8"r\u00e9el.key", link = at / u8"link";
+  secrets::make(real, bytes_of("old"));
+  REQUIRE(make_link(at));
+  CHECK_EQ(read_or_make(link), "old");
+  secrets::replace(link, bytes_of("new"));
+  CHECK_EQ(secrets::read(real)->content.text(), "new");
+  CHECK(std::filesystem::is_symlink(at.path / "link"));
+  CHECK(refusal_of([&] { secrets::make(link, bytes_of("x")); }) == error::already_there);
+  REQUIRE(std::filesystem::remove(at.path / L"r\u00e9el.key"));
+  CHECK(refusal_of([&] { (void)read_or_make(link); }) == error::cannot_read);
+  CHECK(refusal_of([&] { secrets::replace(link, bytes_of("x")); }) == error::cannot_write);
+  CHECK_EQ(at.files(), 1u);
+}
+
+TEST_CASE("secrets windows: a folder where others may take the file away is refused") {
+  const directory at;
+  const std::string path = at / u8"in/a.key";
+  REQUIRE(std::filesystem::create_directory(at.path / "in"));
+  const std::string first = read_or_make(path);
+  // 0x40: the right to delete what is in the folder; WD: to change the list.
+  for (const wchar_t* const open :
+       {L"D:P(A;OICI;FA;;;OW)(A;;0x40;;;BU)", L"D:P(A;OICI;FA;;;OW)(A;;WD;;;BU)"}) {
+    REQUIRE(set_rights(at, L"in", open));
+    CHECK(refusal_of([&] { (void)read_or_make(path); }) == error::folder_is_open);
+    CHECK(refusal_of([&] { (void)read_or_make(at / u8"in/b.key"); }) == error::folder_is_open);
+    CHECK(secrets::read(path)->others_can_write == known::yes);
+  }
+  // To list it and to add a file takes nothing away.
+  REQUIRE(set_rights(at, L"in", L"D:P(A;OICI;FA;;;OW)(A;;0x120003;;;BU)"));
+  CHECK(read_or_make(path) == first);
+}
+
+TEST_CASE("secrets windows: the longest names and paths are no trouble, and longer ones are told") {
+  const directory at;
+  const std::size_t folder = at.path.wstring().size() + 1;
+  for (const std::size_t whole : {std::size_t{238}, std::size_t{239}, std::size_t{259}}) {
+    const std::string path = at / std::u8string(whole - folder, u8'n');
+    const std::string one = read_or_make(path);
+    CHECK(read_or_make(path) == one);
+  }
+  CHECK_EQ(at.files(), 3u);
+  for (const std::size_t size : {std::size_t{260} - folder, std::size_t{256}}) {
+    const std::string path = at / std::u8string(size, u8'n');
+    CHECK(refusal_of([&] { (void)read_or_make(path); }) == error::name_too_long);
+    CHECK(refusal_of([&] { secrets::replace(path, bytes_of("x")); }) == error::name_too_long);
+  }
+  CHECK_EQ(at.files(), 3u);
+}
+
+TEST_CASE("secrets windows: what an ended program left is removed a minute later") {
+  const directory at;
+  const std::string path = at / u8"a.key";
+  const std::string first = read_or_make(path);
+  const auto leave = [&](const char* name, bool old) {
+    std::ofstream(at.path / name) << "live";
+    if (old)
+      std::filesystem::last_write_time(
+          at.path / name, std::filesystem::file_time_type::clock::now() - std::chrono::minutes(2));
+  };
+  leave("a.key.0123456789abcdef.new", true);
+  leave("a.key.fedcba9876543210.new", false); // it may be another program's, made just now
+  leave("a.key.mine.new", true);
+  leave("b.key.0123456789abcdef.new", true);
+  CHECK(read_or_make(path) == first);
+  CHECK_EQ(at.files(), 4u);
+  CHECK(!std::filesystem::exists(at.path / "a.key.0123456789abcdef.new"));
+}
+
+TEST_CASE("secrets windows: a program's place is in its user's folder, and is made") {
+  const directory at;
+  std::wstring before(32768, L'\0');
+  before.resize(::GetEnvironmentVariableW(L"LOCALAPPDATA", before.data(), 32768));
+  (void)::SetEnvironmentVariableW(L"LOCALAPPDATA", at.path.c_str());
+  CHECK_EQ(secrets::path_for("T\xc3\xbcr", "garage.code"), at / u8"T\u00fcr" + "\\garage.code");
+  (void)read_or_make(secrets::path_for("T\xc3\xbcr", "garage.code"));
+  CHECK(std::filesystem::exists(at.path / L"T\u00fcr" / "garage.code"));
+  (void)::SetEnvironmentVariableW(L"LOCALAPPDATA", (at.path / "no").c_str());
+  CHECK(refusal_of([] { (void)secrets::path_for("a", "b"); }) == error::cannot_write);
+  for (const wchar_t* const no : {L"relative", L"", L"C:x"}) {
+    (void)::SetEnvironmentVariableW(L"LOCALAPPDATA", no);
+    CHECK(refusal_of([] { (void)secrets::path_for("a", "b"); }) == error::no_place);
+  }
+  (void)::SetEnvironmentVariableW(L"LOCALAPPDATA", before.c_str());
+}
+
+TEST_CASE("secrets windows: one at a time has the lock, and it ends with it") {
+  const directory at, elsewhere;
   const std::string path = at / u8"a.key";
   {
     const auto first = secrets::lock(path);
     CHECK(first.has_value());
     CHECK(!secrets::lock(path).has_value());
-    CHECK(secrets::lock(at / u8"b.key").has_value());
+    CHECK(!secrets::lock(at / u8"b.key").has_value()); // one for all files of a folder
+    CHECK(secrets::lock(elsewhere / u8"a.key").has_value());
   }
   {
     auto again = secrets::lock(path);
@@ -242,8 +357,27 @@ TEST_CASE("secrets windows: one at a time has the lock, and it ends with it") {
     CHECK(!secrets::lock(path).has_value());
   }
   CHECK(secrets::lock(path).has_value());
-  CHECK(secrets::lock(at / u8"nowhere/a.key").has_value());
-  CHECK_EQ(at.files(), 0u);
+  CHECK_EQ(at.files(), 1u); // the lock's own, which stays
+}
+
+TEST_CASE("secrets windows: the lock leaves the files beside it as they are") {
+  const directory at;
+  for (const char* const name : {"a.key", "a.key.lock"})
+    std::ofstream(at.path / name) << "mine";
+  {
+    const auto held = secrets::lock(at / u8"a.key");
+  }
+  CHECK_EQ(at.files(), 3u);
+  CHECK_EQ(std::filesystem::file_size(at.path / "a.key.lock"), 4u);
+}
+
+TEST_CASE("secrets windows: where there can be no lock, nobody is told that it is taken") {
+  const directory at;
+  CHECK(refusal_of([&] { (void)secrets::lock(at / u8"nowhere/a.key"); }) == error::cannot_lock);
+  // A folder has the name of the lock's file, which Windows denies as it does where this program
+  // may make none.
+  std::filesystem::create_directory(at.path / ".vtr-secrets-lock");
+  CHECK(refusal_of([&] { (void)secrets::lock(at / u8"a.key"); }) == error::cannot_lock);
 }
 
 namespace {
@@ -252,6 +386,17 @@ namespace {
 // nothing else. The status says what became of it.
 int asks(std::wstring_view what) {
   try {
+    if (what == L"--asks-two") { // threads
+      std::atomic<int> right = 0;
+      {
+        const auto ask = [&] {
+          const auto words = secrets::ask_passphrase("Words: ");
+          right += words.text() == "first" || words.text() == "second";
+        };
+        const std::jthread one(ask), other(ask);
+      }
+      return right == 2 ? 10 : 11;
+    }
     if (what == L"--asks-new")
       return secrets::ask_new_passphrase("New: ").text() == "words" ? 10 : 11;
     const secrets::bytes words = secrets::ask_passphrase("Words: ");
@@ -336,12 +481,20 @@ ended at_console(std::wstring what, const std::vector<std::string>& parts) {
   });
   if (started) {
     int typed = 0;
-    for (const std::string& part : parts) {
+    for (std::string_view part : parts) {
       for (int i = 0; i < 1000 && asked_for.load() <= typed; ++i)
         ::Sleep(10);
       ++typed;
-      DWORD done = 0;
-      (void)::WriteFile(keys.write, part.data(), static_cast<DWORD>(part.size()), &done, nullptr);
+      // A '~' is a gap of 5 ms, as in a paste over a line that is not here.
+      while (!part.empty()) {
+        const std::string_view piece = part.substr(0, part.find('~'));
+        DWORD done = 0;
+        (void)::WriteFile(keys.write, piece.data(), static_cast<DWORD>(piece.size()), &done,
+                          nullptr);
+        part.remove_prefix(std::min(part.size(), piece.size() + 1));
+        if (!part.empty())
+          ::Sleep(5);
+      }
     }
     if (::WaitForSingleObject(child.hProcess, 15'000) != WAIT_OBJECT_0)
       (void)::TerminateProcess(child.hProcess, 99);
@@ -370,6 +523,14 @@ TEST_CASE("secrets windows: a passphrase is typed at the console and not shown")
 TEST_CASE("secrets windows: Ctrl-C ends the program, and several lines are no answer") {
   CHECK_EQ(at_console(L"--asks", {"half\x03"}).status, 0xc000013au); // STATUS_CONTROL_C_EXIT
   CHECK_EQ(at_console(L"--asks", {"one\rtwo\rthree\r"}).status, 12u);
+  CHECK_EQ(at_console(L"--asks", {"one\r~two\r~three\r"}).status, 12u);
+}
+
+TEST_CASE("secrets windows: two threads ask one after the other, and nothing shows") {
+  const ended all = at_console(L"--asks-two", {"first\r", "second\r"});
+  CHECK_EQ(all.status, 10u);
+  CHECK(all.screen.find("first") == std::string::npos);
+  CHECK(all.screen.find("second") == std::string::npos);
 }
 
 TEST_CASE("secrets windows: a new passphrase is typed twice") {
