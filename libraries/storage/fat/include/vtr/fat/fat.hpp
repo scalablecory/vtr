@@ -147,6 +147,10 @@ struct entry_record {
   short_name sname{};
   std::uint8_t attributes = 0;
   std::uint8_t nt_flags = 0;
+  // Only on a volume of mount_from_copies(): a sector of its directory before this entry is lost,
+  // or one of a directory above. The directory may have ended there, and what lies behind the end
+  // was deleted, by whoever wrote on the volume: **the bytes can be those of another file.**
+  bool may_be_deleted = false;
   std::uint32_t size = 0;
   std::uint32_t first_cluster = 0;
   std::uint16_t write_date = 0, write_time = 0;
@@ -172,8 +176,9 @@ struct file {
   std::uint8_t attributes = 0;
   slot_pos entry{}; // its short entry; lba 0 for the root directory
   bool root = false;
-  bool writable = true;    // open_mode::write, and the entry is not marked read-only
-  std::uint16_t mount = 0; // which mount of its volume it belongs to: no other takes it
+  bool writable = true;        // open_mode::write, and the entry is not marked read-only
+  std::uint16_t mount = 0;     // which mount of its volume it belongs to: no other takes it
+  bool may_be_deleted = false; // as entry_record says it
   // The cluster at `cached_index` of the chain (0 if none yet): sequential access walks
   // on from it.
   std::uint32_t cached_index = 0, cached_cluster = 0;
@@ -187,7 +192,8 @@ struct dir_cursor {
   std::uint32_t cluster = 0; // current cluster (chains)
   std::uint64_t index = 0;   // next slot's index in the directory
   bool done = false;
-  bool of_file = false; // list() was given a file, no directory: next() fails with not_dir
+  bool of_file = false;        // list() was given a file, no directory: next() fails with not_dir
+  bool may_be_deleted = false; // of each entry from here on (entry_record)
   // The lost sectors that next() has passed over, on a volume of mount_from_copies(): at the end,
   // more than 0 says that names may be missing.
   std::uint32_t damaged = 0;
@@ -455,6 +461,7 @@ public:
     c.first_cluster = dir.root && l_.type == fat_type::fat32 ? l_.root_cluster : dir.first_cluster;
     c.cluster = c.first_cluster;
     c.of_file = !dir.is_dir();
+    c.may_be_deleted = dir.may_be_deleted;
     c.mount = dir.mount;
     return c;
   }

@@ -506,7 +506,8 @@ auto basic_drive<D, System, Clock>::tidy(std::string_view path, bool& there) -> 
       co_return volume_error::invalid_name;
     bool is_the_file = false;
     if (!there || **size == 0) {
-      const auto whole = co_await is_whole(beside, **found);
+      const auto file = co_await open_file(beside);
+      const auto whole = co_await is_whole(file, **found);
       if (!whole)
         co_return whole.error();
       is_the_file = *whole;
@@ -625,7 +626,8 @@ auto basic_drive<D, System, Clock>::whole_file(std::string_view path, std::size_
         longer = true;
         continue;
       }
-      const auto whole = co_await is_whole(from, **found);
+      const auto file = co_await open_file(from);
+      const auto whole = co_await is_whole(file, **found);
       if (!whole)
         co_return std::unexpected(whole.error());
       if (*whole)
@@ -722,12 +724,34 @@ auto basic_drive<D, System, Clock>::list_into(std::string_view path, std::size_t
       out.is_a_part();
       continue;
     }
+    bool left_by_keep = false;
+    if (by_copies_ != nullptr)
+      left_by_keep = co_await (this->*by_copies_->is_left_by_keep)(one);
     if (!out.add({.name = one.name_view(),
                   .size = one.is_dir() ? 0 : one.size,
                   .changed = detail::date_of(System::time_of(one)),
-                  .is_directory = one.is_dir()}))
+                  .is_directory = one.is_dir(),
+                  .may_be_deleted = one.may_be_deleted,
+                  .left_by_keep = left_by_keep}))
       co_return cause::no_memory();
   }
+}
+
+// Whether a cut in keep() left this file: it has the bytes that its name tells of, or nobody can
+// read it.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::is_left_by_keep(const typename System::entry_info& one)
+    -> task<bool> {
+  const std::string_view name = one.name_view();
+  if (one.is_dir() || name.size() <= detail::beside_bytes)
+    co_return false;
+  const auto checksum =
+      detail::checksum_beside(name, name.substr(0, name.size() - detail::beside_bytes),
+                              [this](char16_t unit) { return volume_.capital(unit); });
+  if (!checksum)
+    co_return false;
+  const auto whole = co_await is_whole(volume_.handle(one), *checksum);
+  co_return !whole || *whole;
 }
 
 // The directory at `path`, or nothing when there is none.
@@ -826,11 +850,10 @@ auto basic_drive<D, System, Clock>::find_beside(std::string_view path, unsigned 
   }
 }
 
-// Whether the file's bytes have that checksum. A file that is damaged has not.
+// Whether the bytes of the file that was opened have that checksum. One that is damaged has not.
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::is_whole(std::string_view beside, std::uint32_t checksum)
-    -> task<step_result<bool>> {
-  auto file = co_await open_file(beside);
+auto basic_drive<D, System, Clock>::is_whole(step_result<typename System::file> file,
+                                             std::uint32_t checksum) -> task<step_result<bool>> {
   if (!file)
     co_return std::unexpected(file.error());
   std::uint32_t state = crc32_init;

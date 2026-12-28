@@ -115,6 +115,7 @@ file volume<D, CacheSectors>::to_file(const entry_record& e) const noexcept {
     f.size = f.valid = max_dir_bytes;
   f.slots = e.slots;
   f.slot_count = e.slot_count;
+  f.may_be_deleted = e.may_be_deleted;
   f.mount = mount_number_;
   return f;
 }
@@ -277,6 +278,7 @@ task<result<void>> volume<D, CacheSectors>::search(const file& dir, wanted& what
     kind mk = kind::dir;
     const step st = scan_step(c, s, m, mk);
     if (st == step::ok) {
+      out.may_be_deleted = c.dir.may_be_deleted;
       if (what.named != nullptr)
         what.named->name_size = name_of(s.buf, what.named->name);
       co_return result<void>{};
@@ -317,6 +319,7 @@ task<result<void>> volume<D, CacheSectors>::pass_over(dir_cursor& c, kind of) {
   if (same) {
     c.index = (c.index | (ss_ / 32 - 1)) + 1;
     c.done = of != kind::dir;
+    c.dir.may_be_deleted = true; // the end mark may have been in it
   }
   co_return same;
 }

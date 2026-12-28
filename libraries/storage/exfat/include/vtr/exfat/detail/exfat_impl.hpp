@@ -142,12 +142,19 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
   root_.mount = mount_number_;
   root_.attributes = attr::directory;
   root_.first_cluster = l_.root_cluster;
-  auto n = co_await chain_length(l_.root_cluster);
-  // To save files it is as long as it may be: a scan ends at the end mark, or where it needs the
-  // sector of the FAT that is lost, and then says so (load_or_pass()).
-  if (!n && n.error() == error::io && pass_over_ != nullptr)
-    n = static_cast<std::uint32_t>(
-        std::min<std::uint64_t>(max_dir_bytes >> l_.cluster_shift, l_.cluster_count));
+  result<std::uint32_t> n = std::uint32_t{0};
+  for (unsigned reads = 0; reads < 3; ++reads) {
+    // To save files it is as long as it may be: a scan ends at the end mark, or where it needs the
+    // sector of the FAT that is lost, and then says so (load_or_pass()). Not after one read that
+    // failed once: a root without an end mark would then seem to be damaged.
+    if (reads == 2)
+      n = static_cast<std::uint32_t>(
+          std::min<std::uint64_t>(max_dir_bytes >> l_.cluster_shift, l_.cluster_count));
+    else
+      n = co_await chain_length(l_.root_cluster);
+    if (n || n.error() != error::io || pass_over_ == nullptr)
+      break;
+  }
   if (!n)
     co_return std::unexpected(n.error());
   if (std::uint64_t{*n} << l_.cluster_shift > max_dir_bytes)
@@ -406,6 +413,7 @@ task<result<void>> volume<D, CacheSectors>::next(dir_cursor& c, entry_info& out)
     case step::ok:
       c.damaged += s.bad_sets;
       out.name_size = name_of(s.buf, out.name);
+      out.may_be_deleted = c.dir.may_be_deleted;
       co_return result<void>{};
     default:
       c.damaged += s.bad_sets;

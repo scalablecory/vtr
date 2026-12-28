@@ -71,7 +71,9 @@ public:
 
   task<void> open(drive::open_options how = {});
   // Only for a person who wants to save what is left on a failing card: to be read only, also what
-  // an old copy says. **A file's bytes can be another's then** (drive.hpp).
+  // an old copy says. **A file's bytes can be another's then** (drive.hpp). When the disk has one
+  // of each kind and a lost sector hides whether one of them has the options::ours file, it takes
+  // the other when that has it, and else the damaged one.
   task<void> open_from_copies();
   task<void> close();
   // No call may be running (it panics).
@@ -185,6 +187,12 @@ private:
   }
   // Then: the one with the program's file.
   [[gnu::noinline]] task<kind> choose_ours();
+  // The same for open_from_copies(), where a volume may have lost the sector that would tell: the
+  // one that has the file, or else the only one that may have it.
+  [[gnu::noinline]] task<kind> choose_damaged();
+  // Whether the drive's volume has the program's file, or nothing when that is lost. Closes it.
+  template <class Drive>
+  [[gnu::noinline]] task<std::optional<bool>> has_ours(Drive& on);
   // For a call: a drive that was held open on another medium is open again, on this one.
   [[gnu::noinline]] task<kind> pick(bool goes_on);
   // Which one to format.

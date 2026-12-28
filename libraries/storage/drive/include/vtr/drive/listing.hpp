@@ -19,12 +19,29 @@
 
 namespace vtr::drive {
 
+namespace detail {
+inline constexpr std::size_t beside_bytes = 13; // ".1A2B3C4D.new", what keep() adds to a name
+} // namespace detail
+
 // One of them. The name is in the listing's memory.
 struct entry {
   std::string_view name; // UTF-8, without the directory
   std::uint64_t size = 0;
   date_time changed;
   bool is_directory = false;
+  // The two that only the list of a drive has that is open by open_from_copies().
+  // The card has lost the place where it says where the list of files ends, or a directory above
+  // has. So this may be a file that somebody deleted, and **its bytes can be another file's.** Show
+  // it apart from the others.
+  bool may_be_deleted = false;
+  // A cut in a keep() left it beside the name that it was to have: own_name(). load() of that name
+  // gives what counts of the two, or says that it cannot be read.
+  bool left_by_keep = false;
+
+  // The name to load it by, and to save it under.
+  [[nodiscard]] std::string_view own_name() const noexcept {
+    return left_by_keep ? name.substr(0, name.size() - detail::beside_bytes) : name;
+  }
 };
 
 // In the order in which the directory has them, which is any. To sort:

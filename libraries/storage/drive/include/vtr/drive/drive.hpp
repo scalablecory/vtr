@@ -385,7 +385,8 @@ public:
   // not there. The list is in memory of its own (listing.hpp). A file that a cut in a keep() left
   // beside its name is in it under the name that it has. An entry whose name cannot be a part of a
   // path (a "/" in it, a damaged one) is left out, and is_whole() is false. Writes nothing on a
-  // closed drive.
+  // closed drive. After open_from_copies(), to save the files, each says own_name(), the name to
+  // load and to save it by, and whether it may_be_deleted.
   task<listing> list(std::string_view path, list_options how = {});
 
   // Makes a directory, and those above it that are missing; does nothing when it is there. It is
@@ -472,7 +473,7 @@ private:
   static constexpr int tries = 5;                 // to get one change safe
   static constexpr std::size_t work_bytes = 4096; // after the volume's sectors:
   static constexpr std::size_t name_bytes = 1024; // the path of a file beside, then a buffer
-  static constexpr std::size_t suffix_bytes = 13; // ".1A2B3C4D.new"
+  static constexpr std::size_t suffix_bytes = detail::beside_bytes;
   // Files beside one name: keep() leaves one or two, whatever cuts it. More are `corrupt`, since
   // each costs a look through the directory, and a stranger's may be full of them.
   static constexpr unsigned most_beside = 8;
@@ -515,8 +516,12 @@ private:
     task<cause> (basic_drive::*sends)();
   };
   static const writer to_write; // repair_volume(), take_unsafe(), send_again()
-  using copy_mounter = task<std::expected<void, volume_error>> (*)(volume_type&, window_type&,
-                                                                   std::span<std::byte>);
+  struct copy_reader {          // and what only a drive that reads by copies does
+    task<std::expected<void, volume_error>> (*mounts)(volume_type&, window_type&,
+                                                      std::span<std::byte>);
+    task<bool> (basic_drive::*is_left_by_keep)(const typename System::entry_info&);
+  };
+  static const copy_reader the_copies;
   // begin(): without `writes` the call only reads, and ends with end_reading(), else with end().
   // `goes_on` for a call that belongs to the medium that was open, by the calls before it or by a
   // name that may be of it: it is not to go on with another one.
@@ -577,6 +582,7 @@ private:
   template <class Other>
   [[gnu::noinline]] task<bool> count_copies(volumes_there& out_there, std::uint64_t first,
                                             std::uint64_t count);
+  [[gnu::noinline]] task<bool> another_begins(window_type& on);
   [[gnu::noinline]] task<bool> find_other_owner();
 
   // erase_impl.hpp
@@ -662,8 +668,9 @@ private:
   [[gnu::noinline]] task<step_result<bool>> is_there(std::string_view path);
   [[gnu::noinline]] task<step_result<std::optional<std::uint32_t>>>
   find_beside(std::string_view path, unsigned number);
-  [[gnu::noinline]] task<step_result<bool>> is_whole(std::string_view beside,
+  [[gnu::noinline]] task<step_result<bool>> is_whole(step_result<typename System::file> file,
                                                      std::uint32_t checksum);
+  [[gnu::noinline]] task<bool> is_left_by_keep(const typename System::entry_info& one);
   std::string_view name_beside(std::string_view path, std::uint32_t checksum) const noexcept;
 
   window_type window_;
@@ -688,8 +695,8 @@ private:
   bool only_to_read_ = false; // open() could not repair the volume, and opened it so
   bool read_copy_ = false;    // reads_copy() of the volume that was open last, or was refused
   // The call that runs, or that opened the drive, reads by copies: how. drop() ends it.
-  copy_mounter by_copies_ = nullptr;
-  const writer* writer_ = nullptr; // &to_write, once a call wrote
+  const copy_reader* by_copies_ = nullptr; // &the_copies, or none
+  const writer* writer_ = nullptr;         // &to_write, once a call wrote
   // What the medium that seen_ names may have lost of the volume unsafe_of_ (System::number_of):
   // look_at_medium().
   std::array<std::uint64_t, most_unsafe> unsafe_{};

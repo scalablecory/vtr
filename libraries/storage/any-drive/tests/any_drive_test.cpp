@@ -395,6 +395,84 @@ TEST_CASE("a card without its first block is read, and mended by the name of tha
   }
 }
 
+// The root directory's sector of one volume is lost, so nobody can say whether it has the program's
+// file. Who saves files gets the volume that has it, or the damaged one, and no other call guesses.
+TEST_CASE("beside a volume that has lost its directory the files are still read") {
+  constexpr std::string_view theirs = "/theirs";
+  const std::uint64_t fat_root = [] {
+    disk one = fat_disk(ours);
+    for (const auto& [at, bytes] : one.written)
+      for (std::size_t entry = 0; entry < disk::block_size; entry += 32)
+        if (std::memcmp(&bytes[entry], "GATE-7", 6) == 0)
+          return at;
+    return std::uint64_t{0};
+  }();
+  const std::uint64_t exfat_root = [] {
+    disk one = exfat_disk(ours);
+    for (const auto& [at, bytes] : one.written)
+      for (std::size_t entry = 0; entry < disk::block_size; entry += 32)
+        if (bytes[entry] == std::byte{0x85})
+          return at;
+    return std::uint64_t{0};
+  }();
+  REQUIRE(fat_root != 0 && exfat_root != 0);
+  for (const bool fat_is_lost : {false, true})
+    for (const bool other_has : {false, true}) {
+      const disk fat = fat_disk(fat_is_lost || other_has ? ours : theirs);
+      const disk exfat = exfat_disk(!fat_is_lost || other_has ? ours : theirs);
+      disk one = divided(std::array{part{fat_type, &fat}, part{exfat_type, &exfat}});
+      const disk before = one;
+      rig r(one);
+      r.in.lost = fat_is_lost ? 2048 + fat_root : 2048 + 4096 + exfat_root;
+      CHECK(!r.append("x").ok());
+      CHECK(!r.run(r.on.repair_from_copies()).ok());
+      REQUIRE(r.run(r.on.open_from_copies()).ok());
+      if (other_has)
+        CHECK(r.load() == "old\n");
+      else // it is said, and not that there is none
+        CHECK(!r.run(r.on.holds(ours)).ok());
+      CHECK(one == before);
+      CHECK_EQ(r.in.writes, 0u);
+    }
+}
+
+// The disk goes at any request of the choice: that is what the person is told, and nothing of a
+// partition that they should name.
+TEST_CASE("a disk that is pulled while open_from_copies() chooses is said to be gone") {
+  const disk fat = fat_disk("/theirs"), exfat = exfat_disk(ours);
+  disk one = divided(std::array{part{fat_type, &fat}, part{exfat_type, &exfat}});
+  unsigned pulled = 0;
+  for (unsigned at = 1;; ++at) {
+    rig r(one);
+    r.in.pull_at = at;
+    const auto opened = r.run(r.on.open_from_copies());
+    if (r.in.pull_at != 0)
+      break;
+    ++pulled;
+    CHECK(opened.is(drive_error::no_medium));
+    CHECK(!r.on.is_open());
+  }
+  CHECK(pulled > 10);
+}
+
+TEST_CASE("of two whole volumes open_from_copies() takes the one with the program's file") {
+  for (const bool exfat_has : {false, true})
+    for (const bool fat_has : {false, true}) {
+      const disk fat = fat_disk(fat_has ? ours : "/other.txt");
+      const disk exfat = exfat_disk(exfat_has ? ours : "/other.txt");
+      disk one = divided(std::array{part{fat_type, &fat}, part{exfat_type, &exfat}});
+      rig r(one);
+      const auto opened = r.run(r.on.open_from_copies());
+      if (exfat_has == fat_has) {
+        CHECK(opened.is(drive_error::which_partition));
+        CHECK(!r.on.is_open());
+      } else {
+        REQUIRE(opened.ok());
+        CHECK(r.load() == "old\n");
+      }
+    }
+}
+
 // Each repair reads both tables once. To be sure of the second one takes more, which can be minutes
 // on a slow card: a program that is switched on does not begin that, and a person's repair() does.
 TEST_CASE("a call does not prove the table of a large card by itself, and repair() does") {

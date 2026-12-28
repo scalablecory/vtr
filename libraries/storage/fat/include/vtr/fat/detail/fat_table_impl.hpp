@@ -156,6 +156,7 @@ task<result<void>> volume<D, CacheSectors, Letters>::pass_over(std::uint64_t lba
     behind.index = (place.index | (ss_ / 32 - 1)) + 1;
   }
   ++behind.damaged;
+  behind.may_be_deleted = true; // the end mark may have been in it
   // Read from the device, not from the cache: the boot sector that the mount took.
   const auto slot = co_await victim();
   if (!slot)

@@ -162,6 +162,7 @@ file volume<D, CacheSectors, Letters>::to_file(const entry_record& e) const noex
   f.size = e.is_dir() ? 0 : e.size;
   f.attributes = e.attributes;
   f.entry = e.where();
+  f.may_be_deleted = e.may_be_deleted;
   f.mount = mount_number_;
   return f;
 }
@@ -399,6 +400,7 @@ task<result<void>> volume<D, CacheSectors, Letters>::search(const file& dir, wan
       co_return std::unexpected(c.damaged != 0 ? error::io : error::not_found);
     if (!matches(s, what))
       continue;
+    out.may_be_deleted = c.may_be_deleted;
     if (what.named != nullptr)
       put_name(s, *what.named);
     co_return result<void>{};

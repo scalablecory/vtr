@@ -156,6 +156,10 @@ private:
 // A file or directory as its entry set says, all but the name.
 struct entry_record {
   std::uint16_t attributes = 0;
+  // Only on a volume of mount_from_copies(): a sector of its directory before this entry is lost,
+  // or one of a directory above. The directory may have ended there, and what lies behind the end
+  // was deleted, by whoever wrote on the volume: **the bytes can be those of another file.**
+  bool may_be_deleted = false;
   std::uint32_t first_cluster = 0;
   std::uint64_t size = 0;  // DataLength
   std::uint64_t valid = 0; // ValidDataLength
@@ -181,9 +185,10 @@ struct file {
   std::uint64_t size = 0, valid = 0;
   std::uint16_t attributes = 0;
   bool contiguous = false;
-  bool root = false;    // the root directory (no entry set; size from its chain)
-  bool system = false;  // the bitmap or the up-case table (no entry set)
-  bool writable = true; // open_mode::write, and the entry has no attr::read_only
+  bool root = false;           // the root directory (no entry set; size from its chain)
+  bool system = false;         // the bitmap or the up-case table (no entry set)
+  bool writable = true;        // open_mode::write, and the entry has no attr::read_only
+  bool may_be_deleted = false; // as entry_record says it
   std::uint32_t create_time = 0;
   set_places slots;
   std::uint8_t slot_count = 0;
@@ -194,7 +199,7 @@ struct file {
 };
 
 struct dir_cursor {
-  file dir;
+  file dir;                // its may_be_deleted: of each entry from here on
   std::uint64_t index = 0; // the next entry's index in the directory
   bool done = false;
   // The damaged entry sets that next() has passed over: at the end, more than 0 says that the

@@ -201,6 +201,114 @@ TEST_CASE("exfat lost: sector 0 and the root's first sector do not take the othe
   CHECK(d.media == of.bytes);
 }
 
+// Behind a directory's end lies what whoever wrote it left there, as files that were deleted, whose
+// clusters others have now. With the sector of the end lost nobody can tell them from files.
+TEST_CASE("exfat lost: a name behind a lost end says that it may be a deleted file's") {
+  disk d(small_blocks, false);
+  REQUIRE(format(d, {.sectors_per_cluster = 4}));
+  std::uint64_t first = 0;
+  std::vector<std::size_t> gone;
+  {
+    fs<> f(d);
+    REQUIRE(f.mount());
+    REQUIRE(f.mkdir("/d"));
+    for (const char* const path : {"/d/keep", "/d/old"})
+      REQUIRE(f.put(path, bytes_of(1)));
+    REQUIRE(f.mkdir("/d/sub"));
+    REQUIRE(f.put("/d/sub/in", bytes_of(2)));
+    for (const char* const path : {"/d/old", "/d/sub"}) {
+      const auto entry = f.stat(path);
+      REQUIRE(entry);
+      for (std::uint8_t part = 0; part < entry->slot_count; ++part)
+        gone.push_back(entry->slots[part].offset);
+    }
+    first = f.vol.geometry().cluster_sector(f.stat("/d")->first_cluster);
+    REQUIRE(f.unmount());
+  }
+  // The first sector full, the end in the second, and what was deleted once in the third.
+  std::byte* const at = &d.media[static_cast<std::size_t>(first) * 512];
+  std::copy_n(at, 512, at + 1024);
+  for (std::size_t slot = 0; slot < 512; slot += 32) {
+    const bool is_old = std::ranges::contains(gone, slot);
+    if (is_old || at[slot] == std::byte{0})
+      at[slot] = std::byte{0x05}; // a file's entry that is not in use
+    if (!is_old)
+      at[1024 + slot] = std::byte{0x05};
+  }
+  auto health = healthy(small_blocks);
+  d.dev.torn_blocks_fail(health);
+  fs<> f(d);
+  REQUIRE(f.mount({.read_only = true}));
+  CHECK(!f.stat("/d/old"));
+  CHECK_EQ(list(f, "/d").names, 1u);
+  f.vol.abandon();
+  health[static_cast<std::size_t>(first) + 1] = block_health::unreadable;
+  REQUIRE(f.mount_from_copies());
+  const auto dir = f.open("/d", {.write = false});
+  REQUIRE(dir);
+  CHECK(!dir->may_be_deleted);
+  exfat::dir_cursor place = f.vol.list(*dir);
+  for (const std::string_view name : {"keep", "old", "sub"}) {
+    const auto one = wait(d.dev, f.vol.next(place));
+    REQUIRE(one);
+    CHECK_EQ(one->name_view(), name);
+    CHECK_EQ(one->may_be_deleted, name != "keep");
+    const auto found = f.stat("/d/" + std::string(name));
+    REQUIRE(found);
+    CHECK_EQ(found->may_be_deleted, one->may_be_deleted);
+    CHECK_EQ(f.vol.handle(*one).may_be_deleted, one->may_be_deleted);
+  }
+  // Of a directory that may have been deleted, all.
+  const auto sub = f.open("/d/sub", {.write = false});
+  REQUIRE(sub);
+  place = f.vol.list(*sub);
+  const auto in = wait(d.dev, f.vol.next(place));
+  REQUIRE(in);
+  CHECK_EQ(in->name_view(), "in");
+  CHECK(in->may_be_deleted);
+  CHECK_EQ(place.damaged, 0u);
+  CHECK(f.stat("/d/sub/in")->may_be_deleted);
+}
+
+unsigned requests_until_failure = 0;
+void fail_that_one(device& on) {
+  if (requests_until_failure != 0 && --requests_until_failure == 0)
+    on.fail_next(1);
+}
+// A root that fills its clusters has no end mark: only the FAT says where it ends.
+TEST_CASE("exfat lost: a read that fails once in the mount does not make a full root longer") {
+  disk d(small_blocks, false);
+  REQUIRE(format(d, {.sectors_per_cluster = 1}));
+  {
+    fs<> f(d);
+    REQUIRE(f.mount());
+    REQUIRE(f.put("/a name of sixteen", bytes_of(0))); // 4 entries, 3 of the volume's, 3 files of 3
+    for (const char* const path : {"/1", "/2", "/3"})
+      REQUIRE(f.put(path, bytes_of(0)));
+    const std::uint64_t root = f.vol.geometry().cluster_sector(f.vol.geometry().root_cluster);
+    REQUIRE(f.unmount());
+    CHECK(d.media[static_cast<std::size_t>(root) * 512 + 512 - 32] != std::byte{0}); // it is full
+  }
+  unsigned failed = 0;
+  for (unsigned at = 1; at < 60; ++at) {
+    fs<> f(d);
+    requests_until_failure = at;
+    before_request = fail_that_one;
+    const auto mounted = f.mount_from_copies();
+    before_request = nullptr;
+    if (requests_until_failure != 0)
+      break;
+    ++failed;
+    REQUIRE(mounted);
+    const listing seen = list(f, "");
+    CHECK(seen.end == exfat::error::not_found);
+    CHECK_EQ(seen.names, 4u);
+    CHECK(f.stat("/nobody").error() == exfat::error::not_found);
+    f.vol.abandon();
+  }
+  CHECK(failed > 3);
+}
+
 TEST_CASE("exfat lost: another card is no directory that ends") {
   const card of = make(mid_blocks, {.sectors_per_cluster = 1}, "/pictures");
   const card other = make(mid_blocks, {.sectors_per_cluster = 1, .serial = 99}, "/pictures");

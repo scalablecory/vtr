@@ -228,6 +228,74 @@ TEST_CASE("fat lost directory: with its place lost in both FATs a directory ends
   CHECK_EQ(seen.names.size(), in_first);
 }
 
+// Behind a directory's end lies what whoever wrote it left there, as files that were deleted, whose
+// clusters others have now. With the sector of the end lost nobody can tell them from files.
+TEST_CASE("fat lost directory: a name behind a lost end says that it may be a deleted file's") {
+  disk d(fat32_blocks, false);
+  auto how = fat32_options();
+  how.sectors_per_cluster = 4;
+  how.type = fat::format_options::type_choice::automatic;
+  REQUIRE(format(d, how));
+  std::uint64_t first = 0;
+  std::vector<std::size_t> gone;
+  {
+    fs<> f(d);
+    REQUIRE(f.mount());
+    REQUIRE(f.mkdir("/D"));
+    for (const char* const path : {"/D/KEEP.JPG", "/D/OLD.JPG"})
+      REQUIRE(f.put(path, bytes_of(1)));
+    REQUIRE(f.mkdir("/D/SUB"));
+    REQUIRE(f.put("/D/SUB/IN.JPG", bytes_of(2)));
+    for (const char* const path : {"/D/OLD.JPG", "/D/SUB"})
+      gone.push_back(static_cast<std::size_t>(f.stat(path)->where().offset));
+    first = f.vol.geometry().cluster_sector(f.stat("/D")->first_cluster);
+    REQUIRE(f.unmount());
+  }
+  // The first sector full, the end in the second, and what was deleted once in the third.
+  std::byte* const at = &d.media[static_cast<std::size_t>(first) * 512];
+  std::copy_n(at, 512, at + 1024);
+  for (std::size_t slot = 0; slot < 512; slot += 32) {
+    const bool is_old = std::ranges::contains(gone, slot);
+    if (is_old || at[slot] == std::byte{0})
+      at[slot] = std::byte{0xe5};
+    if (!is_old)
+      at[1024 + slot] = std::byte{0xe5};
+  }
+  std::vector<block::block_health> health(fat32_blocks, block::block_health::sound);
+  d.dev.torn_blocks_fail(health);
+  fs<> f(d);
+  REQUIRE(f.mount({.read_only = true}));
+  CHECK(!f.stat("/D/OLD.JPG"));
+  CHECK_EQ(list(f, "/D").names.size(), 1u);
+  f.vol.abandon();
+  health[static_cast<std::size_t>(first) + 1] = block::block_health::unreadable;
+  REQUIRE(f.mount_from_copies());
+  const auto dir = f.open("/D", {.write = false});
+  REQUIRE(dir);
+  CHECK(!dir->may_be_deleted);
+  fat::dir_cursor place = f.vol.list(*dir);
+  for (const std::string_view name : {"KEEP.JPG", "OLD.JPG", "SUB"}) {
+    const auto one = wait(d.dev, f.vol.next(place));
+    REQUIRE(one);
+    CHECK_EQ(one->name_view(), name);
+    CHECK_EQ(one->may_be_deleted, name != "KEEP.JPG");
+    const auto found = f.stat("/D/" + std::string(name));
+    REQUIRE(found);
+    CHECK_EQ(found->may_be_deleted, one->may_be_deleted);
+    CHECK_EQ(f.vol.handle(*one).may_be_deleted, one->may_be_deleted);
+  }
+  // Of a directory that may have been deleted, all.
+  const auto sub = f.open("/D/SUB", {.write = false});
+  REQUIRE(sub);
+  place = f.vol.list(*sub);
+  const auto in = wait(d.dev, f.vol.next(place));
+  REQUIRE(in);
+  CHECK_EQ(in->name_view(), "IN.JPG");
+  CHECK(in->may_be_deleted);
+  CHECK_EQ(place.damaged, 0u);
+  CHECK(f.stat("/D/SUB/IN.JPG")->may_be_deleted);
+}
+
 // The disk is gone, or another one is in its place: that is no directory with a hole in it.
 TEST_CASE("fat lost directory: nothing is passed over when the disk does not answer") {
   const card of = make(fat32_blocks, fat32_options(), "/pictures");

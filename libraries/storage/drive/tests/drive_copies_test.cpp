@@ -31,6 +31,10 @@ constexpr newcomer newcomers[] = {
     {"swap space", 2048, 4086, {"SWAPSPACE2", 10}},
     {"LVM", 2048, 512, {"LABELONE", 8}},
     {"NTFS", 2048, 0, {}},
+    // Where a volume begins it is seen anywhere in the first 16 MiB.
+    {"NTFS on a small card from the factory", 249, 0, {}},
+    {"NTFS at the last such block", 32767, 0, {}},
+    {"xfs behind 3 MiB", 6144, 0, {"XFSB", 4}},
 };
 
 std::vector<std::byte> taken_over(const newcomer& by, std::vector<std::byte> bytes) {
@@ -69,6 +73,30 @@ TEST_CASE("an old copy does not speak for a disk that is another system's now") 
     CHECK_EQ(r.in.changes(), 0u);
     CHECK(disk.one.bytes() == before);
   }
+}
+
+TEST_CASE("a repair by copies looks past lost blocks for a volume, and not past 64 KiB of them") {
+  const std::vector<std::byte> sound = made();
+  constexpr std::size_t at = 20'000; // free blocks of the old volume
+  const auto repaired = [](const std::vector<std::byte>& bytes, std::size_t from,
+                           std::size_t count) {
+    worn disk(bytes);
+    disk.lose(0);
+    for (std::size_t lba = from; lba < from + count; ++lba)
+      disk.lose(lba);
+    slot in;
+    in.put(disk.one);
+    test_drive on(in);
+    const auto done = run(in, on.repair_from_copies());
+    CHECK_EQ(in.writes != 0, done.ok());
+    CHECK(done.ok() || done.is(drive_error::copy_unproven));
+    return done.ok();
+  };
+  CHECK(repaired(sound, at, 1));
+  CHECK(repaired(sound, at, 200));  // no piece of 64 KiB whole
+  CHECK(!repaired(sound, at, 400)); // one is, and nobody knows what is there
+  const auto other = taken_over({"NTFS", at + 1, 0, {}}, sound);
+  CHECK(!repaired(other, at, 1));
 }
 
 // Something on the disk may be another's, and nothing shows whose it is. The program's own file is
@@ -293,6 +321,88 @@ TEST_CASE("an empty file is not given for one whose bytes may be in a lost secto
 }
 
 // It was the plug, and not the sector: FAT's first one of its table, and exFAT's of its map.
+// Who saves the files of a card gives each its own name, and says of each that is lost.
+TEST_CASE("the list of a card that is read by its copies says the name that a cut keep() was for") {
+  card one(made());
+  bare_volume v(one);
+  REQUIRE(v.mount());
+  v.put("/set.txt.CBF43926.new", "123456789"); // whole: the CRC-32's check value
+  v.put("/half.txt.CBF43926.new", "12345");    // the cut came before the end
+  v.put("/a.new", "123456789");
+  const auto place = run(v.dev, v.vol.stat("/set.txt.CBF43926.new"));
+  REQUIRE(place.value->has_value());
+  const std::uint64_t bytes_at = v.vol.geometry().cluster_sector((*place.value)->first_cluster);
+  REQUIRE(v.unmount());
+  const auto own_names = [](const drive::listing& in) {
+    std::vector<std::string> all;
+    for (const drive::entry& file : in) {
+      CHECK_EQ(file.left_by_keep, file.name != file.own_name());
+      CHECK(!file.may_be_deleted);
+      all.emplace_back(file.own_name());
+    }
+    std::ranges::sort(all);
+    return all;
+  };
+  const std::vector<std::string> as_saved{"a.new", "half.txt.CBF43926.new", "large.bin",
+                                          std::string(ours.substr(1)), "set.txt"};
+  const auto sorted = [](std::vector<std::string> names) {
+    std::ranges::sort(names);
+    return names;
+  };
+  worn after(v.bytes);
+  for (const bool is_lost : {false, true}) {
+    if (is_lost)
+      after.lose(static_cast<std::size_t>(bytes_at));
+    user<slot> r(after.one);
+    REQUIRE(run(r.in, r.on.open_from_copies()).ok());
+    const auto got = run(r.in, r.on.list("/"));
+    REQUIRE(got.ok());
+    CHECK(got.value->is_whole());
+    CHECK(own_names(*got.value) == sorted(as_saved));
+    std::vector<char> memory(100);
+    const auto text = run(r.in, r.on.load("/set.txt", std::span(memory)));
+    CHECK_EQ(text.ok(), !is_lost);
+    if (text.ok())
+      CHECK(text.value->value_or("") == "123456789");
+    else
+      CHECK(text.is(kit::system::error::io));
+  }
+  // Any other list has the names that are there.
+  user<slot> r(after.one);
+  const auto got = run(r.in, r.on.list("/"));
+  REQUIRE(got.ok());
+  for (const drive::entry& file : *got.value)
+    CHECK_EQ(file.own_name(), file.name);
+}
+
+TEST_CASE("a list says which files may be deleted ones, behind a lost sector") {
+  card one(made());
+  bare_volume v(one);
+  REQUIRE(v.mount());
+  for (char name[] = "/a file with a long name A.txt"; name[25] <= 'Z'; ++name[25])
+    v.put(name, "x");
+  const auto place = run(v.dev, v.vol.stat("/a file with a long name M.txt"));
+  REQUIRE(place.value->has_value());
+  const std::uint64_t lost = (*place.value)->slots[0].lba;
+  REQUIRE(v.unmount());
+  worn after(v.bytes);
+  after.lose(static_cast<std::size_t>(lost));
+  user<slot> r(after.one);
+  REQUIRE(run(r.in, r.on.open_from_copies()).ok());
+  const auto got = run(r.in, r.on.list("/"));
+  REQUIRE(got.ok());
+  CHECK(!got.value->is_whole());
+  unsigned certain = 0, doubtful = 0;
+  for (const drive::entry& file : *got.value) {
+    certain += !file.may_be_deleted;
+    doubtful += file.may_be_deleted;
+    if (file.name.starts_with("a file with"))
+      CHECK_EQ(file.may_be_deleted, file.name[24] > 'M');
+  }
+  CHECK(certain > 3);
+  CHECK(doubtful > 3);
+}
+
 TEST_CASE("a card whose repairs have failed is repaired by a later call, and another one at once") {
   card one(made());
   worn other(made(0, true, 77));

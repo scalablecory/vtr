@@ -423,6 +423,7 @@ task<result<void>> volume<D, CacheSectors, Letters>::next(dir_cursor& c, entry_i
       if (is_dot(s.e.sname))
         continue;
       put_name(s, out);
+      out.may_be_deleted = c.may_be_deleted;
       co_return result<void>{};
     default:
       co_return std::unexpected(error::not_found);
