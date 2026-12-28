@@ -264,7 +264,7 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   counted, timeouts, NAKs, arbitration, bus recovery, the receiver switch's pin order.
 - `rp2350_dma_test`: chaining, bus errors, aborts with RP2350-E5, SPI exchanges by DMA,
   the edge-capture ring.
-- `rp2350_i2s_test` (14 cases): the `i2s` contract suite over the models of the PIO and the
+- `rp2350_i2s_test` (15 cases): the `i2s` contract suite over the models of the PIO and the
   DMA, and what an ear on the wires hears, bit by bit: over random lateness, each width and
   rate, cancels, stops and bus errors at any moment.
 - `rp2350_tasks_test`: `gpio_bank` through the `gpio` contract suite, `timer_clock`, and

@@ -502,6 +502,86 @@ TEST_CASE("rp2350 i2s: the lease of a task that is gone stays until the chip has
   CHECK(!on.chip.dma.active());
 }
 
+namespace {
+// Three wires that a hand moves, with an ear on them. A bit has 4 cycles, and its data moves as
+// the bit clock falls (I2S specification, 3.1 and 3.2).
+struct hand_wires {
+  rp::testing::i2s_ear ear{16};
+  std::uint64_t at = 1000;
+  unsigned data_late = 0; // cycles after the fall at which data moves; the clock rises after 2
+  void bit(bool data, bool word) {
+    using wire = rp::testing::i2s_ear::wire;
+    ear.change(at, wire::bit_clock, false);
+    if (word != word_)
+      ear.change(at, wire::word_clock, word);
+    if (data != data_ && data_late < 2)
+      ear.change(at + data_late, wire::data, data);
+    ear.change(at + 2, wire::bit_clock, true);
+    if (data != data_ && data_late >= 2)
+      ear.change(at + data_late, wire::data, data);
+    data_ = data;
+    word_ = word;
+    at += 4;
+  }
+  // The word clock is `early` bits ahead of the samples: 1 in I2S.
+  void frame(std::uint32_t both, unsigned early = 1, unsigned bits = 32) {
+    for (unsigned n = 0; n < bits; ++n)
+      bit(((both >> (31 - n)) & 1u) != 0, (n + early) % 32 >= 16);
+  }
+  void low(bool word) {
+    ear.change(at, rp::testing::i2s_ear::wire::bit_clock, false);
+    ear.change(at, rp::testing::i2s_ear::wire::data, false);
+    ear.change(at, rp::testing::i2s_ear::wire::word_clock, word);
+  }
+
+private:
+  bool data_ = false, word_ = false;
+};
+} // namespace
+
+TEST_CASE("rp2350 i2s: the ear hears a right frame, and tells each fault that is on the wires") {
+  constexpr std::uint32_t sample_pair = 0x8001'7ffe;
+  const auto third = [](const hand_wires& on) {
+    return on.ear.frames.size() < 2 ? 0 : on.ear.frames[1].left | on.ear.frames[1].right >> 16;
+  };
+  hand_wires good;
+  for (int n = 0; n < 4; ++n)
+    good.frame(sample_pair);
+  CHECK_EQ(third(good), sample_pair);
+  CHECK_EQ(good.ear.faults(), 0u);
+  good.ear.look(good.at + 8); // the clock stood still for three bits, which is no stop yet
+  CHECK_EQ(good.ear.stops, 0u);
+  good.low(false);
+  good.ear.look(good.at + 40);
+  CHECK_EQ(good.ear.stops, 1u);
+  CHECK(good.ear.low_at_stop);
+
+  hand_wires left_high;
+  left_high.frame(sample_pair);
+  left_high.low(true); // the word clock: a constant voltage at the amplifier's input
+  left_high.ear.look(left_high.at + 40);
+  CHECK_EQ(left_high.ear.stops, 1u);
+  CHECK(!left_high.ear.low_at_stop);
+
+  hand_wires not_early; // the samples of the left-justified format
+  for (int n = 0; n < 4; ++n)
+    not_early.frame(sample_pair, 0);
+  CHECK(third(not_early) != sample_pair);
+
+  for (const unsigned late : {2u, 3u}) { // as the clock rises, and while it is high
+    hand_wires moves;
+    moves.data_late = late;
+    for (int n = 0; n < 4; ++n)
+      moves.frame(sample_pair);
+    CHECK(moves.ear.faults() != 0);
+  }
+  hand_wires short_slot;
+  short_slot.frame(sample_pair);
+  short_slot.frame(sample_pair, 1, 31);
+  short_slot.frame(sample_pair);
+  CHECK_EQ(short_slot.ear.odd_slots, 1u);
+}
+
 TEST_CASE("rp2350 i2s: what is another's is not taken") {
   bench on;
   rp::i2s_wiring wires{.sys_hz = sys_hz, .data_pin = 22, .clock_pin = 26};

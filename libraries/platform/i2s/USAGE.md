@@ -244,28 +244,26 @@ vtr::task<void> ring(auto& button, auto& lamp, i2s::output auto& sound,
   int silent_blocks = 0;
   bool enough = false;
   vtr::io::cancel_source over;
-  co_await vtr::when_all(i2s::play(
-                             sound, memory,
-                             [&](i2s::frames block) {
-                               silent_blocks = enough && one.silent() ? silent_blocks + 1 : 0;
-                               if (enough)
-                                 one.hush();
-                               for (i2s::stereo& frame : block) {
-                                 if (!enough && frames_left-- == 0) {
-                                   one.strike(how_loud);
-                                   lamp.toggle();
-                                   how_loud = std::min(how_loud / 4 * 5, loudest); // 2 dB more
-                                   frames_left = sound.frame_rate();               // one second
-                                 }
-                                 const std::int32_t sample = one.next();
-                                 frame = {sample, sample};
-                               }
-                               if (silent_blocks ==
-                                   2) // this one and the one that plays: nothing is cut off
-                                 over.request_cancel();
-                             },
-                             over.token()),
-                         press(button, enough));
+  const auto fill = [&](i2s::frames block) {
+    if (enough) {
+      silent_blocks = one.silent() ? silent_blocks + 1 : 0;
+      one.hush();
+    }
+    for (i2s::stereo& frame : block) {
+      if (!enough && frames_left == 0) {
+        one.strike(how_loud);
+        lamp.toggle();
+        how_loud = std::min(how_loud / 4 * 5, loudest); // 2 dB more
+        frames_left = sound.frame_rate();               // one second
+      }
+      --frames_left;
+      const std::int32_t sample = one.next();
+      frame = {sample, sample};
+    }
+    if (silent_blocks == 2) // this one and the one that plays, so nothing is cut off
+      over.request_cancel();
+  };
+  co_await vtr::when_all(i2s::play(sound, memory, fill, over.token()), press(button, enough));
 }
 
 // A press lights the lamp and begins the time; a second one puts it off.

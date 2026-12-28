@@ -154,7 +154,9 @@ and random lengths; a second write at 61-cycle steps around the end of the first
 behind a lease in whose buffer more stands; each width of a sample in seven slots; the
 rates; a cancel at 397-cycle steps; `stop()` at 211-cycle steps, with the wires low and
 the next start; the port destroyed; a bus error in each channel; memory that answers late;
-a task that is gone; pins and channels that are another's.
+a task that is gone; pins and channels that are another's. The ear is tried on wires that
+the test moves by hand: a right frame, samples a bit too early, data that moves with or
+after the rising edge, a short slot, and a clock that stops with a wire high.
 
 ## Equivalent mutants
 

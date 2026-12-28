@@ -83,8 +83,6 @@ private:
       longest = period_ > longest ? period_ : longest;
     }
     rose_ = cycle;
-    if (data_moved_ == cycle || word_moved_ == cycle)
-      ++moved_high; // at the edge itself: nobody knows which level was taken
     bits_ = bits_ << 1 | (data_ ? 1u : 0u);
     ++count_;
     if (known_ && word_ != side_)
@@ -94,8 +92,9 @@ private:
   }
   void fall(std::uint64_t cycle) noexcept {
     high_ = false;
-    if ((data_moved_ > rose_ && data_moved_ < cycle) ||
-        (word_moved_ > rose_ && word_moved_ < cycle))
+    // At the rising edge itself too: nobody knows which level was taken.
+    if (rose_ != 0 && ((data_moved_ >= rose_ && data_moved_ < cycle) ||
+                       (word_moved_ >= rose_ && word_moved_ < cycle)))
       ++moved_high;
   }
   // The word clock told one bit before it that the next sample is the other side's.
