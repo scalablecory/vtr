@@ -171,14 +171,14 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
   if constexpr (has_order)
     co_return co_await ask_in_turn(wanted, type, stop);
   const std::uint32_t flushes_before = flushes_;
+  question last;
   bool any_failure = false, asked = false;
   time::duration wait = cfg_.timeout;
   for (unsigned round = 0; round < cfg_.attempts && !stop.requested(); ++round) {
     for (std::size_t i = 0; i < server_count_ && !stop.requested(); ++i) {
-      const std::uint32_t flushes = flushes_;
-      auto r = co_await ask(servers_[i], wanted, type, wait, stop);
+      auto r = co_await ask(last, servers_[i], wanted, type, wait, stop);
       if (r.kind == outcome::answer) {
-        if (flushes == flushes_)
+        if (last.flushes == flushes_)
           store(wanted, type, r.answer);
         co_return r.answer;
       }
@@ -189,7 +189,7 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
       any_failure |= r.kind == outcome::failure;
       asked |= r.asked;
     }
-    wait = wait * 2; // saturates
+    wait = later_wait();
   }
   out.code = stop.requested() ? status::canceled
              : any_failure    ? status::server_failure
@@ -203,26 +203,34 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
-auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint server, const name& q,
+auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& last, endpoint server,
+                                                                   const name& q,
                                                                    std::uint16_t type,
                                                                    time::duration wait,
                                                                    io::cancel_token stop)
     -> vtr::task<attempt> {
   attempt a;
-  auto sock = sockets_->open();
-  if (!sock) {
-    ++stats_.no_socket;
-    a.kind = outcome::no_resources;
-    co_return a;
+  if (!last.socket || !(last.to == server)) {
+    last.socket.reset(); // before the next is taken: a lookup needs one at a time
+    auto opened = sockets_->open();
+    if (!opened) {
+      ++stats_.no_socket;
+      a.kind = outcome::no_resources;
+      co_return a;
+    }
+    last.socket.emplace(std::move(*opened));
+    last.to = server;
+    last.first_sent = timers_->now();
+    last.flushes = flushes_;
+    last.id = static_cast<std::uint16_t>(rng_.next32());
   }
-  const auto id = static_cast<std::uint16_t>(rng_.next32());
   vtr::lease l = pool_->try_acquire();
   if (l.empty()) {
     ++stats_.no_buffer;
     a.kind = outcome::no_resources;
     co_return a;
   }
-  const std::size_t n = build_query(l.spare(), id, q, type);
+  const std::size_t n = build_query(l.spare(), last.id, q, type);
   if (n == 0) {
     a.kind = outcome::failure;
     co_return a;
@@ -230,7 +238,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
   l.commit(static_cast<std::uint32_t>(n));
   const time::instant sent = timers_->now();
   const time::instant until = sent + wait;
-  auto asked = co_await sock->send_to(std::move(l), server, stop);
+  auto asked = co_await last.socket->send_to(std::move(l), server, stop);
   asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
   // Any other failure to send is a query lost on its way: a wait bounds it.
   if (!asked.status && ran_short(asked.status.error())) {
@@ -250,14 +258,16 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
       a.kind = outcome::no_resources;
       co_return a;
     }
-    auto c = co_await sock->receive_from(std::move(rl), src.token());
+    auto c = co_await last.socket->receive_from(std::move(rl), src.token());
     if (!c.status) {
       if (ran_short(c.status.error())) {
         a.kind = outcome::no_resources;
         co_return a;
       }
-      if (c.status.error() != io::error::canceled) // a socket error: wait the attempt out
+      if (c.status.error() != io::error::canceled) { // a socket error: wait the attempt out
+        last.socket.reset();
         co_await wait_out(until, stop);
+      }
       break;
     }
     // From the server we asked, at its port (RFC 5452 9.1).
@@ -265,11 +275,12 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
       ++stats_.ignored;
       continue;
     }
-    auto r = parse_response(c.buffer.bytes(), id, q, type);
+    auto r = parse_response(c.buffer.bytes(), last.id, q, type);
     if (!r) {
       ++stats_.ignored;
       continue;
     }
+    last.socket.reset(); // it has replied: asked again, it gets a new question
     if constexpr (has_order)
       if (const auto known = place_of(server); known < server_count_)
         order_.heard(known);
@@ -284,7 +295,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(endpoint serv
       a.kind = outcome::failure; // without TCP: another server may answer in full
       co_return a;
     }
-    co_return judge(*r, type, sent);
+    co_return judge(*r, type, last.first_sent);
   }
   // A lookup that ends early tells of a silent server too, once half the time is over: with a
   // limit under `timeout` no server would ever be found to be silent.

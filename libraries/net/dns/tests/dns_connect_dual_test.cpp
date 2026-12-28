@@ -227,7 +227,7 @@ TEST_CASE("dns connect dual: a server that never answers is resolver_timeout aft
   t.script.mode = dns::testing::server_script::reply::silent;
   const auto c = t.connect("web.test");
   CHECK(c.status == dns::connect_status::resolver_timeout);
-  CHECK_EQ(t.script.queries, 4u); // two rounds of one server, for AAAA and then for A
+  CHECK_EQ(t.script.queries, 6u); // three rounds of one server, for AAAA and then for A
 }
 
 TEST_CASE("dns connect dual: SERVFAIL for both lookups is resolver_failure, nothing tried") {

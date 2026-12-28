@@ -478,7 +478,7 @@ no IPv6, and a shop that has closed:
   once with "no name server is known".
 - **Give it a limit** when somebody waits:
   `names.resolve(name, vtr::dns::family::ipv4, vtr::time::seconds(4), stop)`. Without one
-  it takes as long as the servers may, six seconds for one that is silent.
+  it takes as long as the servers may, ten seconds for one that is silent.
 - **Another network?** New servers are asked from the next lookup on, and what the old
   ones said is forgotten. After `cable_in()` of the address object call `flush()` here.
 - **To connect to a name** give the resolver to a `dns::connector`. The guide of

@@ -1,12 +1,12 @@
-// A stub resolver (RFC 1035 7, RFC 1123 6.1.3) with a cache (RFC 2181 8, RFC 2308 for
-// negative answers): asks recursive servers for A and AAAA records over UDP, generic over
-// a source of datagram sockets and a timer service. Each query takes a fresh socket (an
-// ephemeral port the source draws at random: the socket source contract checks it) and a
-// random ID, and an answer must come from the server's address and port and repeat the
-// question (RFC 5452 4, 9.1 and 10). Given a source of TCP connections too, it asks again
-// over TCP when an answer comes back truncated (RFC 7766 5). A lookup that failed is
-// remembered for some seconds, and is not asked about again until they end (RFC 9520 3.2,
-// decision 0236).
+// A stub resolver (RFC 1035 7, RFC 1123 6.1.3) with a cache (RFC 2181 8, RFC 2308 for negative
+// answers): asks recursive servers for A and AAAA records over UDP, generic over a source of
+// datagram sockets and a timer service. Each question takes a fresh socket (an ephemeral port the
+// source draws at random: the socket source contract checks it) and a random ID, and an answer must
+// come from the server's address and port and repeat the question (RFC 5452 4, 9.1 and 10). A
+// server that has not replied and is asked next gets the same packet again, so an answer that comes
+// late still counts. Given a source of TCP connections too, it asks again over TCP when an answer
+// comes back truncated (RFC 7766 5). A lookup that failed is remembered for some seconds, and is
+// not asked about again until they end (RFC 9520 3.2, decision 0236).
 #pragma once
 
 #include <algorithm>
@@ -194,10 +194,13 @@ struct config {
   // Keys the generator of query IDs (RFC 5452 9.2: unpredictable). From the platform
   // entropy source; no default, so a composition that forgets it does not compile.
   random::key seed;
-  time::duration timeout = time::seconds(2); // the first round's wait per server; doubles
-  unsigned attempts = 2;                     // rounds over the servers, 1 to max_attempts
-  std::uint32_t max_ttl = 86400;             // answers cached at most this long (seconds)
-  std::uint32_t max_negative_ttl = 3600;     // and negative ones (RFC 2308 5: 1 to 3 hours)
+  // How long a server gets in the first round over the servers; twice that in each later one.
+  time::duration timeout = time::seconds(2);
+  // Rounds, 1 to max_attempts. With three, a network that loses one packet in ten fails one
+  // lookup in some 150; with two, one in 28. A lone server that is dead costs 10 s, not 6.
+  unsigned attempts = 3;
+  std::uint32_t max_ttl = 86400;         // answers cached at most this long (seconds)
+  std::uint32_t max_negative_ttl = 3600; // and negative ones (RFC 2308 5: 1 to 3 hours)
   // How long a failed lookup is remembered (seconds), and what that grows to, doubling,
   // while the lookup goes on failing: 1 to longest_failure_ttl (RFC 9520 3.2).
   std::uint32_t failure_ttl = 1;
@@ -343,6 +346,16 @@ private:
     bool asked = false; // a query left for the server; set for a timeout alone
     result answer;
   };
+  // A lookup's last question, until its server replies. Asked next, the same server gets the same
+  // packet again, so its answer to the first one still counts when it comes late. Another server
+  // gets a question of its own, from another port (RFC 5452 9.2).
+  struct question {
+    std::optional<socket_type> socket; // none: nothing is open. The rest belongs to it
+    endpoint to{};
+    time::instant first_sent{};
+    std::uint32_t flushes = 0; // flushes_ then: the answer is kept only without a flush since
+    std::uint16_t id = 0;
+  };
 
   vtr::task<result> resolve_copy(host_text host, std::uint16_t type, io::cancel_token stop) {
     co_return co_await resolve(host.c_str(), type, stop);
@@ -370,9 +383,13 @@ private:
     return true;
   }
 
-  // One query to one server, answered or not within `wait`.
-  vtr::task<attempt> ask(endpoint server, const name& q, std::uint16_t type, time::duration wait,
-                         io::cancel_token stop);
+  // What a server gets in the rounds after the first (RFC 1123 6.1.3.3 (5): a back-off with an
+  // upper bound).
+  [[nodiscard]] time::duration later_wait() const noexcept { return cfg_.timeout * 2; } // saturates
+
+  // One query to one server, answered or not within `wait`. `last` is the lookup's own.
+  vtr::task<attempt> ask(question& last, endpoint server, const name& q, std::uint16_t type,
+                         time::duration wait, io::cancel_token stop);
 
   // What a response (not truncated) makes of the attempt.
   attempt judge(const response& r, std::uint16_t type, time::instant sent) noexcept;

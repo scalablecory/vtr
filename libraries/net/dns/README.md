@@ -10,9 +10,9 @@ recursive resolver or a server. [USAGE.md](USAGE.md) shows it in use.
 
 - The message codec (RFC 1035): names with bounded compression, questions, records, a
   bounds-checked writer.
-- A resolver asking up to three servers in turn, each query on a fresh socket on a random
-  ephemeral port with a random ID (RFC 5452), with positive and negative caching, and a
-  failed lookup remembered for a while (RFC 9520).
+- A resolver asking up to three servers in turn, each question on a fresh socket on a
+  random ephemeral port with a random ID (RFC 5452), with positive and negative caching,
+  and a failed lookup remembered for a while (RFC 9520).
 - Optional TCP retry of a truncated answer (RFC 7766) through a stream source; without
   one, none of its code or fields.
 - A connect by name: over IPv4 the name's addresses tried in turn, over a dual-stack
@@ -98,16 +98,17 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
 
 ## Ownership, cancellation, allocation
 The resolver borrows the socket source, timer service and buffer pool (and the stream
-source, with TCP); a socket lives for one query, a TCP connection for one retry, and its
-lease holds the query and then the answer. A canceled token ends the lookup's wait at once
-(the send and the receive both take it), and the lookup returns `status::canceled`. It
-allocates nothing but its coroutine frames. The connector borrows the resolver, the stream
-source and the timer service. A dual-stack connect owns its lookups and attempts: their
-state is in its frame, it cancels them once the race is over (or the caller's token is),
-and returns only after each has ended, so a canceled attempt's socket is closed after its
-terminal completion and a stream that connected after the win is closed by the connect. It
-must be awaited to its end (destroying it while children run is a contract violation,
-asserted).
+source, with TCP); a socket lives until its question has a reply, another server is asked
+or the lookup ends, and a lookup has one at a time; a TCP connection lives for one retry.
+A lease holds the query and then the answer. A canceled token ends the lookup's wait at
+once (the send and the receive both take it), and the lookup returns `status::canceled`.
+It allocates nothing but its coroutine frames. The connector borrows the resolver, the
+stream source and the timer service. A dual-stack connect owns its lookups and attempts:
+their state is in its frame, it cancels them once the race is over (or the caller's token
+is), and returns only after each has ended, so a canceled attempt's socket is closed after
+its terminal completion and a stream that connected after the win is closed by the
+connect. It must be awaited to its end (destroying it while children run is a contract
+violation, asserted).
 
 A resolver and a connector serve any number of coroutines of one thread at once, and have
 no locks for a second one.
@@ -124,9 +125,13 @@ takes a limit, a cancel token or both; `timed_out` is the limit's end.
 - Otherwise each server set by `set_servers` is asked in order, each with its own socket,
   so its own ephemeral port drawn at random by the socket source, and a random ID (RFC
   5452 9.2, 10; from a generator keyed by `config::seed`, which has no default), waiting
-  `timeout` (2 s), doubling every round, for `attempts` (2) rounds, three at most (RFC
-  9520 3.1; a server given twice counts as one). Every receive has its deadline (arming
-  one cannot fail, decision 0093).
+  `timeout` (2 s) in the first round and twice that in each later one, for `attempts` (3)
+  rounds, the most that RFC 9520 3.1 allows (a server given twice counts as one). So a
+  lone silent server costs 10 s, and each further one as much. Every receive has its
+  deadline (arming one cannot fail, decision 0093).
+- A server that has not replied and is the next to be asked, as a lone one is, gets the
+  same packet again: same socket, same ID. So its answer to the first packet counts when
+  it comes after the second was sent.
 - An answer counts only from the address and port the query went to (the server's
   configured port, 53 when given as 0), with the ID and question repeated (RFC 5452 9.1).
 - SERVFAIL, REFUSED, FORMERR or NOTIMP moves to the next server, as does an empty NOERROR
@@ -322,11 +327,12 @@ Count other than one.
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
-contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (11 cases) takes
+contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (12 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
 their types. `dns_failures_test` (14 cases) checks what is remembered of a failure and for
 how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
 its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
+`dns_late_test` (4 cases) has a slow server and a silent one: late answers, and the waits.
 `dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
 `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of

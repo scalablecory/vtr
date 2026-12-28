@@ -13,12 +13,12 @@ time.home.arpa NXDOMAIN and pool.ntp.org as the run says:
   takes as the server failing: each question asked again in the next round;
 - "silent": never;
 - "late": each answer LATE_FACTOR times the first round's wait after its question, so the
-  first round's answer comes after that round ended and the second round's within its
-  doubled wait: AAAA no records (NOERROR, nothing), A 127.0.0.1.
+  answer to the first packet comes after the second was sent, and counts: AAAA no records
+  (NOERROR, nothing), A 127.0.0.1.
 
 Every run but "nxdomain" passes --dns-timeout-ms TIMEOUT_MS (the host's option for the NTP
-part's resolver, dns::config::timeout), so an unanswered question costs 3 * TIMEOUT_MS, not
-the default's 6 s. For each:
+part's resolver, dns::config::timeout), so an unanswered question costs 5 * TIMEOUT_MS, not
+the default's 10 s. For each:
 1. the process prints its serving line;
 2. (silent) GET /now once the server has the first pool.ntp.org question, while the lookup
    is in flight, is 503 with Retry-After 1 (the lookup is due now) and no Date (the clock
@@ -63,10 +63,10 @@ LOCAL, POOL = 'time.home.arpa', 'pool.ntp.org'  # hello.cpp's web::ntp names: ch
 # event_log.hpp's describe: change both.
 NXDOMAIN, TIMED_OUT, FAILED = 'no such name', 'timed out', 'server failure'
 NO_DATA = 'no records of the type'
-# The first round's wait (--dns-timeout-ms); a question no one answers costs three times it.
+# The first round's wait (--dns-timeout-ms); a question no one answers costs five times it.
 TIMEOUT_MS = 250
-LATE_FACTOR = 1.5  # between 1 and 2: after the first round, within the second
-# The whole lookup takes under 2 s here; the shipped 2 s timeout would take 12 s.
+LATE_FACTOR = 1.5  # between 1 and 3: after the first round, within the second
+# The whole lookup takes under 3 s here; the shipped 2 s timeout would take 20 s.
 DEADLINE_S = 6.0
 NO_SPIN_S = 0.5
 # ntp::pool's pool_config::min_retry (libraries/net/ntp/include/vtr/ntp/pool.hpp): change both.
@@ -77,7 +77,8 @@ HTTPS_OFFSET = 363
 REFUSED_TIMEOUTS = ['9', '60001', '100000', 'abc', '']
 
 LOOKED_UP = [(LOCAL, TYPE_AAAA), (LOCAL, TYPE_A)]
-TWICE = LOOKED_UP + [(POOL, TYPE_AAAA), (POOL, TYPE_AAAA), (POOL, TYPE_A), (POOL, TYPE_A)]
+TWICE = LOOKED_UP + [(POOL, TYPE_AAAA)] * 2 + [(POOL, TYPE_A)] * 2
+THRICE = LOOKED_UP + [(POOL, TYPE_AAAA)] * 3 + [(POOL, TYPE_A)] * 3
 LOCAL_FAILED = [('W', LOCAL, NXDOMAIN), ('W', LOCAL, NXDOMAIN)]
 # Each run: its name, its server's address (resolv.conf's), what the server does with
 # pool.ntp.org, the port the process serves, its --dns-timeout-ms, the questions the
@@ -86,11 +87,11 @@ RUNS = [
     ('nxdomain', '127.0.0.1', 'nxdomain', 8080, 60000,
      LOOKED_UP + [(POOL, TYPE_AAAA), (POOL, TYPE_A)],
      LOCAL_FAILED + [('W', POOL, NXDOMAIN), ('W', POOL, NXDOMAIN)]),
-    ('servfail', '127.0.0.2', 'servfail', 8081, TIMEOUT_MS, TWICE,
+    ('servfail', '127.0.0.2', 'servfail', 8081, TIMEOUT_MS, THRICE,
      LOCAL_FAILED + [('W', POOL, FAILED), ('W', POOL, FAILED)]),
-    ('refused', '127.0.0.3', 'refused', 8082, TIMEOUT_MS, TWICE,
+    ('refused', '127.0.0.3', 'refused', 8082, TIMEOUT_MS, THRICE,
      LOCAL_FAILED + [('W', POOL, FAILED), ('W', POOL, FAILED)]),
-    ('silent', '127.0.0.4', 'silent', 8083, TIMEOUT_MS, TWICE,
+    ('silent', '127.0.0.4', 'silent', 8083, TIMEOUT_MS, THRICE,
      LOCAL_FAILED + [('W', POOL, TIMED_OUT), ('W', POOL, TIMED_OUT)]),
     ('late', '127.0.0.5', 'late', 8084, TIMEOUT_MS, TWICE,
      LOCAL_FAILED + [('I', POOL, NO_DATA), ('I', POOL, '→ 127.0.0.1')]),

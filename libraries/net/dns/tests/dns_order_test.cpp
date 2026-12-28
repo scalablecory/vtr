@@ -127,7 +127,7 @@ TEST_CASE("dns order: when no query can be sent to any server, a lookup takes th
   t.asked.set_servers(std::span(t.endpoints).first(2));
   for (int i = 0; i < 2; ++i) { // and it is not remembered: the way may be back at any moment
     CHECK_EQ(t.resolve("a.test").code, dns::status::timed_out);
-    CHECK_EQ(t.took_ms, 6000);
+    CHECK_EQ(t.took_ms, 10000);
   }
 }
 
@@ -217,11 +217,11 @@ TEST_CASE("dns order: a silent server is still asked when the others cannot say,
 TEST_CASE("dns order: when every server is silent they are asked as they were given") {
   office t;
   t.scripts[0].mode = t.scripts[1].mode = reply::silent;
-  CHECK_EQ(t.say("a.test"), std::string(dns::describe(dns::status::timed_out)) + ", 12 s");
-  CHECK_EQ(t.queries(), "2 2 0");
+  CHECK_EQ(t.say("a.test"), std::string(dns::describe(dns::status::timed_out)) + ", 20 s");
+  CHECK_EQ(t.queries(), "3 3 0");
   t.scripts[0].mode = t.scripts[1].mode = reply::answer;
   CHECK_EQ(t.say("b.test"), "found, 0 s");
-  CHECK_EQ(t.queries(), "3 2 0");
+  CHECK_EQ(t.queries(), "4 3 0");
 }
 
 TEST_CASE("dns order: of three servers with the first two dead, the third is asked first") {

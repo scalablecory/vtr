@@ -1,5 +1,5 @@
 // A network that exists only in the program, for tests: your program's host, and two hosts
-// that can be name servers. Its time is a number, so a wait of six seconds takes none.
+// that can be name servers. Its time is a number, so a wait of ten seconds takes none.
 #pragma once
 
 #include <array>

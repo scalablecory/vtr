@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a server is asked three times by default (`config::attempts` is 3, it was 2) and
+  gets 2 s, 4 s and 4 s. So a lone dead server costs a lookup 10 s, not 6, and a network
+  that loses one packet in ten fails one lookup in some 150, not one in 28. With
+  `.attempts = 2` the times are as they were.
+- Fix: a lone server's answer that came after it was asked again was refused, since each
+  packet had a socket and an ID of its own. A server slower than `timeout`, or a first
+  packet that waited for the server's hardware address, made the lookup fail though every
+  question was answered. Asked again before it has replied, a server now gets the same
+  packet from the same socket. A lookup's frames are 48 bytes larger (GCC's Debug build).
 - Changed: `dns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fix: `resolver` builds for 32-bit boards again.

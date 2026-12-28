@@ -118,7 +118,7 @@ TEST_CASE("dns failures: while a lookup goes on failing it is remembered twice a
 }
 
 TEST_CASE("dns failures: a program that asks ten times a second for an hour of failures sends a "
-          "server some 250 queries") {
+          "server some 370 queries") {
   failing_lab t;
   dns::resolver asked(t.source, t.sim.ex, t.pool, t.cfg);
   t.use_servers(asked);
@@ -126,9 +126,9 @@ TEST_CASE("dns failures: a program that asks ten times a second for an hour of f
     CHECK(t.resolve(asked).code == dns::status::server_failure);
     t.wait(milliseconds(100));
   }
-  // Two a lookup: five while the time grows to 30 s, then one in 30 s.
-  CHECK(t.scripts[0].queries >= 240);
-  CHECK(t.scripts[0].queries <= 250);
+  // Three a lookup: five lookups while the time grows to 30 s, then one in 30 s.
+  CHECK(t.scripts[0].queries >= 360);
+  CHECK(t.scripts[0].queries <= 375);
 }
 
 TEST_CASE("dns failures: an answer ends the memory, one with TTL 0 too: the next failure is held "
@@ -172,7 +172,7 @@ TEST_CASE("dns failures: flush and set_servers forget a failure, also one of a l
     forget();
     std::optional<dns::result> out; // forgotten while it waits for the last answer
     t.sim.ex.spawn(failing_lab::look(asked, "www.test", dns::type_a, {}, &out));
-    t.wait(milliseconds(590));
+    t.wait(milliseconds(990));
     CHECK(!out.has_value());
     forget();
     t.wait(milliseconds(20));

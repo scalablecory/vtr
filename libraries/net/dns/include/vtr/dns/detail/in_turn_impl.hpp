@@ -16,6 +16,7 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
   result out;
   out.type = type;
   const std::uint32_t flushes_before = flushes_;
+  question last;
   bool any_failure = false, any_asked = false;
   bool passed_over = false; // a server that no query could be sent to
   bool round_asked = false; // of this round, whether one could
@@ -48,7 +49,7 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
         round_began = timers_->now();
         if (++round >= cfg_.attempts)
           break;
-        wait = wait * 2; // saturates
+        wait = later_wait();
         order = order_.round(server_count_, timers_->now());
         next = 0;
       }
@@ -57,15 +58,14 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
     if (at >= server_count_) // there are fewer now (set_servers)
       break;
     ++asked[at];
-    const std::uint32_t flushes = flushes_;
-    auto r = co_await ask(servers_[at], wanted, type, wait, stop);
+    auto r = co_await ask(last, servers_[at], wanted, type, wait, stop);
     if (r.kind == outcome::answer) {
       if (r.answer.code != status::ok && (order_.stands_in(at) || passed_over)) {
         denied = r.answer;
         denied_by = at;
         continue;
       }
-      if (flushes == flushes_)
+      if (last.flushes == flushes_)
         store(wanted, type, r.answer);
       co_return r.answer;
     }
