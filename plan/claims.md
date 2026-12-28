@@ -536,8 +536,8 @@ Claude's reading, the protocol both leads follow:
     `DEPS` lines? Nothing in `include/`, `src/` or `guides_board.hpp`.
 - **PC lead, a secret that a program keeps** (2026-12-28, 12m's `crypto` and `uri`, may
   take decision 0279): a key read, or made and kept, in one call; a file locked with a
-  passphrase (Argon2id, its memory the caller's); a box in pieces that notices a missing
-  end; `uri::site`, `with_host` and `without_fragment`. In `libraries/security/crypto`,
+  passphrase (Argon2id, its memory the caller's);
+  `uri::site`, `with_host` and `without_fragment`. In `libraries/security/crypto`,
   `libraries/net/uri`, `vtr/net/secret_file.hpp` and the two `net` components that write
   secrets. Nothing in `tls`, `web` or `http`.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
