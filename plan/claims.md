@@ -481,6 +481,11 @@ Claude's reading, the protocol both leads follow:
   two small things in `cli.py` alone: an option given twice is refused (`tools/once.py`),
   and a `--match` that finds nothing ends with 1. What stays: corrections of it. What
   N159 asks of `tools/ci/run.py` is in the notes.
+- **PC lead, a kit that measures a real sound device** (2026-12-27, phase 13d section 5,
+  "Measure the owner's own ZOs"): one WAV of test signals, and a program that reads the
+  recording of it, both tried on simulated devices. A new program in `examples/`, and
+  additions in `libraries/media/` (not `color`, `theme`) where a measurement belongs
+  there.
 - **PC lead, a test that finds its seed** (2026-12-27, 12m's `simulation`): one line for a
   world with its clock, devices, network and executor, a search over seeds that names the
   one that breaks a rule, and its story in words. New headers in
