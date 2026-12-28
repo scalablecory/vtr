@@ -17,16 +17,143 @@ task<result<bool>> checker<V, Fix>::allocated(std::uint32_t c) {
       co_return used;
     if (st != step::miss)
       co_return std::unexpected(error::corrupt);
-    if (auto x = co_await v.load(m, kind::alloc); !x)
+    auto x = co_await v.load(m, kind::alloc);
+    if constexpr (fix)
+      if (!x && x.error() == error::io && m >= v.l_.heap_offset)
+        x = co_await all_used(c, m);
+    if (!x)
       co_return std::unexpected(x.error());
   }
 }
 
 template <class V, bool Fix>
-task<result<bool>> checker<V, Fix>::take(std::uint32_t c, std::uint64_t index) {
+task<result<void>> checker<V, Fix>::all_used(std::uint32_t cluster, std::uint64_t lba) {
+  if (v.l_.from_backup) // nothing is written yet
+    co_return std::unexpected(error::io);
+  if (auto x = co_await v.answers(0); !x) // which every repair could read, or has restored
+    co_return x;
+  auto s = co_await v.sector(lba, kind::alloc, V::access::overwrite);
+  if (!s)
+    co_return std::unexpected(s.error());
+  remade_ = true;
+  const std::uint32_t bits_each = v.ss_ * 8, before = (cluster - 2) / bits_each * bits_each;
+  for (std::uint32_t i = 0; i < bits_each && before + i < v.l_.cluster_count; ++i)
+    (*s)[i / 8] |= static_cast<std::byte>(1u << (i % 8));
+  co_return result<void>{};
+}
+
+template <class V, bool Fix>
+template <class D>
+task<result<check_report>> checker<V, Fix>::mount_and_run(D& dev, std::span<std::byte> cache,
+                                                          std::span<std::uint32_t> upcase) {
+  if (v.mounted())
+    co_return std::unexpected(error::invalid_argument);
+  struct unless_done {
+    V* of;
+    ~unless_done() {
+      if (of != nullptr)
+        of->abandon();
+    }
+  } forgets{&v};
+  if (auto x = co_await v.mount_with(dev, cache, upcase, {}, V::copy_use::restored); !x)
+    co_return std::unexpected(x.error());
+  const bool restores = v.l_.from_backup;
+  if (restores) {
+    if (v.ro_)
+      co_return std::unexpected(error::read_only);
+    if (bits.size() < repair_bitmap_words(v.l_))
+      co_return std::unexpected(error::invalid_argument);
+    if (auto x = co_await may_restore(); !x)
+      co_return std::unexpected(x.error());
+    if (auto x = co_await restore_boot_region(); !x)
+      co_return std::unexpected(x.error());
+  }
+  auto done = co_await run();
+  if (done) {
+    done->bad_boot_regions += restores;
+    forgets.of = nullptr;
+  }
+  co_return done;
+}
+
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::may_restore() {
+  v.empty_cache();
+  const std::uint64_t blocks = v.dev_->geometry().block_count;
+  auto now = co_await v.boot_region(0, blocks);
+  if (now) // it is not to be written over: a new mount takes it
+    co_return std::unexpected(error::reads_copy);
+  const bool counts = co_await v.backup_counts(now.error());
+  if (!counts)
+    co_return std::unexpected(error::reads_copy);
+  now = co_await v.boot_region(12, blocks);
+  if (!now || !v.same_volume(*now))
+    co_return std::unexpected(error::io); // the disk fails, or it is another one
+  begin(pass::look);
+  if (auto x = co_await walk(); !x)
+    co_return std::unexpected(x.error() == error::io ? error::io : error::reads_copy);
+  // What no power cut leaves (README, "Crash consistency"): the disk is not the backup's.
+  if (r.unallocated_in_use != 0 || r.invalid_directories != 0 || r.too_deep != 0)
+    co_return std::unexpected(error::reads_copy);
+  co_return result<void>{};
+}
+
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::restore_boot_region() {
+  for (std::uint32_t i = 0; i < 12; ++i) {
+    // What is right stays: on a disk with sectors of 4096 bytes the end of the main region shares
+    // one with the start of the backup, which a cut would take too.
+    auto old = co_await v.sector(i, kind::boot, V::access::read);
+    if (!old && old.error() != error::io)
+      co_return std::unexpected(old.error());
+    if (!old)
+      if (auto x = co_await v.answers(12 + i); !x)
+        co_return x;
+    auto good = co_await v.sector(12 + i, kind::boot, V::access::read);
+    if (!good)
+      co_return std::unexpected(good.error());
+    if (i == 0) {
+      store_le16(*good + 106, volume_flag::dirty);
+      (*good)[112] = std::byte{0xff}; // PercentInUse: not known
+    } else if (old && std::memcmp(*old, *good, v.ss_) == 0) {
+      continue;
+    }
+    v.flush_.written();
+    if (!co_await block::transfer(*v.dev_, block::direction::write, i, 1, {*good, v.ss_}))
+      co_return std::unexpected(error::io);
+  }
+  if (auto s = co_await v.sync(); !s)
+    co_return s;
+  v.empty_cache();
+  auto main = co_await v.boot_region(0, v.l_.volume_length);
+  if (!main) // written, and still it cannot be read
+    co_return std::unexpected(error::io);
+  v.l_ = *main;
+  v.marked_dirty_ = true;
+  co_return result<void>{};
+}
+
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::read_bitmap_back() {
+  v.empty_cache();
+  for (std::uint32_t c = 2; c - 2 < v.l_.cluster_count;) {
+    bool used = false;
+    std::uint64_t m = 0;
+    if (const step st = v.bit_peek(c, used, m); st == step::ok)
+      c += v.ss_ * 8;
+    else if (st != step::miss)
+      co_return std::unexpected(error::corrupt);
+    else if (auto x = co_await v.load(m, kind::alloc); !x)
+      co_return x;
+  }
+  co_return result<void>{};
+}
+
+template <class V, bool Fix>
+bool checker<V, Fix>::take(std::uint32_t c, std::uint64_t index) noexcept {
   if (!v.l_.valid_cluster(c)) {
     ++r.bad_chains;
-    co_return false;
+    return false;
   }
   if (marked(c)) {
     ++r.cross_links;
@@ -35,23 +162,18 @@ task<result<bool>> checker<V, Fix>::take(std::uint32_t c, std::uint64_t index) {
     // Two sets that prove it (a system file's cluster is not contested any more).
     if (fix && at == pass::judge && index < proof_ && (contested(c) || unseen_))
       ++fixed.undecided;
-    co_return false;
+    return false;
   }
   if (!looking() && contested(c)) {
     if (index >= proof_) {
       ++r.cross_links;
-      co_return false;
+      return false;
     }
     if (system_)
       contest(c, false);
   }
   mark(c);
-  auto a = co_await allocated(c);
-  if (!a)
-    co_return std::unexpected(a.error());
-  if (!*a)
-    ++r.unallocated_in_use; // repair sets the bit once every set was looked at (run())
-  co_return true;
+  return true;
 }
 
 template <class V, bool Fix>
@@ -68,10 +190,7 @@ task<result<std::uint32_t>> checker<V, Fix>::clusters(std::uint32_t first, std::
   for (std::uint64_t i = 0; i < n; ++i) {
     if (contiguous)
       cluster = static_cast<std::uint32_t>(first + i);
-    auto t = co_await take(cluster, i);
-    if (!t)
-      co_return std::unexpected(t.error());
-    if (!*t) {
+    if (!take(cluster, i)) {
       if (acting() && !contiguous && prev != 0) {
         if (auto x = co_await v.fat_put(prev, fat_eoc); !x)
           co_return std::unexpected(x.error());
@@ -79,13 +198,25 @@ task<result<std::uint32_t>> checker<V, Fix>::clusters(std::uint32_t first, std::
       }
       co_return done;
     }
+    bool is_used = false;
+    if (!knows(cluster, is_used)) {
+      auto used = co_await allocated(cluster);
+      if (!used)
+        co_return std::unexpected(used.error());
+      is_used = *used;
+    }
+    if (!is_used)
+      ++r.unallocated_in_use; // repair sets the bit once every set was looked at (run())
     ++done;
     if (contiguous)
       continue;
-    auto link = co_await fat_next(cluster);
-    if (!link)
-      co_return std::unexpected(link.error());
-    const std::uint32_t next = *link;
+    std::uint32_t next = 0;
+    if (!knows_next(cluster, next)) {
+      auto link = co_await fat_next(cluster);
+      if (!link)
+        co_return std::unexpected(link.error());
+      next = *link;
+    }
     if (i + 1 == n) {
       if (next != fat_eoc) {
         if (geo.valid_cluster(next))
@@ -239,6 +370,9 @@ task<result<check_report>> checker<V, Fix>::run() {
     v.require_repair();
   if (auto s = co_await v.sync(); !s)
     co_return std::unexpected(s.error());
+  if constexpr (fix) // the disk still has the volume that was mounted
+    if (auto s = co_await v.answers(0); !s)
+      co_return std::unexpected(s.error());
   // What the mount read as dirty may be in the device's cache only, after a flush that failed.
   if (fix && !v.marked_dirty_) {
     const auto flags = static_cast<std::uint16_t>(geo.flags | volume_flag::dirty);
@@ -247,12 +381,15 @@ task<result<check_report>> checker<V, Fix>::run() {
     v.marked_dirty_ = true;
   }
   begin(pass::look);
+  r.bad_boot_regions = 0;
   for (std::uint64_t base : {std::uint64_t{0}, std::uint64_t{12}}) {
     auto b = co_await v.boot_region(base, geo.volume_length);
-    if (!b) {
-      if (b.error() == error::io)
-        co_return std::unexpected(b.error());
-      ++r.bad_boot_regions;
+    r.bad_boot_regions += !b; // one that cannot be read too
+    if (!b && b.error() == error::io) {
+      if (fix && base == 0) // a moment ago it could
+        co_return std::unexpected(error::io);
+      if (auto x = co_await v.answers(12 - base); !x) // the other one
+        co_return std::unexpected(x.error());
     }
   }
   if (auto x = co_await walk(); !x)
@@ -262,18 +399,24 @@ task<result<check_report>> checker<V, Fix>::run() {
       co_return std::unexpected(x.error());
   // The bitmap marks what was reached, and nothing else.
   for (std::uint32_t c = 2; c < geo.cluster_count + 2; ++c) {
-    auto a = co_await allocated(c);
-    if (!a)
-      co_return std::unexpected(a.error());
+    bool is_used = false;
+    if (!knows(c, is_used)) {
+      auto a = co_await allocated(c);
+      if (!a)
+        co_return std::unexpected(a.error());
+      is_used = *a;
+    }
     const bool reached = marked(c);
-    if (fix && *a != reached) {
-      if (auto x = co_await v.bit_put(c, reached); !x)
-        co_return std::unexpected(x.error());
+    if (fix && is_used != reached) {
+      std::uint64_t m = 0;
+      if (v.bit_poke(c, reached, m) != step::ok)
+        if (auto x = co_await v.bit_put(c, reached); !x)
+          co_return std::unexpected(x.error());
       ++(reached ? fixed.bits_set : fixed.clusters_freed);
     }
-    if (reached && (*a || fix)) {
+    if (reached && (is_used || fix)) {
       ++r.used_clusters;
-    } else if (!*a) {
+    } else if (!is_used) {
       ++r.free_clusters;
     } else {
       ++r.lost_clusters;
@@ -284,6 +427,10 @@ task<result<check_report>> checker<V, Fix>::run() {
   if (fix) {
     if (auto s = co_await v.sync(); !s)
       co_return std::unexpected(s.error());
+    if constexpr (fix)
+      if (remade_)
+        if (auto s = co_await read_bitmap_back(); !s)
+          co_return std::unexpected(s.error());
     v.repaired();
   }
   co_return r;

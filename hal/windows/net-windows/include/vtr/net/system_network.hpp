@@ -27,6 +27,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/iocp/doorbell.hpp>
 #include <vtr/iocp/net.hpp>
 #include <vtr/iocp/port.hpp>
 #include <vtr/net/network.hpp>
@@ -118,8 +119,8 @@ public:
 
   // The first bytes of the file `path` (UTF-8), which has a secret of the program's, into `out`;
   // nothing when there is no such file. For a small one when the program starts: it blocks.
-  // Its two `others_can_...` are always false: who may open an old file is not looked at. Throws:
-  // io_failure (secret_file_error::cannot_read).
+  // `mend` has two lines for the command prompt where they help, with the file's whole path and
+  // this user's name. Throws: io_failure (secret_file_error::cannot_read); std::bad_alloc.
   [[nodiscard]] static std::optional<secret_file> read_secret(std::string_view path,
                                                               std::span<std::byte> out);
   // Writes the file, for this user, the system and the administrators to read. After a failure
@@ -134,16 +135,21 @@ public:
   // another thread or call of this one. So nobody writes between a look at the file and a write.
   class secret_lock {
   public:
-    secret_lock(secret_lock&& other) noexcept : file_(std::exchange(other.file_, nullptr)) {}
+    secret_lock(secret_lock&& other) noexcept : held_(std::exchange(other.held_, nullptr)) {}
     secret_lock& operator=(secret_lock&&) = delete;
     ~secret_lock();
 
   private:
     friend class system_network;
-    explicit secret_lock(void* file) noexcept : file_(file) {}
-    void* file_; // `path` with ".lock" behind it, which is there while this is; null when none is
+    // The lock of the library `secrets`, whose names a program that keeps none does not get here.
+    struct held;
+    explicit secret_lock(held* lock) noexcept : held_(lock) {}
+    held* held_; // its own; null when there is none
   };
-  // Does not wait: nothing when somebody has it, or when this program may make no file there.
+  // Does not wait: nothing when somebody has it. Where there can be no lock, as in a folder where
+  // this program may make no file, everybody gets one that keeps nobody out. One lock serves a
+  // whole folder, for programs with the library `secrets` too. It is a file there, hidden and
+  // empty, `.vtr-secrets-lock`, which stays. Throws: std::bad_alloc.
   [[nodiscard]] static std::optional<secret_lock> lock_secret(std::string_view path);
 
   // The completion port below, for what this object has no call for: a file, another socket.
@@ -152,6 +158,8 @@ public:
   // The source of events that the loop polls and waits on.
   bool poll() noexcept { return port_.poll(); }
   void wait(time::instant deadline) noexcept { port_.wait(deadline); }
+  // For sync::mailbox and sync::workers. Throws: as the port's own.
+  friend iocp::doorbell doorbell_for(system_network& net) { return doorbell_for(net.port_); }
 
 private:
   iocp::monotonic_clock clock_;

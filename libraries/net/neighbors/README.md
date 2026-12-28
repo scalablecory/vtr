@@ -10,7 +10,7 @@ which links the computer is, with multicast DNS (`mdns`) on every one of them. I
 resolver for the wide world's names; that is `net.resolver()`. [USAGE.md](USAGE.md) shows
 it in use.
 
-- What is there, asked once: `find_services` has all who answer within two seconds.
+- What is there, asked once: `find_services` has all who answer within 3.5 seconds.
 - What is there, followed: `service_browser` tells what was found, changed or went, at
   once when it says goodbye, and in time when its plug is pulled.
 - Each service once, with its name for a person, an address to connect to, and what it
@@ -177,7 +177,7 @@ the same name, which makes them one for the others.
   computer that finds itself; nobody's name; a name that is read when its network has
   gone; an answer from elsewhere; no network at first.
 - `neighbors_memory_test` (1 case): a service's text for which there is no memory.
-- `neighbors_services_test` (76 cases): on the made-up network, printers that come, move,
+- `neighbors_services_test` (78 cases): on the made-up network, printers that come, move,
   say goodbye, lose their power, are two of one name, are on two links, and have IPv6
   alone, also over a radio that loses and doubles packets; what stands in the way of a
   look, sockets that throw or fail among it; what a browser knows, with messages made by

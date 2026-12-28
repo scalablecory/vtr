@@ -253,7 +253,8 @@ std::optional<secret_file> made_up_network::read_secret(std::string_view path,
   std::copy_n(file.bytes.begin(), size, out.begin());
   return secret_file{.size = size,
                      .others_can_read = file.others_can_read,
-                     .others_can_write = file.others_can_write};
+                     .others_can_write = file.others_can_write,
+                     .mend = file.mend};
 }
 void made_up_network::write_secret(std::string_view path, std::span<const std::byte> bytes) {
   made_up_file& file = state_->files[std::string(path)];
@@ -293,5 +294,6 @@ std::string made_up_network::seed_note() const { return state_->seed_note(); }
 bool made_up_network::poll() noexcept { return state_->poll(); }
 void made_up_network::wait(time::instant deadline) noexcept { state_->wait(deadline); }
 void made_up_network::stalled(std::size_t) const { state_->stalled(); }
+sim::doorbell doorbell_for(made_up_network& net) { return doorbell_for(net.state_->world); }
 
 } // namespace vtr::net::testing

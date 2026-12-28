@@ -6,6 +6,29 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New: `volume::take_unsafe()`, what a failed flush may have lost of the bitmap, the FAT
+  and directories, for who abandons the volume then, and `volume::write_again()`, with
+  which the next `sync()` writes it once more.
+  Usage guide unchanged: a program that calls `sync()` again does not need it.
+- Fixed: a card that was switched off while it saved did not open any more when the drive
+  could not read the sector being written: sector 0, or one of the allocation bitmap.
+  `repair()` writes the bitmap's sector again.
+- Changed: `mount()` fails with the new `error::reads_copy` when only the backup boot
+  region can be used. It mounted such a volume for writing, by a copy that can be of files
+  that are gone, and did not say on the disk that it was in use. A backup with two FATs is
+  `unsupported`.
+- New: `volume::mount_from_copies()`, to be read only, `volume::reads_copy()` and
+  `repair_from_copies()`. A volume that writes never reads from a copy, and a volume that
+  reads from a copy never writes. The first one also passes over a lost sector of a
+  directory: one of the root's put every file of the card out of reach.
+- Fixed: in a build with GCC and no optimization, a check or a repair of a volume of 2 GB
+  overflowed the stack: its loops started a coroutine for each cluster.
+- Fixed: a repair looks whether the disk is the one that was mounted before it writes.
+- New hazards: "An old backup boot region can speak for a disk that is no longer exFAT's"
+  and "A disk that says yes to a flush and does nothing".
+- Changed: a mount for writing sets PercentInUse to "not available" (3.1.18), as nobody
+  counts it. New: `check_report::bad_boot_regions` counts one that cannot be read. New
+  hazard: "A sector that cannot be read and has no copy is gone".
 - Changed: `exfat_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: `read()` past the valid data of a file whose damaged length needs more clusters

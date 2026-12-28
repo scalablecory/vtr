@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `office::add_name_server`: more name servers, each with a script and a delay of its own,
+  so that they can disagree.
 - `office_board::off()` and `switch_off()`: a device's program that runs until it is
   switched off ends in a test as on its board, and its goodbye to the network is seen.
 Usage guide unchanged: `desk-board`'s guide has such a test, a plant pot's.

@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Quicker with many buffers or objects alive that go back in any order: one that comes back
+  to a full `paged_buffer_pool` is the next one lent, and no slab changes its list for it.
+  An `object_pool` with 1000 alive takes 108 instructions for each pair instead of 152
+  (GCC 14 at `-O2`, objects of 20 bytes), 13 ns instead of 18. hello_web's image is 226
+  bytes larger on kvm-x86_64 and 232 on qemu-aarch64. Not cured: 100,000 alive in any
+  order, and a long queue of large objects. The known hazard is now "An object pool is slow
+  with 100,000 objects alive."
 - `buffer_pool::in_use()`: how many buffers are lent.
 - A Debug build (`CMAKE_BUILD_TYPE=Debug`) overwrites what comes back with 0xdd, and the
   free list's node in a buffer that is lent (decision 0251). It costs that build, in

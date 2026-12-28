@@ -107,11 +107,13 @@ the lead's messages are lost with it. This file stays.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
   outside that the record names. Without either, the few lines go into the guide.
 - **Early checks:** `check.py precheck NAME` after each commit of code, and the commands
-  that its last lines name (what it did not look at), `check.py gate NAME --only
-  standalone,lint` first, after a component's first code commit and after its last. In the commit that changes a public template: its `_frames`
-  test, and `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit
-  preset. For `coro` and `core`, which everybody uses: every `*_frames` and `*_cost_runs`
-  test on linux-clang.
+  that its last lines name (what it did not look at),
+  `check.py gate NAME --only early,lint` first (with changed examples it runs them
+  carelessly too), after a component's first code commit and after its last. In the commit
+  that changes a public template: its `_frames` test, and
+  `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit preset. For
+  `coro` and `core`, which everybody uses: every `*_frames` and `*_cost_runs` test on
+  linux-clang.
 - **A script of several parts** prints each part's count, a count of 0 stops it, and its
   first lines are looked at while it runs.
 - **What will stop somebody else's gate or build** goes to the lead by message when you
@@ -244,61 +246,62 @@ On the Windows PC (`uname -r` says `microsoft`):
 - When a decision the brief states cannot be built as stated, message the lead with the
   reason and your alternative before building the alternative, then carry on with work
   the answer does not change.
-- Before changing what an interface returns or throws, list every caller outside the
-  component (demos, examples, sims and tests included) and convert each in the same commit
-  (`plan/rules.md`, "Library obligations"). Before partitioning or sharing storage,
+- Before changing what an interface returns, throws or leaves behind (a file on the disk,
+  a lock), list every caller outside the component (demos, examples, sims and tests
+  included) and convert each in the same commit (`plan/rules.md`, "Library obligations").
+  Then run the last lines of the gate's step `users`, the cheap ones first
+  (`check.py test --dependents NAME`): it names them and does not run them, and the test
+  that failed an hour later was in such a line. Before partitioning or sharing storage,
   inventory retained-cost getters, source affinity and ownership promises as well as
   constructors. Compare the fields and sizes of every retained record on both pointer
   widths before migrating callers; writable capacity and retained backing cost can differ.
   A Python module that others import, a tool's too, is an interface: grep its importers
   (`git grep -nE '^\s*(import|from) .*\bNAME\b' -- '*.py'`) as well as the documents that
-  name it and the scripts that run it. To remove
-  an overload, delete it and let `tools/check.py build --all -k` list its callers. When
-  you remove or rename an API, grep the tree for the old name (agent, skill and rule
-  files, READMEs, `USAGE.md` guides and their examples, which the same commit keeps the
-  component's best showcase, `research/` matrices and every `mutations.json` included:
-  `check_release` and docs-check refuse a removed name, and an entry quoting the old line
-  goes stale), before the first gate and again after each merge of main. A changed line
-  that a program prints is looked for in the Python drivers and QEMU tests as they write
-  it, as a regular expression too (`HTTP/1\.1`), and an image test that reads it boots
-  once before the commit. After each merge of main, run
-  `check.py gate A,B,C --only release,lint` once, every component in one call (its tidy
-  takes about 4 minutes, and a loop of calls repeats it), before any long gate: main
-  brings new guide and page rules. After each commit that changes a library, run
-  `check.py precheck` (it builds the 32-bit presets in seconds; a call that many examples
-  will use is built and checked in one of them first), and for a web-host change build
-  `vtr/web-app/all` too, before going on: a defect found at the gate costs hours. After a
-  change of a type, a name or a signature in a header, `tools/mutate.py --touched` names
-  the mutation entries that it broke (exit 3: it could not try them all). After a changed
-  default or a new refusal of a library, grep `platforms/` and `examples/` for its callers
-  and boot their images: no component's gate does. A repair found on the way in a
-  component outside the brief gets a branch of its own when it can be merged alone. Gate
-  netstack and quic each alone. `check.py gate` prints its price first and, over 20
-  minutes, runs nothing: take the part that it names, not `--yes`; a cold or busy machine
-  takes two to three times as long as priced. When no component's own code changed (a
-  batch of tools), the closing gate takes one that is already built on all three
-  compilers. netstack took 11.5 minutes (21 with a cold linux-asan: keep it built in the
-  background while developing; after the last merge of main build the gate's presets side
-  by side again before the gate), quic 23 (its interop cases 11 of linux-gcc's step). Run
-  `check.py gate NAME --only release,lint` right after writing a README, CHANGELOG or
-  guide: its failures otherwise surface only at the full gate. A retake of screenshots or
-  a GIF that you will commit comes after trial frames read with `screen_text` show what
-  the item claims, and after every item of the batch that draws into the pictures (a page,
-  a status bar, a caption's subject, a source file whose line numbers they show): a retake
-  taken earlier is taken again. The pictures' readers are the showcase, the showcases'
-  index and the website (`examples/website`'s `make_site.py`, its `lines.toml` rows and
-  caption checks): a retake updates and tests each. A change to the showcase's numbers
-  (`readme_image.py measure`) runs `make_site_test` and `website_hello_test` too:
-  `make_site.py` reads them. A change to code the 32-bit presets build (canvas, qr,
-  web-host) builds their freestanding probe at the first build, not first at `warm`.
-  Before changing a binary format, grep every language, tests and fuzz targets included,
-  for its magic, version byte and header size, and list each reader in the brief's first
-  report; a benchmark that compares two formats reads its input path from the environment
-  from its first commit.
-  Before the first trial, a GIF's byte budget is worked out from the last GIF's bytes per
-  frame and the frames the run needs. After changing a guide's example,
-  `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from it; the
-  `usage-guide` skill is the procedure.
+  name it and the scripts that run it. To remove an overload, delete it and let
+  `tools/check.py build --all -k` list its callers. When you remove or rename an API, grep
+  the tree for the old name (agent, skill and rule files, READMEs, `USAGE.md` guides and
+  their examples, which the same commit keeps the component's best showcase, `research/`
+  matrices and every `mutations.json` included: `check_release` and docs-check refuse a
+  removed name, and an entry quoting the old line goes stale), before the first gate and
+  again after each merge of main. A changed line that a program prints is looked for in
+  the Python drivers and QEMU tests as they write it, as a regular expression too
+  (`HTTP/1\.1`), and an image test that reads it boots once before the commit. After each
+  merge of main, run `check.py gate A,B,C --only release,lint` once, every component in
+  one call (its tidy takes about 4 minutes, and a loop of calls repeats it), before any
+  long gate: main brings new guide and page rules. After each commit that changes a
+  library, run `check.py precheck` (it builds the 32-bit presets in seconds; a call that
+  many examples will use is built and checked in one of them first), and for a web-host
+  change build `vtr/web-app/all` too, before going on: a defect found at the gate costs
+  hours. After a change of a type, a name or a signature in a header,
+  `tools/mutate.py --touched` names the mutation entries that it broke (exit 3: it could
+  not try them all). After a changed default or a new refusal of a library, grep
+  `platforms/` and `examples/` for its callers and boot their images: no component's gate
+  does. A repair found on the way in a component outside the brief gets a branch of its
+  own when it can be merged alone. Gate netstack and quic each alone. `check.py gate`
+  prints its price first and, over 20 minutes, runs nothing: take the part that it names,
+  not `--yes`; a cold or busy machine takes two to three times as long as priced. When no
+  component's own code changed (a batch of tools), the closing gate takes one that is
+  already built on all three compilers. netstack took 11.5 minutes (21 with a cold
+  linux-asan: keep it built in the background while developing; after the last merge of
+  main build the gate's presets side by side again before the gate), quic 23 (its interop
+  cases 11 of linux-gcc's step). Run `check.py gate NAME --only release,lint` right after
+  writing a README, CHANGELOG or guide: its failures otherwise surface only at the full
+  gate. A retake of screenshots or a GIF that you will commit comes after trial frames
+  read with `screen_text` show what the item claims, and after every item of the batch
+  that draws into the pictures (a page, a status bar, a caption's subject, a source file
+  whose line numbers they show): a retake taken earlier is taken again. The pictures'
+  readers are the showcase, the showcases' index and the website (`examples/website`'s
+  `make_site.py`, its `lines.toml` rows and caption checks): a retake updates and tests
+  each. A change to the showcase's numbers (`readme_image.py measure`) runs
+  `website_make_test` and `website_check_test` too: `make_site.py` reads them. A change to
+  code the 32-bit presets build (canvas, qr, web-host) builds their freestanding probe at
+  the first build, not first at `warm`. Before changing a binary format, grep every
+  language, tests and fuzz targets included, for its magic, version byte and header size,
+  and list each reader in the brief's first report; a benchmark that compares two formats
+  reads its input path from the environment from its first commit. Before the first trial,
+  a GIF's byte budget is worked out from the last GIF's bytes per frame and the frames the
+  run needs. After changing a guide's example, `tools/usage/usage.py sync NAME` rewrites
+  the guide's code blocks from it; the `usage-guide` skill is the procedure.
 - Before changing what a library outputs (an error's pointer, a line, a body, a pool's
   counts, a gauge or a `/stats` key's value), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
@@ -363,7 +366,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   is a call of its own: look at its result before you start jobs on the tree.
 - Splitting a file is a commit of its own, before the change that needed it.
 - While a reader reads, run `check.py warm` for the closing gates: cold presets took 8 of
-  a gate's 20 minutes, and its price does not count them.
+  a gate's 20 minutes, and its price does not count them. Again after a merge that changed
+  `cmake/`. A price that says "for the first time" is read at its upper end, and a gate of
+  several components is split by it: lint over all, then two or three at a time.
+- The first test case that makes a world ten times as large runs in `gate NAME --only
+  standalone` once, that day: its unoptimized GCC nests tasks on the stack.
 - The tests that a commit's message speaks of and the commit are two calls, or joined by
   `&&` without a filter between them.
 - Read the brief again before the closing checks, not only before the report.

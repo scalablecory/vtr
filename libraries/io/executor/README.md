@@ -45,6 +45,8 @@ Footprint gate: `executor_footprint`
   clock: it makes the executor and drives it until all has ended.
 - `include/vtr/exec/this_machine.hpp`: `run(launch)` for Linux and Windows, and
   `run(machine, launch)` for a machine with no clock, as a ring and a port are.
+- `include/vtr/exec/program.hpp`: `program`, which sleeps until a timer is due or another
+  thread rings its doorbell, and `run(launch)` for a program on it (decision 0283).
 - `include/vtr/exec/with_scope.hpp`: `with_scope` and `open_scope`, as many tasks as one
   likes, which have ended when the await goes on.
 - `include/vtr/exec/when_all.hpp`: `when_all` of calls that take a token, with their

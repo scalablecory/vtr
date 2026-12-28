@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -16,12 +17,15 @@
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/dns/detail/same_question.hpp>
+#include <vtr/dns/detail/shared_ports.hpp>
 #include <vtr/dns/host_text.hpp>
 #include <vtr/dns/hosts.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/dns/server_order.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/siphash.hpp>
@@ -34,7 +38,9 @@ namespace vtr::dns {
 // makes this its friend. `Order` is silent_last or silent_last_renewed (server_order.hpp).
 template <class Sockets, class Streams, io::timer_service Timers, class Order = silent_last>
 class machine_resolver {
-  using resolver_type = resolver<Sockets, Timers, 8, alloc::default_pool, Streams, Order>;
+  using ports_type = detail::shared_ports<Sockets, Timers>;
+  using resolver_type = resolver<ports_type, Timers, 8, alloc::default_pool, Streams, Order>;
+  static_assert(resolver_type::shares_ports);
 
 public:
   using endpoint = typename resolver_type::endpoint;
@@ -63,7 +69,10 @@ public:
   }
 
   // Forgets what the servers said, and which of them were silent: for a network that is back.
-  void flush() noexcept { resolver_.flush(); }
+  void flush() noexcept {
+    questions_.other_network();
+    resolver_.flush();
+  }
   // The servers in the order that they are asked in, a silent one aside.
   [[nodiscard]] std::span<const endpoint> servers() const noexcept {
     return std::span(servers_).first(server_count_);
@@ -87,17 +96,19 @@ protected:
   };
 
   // `timers` outlives this. An answer over TCP has to fit into `buffer_size` bytes; over UDP it
-  // is 512 at most.
+  // is 512 at most. Its lookups never have more than `most_ports` UDP sockets open; with fewer
+  // than two for each server a port may take questions without end (detail/shared_ports.hpp).
   machine_resolver(Timers& timers, Sockets sockets, Streams streams, const random::key& seed,
-                   std::uint32_t buffer_size)
-      : timers_(&timers), sockets_(std::move(sockets)), streams_(std::move(streams)),
-        buffers_(buffer_size), resolver_(sockets_, streams_, timers, buffers_, {.seed = seed}) {}
+                   std::uint32_t buffer_size, std::size_t most_ports = detail::usual_ports)
+      : timers_(&timers), sockets_(std::move(sockets), timers, most_ports),
+        streams_(std::move(streams)), buffers_(buffer_size),
+        resolver_(sockets_, streams_, timers, buffers_, {.seed = seed}) {}
   // Its lookups have ended before.
   ~machine_resolver() { VTR_ASSERT(lookups_ == 0); }
 
   [[nodiscard]] Timers& timers() const noexcept { return *timers_; }
   [[nodiscard]] time::instant now() const noexcept { return timers_->now(); }
-  [[nodiscard]] const Sockets& sockets() const noexcept { return sockets_; }
+  [[nodiscard]] const Sockets& sockets() const noexcept { return sockets_.source(); }
   [[nodiscard]] random::key secret_for(std::uint64_t purpose) const noexcept {
     return resolver_.secret_for(purpose);
   }
@@ -109,6 +120,8 @@ protected:
       return;
     std::ranges::copy(now, servers_.begin());
     server_count_ = now.size();
+    questions_.other_network();
+    sockets_.share_among(server_count_);
     resolver_.set_servers(servers());
   }
 
@@ -128,17 +141,54 @@ protected:
       return std::nullopt;
     return known_here(host.view(), type == type_a ? family::ipv4 : family::ipv6, hosts, now());
   }
-  // Asks the servers. `host` stays until the task has begun.
+  // Asks the servers, or waits for the answer to a question that asks them the same already.
+  // `host` outlives the task.
   vtr::task<result> ask(const host_text& host, std::uint16_t type, io::cancel_token stop) {
-    return resolver_.resolve(host.c_str(), type, stop);
+    detail::same_questions::question* of = questions_.find(host.view(), type);
+    std::optional<detail::asking> begun;
+    if (of == nullptr)
+      of = begun.emplace(put(questions_, host, type)).asks;
+    io::cancel_source ended;
+    io::linked_cancel_source wake(stop);
+    detail::same_questions::lookup mine(*of, now(), wake.source());
+    if (begun)
+      begun->start();
+    co_await io::pause_until(*timers_, time::instant::max(), wake.token());
+    if (mine.told())
+      co_return *mine.told();
+    if (mine.leave(ended))
+      co_await io::pause_until(*timers_, time::instant::max(), ended.token());
+    result given_up;
+    given_up.type = type;
+    given_up.code = status::canceled;
+    co_return given_up;
   }
 
 private:
+  // Puts one question to the servers, for all who join it.
+  detail::asking put(detail::same_questions& /*among*/, const host_text& /*host*/,
+                     std::uint16_t /*type*/) {
+    detail::same_questions::question& mine = co_await detail::asking::itself{};
+    while (mine.wanted()) {
+      const time::instant began = now();
+      time::instant again = began;
+      try {
+        const result found = co_await resolver_.resolve(mine.host(), mine.type(), mine.stop());
+        again = mine.tell(found, began, now());
+      } catch (...) { // it belongs to a lookup, which throws it
+        mine.threw(std::current_exception());
+      }
+      if (mine.wanted() && now() < again)
+        co_await io::pause_until(*timers_, again, mine.stop());
+    }
+  }
+
   Timers* timers_;
   server_list servers_{};
   std::size_t server_count_ = 0;
-  unsigned lookups_ = 0; // under way
-  Sockets sockets_;
+  unsigned lookups_ = 0;             // under way
+  detail::same_questions questions_; // of the lookups under way
+  ports_type sockets_;
   Streams streams_;
   paged_buffer_pool<> buffers_;
   resolver_type resolver_;

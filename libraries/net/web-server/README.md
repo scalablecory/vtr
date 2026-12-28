@@ -202,9 +202,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   says so. Give each server a name of its own.
 - **A handler that computes holds up everybody.** All connections share one thread.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
-  alone, and the server warns when others can read or change it, or own it. On Windows it
-  is made for the user, the system and administrators, and the server does not look again.
-  Both are so for the password's file too.
+  alone, on Windows for the user, the system and administrators. At each start the server
+  warns when others can read or change it, or own it, and says what helps: on Windows two
+  lines to type, with the file's path and the user's name in them. It serves all the same.
+  The password's file is looked at too.
 - **Where files have no locks, a certificate can be lost.** Servers that start at the same
   moment with one key file agree on what is in it, since one at a time makes it. On a file
   system without locks, such as NFS, or when another program holds the lock for over 2
@@ -235,7 +236,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   costs, the page's form, a program's own form, caches, what stays in the file, the lines.
 - `web_server_sign_in_test` (17 cases): each way to say the password, the cookie, the
   page, where it leads, what stays on the stack (16 cases where that cannot be looked at).
-- `web_server_https_test` (26 cases): who believes the certificate; a kept one after a
+- `web_server_https_test` (27 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.

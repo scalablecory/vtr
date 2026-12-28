@@ -93,32 +93,25 @@ namespace detail {
 [[gnu::noinline]] constexpr std::size_t format_decimal(bool negative, std::uint64_t magnitude,
                                                        std::span<char> out,
                                                        std::size_t min_digits) noexcept {
-  char digits[20]; // room for the largest 64-bit value, filled from the end
-  std::size_t first = sizeof digits;
-  do {
-    digits[--first] = static_cast<char>('0' + magnitude % 10);
-    magnitude /= 10;
-  } while (magnitude != 0);
-  const std::size_t count = sizeof digits - first;
+  std::size_t count = 1;
+  for (std::uint64_t rest = magnitude; rest >= 10; rest /= 10)
+    ++count;
   if (min_digits > out.size())
     return 0;
   const std::size_t width = count < min_digits ? min_digits : count;
   const std::size_t length = (negative ? 1 : 0) + width;
   if (length > out.size())
     return 0;
-  std::size_t at = 0;
   if (negative)
-    out[at++] = '-';
-  if consteval {
-    for (std::size_t i = count; i < width; ++i)
-      out[at++] = '0';
-    for (std::size_t i = first; i < sizeof digits; ++i)
-      out[at++] = digits[i];
-  } else {
-    // At run time a fill and a copy: as loops, unrolled, they triple the writer's size.
-    __builtin_memset(out.data() + at, '0', width - count);
-    __builtin_memcpy(out.data() + at + (width - count), digits + first, count);
-  }
+    out[0] = '-';
+  // From the last digit to the first, in place: past the number's own digits what is left
+  // of it is 0, which is the padding. No fill and no copy, each a call in an image. The
+  // loop asks for the number too, or Clang unrolls it to half as much code again.
+  std::size_t at = length;
+  do {
+    out[--at] = static_cast<char>('0' + magnitude % 10);
+    magnitude /= 10;
+  } while (magnitude != 0 || at > length - width);
   return length;
 }
 

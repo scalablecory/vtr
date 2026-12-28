@@ -150,9 +150,30 @@ class TidyMetadata(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no compile command'):
             self.fingerprint()
 
-    def test_unbuilt_unit_never_has_a_stable_fingerprint(self):
-        run.subprocess.run.return_value.stdout = ''
-        self.assertNotEqual(self.fingerprint(), self.fingerprint())
+    def fallback_fingerprint(self):
+        run._stat_cache.clear()
+        run._dir_fp_cache.clear()
+        return self.fingerprint()
+
+    def test_an_unbuilt_unit_is_fingerprinted_by_its_include_directories(self):
+        inc = self.root / 'include'
+        inc.mkdir()
+        header = inc / 'example.hpp'
+        header.write_text('int example_header;')
+        self.entry['command'] = 'c++ -I%s -c' % inc
+        self.write_db()
+        run.subprocess.run.return_value.stdout = ''  # the object was never built
+        with patch.object(run, 'tracked_files_under', side_effect=lambda d: [
+                str(p) for p in Path(d).rglob('*') if p.is_file()]):
+            before = self.fallback_fingerprint()
+            self.assertEqual(before, self.fallback_fingerprint())  # a run settles it
+            header.write_text('int changed_include_header;')
+            self.assertNotEqual(before, self.fallback_fingerprint())
+            sibling = self.root / 'libraries' / 'example.hpp'
+            sibling.write_text('int sibling;')
+            before = self.fallback_fingerprint()
+            sibling.write_text('int changed_sibling_header;')
+            self.assertNotEqual(before, self.fallback_fingerprint())
 
     def two_variants(self):
         first = dict(self.entry, output='first.o', command='c++ -DFIRST')
@@ -183,11 +204,21 @@ class TidyMetadata(unittest.TestCase):
         run._stat_cache.clear()
         self.assertNotEqual(before, self.fingerprint())
 
-    def test_unknown_first_variant_dependencies_prevent_stable_fingerprint(self):
-        self.two_variants()
-        run.subprocess.run.return_value.stdout = (
-            '../../a.o: #deps 1\n    ../../libraries/example.cpp\n')
-        self.assertNotEqual(self.fingerprint(), self.fingerprint())
+    def test_an_unbuilt_units_include_directories_cover_every_variant(self):
+        first = self.two_variants()
+        inc = self.root / 'first_include'
+        inc.mkdir()
+        header = inc / 'first.hpp'
+        header.write_text('int first_header;')
+        first['command'] = 'c++ -DFIRST -isystem %s' % inc
+        self.write_variants()
+        run.subprocess.run.return_value.stdout = ''  # neither object was built
+        with patch.object(run, 'tracked_files_under', side_effect=lambda d: [
+                str(p) for p in Path(d).rglob('*') if p.is_file()]):
+            before = self.fallback_fingerprint()
+            self.assertEqual(before, self.fallback_fingerprint())
+            header.write_text('int changed_first_include_header;')
+            self.assertNotEqual(before, self.fallback_fingerprint())
 
     def test_outer_routes_every_source_with_component_lint_mapping(self):
         import sys
@@ -423,6 +454,22 @@ class CompilerContracts(unittest.TestCase):
         after = units()
         self.assertEqual(before['binary_test'], after['binary_test'])
         self.assertNotEqual(before['script_test'], after['script_test'])
+
+    def test_a_written_output_is_not_an_input_to_the_fingerprint(self):
+        output = self.bdir / 'vtr/example.o'
+        output.parent.mkdir(parents=True, exist_ok=True)
+        source = self.root / 'libraries/example.cpp'
+        run.subprocess.run.return_value.stdout = json.dumps(dict(tests=[
+            dict(name='compile_test', command=['/usr/bin/clang++-20', '-c', '-o', str(output),
+                                               str(source)], properties=[])]))
+        def units():
+            run._stat_cache.clear()
+            return dict(run.test_units('linux-clang', []))['compile_test']
+        before = units()
+        output.write_text('object')
+        self.assertEqual(before, units())
+        source.write_text('int changed;')
+        self.assertNotEqual(before, units())
 
 
 class ToolchainDefinitions(unittest.TestCase):

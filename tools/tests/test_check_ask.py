@@ -160,7 +160,8 @@ class Presets(Fixture):
         self.assertIn("[FAIL] no ctest test named 'fail' in p, q; similar: fails", lines)
         # It is said beside the failure of another one too.
         status, lines, _ = self.lines(['-p', 'p,q', 'fails,gone'])
-        self.assertEqual((status, lines[-1]), (1, '[FAIL] on none of p, q: gone'))
+        self.assertEqual((status, lines[-1]), (
+            1, 'test: FAILED: q: test q fails; on none of p, q: gone'))
         status, lines, _ = self.lines(['-p', 'p,q', '--like', 'gone'])
         self.assertEqual((status, lines[-1]), (1, '[FAIL] on none of p, q: any test asked for'))
 

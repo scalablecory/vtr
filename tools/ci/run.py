@@ -88,6 +88,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -574,6 +575,10 @@ def stage_build(preset, dl, dry, log=None, select=None, only=None, named=None):
         return Result('left', 'build unfinished', log)
     if rc:
         return Result('FAIL', 'build', log, excerpt(log))
+    # A build relinks test programs and libraries: the stats cached before it are of the
+    # old files, so a fingerprint computed later in this process would name them and not
+    # what runs (and what a fresh process, as status is, computes).
+    _stat_cache.clear()
     return None
 
 
@@ -622,8 +627,11 @@ def test_units(preset, select, only=None):
                 break
             n = nodes[n].get('parent')
         cmd = t.get('command', [])
+        # -o names what the command writes: a compiler test that writes its output
+        # would otherwise change its own fingerprint every time it runs.
+        written = {cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == '-o'}
         paths = [a for a in cmd if a.startswith('/') and not a.startswith('/usr/')
-                 and not a.startswith('/proc')]
+                 and not a.startswith('/proc') and a not in written]
         # Only a test that runs Python executes tools/*.py: a change to a tool then
         # invalidates the tests that run one, not every binary or compiler test.
         python = any(a.endswith('.py') for a in cmd) or (
@@ -890,6 +898,34 @@ def none_ran(units, skipped, log):
                   'skips tests nothing' % (len(units), ', '.join(skipped[:5])), log)
 
 
+def include_dirs(entry):
+    """The directories inside the tree a compile command searches for headers: its
+    source's own directory and the -I, -isystem and -iquote directories that lie under
+    ROOT (glued to the flag or in the next argument)."""
+    args = entry.get('arguments')
+    if args is None:
+        args = shlex.split(entry.get('command', ''))
+    base = entry['directory']
+    dirs = {os.path.dirname(os.path.realpath(os.path.join(base, entry['file'])))}
+    i = 0
+    while i < len(args):
+        a, d = args[i], None
+        for flag in ('-I', '-isystem', '-iquote'):
+            if a == flag and i + 1 < len(args):
+                i += 1
+                d = args[i]
+                break
+            if a.startswith(flag) and len(a) > len(flag):
+                d = a[len(flag):]
+                break
+        if d is not None:
+            real = os.path.realpath(os.path.join(base, d))
+            if real == ROOT or real.startswith(ROOT + '/'):
+                dirs.add(real)
+        i += 1
+    return sorted(dirs)
+
+
 def tidy_units(bdir, files, args=()):
     """(file, fingerprint) for each source, from ninja's recorded header dependencies."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -914,8 +950,12 @@ def tidy_units(bdir, files, args=()):
             raise ValueError('no compile command for %s in %s' % (rel, bdir))
         hdrs = variant_headers(command, deps, bdir)
         if hdrs is None:
-            # Missing header dependencies cannot establish a stable analysis result.
-            units.append((rel, sha(rel, time.time())))
+            # The preset does not build it, so ninja recorded no headers: the directories
+            # its compile commands search stand for them, and the unit settles between
+            # runs instead of running in every one.
+            reach = [(d, dir_fingerprint(d))
+                     for d in sorted({d for c in command for d in include_dirs(c)})]
+            units.append((rel, sha(cfg, command, args, reach, stat_of(f))))
             continue
         units.append((rel, sha(cfg, command, args, stat_of(f),
                               [(h, stat_of(os.path.join(bdir, h))) for h in hdrs])))

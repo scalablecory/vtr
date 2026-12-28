@@ -20,6 +20,44 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **What waited for the end of your last line** (2026-12-28), five batches in one push:
+  - **Many names at once** (decision 0281): lookups share up to 12 UDP ports, and one
+    question serves all who ask for the same name. A hundred lookups on a `machine` are
+    all answered; before, 86 of them ended at once. With 4 sockets it uses one port and
+    still finds all. `find_services` says whom it left out. `hello_web` has 32 bytes more.
+  - **A drive after a cut** (0241 item 11, 0245 item 20): `mount_from_copies()`,
+    `repair_from_copies()`, `take_unsafe()`. A volume that writes never reads from a copy.
+  - **The passwords of a server's users** (0282): `crypto::keep_password` and
+    `check_password`, and the library `passwords`. On Windows the folder of a server's key
+    keeps an empty hidden `.vtr-secrets-lock`: a test that counts the files there sees one
+    more.
+  - **Tools batch 27:** a gate whose component changed a public header compiles the
+    sources that include it, two minutes at most (step `users`), and names in its last
+    lines what it did not run: read these. A failed check says why in its last line.
+  - **12k's items 3 and 11:** `format_decimal` writes its digits in place, without a
+    `memset` and a `memcpy` that were calls in an image, 30 of each a request. Nothing
+    else of item 3 was changed: what small copies cost is measured there and in
+    `platforms/x86_64-uefi/README.md`. Link-time optimization is a note in
+    `cmake/README.md`, not a preset.
+- **A secret that a program keeps** (2026-12-28, decision 0279):
+  `secrets::read_or_make_key` with `secrets-linux` and `secrets-windows`,
+  `crypto::passphrase_box`, BLAKE2b and Argon2id, `uri::site` and `with_host`. For you:
+  `crypto::box::lock` takes `{.name = ..., .content = ...}`, since two texts in the wrong
+  order compiled and lost the content (nobody in `tls`, `web` or `http` calls it).
+  `net-linux` and `net-windows` keep a server's key through `secrets`: `net-linux` follows
+  a link when it writes a key.
+- **Clang 20 for Windows can run a destructor's work twice** (LLVM #230940, known there;
+  [`bug-reports/clang/003`](../../bug-reports/clang/003-value-lost-between-exception-pads/)):
+  a value changed between two throwing calls in a `try` whose handlers don't take the
+  exception is lost on its way out. A search of windows-clang's 1,250 units found one
+  place, repaired. A guard with an `on = false` in such a `try` is the pattern to avoid.
+- **A Pico 2 with sound and with text over its own USB cable** (2026-12-28, decisions 0278
+  and 0280): `pico2::i2s_out`, `pico::usb_text`, the library `usb-device`. In your
+  `throw-trace`, one weak function: `uncaught.cpp` calls `vtr_program_ends` before its
+  first word, 20 bytes in an image that calls `print_uncaught` and nothing in the others.
+- **`mutate.py --near-hunks N`** (tools batch 26) runs only the entries within N lines of
+  a change; `check.py gate --price` counts the presets that are not built. A commit
+  message may have another trailer after `Co-Authored-By`; `commit_checks.py` refused it.
 - **A Raspberry Pi 3 that loses no scan, and a serial port that is asked** (2026-12-28,
   decision 0277, 0273 items 13 and 14): a packet of a keyboard or scanner whose read
   failed is in doubt until the next one's PID settles it (`usb::pipe::in_doubt`), and

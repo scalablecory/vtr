@@ -25,6 +25,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A port made while Windows has no IPv6 socket to give throws `io_failure`; it took the
   machine for one without IPv6. One that has none is told by Windows' own answer.
 - `doorbell`: another thread wakes the port's (decision 0214).
+- `doorbell_for(port)`, by which a `sync::mailbox` or `sync::workers` finds the port's
+  doorbell (decision 0283).
+Usage guide unchanged: a program gives the port to the box and never calls it.
 - `monotonic_clock` asks Windows for the counter's frequency once and scales by a
   multiplication. Where the frequency does not divide 2^32 * 1e9 it is behind the exact time
   by at most 1 ns, and 1 ns more for each 2^32 ticks since boot.

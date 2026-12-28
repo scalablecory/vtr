@@ -124,7 +124,7 @@ TEST_CASE("a first look that fails is made once more, after find_medium()") {
   CHECK(r.append("2\n").ok());
   CHECK_EQ(r.in.looks, 2u);
   r.in.fail_at = 1;
-  r.in.fail_count = 2;
+  r.in.fail_count = 1000; // the whole card, and not only its first block, which can have a copy
   const auto lost = r.append("3\n");
   CHECK(lost.kind == thrown::io_failure);
   CHECK(lost.code == errc::io_failure);
@@ -715,7 +715,7 @@ TEST_CASE("a root directory that cannot be read shows nothing") {
   bytes[at + 3] = std::byte{0};
   card damaged(bytes);
   rig r(&damaged);
-  CHECK(r.append("1\n").is(exfat::error::corrupt));
+  CHECK(r.append("1\n").is(drive_error::beyond_repair));
   CHECK(run(r.in, r.on.holds(ours)).value == false);
   CHECK(damaged.bytes() == bytes);
 }
@@ -748,8 +748,15 @@ TEST_CASE("a partition whose first boot region is damaged is taken, and not free
   bytes[2048 * 512 + 110] = std::byte{3}; // the number of FATs
   card one(bytes);
   rig r(&one);
+  // The second one speaks of the volume, and may be old: only who asks for it by name gets it.
+  CHECK(run(r.in, r.on.holds(ours)).is(drive_error::first_block_lost));
+  CHECK(r.append("1\n").is(drive_error::first_block_lost));
+  CHECK(run(r.in, r.on.repair()).is(drive_error::first_block_lost));
+  CHECK(one.bytes() == bytes);
+  REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
   REQUIRE(r.append("1\n").ok());
   CHECK(loaded(one, ours) == "1\n");
+  CHECK(one.bytes()[2048 * 512 + 110] == std::byte{1});
 
   bytes[2060 * 512 + 110] = std::byte{3}; // and in the second region
   card both(bytes);

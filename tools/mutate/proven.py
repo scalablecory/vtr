@@ -16,7 +16,10 @@ with a digest of the contents of everything the verdict depends on:
 
 An entry is skipped only when all of that is equal and it passed; what cannot be read means
 it runs. The digest is taken after the baseline, before any mutant, and again at the end: an
-entry whose files changed in between is not recorded. A stopped run keeps the verdicts it has.
+entry whose files changed in between is recorded without one: it ran, which the gate asks, and is
+not skipped (41 entries of crypto were "never ran" at a gate, since a CMakeLists.txt was edited
+during their run, whose own file ten later runs had pushed out). A stopped run keeps the verdicts
+it has.
 An entry that has none (it timed out, or was running at the stop) loses its older record, and
 one with two verdicts at one digest counts as unproven there (`differs`). The headers that
 ninja listed at the baseline are kept with the records: with the same commands and the same
@@ -301,6 +304,7 @@ class Proofs:
         self.records, self.reads = self.read()
         self.now = {}  # oracle key: the Inputs taken after its baseline
         self.ran = {}  # entry key: (entry, digest or None, verdicts)
+        self.loose = []  # the entries whose pass save() kept without a digest
 
     def read(self):
         """({entry key: its record}, {'PRESET TARGET': the files it includes})."""
@@ -361,8 +365,19 @@ class Proofs:
 
     def kept(self):
         """How many of the entries that ran have a proof (after save)."""
-        return sum(self.records.get(k, {}).get('verdict') in ('killed', 'expected')
-                   for k, v in self.ran.items() if v[2])
+        found = [self.records.get(k, {}) for k, v in self.ran.items() if v[2]]
+        return sum(r.get('verdict') in ('killed', 'expected') and r['digest'] is not None
+                   for r in found)
+
+    def told(self):
+        """What save() has to say, or None: which verdicts --skip-proven will not find."""
+        if not self.loose:
+            return None
+        return ('mutate: [note] %d of %d verdicts are of no one code: what their oracles read '
+                'changed during the run (a test reads every CMake file, a command every file but '
+                'the specs), or cannot be told; a gate takes these entries as run, and '
+                '--skip-proven runs them again' % (
+                    len(self.loose), sum(bool(v[2]) for v in self.ran.values())))
 
     def save(self):
         """Writes the verdicts the run has and drops those it unsettled, in one step."""
@@ -370,15 +385,18 @@ class Proofs:
         if not ran:
             return
         inputs = self.make(self.tree.root, self.reads)
-        records = self.read()[0]
+        records, self.loose = self.read()[0], []
         for key, (m, before, verdicts) in ran.items():
             old = records.pop(key, None)
-            if before is None:
-                continue
             try:
-                if inputs.of(m, self.preset, self.timeout) != before:
-                    continue
+                same = before is not None and before == inputs.of(m, self.preset, self.timeout)
             except (Unreadable, ValueError, KeyError):
+                same = False
+            if not same:
+                # No proof, but a verdict: without it the entry "never ran", some runs later.
+                if verdicts[-1] != 'invalid':
+                    records[key] = {'digest': None, 'verdict': verdicts[-1]}
+                    self.loose += [m] * (verdicts[-1] in ('killed', 'expected'))
                 continue
             known = [old['verdict']] if old and old['digest'] == before else []
             judged = {v for v in verdicts + known if v != 'invalid'}

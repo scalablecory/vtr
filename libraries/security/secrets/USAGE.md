@@ -6,23 +6,104 @@ of it, and two starts at once make two keys. `secrets` does it in one call.
 
 ## A first program
 
-Your program opens the garage when a phone sends the right code. So it needs a code that
-nobody can guess, the same one tomorrow, in a place where the other people on this
+The thermometer in your greenhouse sends its readings over a network that others use too.
+It signs each one, so that nobody else can send one in its name. For that it needs a key
+that nobody can guess, the same one tomorrow, in a place where the other people on this
 computer do not find it. With `secrets` that is one call.
 
-<!-- example: examples/secrets_first.cpp -->
+<!-- example: examples/secrets_key.cpp -->
 ```cpp
-// The code that opens the garage from a phone: drawn when the program starts for the first time,
-// and the same one ever after, in a file that nobody else on this computer can read.
+// The thermometer in the greenhouse signs what it says, so that nobody else can say it in its
+// name: `secrets_key 21.5` prints a signed reading, and `secrets_key` alone the public key, which
+// whoever reads them needs.
 #include <print>
 #include <string>
 #include <string_view>
-#include <vtr/random/generator.hpp>
+#include <vtr/core/output.hpp>
+#include <vtr/crypto/ed25519.hpp>
+#include <vtr/crypto/hex.hpp>
 #include <vtr/random/system.hpp>
 #include <vtr/secrets/system.hpp>
 
 using namespace vtr;
+using crypto::ed25519;
 
+int main(int argc, char** argv) {
+  std::string file = "greenhouse.key";
+  try {
+    file = secrets::path_for("greenhouse", "greenhouse.key"); // the same place from every folder
+    if (argc == 2) {
+      random::system_source chance;
+      const ed25519::signer me(secrets::read_or_make_key<ed25519::key>(
+          file, chance, [&] { std::println("I made a new key. It is kept in {}", file); }));
+      std::println("{} {}", argv[1], crypto::hex(me.sign(std::string_view(argv[1]))).view());
+    } else {
+      const ed25519::signer me(secrets::read_key<ed25519::key>(file)); // never makes one
+      std::println("my public key is {}", crypto::hex(me.public_key()).view());
+    }
+    return end_of_output();    // whether all of it was written
+  } catch (const failure& e) { // there is none, others can read it, the disk is full, ...
+    std::println("{}: {}", file, e.what());
+    return 1;
+  }
+}
+```
+
+The first reading draws the key. Each one after that reads it back:
+
+<!-- output: examples/secrets_key.out -->
+```text
+$ secrets_key
+~/.local/share/greenhouse/greenhouse.key: the file with the secret is not there
+$ secrets_key 21.5
+I made a new key. It is kept in ~/.local/share/greenhouse/greenhouse.key
+21.5 5f0c81d7a94e...
+# the next day, from another folder
+$ secrets_key 21.5
+21.5 5f0c81d7a94e...
+$ secrets_key
+my public key is 5f0c81d7a94e...
+# somebody empties the file
+$ secrets_key 21.5
+~/.local/share/greenhouse/greenhouse.key: the file with the secret is empty: take the copy, or remove the file if nothing was ever made with it
+```
+
+`read_or_make_key` makes the key once, and `read_key` never does: a new key would be
+nobody's, and could open nothing that an old one locked. So the call that only asks for
+the public key says that there is none yet. (Whoever hears a reading can send the same one
+again: put the time into yours.)
+
+Link `vtr::secrets-system` and include `<vtr/secrets/system.hpp>`. The same program runs
+on Linux and on Windows. What it does not leave to you:
+
+- **It is found again.** `path_for` gives the folder where this user's programs keep their
+  things. `"greenhouse.key"` alone would be a file in whatever folder you start the
+  program from, with another key in each. So the program also says when it made a new one.
+- **The file is yours alone from its first moment.** It is not made and then closed to
+  others: somebody could look in between. On a disk that knows no rights, such as most USB
+  sticks, no file is made, and the program is told.
+- **It is whole or it is not there,** also when the power fails while it is written, or
+  the disk is full. Two programs that start at one moment both get the same key.
+- **What is there is never written over.** An empty file may be all that is left of a key
+  that opens your backups. The program stops and says so.
+- **A file that others can read is refused.** The message says how to close it. Somebody
+  may have the secret already: think about a new one.
+
+`crypto::box::key` and the other keys of [`crypto`](../crypto/USAGE.md) are kept the same
+way. For most programs these two calls and `path_for` are all that they need of `secrets`.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Things to do with it
+
+### Keep a secret that is no key
+
+The code that opens the garage from a phone has twelve digits, because somebody types it.
+`read_or_make` keeps any bytes. You give it a function that makes them, and it calls that
+only when there is no file yet:
+
+<!-- example: examples/secrets_first.cpp#code -->
+```cpp
 secrets::bytes new_code() {
   auto luck = random::generator::from(random::system_source{});
   secrets::bytes code(12);
@@ -45,8 +126,6 @@ int main() {
 }
 ```
 
-The first start draws the code. Each one after that reads it back:
-
 <!-- output: examples/secrets_first.out -->
 ```text
 $ secrets_first
@@ -60,37 +139,9 @@ $ secrets_first
 ~/.local/share/garage/garage.code: the file with the secret is empty: take the copy, or remove the file if nothing was ever made with it
 ```
 
-Link `vtr::secrets-system` and include `<vtr/secrets/system.hpp>`. The same program runs
-on Linux and on Windows. What it does not leave to you:
-
-- **It is found again.** `path_for` gives the folder where this user's programs keep their
-  things. `"garage.code"` alone would be a file in whatever folder you start the program
-  from, with another code in each. So the program also says when it made a new one.
-- **The file is yours alone from its first moment.** It is not made and then closed to
-  others: somebody could look in between. On a disk that knows no rights, such as most USB
-  sticks, no file is made, and the program is told.
-- **It is whole or it is not there,** also when the power fails while it is written, or
-  the disk is full. Two programs that start at one moment both get the same code.
-- **What is there is never written over.** An empty file may be all that is left of a key
-  that opens your backups. The program stops and says so.
-- **A file that others can read is refused.** The message says how to close it. Somebody
-  may have the secret already: think about a new one.
-
-[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
-
-## Things to do with it
-
-### Keep a private key
-
-A key from [`crypto`](../crypto/USAGE.md) goes in without a function of your own:
-`secrets::read_or_make_key<crypto::box::key>(file, chance)` makes it once and reads it
-after that. A program that only opens what was locked calls
-`secrets::read_key<crypto::box::key>(file)`, which never makes a new one: a new key opens
-nothing.
-
 ### Ask for it, instead of drawing it
 
-The function that you give may ask a person. It is called only when there is no file yet:
+The function that you give may ask a person:
 
 <!-- example: examples/secrets_token.cpp#ask -->
 ```cpp
@@ -166,7 +217,8 @@ folder is the matter. A key type takes the bytes:
 ## When it goes wrong
 
 Each of these throws a `vtr::failure` whose `what()` is a sentence for the person at the
-computer. Print the name of the file in front of it, as the programs above do.
+computer. It does not name the file: a `failure` of `vtr` holds no text of yours. Give the
+path a name before the `try`, and print it in front, as the programs above do.
 
 | What you see | Why | What to do |
 |---|---|---|
@@ -189,8 +241,8 @@ then the program stops until somebody closes it.
 
 Give it a folder of its own (`XDG_DATA_HOME`, on Windows `LOCALAPPDATA`, is where
 `path_for` looks), start it twice, and look at the file. Do not test with a key that you
-use. The test of the first program above does that, and then empties the file
-(`examples/secrets_first.py`).
+use. The test of the first program above does that, from two folders, and then empties the
+file (`examples/secrets_key.py`).
 
 ## Where it stands
 
@@ -212,7 +264,5 @@ What a program would want besides:
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `std::println("{}: {}", file, e.what());` breaks 2: the refusal does not say itself
-  which file it means.
 - "The stores that systems have for passwords" breaks 4: the secret lies in a file, not in
   what Windows or a Linux desktop has for passwords.

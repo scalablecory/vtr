@@ -73,23 +73,23 @@
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "self.stats_.cached_bytes >= 2 * slab_worth) {\n      self.spare_ = nullptr;",
-  "to": "self.stats_.cached_bytes > 2 * slab_worth) {\n      self.spare_ = nullptr;",
+  "from": "self.stats_.cached_bytes >= 2 * self.slab_worth()) {",
+  "to": "self.stats_.cached_bytes > 2 * self.slab_worth()) {",
   "test": "pools_paged_test",
   "filter": "an emptied slab is kept as the one spare when the others are short",
   "why": "the spare stays when the current slab's free buffers exactly fill a slab"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "  if (self.stats_.cached_bytes >= 2 * slab_worth) { // the others",
-  "to": "  if (self.stats_.cached_bytes > 2 * slab_worth) { // the others",
+  "from": "  if (stats_.cached_bytes >= 2 * slab_worth())",
+  "to": "  if (stats_.cached_bytes > 2 * slab_worth())",
   "test": "pools_paged_test",
   "filter": "the pool grows past its first slab and gives the slab back",
   "why": "an emptied slab is kept when the other free buffers exactly fill a slab"
  },
  {
   "file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp",
-  "from": "    self.spare_ = home;",
+  "from": "    spare_ = home;",
   "to": "    (void)0;",
   "test": "pools_paged_test",
   "filter": "an emptied slab is kept as the one spare when the others are short",
@@ -301,5 +301,10 @@
  {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "  fill_returned(storage, self.size_);", "to": "  (void)0;", "test": "pools_paged_test", "filter": "a Debug build overwrites a buffer that comes back, in any slab", "preset": "linux-gcc", "why": "a growing pool lends a buffer with the text of the one before"},
  {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    return static_cast<std::uint32_t>(stats_.live_bytes / size_);", "to": "    return static_cast<std::uint32_t>(stats_.live_bytes);", "test": "pools_test", "filter": "in_use() counts the buffers that are lent", "why": "in_use() counts bytes, not buffers"},
  {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    VTR_ASSERT(buffer_size > 0 && memory.size()", "to": "    VTR_ASSERT(memory.size()", "test": "pools_test", "filter": "a buffer size of zero panics", "why": "a pool of empty buffers is made, and available() divides by zero"},
- {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    VTR_ASSERT(buffer_size > 0);", "to": "    (void)0;", "test": "pools_paged_test", "filter": "a buffer size of zero panics", "why": "a growing pool of empty buffers is made"}
+ {"file": "libraries/core/pools/include/vtr/pools/buffer_pool.hpp", "from": "    VTR_ASSERT(buffer_size > 0);", "to": "    (void)0;", "test": "pools_paged_test", "filter": "a buffer size of zero panics", "why": "a growing pool of empty buffers is made"},
+ {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "  self.guest_ = false;", "to": "  (void)0;", "test": "pools_paged_test", "filter": "in any order no buffer is out twice", "why": "the new current slab's buffers are taken for a guest, and all but one are lost"},
+ {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "  if (self.guest_ && self.free_ != nullptr) {", "to": "  if (self.guest_ && self.free_ != nullptr && false) {", "test": "pools_paged_test", "filter": "in any order no buffer is out twice", "why": "a guest never goes home, and its slab is never given back"},
+ {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "home != self.current_ && self.stats_.live_bytes != 0;", "to": "home != self.current_;", "test": "pools_paged_test", "filter": "after a refused growth the last buffer goes home to its slab", "why": "with no current slab the last buffer to come back stays a guest, and its slab is never given back"},
+ {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "self.free_ == nullptr && home != self.current_ &&", "to": "self.free_ == nullptr &&", "test": "pools_paged_test", "filter": "in any order no buffer is out twice", "why": "a buffer of the current slab is a guest and goes to a list that is not used"},
+ {"file": "libraries/core/pools/include/vtr/pools/detail/paged_buffer_pool_impl.hpp", "from": "  self.guest_ = self.free_ == nullptr &&", "to": "  self.guest_ = false && self.free_ == nullptr &&", "test": "pools_paged_test", "filter": "a buffer that comes and goes leaves the current slab current", "why": "each buffer that comes and goes moves two slabs from list to list"}
 ]

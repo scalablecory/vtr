@@ -25,8 +25,13 @@ Usage guide unchanged: it is `net-linux`'s, and gets them with the first program
   without one is lost, as before.
 - `ntp::testing::time_server`: a time server on it, for a program that calls `ntp::ask`.
   Its guide is `ntp-keeper`'s.
+- `made_up_file::mend`: what `read_secret` says that helps, as Windows says it.
+Usage guide unchanged: it is for the tests of a server, not of a program.
 - `made_up_time::unix_ns`: the network's time of day in nanoseconds, beside `unix_ms`.
 Usage guide unchanged: `ntp::ask` reads it, and a program calls neither.
+- `doorbell_for(made_up_network&)`: a program with a `sync::mailbox` or `sync::workers`
+  (decision 0283) runs on it, its jobs one after the other on the loop.
+Usage guide unchanged: sync's guide shows such a program and its test.
 - Fixed: after `has_slept` the time of day has gone on, as on a machine that slept.
 Usage guide unchanged: it shows no machine that sleeps.
 - Hazard named: "A program that is stuck ends the whole test program".

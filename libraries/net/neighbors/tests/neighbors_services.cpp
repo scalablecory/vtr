@@ -539,6 +539,50 @@ TEST_CASE("services: a printer of another network than this computer's is not be
   CHECK(out.empty());
 }
 
+namespace {
+task<void> list_with_room(made_up_network& net, std::uint32_t most, std::size_t expected,
+                          bool left_some_out) {
+  net::service_list list; // assigned, as a program does that looks more than once
+  list = co_await net::find_services(net, net::kind::printers, {.most = most});
+  CHECK_EQ(list.size(), expected);
+  CHECK(list.left_some_out() == left_some_out);
+}
+task<std::size_t> how_many(made_up_network& net, net::look_options how) {
+  const auto found = co_await net::find_services(net, "_ipp._tcp", how);
+  co_return found.size();
+}
+} // namespace
+
+TEST_CASE("services: a list with a bound says whether it left somebody out") {
+  const std::vector<std::string> text;
+  made_up_network net;
+  // One printer in two ways takes one place.
+  neighbor one(
+      net, made_up_link::cable, "one",
+      {.offers = {{"One", "_ipp._tcp", 631, text}, {"One", "_pdl-datastream._tcp", 9100, text}}});
+  net::run(net, [&](auto& on) { return list_with_room(on, 1, 1, false); });
+  neighbor two(net, made_up_link::cable, "two", ipp(made_up_addresses::ipv4, "Two"));
+  net::run(net, [&](auto& on) { return list_with_room(on, 1, 1, true); });
+  net::run(net, [&](auto& on) { return list_with_room(on, 2, 2, false); });
+}
+
+TEST_CASE(
+    "services: where one packet in ten is lost, a look misses a printer in one case of sixty, "
+    "and not in one of sixteen") {
+  const auto misses = [](net::look_options how) {
+    int missed = 0;
+    for (std::uint64_t seed = 1; seed <= 1000; ++seed) {
+      made_up_network net({.seed = seed});
+      neighbor printer(net, made_up_link::cable, "hall", ipp());
+      net.radio(made_up_link::cable, {.lost = 10});
+      missed += net::run(net, [&](auto& on) { return how_many(on, how); }) == 0 ? 1 : 0;
+    }
+    return missed;
+  };
+  CHECK(misses({}) <= 25);             // three questions: 16 when this was written
+  CHECK(misses({.within = 2_s}) > 40); // two, so that the loss is there: 64
+}
+
 TEST_CASE("services: nobody there is an empty list, after the time that was given") {
   made_up_network net;
   lines out;

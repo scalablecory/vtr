@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `format_integer` writes its digits where they belong, from the last to the first, with
+  no call of `memset` (of no bytes, for most numbers) and `memcpy`. Of the 125 calls of
+  memory functions that hello_web's image made to answer `/`, 59 are gone. A number of
+  seven digits takes 171 instructions, not 201 (Clang), and 210, not 236 (GCC); the
+  writer is 33 bytes smaller on x86-64 and 64 on AArch64. The texts are the same.
+  Usage guide unchanged: nothing that a caller sees is different.
 - The usage guide's first program, `charconv_first`, adds up what somebody types behind
   its name, in place of texts that are written in it, and fails when it left one out.
 - A number becomes a text in one call (decision 0253): `digits`, `hex`, `fixed` and

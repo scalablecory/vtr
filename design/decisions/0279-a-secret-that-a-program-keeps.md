@@ -104,11 +104,9 @@ cryptographer. The wishes are Claude's, from the examples; the PC lead chose amo
 
 ### Not now
 
-- A stored form of a user's password, with its check at a login. `argon2id` alone is no
-  such thing, and the guide says so.
 - A box in pieces, for a file larger than memory (decision 0242, "Not now").
-- `net-windows` still answers "no" to whether others can read a file, without looking.
-  `secrets-windows` looks. Passing its answer on would change what the web server prints.
+
+The stored form of a user's password is decision 0282.
 
 ## Consequences
 

@@ -13,9 +13,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402  its functions, read when a check runs (it imports gate.py)
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import early_checks  # noqa: E402  what precheck alone does, and what it leaves
+import failures  # noqa: E402  what failed, for a gate's last line
 import footprint_due  # noqa: E402  the images that a change is in, without a diff
 import gate  # noqa: E402  (it imports this module)
+import gate_reach  # noqa: E402  which files are code
 import gate_record  # noqa: E402  the steps that passed on these files
+import header_users  # noqa: E402  what a change does to other components
 import merge_base  # noqa: E402
 import preset_reach  # noqa: E402  the tests of every preset that a header reaches
 import registry  # noqa: E402  cmake/registry.json
@@ -158,10 +161,26 @@ def careless(names):
         merge_base.with_main(ROOT)[0], '--bad', '--seconds', str(CARELESS_SECONDS * len(names))])
 
 
-class Shared:
-    """A step that a gate makes once for all its components, after their own."""
+def with_users(names, dirs, changed):
+    """The libraries and drivers among `names` whose code the branch changed: what they do to
+    others is header_users.py's to say."""
+    return [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/')) and
+            gate_reach.under(gate_reach.code(changed or ()), dirs[n] + '/include',
+                             dirs[n] + '/src')]
 
-    def __init__(self, runs, idle='', left_out='', builds=''):
+
+def users(names):
+    return check.ensure_configured('linux-gcc') and gate.gate_script('users', [
+        sys.executable, 'tools/header_users.py', ','.join(names)])
+
+
+class Shared:
+    """A step that a gate makes once for all its components, after their own, or before them when
+    it is `first`."""
+
+    def __init__(self, runs, idle='', left_out='', builds='', first=False, takes=None):
+        self.first = first
+        self.takes = takes  # (at least, likely, at most) seconds, where the records do not say
         # [(what the gate calls it, a function that says whether it passed)], none when nothing
         # needs it.
         self.runs = runs
@@ -184,17 +203,23 @@ def shared_steps(steps, names, dirs, changed, tested, sized, examples, probes, p
     new = of('consumer', lambda: new_headers(names, dirs, changed))
     reached = of('models', lambda: model_tests(names, dirs, changed, tested))
     compared = of('sizes', lambda: size_steps(names, dirs, changed, sized))
+    used = of('users', lambda: with_users(names, dirs, changed))
 
-    def one(step, needed, run, idle):
-        return Shared([(step, run)] if needed else [], step in steps and step + ': ' + idle)
+    def one(step, needed, run, idle, **more):
+        return Shared([(step, run)] if needed else [], step in steps and step + ': ' + idle,
+                      **more)
     return [
+        # Seconds, and what it finds is in the text of an example, so before the tests' minutes.
+        one('careless', changed_examples, lambda: careless(changed_examples),
+            'no example of a library or driver here changed since main', first=True),
         one('consumer', new, lambda: consumer(), 'no public header here is new since main'),
         one('models', reached, lambda: models(reached), 'no testing/ header here changed that '
             'reaches a test of another preset alone'),
         one('sizes', compared, lambda: sizes(compared), 'no test of another component compares a '
             'size of a program with a change here in it'),
-        one('careless', changed_examples, lambda: careless(changed_examples),
-            'no example of a library or driver here changed since main'),
+        # A component's times say nothing of another's, whose header a hundred times as many use.
+        one('users', used, lambda: users(used), 'no code under include/ or src/ here changed',
+            takes=used and header_users.takes([dirs[n] for n in used], changed)),
         Shared([('examples ' + preset, lambda preset=preset, some=some: gate.gate_script(
             'examples ' + preset, [sys.executable, 'tools/check.py', 'test', ','.join(some),
                                    '-p', preset])) for preset, some in examples]),
@@ -362,13 +387,20 @@ def prechecks(names, dirs, base, fix, probe, gated=(), looked=None):
     `base`; all run, and the failed ones are returned. `fix`: format instead of only checking.
     `probe`: with the 32-bit link probes. `gated`: the steps that the gate which asks makes itself,
     so that what is a part of one is not done here (early_checks.GATED). `looked`, an
-    early_checks.Looked, gets what there was nothing to look at for, and what is left."""
+    early_checks.Looked, gets what there was nothing to look at for, and what is left. When it
+    `ends`, those that take seconds and build nothing come first, with the same ones of `ci.sh
+    deps` unless that passed on these files, and nothing follows one that fails: two gates of
+    minutes ended on such a check (C69)."""
     failed, looked = [], looked or early_checks.Looked()
     here = {check for check, step in early_checks.GATED.items() if step not in gated}
 
     def step(label, ok):
         if not ok:
             failed.append(label)
+            if len(failures.found) == step.noted:  # what failed printed it itself
+                failures.note(label)
+        step.noted = len(failures.found)
+    step.noted = len(failures.found)
     # First, as it may rewrite what the others read.
     step('lint', check.cmd_lint(argparse.Namespace(files=[], all=False, base=base,
                                                    fix=fix, format_only=True)) == 0)
@@ -376,7 +408,7 @@ def prechecks(names, dirs, base, fix, probe, gated=(), looked=None):
     mine = [f for f in check.changed_files(base) if f.startswith(inside)]
     headers = [f for f in mine if sweep.PUBLIC.match(f) and os.path.isfile(os.path.join(ROOT, f))]
     scripts = list(early_checks.FIRST)
-    if 'deps' in here:
+    if 'deps' in here or looked.ends and not gate.deps_passed.passed(ROOT):
         scripts += early_checks.of_deps(gate.changed_since_main(), looked)
     scripts = looked.without_tree(scripts)
     if headers:  # of the whole tree: the other name is in another component
@@ -389,14 +421,26 @@ def prechecks(names, dirs, base, fix, probe, gated=(), looked=None):
     if checked:
         scripts = early_checks.with_guides(scripts, ('release', [
             'tools/check-release/check_release.py', 'build/linux-gcc', '--only', *checked]))
-    # Those that read a build tree run beside the builds below, so no configure is left for these.
-    trees = ['linux-gcc', *(PROBE_32_BIT if probe else ())]
-    trees += [p for p in early_checks.FRAMES_PRESETS if p not in trees and
-              check.configured_here(p)]
-    for preset in trees:
+
+    def configure(preset):
         step('the configure of ' + preset,
              check.ensure_configured(preset) and check.refreshed(preset))
-    told = early_checks.side_by_side([] if 'the configure of linux-gcc' in failed else scripts)
+    configure('linux-gcc')
+    if 'the configure of linux-gcc' in failed:
+        scripts = []
+    if looked.ends:
+        failed += early_checks.side_by_side(scripts)()
+        if failed:
+            looked.ended = True
+            return failed
+        scripts = []
+    # Those that read a build tree run beside the builds below, so no configure is left for these.
+    trees = [*(PROBE_32_BIT if probe else ())]
+    trees += [p for p in early_checks.FRAMES_PRESETS if p != 'linux-gcc' and
+              check.configured_here(p)]
+    for preset in trees:
+        configure(preset)
+    told = early_checks.side_by_side(scripts)
     changed = [f for f in mine if f.endswith('.cpp') and
                f.startswith(check.TIDY_DIRS)]
     step('tidy coverage', tidy_coverage(changed))

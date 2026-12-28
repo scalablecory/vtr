@@ -190,7 +190,8 @@ stack) go together.
           when memory runs out.
       - [ ] An idle `tls-stream` gives its buffers back, so that a kept connection costs
             its keys and its socket alone.
-      - [ ] `web_client_bench`'s numbers for a kept https connection, in a quiet window.
+      - [x] `web_client_bench`'s numbers for a kept https connection, in a quiet window:
+            46.5 µs a page, against 2.15 ms on a new one (2026-12-28).
       - [ ] A machine without a socket for the connect is told `nobody_answers`:
             `dns::connector` does not say why no attempt was made.
     - [ ] HTTP/2 where both sides offer it, once `http2`'s client reads bodies in pieces.
@@ -209,9 +210,15 @@ stack) go together.
       - [ ] Without memory for a frame of `tls-stream`'s sender, https ends the program or
             a connection waits for ever: TSM-1, the Linux lead's, with a patch.
       - [ ] `web_server_bench`'s numbers, in a quiet window, for the README.
-      - [ ] On Windows nobody looks whether others can read a key's file that somebody
-            else has made.
-      - [ ] `kept::value` copies the key in its own frames and does not wipe it.
+      - [x] On Windows the server says when others can read a key's file that somebody
+            else has made, and what to type (2026-12-28).
+      - [ ] `kept::value` copies the key in its own frames and does not wipe it: in
+            `load_bytes` and `save`, in the results of `load` and `load_or`, and in the
+            page of each call. Wiping there alone leaves the results, which `coro` moves.
+            Proposed: `load_into(T&)` and `save_from(const T&)`, which work in the
+            caller's object, a page that these two wipe, and `web::kept_in(place)`
+            asking for them; the other calls stay as they are and cost nothing more. Gate
+            `kept` whole after it, and report the lines of the step `users`.
     - [ ] For the Linux lead (`async-io`, `http`, `http2`, `platforms/web-host`): a server
           can stop taking connections for as long as one of its own stays open. After an
           accept without a free descriptor `io::accept_gate` waits for one of the server's
@@ -391,16 +398,32 @@ stack) go together.
         - [ ] What is left is the work itself, or not the browser's: IGMP some 5 KB,
               `net-config`'s port of the native stack 4 KB, `when_all` 3 KB. A second
               shape of the list, for one link and one family, is not built.
-        - [ ] `mdns::take_block` and `give_block` are public and for the browser alone: to
-              `detail/`, when `browse.hpp` is next opened.
+        - [x] `mdns::take_block` and `give_block` are `browse_table`'s own, in its
+              `detail` namespace, and `neighbors` has a pair of its own.
       - [ ] A printer that speaks four ways over both families costs 6,152 bytes, one of
             one type over IPv4 1,841, for the texts and for a list over all links beside
             the tables. What less would do is not looked for.
       - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
             9,000 with the headers). No printer that needs more was met.
-      - [ ] `find_services` with `most` does not say that it left somebody out.
-      - [ ] `partial`, RFC 6762 6.1: the browser passes an NSEC over, and so asks for an
-            address or a text whose owner has said that there is none.
+      - [x] `find_services` with `most` says whether it left somebody out
+            (`service_list::left_some_out`; `neighbors_services_test`).
+      - [x] A search asks three times and not twice: it looks for 3.5 s when nothing else
+            is said, not 2 s. Of 1000 searches for one printer that is there, over a radio
+            that loses 1, 5, 10 or 20 % of the packets, 6, 26, 64 and 171 missed it in 2 s
+            and 0, 5, 16 and 70 do in 3.5 s (0, 0, 2 and 23 in 7.5 s). A browser is as
+            good at the same time. More questions in less time are not allowed: RFC 6762
+            5.2 has a second between the first two, and then at least twice as long
+            (`neighbors_services_test` at 10 %; the guide says the rest).
+      - [x] RFC 6762 6.1: the browser reads an NSEC, and does not ask for an address, a
+            place or a text whose owner has said that there is none, for two minutes at
+            the most, each by itself (`mdns_browse_none_test.cpp`). The gain is for a
+            service without a text, told of at once and not after 1.3 s, and for hosts
+            whose address is missing. The ordinary printer, whose address comes with its
+            name, is found no sooner.
+      - [ ] A service that switches between two hosts all the time has both asked for
+            their addresses more often than RFC 6762 5.2 allows: 33 and 32 A questions in
+            10 s. And a link-local address that comes while the host's other addresses are
+            denied shortens one pause. Both are older than the reading of the NSEC.
       - [ ] A host that has many services and many addresses costs their product when it
             changes them: one that offers 4,000 services was not looked at further.
     - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has
@@ -895,7 +918,14 @@ Each batch of 12l appends its components' items under its own heading below.
         (`git grep`, 2026-12-25; `io_vector` had no user either and is gone): only
         `lease.hpp` is included outside `buffer`. Use them where a body is sent to many, a
         head arrives in pieces or a peer sends lines, or remove them. hello-web's log page
-        is no such place (decision 0256 item 34).
+        is no such place (decision 0256 item 34). Looked for again (2026-12-28) in
+        `libraries/` and `hal/` without `http`, `http2`, `web`, `quic`, `tls*`, `netstack`
+        and `async-io`: no place becomes simpler. What reads lines there gets one
+        character at a time and keeps time between them (`serial-port`), checks a frame
+        with a checksum (`nmea`, and `hatproto` over it), or has the whole text (`dns`'s
+        `hosts` and `resolv.conf`, `topology-linux`, `log-linux`). No component there
+        counts owners of a buffer, and none keeps a list of leases to read as one text.
+        What is left are the components not looked at.
   - [x] A `chain` that was moved from is empty, and a move onto itself changes nothing
         (found by a reader, 2026-12-24, as a read past the array in `consume`).
   - [x] A piece of no bytes takes no place in a `chain`: `push_back` lets it go and says
@@ -926,10 +956,20 @@ Each batch of 12l appends its components' items under its own heading below.
         `channel::lost()` counts a value that could not go back into a full channel. The
         alternative for the last, a place kept free for each value handed over, would
         make senders wait for a receiver that has yet to run.
-  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends (a thread has
-        `ring.wait(bell)`). Decision 0252 item 17 is its design, as
-        proposed, and a prototype ran there. Also to settle: an executor over `uring` or
-        `iocp`, whose doorbells have to be joined to it, and more than one sender.
+  - [x] `sync::mailbox<T, N>`: a task awaits what other threads send, and what they threw;
+        `sync::workers`: `co_await crew.run(work)` does the work on another thread and
+        brings the answer back (decision 0283). Both run on `exec::program`, `uring::ring`,
+        `iocp::port`, the network of `net::run` on Linux and Windows, a made-up network and
+        a simulated world (`sync_machines_test`). The guide's program is a kitchen timer
+        that reads the keyboard, not `sync_levels.cpp`, whose two threads have no loop.
+  - [ ] A task awaits room in another loop's box: `sender::send` blocks its thread, and
+        with it that thread's whole loop, so between two executors the sending side has
+        `try_send` alone. Room is made on the other core, so the sender's own machine
+        would need a doorbell in the box (decision 0283, "Consequences").
+  - [ ] A mailbox between two cores of an image, where there are no threads: `mailbox.hpp`
+        is an `#error` there that names the rings.
+  - [ ] The mailbox's and the workers' numbers on a quiet machine: those in the README were
+        taken at a load of 6.6 (`sync_bench`).
   - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
         `mutex::lock(stop)` can be called off; a time limit goes around either (decision
         0252 item 16).
@@ -1069,8 +1109,8 @@ Each batch of 12l appends its components' items under its own heading below.
 - [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
       call, the pool says how many are out, and old bytes do not look new. Decision 0251.
       Target example: examples/pools_example.cpp, the guide's first.
-      - "An object pool is slow in random order." breaks 4: wanted one that is never
-        slower than the general heap.
+      - "An object pool is slow with 100,000 objects alive." breaks 4: wanted one that is
+        never slower than the general heap.
       - Holds 1: text goes in with `append(text)`, and `in_use()` says how many are out.
       - Holds 2: an empty lease or handle is the one answer for "none left".
       - Holds 3: a `buffer_pool&` is a pool that grows or one that does not.
@@ -1096,32 +1136,27 @@ Each batch of 12l appends its components' items under its own heading below.
         **Oldest first:** measured, the pool turns slower than `new` between 20,000 and
         30,000 objects of 1500 bytes, which is where they outgrow the 32 MiB of L3 that
         this machine's cores share; `new` stays at 18 ns, and both make the next object
-        where the last one was. A guess, not measured: a slab has 5 such places, so every
-        fifth pair moves two slabs between the lists and writes to their neighbours'
-        records, and each pair reads the slab's record and the object, which are far apart
-        and by then both out of the cache; glibc's header lies beside its block. Counting
-        cache misses (`perf stat`, not possible under WSL2) settles it.
-        **Random order:** almost every pair moves two slabs. The slab of the object that
-        goes back is usually full, so `release` unlinks it from `full_` and links it into
-        `partial_`; the current slab has no free buffer left, so the next `try_acquire`
-        goes through `grow`, which links that one into `full_` and takes the other out of
-        `partial_` again, with one free buffer in it. Counted (2026-12-24): 3.99 to 4.02
-        list moves a pair with 100,000 alive; with 1000 alive 2.76 for 20 bytes, 3.79 for
-        200 and 3.98 for 1500. But they are not what makes it slow, as was guessed here: a
-        pool without its list of full slabs makes 2.0, and is no faster with 1000 alive
-        (18 to 19 ns, `new` 10, on a loaded machine). The next thing to try is one free
-        list for the whole pool, so that the object just given back is the next one taken
-        and no slab is looked for; that changes when slabs go back, and so decision 0113's
-        item 7.
+        where the last one was.
         The probes are `op_fair.cpp` and `op_queue.cpp` in `research/object-pool-order/`,
-        with every number in `results-2026-12-24.txt` there; their cases belong in
-        `pools_bench`. Every allocator there must construct the same object: a first
-        measurement zeroed the pool's and not the heap's, and said wrongly that large
-        objects take twice as long in the pool.
-        Measured again after decision 0251 (2026-12-25, load 1.0, three runs;
-        `results-2026-12-25.txt`): the same picture. In random order, GCC 14, pool, `new`
-        and `gheap`: 1000 alive, 18.0, 9.7 and 10.1 for 20 bytes, 18.7, 19.5 and 19.2 for
-        1500; 100,000 alive, 49.7, 27.3 and 19.6, and 115.4, 85.4 and 68.8.
+        with the numbers in the `results-` files there. Every allocator must construct the
+        same object: a first measurement zeroed the pool's and not the heap's.
+    - [x] With 1000 alive the cost was the four list moves a pair (a full slab gets a free
+          buffer, the current one is full, and they change places). A buffer that comes
+          back to a full pool is now the next one lent, wherever it lies, and no slab
+          moves (2026-12-28). GCC 14, 20 bytes: 151.8 to 107.9 instructions a pair, 18.5
+          to 13.1 ns; with Clang 9.0 ns against 10.1 for `new` (`pools_bench` has both
+          cases now). An object that comes and goes costs what it did. Images: 226 bytes
+          in kvm-x86_64's hello_web, 232 in qemu-aarch64's. The alternative, one list for
+          the whole pool, would not know when a slab is empty without a search.
+    - [ ] With 100,000 alive about half of the time is address translation: in pages of 2
+          MiB the pool takes 26 to 28 ns for 20 bytes, in those of 4 KiB 50 to 70, and
+          `new` 28. The hosted page source (`hal/linux/allocators-hosted`) gives 4 KiB
+          pages; `gheap` asks for huge ones itself. To settle there, not in `pools`: when
+          a source that has given out many slabs may ask for huge pages.
+    - [ ] The queue of 100,000 objects of 1500 bytes: 24 ns against 18 for `new`
+          (2026-12-28, a busy machine). Neither guess holds: the pool misses the second
+          cache 1.73 times a pair and `new` 1.63, and huge pages gain about 1 ns.
+    - [ ] The guide's table once more on a quiet machine, all columns on one day.
   - [x] The times of `arena_bench` and `pools_bench` before and after decision 0251
         (`1a7571b73` against `c6da6d28b`; 2026-12-25, Ryzen 9 5950X, linux-clang, load
         0.93 to 1.11): no cost shown. The arena's inline calls and `rewind` are within
@@ -1232,8 +1267,11 @@ Each batch of 12l appends its components' items under its own heading below.
         | 10 | `net-config` (7), `tcp` (2), `net-config-testing` (1) | the same, with a `sim::trial`; their machines are fixtures of their own |
         | 16 | the applications' twins, `hello-web` (6) and six others | keep the few seeds, a run is long; a `sim::trial` for the story |
         | 2 | `network-testing` | its searches end the program at a bad seed; `sim::search` need not |
-        | 30 | `block`, `drive`, `exfat`, `fat`, `kept`, `flash`, `partition` | leave: they cut the power at every write, where a seed only makes the bytes |
+        | 30 | `block`, `drive`, `exfat`, `fat`, `kept`, `flash`, `partition` | leave: they cut the power at every write, where a seed only makes the bytes, and with 1,000 seeds nothing was lost in them (two of `fat`'s were ended after 15 minutes, with no failure until then). What they could not ask, days on end on one card, `drive_bad_days_test` asks with a `sim::search` |
         | 19 | `gpsdo`, `clocksim` and four others, `sync`, `random`, `hyperv`, `hyperv-board` | leave: numbers in, numbers out, and no messages to tell of |
+
+        Those of `mdns`, `neighbors` and `net-config` were to be done with the batch of
+        2026-12-28, which did not come to them; its own new tests have searches.
 
         And 140 files make a `virtual_clock` by hand, 73 with a loop of their own that ends
         with their task: a `sim::test_bench` is both.
@@ -1259,20 +1297,40 @@ Each batch of 12l appends its components' items under its own heading below.
           or REFUSED until its line is up: a program's first connect failed after 5 s. A
           `machine` asks again within its `patience`
           (`net_config_machine_line.cpp`).
-        - [ ] A hundred lookups at once on a `machine`: 14 names are found and 86 lookups
-          end at once with "this machine has no socket or buffer free", with a healthy
-          router too, and as it was before these repairs. Each question has a UDP socket
-          of its own, `stack_limits::udp_sockets` (`net/stack_config.hpp`) is 16 when
-          nobody says otherwise, and the machine keeps two for DHCP. `INTENT.md`,
-          "Limits": "If nobody configures a limit, there is none".
+        - [x] A hundred lookups at once on a `machine`, or a thousand, are all answered.
+          Before, 14 names were found and 86 lookups ended at once with "this machine has
+          no socket or buffer free". Questions share up to 12 ports, 64 leave at once and
+          then one each 0.5 ms, and one question serves all who want the same name
+          (decision 0281; `dns_crowd_test`, `net_config_machine_crowd.cpp`).
+          - [ ] One lost packet is lost for all who wait for a name, until it is asked
+            again after 2 s: with a request each 100 ms, a limit of 1 s and a server that
+            takes 20 to 100 ms, 504 to 543 lookups fail. When a second lookup waits for an
+            open question, its repeat could leave after 0.5 s: the same packet from the
+            same port, one of the three askings and not a fourth, the last wait longer by
+            as much. By a sum none would fail then, and a lookup alone would pay nothing.
+            It needs a way from the lookup that joins into the wait inside
+            `resolver::ask`, and a server must not count as silent after 0.5 s.
+          - [ ] A question could keep its port until its end, and none would move: all
+            four faults that readers found in the hand-over between ports could not exist
+            then. The price is a weaker bound under a flood, 4.65 s for a port's age in
+            place of 2.0 with 12 ports, 9.6 in place of 3.3 with 4. If a fifth fault turns
+            up there, take the moving out in place of a repair.
+          - [ ] `neighbors` has a copy of `mdns`' `take_block` and `give_block`: 1,034
+            bytes more in an image with both (`fridge_home_uefi`), half of what its
+            search's limit was raised by; the rest is the NSEC records. One pair in
+            `allocators` would give them back. Then the limits in
+            `examples/fridge/CMakeLists.txt` go down by as much.
         - [ ] A router without a line that gives an address of its own for every name:
           nothing in the answer tells it from a right one, and a machine remembers it for
-          as long as it says. Is there a router that does so, and with what TTL?
+          as long as it says. Is there a router that does so, and with what TTL? Not
+          looked for yet.
         - [ ] What is left of these: "nobody answers there" in 1 to 3 starts of 1000 at 10
           %. `dns::connector`'s `attempt_timeout` of 5 s is three SYNs for an address.
-        - [ ] `web::client`'s `within` is 30 s and begins with the call; a machine's first
-          address may take 40 s in a bad network. Should its time begin when there is a
-          network?
+        - [x] `web::client`'s `within` begins with the call, also on a machine whose first
+          address may take 40 s in a bad network, and stays so: a program that says 10 s
+          has an answer or an error after 10 s, whatever was slow. The alternative, a
+          time that begins when there is a network, would have no end without one. The
+          guide says it ("The time limit").
         - [x] "tcp: paced transfers under loss and reordering complete, both ways, every
           seed" (`tcp_test_pacing.cpp`) holds for 3000 seeds, and runs 300. It was the
           test's own: its `harness::connect()` took a SYN from the wire that had been
@@ -1303,9 +1361,10 @@ Each batch of 12l appends its components' items under its own heading below.
           and 12 at 5 and 10 % when the search took 4 s instead of 2; the guide says so
           and names `within`. 9000 pages over a kept connection (`web::client`): no wrong
           page; 0, 3 and 13 failures at 1, 5 and 10 %.
-        - [ ] The name servers of the simulated office (`net-config-testing`) share one
-          script, so no run there can try servers that disagree. Wanted: a script and a
-          delay for each.
+        - [x] The name servers of the simulated office (`net-config-testing`) have a script
+          and a delay each (`office::add_name_server`, 2026-12-28). Three that disagree, in
+          all 128 mixtures of an answer, a no, a failure and silence: the machine takes the
+          word of the first that can say.
       - [ ] A search has no limit in real time: a run that computes for ever ends with the
         test runner's limit, and its seed is not named. 60 s for a run was considered; it
         would be the one answer that depends on the machine.
@@ -1478,11 +1537,23 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 4: a list of buffers, a buffer that is used again, the end of the input, and a
         test of every cut.
       - Holds 5: nothing is worked around.
-  - [ ] A `step` that hands something out and then returns `need_more` does so twice, and
-        only `check_parser` finds it: the library could compare what the sink got only by
-        standing between the two.
-  - [ ] A program that never calls `finish()` on its feeder is told nothing. A destructor
-        that ends the program would punish the one whose connection was closed by an error.
+  - [x] Closed without the change: a `step` that hands something out and then returns
+        `need_more` does so twice, and only `check_parser` finds it. Two ways to tell the
+        author at once were thought through (2026-12-28), and neither was built. **An
+        object between the parser and its sink** that notes a call: a sink is an `auto&`,
+        and parsers use its members (`settings.set(...)` in examples/parse_settings.cpp),
+        which an object in between does not have, so correct parsers would stop compiling.
+        It would also speak only when a cut goes through the wrong place, which
+        `check_parser` tries without a peer, and end a server where a word came twice.
+        **Comparing the parser's bytes** before and after the call: `mail_text` clears a
+        flag and then asks for more, which is right since it does the same again.
+  - [x] Closed without the change: a program that never calls `finish()` on its feeder is
+        told nothing. The feeder sees only its own end, and that looks the same for a
+        program that forgot, for one whose connection broke and for one that hung up on
+        its peer; a message there would be wrong for the last two, which are ordinary
+        ends. What would settle it is a call that reads a stream to its end and says
+        `finish()` itself. Nothing in the tree reads a stream with a `step` yet, so it
+        has no user (2026-12-28).
   - [ ] The first parser of a program costs 2,246 bytes with Clang and 2,570 with GCC, not
         the 1,120 to 1,500 that the record wanted; each further one 1,119 and 470.
 - [x] `wide` ([guide](../libraries/core/wide/USAGE.md)) and `wide-text`
@@ -2280,35 +2351,60 @@ and is not changed, so nothing that is new here is used by an image yet.
             `secrets-linux` and `secrets-windows` (decision 0279). A key is read, or made
             and kept, in one call; `crypto_backup`, `x509_device`, and the key of a web
             server on `net-linux` and `net-windows` are kept by it (2026-12-28).
-        - [ ] `net-windows` answers "no" to whether others can read a server's key,
-              without looking; `secrets-windows` looks. Passing it on changes what the web
-              server prints.
-        - [ ] `net-windows` has a lock of its own for each file, and `secrets::lock` one
-              for a folder, whose file stays there. One for both.
+        - [x] `net-windows` says whether others can read or change a server's key, and the
+              web server prints the two `icacls` lines that help; a test types them, for a
+              path and an account's name with spaces (2026-12-28).
+          - [ ] Not tried: the lines for a disk without rights, and for a file of another
+                user of the computer.
+        - [x] One lock for `net-windows` and `secrets`: `secrets::lock`, whose file stays in
+              the folder (2026-12-28).
         - [ ] The case of `secrets_windows_test` that makes symbolic links has not run: it
               takes an administrator or Windows' developer mode.
-        - [ ] A refusal does not say which file it means (`secrets`' guide, "Where it
-              stands"): each program carries the name to its `catch` by hand.
-        - [ ] No test runs the mend that a message names: `secrets_first.py` looks for the
-              words `chmod 600`, and nothing runs the `icacls` line. `crypto_backup.py`
-              starts its program from one folder only.
-        - [ ] A first page of the guide with `read_key` and `read_or_make_key` alone, the
-              seven other names behind it, if that suffices.
+        - [x] Closed without the change: a refusal that names its file. It would need an
+              exception class that owns a string, and decision 0096 lets a library derive
+              none. `catch (const state_conflict&)` is the contract, and a comfort in
+              `main` is not worth its first exception. The guide says to name the path
+              before the `try` and to print it, as its programs do (2026-12-28).
+        - [x] Tests run the mends that messages name, and then the program again:
+              `chmod 600` in `secrets_key.py`, the `icacls` lines in
+              `secrets_windows_test`. `crypto_backup.py` starts its program from two
+              folders (2026-12-28).
+          - [ ] `chown USER FILE` and `icacls FILE /setowner USER`, which a refusal names
+                for another user's file, are run by none: they take an administrator.
+        - [x] The first page of the guide has `path_for`, `read_or_make_key` and `read_key`
+              alone, with a thermometer that signs its readings (`secrets_key`); the other
+              names come behind it (2026-12-28).
         - [ ] The stores that systems have for passwords (Windows' DPAPI, the Secret
               Service of a Linux desktop).
       - [x] A file locked with a passphrase: `passphrase_box`, over Argon2id (RFC 9106),
             whose memory the caller can give, and BLAKE2b (decision 0279, 2026-12-28).
-        - [ ] A vault as the guide's program for it: the passphrase asked for twice when
-              the file is made, a sentence that a forgotten one cannot be recovered,
-              nothing of it on the command line or the screen, `secrets::lock` and
-              `secrets::replace` around each change; its test types carelessly too. Until
-              then the guide names `passphrase_box` and shows no program with it.
-      - [ ] A stored form of a user's password with its check at a login, one call each.
-            It is what decision 0266 item 3 (a password of one's own in the web server)
-            would need besides: `argon2id` is there; a text form with its cost and salt,
-            the check in constant time, a limit on how many run at once, since each takes
-            megabytes and up to seconds, and a place for the work where the loop does not
-            stand still are not.
+        - [x] A vault is the guide's program for it, `crypto_vault`: the passphrase is
+              asked for twice when the file is made, after a sentence that a forgotten one
+              cannot be recovered, and nothing of it is on the command line or the screen;
+              `secrets::lock` and `secrets::replace` are around each change. Its test
+              types carelessly, from two folders and in two windows (2026-12-28).
+      - [x] A user's password is kept as a line of text, and checked at a login, in one
+            call each: `crypto::keep_password` and `check_password`, in the form that
+            Argon2's reference implementation writes. In a server `passwords::keeper` does
+            both in slices of half a millisecond, one login at a time (decision 0282,
+            2026-12-28). `web-server` does not use it: decision 0266 item 3 is where that
+            is decided.
+        - [ ] A line of another cost takes another time: one with more memory than the
+              keeper has says "no" in 70 ms where a name that nobody has takes 30, and in
+              36 when the keeper was given memory for it. The guide and the README say so
+              (`passwords`, "Known hazards").
+        - [ ] A large block of memory goes back to the system in one call, and the loop
+              stands still for it: 19 ms for 256 MiB, only for a line with more memory
+              than the keeper has. The page heap has no call that gives a block back in
+              pieces.
+        - [ ] Checks on other cores, and `secrets`' blocking calls, in a server: `aside`,
+              which runs a function in a thread and resumes who awaits it on its own loop,
+              by the doorbell of `uring` or `iocp`. As many threads as processors, or
+              `.threads`; `.most_waiting` when somebody configures it. The function owns
+              what it captures, a caller who stops waiting leaves at once, and the
+              destructor waits for what still runs. `keeper`'s two calls stay as they are.
+              Not begun: one core checks some 30 passwords a second, and nobody has
+              asked for more.
       - [ ] "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that
             notices a missing end; a construction of its own, so with a decision record.
       - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:
@@ -2571,6 +2667,32 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
             came: the board's wire for it is not read, so `changed()` does not compile
             there.
+      - [x] A card that cannot read a sector after a cut, two cuts in a row, a card with
+            another life before, a clone: `drive_bad_days_test` lives such days at random
+            and holds that nothing that was safe is lost without a word. A volume that
+            writes never reads from a copy, and one that reads from a copy never writes.
+        - [ ] The first block of an exFAT or FAT32 volume that is lost waits for a
+              person's `repair_from_copies()`, and a logger on exFAT stops there. Inside a
+              partition that a readable table names today the block has a witness of the
+              present: with it the block could be written unasked.
+        - [ ] No copy: the first block of FAT12 and FAT16, a sector of a directory or of a
+              file, exFAT's only FAT, which holds the chain of its root. What was in it is
+              lost, and is said. Also a sector of both FATs, or the first block and a
+              sector of the first FAT together.
+        - [ ] A disk of 4096-byte sectors under blocks of 512 loses eight blocks at a cut,
+              and refuses to write a part of them: the table's second copy helps no more.
+        - [ ] `free_bytes()` over a FAT sector that cannot be read throws, though the
+              second FAT could tell the number.
+        - [ ] A card that was cut, or whose drive was held open when it met the lost
+              sector, is marked as in use, and then the second FAT is held to the weaker
+              rule of a cut: a sector of it that is older than one cut could pass.
+        - [ ] Unoptimized GCC (`-O0`) nests tasks that end at once on the stack. exFAT's
+              `extend()` still awaits `attach()` for each new cluster, and FAT's repair
+              `fat_next()` for each of a chain (`length`, `reserve`, `proves`), until a
+              sector has to be read. `drive_bad_days_exfat_test` in the standalone build
+              ends with a stack of 4 MiB and not with 2. No image is built so. Wanted with
+              the repair: a test that compares the depth on two volumes, one ten times as
+              large.
       - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
         know why a drive wants a file's name. The old wish, a drive that makes a mark of
         its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that
@@ -2988,9 +3110,34 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [ ] A volume does not hear of a flush that failed for another volume on the same
             device, unless the program calls `other_flush_failed()`. `partition::slice`
             could pass it on (decision 0241, item 9).
-      - [ ] After a failed flush a device may show what it lost. A repair, or a program that
-            keeps two copies in files and starts again meanwhile, believes it: no cure is
-            known (both guides, "When `sync` fails").
+      - [x] A drive's `remove()` or `keep()` that had returned could be undone by a later
+            cut, after one failed flush in it: its second try believed what the disk
+            showed. `take_unsafe()` names what is in question, the drive keeps it, and its
+            next call that writes sends it again (decision 0241, item 11;
+            `drive_flush_test`).
+      - [x] exFAT: one lost sector of the root directory put every file of the card out of
+            reach, for `mount_from_copies()` too, as it was before (95 of 3,000 cuts).
+            It passes over such a sector and says that names may be missing
+            (`exfat_copies_test`).
+      - [ ] `fat`'s `mount_from_copies()` does not pass over a lost sector of a directory:
+            the files that stand behind it in that directory are out of reach (`io`).
+      - [ ] exFAT: with the FAT's first sector lost, which has the root's chain, nothing
+            of the volume can be read (8 of 3,000 cuts). A mount to save files could take
+            the root's first cluster and say that names may be missing.
+      - [ ] exFAT: with sector 0 and a sector of the bitmap both lost,
+            `repair_from_copies()` fails with `io` for ever: its look at the disk needs
+            the bitmap (1 of 3,000 cuts, two cuts in a row). The files can be read by
+            `mount_from_copies()`.
+      - [ ] The sentence of `io` ("see that it is still connected, and try again") names
+            no call that helps when a sector of exFAT's root is lost for good. The guide
+            and the README do.
+      - [ ] After a failed flush a device may show what it lost. A repair by another
+            program, one that was started again meanwhile, or a program that keeps two
+            copies in files, believes it: no cure is known (both guides, "When `sync`
+            fails").
+      - [ ] `open()` on a `fat::volume` that never mounted says `not_found`: a program
+            that did not look at `mount()`'s answer believes that its file is gone.
+            Wanted: `invalid_argument`, as `sync()` says.
 - [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
       copies, exFAT) over the finished disk of each other one and over a blank disk, whole
       and with a power cut at each write, and asks every reader: the new owner alone finds

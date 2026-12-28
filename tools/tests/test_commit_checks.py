@@ -94,14 +94,14 @@ class CommitChecks(unittest.TestCase):
                 ('plan/a.md', ['plan', 'indexes']),
                 ('design/decisions/0001-a.md', ['indexes']),
                 ('research/a.md', ['indexes']),
-                ('tools/a.py', ['py_lint', 'check-spec', 'tool-tests']),
+                ('tools/a.py', ['py_lint', 'check-spec', 'mutants', 'tool-tests']),
                 ('tools/README.md', []),
                 ('tools/a_mutations.json', ['check-spec', 'mutants']),
                 ('tools/check-deps/rules.json', ['check-spec', 'deps', 'tool-tests']),
                 ('cmake/registry.json',
                  ['check-spec', 'usage', 'deps', 'boards', 'tool-tests']),
-                ('tools/plan.py', [c for c in EVERY if c not in ('deps', 'boards', 'mutants')]),
-                ('libraries/a.hpp', ['check-spec', 'deps', 'boards']),
+                ('tools/plan.py', [c for c in EVERY if c not in ('deps', 'boards')]),
+                ('libraries/a.hpp', ['check-spec', 'mutants', 'deps', 'boards']),
                 ('libraries/a/README.md', []),
                 ('platforms/support/a.json', ['check-spec', 'boards']),
                 ('libraries/a_mutations.json', ['check-spec', 'mutants', 'boards']),
@@ -172,7 +172,10 @@ class CommitChecks(unittest.TestCase):
         and does not end."""
         self.write('.gitignore', 'fail\nnote\nstarted*\ncleaned\n')
         started = str(self.root / 'started')
-        until = 'import os, sys, time\nwhile not os.path.exists(%r): time.sleep(.01)\n' % started
+        # Not for good: each is in a session of its own, so it would outlive a test that is killed.
+        until = ('import os, sys, time\nend = time.monotonic() + 60\n'
+                 'while not os.path.exists(%r) and time.monotonic() < end: time.sleep(.01)\n'
+                 % started)
         self.write('tools/lint/py_lint.py', until + 'sys.exit("too long")\n')
         self.write('tools/plan.py', until + ready)
         self.write('tools/tool_tests.py', '''import signal, subprocess, sys, time
@@ -514,7 +517,6 @@ finally:
         status, out = self.run_it('--commit', message)
         self.assertEqual(status, 0, out)
         self.assertIn(note + '6 changed file(s) that are not in it\n', out)
-        self.assertRegex(out, r'(?m)^\[skip\] .*\bmutants\b')  # its specs are not in the commit
         self.assertEqual(self.last()[1], ['README.md', 'libraries/a.hpp'])
         self.assertEqual(self.git('show', 'HEAD:libraries/a.hpp'), 'staged')
         # The paths, new and deleted files among them, and no staged file beside them.
@@ -525,6 +527,8 @@ finally:
         self.assertEqual(status, 0, out)
         ran = {c.args[0]: c.args[3] for c in told.call_args_list}
         self.assertIn('git says tools/README.md tools/a.py tools/new.py\n', ran['check-spec'])
+        given = {c.args[0]: c.args[1] for c in told.call_args_list}['mutants']
+        self.assertEqual(given[-3:], ['--of', 'tools/a.py', 'tools/new.py'])  # not the spec left
         # With the spec in it the commit is refused; with nothing left out, nothing is copied.
         self.subject('the third')
         status, out = self.run_it('--commit', message, 'libraries')

@@ -13,6 +13,7 @@ up, over `net::run` or `web::client`, is tested with
 
 - One cable with a machine that has no address yet, a laptop, a DHCP server, a DHCPv6
   server, an IPv6 router and a name server, whose manners a test changes at any time.
+- More name servers, each with answers and a delay of its own.
 - Neighbors with names and services, which are switched off or lose their power, and who
   ask the program's server by its name (`neighbor::ask`).
 - The machine's own cable, unplugged and plugged in again.
@@ -49,6 +50,7 @@ What the simulator throws goes through. The office is as it was after each of th
 |---|---|
 | `add_neighbor` | `invalid_argument` with the `mdns::text_error` of a name, type or text; `out_of_space` (`no_space`) for the 31st, or when 10.0.0.10 to 10.0.0.49 are all taken |
 | `add_machine` | `state_conflict` (`address_in_use`) for a number that is taken or that the office keeps; `invalid_argument` for 0 and 255 |
+| `add_name_server` | `state_conflict` (`address_in_use`) for an address where somebody is; `invalid_argument` for one outside the office's networks; `out_of_space` (`no_space`) when no number is left for its machine |
 | `laptop_finds`, `neighbor::ask` | `invalid_argument` for what is no name under `.local`. A server that is not there, breaks off or takes too long is an empty answer of `ask` |
 
 Mistakes of the program under test are panics with a text that says which: a task that
@@ -74,14 +76,14 @@ the clock does not move), one that still runs an hour after `finish`, and a prog
   cable's faults.
 
 ## Verification
-`net_config_testing_test` (17 cases): two runs with one seed, tasks that do not end or do
-not wait, neighbors that go and come back or are refused, what one hears from a server
-that answers, breaks off, says nothing or is not there, numbers that are taken, the
-machine without its cable, each way, and a program on an `office_board` that never ends
-and one that is switched off. What works on that board is `net_machine_test` in
-`net-config`. The servers' manners are the causes in `net_config_test`, whose cases each
-name one, and which fails when a server does something else. Mutations:
-`tests/mutations.json`.
+`net_config_testing_test` (19 cases): two runs with one seed, tasks that do not end or do
+not wait, a name server that says something else and later, or is refused, neighbors that
+go and come back or are refused, what one hears from a server that answers, breaks off,
+says nothing or is not there, numbers that are taken, the machine without its cable, each
+way, and a program on an `office_board` that never ends and one that is switched off. What
+works on that board is `net_machine_test` in `net-config`. The servers' manners are the
+causes in `net_config_test`, whose cases each name one, and which fails when a server does
+something else. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 `net_config_testing_bench`: an office made, an hour of its time with a router in it, and

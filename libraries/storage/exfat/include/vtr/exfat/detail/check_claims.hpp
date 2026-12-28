@@ -35,39 +35,50 @@ auto checker<V, Fix>::measure(std::uint32_t first, std::uint64_t count, bool con
       out.proven = false;
       co_return out;
     }
-    auto used = co_await allocated(cluster);
-    if (!used)
-      co_return std::unexpected(used.error());
-    out.proven = out.proven && *used;
+    bool is_used = false;
+    if (!knows(cluster, is_used)) {
+      auto used = co_await allocated(cluster);
+      if (!used)
+        co_return std::unexpected(used.error());
+      is_used = *used;
+    }
+    out.proven = out.proven && is_used;
     ++out.clusters;
     if (contiguous) {
       ++cluster;
       continue;
     }
-    auto next = co_await fat_next(cluster);
-    if (!next)
-      co_return std::unexpected(next.error());
-    if (i + 1 == count || *next == fat_eoc) { // both at once, or the length is not the chain's
-      out.proven = out.proven && i + 1 == count && *next == fat_eoc;
+    std::uint32_t next = 0;
+    if (!knows_next(cluster, next)) {
+      auto link = co_await fat_next(cluster);
+      if (!link)
+        co_return std::unexpected(link.error());
+      next = *link;
+    }
+    if (i + 1 == count || next == fat_eoc) { // both at once, or the length is not the chain's
+      out.proven = out.proven && i + 1 == count && next == fat_eoc;
       co_return out;
     }
-    cluster = *next;
+    cluster = next;
     ++behind;
     if (cluster == anchor) { // a loop of `behind` clusters: how many come before it?
       std::uint32_t lead = first, trail = first, before = 0;
-      for (std::uint32_t k = 0; k < behind; ++k) {
-        auto n = co_await fat_next(lead);
-        if (!n)
-          co_return std::unexpected(n.error());
-        lead = *n;
-      }
-      for (; lead != trail; ++before) {
-        auto n = co_await fat_next(lead);
-        auto t = co_await fat_next(trail);
-        if (!n || !t)
-          co_return std::unexpected(!n ? n.error() : t.error());
-        lead = *n;
-        trail = *t;
+      for (std::uint32_t k = 0; k < behind || lead != trail; ++k) {
+        if (k >= behind) { // `lead` is that far ahead: both go on until they meet
+          ++before;
+          if (!knows_next(trail, trail)) {
+            auto n = co_await fat_next(trail);
+            if (!n)
+              co_return std::unexpected(n.error());
+            trail = *n;
+          }
+        }
+        if (!knows_next(lead, lead)) {
+          auto n = co_await fat_next(lead);
+          if (!n)
+            co_return std::unexpected(n.error());
+          lead = *n;
+        }
       }
       out.clusters = before + behind;
       out.proven = false;
@@ -97,10 +108,14 @@ task<result<void>> checker<V, Fix>::survey(std::uint32_t first, std::uint32_t co
       ++cluster;
       continue;
     }
-    auto next = co_await fat_next(cluster);
-    if (!next)
-      co_return std::unexpected(next.error());
-    cluster = *next;
+    std::uint32_t next = 0;
+    if (!knows_next(cluster, next)) {
+      auto link = co_await fat_next(cluster);
+      if (!link)
+        co_return std::unexpected(link.error());
+      next = *link;
+    }
+    cluster = next;
   }
   co_return result<void>{};
 }

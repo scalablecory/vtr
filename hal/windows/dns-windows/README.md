@@ -80,7 +80,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   them. With several adapters up, the one with the lowest metric comes first, with its
   servers and with its suffixes (`iphelper`).
 - The hosts file up to `system_resolver::max_file`, 8 MiB.
-- The object is 5432 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
+- The object is 5512 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
   4096 bytes, one for each lookup that waits for a server. An answer over TCP has to fit
   into one. The frames are those of `dns-linux`, from the default pool; they were not
   measured on Windows.
@@ -117,7 +117,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Verification
 
-- `dns_windows_test` (20 cases), on Windows (decision 0210 item 5), in the `windows-clang`
+- `dns_windows_test` (21 cases), on Windows (decision 0210 item 5), in the `windows-clang`
   preset, with settings and a hosts file of its own and two scripted servers on kernel
   sockets of the loopback: which source answers which name; suffixes, also those that end
   in `.local`; settings that change or are refused, with a watch that Windows grants,

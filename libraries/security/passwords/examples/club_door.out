@@ -1,0 +1,12 @@
+cat: the passphrase is empty, and would keep nobody out
+ada: welcome
+ben: welcome
+ada: somebody has that name
+ada is kept as $argon2id$v=19$m=19456,t=2,p=1$...
+dan: wrong name or password
+4 at the door
+ada: come in
+ben: wrong name or password
+eve: wrong name or password
+ben: come in
+The lamp went on blinking.

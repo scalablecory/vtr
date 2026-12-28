@@ -38,7 +38,7 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`.
 - `include/vtr/block/sector_cache.hpp`: for a file system's cache of a few sectors, a
   slot's state (`cached_sector`) and which slot to give up for another sector
   (`slot_to_reuse`), so that a step which needs up to four sectors at the same time gets
-  them.
+  them; the places of the sectors that no flush has covered (`take_unflushed`).
 - `include/vtr/block/sector_run.hpp`: for a file system with such a cache, `run_sectors`
   (how many sectors one request may move past that cache: the device's limit and
   alignment, a dirty sector in a read's way), `transfer` (the request), `run_written`
@@ -92,7 +92,8 @@ without a volatile cache, is safe once it completes, so a cut can tear the one o
 And a flush that fails (`fail_next`) loses some of the writes that it covered, chosen by
 `options::seed`: a cut may take them although a later flush succeeds, and until then reads
 show them, as with Linux's `fsync`. `options::failed_flush_loses = false` makes a failed
-flush one that can be repeated.
+flush one that can be repeated. `options::flush_lies` is a disk that says yes to a flush
+and to a FUA write and keeps both in its cache, which no contract allows.
 
 Other faults: `flip_bit(lba, bit)` (silent corruption, in the media and what reads see),
 `fail_reads`/`fail_writes(first, count)` (requests touching a range fail; a failed write
@@ -161,7 +162,7 @@ the test injects).
 - `block_cuts_test` (11 cases): `at_every_cut` passes a right program and finds each flush
   that is missing, a write in place and a torn block, and says when it tried nothing.
 - `block_refused_test` (1 case): the calls in one line with one page of memory, and none.
-- `block_power_test` (5 cases): what the contract does not promise is not kept.
+- `block_power_test` (6 cases): what the contract does not promise is not kept.
 - `block_cache_test` and `block_run_test`: the parts for a file system's cache.
 - `block_image_test` (3 cases): the guide's writer of a system image.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:

@@ -8,9 +8,9 @@ vtr_library(NAME crypto KIND portable DEPS core random SOURCES src/sha2.cpp
   src/chacha20_poly1305.cpp src/aes_gcm.cpp src/aes_x86.cpp src/aes_arm.cpp src/hmac_drbg.cpp
   src/x25519.cpp src/ecdh_p256.cpp src/ecdh_p384.cpp src/ecdsa_p256.cpp src/ecdsa_p384.cpp
   src/ed25519.cpp src/rsa_pkcs1.cpp src/rsa_pss.cpp src/box.cpp
-  src/blake2b.cpp src/argon2.cpp src/passphrase_box.cpp)
+  src/blake2b.cpp src/argon2.cpp src/passphrase_box.cpp src/password.cpp)
 foreach(t hash aead crypto_overlap crypto_box crypto_keys aes_gcm drbg mp x25519 ecdsa
-          crypto_signing ed25519 rsa crypto_argon2 crypto_passphrase)
+          crypto_signing ed25519 rsa crypto_argon2 crypto_passphrase crypto_password)
   # The public-key suites run every Wycheproof case at both limb widths: in a debug build
   # 37 s (ecdsa) and 32 s (rsa) alone, at load 15 (2026-12-12), and three times that under
   # ASan. They run as shards (crypto_ecdsa_test_1 to _6, crypto_rsa_test_1 to _4; every
@@ -44,7 +44,7 @@ if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
   set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/crypto_dropped.rsp)
   file(GENERATE OUTPUT ${dropped_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:crypto_ed25519_test,INCLUDE_DIRECTORIES>,\n-I>\n")
-  foreach(n 0 1 2 3 4 5 6)
+  foreach(n RANGE 7)
     add_test(NAME crypto_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_dropped.cpp)
@@ -69,7 +69,7 @@ if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
   endforeach()
   # Content and name do not compile in each other's place, nor a weak cost without its name:
   # tests/crypto_lock_names.cpp.
-  foreach(n RANGE 14)
+  foreach(n RANGE 21)
     add_test(NAME crypto_lock_names_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_lock_names.cpp)
@@ -78,7 +78,7 @@ if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
     if(NOT n EQUAL 0)
       set_tests_properties(crypto_lock_names_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION
-          "error: (no matching|use of deleted|converting to|cannot bind rvalue)")
+          "error: (no matching|use of deleted|converting to|cannot bind rvalue|cannot convert|no viable conversion)")
     endif()
   endforeach()
 endif()
@@ -171,6 +171,8 @@ vtr_fuzz(NAME crypto_verify_fuzz SOURCES fuzz/verify_fuzz.cpp DEPS crypto random
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_verify)
 vtr_fuzz(NAME crypto_passphrase_fuzz SOURCES fuzz/passphrase_fuzz.cpp DEPS crypto
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_passphrase)
+vtr_fuzz(NAME crypto_password_fuzz SOURCES fuzz/password_fuzz.cpp DEPS crypto
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_password)
 vtr_benchmark(NAME crypto_bench SOURCES benchmarks/crypto_bench.cpp DEPS crypto random)
 vtr_example(NAME crypto_first SOURCES examples/crypto_first.cpp DEPS crypto
   OUTPUT examples/crypto_first.out DRIVER examples/crypto_first.py FOOTPRINT crypto)
@@ -178,6 +180,11 @@ vtr_example(NAME crypto_webhook SOURCES examples/crypto_webhook.cpp DEPS crypto
   OUTPUT examples/crypto_webhook.out DRIVER examples/crypto_webhook.py)
 vtr_example(NAME crypto_backup SOURCES examples/crypto_backup.cpp
   DEPS crypto random-system secrets-system OUTPUT examples/crypto_backup.out DRIVER examples/crypto_backup.py)
+vtr_example(NAME crypto_vault SOURCES examples/crypto_vault.cpp
+  DEPS crypto random-system secrets-system OUTPUT examples/crypto_vault.out DRIVER examples/crypto_vault.py)
+if(TEST crypto_vault_runs) # 13 s on linux-gcc; the standalone build is not optimized, and takes 47 s
+  set_tests_properties(crypto_vault_runs PROPERTIES TIMEOUT 180)
+endif()
 vtr_example(NAME crypto_update SOURCES examples/crypto_update.cpp DEPS crypto random-system
   OUTPUT examples/crypto_update.out)
 # Pay-for-use (decision 0045): a composition with X25519 and ECDSA P-256 only links no

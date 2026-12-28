@@ -138,6 +138,6 @@ int main() {
   test_card blank;
   run(blank.card, put_in("never formatted:", blank.card));
 
-  shop.card.fail_reads(2048, 1);
-  run(shop.card, put_in("with a sector that broke:", shop.card));
+  shop.card.fail_reads(2048, 24); // the volume's start, and the copy of it
+  run(shop.card, put_in("with a start that broke:", shop.card));
 }

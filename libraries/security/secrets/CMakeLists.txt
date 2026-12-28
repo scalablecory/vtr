@@ -14,6 +14,9 @@ endif()
 vtr_fuzz(NAME secrets_fuzz SOURCES fuzz/secrets_fuzz.cpp DEPS secrets
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME secrets_bench SOURCES benchmarks/secrets_bench.cpp DEPS secrets-system)
+vtr_example(NAME secrets_key SOURCES examples/secrets_key.cpp
+  DEPS secrets-system random-system crypto
+  OUTPUT examples/secrets_key.out DRIVER examples/secrets_key.py)
 vtr_example(NAME secrets_first SOURCES examples/secrets_first.cpp DEPS secrets-system random-system
   OUTPUT examples/secrets_first.out DRIVER examples/secrets_first.py FOOTPRINT secrets)
 vtr_example(NAME secrets_token SOURCES examples/secrets_token.cpp DEPS secrets-system

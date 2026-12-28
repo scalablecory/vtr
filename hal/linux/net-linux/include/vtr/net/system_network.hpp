@@ -32,6 +32,7 @@
 #include <vtr/net/system_sockets.hpp>
 #include <vtr/random/system.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/uring/doorbell.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/x509/system_anchors.hpp>
 
@@ -134,6 +135,8 @@ public:
   // The source of events that the loop polls and waits on.
   bool poll() noexcept { return ring_.poll(); }
   void wait(time::instant deadline) noexcept { ring_.wait(deadline); }
+  // For sync::mailbox and sync::workers. Throws: as the ring's own.
+  friend uring::doorbell doorbell_for(system_network& net) { return doorbell_for(net.ring_); }
 
 private:
   uring::monotonic_clock clock_;

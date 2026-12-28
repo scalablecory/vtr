@@ -5,7 +5,11 @@ The image is built as it is. Then each of its sources and of those of its librar
 coroutine in it is compiled again with `-g` beside what the preset compiles it with, in
 build/frames/; `-g` changes no code, so these are the frames of the image. The image is not linked
 again: its own symbols say which of them are in it, for the linker drops what nothing calls. A frame
-that is elided into one of these is in it too, though it has no function of its own."""
+that is elided into one of these is in it too, though it has no function of its own.
+
+One frame is not told: that of a coroutine whose frame Clang elides into a plain function and whose
+every part it inlines there too, for no symbol is left that says it is in the image. It takes no
+memory from a pool: its bytes are on the stack of that function."""
 from concurrent.futures import ThreadPoolExecutor
 import os
 import re

@@ -93,6 +93,19 @@ What others do (read 2026-12-24):
   device would need a count of its failed flushes that each volume compares (Linux's
   `errseq_t`), in every device or in a wrapper that every shared one goes through.
 - **10. A volume mounted read-only** writes and flushes nothing, and has none of this.
+- **11. Who abandons after `io` can still save the metadata.** The volume names the
+  sectors that it sent and that no flush covered (`take_unsafe()`), until its next mount.
+  When it is mounted again, `write_again()` reads each and makes it one to be written, and
+  `sync()` writes them: from then on the disk holds what it shows, and the repair rests on
+  that. It is `sync()` and no loop of the caller's, since the order counts here too: one
+  that wrote a FAT sector and its twin without a flush between lost both to one cut, and
+  with them a file that nobody had touched (2 of 4,320 tries). `drive` keeps the list, not
+  the volume, until it was sent, a format begins or the medium is another one: a mount for
+  reading in between would forget it. Only a call that writes sends it, and only over a
+  device that knows its medium. The search over power cuts had found the reason for all of
+  this: a removed file came back, since the second try read that it was gone. The
+  alternative, `sync()` on the old volume, would send sectors from memory to a card that
+  may have been exchanged since. So would a list over a device that cannot tell.
 
 ## Consequences
 

@@ -128,22 +128,24 @@ private:
     failed = failed || now;
     return now;
   }
-  void answer(bool fails) const {
+  // `lba`: the request's first block, which the card has. A request for one that no card has is
+  // refused before the card fails anything, and its failure would then be a later request's.
+  void answer(bool fails, std::uint64_t lba = 0) const {
     if (!known_)
       io::raise_block_failure(no_card);
     if (fails && code != io::error::io_failure)
       io::raise_block_failure(code);
-    if (fails)
+    if (fails && lba < in_->dev.geometry().block_count)
       in_->dev.fail_next(1); // the device's own failure: a flush loses writes
   }
   task<io::completion<std::size_t>> read(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
                                          io::cancel_token stop, bool fails) {
-    answer(fails);
+    answer(fails, lba);
     co_return co_await in_->dev.read_blocks(lba, count, std::move(buffer), stop);
   }
   task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data, io::cancel_token stop,
                                           io::block_write how, bool fails) {
-    answer(fails);
+    answer(fails, lba);
     co_return co_await in_->dev.write_blocks(lba, std::move(data), stop, how);
   }
   task<io::outcome<void>> empty(io::cancel_token stop, bool fails) {

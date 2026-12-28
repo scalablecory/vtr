@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vtr/core/failure.hpp>
 
 namespace vtr::net {
@@ -15,6 +16,9 @@ struct secret_file {
   // Whether other people on this machine can, than the program's user and the administrator.
   bool others_can_read;
   bool others_can_write; // and so put a secret of theirs there
+  // What a person does about either, one or more whole lines. Empty where it is `chmod 600`, and
+  // when neither is so.
+  std::string mend = {};
 };
 
 // Why there is none.

@@ -171,6 +171,20 @@ TEST_CASE("block: what a failed flush covered may be lost, and flushing again do
   CHECK_EQ(kind.held(3, 0x11), bytes_per_block);
 }
 
+TEST_CASE("block: a disk whose flush lies says yes, and a cut takes what it covered") {
+  for (const auto how : {io::block_write::none, io::block_write::fua})
+    for (const bool lies : {false, true}) {
+      disk d({.flush_lies = lies});
+      REQUIRE(d.write(3, 2, 0x11, how));
+      if (how == io::block_write::none)
+        CHECK(d.flush());
+      CHECK_EQ(d.dev.unflushed(), lies ? 1u : 0u);
+      CHECK_EQ(d.seen(3, 0x11), bytes_per_block);
+      d.cut();
+      CHECK_EQ(d.held(3, 0x11), lies ? 0u : bytes_per_block);
+    }
+}
+
 TEST_CASE("block: a power cut damages the write on its way, also with no write cache or as FUA") {
   for (const bool cached : {false, true}) {
     const auto how = cached ? io::block_write::fua : io::block_write::none;

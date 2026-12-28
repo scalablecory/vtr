@@ -9,6 +9,8 @@
 #include <string>
 #include <utility>
 #include <vtr/core/failure.hpp>
+#include <vtr/dns/resolver.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net_config/any_address.hpp>
 #include <vtr/net_config/leased_address.hpp>
@@ -21,6 +23,7 @@
 using namespace vtr;
 using net::testing::addr;
 using net::testing::office;
+using time::milliseconds;
 using time::seconds;
 
 namespace {
@@ -402,6 +405,72 @@ TEST_CASE("net-config-testing: a program on an office_board ends when it is swit
   CHECK(place.network.w.now() - began >= seconds(60));
   CHECK(place.network.w.now() - began < seconds(62));
   CHECK_EQ(place.dhcp.releases, 1u);
+}
+
+TEST_CASE(
+    "net-config-testing: a name server of its own says what its script does, after its delay") {
+  office place;
+  place.give_addresses();
+  auto& other = place.add_name_server(io::ipv6_address::mapped(addr(53)));
+  CHECK_EQ(other.script.hosts[0].name, "www.example.com"); // what the first one says
+  other.script.hosts[0].address = addr(77);
+  other.delay = milliseconds(300);
+  struct asker {
+    static task<void> run(office& in, std::uint8_t server, dns::result& out, time::duration& took) {
+      fixed_buffer_pool<2048, 4> buffers;
+      net::legacy::udp_socket_source sockets(net::udp_socket_source{&in.machine});
+      dns::resolver<net::legacy::udp_socket_source, exec::executor, 4> names(
+          sockets, in.loop, buffers, {.seed = {1, 2}});
+      const io::ipv4_endpoint at{addr(server), dns::server_port};
+      names.set_servers({&at, 1});
+      const time::instant began = in.loop.now();
+      out = co_await names.resolve("www.example.com", dns::family::ipv4);
+      took = in.loop.now() - began;
+    }
+  };
+  dns::result first;
+  dns::result second;
+  time::duration first_took{};
+  time::duration second_took{};
+  place.loop.spawn(asker::run(place, 1, first, first_took));
+  place.loop.spawn(asker::run(place, 53, second, second_took));
+  place.run_for(seconds(5));
+  REQUIRE(first.code == dns::status::ok);
+  REQUIRE(second.code == dns::status::ok);
+  CHECK(first.v4(0) != addr(77));
+  CHECK(second.v4(0) == addr(77));
+  CHECK(first_took < milliseconds(100));
+  CHECK(second_took >= milliseconds(300));
+  CHECK(second_took < milliseconds(400));
+  CHECK_EQ(other.script.queries, 1u);
+  CHECK_EQ(other.script.replies, 1u);
+  CHECK(place.run_to_the_end()); // it is no task of the program
+}
+
+TEST_CASE(
+    "net-config-testing: a name server is refused where somebody is, and outside the office") {
+  office place;
+  const auto refused = [&](const io::ipv6_address& at) -> std::optional<errc> {
+    try {
+      place.add_name_server(at);
+    } catch (const failure& why) {
+      return why.code();
+    }
+    return {};
+  };
+  const auto six = [](std::uint16_t network, std::uint16_t last) {
+    return io::ipv6_address::from_groups(0x2001, 0xdb8, 0, network, 0, 0, 0, last);
+  };
+  CHECK(refused(io::ipv6_address::mapped(addr(1))) == errc::address_in_use);
+  CHECK(refused(io::ipv6_address::mapped({0x0a000135})) == errc::invalid_argument); // 10.0.1.53
+  CHECK(!refused(io::ipv6_address::mapped(addr(53))));
+  CHECK(refused(io::ipv6_address::mapped(addr(53))) == errc::address_in_use);
+  for (const std::uint16_t network : {std::uint16_t{0}, std::uint16_t{1}}) {
+    CHECK(refused(six(network, 0x53)) == errc::address_in_use); // the office's own
+    CHECK(!refused(six(network, 0x54)));
+    CHECK(refused(six(network, 0x54)) == errc::address_in_use);
+  }
+  CHECK(refused(six(2, 0x54)) == errc::invalid_argument);
 }
 
 TEST_CASE("net-config-testing: a task that goes round without waiting ends the test with the "

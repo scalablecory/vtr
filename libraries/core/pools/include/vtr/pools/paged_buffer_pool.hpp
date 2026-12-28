@@ -23,6 +23,10 @@
 //     current, else a new one is taken from A. A refusal is an empty lease, counted in
 //     pool_stats::acquire_failures and slab_stats::refusals (decision 0113 item 1: running
 //     out is a value).
+//   - The guest: a buffer of another slab that comes back while the current slab has none free
+//     goes on the base list, alone, and the next acquire takes it. So a pool that is in use
+//     in any order moves no slab from list to list for each buffer. Its slab counts it as
+//     leased meanwhile; the next release sends it home first.
 //   - Give-back, with one spare (decision 0113, C3): a release into a slab that is not
 //     current pushes on that slab's own list; one that empties it gives it back to A when
 //     the pool's other free buffers fill a slab, else keeps it as the spare. A release into
@@ -123,6 +127,9 @@ private:
   static bool grow(buffer_pool& base) noexcept;
   static void release(void* ctx, std::byte* storage) noexcept;
   static void put(slab* home, std::byte* storage, std::uint8_t* state) noexcept;
+  // Not inlined: release() calls it in two places, and images link it once.
+  [[gnu::noinline]] void join(slab* home, std::byte* storage, std::uint8_t* state) noexcept;
+  [[nodiscard]] std::size_t slab_worth() const noexcept { return std::size_t{size_} * per_slab_; }
   slab* take_slab() noexcept;
   // Out of line: release and the destructor both call it. Unlinks a slab on a list.
   [[gnu::noinline]] void give_slab(slab* s) noexcept;
@@ -135,6 +142,7 @@ private:
   slab* full_ = nullptr;    // slabs with every buffer leased
   slab* spare_ = nullptr;   // a wholly free slab kept, not current; or null
   std::uint32_t per_slab_;  // buffers in one slab: slab_count(buffer_size)
+  bool guest_ = false;      // the base list, unless empty, is one guest (this header's comment)
   slab_stats slabs_{};      // updated as slabs are taken and given back
 };
 

@@ -78,10 +78,10 @@ a computer to log in to. `text["ty"]` is what printers say of their model, and
 `text["adminurl"]` their own web page, when they have one; other services have entries of
 their own.
 
-**Two seconds are short.** It looks for two seconds from when the computer is in a
-network, and misses who answers later: a printer that sleeps, or one on a poor radio.
-Where one packet in ten is lost, one look in seventeen finds nobody. When nobody is
-waiting for the list, let it look longer:
+**It looks for three and a half seconds** from when the computer is in a network, and
+misses who answers later: a printer that sleeps, or one on a poor radio. Where one packet
+in ten is lost, one look in sixty misses a printer that is there, and one in five hundred
+that looks for ten seconds. When nobody is waiting for the list, let it look longer:
 `net::find_services(net, net::kind::printers, {.within = 10_s})`. (`10_s` comes with
 `using namespace vtr::literals`.)
 
@@ -209,7 +209,7 @@ down to once an hour. So one that was switched on, and whose first words the rad
 can take that long to be found.
 
 **In a network of strangers, say how many you want.** What is found is kept for as long as
-it is there, a printer that speaks four ways in 6,152 bytes. In a café somebody can
+it is there, a printer that speaks four ways in 6,264 bytes. In a café somebody can
 announce a million printers, and they are kept until memory is out. There, write
 `net::service_browser printers(net, net::kind::printers, {.most = 100})`. A printer that
 is in the list stays there, however many come after it; when it goes, the browser asks who
@@ -220,8 +220,8 @@ twice what your largest server has, and it keeps all that are in the list. No nu
 a place free for one that comes later: when many small computers fill the list first, the
 server waits like everybody. `left_out()` says how often something found no place since
 the browser was made. It never goes back to 0, so compare it with what it was a while ago:
-while it grows, the list lacks somebody. `find_services` takes `.most` too, and does not
-say that it left somebody out.
+while it grows, the list lacks somebody. `find_services` takes `.most` too, and
+`left_some_out()` of its list says whether somebody found no place.
 
 A look or a browser has one task for each network that the computer is in, and allocates
 their coroutine frames, the largest of 3 KiB with GCC and 8 KiB with Clang.
@@ -337,12 +337,12 @@ ago. `net.connect` and the web client throw then, with a text of their own.
 ## Testing your program
 
 The first program again, in networks that the test makes up. Nothing leaves the test, and
-the two seconds pass at once:
+the seconds of the look pass at once:
 
 <!-- example: examples/printers_test.cpp -->
 ```cpp
 // The test of printers.hpp, on a network that the test makes up: a printer on two links, two of one
-// name, nobody, and no cable. Nothing leaves the program, and the two seconds pass at once.
+// name, nobody, and no cable. Nothing leaves the program, and the seconds pass at once.
 #include "printers.hpp"
 
 #include <cstdlib>

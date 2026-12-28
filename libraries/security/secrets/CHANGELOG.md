@@ -11,7 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   steps are templates over `file_calls` and `console_calls`, which a system gives.
 - `with_group`: the group of the file's folder is meant to have the secret too, as in a
   container's volume. What `read` finds says in `because` why others can use it.
-- A usage guide (`USAGE.md`) with two programs.
+- A usage guide (`USAGE.md`) with three programs. The first needs `path_for`,
+  `read_or_make_key` and `read_key` alone.
 - Known hazards (README): "A path without a folder is another secret in each folder.",
   "Only the file's own folder is looked at.", "In a folder like /tmp a stranger can come
   first.", "A restored backup may stop the program.", "A program that is killed while it

@@ -196,6 +196,16 @@ public:
   [[nodiscard]] bool empty() const noexcept {
     return cells_[head_ & (N - 1)].seq.load(std::memory_order_acquire) != head_ + 1;
   }
+  // The consumer: every cell is taken or claimed, so a push now would fail.
+  [[nodiscard]] bool full() const noexcept {
+    return tail_.load(std::memory_order_relaxed) - head_ >= N;
+  }
+  // Any producer: how many values were pushed before now, its own all among them; the count
+  // wraps. And the consumer: how many it has taken.
+  [[nodiscard]] std::size_t pushed() const noexcept {
+    return tail_.load(std::memory_order_relaxed);
+  }
+  [[nodiscard]] std::size_t taken() const noexcept { return head_; }
   // The consumer: sleeps on a sync::bell until there is something to drain. False when the
   // bell is closed and nothing is left.
   template <class Bell>

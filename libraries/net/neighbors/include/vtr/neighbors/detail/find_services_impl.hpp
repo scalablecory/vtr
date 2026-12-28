@@ -107,6 +107,7 @@ task<void> look_and_stop(Source& net, time::duration within, service_browser& fo
     co_await loop.yield();
   found.each([&](const service& one) { out.add(one); });
   out.sort();
+  out.set_left_some_out(found.left_out() != 0);
   why = found.trouble();
   scope.cancel();
 }

@@ -1,0 +1,50 @@
+Where the time of object_pool goes when many objects are alive, and what the "guest" of
+paged_buffer_pool changes (a buffer that comes back while the current slab has none free is
+the next one out, and no slab is moved from list to list for it). 2026-12-28, Ryzen 9 5950X,
+WSL2, GCC 14, -O2, one core.
+
+1. Counts, which the load of the machine does not change: cachegrind with this processor's
+L1 (32 KiB, 8 ways) and L2 (512 KiB, 8 ways). A pair is one object given back and another
+made; the difference of a run with 101,000 pairs and one with 1000, divided by 100,000.
+
+                                     before                        with the guest
+                          instructions  L1    L2 misses    instructions  L1    L2 misses
+   20 B,   1000 live, any    151.8                            107.9     1.23    0.00
+   20 B, 100000 live, any    175.8     5.85                   108.0     4.17    2.40
+ 1500 B,   1000 live, any                                     108.0     1.96    0.73
+ 1500 B, 100000 live, any                       5.42          108.0     3.98    3.65
+   20 B,   1000 live, oldest  95.7     1.40     0.00          104.9     1.40    0.00
+ 1500 B,   1000 live, oldest 108.2     1.73     1.03          105.0     1.73    1.03
+ 1500 B, 100000 live, oldest 108.2     1.73     1.73          105.0     1.73    1.73
+ 1500 B, 100000 live, oldest: new 1.64 L1 and 1.63 L2, gheap 1.15 and 1.15
+
+An empty place was not written down.
+
+2. Times in ns, on a busy machine (load 6 to 20), the best of 5 runs. "Huge": the program's
+memory was collapsed into pages of 2 MiB (MADV_COLLAPSE) once the objects were there.
+
+                                pool before     pool with the guest
+                                small   huge      small   huge
+   20 B,   1000 live, any        18.5   18.5       13.1   13.2
+   64 B,   1000 live, any        18.6   18.6       13.1   13.5
+ 1500 B,   1000 live, any        18.5   19.0       14.0   14.9
+   20 B, 100000 live, any        53.7   35.3       62.7   26.3
+   64 B, 100000 live, any        61.3   35.9       66.4   25.6
+ 1500 B, 100000 live, any       130.9  102.5      134.0   97.2
+   20 B,      1 live              7.8    8.8        6.6    6.6
+ 1500 B,   1000 live, oldest     10.0               8.3
+ 1500 B, 100000 live, oldest     26.8              24.1   23.0
+
+An earlier pass on the same day, at a load of 12 to 20, for the others with 100,000 alive in
+any order (small, huge): 20 B: pool before 70.4, 37.2; new 28.3, 28.1; gheap 20.0, 20.2; new
+behind a handle of 24 bytes 30.5, 29.6. 1500 B: pool before 133.3, 86.3; new 99.8, 55.2;
+gheap 58.0, 58.8.
+
+What follows:
+- With 1000 alive the moves of slabs between the lists were the cost: gone with the guest.
+- With 100,000 alive about half of the time is address translation. The pool's slabs come
+  from the hosted page source in pages of 4 KiB; gheap asks for huge ones, and the pool is
+  nearly as quick once it has them. At small pages these times are too noisy (53 to 70 for
+  the same program) to say whether the guest gains anything.
+- The queue's rest is neither of the two: the pool misses the caches as often as new does,
+  and huge pages change little. It stays unexplained.

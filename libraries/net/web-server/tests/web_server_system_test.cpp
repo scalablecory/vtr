@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -154,10 +155,14 @@ TEST_CASE("web server: servers in threads that start at once with one file have 
     for (const std::string& one : said)
       CHECK_EQ(one, kept.view());
   }
-  std::size_t files = 0;
-  for ([[maybe_unused]] const auto& each : std::filesystem::directory_iterator(directory))
-    ++files;
-  CHECK_EQ(files, 1u);
+  std::set<std::string> files;
+  for (const auto& each : std::filesystem::directory_iterator(directory))
+    files.insert(each.path().filename().string());
+#ifdef _WIN32 // whose lock is a file for the whole folder, which stays (secrets::lock)
+  CHECK(files == std::set<std::string>{".vtr-secrets-lock", "house.key"});
+#else
+  CHECK(files == std::set<std::string>{"house.key"});
+#endif
   std::filesystem::remove_all(directory);
 }
 
