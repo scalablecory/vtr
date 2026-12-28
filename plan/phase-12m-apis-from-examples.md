@@ -2590,6 +2590,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         - [ ] A card that was cut, or whose drive was held open when it met the lost
               sector, is marked as in use, and then the second FAT is held to the weaker
               rule of a cut: a sector of it that is older than one cut could pass.
+        - [ ] Unoptimized GCC (`-O0`) nests tasks that end at once on the stack. exFAT's
+              `extend()` still awaits `attach()` for each new cluster, and FAT's repair
+              `fat_next()` for each of a chain (`length`, `reserve`, `proves`), until a
+              sector has to be read. `drive_bad_days_exfat_test` in the standalone build
+              ends with a stack of 4 MiB and not with 2. No image is built so.
       - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
         know why a drive wants a file's name. The old wish, a drive that makes a mark of
         its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that

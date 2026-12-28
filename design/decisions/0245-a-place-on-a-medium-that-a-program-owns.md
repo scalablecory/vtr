@@ -420,10 +420,10 @@ Read on 2026-12-24; nothing is copied.
 
     | | FAT, x86-64 | exFAT, x86-64 | FAT, Cortex-M33 | exFAT, Cortex-M33 |
     |---|---|---|---|---|
-    | calls `append()` | +38,816 | +19,248 | +21,912 | +10,136 |
+    | calls `append()` | +39,024 | +19,680 | +21,952 | +9,680 |
     | calls `load()` alone | +8,240 | +9,168 | +3,488 | +4,744 |
 
-    On FAT the dry pass is 9,918 bytes of it, 8,702 on the Cortex-M33: a second
+    On FAT the dry pass is 10,126 bytes of it, 8,740 on the Cortex-M33: a second
     instantiation of the checker, one that has no code that writes. The alternative was
     one checker with a flag at run time. It would be smaller (not built, so not measured),
     and then only a condition stands between a look at a failing card and a write to it.

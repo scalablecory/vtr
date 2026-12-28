@@ -233,8 +233,8 @@ and the erasing add no code where nobody calls them. Each erasing call links its
 alone: `erase_whole_disk()`, which asks nothing of the disk, has none of the code that
 looks whose it is.
 
-On a Cortex-M33 (GCC, `-Os`) `append()` takes 140,752 bytes of code on FAT and 135,388 on
-exFAT, and `load()` alone 67,088 and 70,144. **Who has no room for 140,752 bytes takes
+On a Cortex-M33 (GCC, `-Os`) `append()` takes 140,792 bytes of code on FAT and 134,932 on
+exFAT, and `load()` alone 67,088 and 70,144. **Who has no room for 140,792 bytes takes
 [fat](../fat/README.md) itself, with 50,040** for mounting, writing a file and
 unmounting. The program then finds the partition, decides when to repair, and writes again
 what a failed flush lost.
