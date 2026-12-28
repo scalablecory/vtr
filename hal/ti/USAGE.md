@@ -184,8 +184,7 @@ const char* run_guard(const registers& resets, auto& gpio, auto& pins, auto& lam
   rp::gpio_bank pins(gpio);
   auto lamp = pins.take_output<17>(true);
   say(there && lamp ? run_guard(resets, gpio, pins, *lamp, say) : "the lamp's pin did not start");
-  for (;;)
-    vtr::cortex_m::cpu::wfi(); // the lamp keeps its pin
+  vtr::cortex_m::halt(); // the lamp keeps its pin
 }
 ```
 
