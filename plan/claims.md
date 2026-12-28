@@ -343,7 +343,7 @@ Claude's reading, the protocol both leads follow:
   the page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision numbers are 0270 and 0276.
+  the README. The PC's next free decision numbers are 0270 and 0280.
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -550,9 +550,11 @@ Claude's reading, the protocol both leads follow:
   `gpio`, `pwm` and `i2s`, `hal/ti`, `skyworks` and `sciosense`.
 - **PC lead, a Pico 2 in one object** (2026-12-27, 12m's `rp2350::board` and the open
   sub-items that it closes): has landed, decision 0276: `pico2::computer`, the platform
-  `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. What stays:
-  corrections and the open sub-items (sound, ADC, SPI, text over USB), in `hal/pico2`,
-  `hal/rp2350`, `hal/ti`, `platforms/rp2350-pico2` and `libraries/platform/pwm`.
+  `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. Sound too,
+  decision 0278 (2026-12-28). What stays: corrections and the open sub-items (a
+  microphone, ADC, SPI, text over USB), in `hal/pico2`, `hal/rp2350`, `hal/ti`,
+  `platforms/rp2350-pico2` and `libraries/platform/pwm`. `rp2350::clocks` is made from the
+  chip in one call now, also in the HAT's `rp2350_board.hpp` (32 bytes of text more).
   - **Questions for the Linux lead** (2026-12-27). All of it is in new files: the platform
     beside `platforms/mps2-an505`; the UF2 writer in `tools/image-builder/`; and
     `cmake/vtr-pico2.cmake`. (1) Would you rather have one of these elsewhere? (2) May the

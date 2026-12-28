@@ -1,6 +1,6 @@
 # rp2350
 
-Status: experimental (0.1.1). Decisions 0025, 0038, 0098, 0243.
+Status: experimental (0.1.1). Decisions 0025, 0038, 0098, 0243, 0278.
 
 Names: target `vtr::rp2350`, include `<vtr/rp2350/...>`, namespace `vtr::rp2350`.
 
@@ -122,7 +122,9 @@ Footprint gate: `rp2350_footprint`.
   idle, running, done (INTR) or error (READ_ERROR or WRITE_ERROR, 12.6.7); `clear_error`
   waits for BUSY low and clears the flags. `abort(mask)` follows 12.6.8.3 with
   RP2350-E5's workaround: EN cleared and CHAIN_TO pointed at the channel itself, then
-  CHAN_ABORT written and polled clear, then BUSY, then INTR cleared. DREQ numbers
+  CHAN_ABORT written and polled clear, then BUSY, then INTR cleared. `disarm` lets a short
+  sequence end and starts no other, and `enable_interrupt` gives a channel's end to the
+  processor's line DMA_IRQ_0. DREQ numbers
   (Table 1254) are in `dreq::`. `fifo_ring` streams a peripheral FIFO into a ring of
   2^n words for ever (MODE trigger-self, the write address wrapping): the PIO edge
   captures. The consumer takes words in order from `pending` and is told `overrun` when
@@ -131,6 +133,16 @@ Footprint gate: `rp2350_footprint`.
   and RX requests, the chip select held across it; an aborted exchange resets the SSP so
   nothing queued goes out later. `open` during an exchange is refused (false) and touches
   nothing.
+- `vtr/rp2350/i2s.hpp`: `i2s_transmitter<B, Addresses>`, sound for an I2S amplifier: an
+  `i2s` controller that plays, over one PIO state machine and two DMA channels (bodies in
+  `detail/i2s_impl.hpp`). Writes that wait follow each other bit by bit without the
+  processor. After the last one the clocks go on with zeros, so a late program is heard as
+  silence; no channel reads past a lease. The write that came too late has
+  `discontinuity`, and `gaps()` counts it.
+- `vtr/rp2350/i2s_program.hpp`: its PIO program for a slot and a sample width, and
+  `i2s_clock_for`: the divider for a rate, or nothing when it would be more than 500
+  millionths off. From 150 MHz, 48 kHz is exact and 44.1 kHz is 41 millionths too slow.
+  No edge of the bit clock is more than one processor cycle from its place.
 - `vtr/rp2350/pwm.hpp`: `pwm_slice<B>`, one counter of the PWM block (12.5) as `pwm`'s
   controller with two outputs, whose waveforms a task awaits. A new duty begins with a
   period, so no pulse is cut; a new period or polarity goes through the inactive level.
@@ -149,8 +161,10 @@ Footprint gate: `rp2350_footprint`.
   `testing/detail/clocks_model_impl.hpp`), `testing/models.hpp` (the timer
   and the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp`
   (bodies in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
-  `testing/i2c_model.hpp`, `testing/dma_model.hpp`, `testing/pwm_model.hpp`,
-  `testing/watchdog_model.hpp`, `testing/ticks_model.hpp` (the tick generators, which
+  `testing/i2c_model.hpp`, `testing/dma_model.hpp` (bodies in
+  `testing/detail/dma_model_impl.hpp`), `testing/pwm_model.hpp`,
+  `testing/watchdog_model.hpp`, `testing/i2s_ear.hpp` (what an amplifier hears on the three
+  wires of I2S), `testing/ticks_model.hpp` (the tick generators, which
   `pico2`'s simulated board uses), and `testing/model_bus.hpp`, the bus with the atomic
   aliases under all of the others.
 - `tests/dma_model.hpp`: only includes the DMA model, for an old path.
@@ -161,7 +175,10 @@ clock plan, the PIO instruction memory's map); they own no memory and nothing ou
 them. A `pio::block` does not know what another `pio::block` over the same PIO loaded: one
 owner per block. In the same way a `gpio_bank` knows only the pins that it gave out: one
 bank in a program. A pin that is destroyed drives nothing and keeps its pull, and who
-waits for it ends `disarmed`; the bank outlives its pins.
+waits for it ends `disarmed`; the bank outlives its pins. An `i2s_transmitter` owns the
+lease of each write until the DMA has read it, also when the task that waits is gone; a
+cancel ends a write with a whole frame, and `stop()` or the port's end aborts the DMA before
+it returns.
 
 ## Limits and frames
 Every register poll (a reset's RESET_DONE, the glitchless muxes' SELECTED, a generator's
@@ -197,12 +214,25 @@ processor's own clock. A watchdog counts up to 16.7 seconds.
 - `pwm_slice` assumes that TOP and CC, written while the slice is stopped, are in effect
   when it starts. The datasheet does not say so. If a chip kept the old values, the first
   period after a stop would be the one of before.
+- `i2s_transmitter` assumes two things of a DMA channel after an abort, on which the
+  datasheet has no word: that its next start counts the FIFO's requests anew (measured for
+  [each start](https://www.linusakesson.net/programming/rp2350/dreq.php) on one chip, but
+  not after an abort), and that READ_ADDR counts the samples that have arrived. If one is
+  wrong, samples are lost or heard twice after a cancel. The driver then clears the FIFO
+  and says `fault` or a gap: the sides are not exchanged for good, and no write waits for
+  ever.
+- A DMA channel that does not stop is a panic of `i2s_transmitter`: the chip may still
+  read the memory that would go back.
+- An I2S sound that ends anywhere but near zero clicks, and so does one that is stopped in
+  the middle: the program fades it out first. The wires do not click by themselves.
 - A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
   `take_flags(sm).rx_stall` reports it.
 
 ## Not supported
-- DMA: interrupts (INTE0..3 and INTS), the pacing timers, the CRC sniffer, the security
-  configuration, aliases 1 to 3, byte swap, decrementing addresses, MODE endless; the
+- I2S: recording, being the target of somebody else's clock, one channel or more than two,
+  and formats other than I2S's own.
+- DMA: interrupt lines 1 to 3, the pacing timers, the CRC sniffer, the security
+  configuration, aliases 1 and 2, byte swap, decrementing addresses, MODE endless; the
   UART and I2C DREQs are numbered but not used by those drivers.
 - UART: what `arm::pl011` leaves out (hardware flow control, DMA, formats other than
   8N1); `uart_switch` is called before the receiver's power changes, not after.
@@ -238,8 +268,12 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   capture, the PPS divider and placer to the cycle.
 - `rp2350_spi_test`, `rp2350_i2c_test`, `rp2350_uart_test`: frames that take time, misuse
   counted, timeouts, NAKs, arbitration, bus recovery, the receiver switch's pin order.
-- `rp2350_dma_test`: chaining, bus errors, aborts with RP2350-E5, SPI exchanges by DMA,
-  the edge-capture ring.
+- `rp2350_dma_test` (26 cases): chaining, bus errors, aborts with RP2350-E5, SPI exchanges
+  by DMA, the edge-capture ring, the datasheet's numbers.
+- `rp2350_i2s_test` (26 cases): the `i2s` contract suite over the models of the PIO and
+  the DMA, and what an ear on the wires hears, bit by bit: over random lateness, each
+  width and rate, cancels, stops and bus errors at any moment, and a DMA that does not do
+  as assumed.
 - `rp2350_tasks_test`: `gpio_bank` through the `gpio` contract suite, `timer_clock`, and
   the two masters under `i2c::immediate` and `spi::immediate`.
 - `rp2350_pwm_test` (17 cases): `pwm`'s contract suite with and without the interrupt,

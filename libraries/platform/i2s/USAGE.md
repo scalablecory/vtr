@@ -79,15 +79,16 @@ struct tone {
       : step(static_cast<std::uint32_t>((std::uint64_t{hz} << 32) / frame_rate)) {}
   std::int32_t next() {
     phase += step;
-    const auto up = static_cast<std::int32_t>(phase >> 1);     // rises through one period
-    return (up < 1 << 30 ? up : 0x7fff'ffff - up) - (1 << 29); // a quarter of full loudness
+    const auto up = static_cast<std::int32_t>(phase >> 1); // rises through one period
+    const std::int32_t wave = (up < 1 << 30 ? up : 0x7fff'ffff - up) - (1 << 29);
+    return wave / 32; // soft: 42 dB below the loudest that there is. `/ 16` is 6 dB more.
   }
   std::uint32_t step, phase = 0;
 };
 
 // Plays 440 Hz until the port is stopped or fails, and returns which. `out_gaps` counts how
 // often the listener heard silence in between.
-vtr::task<vtr::i2s::error> play_a440(vtr::i2s::port auto& port, std::span<std::byte> memory,
+vtr::task<vtr::i2s::error> play_a440(vtr::i2s::output auto& port, std::span<std::byte> memory,
                                      int& out_gaps) {
   tone a440(440, port.frame_rate());
   co_return co_await vtr::i2s::play(port, memory, [&](vtr::i2s::frames block) {
@@ -105,13 +106,16 @@ wire: the port plays as many of the upper ones as it was opened for. A frame tha
 leave out is silent. A second loop over the same block finds what the first one left, so a
 second voice is added with `+=`.
 
+The tone is soft: its peaks are 42 dB below the loudest that a sample can say. An amplifier
+makes much of little, so begin like that, and double the numbers (6 dB) until it is loud
+enough.
+
 `play` divides the memory in two. One half plays while your function fills the other, so
 it has 10 ms at most for that here, and less on a controller that your program has to
-serve ([below](#put-it-on-a-board)). When it took longer, the listener heard silence, and
-two calls later `after_gap()` says so. It also tells of the pause between two sounds on
-one port. All of the memory is also the delay between your
-function and the ear. The memory must outlive the controller that reads it, so declare it
-first.
+serve ([below](#on-a-raspberry-pi-3)). When it took longer, the listener heard silence,
+and two calls later `after_gap()` says so. It also tells of the pause between two sounds
+on one port. All of the memory is also the delay between your function and the ear. The
+memory must outlive the controller that reads it, so declare it first.
 
 `play` goes on until the port is stopped or fails, or until you request the token that you
 gave it last, and returns which. That token leaves the port open for the next sound, and a
@@ -162,10 +166,217 @@ says. The other side is silent or noise.
 
 ## Put it on a board
 
-The same `play_a440`, on a Raspberry Pi 3 with no operating system and an amplifier such
-as the MAX98357A. Its BCLK goes to pin 12 of the header (GPIO 18), LRC to pin 35 (GPIO 19)
-and DIN to pin 40 (GPIO 21). It needs its supply and ground too, and stays silent while
-its SD pin is low.
+The same `play_a440`, on a Raspberry Pi Pico 2 with a MAX98357A, an amplifier that makes
+its sound from three wires. The program counts by GPIO numbers. The pins of the board have
+others, 1 to 40, and its pin 18 is ground:
+
+| Amplifier | Pico 2 | Pin of the board |
+| --- | --- | --- |
+| DIN | GPIO 20 | 26 |
+| BCLK | GPIO 18 | 24 |
+| LRC (LRCLK) | GPIO 19 | 25 |
+| VDD (Vin) | VBUS, the 5 V of the USB plug | 40 |
+| GND | ground | 38 |
+| SD (SD_MODE) | 3V3(OUT), 3.3 V | 36 |
+| GAIN (GAIN_SLOT) | nothing: 9 dB | |
+
+A loudspeaker of 4 or 8 ohms goes between the amplifier's two outputs, and neither of its
+wires to ground. Unplug the board from USB while you wire it.
+
+- The amplifier takes 2.5 to 5.5 V, and 3.3 V on its three wires are enough for it at 5 V.
+- SD low switches it off. At 3.3 V it plays the left channel, and the programs here put
+  the same on both.
+
+The amplifier's side is from its
+[data sheet](https://cdn-shop.adafruit.com/product-files/3006/MAX98357A-MAX98357B.pdf)
+(19-6779, revision 7), the board's from [pinout.xyz](https://pico2.pinout.xyz/). The
+figure of the pins in Raspberry Pi's own data sheet could not be read for this guide, and
+a ready-made amplifier board may have resistors of its own at SD: look at its description.
+
+<!-- example: examples/i2s_tone_pico2.cpp#tone_pico2 -->
+```cpp
+namespace pico = vtr::pico2;
+
+static std::byte memory[sound_bytes];
+// DIN on GPIO 20, BCLK on 18, and LRC on the one after it, 19.
+static pico::computer computer(pico::i2s_out<20, 18>);
+
+// Plays for ever, and gives back how often it was late when somebody stops it.
+int tone_on_pico2() {
+  int gaps = 0;
+  auto [sound] = computer.start();
+  computer.run(play_a440(sound, memory, gaps));
+  return gaps;
+}
+```
+
+The board sends the samples out of the memory by itself. So the program has all of the 10
+ms for the next block, and may do something else beside the sound: a line of 80 characters
+of text takes 4 ms of them, one of 160 is a gap. When the program ends or panics, the
+wires go low at once, and an amplifier without its clock is silent.
+`pico::i2s_out<20, 18, 44'100>` has another rate. The MAX98357A knows 8, 16, 32, 44.1, 48,
+88.2 and 96 kHz.
+
+**This has not run on a board yet**: a test runs it on a simulated one, whose amplifier
+hears the tone bit by bit as the function made it.
+
+## A timer for tea
+
+A press of the button lights the lamp. Four minutes later a bell rings, softly at first,
+and the lamp blinks, until somebody presses again. The amplifier is wired as above, and
+the button goes between GPIO 4, the board's pin 6, and ground, its pin 8. This is what the
+program uses of a Pico 2:
+
+<!-- example: examples/i2s_tea_pico2.hpp#tea_pico2 -->
+```cpp
+namespace pico = vtr::pico2;
+
+// An amplifier has DIN on GPIO 20, BCLK on 18 and LRC on 19. The button is between GPIO 4 and
+// ground, and the lamp is the board's own.
+constexpr auto speaker = pico::i2s_out<20, 18>;
+constexpr pico::parts wires(speaker, pico::input<4>, pico::led);
+
+// 20 ms of sound: the program has 10 ms to make the next 10.
+inline std::array<std::byte, i2s::bytes_for(vtr::time::milliseconds(20), speaker.form)> memory;
+
+void run(auto& computer) {
+  auto [sound, button, lamp] = computer.start(); // in the order of the list
+  computer.run(timer(computer.time(), button, lamp, sound, memory, vtr::time::seconds(4 * 60)));
+}
+```
+
+A [main of three lines](../../../platforms/rp2350-pico2/examples/tea_timer.cpp) makes it a
+program, and [rp2350-pico2](../../../platforms/rp2350-pico2/README.md) the file that you
+copy onto the board. The rest names no board:
+
+<!-- example: examples/i2s_tea.hpp#ring -->
+```cpp
+// Full scale is 0x7fff'ffff. The first stroke is 42 dB below it, the loudest 18 dB below.
+constexpr std::int32_t softest = 0x7fff'ffff >> 7, loudest = 0x7fff'ffff >> 3;
+
+constexpr auto half_a_second = vtr::time::milliseconds(500);
+
+// The lamp blinks until somebody presses the button, whether or not the bell can be heard.
+vtr::task<void> press(auto& time, auto& button, auto& lamp, bool& pressed) {
+  while (!pressed) {
+    const auto got = co_await vtr::io::within(time, half_a_second,
+                                              [&](auto stop) { return button.pressed(stop); });
+    pressed = got || got.error() != vtr::gpio::error::timed_out;
+    lamp.toggle();
+  }
+}
+
+// Plays until `over`. A sound that fails begins again, as often as it takes: nobody else calls.
+vtr::task<void> keep_playing(auto& time, i2s::output auto& sound, std::span<std::byte> memory,
+                             auto& fill, const bool& enough, vtr::io::cancel_token over) {
+  while (!enough) {
+    (void)co_await i2s::play(sound, memory, fill, over);
+    if (!enough)
+      co_await vtr::io::pause_until(time, time.now() + half_a_second, over);
+  }
+}
+
+// Rings softly, then louder with each stroke, until somebody presses the button.
+vtr::task<void> ring(auto& time, auto& button, auto& lamp, i2s::output auto& sound,
+                     std::span<std::byte> memory) {
+  bell one(sound.frame_rate());
+  std::int32_t how_loud = softest;
+  std::uint32_t frames_left = 0; // to the next stroke
+  int silent_blocks = 0;
+  bool enough = false;
+  vtr::io::cancel_source over;
+  const auto fill = [&](i2s::frames block) {
+    if (enough) {
+      silent_blocks = one.silent() ? silent_blocks + 1 : 0;
+      one.hush();
+    }
+    for (i2s::stereo& frame : block) {
+      if (!enough && frames_left == 0) {
+        one.strike(how_loud);
+        how_loud = std::min(how_loud / 4 * 5, loudest); // 2 dB more
+        frames_left = sound.frame_rate();               // one second
+      }
+      --frames_left;
+      const std::int32_t sample = one.next();
+      frame = {sample, sample};
+    }
+    if (silent_blocks == 2) // this one and the one that plays, so nothing is cut off
+      over.request_cancel();
+  };
+  co_await vtr::when_all(keep_playing(time, sound, memory, fill, enough, over.token()),
+                         press(time, button, lamp, enough));
+}
+
+// A press lights the lamp and begins the time; a second one puts it off.
+vtr::task<void> timer(auto& time, auto& pin, auto& lamp, i2s::output auto& sound,
+                      std::span<std::byte> memory, vtr::time::duration steep) {
+  vtr::gpio::button button(pin, time);
+  while (co_await button.pressed()) {
+    lamp.write(true);
+    const auto put_off =
+        co_await vtr::io::within(time, steep, [&](auto stop) { return button.pressed(stop); });
+    if (!put_off && put_off.error() == vtr::gpio::error::timed_out)
+      co_await ring(time, button, lamp, sound, memory);
+    sound.stop(); // the amplifier sleeps without its clock
+    lamp.write(false);
+    // Whoever silences a bell may press twice. That is no new tea.
+    co_await vtr::io::pause_until(time, time.now() + half_a_second, {});
+  }
+}
+```
+
+The first stroke is as soft as the tone above, 42 dB below full scale. Each is 2 dB louder
+than the one before, up to 18 dB below it.
+
+`play` gives back why it ended. Here only one thing matters: the tea is ready, and nobody
+else says so. So a sound that fails begins again, and the lamp blinks by the clock and not
+by the bell.
+
+A sound that starts, stops or changes its loudness from one sample to the next clicks. The
+bell never does: a stroke swells within some 10 ms, and after the last press it fades
+before `play` ends. `play` cuts off what is still in its memory when its token is
+requested, so `ring` waits for two blocks of silence first.
+
+<!-- example: examples/i2s_tea.hpp#bell -->
+```cpp
+// A sine, nearly: `next()` is one sample of it, from -32768 to 32767.
+struct sine {
+  sine(std::uint32_t hz, std::uint32_t frame_rate)
+      : step(static_cast<std::uint32_t>((std::uint64_t{hz} << 32) / frame_rate)) {}
+  std::int32_t next() {
+    phase += step;
+    const std::int32_t at = static_cast<std::int32_t>(phase) >> 16;
+    const std::int32_t wave = at * (32768 - (at < 0 ? -at : at)) >> 13; // two parabolas
+    return wave < 32767 ? wave : 32767;
+  }
+  std::uint32_t step, phase = 0;
+};
+
+// It dies away after each stroke, in a second or two. It never jumps: a stroke swells within some
+// 10 ms, and hush() lets it fade as fast. A jump would be heard as a click.
+struct bell {
+  explicit bell(std::uint32_t frame_rate) : low(880, frame_rate), high(2'426, frame_rate) {}
+  void strike(std::int32_t how_loud) { aim = how_loud; }
+  void hush() { aim = 0; }
+  bool silent() const { return loudness < 1 << 16; } // nothing is left of it in 16 bits
+  std::int32_t next() {
+    aim -= aim >> 14;
+    loudness += (aim - loudness) >> 8;
+    return (loudness >> 15) * ((3 * low.next() + high.next()) / 4);
+  }
+  sine low, high; // a bell's second tone is no multiple of its first
+  std::int32_t aim = 0, loudness = 0;
+};
+```
+
+It takes 43,910 bytes of flash, 5,608 bytes of memory besides the stack, of which the
+sound has 3,840, and 1,816 bytes of coroutine frames while it rings. It has not run on a
+board either; the test presses the button of a simulated one, and listens.
+
+## On a Raspberry Pi 3
+
+The same `play_a440` again, with no operating system and the same amplifier. Its BCLK goes
+to pin 12 of the header (GPIO 18), LRC to pin 35 (GPIO 19) and DIN to pin 40 (GPIO 21).
 
 <!-- example: examples/i2s_pi.cpp#board -->
 ```cpp
@@ -213,9 +424,9 @@ too. A microphone's data goes to pin 38 of the header (GPIO 20), which needs `al
 the others.
 
 Many other sound chips want a fourth clock and are told by I2C what to do first. There is
-no driver for one here yet. The Pi 5's controller is in
-[hal/rp1](../../../hal/rp1/README.md). There is none for the sound that Linux gives a
-program (ALSA).
+no driver for one here yet. A microphone works on a Pi, and not on a Pico 2 yet. The Pi
+5's controller is in [hal/rp1](../../../hal/rp1/README.md). There is none for the sound
+that Linux gives a program (ALSA).
 
 ## When it goes wrong
 
@@ -315,12 +526,13 @@ in front of the third.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Sound is a loop over frames, a gap is told, and the same task plays in a test and on a
-board. The board's side is not as good.
+board. On a Pico 2 the board takes two lines. On a Raspberry Pi it is not as good.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `pi::pcm_controller controller(registers(0x3f20'3000), clocks, clock);` breaks 1: the
-  program looks up where each block of the chip is. Wanted: a board that knows its own.
+  program looks up where each block of the chip is. Wanted: sound as a part of the Pi's
+  own object, as the Pico 2 has it.
 - `say(describe(vtr::exec::run(play_a440(*port, memory, gaps), controller)));` breaks 4:
   the Pi's controller needs the program about every millisecond, so little else can run
   beside the sound. Wanted: one that takes the samples from memory by itself (DMA).

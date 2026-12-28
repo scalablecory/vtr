@@ -190,7 +190,7 @@ simulated one, with the thermometer. When the board does not start or the progra
 the fan turns at full speed. When the watchdog restarts the board, the pin first stands
 still, high or low, until the program starts again.
 
-It takes 45,018 bytes of flash, 1,608 bytes of memory besides the stack, and 772 bytes of
+It takes 45,002 bytes of flash, 1,608 bytes of memory besides the stack, and 772 bytes of
 coroutine frames.
 
 The same task runs on a Raspberry Pi 3 with no operating system. The fan is on GPIO 18,

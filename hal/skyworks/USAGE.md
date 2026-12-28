@@ -114,9 +114,7 @@ library.
 // Brings the Si5340 up. SDA is on GPIO 2 and SCL on GPIO 3, at the chip's fastest, 400 kHz.
 bool start_clock(std::span<const si534x::reg_write> plan) {
   const registers resets(rp::base::resets);
-  rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
-                                registers(rp::base::pll_sys), registers(rp::base::pll_usb), resets,
-                                registers(rp::base::rosc)});
+  rp::clocks clocks(rp::mapped_chip{});
   if (!clocks.start(rp::plan_12mhz) || // from the board's 12 MHz crystal
       !rp::resets<registers>(resets).release(
           rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0) |

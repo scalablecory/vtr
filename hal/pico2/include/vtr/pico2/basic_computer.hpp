@@ -62,6 +62,8 @@ struct made {}; // the constructor that the two public ones share
 //   mask_interrupts()        from now on no interrupt is taken; one that is enabled still ends
 //                            a sleep
 //   sleep()                  until an enabled interrupt is pending, or was before the call
+//   dma_address(memory, n)   where the chip's DMA finds these bytes of the program, a 32-bit
+//                            number; only for a list with `i2s_out`
 template <class Chip, class... Wires>
 class basic_computer {
   static_assert(detail::check_apart<Wires...>());
@@ -246,8 +248,7 @@ void basic_computer<Chip, Wires...>::begin_chip() {
     detail::refuse(start_error::pins);
   detail::to_rest(chip_, rest);
   (part<Wires>().first(), ...);
-  clocks<registers> tree({chip_.at(base::clocks), chip_.at(base::xosc), chip_.at(base::pll_sys),
-                          chip_.at(base::pll_usb), chip_.at(base::resets), chip_.at(base::rosc)});
+  clocks<registers> tree(chip_);
   if (const auto settled = tree.start(plan_12mhz); !settled)
     detail::refuse(settled.error() == clock_error::xosc_not_stable ? start_error::crystal
                                                                    : start_error::clocks);

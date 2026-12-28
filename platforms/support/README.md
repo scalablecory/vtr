@@ -14,7 +14,7 @@ links. The counts below are the hardware functions.
 | [Arm MPS2+ AN505 (Cortex-M33)](mps2-an505.md) | 0 | 5 | 0 | 0 | 0 | 1 | 2 |
 | [RISC-V RV32 (QEMU virt)](riscv32-virt.md) | 0 | 6 | 1 | 0 | 0 | 0 | 3 |
 | [GPSDO HAT (RP2350)](rp2350-gpsdo-hat.md) | 0 | 0 | 12 | 0 | 1 | 9 | 1 |
-| [Raspberry Pi Pico 2 (RP2350)](rp2350-pico2.md) | 0 | 0 | 7 | 0 | 0 | 2 | 1 |
+| [Raspberry Pi Pico 2 (RP2350)](rp2350-pico2.md) | 0 | 0 | 8 | 0 | 0 | 2 | 1 |
 | [Raspberry Pi 3 Model B](rpi-3b.md) | 0 | 26 | 8 | 0 | 0 | 4 | 3 |
 | [Raspberry Pi 4 Model B](rpi-4b.md) | 0 | 7 | 0 | 0 | 1 | 12 | 0 |
 | [Raspberry Pi 5](rpi-5.md) | 0 | 0 | 9 | 0 | 0 | 18 | 0 |

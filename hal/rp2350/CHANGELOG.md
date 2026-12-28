@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `clocks` is made from the chip, `rp::clocks clocks(rp::mapped_chip{})`, and
+  finds its six blocks itself; `clocks::buses` is gone. A chip is anything with
+  `at(address)`, `testing/clocks_model.hpp` too. The guide's boards are shorter by it.
+- `i2s.hpp`: `i2s_transmitter`, sound for an I2S amplifier by PIO and DMA, and
+  `i2s_program.hpp`, its program and its clock. `testing/i2s_ear.hpp` hears what the wires
+  say. New dependencies on `i2s`, `buffer` and `barrier`. Known hazards: a DMA channel's
+  count and place after an abort, one that does not stop, and a sound that is cut off.
+  Usage guide unchanged: `pico2` hands it out as a part, and `i2s`'s guide shows it.
+- `dma`: `disarm`, `enable_interrupt` and `read_address`; `pio::block`: `clear_fifos` and
+  `enable_irq_line`. Their models have the registers, a reset, and pass over the cycles in
+  which nothing happens; the DMA's reads a test's own memory (`address_of`).
+  Usage guide unchanged: they are for a driver over both blocks.
 - `pwm_slice`, a counter of the PWM block as `pwm`'s controller with two outputs, and
   `watchdog`, with a register model of each in `testing/`, and one of the ticks. A new
   dependency on `pwm`. Known hazards: a PWM output that goes on after a panic, and what a

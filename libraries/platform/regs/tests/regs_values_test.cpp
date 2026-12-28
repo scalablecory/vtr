@@ -274,7 +274,9 @@ TEST_CASE("regs: a model's hooks are lambdas, one for reads and one for writes")
 
   CHECK(!chip.add(control{})); // taken
   REQUIRE(chip.add(status{}));
-  CHECK(!chip.add(command{})); // full
+  const auto [full, said] = vtr::testing::panics_with([&chip] { (void)chip.add(command{}); });
+  CHECK(full);
+  CHECK(said.find("no slot is left") != std::string::npos);
 }
 
 TEST_CASE("regs: a copy of a simulated chip has its own hooks") {

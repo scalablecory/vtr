@@ -14,6 +14,7 @@
   {"function": "I2C", "component": ["rp2350", "designware"]},
   {"function": "Serial port", "component": ["rp2350", "arm"]},
   {"function": "DMA", "component": ["rp2350", "barrier"]},
+  {"function": "Sound for an I2S amplifier, by PIO and DMA", "component": ["pico2", "rp2350", "i2s"]},
   {"function": "USB", "note": "In no plan item"},
   {"function": "Second core and the Hazard3 cores", "note": "In no plan item"},
   {"function": "Network", "not_needed": "the board has none"}
@@ -24,6 +25,7 @@
   "rp2350_i2c_test": ["I2C"],
   "rp2350_uart_test": ["Serial port"],
   "rp2350_dma_test": ["DMA"],
+  "pico2_sound_test": ["Sound for an I2S amplifier, by PIO and DMA"],
   "rp2350_pico2_examples_test":["coro", "executor"],
   "elf2uf2_test": ["Start, vector table and flash image"]
  }

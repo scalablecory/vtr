@@ -223,7 +223,7 @@ void show_block(Port& port, stream_end& out_end, Function& function, Block block
   call.done = true;
 }
 
-template <port Port, class Fill>
+template <output Port, class Fill>
 task<void> play_half(Port& port, std::span<std::byte> memory, Fill& fill, io::cancel_token stop,
                      stream_end& out_end) {
   const std::uint8_t bits = port.config().sample_bits;
@@ -242,7 +242,7 @@ task<void> play_half(Port& port, std::span<std::byte> memory, Fill& fill, io::ca
   }
 }
 
-template <port Port, class Look>
+template <input Port, class Look>
 task<void> record_half(Port& port, std::span<std::byte> memory, Look& look, io::cancel_token stop,
                        stream_end& out_end) {
   const std::uint8_t bits = port.config().sample_bits;
@@ -284,7 +284,7 @@ inline result<std::size_t> half_of(const stream_config& config,
 // `port`, `memory` and what `fill` refers to outlive the task.
 // Throws: what `fill` throws, once the port is stopped; out_of_space (no_space) when there is
 // no memory for the coroutines, before anything is played.
-template <port Port, std::invocable<frames> Fill>
+template <output Port, std::invocable<frames> Fill>
 task<error> play(Port& port, std::span<std::byte> memory, Fill fill, io::cancel_token stop = {}) {
   const auto half = detail::half_of(port.config(), memory);
   if (!half)
@@ -298,7 +298,7 @@ task<error> play(Port& port, std::span<std::byte> memory, Fill fill, io::cancel_
 // Gives what is heard to `look`, one block after the other and each once it is full, until
 // something ends it, and returns what did, as play() does. `look` is called with an
 // i2s::heard. A block that was not full when it ended is not shown. The rest is as in play().
-template <port Port, std::invocable<heard> Look>
+template <input Port, std::invocable<heard> Look>
 task<error> record(Port& port, std::span<std::byte> memory, Look look, io::cancel_token stop = {}) {
   const auto half = detail::half_of(port.config(), memory);
   if (!half)
