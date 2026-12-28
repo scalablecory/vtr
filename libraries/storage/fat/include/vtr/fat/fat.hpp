@@ -188,6 +188,9 @@ struct dir_cursor {
   std::uint64_t index = 0;   // next slot's index in the directory
   bool done = false;
   bool of_file = false; // list() was given a file, no directory: next() fails with not_dir
+  // The lost sectors that next() has passed over, on a volume of mount_from_copies(): at the end,
+  // more than 0 says that names may be missing.
+  std::uint32_t damaged = 0;
 };
 
 struct open_mode {
@@ -326,6 +329,12 @@ public:
   // read is taken from its copy, which can be older, or of a volume that is no more. **So a file's
   // bytes may be another's.** Never writes: a volume that is mounted so stays read-only. For who
   // was asked; repair_from_copies() (check.hpp) mends the disk.
+  //
+  // A sector of a directory has no copy. One that cannot be read is passed over, and its files are
+  // out of reach: next() counts it in dir_cursor::damaged, so the list says that names may be
+  // missing, and a name that is not found then fails with io, not not_found. A file that lost
+  // only its long name there has its short one. When both FATs have lost where a directory goes
+  // on, it ends there, as if that were such a sector.
   task<result<void>> mount_from_copies(D& dev, std::span<std::byte> cache) {
     return mount_with(dev, cache, {.read_only = true}, &volume::second_copy);
   }
@@ -529,11 +538,16 @@ private:
       co_return std::unexpected(s.error());
     co_return result<void>{};
   }
-  // For sector() of a volume that reads by copies: fills `slot` with what the second FAT has for
-  // `lba`, a sector of the first that cannot be read.
-  [[gnu::noinline]] task<result<void>> second_copy(std::uint64_t lba, std::byte* slot);
-  // Named by mount_from_copies() alone, so that only a program that calls it links second_copy().
-  using copy_reader = task<result<void>> (volume::*)(std::uint64_t, std::byte*);
+  // What a volume that reads by copies does about `lba`, which cannot be read. For sector(), a
+  // sector of the first FAT: fills `slot` with what the second one has. For a scan (`place` is its
+  // cursor): pass_over().
+  [[gnu::noinline]] task<result<void>> second_copy(std::uint64_t lba, std::byte* slot,
+                                                   dir_cursor* place);
+  // Moves the cursor behind the directory's lost sector `lba`, or to the directory's end when `lba`
+  // is of the FAT. io, and the cursor stays: the device does not answer, or has another volume.
+  task<result<void>> pass_over(std::uint64_t lba, dir_cursor& place);
+  // Named by mount_from_copies() alone, so that only a program that calls it links the two.
+  using copy_reader = task<result<void>> (volume::*)(std::uint64_t, std::byte*, dir_cursor*);
   // What the mounts share. `by_copies`: null, or the volume must be read-only. `restores`: sector 0
   // may be lost, and then the volume takes no write until a checker has written it again.
   [[gnu::noinline]] task<result<void>> mount_with(D& dev, std::span<std::byte> cache,
@@ -695,12 +709,20 @@ private:
     bool lfn_ok = false;
     std::size_t lfn_len = 0;
     [[nodiscard]] std::u16string_view long_name() const noexcept { return {lfn.data(), lfn_len}; }
+    void drop_long_name() noexcept {
+      lfn_ok = false;
+      lfn_slots = 0;
+    }
   };
   // Scans on from the cursor through cached sectors to the next live entry (labels and
   // deleted entries skipped; "." and ".." returned): ok (in s.e, and with has_long_name its
   // long_name()), end (the end marker or the directory's end), miss (sector `miss` of kind `mk`
   // is needed; the cursor stays at the slot that needs it), corrupt.
   step scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss, kind& mk) noexcept;
+  // Brings a sector that scan_step() misses into the cache. On a volume that reads by copies one
+  // that cannot be read is passed over, and the long name that it was in the middle of is dropped.
+  [[gnu::noinline]] task<result<void>> load_or_pass(dir_cursor& c, scan_state& s, std::uint64_t lba,
+                                                    kind k);
   // The name of the entry in `s`, which is `out` itself.
   static void put_name(const scan_state& s, entry_info& out) noexcept;
 
@@ -712,7 +734,8 @@ private:
     bool exact = false;          // the answer: it has `name` in this spelling
   };
   static bool matches(const scan_state& s, wanted& what) noexcept;
-  // The first such entry of `dir` ("." and ".." aside), in `out`; not_found if none.
+  // The first such entry of `dir` ("." and ".." aside), in `out`; not_found if none, or io when a
+  // sector was passed over that may have it.
   [[gnu::noinline]] task<result<void>> search(const file& dir, wanted& what, entry_record& out);
   // The same for a name, which is checked first.
   task<result<void>> find(const file& dir, wanted& what, entry_record& out) {

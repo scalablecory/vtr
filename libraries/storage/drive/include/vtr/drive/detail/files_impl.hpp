@@ -710,9 +710,8 @@ auto basic_drive<D, System, Clock>::list_into(std::string_view path, std::size_t
     if (!found) {
       if (found.error() != volume_error::not_found)
         co_return why(found.error());
-      if constexpr (requires { place.damaged; })
-        if (place.damaged != 0)
-          out.is_a_part();
+      if (place.damaged != 0)
+        out.is_a_part();
       co_return cause{};
     }
     if (out.size() == at_most) {
@@ -812,9 +811,11 @@ auto basic_drive<D, System, Clock>::find_beside(std::string_view path, unsigned 
     auto looking = volume_.next(place, entry);
     const auto found = co_await std::move(looking);
     if (!found) {
-      if (found.error() == volume_error::not_found)
-        co_return std::optional<std::uint32_t>{};
-      co_return std::unexpected(why(found.error()));
+      if (found.error() != volume_error::not_found)
+        co_return std::unexpected(why(found.error()));
+      if (by_copies_ != nullptr && place.damaged != 0) // it may be in what is lost
+        co_return std::unexpected(cause(volume_error::io));
+      co_return std::optional<std::uint32_t>{};
     }
     if (entry.is_dir())
       continue;

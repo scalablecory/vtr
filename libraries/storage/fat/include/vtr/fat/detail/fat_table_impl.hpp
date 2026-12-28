@@ -120,7 +120,8 @@ task<result<std::byte*>> volume<D, CacheSectors, Letters>::sector(std::uint64_t 
       met_copy_ = true;
       if (by_copies_ == nullptr)
         co_return std::unexpected(error::reads_copy);
-      auto reading = (this->*by_copies_)(lba, memory(*slot)); // two steps: GCC fails on one
+      auto reading =
+          (this->*by_copies_)(lba, memory(*slot), nullptr); // two steps: GCC fails on one
       const auto copied = co_await std::move(reading);
       if (!copied)
         co_return std::unexpected(copied.error());
@@ -131,12 +132,47 @@ task<result<std::byte*>> volume<D, CacheSectors, Letters>::sector(std::uint64_t 
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
-task<result<void>> volume<D, CacheSectors, Letters>::second_copy(std::uint64_t lba,
-                                                                 std::byte* slot) {
+task<result<void>> volume<D, CacheSectors, Letters>::second_copy(std::uint64_t lba, std::byte* slot,
+                                                                 dir_cursor* place) {
+  if (place != nullptr)
+    co_return co_await pass_over(lba, *place);
   const bool filled =
       co_await block::transfer(*dev_, block::direction::read, lba + l_.fat_sectors, 1, {slot, ss_});
   ++stats_.sector_reads;
   co_return filled ? result<void>{} : std::unexpected(error::io);
+}
+
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::pass_over(std::uint64_t lba,
+                                                               dir_cursor& place) {
+  dir_cursor behind = place;
+  if (lba < l_.reserved + std::uint64_t{l_.num_fats} * l_.fat_sectors) {
+    behind.done = true;
+  } else {
+    slot_pos at;
+    std::uint64_t miss = 0;
+    if (dir_step(behind, at, miss) != step::ok) // it was for the scan, a moment ago
+      co_return std::unexpected(error::io);
+    behind.index = (place.index | (ss_ / 32 - 1)) + 1;
+  }
+  ++behind.damaged;
+  // Read from the device, not from the cache: the boot sector that the mount took.
+  const auto slot = co_await victim();
+  if (!slot)
+    co_return std::unexpected(slot.error());
+  cache_[*slot].valid = false;
+  ++stats_.sector_reads;
+  const bool filled = co_await block::transfer(*dev_, block::direction::read,
+                                               l_.from_backup ? detail::backup_boot_sector : 0u, 1,
+                                               {memory(*slot), ss_});
+  if (!filled)
+    co_return std::unexpected(error::io);
+  const auto now = parse_boot_sector({memory(*slot), ss_}, ss_, dev_->geometry().block_count);
+  if (!now || now->volume_id != l_.volume_id || now->total_sectors != l_.total_sectors ||
+      now->data_start != l_.data_start || now->cluster_bytes != l_.cluster_bytes)
+    co_return std::unexpected(error::io);
+  place = behind;
+  co_return result<void>{};
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
@@ -525,9 +561,10 @@ volume<D, CacheSectors, Letters>::free_bytes(std::span<std::byte> memory) {
   const std::uint32_t end = l_.cluster_count + 2;
   const std::uint32_t entry = l_.type == fat_type::fat32 ? 4 : 2; // bytes; of FAT12 not used
   std::uint32_t free = 0;
+  std::uint32_t one_by_one = 0; // until this entry: a run that failed, whose sectors have copies
   for (std::uint32_t n = 2; !counted_ && n < end;) {
     const std::uint64_t at = fat_offset(n);
-    if (l_.type != fat_type::fat12 && at % ss_ == 0) {
+    if (l_.type != fat_type::fat12 && at % ss_ == 0 && n >= one_by_one) {
       const std::uint64_t left = (fat_offset(end) - at + ss_ - 1) / ss_;
       std::uint32_t run = block::run_sectors(std::span<const cache_entry>(cache_), limits_,
                                              block::direction::read, fat_lba(at), memory);
@@ -538,8 +575,12 @@ volume<D, CacheSectors, Letters>::free_bytes(std::span<std::byte> memory) {
         stats_.sector_reads += run;
         const bool filled =
             co_await block::transfer(*dev_, block::direction::read, fat_lba(at), run, bytes);
-        if (!filled)
-          co_return std::unexpected(error::io);
+        if (!filled) {
+          if (!tells_copy_)
+            co_return std::unexpected(error::io);
+          one_by_one = n + static_cast<std::uint32_t>(bytes.size() / entry);
+          continue;
+        }
         for (std::size_t i = 0; i < bytes.size() && n < end; i += entry, ++n)
           free += entry == 2 ? load_le16(&bytes[i]) == 0 : (load_le32(&bytes[i]) << 4) == 0;
         continue;

@@ -261,6 +261,37 @@ TEST_CASE("a first sector that stays bad does not cost every call a look through
   CHECK_EQ(r.in.changes(), 0u);
 }
 
+// A cut in keep() can leave a file empty, with its bytes in one beside it. When that one's name is
+// in a sector that is lost, the empty file is not what the person has kept.
+TEST_CASE("an empty file is not given for one whose bytes may be in a lost sector") {
+  card one(made());
+  bare_volume v(one);
+  REQUIRE(v.mount());
+  v.put("/set.txt", "");
+  for (char name[] = "/a file between them 0.txt"; name[21] <= '9'; ++name[21])
+    v.put(name, "x");
+  v.put("/set.txt.CBF43926.new", "123456789"); // the CRC-32's check value
+  const auto beside = run(v.dev, v.vol.stat("/set.txt.CBF43926.new"));
+  const auto empty = run(v.dev, v.vol.stat("/set.txt"));
+  REQUIRE(beside.value->has_value() && empty.value->has_value());
+  const std::uint64_t lost = (*beside.value)->slots[0].lba;
+  REQUIRE((*empty.value)->slots[0].lba != lost);
+  REQUIRE(v.unmount());
+  worn after(v.bytes);
+  {
+    user<slot> r(after.one);
+    REQUIRE(run(r.in, r.on.open_from_copies()).ok());
+    CHECK(r.load("/set.txt") == "123456789");
+  }
+  after.lose(static_cast<std::size_t>(lost));
+  user<slot> r(after.one);
+  REQUIRE(run(r.in, r.on.open_from_copies()).ok());
+  std::vector<char> memory(100);
+  const auto got = run(r.in, r.on.load("/set.txt", std::span(memory)));
+  CHECK(!got.ok());
+  CHECK(got.is(kit::system::error::io));
+}
+
 // It was the plug, and not the sector: FAT's first one of its table, and exFAT's of its map.
 TEST_CASE("a card whose repairs have failed is repaired by a later call, and another one at once") {
   card one(made());

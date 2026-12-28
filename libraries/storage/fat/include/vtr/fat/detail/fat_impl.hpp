@@ -177,7 +177,9 @@ volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache,
   {
     // Without the first copy's mark it counts as dirty: a cut may have torn it as it was set.
     auto dirty = co_await dirty_flag();
-    if (!dirty && dirty.error() != error::reads_copy)
+    // With both lost, who saves files gets those that need nothing of it.
+    if (!dirty && dirty.error() != error::reads_copy &&
+        (by_copies == nullptr || dirty.error() != error::io))
       co_return std::unexpected(dirty.error());
     was_dirty_ = !dirty || *dirty || met_copy_;
   }
@@ -412,7 +414,7 @@ task<result<void>> volume<D, CacheSectors, Letters>::next(dir_cursor& c, entry_i
     kind mk = kind::dir;
     switch (scan_step(c, s, m, mk)) {
     case step::miss:
-      if (auto r = co_await load(m, mk); !r)
+      if (auto r = co_await load_or_pass(c, s, m, mk); !r)
         co_return std::unexpected(r.error());
       continue;
     case step::corrupt:
