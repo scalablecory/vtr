@@ -876,15 +876,16 @@ TEST_CASE("dns: a watched lookup is told each query's wait, its server and the d
   recorded_waits watch;
   auto a = watched(t, r, "www.example", watch);
   CHECK(a.code == dns::status::timed_out);
-  REQUIRE(watch.waits.size() == 4u);
-  CHECK_EQ(watch.ends, 4u);
+  REQUIRE(watch.waits.size() == 6u);
+  CHECK_EQ(watch.ends, 6u);
   const lab<>::endpoint first = lab<>::at(addr(1), 53), second = lab<>::at(addr(3), 53);
-  // The servers in order each round, the first round's 2 s, then the second's 4 s, each
-  // from the moment its query left (the server's log has it a link's delay later).
-  const lab<>::endpoint servers[] = {first, second, first, second};
-  const duration waits[] = {seconds(2), seconds(2), seconds(4), seconds(4)};
+  // The servers in order each round, the first round's 2 s, then 4 s for each of the next
+  // two, each from the moment its query left (the server's log has it a link's delay later).
+  const lab<>::endpoint servers[] = {first, second, first, second, first, second};
+  const duration waits[] = {seconds(2), seconds(2), seconds(4), seconds(4), seconds(4),
+                            seconds(4)};
   const auto* logs = t.scripts;
-  for (std::size_t i = 0; i < 4; ++i) {
+  for (std::size_t i = 0; i < 6; ++i) {
     const wait_record& w = watch.waits[i];
     CHECK(w.wait.what == dns::lookup_wait<lab<>::endpoint>::on::answer);
     CHECK(w.wait.server == servers[i]);
@@ -896,8 +897,8 @@ TEST_CASE("dns: a watched lookup is told each query's wait, its server and the d
     CHECK(w.wait.until - w.told >= waits[i] - milliseconds(10));
   }
   // The last wait's deadline is the lookup's end.
-  CHECK(watch.waits[3].wait.until <= t.n.w.now());
-  CHECK(t.n.w.now() - watch.waits[3].wait.until < milliseconds(1));
+  CHECK(watch.waits[5].wait.until <= t.n.w.now());
+  CHECK(t.n.w.now() - watch.waits[5].wait.until < milliseconds(1));
 }
 
 TEST_CASE("dns: a watched lookup that is answered is told one wait and its end; one from the "

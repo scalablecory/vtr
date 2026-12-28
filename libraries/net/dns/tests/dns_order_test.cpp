@@ -570,8 +570,9 @@ TEST_CASE("dns order: a watched lookup is told the wait for each server it asks,
   REQUIRE(t.sim.run(watched_look(t, "c.test", &watch, &found), seconds(120)));
   REQUIRE(found);
   CHECK(found->code == dns::status::timed_out);
-  // Each round the second, then the first, 2 s each, then 4 s each.
-  CHECK_EQ(watch.said, "3+2 . 2+2 . 3+4 . 2+4 . ");
+  // Each round the second, then the first: 2 s each the first round, then 4 s each for the
+  // two after; the last round asks the first, then the second.
+  CHECK_EQ(watch.said, "3+2 . 2+2 . 3+4 . 2+4 . 2+4 . 3+4 . ");
 }
 
 TEST_CASE("dns order: with no buffer free a lookup ends at once, in this order too") {
