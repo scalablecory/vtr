@@ -14,6 +14,7 @@
 #include <vector>
 #include <vtr/wav/file.hpp>
 
+#include "excerpt.hpp"
 #include "page.hpp"
 
 namespace {
@@ -40,7 +41,8 @@ int make(const char* name, const char* song) {
         music[c].push_back(file->samples[i * file->channels + (file->channels > 1 ? c : 0)]);
     }
   }
-  const kit::score what(static_cast<double>(music[0].size()) / kit::rate);
+  const kit::score what(static_cast<double>(music[0].size()) / kit::rate, 0,
+                        kit::treble_beside(music, 0).softer);
   const auto played = kit::perform(what, music);
   vtr::wav::sound out;
   out.rate = kit::rate;
@@ -128,7 +130,7 @@ int main(int count, char** words) {
       sent[c].push_back(test->samples[2 * i + c]);
   if (static_cast<double>(sent[0].size()) < kit::score().seconds * kit::rate)
     return fail(std::string(words[2]) + " is not the test signal");
-  const kit::score what(kit::score::song_in(test->frames()), kit::score::louder_in(sent));
+  const auto what = kit::score::of(sent, test->frames());
   for (auto& side : sent)
     side.resize(what.frames());
   const auto cable_file = load(words[3]);

@@ -47,7 +47,8 @@ TEST_CASE("an evening ends with recordings, their conditions and a page to liste
   kit::stereo sent;
   for (std::size_t i = 0; i < test.samples.size(); ++i)
     sent[i % 2].push_back(test.samples[i]);
-  const kit::score what(kit::score::song_in(test.frames()), kit::score::louder_in(sent));
+  const auto what = kit::score::of(sent, test.frames());
+  CHECK_EQ(what.treble_db, -12); // this song has hardly any treble
   for (auto& side : sent)
     side.resize(what.frames());
   const auto cable =
@@ -120,9 +121,9 @@ TEST_CASE("only the two devices that were agreed on are ever opened") {
   };
   CHECK_EQ(f.run(), 0);
   CHECK_EQ(f.card.asked.size(), 4u);
-  for (const auto& each : f.card.asked) {
-    CHECK_EQ(each.output.id, "out-1");
-    CHECK_EQ(each.input.id, "in-1");
+  for (std::size_t i = 0; i < f.card.asked.size(); ++i) {
+    CHECK_EQ(f.card.asked[i].output.id, "out-1");
+    CHECK_EQ(f.card.asked[i].input.id, i == 1 ? "" : "in-1"); // none for the song by ear
   }
 }
 
@@ -197,6 +198,23 @@ TEST_CASE("a song is taken from the time that is typed and a bad one is asked fo
     CHECK(std::fabs(test.samples[2 * (at + i)] - whole[0][20 * 48000 + 9600 + i]) < 1e-5);
 }
 
+TEST_CASE("somebody with a splitter measures the unit once more with the headphones on it") {
+  fixture f("splitter");
+  f.who.to_say["Have you got a splitter"] = [&] {
+    f.card.gain *= 0.8; // the headphones are a load
+    return "with";
+  };
+  CHECK_EQ(f.run(true), 0);
+  CHECK_EQ(f.card.opens, 5);
+  CHECK_EQ(f.who.offs, 4);
+  CHECK(std::filesystem::exists(f.folder / "2 Blue _box__1 with headphones.wav"));
+  CHECK(f.who.was_told("Blue <box>/1:", "Blue <box>/1 with headphones:"));
+  const auto page = f.file("listen.html");
+  CHECK(page.find("<h2>Blue &lt;box&gt;/1 and Blue &lt;box&gt;/1 with headphones</h2>") !=
+        std::string::npos);
+  CHECK(page.find("straight in the computer") != std::string::npos);
+}
+
 TEST_CASE("another setting may be its curve alone") {
   fixture f("curve");
   int asked = 0;
@@ -214,7 +232,7 @@ TEST_CASE("another setting may be its curve alone") {
 TEST_CASE("a unit that is left out leaves the evening going") {
   fixture f("skip");
   int asked = 0;
-  f.who.to_say["Put it between"] = [&] {
+  f.who.to_say["Put the headphones on"] = [&] {
     f.card.bass = 0.6;
     return asked++ == 0 ? "skip" : "";
   };

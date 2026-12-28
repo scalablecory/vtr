@@ -10,15 +10,28 @@ No real device has been measured with it yet.
 
 ## The evening
 
-You need a cable from the line output to the line input, the unit, a second cable, and a
-splitter so that your headphones stay on the unit while it is measured. Double-click
-`measure.exe` and read. It names the two sound devices that it would use, and opens
-nothing before you type `yes`. It changes no setting of the computer. About 15 minutes for
-the cable and the first unit.
+You need the unit, your headphones, and two cables: one that reaches from the line output
+to the line input, and one more. Double-click `measure.exe` and read. It names the two
+sound devices that it would use, and opens nothing before you type `yes`. It changes no
+setting of the computer. About 15 minutes for the cable and the first unit.
 
-The test has loud and deep tones. It plays only after you have typed `off`, for headphones
-that are off your ears. Any key in the window stops a sound; from anywhere else, pull the
-cable out.
+You set the unit by ear, and only then is it measured:
+
+```
+your song:   line output ---> unit ---> your headphones     (line input: nothing)
+the test:    line output ---> unit ---> line input          (headphones: on the table)
+```
+
+So nothing can howl while you listen, and nobody wears headphones on the unit while the
+test plays. The test has loud and deep tones, and waits until you have typed `off`. Any
+key in the window stops a sound; from anywhere else, pull the cable out.
+
+A unit that drives headphones may do something else than into a line input. If you have a
+splitter, the program offers one more take with the headphones on the unit, under a
+cushion on the table, and the page compares the two.
+
+Listen to the page straight from the computer's output, without the unit: what it does is
+in the recording already.
 
 It makes a folder beside itself, `evening` with the date. In it are `listen.html`, each
 recording as it came, and beside each a text with what you said of the setting.

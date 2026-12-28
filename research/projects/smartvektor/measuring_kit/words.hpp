@@ -278,6 +278,10 @@ inline account about_device(const result& it, const take& card) {
           bass[0].distortion, bass[0].level, bass[4].distortion, bass[4].level, bass[7].distortion,
           bass[7].level, dry.stairs[0][0].distortion, dry.stairs[0][4].distortion,
           dry.stairs[0][7].distortion, bass[7].level, bass[7].harmonics[0], bass[7].harmonics[1]));
+  if (it.run.treble_softer)
+    more.push_back(say("Between 2 and 5 kHz, where an ear hears best, the test was no louder than "
+                       "%.0f dB. What the unit does to louder treble cannot be told.",
+                       it.run.treble_at_most));
   const auto of = [](double each) { return each < -150 ? std::string("none") : say("%.0f", each); };
   const auto& m = *ear.many;
   more.push_back(say("Under 72 tones at once, dB below them, bass, middle, treble: made of the "

@@ -166,8 +166,9 @@ inline bool rings_on(std::span<const std::array<fading, 2>> sweeps) {
 }
 // The second and third harmonic of every pitch. What lies half way between two harmonics' places
 // is noise, and so is what silence alone gives.
-inline std::array<std::vector<overtone>, 2> overtones_of(const signal& all, const stillness& still,
-                                                         double level, const response& own) {
+inline std::array<std::vector<overtone>, 2> overtones_of(const score& what, const signal& all,
+                                                         const stillness& still, double level,
+                                                         const response& own) {
   std::array<std::vector<overtone>, 2> out;
   const response nothing = order_of(all, 2.45);
   for (std::size_t k = 0; k < 2; ++k) {
@@ -178,7 +179,9 @@ inline std::array<std::vector<overtone>, 2> overtones_of(const signal& all, cons
       for (const auto& each : still.overtones)
         usual += std::pow(still.factor(level) * each.at(hz * order), 2) /
                  static_cast<double>(still.overtones.size());
-      const double tone = own.at(hz), found = its.at(hz * order) / tone,
+      // The overtone was divided by how loud the sweep is at its place, not at the tone's.
+      const double tone = own.at(hz) * what.shade(hz) / what.shade(hz * order),
+                   found = its.at(hz * order) / tone,
                    noise = std::max(nothing.at(hz * order), std::sqrt(usual)) / tone;
       out[k].push_back(
           {hz, db(found), found > 3 * noise ? 100 * std::sqrt(found * found - noise * noise) : 0});
@@ -325,7 +328,7 @@ ear listen(const score& what, const stereo& sent, const signal& got, std::size_t
                       p.level);
       const auto all = unfolded(of, cut(got, p.start, length), up_through_all, rate);
       out.at[sweeps] = whole_response(all);
-      out.over[sweeps] = overtones_of(all, *still, p.level, out.at[sweeps]);
+      out.over[sweeps] = overtones_of(what, all, *still, p.level, out.at[sweeps]);
       if (sweeps == 1)
         out.sweep_level = p.level + db(out.at[1].at(1000));
       ends.push_back(fading_of(all));

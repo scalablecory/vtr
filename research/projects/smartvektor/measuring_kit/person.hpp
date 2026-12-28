@@ -135,7 +135,7 @@ inline std::vector<std::string> about_ending(const passage& of, bool the_cable) 
                 of.value),
             where_it_listens};
   case ending::not_heard:
-    return {std::string("A soft tone was played, and nothing of it came back, so nothing louder "
+    return {std::string("A soft chirp was played, and nothing of it came back, so nothing louder "
                         "was. ") +
             (the_cable ? "Is the plug all the way in, at both ends? Are these the right two "
                          "sockets, and the right two devices?"
@@ -148,10 +148,11 @@ inline std::vector<std::string> about_ending(const passage& of, bool the_cable) 
             where_it_listens};
   case ending::howl:
     return {"PULL THE CABLE OUT OF THE INPUT, now.",
-            "The input was far louder than it can be from what was played, so the playing was "
-            "stopped. If it goes on without this program, it is a loop. If it is silent now, the "
-            "level of the INPUT may be far too high: turn it down by half (Sound settings, "
-            "Input).",
+            std::string("The input was louder than it can be from what was played, so the playing "
+                        "was stopped. ") +
+                (the_cable ? "" : "Was the unit turned up meanwhile? Then set it as it was. ") +
+                "If it goes on without this program, it is a loop. If it is silent now, the level "
+                "of the INPUT may be far too high: turn it down by half (Sound settings, Input).",
             where_it_listens};
   case ending::volume:
     return {"Windows' volume was changed, or its sound turned off or on, while it played. So it "

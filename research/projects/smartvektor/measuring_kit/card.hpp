@@ -49,7 +49,8 @@ class sound_card {
 public:
   virtual ~sound_card() = default;
   virtual std::expected<devices, mishap> look() = 0;
-  // Those two and no others, whatever the default is by now. What was open is closed.
+  // Those two and no others, whatever the default is by now. An input without an id is not opened,
+  // nor looked for: `record` then gives nothing. What was open is closed.
   virtual std::expected<opened, mishap> open(const chosen& which) = 0;
   // From here on the input records and the output takes sound.
   virtual std::expected<void, mishap> start() = 0;

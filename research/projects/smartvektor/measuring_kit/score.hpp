@@ -76,8 +76,11 @@ struct score {
   // dB that everything but the song is louder than usual: below 0 for a song with a soft bass, so
   // that the test is never louder than the bass by which the person has set the unit.
   double by_db = 0;
+  // dB that the sweeps are louder from 2 to 5 kHz, where an ear hears best: 0 or below.
+  double treble_db = 0;
 
-  explicit score(double song_seconds = 0, double louder_db = 0) : by_db(louder_db) {
+  explicit score(double song_seconds = 0, double louder_db = 0, double treble = 0)
+      : by_db(louder_db), treble_db(treble) {
     double now = 1;
     const auto add = [&](part what, double length, double level = 0, double hz = 0,
                          double other = 0, double after = 0) {
@@ -97,7 +100,7 @@ struct score {
     mark();
     add(part::sweep, up_through_all.seconds, -18, 0, 0, tail);
     mark();
-    add(part::sweep, up_through_all.seconds, -6, 0, 0, tail);
+    add(part::sweep, up_through_all.seconds, loud, 0, 0, tail);
     mark();
     enough = now;
     add(part::sweep, up_through_all.seconds, -30, 0, 0, tail);
@@ -130,8 +133,13 @@ struct score {
     const double more = static_cast<double>(frames) / rate - score().seconds;
     return more < 2 ? 0 : more - 1 - mark_seconds - 0.4;
   }
-  // The `by_db` of a signal, from its first mark.
-  static double louder_in(const stereo& played);
+  // The score of a signal: how long its song is, and how loud its first mark and first sweep are.
+  static score of(const stereo& played, std::size_t frames);
+  [[nodiscard]] double shade(double hz) const { // of a sweep at this pitch, against its level
+    return treble_db == 0
+               ? 1
+               : from_db(treble_db * std::min(rise(hz, 1400, 2000), 1 - rise(hz, 5000, 7000)));
+  }
 };
 inline constexpr double marks_db = -12; // when `by_db` is 0
 
@@ -143,14 +151,27 @@ inline double chirp(double t, double length, bool falling = false) {
   return std::sin(2 * pi * (from * t + (to - from) * t * t / (2 * length))) *
          (0.5 - 0.5 * std::cos(2 * pi * t / length));
 }
-inline double score::louder_in(const stereo& played) {
-  const auto from = static_cast<std::size_t>(std::lround(score().marks[0] * rate));
-  double with = 0, own = 0;
-  for (std::size_t i = 0; i < static_cast<std::size_t>(mark_seconds * rate); ++i) {
-    const double due = chirp(static_cast<double>(i) / rate, mark_seconds);
-    with += due * played[0].at(from + i), own += due * due;
-  }
-  return std::round(20 * (db(with / own) - marks_db)) / 20; // a file has 24 bits
+inline score score::of(const stereo& played, std::size_t frames) {
+  const score usual;
+  // How loud something is in it, dB, to a twentieth: a file has 24 bits.
+  const auto level_of = [&](double start, double length, auto&& due_at) {
+    const auto from = static_cast<std::size_t>(std::lround(start * rate));
+    double with = 0, own = 0;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(length * rate); ++i) {
+      const double due = due_at(static_cast<double>(i) / rate);
+      with += due * played[0].at(from + i), own += due * due;
+    }
+    return std::round(20 * db(std::max(1e-9, with / own))) / 20;
+  };
+  const double by =
+      level_of(usual.marks[0], mark_seconds, [](double t) { return chirp(t, mark_seconds); }) -
+      marks_db;
+  const piece& sweep = *usual.first(part::sweep);
+  const double at = up_through_all.fold() * std::log(3000 / up_through_all.from);
+  const double treble =
+      level_of(sweep.start + at, 0.05, [&](double t) { return up_through_all.at(at + t); }) - by -
+      sweep.level;
+  return score(song_in(frames), by, treble);
 }
 // 0 to 1 within 10 ms around `at`.
 inline double step_at(double t, double at) {
@@ -229,7 +250,10 @@ inline stereo perform(const score& what, const stereo& song = {}) {
       });
       break;
     case part::sweep:
-      alike([&](double t) { return top * up_through_all.at(t); });
+      alike([&](double t) {
+        return top * up_through_all.at(t) *
+               what.shade(up_through_all.from * std::exp(t / up_through_all.fold()));
+      });
       break;
     case part::stairs:
       alike([&](double t) {

@@ -29,17 +29,21 @@ can be chosen again, and the evening ended.
 1. **The cable alone**, from line out to line in. This is the sound card, and is taken out
    of all that follows. Here the program finds an enhancement of the driver, and says
    which switch to turn when there is no way past it.
-2. **The first unit as they like it.** The person types its name, puts it between, with
-   the headphones on a splitter, and their song plays until they say that it sounds right.
-   The program writes down what they say of gain, step and battery, and reads the volume.
-   Only the *input* is fitted, when it is too loud or too soft. Then comes the take: the
-   test signal and 40 s of the song, 2:12 in all, and after it 0:31 of the signal 18 dB
-   softer, for the curve below any overload. **After this the main question has an answer,
-   and the song can be compared.**
-3. **The other unit**, at the setting that sounds most like it. The page then has both.
-4. Any more settings, for as long as they like: with the song again, or 0:31 for the curve
-   alone. The program proposes them: the other steps, treble without bass, without the
-   headphones.
+2. **The first unit as they like it.** The person types its name and pulls the cable out of
+   the line input. The headphones go into the unit, and their song plays until it sounds
+   right. The song begins at its loudest part, and they set the unit only when the program
+   says "NOW". Then **the headphones' plug comes out of the unit, and the cable to the line
+   input goes into the same socket**. So while headphones are on ears there is no loop that
+   could howl, and nobody can wear them in the loud test. The program writes down what they
+   say of gain, step and battery. Then comes the take: the test signal and 40 s of the
+   song, 2:12 in all, and after it 0:31 of the signal 18 dB softer, for the curve below any
+   overload. **After this the main question has an answer, and the song can be compared.**
+3. **The same with headphones as its load**, for somebody who has a splitter: they lie on
+   the table under a cushion. A unit that drives headphones may do something else than into
+   a line input; the page compares the two.
+4. **The other unit**, at the setting that sounds most like it. The page then has both.
+5. Any more settings, for as long as they like: with the song again, or 0:31 for the curve
+   alone. The program proposes them: the other steps, treble without bass.
 
 Which units they are the program does not know; it takes any name.
 
@@ -75,22 +79,26 @@ each two things that stand between and fail apart from each other. The kit's tes
 | The way | One thing | Another |
 |---|---|---|
 | A key too often, and the test starts | old keys are dropped, and those of a question's first half second | the test needs the word `off`, before each playing, also after a failure |
-| `off` typed with the headphones on | it rises by 50 dB in 2.5 s of a tone that can be heard, and any key ends it | its loudest tone is no louder than the bass of the song by which the unit was set; louder only after `louder`, and then `off` says by how much |
+| `off` typed with the headphones on | their plug has made room for the cable to the input; only with a splitter can they be on the unit | it rises by 50 dB in 2.5 s of a tone that can be heard, and any key ends it. Its bass is no louder than the song's, unless `louder` was typed; its treble from 2 to 5 kHz is at most 12 dB below the bass, and `off` says how much louder than the song each is |
 | The song starts while the unit is turned up | the text asks to turn it down first, each time | it rises over 5 s, and only while it can be heard |
-| A song that begins softly, then is loud | the rise waits for loud parts | any key ends it |
-| Windows plays the input again, and the cable makes a loop | the text says how to look, before the cable goes in | 2 s of listening, then a soft tone that must come back once |
-| A howl that begins later | the input is louder than what is played can make it: ended within half a second, and "pull the cable out" comes first | the text before the cable goes in says the same |
+| A song that begins softly, then is loud: the unit is set by the soft part | the song begins with its loudest 8 s | "NOW" comes only when the rise is over; a key before it counts for nothing, and the song is asked for again |
+| Something howls while headphones are on ears | no cable is in the input: the text has it pulled out first, and it shares a socket with the headphones | the program does not open the input |
+| Windows plays the input again, and the cable makes a loop in the test | the text says how to look, before the cable goes in | 2 s of listening, then a soft chirp that must come back once: a copy is found from 0.4 ms on |
+| A howl that begins later in the test, fast or slowly | the input is louder than what is played can make it: ended, and "pull the cable out" comes first | nobody wears headphones: see the first line about `off` |
+| The unit is turned up in the test | the input may be 10 dB louder than the soft chirp promised, or 6 dB more than what the unit's own bass needed in the first sweep; beyond, it ends | nobody wears headphones |
 | Windows was muted, and is turned on in the middle | nothing plays while it is muted | a change while it plays ends the sound; it begins softly again |
-| Windows' volume goes up between the song and the test | the test is refused | a change while it plays ends it |
-| The unit is off or unplugged, and comes on in the middle | without the soft tone's return nothing loud is played | the rise |
+| Windows' volume goes up between the song and the test, or before the next song | the test is refused; before a song it is told once, and the unit is to be turned down | a change while it plays ends it |
+| The unit is off in the song, and comes on in the middle | its volume was turned down before, as the text asks each time | the person hears nothing and does not turn a unit up that is off. The program cannot see it, since the input is closed |
+| The unit is off in the test, and comes on in the middle | without the soft chirp's return nothing loud is played | nobody wears headphones |
 | The program stands still, and goes on in the middle | a pause of 0.4 s, or lost sound, ends the take | the next one begins softly |
 | A file with samples beyond full scale, or none that are numbers | cut off when it is read, or refused | cut off once more before the card |
 | Two starts of the song on the page | one owner of all that sounds, and its button is off until it plays | Stop, a new place and a new start fade |
-| The person changes the unit's own volume in the test | the text says to touch nothing | nothing: the program cannot see it before it is heard |
 | Our stopping does not end a howl that Windows makes | the message says to pull the cable out, first | nothing: only the cable ends it |
 
-What Windows remembers of a program's volume is turned off for this one
+Windows keeps nothing of this program's volume in the mixer for its next start
 ([`AUDCLNT_STREAMFLAGS_NOPERSIST`](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audclnt-streamflags-xxx-constants)).
+Within an evening a level that somebody has lowered there should stay: one stream that never
+plays holds the program's session open. That has not been seen on a real computer yet.
 
 ## 3. The signal: 1:32, then the song
 

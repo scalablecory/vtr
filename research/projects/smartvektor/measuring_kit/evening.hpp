@@ -1,10 +1,12 @@
 // The evening's order: what the program says, plays, keeps and finds. It knows neither Windows nor
 // a console, so that the tests can be the person and the sound card.
 //
-// One slip never puts a loud sound on somebody's ears. The test is played by `play_test` alone,
-// and only after somebody has typed the word "off"; the song is played by `as_they_like_it` alone,
-// and then the unit is turned down. pass.hpp has the other half: what each sound begins with, and
-// what ends it. The table of the ways from quiet to loud is in plan/adhoc/scratch-measuring-kit.md.
+// One slip never puts a loud sound on somebody's ears. While headphones are on the unit and on
+// ears, no cable goes to the input, so nothing can howl: that is the song, which `as_they_like_it`
+// alone plays, and it begins with the unit turned down. For the test the headphones' plug makes
+// room for that cable, so nobody can wear them; `play_test` alone plays it, and only after somebody
+// has typed the word "off". pass.hpp has the other half: what each sound begins with, and what
+// ends it. The table of the ways from quiet to loud is in plan/adhoc/scratch-measuring-kit.md.
 #pragma once
 #include <algorithm>
 #include <cctype>
@@ -61,8 +63,8 @@ public:
       while (name_.empty()) {
         const auto next =
             ask("Another unit or setting? Type its name. Worth a look: the other unit, set to "
-                "sound as near to this one as it can; the other steps; treble without bass; the "
-                "same without headphones. Type end when it is enough.");
+                "sound as near to this one as it can; the other steps; treble without bass. Type "
+                "end when it is enough.");
         if (!next && !other_devices())
           return over();
         name_ = next.value_or("");
@@ -79,7 +81,9 @@ private:
   int over() {
     if (page_written_)
       who_.hear("The page to listen to is " + in_words(plan_.folder / "listen.html") +
-                ". Double-click it. It makes no sound before you press Play.");
+                ". Double-click it. Put your headphones straight into the computer's output for "
+                "it, and leave the unit out: what the unit does is in the recording already. It "
+                "makes no sound before you press Play.");
     else if (!units_.empty() && plan_.analyse)
       who_.hear("There is no page, but the recordings are in " + in_words(plan_.folder) + ".");
     return units_.empty() || gone_ ? 1 : 0;
@@ -122,16 +126,17 @@ private:
   }
 
   bool agreed() {
-    who_.hear("This measures what a headphone amplifier does to the sound. You need a cable from "
-              "the computer's line output to its line input, and later the unit between the two. "
-              "At every question you can type end to finish, or devices to choose the two sound "
-              "devices again.");
+    who_.hear("This measures what a headphone amplifier does to the sound. Have ready: the unit, "
+              "your headphones, and two cables, one that reaches from the computer's line output "
+              "to its line input, and one more. At every question you can type end to finish, or "
+              "devices to choose the two sound devices again.");
     who_.hear(where_it_listens);
     if (!ask("Press Enter when you have looked."))
       return false;
     if (!ask("Take the headphones off your ears. Now put the cable in, straight from the line "
-             "output to the line input. If you hear a howl, pull it out at once. Press Enter when "
-             "it is in."))
+             "output to the line input:\n\n"
+             "    line output ---------------> line input\n\n"
+             "If you hear a howl, pull it out at once. Press Enter when it is in."))
       return false;
     if (!choose_devices()) {
       who_.hear("Nothing was opened, played or recorded.");
@@ -254,7 +259,9 @@ private:
         break;
       }
     }
-    what_ = score(static_cast<double>(song_[0].size()) / rate, by_db_);
+    const auto high = treble_beside(song_, by_db_);
+    treble_over_song_ = high.over_song;
+    what_ = score(static_cast<double>(song_[0].size()) / rate, by_db_, high.softer);
     sent_ = perform(what_, song_);
     // The same up to the end of the second sweep, and softer.
     beginning_ = sent_;
@@ -328,6 +335,9 @@ private:
     std::string text = "TAKE THE HEADPHONES OFF YOUR EARS. The test has loud and deep tones";
     if (louder_than_song_ > 0)
       text += say(", up to %.0f dB louder than the bass of your song", louder_than_song_);
+    if (treble_over_song_ >= 1)
+      text +=
+          say(", and high ones up to %.0f dB louder than your song has there", treble_over_song_);
     text += say(". It ends by itself after %s; until then touch nothing. Any key in this window "
                 "stops it, and so does pulling the cable out%s. When they are off, type off.",
                 time_in_words(seconds).c_str(), can_skip ? " or turning the unit off" : "");
@@ -351,8 +361,16 @@ private:
     const auto sound = in_turn(signal);
     const double loudest = marks_db + by_db_ + (&signal == &softer_ ? softer_db : 0);
     manner how{.announced_db = loudest,
-               .more_at_most = the_cable ? 10. : 26.,
+               // A cable adds nothing. An input that a howl has filled is some 9 dB above the
+               // loud sweep, so what a unit gets would let that go on.
+               .more_at_most = 6,
                .volume_at_most = the_cable ? 1e9 : volume_of_the_song_.value_or(1e9) + 0.1};
+    if (!the_cable) { // which may boost the bass; the first sweep says by how much
+      const piece& sweep = *what_.first(part::sweep);
+      how.more_at_most = 26;
+      how.learn_seconds = detail::announced_seconds + sweep.start + sweep.seconds + 1;
+      how.copy_at_most = 0.07;
+    }
     const double seconds = static_cast<double>(sound.size()) / 2 / rate + 8;
     while (true) {
       if (const auto now = headphones_off(seconds, !the_cable); now != wish::go_on)
@@ -437,10 +455,13 @@ private:
   // The song again and again, until it sounds as they like it.
   wish as_they_like_it() {
     std::string question =
-        "Turn the unit off, and its volume down as low as it goes. Put it between the output and "
-        "the input, with your headphones on a splitter behind it. Then turn it on. Press Enter, "
-        "and your song begins, softly, and goes on again and again. To leave this unit out, type "
-        "skip.";
+        "Pull the cable out of the computer's line input: nothing is in it while you listen. Turn "
+        "the unit off, and its volume down as low as it goes. Then the plugs:\n\n"
+        "    line output ---> unit ---> your headphones\n"
+        "    line input:      nothing\n\n"
+        "Put the headphones on, and turn the unit on. Press Enter, and your song begins, softly, "
+        "and goes on again and again. To leave this unit out, type skip.";
+    const auto sound = in_turn(loudest_first(song_, 8)); // as long as it rises, and until NOW
     while (true) {
       const auto begin = ask(question);
       if (!begin)
@@ -449,44 +470,48 @@ private:
         return wish::skip;
       question = "Turn the unit's volume down again. Press Enter to hear the song once more, or "
                  "type skip to leave this unit out.";
-      who_.hear("After five seconds it is as loud as it gets. Then set gain, volume and step as "
-                "you like them best with this song. When it is right, press any key in this "
-                "window. It ends by itself after 10 minutes.");
-      // With the unit's volume at its lowest the soft tone may not come back.
-      const auto got =
-          pass(card_, which_, in_turn(song_), {.rise_seconds = 5, .again = true, .deaf = true},
-               [&] { return who_.pressed(); });
+      who_.hear("It becomes louder for some seconds. Leave the unit's volume down until you read "
+                "NOW.");
+      bool risen = false;
+      const auto got = pass(
+          card_, which_, sound,
+          {.rise_seconds = 5,
+           .by_ear = true,
+           .risen =
+               [&] {
+                 risen = true;
+                 who_.hear("NOW it is as loud as it gets, and this is the loudest part of it. Set "
+                           "gain, volume and step as you like them best with this song. When it is "
+                           "right, press any key in this window. It ends by itself after 10 "
+                           "minutes.");
+               },
+           .volume_at_most = volume_of_the_song_.value_or(1e9) + 0.1},
+          [&] { return who_.pressed(); });
       if (!got) {
         who_.hear(about_mishap(got.error()));
         continue;
       }
-      if (got->why != ending::pressed) {
+      if (got->why == ending::pressed && risen) {
+        volume_of_the_song_ = got->how.set.volume_db;
+        return wish::go_on;
+      }
+      if (got->why == ending::pressed) {
+        who_.hear("Stopped, before it was as loud as it gets.");
+      } else if (got->why == ending::too_high) {
+        who_.hear(say("Nothing was played: Windows' volume is %.0f dB higher than when you last "
+                      "heard the song. Bring it back, or go on as it is.",
+                      got->how.set.volume_db - *volume_of_the_song_));
+        volume_of_the_song_ = got->how.set.volume_db; // they know it now, and turn the unit down
+      } else if (got->why == ending::itself) {
+        who_.hear("Ten minutes are over, so it was stopped.");
+      } else {
         for (const auto& each : about_ending(*got, false))
           who_.hear(each);
-        if (got->why == ending::itself)
-          who_.hear("Ten minutes are over, so it was stopped.");
-        continue;
       }
-      double most = 0;
-      for (const float each : got->recorded.samples)
-        most = std::max(most, static_cast<double>(std::fabs(each)));
-      volume_of_the_song_ = got->how.set.volume_db;
-      if (most > 0.5)
-        who_.hear("The input is nearly at its end. Leave the unit as it is, and turn the level "
-                  "of the INPUT down by half (Sound settings, Input).");
-      else if (most < 0.01)
-        who_.hear("Hardly anything arrives at the input. Leave the unit as it is; look at the "
-                  "cables, or turn the level of the INPUT up (Sound settings, Input).");
-      else
-        return wish::go_on;
-      const auto more = ask("Type ok to go on as it is, or press Enter to hear the song once "
-                            "more, softly at first.");
-      if (!more)
-        return wish::leave;
-      if (is_word(*more, "ok"))
-        return wish::go_on;
     }
   }
+  static constexpr const char* plugs_for_the_test = "    line output ---> unit ---> line input\n"
+                                                    "    your headphones: on the table\n\n";
 
   // False when the evening is over, or goes on from the cable.
   bool one_unit() {
@@ -508,7 +533,8 @@ private:
     if (whole) {
       if (const auto now = as_they_like_it(); now != wish::go_on)
         return now == wish::skip;
-    } else if (!ask("Set it as you want it, and press Enter.")) {
+    } else if (!ask(std::string("Set it as you want it. The plugs are as for every test:\n\n") +
+                    plugs_for_the_test + "Press Enter when it is so.")) {
       return false;
     }
     const auto how = ask("What is it set to? Gain, volume, step, headphones, battery or charger: "
@@ -516,6 +542,12 @@ private:
     if (!how)
       return false;
     how_ = *how;
+    if (whole &&
+        !ask(std::string("Leave gain, volume and step as they are. TAKE THE HEADPHONES' PLUG OUT "
+                         "OF THE UNIT, and put the cable to the computer's line input into the "
+                         "same socket:\n\n") +
+             plugs_for_the_test + "Press Enter when it is so."))
+      return false;
     const std::string file = say("%zu ", units_.size() + 2) + for_a_file(unit_);
     auto loud = record(file, whole ? sent_ : beginning_, 0, false);
     if (!loud)
@@ -527,32 +559,63 @@ private:
           !soft && soft.error() == wish::leave)
         return false;
     }
+    add(std::move(*loud), soft ? &*soft : nullptr);
+    const bool goes_on = !whole || with_headphones(file);
+    if (plan_.analyse)
+      tell();
+    return goes_on;
+  }
+  // What was recorded of `unit_` becomes one of the units of the page.
+  void add(std::pair<take, opened> loud, std::pair<take, opened>* soft) {
     unit now{.name = unit_, .how = how_, .of = {}, .card = cable_};
     if (plan_.analyse) {
-      const double moved = loud->second.set.volume_db - cable_volume_;
+      const double moved = loud.second.set.volume_db - cable_volume_;
       if (std::fabs(moved) > 0.1)
-        loud->first.note.push_back(say("Windows' volume was %+.1f dB away from where it was for "
-                                       "the cable. That is only a level.",
-                                       moved));
-      now.of = result_of(std::move(loud->first), *cable_);
+        loud.first.note.push_back(say("Windows' volume was %+.1f dB away from where it was for "
+                                      "the cable. That is only a level.",
+                                      moved));
+      now.of = result_of(std::move(loud.first), *cable_);
       if (soft)
         now.softer = result_of(std::move(soft->first), *cable_);
     }
     units_.push_back(std::move(now));
-    if (plan_.analyse)
-      tell();
-    return true;
+  }
+  // The same once more with the headphones as its load, for somebody who has a splitter. False
+  // when the evening is over, or goes on from the cable.
+  bool with_headphones(const std::string& file) {
+    const auto typed =
+        ask("Have you got a splitter, so that headphones and cable fit into the unit together? A "
+            "unit that drives headphones may do something else than into a line input. Then the "
+            "plugs:\n\n"
+            "    line output ---> unit ---> line input\n"
+            "                          \\--> your headphones: ON THE TABLE, under a cushion\n\n"
+            "Leave gain, volume and step as they are, and type with. Only Enter goes on without.");
+    if (!typed)
+      return false;
+    if (!is_word(*typed, "with"))
+      return true;
+    const std::string before = unit_;
+    unit_ += " with headphones";
+    auto got = record(file + " with headphones", sent_, 0, false);
+    if (got)
+      add(std::move(*got), nullptr);
+    unit_ = before;
+    return got || got.error() == wish::skip;
   }
 
   // What was found of the last unit, and the page.
   void tell() {
-    who_.hear("");
-    who_.hear(unit_ + ":");
-    const auto text = about_device(units_.back().of, *cable_);
-    for (const auto& each : text.answers)
-      who_.hear("  " + each);
-    for (std::size_t i = 0; i < 2 && i < text.details.size(); ++i)
-      who_.hear("  " + text.details[i]);
+    for (const auto& one : units_) {
+      if (one.name != unit_ && one.name != unit_ + " with headphones")
+        continue;
+      who_.hear("");
+      who_.hear(one.name + ":");
+      const auto text = about_device(one.of, *cable_);
+      for (const auto& each : text.answers)
+        who_.hear("  " + each);
+      for (std::size_t i = 0; i < 2 && i < text.details.size(); ++i)
+        who_.hear("  " + text.details[i]);
+    }
     const auto page = page_of(units_, versions_of(units_, what_, sent_));
     while (true) {
       // Beside it first: a page that is there already stays whole.
@@ -620,6 +683,7 @@ private:
   stereo song_, sent_, beginning_, softer_;   // the last two end with the second sweep
   score what_;
   double by_db_ = 0, louder_than_song_ = 0; // dB: of the test; and when the person has allowed it
+  double treble_over_song_ = 0;             // dB that the test is louder than it from 2 to 5 kHz
   std::shared_ptr<const take> cable_;
   double cable_volume_ = 0;
   std::optional<double> volume_of_the_song_; // Windows', when the unit was set by it

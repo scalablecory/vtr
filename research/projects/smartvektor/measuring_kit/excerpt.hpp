@@ -57,13 +57,36 @@ inline excerpt cut_from(const stereo& whole, std::size_t from, std::size_t much)
   return out;
 }
 
-// The peak of the song's bass, below 150 Hz, in the louder channel; dB under full scale.
-inline double bass_peak_of(const stereo& song) {
+// The peak of what the song has between two pitches, in the louder channel; dB under full scale.
+inline double peak_between(const stereo& song, double from, double to) {
   double most = 0;
   for (const auto& side : song)
-    for (const double x : band_of(transformed(side, power_of_two(side.size())), 15, 150, rate))
+    for (const double x : band_of(transformed(side, power_of_two(side.size())), from, to, rate))
       most = std::max(most, std::fabs(x));
   return db(most);
+}
+inline double bass_peak_of(const stereo& song) { return peak_between(song, 15, 150); }
+
+// How much softer the sweeps are from 2 to 5 kHz than at other pitches, dB, and by how much the
+// loudest is still louder there than the song. An ear hears these pitches best. The measuring needs
+// 6 dB more than the song has, for the overtones to stand out of the noise, and with a song that
+// has hardly any treble no less than 12 dB below the loudest sweep.
+struct treble {
+  double softer = 0, over_song = 0;
+};
+inline treble treble_beside(const stereo& song, double by_db) {
+  const double own = peak_between(song, 2000, 5000), loudest = loud + by_db;
+  const double softer = std::floor(2 * std::clamp(own + 6 - loudest, -12., 0.)) / 2;
+  return {softer, std::max(0., loudest + softer - own)};
+}
+// The same song from its loudest `seconds` on, and then from its beginning: for playing it again
+// and again. Whoever sets the volume by what comes first is not surprised later.
+inline stereo loudest_first(const stereo& song, double seconds) {
+  const auto from = loudest_part(song, static_cast<std::size_t>(seconds * rate));
+  stereo out = song;
+  for (auto& side : out)
+    std::ranges::rotate(side, side.begin() + static_cast<std::ptrdiff_t>(from));
+  return out;
 }
 // By how much the test must be softer than usual, so that its loudest tone is no louder than the
 // loudest bass of the song by which the unit is set. In half decibels, and never above 0.

@@ -263,7 +263,9 @@ inline std::string page_of(const std::vector<unit>& units, const std::vector<ver
   page += "</style><h1>What it does to your song</h1>";
   if (!versions.empty())
     page += "<section id=listen><p>The same song in " + std::to_string(versions.size()) +
-            " forms, all equally loud at 1 kHz. Change while it plays.</p></section><p>" +
+            " forms, all equally loud at 1 kHz. Change while it plays. Listen with your headphones "
+            "straight in the computer's output, not through the unit: what the unit does is in "
+            "the recording already.</p></section><p>" +
             escaped(about_loudness(versions)) + "</p>";
   for (const auto& each : units) {
     const auto text = about_device(each.of, *each.card);
