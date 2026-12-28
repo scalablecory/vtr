@@ -479,7 +479,7 @@ TEST_CASE("machine: with IPv6 alone it reaches IPv6 machines, and says what othe
   in.with_router();
   const six_only told = net::run(in.net, [](auto& on) { return on_ipv6_alone(on); });
   CHECK(told.four.error == net::connect_error::no_address);
-  CHECK(told.four.seconds > 14 && told.four.seconds < 20); // two messages may be lost
+  CHECK(told.four.seconds > 34 && told.four.seconds < 42); // three messages may be lost
   CHECK(told.again.error == net::connect_error::no_address);
   CHECK(told.again.seconds < 0.1); // nobody answers here
   CHECK(!told.six.error);

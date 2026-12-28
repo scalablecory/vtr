@@ -1,6 +1,7 @@
 // A machine on a cable that loses frames: what a program that connects by name at its start
 // meets, once for each seed; and an address whose confirmation comes late.
 #include "machine_lab.hpp"
+#include <array>
 #include <vtr/sim/search.hpp>
 
 namespace {
@@ -82,6 +83,46 @@ TEST_CASE("machine: with one frame in ten lost, one start in thirty fails at mos
   // server's, or a connection's first, which has five seconds.
   for (const kinds which : {kinds::ipv4, kinds::both, kinds::ipv4_there})
     CHECK(failed_starts(300, which, 0.1) <= 10);
+}
+
+TEST_CASE("machine: with IPv6 there, a DHCP server that never confirms, or is silent, costs a "
+          "connect to a name with an IPv6 address nothing") {
+  const auto takes = [](kinds which, manner how) {
+    office_with_lab in;
+    make(in, which, 0);
+    in.office.dhcp.now = how;
+    const ending told = net::run(in.net, [](auto& on) { return try_name(on, "lab.example"); });
+    CHECK(!told.error);
+    return told.seconds;
+  };
+  for (const manner how : {manner::stops_short, manner::silent}) {
+    // Without a DHCP server at all, what is left is the router's part.
+    CHECK(takes(kinds::both, how) < 6);
+    CHECK(takes(kinds::both, how) < takes(kinds::ipv4, manner::honest) + 1);
+  }
+}
+
+TEST_CASE("machine: with IPv6 there, a name with an IPv4 address alone waits for a DHCP server as "
+          "long as without, and a minute after the start no more") {
+  for (const manner how : {manner::stops_short, manner::silent}) {
+    office_with_lab in;
+    make(in, kinds::ipv4_there, 0);
+    in.office.dhcp.now = how;
+    const auto told = net::run(in.net, [](auto& on) -> task<std::array<ending, 2>> {
+      return [](machine_type& net) -> task<std::array<ending, 2>> {
+        const ending first = co_await try_name(net, "lab.example");
+        (void)co_await net.loop().sleep_for(20_s);
+        const ending later = co_await try_name(net, "lab.example");
+        co_return std::array{first, later};
+      }(on);
+    });
+    for (const ending& each : told)
+      CHECK(each.error == net::connect_error::no_address);
+    CHECK(told[0].seconds >= 39);
+    CHECK(told[0].seconds < 42);
+    // One of the server's offers may be being tried just then.
+    CHECK(told[1].seconds < 11);
+  }
 }
 
 TEST_CASE("machine: with IPv6 there, a connect to an IPv4 address waits for a server that offered "

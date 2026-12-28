@@ -18,10 +18,6 @@ namespace vtr::net {
 namespace detail {
 // How often a machine looks whether what it waits for has come. Nothing looks while nobody waits.
 inline constexpr time::duration machine_look_period = time::milliseconds(20);
-// How long a DHCP server's address may take when two messages for it were lost: a wait before
-// asking, the repeats after 4 and 8 s, a second more or less each (RFC 2131 4.1), and some 5 s in
-// which the machine looks whether somebody has the address.
-inline constexpr time::duration machine_first_answer_within = time::seconds(20);
 // How long a DHCP server has to say that an address still holds, before the machine takes it that
 // it is in another network. With IPv6 alone a router has it, which may answer the second question,
 // 5 s on, after 3.5 s more: MIN_DELAY_BETWEEN_RAS and MAX_RA_DELAY_TIME (RFC 4861 6.2.6).
@@ -399,11 +395,12 @@ bool machine<Card>::has(needed what, const io::ipv6_address& to) const noexcept 
 }
 
 // Whether what is missing may come soon: a question for it is out, or its answer is being tried.
-// Silence, also about what was offered, tells nothing at first, when one message may have been
-// lost, and all afterwards.
+// Silence, also about what was offered, tells nothing for as long as the machine's patience lasts,
+// since messages may have been lost, and all afterwards. An address of the other family makes
+// that no shorter: who asks here has no use for it, and who has one does not ask.
 template <machine_card Card>
 bool machine<Card>::may_come(needed what) const noexcept {
-  const bool at_first = loop_->now() - asking_since_ < detail::machine_first_answer_within;
+  const bool at_first = loop_->now() - asking_since_ < config_.patience;
   const auto comes = [&](address_trouble now) {
     const bool silent = now == address_trouble::silence || now == address_trouble::unconfirmed;
     return now == address_trouble::pending || (at_first && silent);

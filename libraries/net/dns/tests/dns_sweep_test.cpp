@@ -4,11 +4,14 @@
 // back. Then what servers and strangers can make a lookup do: a flood of forged answers, servers
 // that fail for ever, addresses no server may have, the largest configuration, a year.
 #include <array>
+#include <coroutine>
 #include <cstring>
 #include <memory>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
+#include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/dns/testing/server.hpp>
@@ -142,14 +145,14 @@ struct asking_world {
   std::string works() const { return in_a_row >= 2 ? "" : "the last lookups failed"; }
 
   // Looks the name up once with `asked`; `took` is how long that was.
-  dns::result look(auto& asked) {
+  dns::result look(auto& asked, duration within = seconds(600)) {
     dns::result out;
     const instant start = sim.ex.now();
     const bool ended = sim.run(
         [](auto& r, dns::result* to) -> task<void> {
           *to = co_await r.resolve("www.test", dns::type_a);
         }(asked, &out),
-        seconds(600));
+        within);
     VTR_ASSERT(ended);
     took = sim.ex.now() - start;
     return out;
@@ -187,6 +190,110 @@ TEST_CASE("dns sweep: a lookup stopped at any moment ends at once with its buffe
   const auto r = net::testing::sweep_stops([] { return std::make_unique<asking_world>(); }, plan);
   CHECK_EQ(r.failure, std::string());
   CHECK_EQ(r.moments, 121u);
+}
+
+namespace {
+// A coroutine that its owner may destroy while it waits.
+struct dropped {
+  struct promise_type : vtr::async_frame {
+    dropped get_return_object() {
+      return dropped{std::coroutine_handle<promise_type>::from_promise(*this)};
+    }
+    static std::suspend_never initial_suspend() noexcept { return {}; }
+    static std::suspend_always final_suspend() noexcept { return {}; }
+    static void return_void() noexcept {}
+    static void unhandled_exception() { throw; }
+  };
+  explicit dropped(std::coroutine_handle<promise_type> made) : handle(made) {}
+  dropped(const dropped&) = delete;
+  ~dropped() { handle.destroy(); }
+  std::coroutine_handle<promise_type> handle;
+};
+dropped look_until_dropped(auto& asked, bool* ended) {
+  (void)co_await asked.resolve("www.test", dns::type_a);
+  *ended = true;
+}
+} // namespace
+
+TEST_CASE("dns sweep: a lookup whose task is destroyed at any moment leaves no buffer, socket or "
+          "connection, and the next one works, whatever the order of the servers") {
+  const auto drop_at = [](duration moment, auto of) {
+    asking_world world;
+    typename decltype(of)::type asked(world.source, world.connections, world.sim.ex, world.pool,
+                                      world.cfg, world.frames);
+    const std::array<io::ipv4_endpoint, 2> servers{{{addr(2), 0}, {addr(3), 0}}};
+    asked.set_servers(servers);
+    bool ended = false;
+    {
+      const dropped looking = look_until_dropped(asked, &ended);
+      net::testing::detail::run_for(world.sim, moment);
+    }
+    net::testing::detail::run_for(world.sim, plan.arrival);
+    CHECK_EQ(world.left(), std::string());
+    CHECK(world.look(asked).code == dns::status::ok);
+    return ended;
+  };
+  using in_turn = dns::resolver<sockets, exec::executor, 0, frame_count, streams, dns::silent_last>;
+  unsigned ended = 0;
+  for (duration moment{}; moment < plan.length; moment += milliseconds(10)) {
+    ended += drop_at(moment, std::type_identity<asking_resolver>{}) ? 1 : 0;
+    ended += drop_at(moment, std::type_identity<in_turn>{}) ? 1 : 0;
+  }
+  CHECK(ended > 0);   // the last moments are past the lookup's end
+  CHECK(ended < 60u); // of 120, and the first ones are not
+}
+
+namespace {
+// Says that its answer is truncated, 400 ms after the first query: past the first wait.
+task<void> truncate_late(net::stack& host, exec::executor& ex, unsigned* queries,
+                         io::cancel_token stop) {
+  auto socket = host.udp_bind(dns::server_port);
+  fixed_buffer_pool<2048, 8> buffers;
+  server_script cut{.mode = server_script::reply::truncated};
+  instant from{};
+  while (!stop.requested()) {
+    auto got = co_await socket.receive_from(buffers.try_acquire(), stop);
+    if (!got.status)
+      continue;
+    if (++*queries == 1)
+      from = ex.now();
+    dns::reader in(got.buffer.bytes());
+    const auto header = in.read_header();
+    dns::reader::question question;
+    VTR_ASSERT(header && in.read_question(question));
+    if (*queries == 1)
+      co_await io::pause_until(ex, from + milliseconds(400), stop);
+    lease out = buffers.try_acquire();
+    out.commit(static_cast<std::uint32_t>(
+        dns::testing::build_reply(cut, header->id, question, out.spare())));
+    (void)co_await socket.send_to(std::move(out), got.status->source);
+  }
+}
+void late_truncation(auto of) {
+  unsigned queries = 0;
+  asking_world world;
+  net::stack& slow = world.sim.add_host(4).net;
+  world.sim.ex.spawn(truncate_late(slow, world.sim.ex, &queries, world.servers_stop.token()));
+  world.sim.ex.spawn(serve_tcp(slow, world.scripts[0], world.servers_stop.token()));
+  typename decltype(of)::type asked(world.source, world.connections, world.sim.ex, world.pool,
+                                    world.cfg, world.frames);
+  const io::ipv4_endpoint server{addr(4), 0};
+  asked.set_servers({&server, 1});
+  CHECK(world.look(asked).code == dns::status::ok);
+  CHECK_EQ(queries, 2u);
+  CHECK_EQ(asked.tcp_stats().queries, 1u);
+  CHECK(world.took < milliseconds(600)); // the first question's answer, and TCP's two trips
+  net::testing::detail::run_for(world.sim, plan.arrival);
+  CHECK_EQ(world.left(), std::string());
+}
+} // namespace
+
+TEST_CASE("dns sweep: a truncated answer that comes after the server was asked again is asked for "
+          "over TCP, once") {
+  late_truncation(std::type_identity<asking_resolver>{});
+  late_truncation(
+      std::type_identity<
+          dns::resolver<sockets, exec::executor, 0, frame_count, streams, dns::silent_last>>{});
 }
 
 TEST_CASE("dns sweep: other servers given at any moment of a lookup are the ones asked after") {
@@ -297,17 +404,19 @@ TEST_CASE("dns sweep: a server at an address that none can have costs its wait a
 
 TEST_CASE("dns sweep: with the longest wait and the most rounds, each answer is read, though the "
           "wait doubles each round") {
-  asking_world world(server_script::reply::server_failure);
-  world.scripts[1].mode = server_script::reply::server_failure;
+  asking_world world(server_script::reply::silent);
   dns::config cfg = world.cfg;
   cfg.attempts = dns::config::max_attempts;
-  cfg.timeout = duration::max();
+  cfg.timeout = duration::max() / 2 + seconds(1); // twice that is more than there is
   dns::resolver asked(world.source, world.sim.ex, world.pool, cfg);
-  const std::array<io::ipv4_endpoint, 2> servers{{{addr(2), 0}, {addr(3), 0}}};
-  asked.set_servers(servers);
-  CHECK(world.look(asked).code == dns::status::server_failure);
-  CHECK_EQ(asked.stats().server_failures, 6u);
-  CHECK_EQ(asked.stats().timeouts, 0u);
+  const io::ipv4_endpoint server{addr(2), 0};
+  asked.set_servers({&server, 1});
+  world.sim.ex.spawn([](asking_world& in, duration after) -> task<void> {
+    co_await io::pause_until(in.sim.ex, in.sim.ex.now() + after, in.servers_stop.token());
+    in.scripts[0].mode = server_script::reply::answer;
+  }(world, cfg.timeout - seconds(1)));
+  CHECK(world.look(asked, duration::max()).code == dns::status::ok);
+  CHECK_EQ(asked.stats().timeouts, 1u);
 }
 
 TEST_CASE("dns sweep: a lookup an hour for a year asks each time and leaves nothing") {

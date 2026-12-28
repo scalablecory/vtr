@@ -149,6 +149,7 @@ TEST_CASE("dns order: a server that fails is not a silent one: its reply is ther
   t.scripts[1].mode = reply::server_failure;
   CHECK_EQ(t.resolve("inside.test").code, dns::status::server_failure);
   CHECK(t.took_ms < 1000);
+  CHECK_EQ(t.queries(), "5 5 0"); // and not again: they would say the same
 }
 
 TEST_CASE("dns order: two questions without a reply make a server silent only when they follow "
@@ -273,18 +274,40 @@ TEST_CASE("dns order: \"no such name\" from the first server is remembered, thou
   CHECK(again.from_cache);
 }
 
-TEST_CASE("dns order: flush and other servers forget who was silent") {
+TEST_CASE("dns order: flush forgets who was silent, and so does a time without servers") {
   for (const bool flush : {true, false}) {
     office t;
     t.first_dies();
     t.scripts[0].mode = reply::answer;
-    if (flush)
+    if (flush) {
       t.asked.flush();
-    else
+    } else {
+      t.asked.set_servers({});
       t.asked.set_servers(std::span(t.endpoints).first(2));
+    }
     CHECK_EQ(t.say("c.test"), "found, 0 s");
     CHECK_EQ(t.queries(), "3 2 0");
   }
+}
+
+TEST_CASE("dns order: a silent server that stays when the servers change is still known, at its "
+          "new place too") {
+  office t;
+  t.first_dies();
+  const std::array now{t.endpoints[2], t.endpoints[0], t.endpoints[1]};
+  t.asked.set_servers(now);
+  t.scripts[2].mode = reply::server_failure;
+  CHECK_EQ(t.say("c.test"), "found, 0 s"); // from the second: the first is asked last
+  CHECK_EQ(t.queries(), "2 3 1");
+}
+
+TEST_CASE("dns order: a server that takes the place of a silent one is not taken for silent") {
+  office t;
+  t.first_dies();
+  const std::array now{t.endpoints[2], t.endpoints[1]};
+  t.asked.set_servers(now);
+  CHECK_EQ(t.say("c.test"), "found, 0 s");
+  CHECK_EQ(t.queries(), "2 2 1");
 }
 
 TEST_CASE("dns order: a lookup that is given up after half a server's time tells of a silent "
@@ -331,10 +354,12 @@ TEST_CASE("dns order: of three servers the last is taken away while a lookup is 
 
 namespace {
 // What a program hears of its name servers while a lookup runs: `after` that time there are the
-// first `count`, or the `count` from another one on at each look.
+// `count` from the one at `from` on, or from another one on at each look.
 struct news {
   office& place;
   duration after{};
+  unsigned asked_second = 0; // and once the second server was asked so often
+  std::size_t from = 0;
   std::size_t count = 0;
   bool restless = false;
   std::size_t looks = 0;
@@ -344,8 +369,9 @@ struct news {
     const std::span<const io::ipv4_endpoint> all = self.place.endpoints;
     if (self.restless)
       self.place.asked.set_servers(all.subspan(self.looks++ % 2, self.count));
-    else if (self.place.sim.ex.now() - instant{} >= self.after && !std::exchange(self.told, true))
-      self.place.asked.set_servers(all.first(self.count));
+    else if (self.place.sim.ex.now() - instant{} >= self.after &&
+             self.place.scripts[1].queries >= self.asked_second && !std::exchange(self.told, true))
+      self.place.asked.set_servers(all.subspan(self.from, self.count));
   }
 };
 } // namespace
@@ -357,6 +383,78 @@ TEST_CASE("dns order: a server that comes while the first is silent is asked nex
   t.scripts[0].mode = reply::silent;
   CHECK_EQ(t.say("a.test"), "found, 2 s");
   CHECK_EQ(t.queries(), "1 1 0");
+}
+
+TEST_CASE("dns order: \"no such name\" from a server that comes while the first is silent is not "
+          "remembered, and the first is asked once more") {
+  // The first loses one packet and answers from then on, or stays silent.
+  for (const bool back : {true, false}) {
+    office t(1);
+    news of{.place = t, .after = seconds(1), .count = 2};
+    t.asked.look_before_each(news::look, &of);
+    t.scripts[0].mode = reply::silent;
+    if (back)
+      t.sim.ex.spawn(office::back_after(t, milliseconds(1900)));
+    CHECK_EQ(t.say("inside.test"), back ? "found, 2 s" : "there is no such name, 4 s");
+    CHECK_EQ(t.queries(), "2 1 0");
+    t.scripts[0].mode = reply::answer;
+    t.wait(seconds(301));
+    CHECK_EQ(t.say("inside.test"), "found, 0 s");
+  }
+}
+
+TEST_CASE("dns order: a lookup remembers who was silent in it, also when flush forgets it "
+          "meanwhile") {
+  for (const bool third_comes : {false, true}) {
+    office t;
+    t.scripts[0].mode = reply::silent;
+    std::optional<dns::result> found;
+    t.sim.ex.spawn(office::look(t, "inside.test", seconds(100), &found));
+    // The second has the question, and its answer is on the way.
+    REQUIRE(t.sim.run_until([&] { return t.scripts[1].queries == 1; }, seconds(5)));
+    REQUIRE(!found);
+    t.asked.flush();
+    if (third_comes)
+      t.asked.set_servers(t.endpoints);
+    t.scripts[0].mode = reply::answer;
+    t.wait(seconds(1));
+    REQUIRE(found);
+    CHECK(found->code == dns::status::ok);
+    CHECK_EQ(t.queries(), third_comes ? "2 1 1" : "2 1 0");
+  }
+}
+
+TEST_CASE("dns order: \"no such name\" from a stand-in counts no more once the servers are others "
+          "and the new one knows the name") {
+  office t;
+  t.scripts[2].hosts[5] = {"third.test", addr(82), 300};
+  news of{.place = t, .asked_second = 1, .from = 2, .count = 1};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = reply::silent;
+  CHECK_EQ(t.say("third.test"), "found, 2 s");
+  CHECK_EQ(t.queries(), "1 1 1");
+}
+
+TEST_CASE("dns order: \"no such name\" from a stand-in that is gone is not given when the new "
+          "server says nothing") {
+  office t;
+  news of{.place = t, .asked_second = 1, .from = 2, .count = 1};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = t.scripts[2].mode = reply::silent;
+  CHECK(t.resolve("third.test").code == dns::status::timed_out);
+  CHECK_EQ(t.queries(), "1 1 3");
+}
+
+TEST_CASE("dns order: \"no such name\" from a stand-in that stays is given when the new server "
+          "says nothing") {
+  office t;
+  t.scripts[2].mode = reply::silent;
+  news of{.place = t, .asked_second = 1, .from = 1, .count = 2};
+  t.asked.look_before_each(news::look, &of);
+  t.scripts[0].mode = reply::silent;
+  // Those that it has now are the second, whose no is its own, and the third.
+  CHECK_EQ(t.say("third.test"), "there is no such name, 4 s");
+  CHECK_EQ(t.queries(), "1 2 1");
 }
 
 TEST_CASE("dns order: one that comes late has three questions of its own, and the first no more") {
@@ -380,14 +478,19 @@ TEST_CASE("dns order: servers that are others at each look end a lookup after ni
   CHECK_EQ(t.queries(), "5 4 0");
 }
 
-TEST_CASE("dns order: a lookup whose servers are gone ends, and says that there are none") {
-  office t;
-  news of{.place = t, .after = seconds(1), .count = 0};
-  t.asked.look_before_each(news::look, &of);
-  t.scripts[0].mode = reply::silent;
-  CHECK(t.resolve("a.test").code == dns::status::no_servers);
-  CHECK_EQ(t.took_ms, 2000);
-  CHECK_EQ(t.queries(), "1 0 0");
+TEST_CASE(
+    "dns order: a lookup whose servers go before its first question says that there are none, "
+    "and one that has begun goes on with those that it has") {
+  for (const bool begun : {false, true}) {
+    office t;
+    news of{.place = t, .after = seconds(begun ? 1 : 0), .count = 0};
+    t.asked.look_before_each(news::look, &of);
+    t.scripts[0].mode = reply::silent;
+    CHECK(t.resolve("a.test").code == (begun ? dns::status::ok : dns::status::no_servers));
+    CHECK_EQ(t.took_ms / 1000, begun ? 2 : 0);
+    CHECK_EQ(t.queries(), begun ? "1 1 0" : "0 0 0");
+    CHECK(t.resolve("a.test").code == dns::status::no_servers); // nor from its memory
+  }
 }
 
 TEST_CASE("dns order: with no buffer free a lookup ends at once, in this order too") {

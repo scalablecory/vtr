@@ -4,13 +4,13 @@
 // five minutes, so that a dead first server costs two lookups their two seconds, and not each
 // one. The order is the program's otherwise, because a company's first server knows names that
 // the second does not. For the same reason "there is no such name" from a server that stands
-// in for an earlier, silent one is given to the program and not remembered.
+// in for an earlier, silent one is given to the program and not remembered. Who missed a question
+// a lookup knows itself: these records may be forgotten while it runs.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <vtr/time/time.hpp>
 
 namespace vtr::dns {
@@ -63,26 +63,20 @@ public:
       ++servers_[server].unanswered;
     servers_[server].trial_at = now + asked_last_for;
   }
-  // Nothing is known of any: they are others now, or the network is back.
+  // Nothing is known of any: the network is back.
   void forget() noexcept { servers_ = {}; }
-
-  // Whether one before `server` did not reply to its last question, so that `server` speaks
-  // for one that may know more.
-  [[nodiscard]] bool stands_in(std::size_t server) const noexcept {
-    for (std::size_t i = 0; i < server; ++i)
-      if (servers_[i].unanswered != 0)
-        return true;
-    return false;
+  // The servers are others now: `from[i]` is the place that the one at i had before, or
+  // most_servers for a new one. What is known of one that stays goes with it.
+  void moved(const order& from) noexcept {
+    const auto had = servers_;
+    for (std::size_t i = 0; i < from.size(); ++i)
+      servers_[i] = from[i] < most_servers ? had[from[i]] : record{};
   }
-  // The first before `server` that has missed one question alone, perhaps for a lost packet:
-  // worth asking once more. `asked`: how often this lookup has asked each; not over `most`.
-  [[nodiscard]] std::optional<std::size_t>
-  worth_another(std::size_t server, const std::array<std::uint8_t, most_servers>& asked,
-                unsigned most) const noexcept {
-    for (std::size_t i = 0; i < server; ++i)
-      if (servers_[i].unanswered == 1 && asked[i] < most)
-        return i;
-    return std::nullopt;
+
+  // How many questions in a row the server has not replied to, silent_after at most. While it is
+  // not 0, one that is asked after it speaks for one that may know more.
+  [[nodiscard]] unsigned owed_by(std::size_t server) const noexcept {
+    return servers_[server].unanswered;
   }
 
 private:

@@ -7,6 +7,48 @@
 
 namespace vtr::dns {
 
+// How many questions in a row the server of `mine` at `at` has not replied to, as far as is
+// known. `order_` may know of more than this lookup's, or have forgotten those, and `servers_`
+// may be others than `mine` while the lookup waits.
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams, class Order>
+unsigned
+resolver<Sockets, Timers, Slots, Frames, Streams, Order>::owed_by(const asked_servers& mine,
+                                                                  std::size_t at) const noexcept
+  requires has_order
+{
+  const std::size_t known = place_of(mine.each[at]);
+  const unsigned owed = known < server_count_ ? order_.owed_by(known) : 0;
+  return std::max(owed, mine.last[at] == asked_servers::came::silence ? 1u : 0u);
+}
+
+// Whether one before the server at `at` may know more than it, but has not said so.
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams, class Order>
+bool resolver<Sockets, Timers, Slots, Frames, Streams, Order>::stands_in(
+    const asked_servers& mine, std::size_t at) const noexcept
+  requires has_order
+{
+  for (std::size_t i = 0; i < at; ++i)
+    if (mine.last[i] == asked_servers::came::unsent || owed_by(mine, i) != 0)
+      return true;
+  return false;
+}
+
+// The first before the server at `at` that is worth asking once more: it has missed one question,
+// perhaps for a lost packet. `mine.count` when there is none.
+template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+          class Streams, class Order>
+std::size_t resolver<Sockets, Timers, Slots, Frames, Streams, Order>::worth_another(
+    const asked_servers& mine, std::size_t at) const noexcept
+  requires has_order
+{
+  for (std::size_t i = 0; i < at; ++i)
+    if (owed_by(mine, i) == 1 && mine.times[i] < config::max_attempts)
+      return i;
+  return mine.count;
+}
+
 // Each server is asked `attempts` times, the one that was asked least before the others. So a
 // server that is set while the lookup runs comes next, with tries of its own, and one that stays
 // is not asked more often for it (RFC 9520 3.1).
@@ -16,39 +58,42 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
     const name& wanted, std::uint16_t type, io::cancel_token stop)
   requires has_order
 {
+  using came = typename asked_servers::came;
   result out;
   out.type = type;
   const std::uint32_t flushes_before = flushes_;
   question last;
   bool any_failure = false, any_asked = false;
-  bool passed_over = false; // a server that no query could be sent to
-  bool round_asked = true;  // of this round, whether one could
+  bool round_asked = true;   // of this round, whether a query could be sent to one
+  bool round_silence = true; // and whether one did not reply
   time::instant round_began = timers_->now();
   asked_servers mine;
   silent_last::order order{};
   unsigned round = config::max_attempts; // how often each was asked when it began; none has yet
-  // "There is none", from a server that stands in for a silent one, while an earlier one is
-  // asked once more; `ok` without it.
+  // "There is none", from a server that stands in for a silent one; `ok` without it. An earlier
+  // one is then asked once more, unless the servers are others since.
   result denied;
   denied.code = status::ok;
-  std::size_t denied_by = 0;
+  std::size_t denied_by = max_servers;
 
   for (unsigned asks = 0; !stop.requested(); ++asks) {
     if constexpr (std::is_same_v<Order, silent_last_renewed>)
       order_.look_again();
-    const bool others = mine.take(std::span(servers_).first(server_count_));
-    if (mine.count == 0) { // they are gone, and with them what they said
+    // Without any now, it goes on with those that it has: the network may be back before it ends.
+    const bool others = server_count_ != 0 && mine.take(std::span(servers_).first(server_count_));
+    if (mine.count == 0) { // they went before the first question
       out.code = status::no_servers;
       co_return out;
     }
-    if (others && denied.code != status::ok)
-      break;
+    if (others) { // a new one may know the name, and one that stays says it again
+      denied_by = max_servers;
+      denied.code = status::ok;
+    }
     std::size_t at = 0;
-    if (denied.code != status::ok) {
-      const auto earlier = order_.worth_another(denied_by, mine.times, config::max_attempts);
-      if (!earlier)
+    if (denied_by != max_servers) {
+      at = worth_another(mine, denied_by);
+      if (at == mine.count)
         break;
-      at = *earlier;
     } else {
       const unsigned least = mine.least();
       if (others || least != round) {
@@ -56,10 +101,10 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
         // at once would else never stop.
         if (!round_asked && !others)
           co_await wait_out(round_began + (round == 0 ? cfg_.timeout : later_wait()), stop);
-        if (least >= cfg_.attempts)
+        if (least >= cfg_.attempts || (!round_silence && !others))
           break;
         round = least;
-        round_asked = false;
+        round_asked = round_silence = false;
         round_began = timers_->now();
         order = order_.round(mine.count, timers_->now());
       }
@@ -72,12 +117,13 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
     const time::duration wait = round == 0 ? cfg_.timeout : later_wait();
     auto r = co_await ask(last, mine.each[at], wanted, type, wait, stop);
     if (r.kind == outcome::answer) {
-      if (r.answer.code != status::ok && (order_.stands_in(at) || passed_over)) {
+      if (r.answer.code != status::ok && stands_in(mine, at)) {
         denied = r.answer;
         denied_by = at;
+        mine.last[at] = came::reply_of_no_use;
         continue;
       }
-      if (last.flushes == flushes_)
+      if (last.flushes == flushes_ && server_count_ != 0) // it may be one that is not there now
         store(wanted, type, r.answer);
       co_return r.answer;
     }
@@ -85,10 +131,13 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_
       out.code = status::no_resources;
       co_return out;
     }
+    mine.last[at] = r.kind == outcome::failure ? came::reply_of_no_use
+                    : r.asked                  ? came::silence
+                                               : came::unsent;
     any_failure |= r.kind == outcome::failure;
     any_asked |= r.asked;
     round_asked |= r.asked || r.kind == outcome::failure;
-    passed_over |= !r.asked && r.kind == outcome::timeout;
+    round_silence |= r.kind == outcome::timeout;
   }
   if (stop.requested()) {
     out.code = status::canceled;

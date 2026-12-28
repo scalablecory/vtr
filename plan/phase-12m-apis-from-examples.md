@@ -1240,10 +1240,18 @@ Each batch of 12l appends its components' items under its own heading below.
       - [ ] Five of our loops say more than is so. 19 of them, all over a lossy network,
         ran in a scratch copy with 300 seeds in place of their 2 to 16 (three of
         `net-config` with 60; 2026-12-27, g++-14); 14 held. What the five were:
-        - [ ] "machine: a cable that loses every tenth frame costs time and nothing else"
-          (`net_config_machine.cpp`, 5 seeds): 22 of 300 end with an exception, the first
-          at seed 6. 18 say "no name server answered" (`dns::config` asks in 2 rounds), 4
-          "this machine has no address". Is that enough patience for one frame in ten?
+        - [x] "machine: a cable that loses every tenth frame costs time and nothing else"
+          (`net_config_machine.cpp`, 5 seeds): 22 of 300 ended with an exception. A user
+          meets it: at 5 % loss, an ordinary bad radio, 1 start in 100 failed. The causes:
+          an answer that came after the server was asked again was refused, a lone server
+          was asked twice, and a DHCP server had 30 s. Of 9000 starts now 1 in 75 fails at
+          10 % with IPv4 alone and 1 in 700 at 5 %; with IPv6 beside it 1 in 1100 and 1 in
+          9000 (`net_config_machine_lossy.cpp`, 900 starts at 1 % and 900 at 10 %).
+        - [ ] What is left of these: "nobody answers there" in 1 to 3 starts of 1000 at 10
+          %. `dns::connector`'s `attempt_timeout` of 5 s is three SYNs for an address.
+        - [ ] `web::client`'s `within` is 30 s and begins with the call; a machine's first
+          address may take 40 s in a bad network. Should its time begin when there is a
+          network?
         - [x] "tcp: paced transfers under loss and reordering complete, both ways, every
           seed" (`tcp_test_pacing.cpp`) holds for 3000 seeds, and runs 300. It was the
           test's own: its `harness::connect()` took a SYN from the wire that had been
@@ -1267,6 +1275,13 @@ Each batch of 12l appends its components' items under its own heading below.
           over 1.7 s. A polite stop is bounded: with the network dead after the last
           answer, `serve` returned after 5.1 to 7.0 s. The patch gives the test 100 seeds
           at 10 %.
+        - [x] Three more of our own, in scratch programs with 300 seeds each. Three
+          computers that want one name (`mdns`; 1, 10 and 20 % loss): each time every one
+          ended with a name of its own, after 13.5 s at the most. A list of two printers:
+          one of them was missing in 2, 20 and 38 of 300 at 1, 5 and 10 % loss, and in 1
+          and 12 at 5 and 10 % when the search took 4 s instead of 2; the guide says so
+          and names `within`. 9000 pages over a kept connection (`web::client`): no wrong
+          page; 0, 3 and 13 failures at 1, 5 and 10 %.
       - [ ] A search has no limit in real time: a run that computes for ever ends with the
         test runner's limit, and its seed is not named. 60 s for a run was considered; it
         would be the one answer that depends on the machine.

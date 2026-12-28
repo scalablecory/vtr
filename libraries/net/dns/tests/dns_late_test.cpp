@@ -1,6 +1,7 @@
 // A name server that takes its time: an answer that comes after the server was asked again
 // counts, and what a second packet to it says. How long a silent one gets. On the native stack
 // over a simulated segment, for a resolver of each order (server_order.hpp).
+#include <array>
 #include <optional>
 #include <vector>
 #include <vtr/dns/resolver.hpp>
@@ -125,6 +126,13 @@ template <class Order>
 void a_reply_ends_the_question() {
   slow_lab<Order> t({}, reply::server_failure);
   CHECK_EQ(t.resolve().code, dns::status::server_failure);
+  CHECK_EQ(t.packets.size(), 1u); // it has said so, and would say so again
+  t.packets.clear();
+  // With a silent one beside it there is a second round, and a third.
+  const std::array both{io::ipv4_endpoint{addr(2), dns::server_port},
+                        io::ipv4_endpoint{addr(99), dns::server_port}};
+  t.asked.set_servers(both);
+  CHECK_EQ(t.resolve().code, dns::status::server_failure);
   REQUIRE(t.packets.size() == 3u);
   for (std::size_t i = 1; i < 3; ++i) {
     CHECK(t.packets[i].id != t.packets[i - 1].id);
@@ -157,7 +165,8 @@ TEST_CASE("dns late: a lone silent server gets 2 s, 4 s and 4 s") {
   silence_costs_ten_seconds<dns::silent_last>();
 }
 
-TEST_CASE("dns late: a server that has replied is asked with another ID from another port") {
+TEST_CASE("dns late: a server that says that it cannot say is asked again only when another was "
+          "silent, and then with another ID from another port") {
   a_reply_ends_the_question<dns::as_given>();
   a_reply_ends_the_question<dns::silent_last>();
 }

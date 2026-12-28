@@ -129,7 +129,8 @@ template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, cl
           class Streams, class Order>
 void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
     std::span<const endpoint> servers) noexcept {
-  server_count_ = 0;
+  const auto had = servers_;
+  const std::size_t had_count = std::exchange(server_count_, 0);
   for (const auto& given : servers) {
     const endpoint e = given.port() == 0 ? endpoint{given.address(), server_port} : given;
     // One server named twice would be asked twice as often as RFC 9520 3.1 allows.
@@ -137,7 +138,16 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
     if (server_count_ < max_servers && std::ranges::find(known, e) == known.end())
       servers_[server_count_++] = e;
   }
-  flush();
+  empty_cache();
+  if constexpr (has_order) {
+    const auto before = std::span(had).first(had_count);
+    silent_last::order from;
+    from.fill(static_cast<std::uint8_t>(most_servers));
+    for (std::size_t i = 0; i < server_count_; ++i)
+      if (const auto old = std::ranges::find(before, servers_[i]); old != before.end())
+        from[i] = static_cast<std::uint8_t>(old - before.begin());
+    order_.moved(from);
+  }
 }
 
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
@@ -173,8 +183,10 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
   const std::uint32_t flushes_before = flushes_;
   question last;
   bool any_failure = false, asked = false;
+  bool silence = true; // in the last round: only then the next may bring more
   time::duration wait = cfg_.timeout;
-  for (unsigned round = 0; round < cfg_.attempts && !stop.requested(); ++round) {
+  for (unsigned round = 0; round < cfg_.attempts && silence && !stop.requested(); ++round) {
+    silence = false;
     for (std::size_t i = 0; i < server_count_ && !stop.requested(); ++i) {
       auto r = co_await ask(last, servers_[i], wanted, type, wait, stop);
       if (r.kind == outcome::answer) {
@@ -187,6 +199,7 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::reso
         co_return out;
       }
       any_failure |= r.kind == outcome::failure;
+      silence |= r.kind == outcome::timeout;
       asked |= r.asked;
     }
     wait = later_wait();

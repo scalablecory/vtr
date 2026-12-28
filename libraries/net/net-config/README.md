@@ -142,9 +142,10 @@ allocated.
   random numbers, `out_of_space`, and what the card throws. `connect` throws
   `connection_failure` (`network_unreachable`) when the machine has no way to there;
   `trouble()` says which it is, and `net::connect`, `tls::connect` and `web::client` throw
-  that: `not_running`, `no_cable`, `no_address`, `no_name_server`. In the first 20 s, and
-  as long after the cable is back, a machine with one kind of address waits for the other
-  before it says that a server of both kinds refuses. `listen` and `bind` throw
+  that: `not_running`, `no_cable`, `no_address`, `no_name_server`. A machine with an IPv6
+  address alone waits as long for an IPv4 one as a machine with none, `patience` (40 s)
+  after the start or the cable's return, when nothing else will do: for a name without an
+  IPv6 address, or a server whose IPv6 address refuses. `listen` and `bind` throw
   `invalid_argument` for a place that is not this machine. `start` throws `out_of_space`,
   and nothing is begun then. A connection that the machine ends throws
   `connection_aborted`.
@@ -198,9 +199,12 @@ limit; `run` of `leased_address` 104 and 432, of `any_address` 176 and 1432, of
 of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it hears.
 
 ## Known hazards
-- **A bad cable can end a program's first connect.** On one that loses one frame in
-  twenty, some 1 start in 1000 fails, and on one that loses one in ten up to 1 in 50: a
-  program that has to go on asks again, as the machine does.
+- **A bad cable can end a program's first connect.** In a network with IPv4 alone, one
+  start in 700 fails when one frame in twenty is lost, and one in 75 when it is one in
+  ten. Where a router gives IPv6 addresses too, it is one in 9000 and one in 1100 for a
+  server that has both kinds, and one in 1300 and one in 150 for one that has IPv4 alone
+  (9000 starts each, `net_config_machine_lossy.cpp`). A program that has to go on asks
+  again, as the machine does.
 - **What was on its way when the cable went may still go out.** A `machine` looks at its
   cable four times a second. What it hands to the card before it has seen that the cable
   is out can lie there and go out when the cable is back, perhaps in another network.
@@ -244,13 +248,14 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (57 cases): `net::network`'s contract on `machine`, and the names
+`net_machine_test` (59 cases): `net::network`'s contract on `machine`, and the names
 contract of `neighbors` on its `machine_name`; `neighbors`' list of printers on it, with
 and without a cable and beside a name, and a browser when the cable was out for a moment
 and when its card has another address; a card whose hardware address changes, seen by a
 look at the cable or not, with IPv4, with IPv6 alone and with a name, what a DHCPv6 server
 knows it by, and when its neighbors follow; forged frames, what a connect says without a
 cable, an address, a name server or an answer, each family alone and one after the other,
+who waits for a DHCP server that is silent or never confirms and who does not,
 every way that the cable and the address go, a loose plug, a check with the cable out,
 another network after each time without the cable and what goes out there, a name asked
 for in the last one, 900 starts with one frame in a hundred lost, which all connect, and

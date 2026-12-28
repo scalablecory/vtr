@@ -13,9 +13,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   packet that waited for the server's hardware address, made the lookup fail though every
   question was answered. Asked again before it has replied, a server now gets the same
   packet from the same socket. A lookup's frames are 48 bytes larger (GCC's Debug build).
-- With `silent_last` a lookup under way asks a server that `set_servers` brings as its
-  next question; with `silent_last_renewed`, `look_before_each` names a function that is
-  called before each. When its servers are gone it ends with `no_servers`.
+- Changed: servers that all reply with a failure (SERVFAIL, REFUSED) are asked once for a
+  lookup, not once a round: they would say the same again at once. A program that asks ten
+  times a second for an hour of failures sends a server some 125 queries.
+- With `silent_last`, `set_servers` keeps what is known of a silent server that stays;
+  `flush` forgets it, and so does a time without servers. A lookup under way asks a server
+  that `set_servers` brings as its next question, also when a stand-in has said "no such
+  name", and goes on with those that it has when there are none now; with
+  `silent_last_renewed`, `look_before_each` names a function that is called before each.
   Usage guide unchanged: `net::resolver` alone uses it.
 - Changed: `dns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.

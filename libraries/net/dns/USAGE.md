@@ -424,7 +424,8 @@ you cancel after 1.5 s:            canceled       after 1.5 s
 - **`no_resources` is on your side**: no socket or no buffer was free. It comes at once,
   so pause before you try again.
 - **`server_failure`** means that a server answered with an error or with too much, and
-  that no other did better.
+  that no other did better. It comes at once when none was silent: a server that has just
+  said that it cannot answer is not asked again.
 - **A failure is remembered.** Ask again within a second and you get the same failure at
   once, with `found.from_cache` true, and no server is troubled. While the name goes on
   failing the time doubles, to half a minute: `found.expires` says until when, and

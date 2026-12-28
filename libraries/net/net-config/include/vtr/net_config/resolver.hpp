@@ -108,7 +108,7 @@ public:
              typename parts::streams(typename parts::tcp{&machine}), config.seed, 2048),
         addresses_(&addresses...) {
     this->look_before_each(
-        [](void* self) noexcept { static_cast<resolver*>(self)->look_at_addresses(true); }, this);
+        [](void* self) noexcept { static_cast<resolver*>(self)->look_at_addresses(); }, this);
   }
 
 protected: // for net::machine's, which waits for an address before it asks
@@ -131,18 +131,15 @@ protected: // for net::machine's, which waits for an address before it asks
       if (count < to.size() && detail::can_ask(state, each))
         to[count++] = server_at(each);
   }
-  void look_at_addresses(bool under_way) noexcept {
+  void look_at_addresses() noexcept {
     server_list now{};
     std::size_t count = 0;
     std::apply([&](const auto*... each) { (add_servers(*each, now, count), ...); }, addresses_);
-    // A lookup under way goes on with those that it has when the machine has none any more: the
-    // cable may be back before it ends.
-    if (count != 0 || !under_way)
-      this->take_servers(std::span<const endpoint>(now).first(count));
+    this->take_servers(std::span<const endpoint>(now).first(count));
   }
   task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop) {
     const typename base::counted under_way(*this);
-    look_at_addresses(false);
+    look_at_addresses();
     if (const auto known = this->known(host, type, {}))
       co_return *known;
     co_return co_await this->ask(host, type, stop);

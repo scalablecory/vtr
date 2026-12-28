@@ -140,6 +140,8 @@ takes a limit, a cancel token or both; `timed_out` is the limit's end.
   server that does not recurse (RA clear: a lame server; RFC 2308 2.2, RFC 1034 5.3.3). An
   empty NOERROR without an SOA or NS records from a recursive server is no data (RFC 2308
   2.2, type 3), not cached.
+- A round follows only one in which a server was silent. Servers that all replied with a
+  failure would do the same again at once, and the lookup ends `server_failure`.
 - No socket or no buffer, at any step, ends the lookup at once with `no_resources`, and no
   further server is asked (decision 0124 item 3); counted as `no_socket` and `no_buffer`.
 - CNAME chains in the answer are followed (up to eight links; an answer with a loop or a
@@ -166,9 +168,11 @@ minutes, then one lookup tries it in its place. "No such name" from a server tha
 in for a silent earlier one is given and not remembered, because the earlier one may know
 more. When all are silent the order is the given one. A server that no query can be sent
 to, for want of a way there, costs no time: the next one is asked at once. Only a round of
-which no query could leave takes its 2 or 4 s. `set_servers` and `flush` forget it. A
-lookup under way sees each `set_servers` before its next question: a server that is new
-comes next, with three questions of its own, one that is gone is asked no more, and nine
+which no query could leave takes its 2 or 4 s. `flush` forgets which were silent;
+`set_servers` keeps it of those that stay. A lookup under way knows itself who missed a
+question in it, and sees each `set_servers` before its next question: a server that is new
+comes next, with three questions of its own, also after another server's "no such name";
+one that is gone is asked no more; with none it goes on with those that it has; and nine
 questions are the most. `silent_last_renewed` has `look_before_each` too, for whoever must
 look for the servers. With `as_given`, the default, none of this is in the program.
 
@@ -334,10 +338,11 @@ caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, 
 contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (12 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
 their types. `dns_failures_test` (14 cases) checks what is remembered of a failure and for
-how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
-its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
+how long, and the config's ranges. `dns_sweep_test` (9 cases) stops a lookup, or changes
+its servers, at every 5 ms; destroys its task at every 10; refuses each frame; floods it
+with forgeries; asks for a year; and cuts an answer that comes late.
 `dns_late_test` (4 cases) has a slow server and a silent one: late answers, and the waits.
-`dns_order_test` (24 cases) lets servers die, come back and change under `silent_last`,
+`dns_order_test` (31 cases) lets servers die, come back and change under `silent_last`,
 `dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,

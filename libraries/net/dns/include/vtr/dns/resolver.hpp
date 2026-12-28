@@ -197,7 +197,9 @@ struct config {
   // How long a server gets in the first round over the servers; twice that in each later one.
   time::duration timeout = time::seconds(2);
   // Rounds, 1 to max_attempts. With three, a network that loses one packet in ten fails one
-  // lookup in some 150; with two, one in 28. A lone server that is dead costs 10 s, not 6.
+  // lookup in some 150; with two, one in 28. A lone server that is dead costs 10 s, not 6. A
+  // round follows only one in which a server was silent: those that all said at once that they
+  // cannot say would say the same again.
   unsigned attempts = 3;
   std::uint32_t max_ttl = 86400;         // answers cached at most this long (seconds)
   std::uint32_t max_negative_ttl = 3600; // and negative ones (RFC 2308 5: 1 to 3 hours)
@@ -307,7 +309,8 @@ public:
   }
 
   // The recursive servers, asked in order (one named again and more than max_servers are
-  // dropped). Port 0 means 53. Clears the cache: answers from other servers may differ.
+  // dropped). Port 0 means 53. Clears the cache: answers from other servers may differ. A silent
+  // server that stays is still known to be silent.
   void set_servers(std::span<const endpoint> servers) noexcept;
   // `look(who)` is called before each question of a lookup, and may call set_servers: a lookup
   // whose servers are silent then asks one that the machine has heard of meanwhile, before it
@@ -321,9 +324,7 @@ public:
   // query under way still answers its own lookup, and its answer or failure is not kept: it
   // was asked for before. Which servers are silent is forgotten too.
   void flush() noexcept {
-    ++flushes_;
-    for (auto& e : cache_)
-      e.type = 0;
+    empty_cache();
     if constexpr (has_order)
       order_.forget();
   }
@@ -372,13 +373,17 @@ private:
   // resolve's questions to the servers, the silent ones last (server_order.hpp).
   vtr::task<result> ask_in_turn(const name& wanted, std::uint16_t type, io::cancel_token stop)
     requires has_order;
-  // The servers as one lookup of ask_in_turn saw them last, and how often it has asked each.
+  // The servers as one lookup of ask_in_turn saw them last, how often it has asked each, and what
+  // came of its last question to each: a lookup knows this itself, since `order_` may forget it
+  // or learn from another lookup meanwhile.
   struct asked_servers {
+    enum class came : std::uint8_t { nothing_yet, reply_of_no_use, silence, unsent };
     std::array<endpoint, max_servers> each{};
     std::array<std::uint8_t, max_servers> times{};
+    std::array<came, max_servers> last{};
     std::size_t count = 0;
 
-    // Whether `now` are others. One that stays keeps its count, and a new one begins with 0.
+    // Whether `now` are others. One that stays keeps what is known of it.
     bool take(std::span<const endpoint> now) noexcept {
       const auto had = std::span<const endpoint>(each).first(count);
       if (std::ranges::equal(had, now))
@@ -387,9 +392,11 @@ private:
       next.count = now.size();
       for (std::size_t i = 0; i < now.size(); ++i) {
         next.each[i] = now[i];
-        const auto old = std::ranges::find(had, now[i]);
-        if (old != had.end())
-          next.times[i] = times[static_cast<std::size_t>(old - had.begin())];
+        const auto old = static_cast<std::size_t>(std::ranges::find(had, now[i]) - had.begin());
+        if (old < count) {
+          next.times[i] = times[old];
+          next.last[i] = last[old];
+        }
       }
       *this = next;
       return true;
@@ -406,6 +413,13 @@ private:
       return order[i];
     }
   };
+  // What ask_in_turn has to know of the servers before the one at `at` (in_turn_impl.hpp).
+  [[nodiscard]] unsigned owed_by(const asked_servers& mine, std::size_t at) const noexcept
+    requires has_order;
+  [[nodiscard]] bool stands_in(const asked_servers& mine, std::size_t at) const noexcept
+    requires has_order;
+  [[nodiscard]] std::size_t worth_another(const asked_servers& mine, std::size_t at) const noexcept
+    requires has_order;
   // Where `server` is among the servers now; server_count_ when it is not.
   std::size_t place_of(const endpoint& server) const noexcept
     requires has_order
@@ -470,6 +484,11 @@ private:
   // that fail, whoever chose the names, push out one answer at most.
   entry& make_room(bool failure) noexcept;
 
+  void empty_cache() noexcept {
+    ++flushes_;
+    for (auto& e : cache_)
+      e.type = 0;
+  }
   void store(const name& q, std::uint16_t type, const result& r) noexcept;
   // Keeps the failure `r`, and sets how long in it (decision 0236 item 3).
   void remember(const name& q, std::uint16_t type, result& r) noexcept;

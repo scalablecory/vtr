@@ -590,8 +590,9 @@ where others reach the machine, and `net.ipv4().now().trouble` why there is no a
 the words below.
 
 - **A network with IPv6 alone, or IPv4 alone,** needs nothing from you. An address of the
-  family that is missing fails at once, except in the first 20 seconds after the start or
-  the cable's return, when the answer may still be on its way.
+  family that is missing fails at once, except in the first 40 seconds after the start or
+  the cable's return (`.patience`), when the answer may still be on its way. A server that
+  answers under the family that is there is reached without that wait.
 - **What was open when the cable went for long** ends with an error, and never hangs.
 
 The parts tell more. The network never makes `run` of an address object throw or give up.
