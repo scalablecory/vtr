@@ -365,7 +365,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   is a call of its own: look at its result before you start jobs on the tree.
 - Splitting a file is a commit of its own, before the change that needed it.
 - While a reader reads, run `check.py warm` for the closing gates: cold presets took 8 of
-  a gate's 20 minutes, and its price does not count them.
+  a gate's 20 minutes, and its price does not count them. Again after a merge that changed
+  `cmake/`. A price that says "for the first time" is read at its upper end, and a gate of
+  several components is split by it: lint over all, then two or three at a time.
+- The first test case that makes a world ten times as large runs in `gate NAME --only
+  standalone` once, that day: its unoptimized GCC nests tasks on the stack.
 - The tests that a commit's message speaks of and the commit are two calls, or joined by
   `&&` without a filter between them.
 - Read the brief again before the closing checks, not only before the report.

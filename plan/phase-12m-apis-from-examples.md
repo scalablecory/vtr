@@ -2597,7 +2597,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
               `extend()` still awaits `attach()` for each new cluster, and FAT's repair
               `fat_next()` for each of a chain (`length`, `reserve`, `proves`), until a
               sector has to be read. `drive_bad_days_exfat_test` in the standalone build
-              ends with a stack of 4 MiB and not with 2. No image is built so.
+              ends with a stack of 4 MiB and not with 2. No image is built so. Wanted with
+              the repair: a test that compares the depth on two volumes, one ten times as
+              large.
       - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
         know why a drive wants a file's name. The old wish, a drive that makes a mark of
         its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that

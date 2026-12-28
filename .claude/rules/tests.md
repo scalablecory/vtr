@@ -411,6 +411,11 @@ Search this list before writing a fake, a run loop or an RNG:
   seed never comes from an address, a clock or a process number: its failure could not be
   run again. Seeds vary the dice, not the world: beside the search stands a list of worlds
   (how many servers, calls at once, what is dead and for how long, servers that disagree).
+- "Nothing was lost" of such a search counts when it reports how often it was in each cell
+  of its table of promises and events, with no cell at 0; events come in pairs, one after
+  the other; after a failure the same object goes on in at least half of the runs; the
+  world had an earlier life; and it was red on a planted fault of each class, with the
+  seed noted beside the number of seeds.
 - Code that writes a name or a record over several slots of a medium has a case in which
   it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`

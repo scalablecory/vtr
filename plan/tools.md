@@ -2968,6 +2968,11 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N175.** `check.py test NAME --stack 256K`: runs a test's program with a small
+  stack, which shows tasks that nest at `-O0` and `-Og` (`drive_bad_days_exfat_test` still
+  crashes so on linux-gcc). And a command that writes a `*_runs` test's `.out` file from
+  the program, where `usage.py refresh` does not: edits by hand lost a space. (From the
+  self-review of a thousand bad days for a drive, 2026-12-28.)
 - [ ] **N173.** `tools/plant.py precheck COMPONENT`: plants the four faults that
   `.claude/rules/tools.md` asks for one at a time, each with the text that must appear,
   runs `precheck`, puts the files back, and prints `[found]`, `[not found]` or `[wrong
