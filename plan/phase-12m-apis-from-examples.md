@@ -2289,6 +2289,11 @@ and is not changed, so nothing that is new here is used by an image yet.
               takes an administrator or Windows' developer mode.
         - [ ] A refusal does not say which file it means (`secrets`' guide, "Where it
               stands"): each program carries the name to its `catch` by hand.
+        - [ ] No test runs the mend that a message names: `secrets_first.py` looks for the
+              words `chmod 600`, and nothing runs the `icacls` line. `crypto_backup.py`
+              starts its program from one folder only.
+        - [ ] A first page of the guide with `read_key` and `read_or_make_key` alone, the
+              seven other names behind it, if that suffices.
         - [ ] The stores that systems have for passwords (Windows' DPAPI, the Secret
               Service of a Linux desktop).
       - [x] A file locked with a passphrase: `passphrase_box`, over Argon2id (RFC 9106),

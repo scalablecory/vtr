@@ -331,6 +331,10 @@ Verification names the file. Where a composition's spec holds a library's mutati
   test checks the state in which its input is cut.
 - A test that something is absent from a file first shows, on that same file, that what
   would hold it is there, by its structure: a magic number may be the reader's own code.
+- A mend that a message names is run by a test, and then the program again. The driver of
+  an example that keeps something starts it from two folders.
+- A test that takes over calls of the C library first shows, on each compiler, that each
+  of them is reached: an optimizing GCC calls `__open_2` for `open`.
 - A test of a name, a place or an identity has two candidates, not one, and runs on an
   optimizing Clang preset, which merges what two functions have in common.
 - Code generated from a compile-time description (a route table, a schema, a pin list) is
