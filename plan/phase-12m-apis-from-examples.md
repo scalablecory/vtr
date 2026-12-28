@@ -1572,17 +1572,16 @@ Each batch of 12l appends its components' items under its own heading below.
         `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`).
   - [x] `basic_writer::value` of a `__float128` does not compile, whatever the compiler's
         options (`json_gnu_test`; `log`'s is open in Batch 1).
-- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): a site checked once at the start,
-      and one part of an address exchanged or left out in one call. Target example:
-      examples/uri_links.cpp without its `find('#')`. The earlier target is
-      `uri_login.cpp` now (decision 0255).
-      - `const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));`
-        breaks 2: wanted `const uri::site home("https://shop.example/");`, which throws at
-        the start. First: a misspelled `home` refuses every link and says nothing.
-      - "An address built from a `reference`" breaks 4: wanted
-        `uri::with_host(link, "cdn.example")`.
-      - `const std::string_view page = link.substr(0, link.find('#')); // without the place in the page`
-        breaks 5: wanted `uri::without_fragment(link)`.
+- [x] `uri` ([guide](../libraries/net/uri/USAGE.md)): a site checked once at the start,
+      and one part of an address exchanged or left out in one call; graded shippable. Its
+      examples are uri_links.cpp and `uri_login.cpp` (decision 0255).
+      - [x] `const uri::site home("https://shop.example/");` throws at the start for a
+            misspelled address and says what is wrong with it; `home.within(link)` keeps a
+            link on it (`uri_text_test`).
+      - [x] `uri::with_host(link, "cdn.example")` exchanges the server; the old port, name
+            and password go with the old host (`uri_text_test`).
+      - [x] `uri::without_fragment(link)` in place of the example's `find('#')`
+            (`uri_text_test`, `uri_links_runs`).
       - Holds 1: the first program is one call for each question, with no memory to size.
       - Holds 3: the same calls serve a server, a crawler and a board; only the memory for
         the results is the program's choice.

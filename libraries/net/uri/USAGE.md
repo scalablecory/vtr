@@ -132,8 +132,6 @@ link to the login:
 
 <!-- example: examples/uri_login.cpp#build -->
 ```cpp
-constexpr std::string_view home = "https://shop.example/";
-
 std::string link_to_login(std::string_view page) {
   return uri::with_query("https://shop.example/login", {{"next", page}});
 }
@@ -167,7 +165,7 @@ struct login {
 };
 
 // The login in a request for "/login?user=...&next=...". Empty: answer 400.
-std::optional<login> read_login(std::string_view target) {
+std::optional<login> read_login(const uri::site& home, std::string_view target) {
   const auto parts = uri::parse_target(target, "GET");
   if (!parts)
     return std::nullopt;
@@ -175,8 +173,8 @@ std::optional<login> read_login(std::string_view target) {
   const auto user = sent.text("user");
   if (!user || user->empty())
     return std::nullopt;
-  const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));
-  return login{*user, next.value_or(std::string(home))};
+  const auto next = home.within(sent.text("next").value_or(""));
+  return login{*user, next.value_or(home.address())};
 }
 ```
 
@@ -209,10 +207,20 @@ https://shop.example/login?next=%2Ffind%3Fq%3Dfish%2520%2526%2520chips
   400
 ```
 
-**`resolve_same_origin(home, link)` is the one call to make for a redirect.** It puts the
-link together with your address, and gives a whole address on your site, or nothing. Send
-what it gives, and never `link` itself, which may mean something else to a browser. It
-says no to:
+`home` is your own site, made once, when the server starts:
+
+<!-- example: examples/uri_login.cpp#home -->
+```cpp
+const uri::site home("https://shop.example/");
+```
+
+A misspelled one, `https:/shop.example/` or `shop.example`, throws there, and the message
+says what is missing. Make it in `main`, inside its `try`: what a global variable throws,
+nobody catches.
+
+**`home.within(link)` is the one call to make for a redirect.** It puts the link together
+with your address, and gives a whole address on your site, or nothing. Send what it gives,
+and never `link` itself, which may mean something else to a browser. It says no to:
 
 - another scheme, host or port, `//evil.example` among them, and `http:evil.example`,
   which has no host here, and to a browser on your `https` page is another site;
@@ -224,10 +232,6 @@ says no to:
 A list of such links was tried in a browser: none that this call lets through leaves the
 site there ([how](README.md#verification)). What it cannot know is what your own pages do:
 if `/out?to=...` sends people on, it has to ask as well.
-
-`home` is your address, with `https://`. When you got it wrong, `https:/shop.example/`,
-every `next` is refused. So check once, when the server starts, that
-`resolve_same_origin(home, "/")` is not empty.
 
 `parse_target` takes what stands after `GET` in a request, and the method, as `*` is for
 `OPTIONS` only, and `example.com:443` is a server with `CONNECT` and otherwise the scheme
@@ -257,15 +261,14 @@ pages of one site, each once:
 <!-- example: examples/uri_links.cpp#collect -->
 ```cpp
 int main() {
-  constexpr std::string_view base = "https://Docs.example/guide/start.html";
+  const uri::site here("https://Docs.example/guide/start.html"); // the site, and where on it
   std::set<std::string> pages;
   for (const std::string_view link :
        {"install.html", "./install.html#linux", "../guide/install.html",
         "HTTPS://Docs.Example:443/guide/%69nstall.html", "/", "?lang=fr", "#top",
         "//cdn.example/logo.svg", "mailto:help@docs.example", "../../../news", "my notes.html"}) {
-    const std::string_view page = link.substr(0, link.find('#')); // without the place in the page
-    if (const auto whole = uri::resolve_same_origin(base, page))
-      pages.insert(*whole);
+    if (const auto page = here.within(uri::without_fragment(link)))
+      pages.insert(*page);
     else if (!uri::parse(link))
       std::println("skipped {}: {}", link, uri::explain(link));
   }
@@ -284,7 +287,13 @@ https://docs.example/guide/start.html?lang=fr
 https://docs.example/news
 ```
 
-What `resolve_same_origin` gives is tidied up, so that one page has one address. For links
+A `site` may be made of one of its pages: a link without a server is then read as on that
+page. `without_fragment` leaves out the place in the page, `#linux`, and gives a view of
+your text. To send a link to another server, `uri::with_host(link, "cdn.example")`
+exchanges the host of a whole address. The old port, name and password go with the old
+host, and `"cdn.example:8080"` gives it another port.
+
+What `within` gives is tidied up, so that one page has one address. For links
 to any site there are its two halves: `uri::resolve(base, link)` puts a link together with
 the address of the page that it stands on, and `uri::normalize(whole)` tidies it up. Both
 give a `std::optional<std::string>`. `uri::same_origin(a, b)` compares two whole addresses
@@ -300,9 +309,9 @@ and an empty path becomes `/`. Everything else stays different: `/` and `/index.
 names.
 
 If the links come out of HTML, first turn `&amp;` and its like into characters. If the
-page has a `<base>`, resolve its address against the page's own, and take the result as
-`base` for the links. The same server is not always the same site: with
-`example.com/~ann/` and `example.com/~bob/`, compare the beginning of the path, too.
+page has a `<base>`, resolve its address against the page's own, and make the `site` of
+the result. The same server is not always the same site: with `example.com/~ann/` and
+`example.com/~bob/`, compare the beginning of the path, too.
 
 ## Find the file for a request
 
@@ -372,13 +381,13 @@ If you `normalize` a target, check the result and not what came in: `/a/%2e%2e/b
 `/b`. And refuse one that begins with `//` before that: `normalize` takes what follows for
 a server.
 
-**Without a heap,** `encode`, `decode`, `normalize`, `resolve` and `resolve_same_origin`
-take an [arena](../../core/arena/USAGE.md) as their last argument, and give a
-`std::string_view` into it. **When `encode` or `decode` has nothing to change, it is a
-view of the text that you gave,** so both have to stay. Else you get a `uri::outcome`:
-`no_room`, `malformed`, or from `decode` `invalid_escape`. They are in
-`<vtr/uri/percent.hpp>`, `encode.hpp`, `normalize.hpp` and `origin.hpp`, whose comments
-say how much each takes. Then link `vtr::arena`, too.
+**Without a heap,** there is no `site`: `resolve_same_origin(home, link)`, which it calls,
+`encode`, `decode`, `normalize` and `resolve` take an [arena](../../core/arena/USAGE.md)
+as their last argument, and give a `std::string_view` into it. **When `encode` or `decode`
+has nothing to change, it is a view of the text that you gave,** so both have to stay.
+Else you get a `uri::outcome`: `no_room`, `malformed`, or from `decode` `invalid_escape`.
+They are in `<vtr/uri/percent.hpp>`, `encode.hpp`, `normalize.hpp` and `origin.hpp`, whose
+comments say how much each takes. Then link `vtr::arena`, too.
 
 ## When it goes wrong
 
@@ -387,11 +396,15 @@ say how much each takes. Then link `vtr::arena`, too.
 | nothing from `parse` | the text breaks the standard; `explain` says where |
 | nothing from `parse_target` | the same, or it is no target for this method: `/index.html#top`, or `http:` without a host |
 | nothing from `resolve` or `normalize` | the text breaks the standard; for `resolve` also a base without a scheme |
-| nothing from `resolve_same_origin` | the link leads elsewhere, or is no address, or your `home` is none |
+| nothing from `within` | the link leads elsewhere, or is no address |
+| `vtr::invalid_argument` from `site` | your own address is misspelled; `what()` says how |
+| nothing from `resolve_same_origin` | as from `within`, or your `home` is no address |
 | nothing from `form::text` | no such field, or a `%` in it without two hexadecimal digits behind it, which a query from `parse` or `parse_target` never has |
 | nothing from `decode` | such a `%` |
 | `vtr::malformed_data` from `with_query` or `with_path` | the address that your program gave is none |
 | `vtr::invalid_argument` from `with_path` | a name that is empty, `.` or `..`, which cannot stand in a path |
+| `vtr::malformed_data` from `with_host` | the address is none, or names no server: `resolve` a link such as `/logo.png` first |
+| `vtr::invalid_argument` from `with_host` | the new host is none; an IPv6 address needs its brackets |
 | `outcome::no_room`, with an arena | it is too small; give back what `resolve_same_origin` took of it before, with a [mark](../../core/arena/USAGE.md) |
 
 Refused are, among others, a space, a `\`, an `é` that is not written as `%C3%A9`, and
@@ -426,17 +439,9 @@ that comes twice.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));`
-  breaks 2: with a `home` that is itself misspelled, every link is refused, and nothing
-  says why. Wanted: `const uri::site home("https://shop.example/");`, which throws when
-  the program starts.
-- "An address built from a `reference`" breaks 4: to exchange the host of a link, a
-  program joins the parts itself, unchecked. Wanted:
-  `uri::with_host(link, "cdn.example")`.
-- `const std::string_view page = link.substr(0, link.find('#')); // without the place in the page`
-  breaks 5: cutting the text by hand is what this library is to spare you. Wanted:
-  `uri::without_fragment(link)`.
+Ready for links, forms and redirects of programs that write their addresses by the
+standard. What it refuses although a browser takes it, such as an `é` or a `|`, it will go
+on refusing: a program that has to read whatever people paste is better served by `ada`.
+There is no call that exchanges the scheme or the port alone.
