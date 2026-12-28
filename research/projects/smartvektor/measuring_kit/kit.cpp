@@ -42,7 +42,7 @@ int make(const char* name, const char* song) {
     }
   }
   const kit::score what(static_cast<double>(music[0].size()) / kit::rate, 0,
-                        kit::treble_beside(music, 0).softer);
+                        kit::treble_beside(music, 0));
   const auto played = kit::perform(what, music);
   vtr::wav::sound out;
   out.rate = kit::rate;
@@ -130,9 +130,17 @@ int main(int count, char** words) {
       sent[c].push_back(test->samples[2 * i + c]);
   if (static_cast<double>(sent[0].size()) < kit::score().seconds * kit::rate)
     return fail(std::string(words[2]) + " is not the test signal");
-  const auto what = kit::score::of(sent, test->frames());
+  auto what = kit::score::of(sent, test->frames());
   for (auto& side : sent)
     side.resize(what.frames());
+  if (const auto* song = what.first(kit::part::song)) {
+    kit::stereo part;
+    for (std::size_t c = 0; c < 2; ++c) {
+      const auto its = kit::detail::cut(sent[c], song->start, song->seconds);
+      part[c].assign(its.begin(), its.end());
+    }
+    what.over_song = kit::test_over_song(part, what);
+  }
   const auto cable_file = load(words[3]);
   if (!cable_file)
     return 2;

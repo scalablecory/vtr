@@ -1,9 +1,10 @@
 // The part of the person's song that is played, and how loud the test may be beside it.
 #pragma once
 #include <algorithm>
-#include <atomic>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <span>
 #include <vector>
 
@@ -67,25 +68,32 @@ inline double peak_between(const stereo& song, double from, double to) {
 }
 inline double bass_peak_of(const stereo& song) { return peak_between(song, 15, 150); }
 
-// How much softer the sweeps are from 2 to 5 kHz than at other pitches, dB, and by how much the
-// loudest is still louder there than the song. An ear hears these pitches best. The measuring needs
-// 6 dB more than the song has, for the overtones to stand out of the noise, and with a song that
-// has hardly any treble no less than 12 dB below the loudest sweep.
-struct treble {
-  double softer = 0, over_song = 0;
-};
-inline treble treble_beside(const stereo& song, double by_db) {
-  const double own = peak_between(song, 2000, 5000), loudest = loud + by_db;
-  const double softer = std::floor(2 * std::clamp(own + 6 - loudest, -12., 0.)) / 2;
-  return {softer, std::max(0., loudest + softer - own)};
+// How much softer the sweeps are from 2 to 5 kHz than at other pitches, dB. An ear hears these
+// pitches best, and somebody may have forgotten the headphones. The measuring needs 6 dB more than
+// the song has, for the overtones to stand out of the noise, and with a song that has hardly any
+// treble no less than 12 dB below the loudest sweep.
+inline double treble_beside(const stereo& song, double by_db) {
+  const double own = peak_between(song, 2000, 5000);
+  return std::floor(2 * std::clamp(own + 6 - (loud + by_db), -12., 0.)) / 2;
 }
-// The same song from its loudest `seconds` on, and then from its beginning: for playing it again
-// and again. Whoever sets the volume by what comes first is not surprised later.
-inline stereo loudest_first(const stereo& song, double seconds) {
-  const auto from = loudest_part(song, static_cast<std::size_t>(seconds * rate));
-  stereo out = song;
-  for (auto& side : out)
-    std::ranges::rotate(side, side.begin() + static_cast<std::ptrdiff_t>(from));
+// By how much the loudest tones of the test are louder than what the song has at their pitch, dB:
+// below 200 Hz, from there to 2 kHz, and above. The largest of the octaves in each; 0 when none is.
+// The loud sweep goes through all octaves, softer in two, where the marks can be the loudest.
+inline std::array<double, 3> test_over_song(const stereo& song, const score& what) {
+  std::array<double, 3> out{};
+  const auto both = transformed(song[0], song[1], power_of_two(song[0].size()));
+  for (double hz = 35; hz < 20000; hz *= 2) { // octaves around 35, 70 ... 1120 ... 17920 Hz
+    double own = 0;
+    for (const auto& x : bands_of(both, hz / std::numbers::sqrt2, hz * std::numbers::sqrt2, rate))
+      own = std::max({own, std::fabs(x.real()), std::fabs(x.imag())});
+    double its = from_db(marks_db - loud);
+    // The edges are as much the neighbor's, which is softened less.
+    for (double at = 1.1 * hz / std::numbers::sqrt2; at < hz * std::numbers::sqrt2 / 1.1;
+         at *= 1.02)
+      its = std::max(its, what.shade(at));
+    double& most = out[hz < 200 ? 0 : hz < 2000 ? 1 : 2];
+    most = std::max(most, loud + db(its) + what.by_db - std::max(db(own), -90.));
+  }
   return out;
 }
 // By how much the test must be softer than usual, so that its loudest tone is no louder than the

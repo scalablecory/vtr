@@ -42,7 +42,6 @@ struct heard {
   double steepest = 0;
   bool cut = false; // ended in the middle of a sound, without `hush`
   bool hushed = false;
-  bool by_ear = false; // no cable to the input, and headphones on ears
 };
 
 class card : public kit::sound_card {
@@ -74,7 +73,6 @@ public:
       return std::unexpected(*no);
     is_open = true;
     all.emplace_back();
-    all.back().by_ear = which.input.id.empty();
     waiting_.clear(), ready_.clear(), again_.assign(2 * std::size_t(delay * how.play_rate), 0);
     top_ = 0, before_ = 0.005, count_ = 0;
     since_ = time_;
@@ -101,7 +99,7 @@ public:
     return much;
   }
   std::expected<void, mishap> record(std::vector<float>& to) override {
-    if (!input_is_dead && !all.back().by_ear)
+    if (!input_is_dead)
       to.insert(to.end(), ready_.begin(), ready_.end());
     ready_.clear();
     return {};
@@ -115,15 +113,13 @@ public:
     if (!is_open || stands_still)
       return;
     std::vector<float> now_out;
+    const double level = set.muted ? 0 : kit::from_db(set.volume_db + 3);
     for (int i = 0; i < static_cast<int>(how.play_rate * much); ++i) {
-      const double level = set.muted ? 0 : kit::from_db(set.volume_db + 3);
       for (auto& side : sides_) {
-        double x = 0;
-        if (!all.back().by_ear) { // no socket passes what stands still: from 10 Hz up
-          auto& still = still_[std::size_t(&side - sides_.data())];
-          still += 0.0013 * (again_.front() - still);
-          x = loop * (again_.front() - still);
-        }
+        // No socket passes what stands still: from 10 Hz up.
+        auto& still = still_[std::size_t(&side - sides_.data())];
+        still += 0.0013 * (again_.front() - still);
+        double x = loop * (again_.front() - still);
         again_.pop_front();
         if (!waiting_.empty()) {
           note(waiting_.front());
@@ -180,17 +176,16 @@ private:
   std::minstd_rand random_{7};
 };
 
-// Answers by what is asked, and presses a key in the middle of the song, as asked to.
+// Answers by what is asked, and may stop a recording in the middle.
 class person : public kit::person {
 public:
   std::string told;
   std::map<std::string, std::function<std::optional<std::string>()>> to_say;
-  int left = 1000;                   // answers, before they go home
-  int presses_after = 200;           // looks after NOW in the song, 4 seconds; never below 0
-  int keys = 1;                      // that they press then
-  bool impatient = false;            // a key before NOW, once
-  std::function<void()> now = [] {}; // called when they read NOW
-  bool wants_to_stop = false;        // a recording, once
+  // An answer to whatever is asked now, in the place of the one above; nothing: that one.
+  std::function<std::optional<std::string>()> instead = [] { return std::nullopt; };
+  int left = 1000;            // answers, before they go home
+  bool wants_to_stop = false; // a recording, once
+  int keys = 1;               // that they press then
   bool can_forget = true;
   int early = 0; // questions that an old key has answered
   int offs = 0;  // how often they typed "off"
@@ -199,11 +194,7 @@ public:
     told += text + "\n";
     if (!text.empty())
       last_ = text;
-    if (text.starts_with("It becomes louder"))
-      looks_ = std::exchange(impatient, false) ? 100 : -1;
-    else if (text.starts_with("NOW it is"))
-      looks_ = presses_after, now();
-    else if (text.starts_with("Playing and recording"))
+    if (text.starts_with("Playing and recording"))
       looks_ = std::exchange(wants_to_stop, false) ? 500 : -1;
   }
   std::optional<std::string> answer() override {
@@ -213,6 +204,8 @@ public:
     }
     if (left-- <= 0)
       return std::nullopt;
+    if (auto other = instead())
+      return other;
     for (const auto& [question, says] : to_say)
       if (last_.find(question) != std::string::npos) {
         const auto out = says();
@@ -263,8 +256,12 @@ struct fixture {
     who.to_say["Type yes"] = [] { return "yes"; };
     who.to_say["ype off"] = [] { return "off"; };
     who.to_say["What do you call"] = [] { return "Blue <box>/1"; };
-    who.to_say["Put the headphones on"] = [this] {
+    who.to_say["step by your marks"] = [this] {
       card.bass = 0.6;
+      return "";
+    };
+    who.to_say["The cable alone once more"] = [this] {
+      card.bass = -1;
       return "";
     };
     who.to_say["What is it set to"] = [] { return "gain low"; };

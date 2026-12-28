@@ -40,6 +40,13 @@ TEST_CASE("an evening ends with recordings, their conditions and a page to liste
   CHECK(page.find("Blue &lt;box&gt;/1") != std::string::npos);
   CHECK(page.find("<box>") == std::string::npos);
   CHECK(page.find("18 dB softer, its curve is the same within 0.2 dB.") != std::string::npos);
+  CHECK(page.find("straight in the computer") != std::string::npos);
+  CHECK(page.find("What the unit does when it drives headphones") != std::string::npos);
+  CHECK(f.who.was_told("your own player at its full volume"));
+  // The page and the person are told the same of the test's loudness.
+  const auto from = page.find("Beside your song at the same pitch");
+  REQUIRE(from != std::string::npos);
+  CHECK(f.who.was_told(page.substr(from, page.find("treble.", from) - from)));
 
   // The recording, freed of the card, is the song through the unit's filter and nothing else.
   const auto load = [&](const char* name) { return *vtr::wav::load(f.folder / name); };
@@ -92,7 +99,7 @@ TEST_CASE("a test that is played softer than usual is read as well") {
   CHECK_EQ(f.run(true), 0);
   CHECK(f.who.was_told("IT IS A PLAIN FILTER"));
   CHECK(!f.who.was_told("The bass of this part is soft"));
-  CHECK(f.card.all[2].loudest < 0.3);
+  CHECK(f.card.all[1].loudest < 0.3);
 }
 
 TEST_CASE("a device that goes away in the middle is told and the recording made again") {
@@ -107,7 +114,7 @@ TEST_CASE("a device that goes away in the middle is told and the recording made 
   CHECK_EQ(f.run(), 0);
   CHECK(broken);
   CHECK(f.who.was_told("A device went away"));
-  CHECK_EQ(f.card.opens, 5); // the cable twice, the song, and the unit's two
+  CHECK_EQ(f.card.opens, 4); // the cable twice, and the unit's two
   CHECK_EQ(f.who.offs, 4);
   CHECK(!f.card.is_open);
 }
@@ -120,10 +127,10 @@ TEST_CASE("only the two devices that were agreed on are ever opened") {
     return "";
   };
   CHECK_EQ(f.run(), 0);
-  CHECK_EQ(f.card.asked.size(), 4u);
-  for (std::size_t i = 0; i < f.card.asked.size(); ++i) {
-    CHECK_EQ(f.card.asked[i].output.id, "out-1");
-    CHECK_EQ(f.card.asked[i].input.id, i == 1 ? "" : "in-1"); // none for the song by ear
+  CHECK_EQ(f.card.asked.size(), 3u);
+  for (const auto& each : f.card.asked) {
+    CHECK_EQ(each.output.id, "out-1");
+    CHECK_EQ(each.input.id, "in-1");
   }
 }
 
@@ -138,7 +145,7 @@ TEST_CASE("each refusal is told with what to do and tried again") {
     f.card.refuses = [why](int opens) { return opens < 2 ? std::optional(why) : std::nullopt; };
     CHECK_EQ(f.run(), 0);
     CHECK(f.who.was_told(text));
-    CHECK_EQ(f.card.opens, 6);
+    CHECK_EQ(f.card.opens, 5);
     CHECK_EQ(f.who.offs, 5);
   }
 }
@@ -198,21 +205,33 @@ TEST_CASE("a song is taken from the time that is typed and a bad one is asked fo
     CHECK(std::fabs(test.samples[2 * (at + i)] - whole[0][20 * 48000 + 9600 + i]) < 1e-5);
 }
 
-TEST_CASE("somebody with a splitter measures the unit once more with the headphones on it") {
-  fixture f("splitter");
-  f.who.to_say["Have you got a splitter"] = [&] {
-    f.card.gain *= 0.8; // the headphones are a load
-    return "with";
-  };
-  CHECK_EQ(f.run(true), 0);
-  CHECK_EQ(f.card.opens, 5);
-  CHECK_EQ(f.who.offs, 4);
-  CHECK(std::filesystem::exists(f.folder / "2 Blue _box__1 with headphones.wav"));
-  CHECK(f.who.was_told("Blue <box>/1:", "Blue <box>/1 with headphones:"));
-  const auto page = f.file("listen.html");
-  CHECK(page.find("<h2>Blue &lt;box&gt;/1 and Blue &lt;box&gt;/1 with headphones</h2>") !=
-        std::string::npos);
-  CHECK(page.find("straight in the computer") != std::string::npos);
+TEST_CASE("other devices may be chosen at every question and the evening goes on from the cable") {
+  int questions = 0;
+  {
+    fixture f("others");
+    CHECK_EQ(f.run(false, 1), 0);
+    questions = 1000 - f.who.left;
+  }
+  int anew = 0;
+  for (int i = 0; i < questions; ++i) {
+    fixture f("others");
+    f.card.there.inputs.push_back({"in-2", "Line In 2", kit::form::line});
+    bool typed = false;
+    f.who.instead = [&]() -> std::optional<std::string> {
+      if (f.who.left != 999 - i || std::exchange(typed, true))
+        return std::nullopt;
+      return "devices";
+    };
+    int yes = 0;
+    f.who.to_say["Type yes"] = [&] { return typed && ++yes == 1 ? "i3" : "yes"; };
+    CHECK_EQ(f.run(false, 1), 0);
+    CHECK(typed);
+    if (f.who.was_told("has to be measured again")) {
+      ++anew;
+      CHECK_EQ(f.card.asked.back().input.id, "in-2");
+    }
+  }
+  CHECK(anew > 3);
 }
 
 TEST_CASE("another setting may be its curve alone") {
@@ -221,7 +240,7 @@ TEST_CASE("another setting may be its curve alone") {
   f.who.to_say["Another unit or setting"] = [&] { return asked++ == 0 ? "the same, red" : "end"; };
   f.who.to_say["its curve alone"] = [] { return "c"; };
   CHECK_EQ(f.run(), 0);
-  CHECK_EQ(f.card.opens, 5);
+  CHECK_EQ(f.card.opens, 4);
   const auto whole = vtr::wav::load(f.folder / "2 Blue _box__1.wav"),
              curve = vtr::wav::load(f.folder / "3 the same_ red.wav");
   REQUIRE(whole && curve);
@@ -232,10 +251,9 @@ TEST_CASE("another setting may be its curve alone") {
 TEST_CASE("a unit that is left out leaves the evening going") {
   fixture f("skip");
   int asked = 0;
-  f.who.to_say["Put the headphones on"] = [&] {
-    f.card.bass = 0.6;
-    return asked++ == 0 ? "skip" : "";
-  };
+  f.who.to_say["To leave this unit out"] = [&] { return asked++ == 0 ? "skip" : "off"; };
+  f.who.to_say.erase("ype off");
+  f.who.to_say["pulling the cable out. When"] = [] { return "off"; };
   int names = 0;
   f.who.to_say["Another unit or setting"] = [&] { return names++ == 0 ? "second" : "end"; };
   CHECK_EQ(f.run(), 0);

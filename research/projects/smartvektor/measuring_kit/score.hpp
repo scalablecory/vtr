@@ -74,10 +74,12 @@ struct score {
   std::vector<double> marks; // when each begins
   double seconds = 0, enough = 0;
   // dB that everything but the song is louder than usual: below 0 for a song with a soft bass, so
-  // that the test is never louder than the bass by which the person has set the unit.
+  // that the test's bass does not ask more of the unit than the song does.
   double by_db = 0;
   // dB that the sweeps are louder from 2 to 5 kHz, where an ear hears best: 0 or below.
   double treble_db = 0;
+  // What `test_over_song` says of it, for the words; it changes nothing that is played.
+  std::array<double, 3> over_song{};
 
   explicit score(double song_seconds = 0, double louder_db = 0, double treble = 0)
       : by_db(louder_db), treble_db(treble) {

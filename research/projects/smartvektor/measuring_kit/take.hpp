@@ -57,6 +57,7 @@ struct take {                    // one recording
   double left_leak = 0, right_leak = 0; // the silent channel against the other, dB
   double treble_at_most = 0;            // the loudest that was tried from 2 to 5 kHz, dB
   bool treble_softer = false;           // and that it is less than at other pitches
+  std::array<double, 3> over_song{};    // the test's, as in its score
   bool whole = false;                   // all pieces are there
   bool wanders = false;                 // the clocks do not run evenly, and it is taken out
   [[nodiscard]] bool usable() const { return stop.empty(); }
@@ -88,6 +89,7 @@ inline take receive(const score& what, const stereo& sent, const vtr::wav::sound
   };
   out.treble_at_most = loud + what.by_db + what.treble_db + level_db;
   out.treble_softer = what.treble_db < 0;
+  out.over_song = what.over_song;
   out.file_rate = file.rate;
   out.seconds = file.seconds();
   if (file.frames() == 0) {

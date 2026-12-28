@@ -235,6 +235,10 @@ The order is the close-out's ("Limitations and recommended order of further work
     - [ ] The evening itself: the owner starts `measure.exe`. The WASAPI part
           (`windows_card.hpp`) was compiled and linked and has never run, so its first run
           is theirs.
+    - [ ] The unit under the headphones' load. The kit measures into a line input alone: a
+          splitter would have put headphones into the unit while the test plays, and the
+          kit never plays with headphones on. A resistor of the headphones' impedance in
+          their place would tell most of it (Claude's idea).
     - [ ] New devices from the author of the first trial, which the kit's author has not
           seen. The 24 of the first trial are known now, and the kit was mended with them.
     - [ ] A gain that rises a little after a long silence is told as "changes slowly",

@@ -126,8 +126,8 @@ inline std::vector<std::string> about_ending(const passage& of, bool the_cable) 
   case ending::muted:
     return {"Nothing was played: Windows is muted. Turn the sound on first."};
   case ending::too_high:
-    return {"Nothing was played: Windows' volume is higher than it was when you set the unit. "
-            "Bring it back to where it was."};
+    return {"Nothing was played: Windows' volume is higher than it was for the cable. Bring it "
+            "back to where it was."};
   case ending::sounding:
     return {"PULL THE CABLE OUT OF THE INPUT if you hear a howl.",
             say("Something sounded at the input before anything was played (%.0f dB), so nothing "

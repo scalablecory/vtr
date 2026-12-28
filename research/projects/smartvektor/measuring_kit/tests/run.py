@@ -160,8 +160,8 @@ def digest(path):
 def found_wrong(wanted, said):
     """What is wrong with the answer, or nothing."""
     if wanted.startswith('AGAIN'):
-        line = next((each for each in said.splitlines() if 'AGAIN' in each), '')
-        return '' if wanted[6:] in line else 'must ask again: ' + wanted[6:]
+        lines = [each for each in said.splitlines() if 'AGAIN' in each]
+        return '' if any(wanted[6:] in each for each in lines) else 'must ask again: ' + wanted[6:]
     match = re.search(r'FOUND: ?(.*)', said)
     if not match:
         return 'no answer'

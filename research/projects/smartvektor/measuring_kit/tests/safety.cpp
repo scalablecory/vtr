@@ -15,7 +15,7 @@ void check_soft(const pretended::card& card) {
 }
 // What a stopped take does: the test is made again, and only after another "off".
 void check_again(const fixture& f) {
-  CHECK_EQ(f.card.opens, 5);
+  CHECK_EQ(f.card.opens, 4);
   CHECK_EQ(f.who.offs, 4);
   check_soft(f.card);
 }
@@ -28,111 +28,54 @@ void once(fixture& f, int sound, double when, std::function<void()> what) {
 }
 } // namespace
 
+TEST_CASE("no sound comes before off, and before it the headphones are out of the unit") {
+  fixture f("first");
+  int opened = 0;
+  f.card.refuses = [&](int opens) -> std::optional<mishap> {
+    ++opened;
+    CHECK_EQ(f.who.offs, opens + 1);
+    CHECK(f.who.was_told("their plug is out of the unit. Press Enter", "Now put the cable in"));
+    return opens == 1 ? std::optional(mishap::in_use) : std::nullopt; // and again after a failure
+  };
+  int units = 0;
+  f.who.to_say["Another unit or setting"] = [&] { return units++ == 0 ? "second" : "end"; };
+  CHECK_EQ(f.run(), 0);
+  CHECK_EQ(opened, 6);
+  CHECK_EQ(count_of(f.who.told, "TAKE THE HEADPHONES OFF YOUR EARS, and their plug out"), 6);
+}
+
 TEST_CASE("keys that were pressed too often answer no question") {
   fixture f("keys");
+  f.who.wants_to_stop = true;
   f.who.keys = 6;
   CHECK_EQ(f.run(), 0);
   CHECK_EQ(f.who.early, 0);
-  CHECK_EQ(f.who.offs, 3);
+  CHECK_EQ(f.who.offs, 4);
 }
 
 TEST_CASE("Enter never starts the test even when old keys do answer") {
   fixture f("off");
+  f.who.wants_to_stop = true;
   f.who.keys = 8;
   f.who.can_forget = false;
-  bool off = false;
-  f.who.to_say["ype off"] = [&] { return off ? "off" : ""; };
   int asked = 0;
-  f.who.to_say["What do you call"] = [&] {
-    off = false;
-    return "it";
-  };
-  f.who.to_say["straight from the line output"] = [&] {
-    off = true;
-    return "";
-  };
   f.who.to_say["Type off when"] = [&]() -> std::optional<std::string> {
     return ++asked < 5 ? std::optional<std::string>(asked == 1 ? "yes" : "") : std::nullopt;
   };
-  f.who.to_say["type off. To"] = [] { return ""; };
   CHECK_EQ(f.run(), 1);
   CHECK(f.who.early > 2);
-  CHECK_EQ(f.card.opens, 2); // the cable, and the song
+  CHECK_EQ(asked, 5);
+  CHECK_EQ(f.card.opens, 1); // the cable, until the first of the keys
 }
 
 TEST_CASE("every sound begins softly and rises only while it can be heard") {
   fixture f("softly");
-  once(f, 4, 30, [&] { f.card.loses = true; }); // so that there is a repeat too
+  once(f, 3, 30, [&] { f.card.loses = true; }); // so that there is a repeat too
   CHECK_EQ(f.run(), 0);
-  CHECK_EQ(f.card.all.size(), 5u);
+  CHECK_EQ(f.card.all.size(), 4u);
   check_soft(f.card);
   for (const auto& each : f.card.all)
     CHECK(each.loudest > 0.04); // and it does get as loud as it should
-}
-
-TEST_CASE("a song that begins with silence does not begin loud") {
-  fixture f("silence");
-  f.song = [](const std::string&) {
-    auto s = kit::stand_in(30);
-    for (auto& side : s)
-      std::fill_n(side.begin(), 8 * 48000, 0.);
-    return s;
-  };
-  f.who.to_say["Which song"] = [] { return "x.wav"; };
-  f.who.to_say["From where"] = [] { return "0:00"; };
-  f.who.presses_after = 1400;
-  CHECK_EQ(f.run(false, 20), 0);
-  check_soft(f.card);
-  CHECK(f.card.all[1].loudest > 0.3);
-}
-
-TEST_CASE("the volume is set by the loudest part of the song and nothing louder comes after it") {
-  for (const double soft : {-34., -22.}) {
-    fixture f("soft_beginning");
-    f.song = [soft](const std::string&) {
-      auto s = kit::stand_in(20);
-      for (auto& side : s)
-        for (std::size_t i = 0; i < 12 * 48000; ++i)
-          side[i] *= kit::from_db(soft);
-      return s;
-    };
-    f.who.to_say["Which song"] = [] { return "x.wav"; };
-    f.who.to_say["From where"] = [] { return "0:00"; };
-    f.who.presses_after = 1200;
-    double then = 0;
-    f.who.now = [&] { then = f.card.all.back().loudest; };
-    CHECK_EQ(f.run(false, 20), 0);
-    CHECK(then > 0.3);
-    CHECK(kit::db(f.card.all[1].loudest / then) < 2);
-  }
-}
-
-TEST_CASE("a unit that was set before the song was at its loudest is not measured") {
-  fixture f("impatient");
-  f.who.impatient = true;
-  int again = 0;
-  f.who.to_say["Turn the unit's volume down again"] = [&] {
-    ++again;
-    return "";
-  };
-  CHECK_EQ(f.run(), 0);
-  CHECK_EQ(again, 1);
-  CHECK(f.who.was_told("before it was as loud as it gets", "NOW it is"));
-  CHECK_EQ(f.card.opens, 5);
-}
-
-TEST_CASE("while headphones are on ears the input is not opened and nothing can howl") {
-  fixture f("by_ear");
-  f.card.at = [&](double) { f.card.loop = f.card.opens == 2 ? 50 : 0; };
-  CHECK_EQ(f.run(), 0);
-  REQUIRE(f.card.asked.size() == 4);
-  for (std::size_t i = 0; i < 4; ++i) {
-    CHECK_EQ(f.card.asked[i].input.id.empty(), i == 1);
-    CHECK_EQ(f.card.all[i].by_ear, i == 1);
-  }
-  CHECK(f.who.was_told("Pull the cable out of the computer's line input", "NOW it is"));
-  CHECK(f.who.was_told("NOW it is", "TAKE THE HEADPHONES' PLUG OUT OF THE UNIT"));
-  CHECK(f.who.was_told("TAKE THE HEADPHONES' PLUG OUT OF THE UNIT", "type off"));
 }
 
 TEST_CASE("an input that sounds before anything plays ends it at once") {
@@ -188,18 +131,32 @@ TEST_CASE("a howl that grows slowly in the test is stopped before it is loud") {
   }
 }
 
-TEST_CASE("a unit that is turned up during the test ends it") {
-  fixture f("turned_up");
-  once(f, 3, 34, [&] { f.card.gain *= 7; });
-  int offs = 0;
-  f.who.to_say["ype off"] = [&] {
-    if (++offs == 3)
-      f.card.gain /= 7;
-    return "off";
-  };
-  CHECK_EQ(f.run(), 0);
-  CHECK(f.who.was_told("Was the unit turned up meanwhile?"));
-  check_again(f);
+TEST_CASE("a unit that is turned up at any time of the test ends it") {
+  // Seconds since the opening: in the tone before the test, in the silence, just before the first
+  // sweep, in its bass, in its treble, in the next silence, in the loud sweep, and later.
+  for (const double when : {5.5, 8., 14., 17., 23., 27., 34., 60.})
+    for (const double by : {12., 24.}) {
+      if (by == 24 && when != 8 && when != 14 && when != 17)
+        continue; // easier than 12, but where the unit's own gain is still being learned
+      fixture f("turned_up");
+      f.card.gain = 0.12;
+      double turned = 0, ended = 0;
+      once(f, 2, when, [&] {
+        f.card.gain *= kit::from_db(by);
+        turned = f.card.seconds();
+      });
+      int offs = 0;
+      f.who.to_say["ype off"] = [&] {
+        if (++offs == 3)
+          f.card.gain /= kit::from_db(by), ended = f.card.seconds();
+        return "off";
+      };
+      CHECK_EQ(f.run(), 0);
+      CHECK(f.who.was_told("Was the unit turned up meanwhile?"));
+      std::printf("%.0f dB up at %.1f s: ended %.1f s later\n", by, when, ended - turned);
+      CHECK(ended - turned < 14); // the next chirp after a sweep at the latest
+      check_again(f);
+    }
 }
 
 TEST_CASE("a unit that boosts the bass as far as any is measured without a stop") {
@@ -209,7 +166,7 @@ TEST_CASE("a unit that boosts the bass as far as any is measured without a stop"
     return "";
   };
   CHECK_EQ(f.run(), 0);
-  CHECK_EQ(f.card.opens, 4);
+  CHECK_EQ(f.card.opens, 3);
 }
 
 TEST_CASE("a silence inside the song is no howl") {
@@ -221,30 +178,36 @@ TEST_CASE("a silence inside the song is no howl") {
     return s;
   };
   f.who.to_say["Which song"] = [] { return "x.wav"; };
-  f.who.presses_after = 1200;
   CHECK_EQ(f.run(false, 20), 0);
-  CHECK_EQ(f.card.opens, 4);
+  CHECK_EQ(f.card.opens, 3);
   check_soft(f.card);
 }
 
-TEST_CASE("Windows' volume that went up between two songs is told before the second") {
-  fixture f("between_songs");
-  int units = 0;
-  f.who.to_say["Another unit or setting"] = [&] {
-    f.card.set.volume_db += 6;
-    return units++ == 0 ? "second" : "end";
-  };
-  CHECK_EQ(f.run(), 0);
-  CHECK(f.who.was_told("volume is 6 dB higher than when you last heard the song"));
-  CHECK_EQ(f.card.opens, 8); // twice for the second unit's song
-  CHECK_EQ(f.card.all[4].loudest, 0.);
-  CHECK(f.card.all[5].loudest > 0.3);
+TEST_CASE("how much louder than the song the test is told is what it is") {
+  for (const double by : {0., -9.}) {
+    const auto song = kit::stand_in(12);
+    const kit::score what(12, by, kit::treble_beside(song, by));
+    const auto told = kit::test_over_song(song, what);
+    auto test = kit::perform(what, song);
+    for (auto& side : test) // the part before the song
+      side.resize(static_cast<std::size_t>(what.first(kit::part::song)->start * kit::rate) - 24000);
+    std::array<double, 3> is{};
+    for (double hz = 35; hz < 20000; hz *= 2) {
+      const double over = kit::peak_between(test, hz / std::sqrt(2), hz * std::sqrt(2)) -
+                          kit::peak_between(song, hz / std::sqrt(2), hz * std::sqrt(2));
+      double& most = is[hz < 200 ? 0 : hz < 2000 ? 1 : 2];
+      most = std::max(most, over);
+    }
+    std::printf("told %.1f %.1f %.1f, is %.1f %.1f %.1f\n", told[0], told[1], told[2], is[0], is[1],
+                is[2]);
+    for (std::size_t i = 0; i < 3; ++i)
+      CHECK(std::fabs(told[i] - is[i]) < 1.5);
+  }
 }
 
-TEST_CASE("the treble of the test is not far louder than the song's") {
+TEST_CASE("the sweeps are softer where an ear hears best") {
   fixture f("treble");
   CHECK_EQ(f.run(), 0);
-  CHECK(f.who.was_told("and high ones up to 13 dB louder than your song has there"));
   const auto test = *vtr::wav::load(f.folder / "test.wav");
   const kit::score what(12, 0, -12);
   double loud = 0, bass = 0; // of the loud sweep, from 2.1 to 4.8 kHz and around 100 Hz
@@ -263,7 +226,7 @@ TEST_CASE("the treble of the test is not far louder than the song's") {
 }
 
 TEST_CASE("a howl that begins while something plays is stopped") {
-  for (const int sound : {1, 3}) { // the cable, and the unit
+  for (const int sound : {1, 2}) { // the cable, and the unit
     fixture f("howl");
     double began = 0, ended = 0;
     once(f, sound, 14, [&] {
@@ -304,32 +267,19 @@ TEST_CASE("a muted output plays nothing") {
 TEST_CASE("mute or volume that somebody changes ends the test and it begins softly again") {
   for (const bool mute : {true, false}) {
     fixture f("changed");
-    once(f, 3, 30, [&] { mute ? void(f.card.set.muted = true) : void(f.card.set.volume_db -= 2); });
+    once(f, 2, 30, [&] { mute ? void(f.card.set.muted = true) : void(f.card.set.volume_db -= 2); });
     f.who.to_say["ype off"] = [&] {
       f.card.set.muted = false;
       return "off";
     };
     CHECK_EQ(f.run(), 0);
     CHECK(f.who.was_told("Windows' volume was changed"));
-    CHECK(f.card.all[2].hushed);
+    CHECK(f.card.all[1].hushed);
     check_again(f);
   }
 }
 
-TEST_CASE("mute in the song ends it and it begins softly again") {
-  fixture f("song_muted");
-  once(f, 2, 9, [&] { f.card.set.muted = true; });
-  f.who.to_say["Turn the unit's volume down again"] = [&] {
-    f.card.set.muted = false;
-    return "";
-  };
-  CHECK_EQ(f.run(), 0);
-  CHECK(f.who.was_told("Windows' volume was changed"));
-  CHECK_EQ(f.card.opens, 5);
-  check_soft(f.card);
-}
-
-TEST_CASE("the test is not played at a higher volume of Windows than the song") {
+TEST_CASE("a unit is not played at a higher volume of Windows than the cable was") {
   fixture f("higher");
   int asked = 0;
   f.who.to_say["What is it set to"] = [&] {
@@ -345,7 +295,7 @@ TEST_CASE("the test is not played at a higher volume of Windows than the song") 
   f.who.to_say["pulling the cable out. When"] = [] { return "off"; };
   CHECK_EQ(f.run(), 0);
   CHECK(f.who.was_told("volume is higher than it was"));
-  CHECK_EQ(f.card.all[2].loudest, 0.);
+  CHECK_EQ(f.card.all[1].loudest, 0.);
 }
 
 TEST_CASE("a unit that gives nothing back gets no loud sound") {
@@ -361,8 +311,8 @@ TEST_CASE("a unit that gives nothing back gets no loud sound") {
   CHECK_EQ(f.run(), 1); // the evening went on, without a unit
   CHECK(f.who.was_told("nothing louder was. Is the unit on? Is its battery charged?"));
   CHECK(f.who.was_told("Is the unit on", "Another unit"));
-  CHECK_EQ(f.card.opens, 4);
-  CHECK(f.card.all[2].loudest < 0.011 && f.card.all[3].loudest < 0.011);
+  CHECK_EQ(f.card.opens, 3);
+  CHECK(f.card.all[1].loudest < 0.011 && f.card.all[2].loudest < 0.011);
 }
 
 TEST_CASE("an input that gives nothing at all is given up") {
@@ -381,7 +331,7 @@ TEST_CASE("an input that gives nothing at all is given up") {
 TEST_CASE("lost sound and a pause of the computer make the take again") {
   for (const bool lost : {true, false}) {
     fixture f("lost");
-    once(f, 3, 30, [&] { lost ? void(f.card.loses = true) : void(f.card.pause = 0.7); });
+    once(f, 2, 30, [&] { lost ? void(f.card.loses = true) : void(f.card.pause = 0.7); });
     CHECK_EQ(f.run(), 0);
     CHECK(f.who.was_told("a piece of sound was lost"));
     check_again(f);
@@ -392,7 +342,7 @@ TEST_CASE("sound that is lost at the beginning, where nothing plays yet, does no
   fixture f("lost_early");
   f.card.at = [&](double t) { f.card.loses = t < 1; };
   CHECK_EQ(f.run(), 0);
-  CHECK_EQ(f.card.opens, 4);
+  CHECK_EQ(f.card.opens, 3);
 }
 
 TEST_CASE("any key ends the test at once and it begins again only after off") {
@@ -402,16 +352,6 @@ TEST_CASE("any key ends the test at once and it begins again only after off") {
   CHECK(f.who.was_told("Stopped."));
   CHECK(f.card.all[0].hushed);
   check_again(f);
-}
-
-TEST_CASE("the song ends by itself when nobody presses a key") {
-  fixture f("ten_minutes");
-  f.who.presses_after = 1'000'000;
-  f.who.to_say["Turn the unit's volume down again"] = [] { return "skip"; };
-  const double before = f.card.seconds();
-  CHECK_EQ(f.run(), 1);
-  CHECK(f.who.was_told("Ten minutes are over"));
-  CHECK(f.card.seconds() - before < 900);
 }
 
 TEST_CASE("the test is no louder than the bass of the song") {
@@ -429,7 +369,7 @@ TEST_CASE("the test is no louder than the bass of the song") {
     };
   };
   // From the take without the song, which is 18 dB softer.
-  const auto loudest_of_test = [](const fixture& f) { return kit::db(f.card.all[3].loudest) + 18; };
+  const auto loudest_of_test = [](const fixture& f) { return kit::db(f.card.all[2].loudest) + 18; };
   { // little softer: nobody is asked
     fixture f("bass_12");
     f.song = quiet_bass(-14);
@@ -439,15 +379,20 @@ TEST_CASE("the test is no louder than the bass of the song") {
     CHECK(loudest_of_test(f) < -13);
     CHECK(loudest_of_test(f) > -17);
   }
+  double told[2]{};
   for (const bool louder : {false, true}) {
     fixture f("bass_24");
     f.song = quiet_bass(-24);
     f.who.to_say["Which song"] = [] { return "x.wav"; };
     f.who.to_say["The bass of this part is soft"] = [&] { return louder ? "louder" : ""; };
     CHECK_EQ(f.run(), 0);
-    CHECK_EQ(f.who.was_told("loud and deep tones, up to"), louder);
+    const std::string before = "at the same pitch they are up to ";
+    const auto at = f.who.told.find(before);
+    REQUIRE(at != std::string::npos);
+    told[louder] = std::atof(f.who.told.c_str() + at + before.size());
     CHECK(louder ? loudest_of_test(f) > -8 : loudest_of_test(f) < -21); // the soft tone is
   }
+  CHECK(std::fabs(told[1] - told[0] - 18) < 1.6); // whole decibels, from -24 to -6
 }
 
 TEST_CASE("a song beyond full scale is limited and a broken one is refused") {
@@ -514,10 +459,26 @@ TEST_CASE("the devices can be chosen again at any question and the cable is then
   f.who.to_say["Type yes"] = [&] { return ++yes == 2 ? "i3" : "yes"; };
   CHECK_EQ(f.run(), 0);
   CHECK(f.who.was_told("has to be measured again"));
-  REQUIRE(f.card.asked.size() == 5);
+  REQUIRE(f.card.asked.size() == 4);
   CHECK_EQ(f.card.asked[0].input.id, "in-1");
-  for (const std::size_t i : {1, 3, 4})
+  for (const std::size_t i : {1, 2, 3})
     CHECK_EQ(f.card.asked[i].input.id, "in-2");
+}
+
+TEST_CASE("units that were measured with two cables are told and shown with their own") {
+  fixture f("two_cables");
+  f.card.there.inputs.push_back({"in-2", "Line In 2", kit::form::line});
+  int asked = 0, yes = 0;
+  f.who.to_say["Another unit or setting"] = [&] {
+    const char* const answers[]{"devices", "end"};
+    return answers[std::min(asked++, 1)];
+  };
+  f.who.to_say["Type yes"] = [&] { return ++yes == 2 ? "i3" : "yes"; };
+  f.who.to_say["What do you call"] = [&] { return asked == 0 ? "first" : "second"; };
+  CHECK_EQ(f.run(true), 0);
+  CHECK(f.who.was_told("first:", "has to be measured again"));
+  CHECK(f.who.was_told("has to be measured again", "second:"));
+  CHECK(f.file("listen.html").find("<h2>first and second</h2>") != std::string::npos);
 }
 
 TEST_CASE("a second start keeps what the first has recorded") {

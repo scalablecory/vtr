@@ -1,7 +1,7 @@
 // The computer's sound card through Windows' own interface (WASAPI), in shared mode and at the rate
-// that Windows runs it at. It reads the volume and changes no setting, and asks Windows to keep
-// nothing of the program's own volume for its next start (AUDCLNT_STREAMFLAGS_NOPERSIST). The
-// headers of vtr come first: windows.h defines `small`, `near` and `far`.
+// that Windows runs it at. It reads the volume and changes no setting, and asks Windows to remember
+// nothing of it (AUDCLNT_STREAMFLAGS_NOPERSIST). The headers of vtr come first: windows.h defines
+// `small`, `near` and `far`.
 #pragma once
 #include <array>
 
@@ -25,7 +25,6 @@ public:
   windows_card(const windows_card&) = delete;
   ~windows_card() override {
     close();
-    held_ = {};
     all_ = {};
     if (started_)
       CoUninitialize();
@@ -48,19 +47,16 @@ public:
     reference<IMMDevice> output, input;
     if (!there(which.output, output))
       return std::unexpected(mishap::no_output);
-    const bool records = !which.input.id.empty();
-    if (records && !there(which.input, input))
+    if (!there(which.input, input))
       return std::unexpected(mishap::no_input);
-    hold(*output, which.output.id);
     if (const auto got = begin(*output, play_, out.raw_output); FAILED(got))
       return std::unexpected(meant(got, mishap::unfit));
-    if (records)
-      if (const auto got = begin(*input, record_, out.raw_input); FAILED(got))
-        return std::unexpected(meant(got, mishap::unfit));
+    if (const auto got = begin(*input, record_, out.raw_input); FAILED(got))
+      return std::unexpected(meant(got, mishap::unfit));
     if (play_.channels < 2)
       return std::unexpected(mishap::unfit);
     HRESULT got = play_.client->GetService(__uuidof(IAudioRenderClient), render_.any());
-    if (SUCCEEDED(got) && records)
+    if (SUCCEEDED(got))
       got = record_.client->GetService(__uuidof(IAudioCaptureClient), capture_.any());
     if (SUCCEEDED(got))
       got = play_.client->GetService(__uuidof(ISimpleAudioVolume), session_.any());
@@ -73,8 +69,8 @@ public:
     if (FAILED(got))
       return std::unexpected(meant(got, mishap::unfit));
     out.play_rate = play_.rate;
-    if (records)
-      out.record_rate = record_.rate, out.record_channels = record_.channels;
+    out.record_rate = record_.rate;
+    out.record_channels = record_.channels;
     read_at_ = -1;
     const auto set = volume();
     if (!set)
@@ -85,7 +81,7 @@ public:
 
   std::expected<void, mishap> start() override {
     // The input first, so that the beginning of the signal is on the recording.
-    HRESULT got = record_.client ? record_.client->Start() : S_OK;
+    HRESULT got = record_.client->Start();
     if (SUCCEEDED(got))
       got = play_.client->Start();
     if (FAILED(got))
@@ -116,7 +112,7 @@ public:
   }
 
   std::expected<void, mishap> record(std::vector<float>& to) override {
-    while (capture_) {
+    while (true) {
       UINT32 next = 0, much = 0;
       DWORD flags = 0;
       BYTE* bytes = nullptr;
@@ -140,7 +136,6 @@ public:
       if (got = capture_->ReleaseBuffer(much); FAILED(got))
         return std::unexpected(meant(got, mishap::gone));
     }
-    return {};
   }
 
   // Windows' volume of the output, times that of this program in the mixer. Twenty times a second
@@ -290,21 +285,6 @@ private:
            SUCCEEDED(out->GetState(&state)) && state == DEVICE_STATE_ACTIVE;
   }
 
-  // One stream of the output that is never started, from its first use until another output is
-  // chosen or the program ends. A program's volume in the mixer belongs to its session, which lasts
-  // as long as one of its streams is there; so a level that somebody has lowered is still lowered
-  // at the next sound. When this fails, nothing else does: the evening compares the volume with
-  // that of the song before.
-  void hold(IMMDevice& output, const std::string& id) {
-    UINT32 waiting = 0;
-    if (held_.client && held_id_ == id && SUCCEEDED(held_.client->GetCurrentPadding(&waiting)))
-      return;
-    bool raw = false;
-    held_id_ = id;
-    if (FAILED(begin(output, held_, raw)))
-      held_ = {};
-  }
-
   // Past the driver's effects when it lets us, or else as every program.
   static HRESULT begin(IMMDevice& device, stream& out, bool& raw) {
     HRESULT got = E_FAIL;
@@ -374,8 +354,7 @@ private:
   double ticks_ = 1, read_at_ = -1; // when `set_` was read; before 0: never
   loudness set_;
   reference<IMMDeviceEnumerator> all_;
-  stream play_, record_, held_; // the last as `hold` says, of the output `held_id_`
-  std::string held_id_;
+  stream play_, record_;
   reference<IAudioRenderClient> render_;
   reference<IAudioCaptureClient> capture_;
   reference<ISimpleAudioVolume> session_;  // only read

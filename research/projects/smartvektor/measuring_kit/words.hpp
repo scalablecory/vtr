@@ -205,6 +205,13 @@ inline void tell_findings(account& out, const result& it, const take& card, std:
 }
 } // namespace detail
 
+// How loud the test is beside the song, from `test_over_song`.
+inline std::string about_the_test(const std::array<double, 3>& over) {
+  return say("The test has loud tones at every pitch. Beside your song at the same pitch they are "
+             "up to %.0f dB louder in the bass, %.0f in the middle and %.0f in the treble.",
+             over[0], over[1], over[2]);
+}
+
 inline account about_device(const result& it, const take& card) {
   account out;
   const auto& f = it.found;

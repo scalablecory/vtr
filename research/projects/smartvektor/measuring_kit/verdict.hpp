@@ -255,14 +255,20 @@ inline findings judge(const take& run, const take& card, std::size_t side = 0) {
   detail::look_at_levels(out, ear, dry);
   const auto& soft = ear.many->soft;
   out.quiet = soft.gain - dry.many->soft.gain;
+  // The sweeps have one sound in both channels, these tones only one's own. When the channels are
+  // mixed, or the gain changes with time, the same tones played loud tell what is due instead.
+  const bool beside_loud = out.mixes || out.drifts;
+  if (beside_loud)
+    out.quiet -= ear.many->loud.gain - dry.many->loud.gain;
   // Noise lies on the tones' own places too, 36 of the 13,600 up to 20 kHz.
   double hiss = 0;
   for (const double each : soft.noise)
     hiss += std::pow(10, each / 10);
   const double unsure = 8.7 * std::sqrt(hiss * 36 / 13600 / 2);
-  const bool quiet_moves =
-      std::fabs(out.quiet) >
-      0.1 + 4 * unsure + detail::loss_for(100 * from_db(*std::ranges::max_element(soft.made)));
+  double made = from_db(*std::ranges::max_element(soft.made));
+  if (beside_loud)
+    made += from_db(*std::ranges::max_element(ear.many->loud.made));
+  const bool quiet_moves = std::fabs(out.quiet) > 0.1 + 4 * unsure + detail::loss_for(100 * made);
   const auto& song = *ear.song;
   double swing = 0, card_swing = 0;
   for (std::size_t b = 0; b < 3; ++b)

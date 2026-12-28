@@ -15,20 +15,20 @@ to the line input, and one more. Double-click `measure.exe` and read. It names t
 sound devices that it would use, and opens nothing before you type `yes`. It changes no
 setting of the computer. About 15 minutes for the cable and the first unit.
 
-You set the unit by ear, and only then is it measured:
+Before you start it, set the unit as you always do: with your own player at its full
+volume, a song you know, and your usual volume of Windows. Mark the knobs, or take a
+picture of them. Then take the headphones' plug out of the unit, and lay them on the
+table. **The program never plays anything while headphones are on.**
 
 ```
-your song:   line output ---> unit ---> your headphones     (line input: nothing)
-the test:    line output ---> unit ---> line input          (headphones: on the table)
+line output ---> unit ---> line input          (headphones: on the table)
 ```
 
-So nothing can howl while you listen, and nobody wears headphones on the unit while the
-test plays. The test has loud and deep tones, and waits until you have typed `off`. Any
-key in the window stops a sound; from anywhere else, pull the cable out.
+The test has loud tones at every pitch, and waits until you have typed `off`. Any key in
+the window stops it; from anywhere else, pull the cable out.
 
-A unit that drives headphones may do something else than into a line input. If you have a
-splitter, the program offers one more take with the headphones on the unit, under a
-cushion on the table, and the page compares the two.
+It does not tell what the unit does when it drives headphones, which may be something
+else than into a line input.
 
 Listen to the page straight from the computer's output, without the unit: what it does is
 in the recording already.
@@ -77,12 +77,16 @@ build/probe/kit read test.wav "1 cable.wav" "2 blue.wav" blue "3 red.wav" red pa
 None of them opens a sound device or makes a sound.
 
 - `tests/run.py FOLDER` reads recordings of simulated devices whose answer is known: 38 of
-  `tests/simulate.cpp`, and 24 of `tests/trial.cpp`, which somebody wrote who wanted to
-  mislead the kit. It takes some ten minutes; `run.py FOLDER NAME...` tries a few.
+  `tests/simulate.cpp`, and those of `tests/trial.cpp` and `tests/trial_second.hpp`, which
+  somebody wrote who wanted to mislead the kit. Pairs of them try what one unit does that
+  the other does not. `run.py FOLDER second` tries a class, `run.py FOLDER NAME...` a few.
+- `tests/loudness.py PAGE` computes from a page alone that all forms of the song are
+  equally loud at 1 kHz.
 - `tests/evening.cpp` is a whole evening with a simulated card and person: a device that
   is unplugged in the middle, other rates, another default device, a refused recording.
 - `tests/safety.cpp` has the ways from quiet to loud: old keys, a loop, a howl, mute, a
-  unit that is off, a song that begins with silence. Both use `tests/pretended.hpp`.
+  unit that is off or turned up, and that nothing sounds before `off`. Both use
+  `tests/pretended.hpp`.
 - `tests/page.py FOLDER` presses the page's buttons in a headless browser whose sound is a
   pretended one.
 - `tests/song.cpp` reads a song through Windows.

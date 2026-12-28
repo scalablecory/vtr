@@ -1,9 +1,5 @@
-// One sound played through a card, so that nobody is hurt by it. There are two ways.
-//
-// By ear: somebody wears headphones on the unit. The input is not opened, and no cable goes to it,
-// so there is no loop that could howl.
-//
-// Into the input: nobody wears headphones, and it is recorded. Before anything loud:
+// One sound played through a card and recorded. Nobody wears headphones on the unit then; what is
+// here protects the unit, and whoever forgot. Before anything loud:
 //
 //   1. two seconds in which nothing plays: something that sounds at the input already ends it;
 //   2. one soft and short sweep (-40 dB, 30 ms). When it does not come back, nothing else is
@@ -15,8 +11,9 @@
 // that begins with silence, or with a soft part, rises only when it has become loud.
 //
 // While it plays, any of these ends it at once: a key; Windows' volume or mute, when somebody
-// changes it; an input louder than what is played can make it; lost sound. No sample leaves that
-// is beyond full scale or no number.
+// changes it; an input louder than what is played can make it; a chirp that comes back louder than
+// the first of its kind, as when somebody turns the unit up; lost sound. No sample leaves that is
+// beyond full scale or no number.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -54,15 +51,16 @@ struct passage { // one sound that went through
 struct manner {
   double rise_seconds = 2.5;
   double announced_db = -300; // the peak of a tone that rises before the sound; none far below
-  bool by_ear = false;        // without the input, and again and again until it is stopped
-  double most_seconds = 600;  // then it ends all the same, by ear
-  std::function<void()> risen = {}; // called once, when it is as loud as it gets
-  double after = 1.5;               // seconds to record after the end
+  double after = 1.5;         // seconds to record after the end
   // How much louder than the soft sweep promised it may come, dB; beyond is a howl, or somebody
-  // turns the unit up. In the first `learn_seconds` of the sound this is the limit. What the unit
-  // adds to its loudest pitch is known then, and the limit is 6 dB above that, but at least 10.
-  double more_at_most = 10, learn_seconds = 0;
-  double copy_at_most = 0.03; // of the soft sweep that comes back a second time
+  // turns the unit up.
+  double more_at_most = 10;
+  // From here to there in the sound, seconds, `learn_at_most` holds in its place: a sweep through
+  // all pitches says how much the unit adds to its loudest one. After it the limit is 6 dB above
+  // that, but never below the other.
+  double learn_from = 0, learn_to = 0, learn_at_most = 26;
+  std::vector<double> marks = {}; // when the chirps begin that are all alike, seconds
+  double copy_at_most = 0.03;     // of the soft sweep that comes back a second time
   double volume_at_most = std::numeric_limits<double>::infinity(); // Windows' own, dB
 };
 
@@ -126,7 +124,6 @@ public:
       x[i] *= gain, x[i + 1] *= gain;
     }
   }
-  [[nodiscard]] bool over() const { return at_ >= 0; }
 
 private:
   std::size_t block_, count_ = 0;
@@ -172,11 +169,9 @@ public:
   ~passing() { card_.close(); }
 
   std::expected<passage, mishap> run(const chosen& which) {
-    const auto open = card_.open(how_.by_ear ? chosen{which.output, {}} : which);
+    const auto open = card_.open(which);
     if (!open)
       return std::unexpected(open.error());
-    if (how_.by_ear)
-      stage_ = stage::sounding;
     out_.how = *open;
     out_.recorded.rate = open->record_rate;
     out_.recorded.channels = open->record_channels;
@@ -187,7 +182,7 @@ public:
     prepare();
     if (const auto started = card_.start(); !started)
       return std::unexpected(started.error());
-    began_ = took_at_ = came_at_ = looked_ = card_.seconds();
+    took_at_ = came_at_ = looked_ = card_.seconds();
     (void)card_.skipped(); // the beginning is one
     while (!over_) {
       if (const auto done = once(); !done) {
@@ -254,22 +249,6 @@ private:
       end(ending::volume, set->volume_db - out_.how.set.volume_db);
     if (over_)
       return {};
-    if (how_.by_ear) {
-      came_at_ = now;
-      if (const auto fed = feed(now); !fed)
-        return fed;
-      // What the card has taken is heard within half a second, and a beat or two at full loudness
-      // belong to it.
-      if (!rise_.over())
-        rising_until_ = now + 2.5;
-      else if (how_.risen && now > rising_until_)
-        std::exchange(how_.risen, {})();
-      if (now - took_at_ > 5)
-        return std::unexpected(mishap::silent_card);
-      if (now - began_ > how_.most_seconds)
-        end(ending::itself);
-      return {};
-    }
     const std::size_t before = out_.recorded.samples.size();
     if (const auto got = card_.record(out_.recorded.samples); !got)
       return got;
@@ -310,11 +289,11 @@ private:
       // before: a slow howl would carry that along. And no tone or music that fits into the input
       // stays above -3 dB: it is cut off there.
       const double more = level - std::max(*std::ranges::max_element(lately_), -50.) - input_db_;
-      const bool learns = seconds_recorded() - began_sounding_ < how_.learn_seconds;
+      const double at = seconds_recorded() - began_sounding_ - before_it();
+      const bool learns = at > how_.learn_from && at < how_.learn_to;
       if (learns)
         adds_ = std::max(adds_, more);
-      const double at_most =
-          learns ? how_.more_at_most : std::min(std::max(10., adds_ + 6), how_.more_at_most);
+      const double at_most = learns ? how_.learn_at_most : std::max(how_.more_at_most, adds_ + 6);
       const bool too_loud = level > -30 && more > at_most;
       loud_for_ = too_loud || level > -2.8 ? loud_for_ + 1 : 0;
       if (loud_for_ >= 2)
@@ -325,6 +304,41 @@ private:
       asked_at_ = seconds_recorded();
     } else if (stage_ == stage::asking) {
       answer();
+    } else if (stage_ == stage::sounding || stage_ == stage::ended) {
+      compare_marks();
+    }
+  }
+  // The seconds of the tone that comes before the sound.
+  [[nodiscard]] double before_it() const {
+    return how_.announced_db > -100 ? detail::announced_seconds : 0;
+  }
+
+  // Each chirp that has come back against the first: 6 dB are more than a unit does by itself to
+  // one that is always as loud, and less than a hand at its volume that does harm.
+  void compare_marks() {
+    const double fs = out_.recorded.rate, around = 0.05;
+    while (marked_ < how_.marks.size()) {
+      const double from = began_sounding_ + before_it() + how_.marks[marked_] + late_ - around;
+      const double to = from + mark_seconds + 2 * around;
+      if (to > seconds_recorded())
+        return;
+      ++marked_;
+      const std::size_t many = out_.recorded.channels;
+      double most = 0;
+      for (std::size_t c = 0; c < many; ++c) {
+        double sum = 0, power = 0, count = 0;
+        for (auto i = static_cast<std::size_t>(from * fs); i < static_cast<std::size_t>(to * fs);
+             ++i) {
+          const double x = out_.recorded.samples[i * many + c];
+          sum += x, power += x * x, ++count;
+        }
+        most = std::max(most, power / count - std::pow(sum / count, 2));
+      }
+      const double level = 10 * std::log10(most + 1e-20);
+      if (marked_ == 1)
+        first_mark_db_ = level;
+      else if (level > std::max(first_mark_db_, -60.) + 6)
+        end(ending::howl, level);
     }
   }
 
@@ -357,7 +371,8 @@ private:
       const auto top = std::max_element(rises, std::min(rises + 2 * near, all.end()));
       if (static_cast<double>(all.end() - top) < 0.8 * fs)
         return; // not all of it is there yet
-      input_db_ = std::max(input_db_, db(*top));
+      if (db(*top) > input_db_)
+        input_db_ = db(*top), late_ = static_cast<double>(top - all.begin()) / fs;
       for (auto it = top + near; it < all.end(); ++it) {
         // Within a millisecond a filter may still ring.
         const bool soon = static_cast<double>(it - top) < 0.001 * fs;
@@ -419,12 +434,8 @@ private:
       rise_.through(some_);
     }
     played_ += *taken;
-    if (played_ == ready_.size() / 2) {
-      if (how_.by_ear)
-        played_ = 0;
-      else
-        stage_ = stage::ended, ended_ = now;
-    }
+    if (played_ == ready_.size() / 2)
+      stage_ = stage::ended, ended_ = now;
     return {};
   }
 
@@ -442,11 +453,13 @@ private:
   stage stage_ = stage::listening;
   bool over_ = false;
   // Seconds of the card's clock, and then of the recording.
-  double began_ = 0, took_at_ = 0, came_at_ = 0, looked_ = 0, ended_ = 0;
+  double took_at_ = 0, came_at_ = 0, looked_ = 0, ended_ = 0;
   double asked_at_ = 0, looked_at_ = 0, began_sounding_ = 0;
-  double rising_until_ = 0;
   double input_db_ = -200; // how much louder than played the soft sweep was recorded
+  double late_ = 0;        // how many seconds after it was given to the card
   double adds_ = 0;        // dB beyond that, at the pitch that the unit makes loudest
+  std::size_t marked_ = 0; // chirps that were compared
+  double first_mark_db_ = 0;
 };
 
 // Plays `sound` (left and right in turn, at 48 kHz) and records meanwhile. `stop` is asked again

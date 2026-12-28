@@ -290,7 +290,17 @@ inline std::string page_of(const std::vector<unit>& units, const std::vector<ver
         page += "<li>" + escaped(one);
       page += "</ul>";
     }
-  page += "<h2>Pictures</h2>";
+  page += "<h2>What this does not tell</h2><ul><li>What the unit does when it drives headphones: "
+          "it was measured into a line input. A unit may give another curve or bend sooner with "
+          "headphones as its load.<li>How loud you had it. This takes your player to have been at "
+          "its own full volume, and Windows' volume where it was in the test. If the player was 6 "
+          "dB lower, or makes all songs equally loud and turned yours down by that, the unit got 6 "
+          "dB more here than when you listened, and does by so much more what it does to loud "
+          "sounds.";
+  if (!units.empty())
+    page += "<li>What the test may do to it that your song does not. " +
+            escaped(about_the_test(units[0].of.run.over_song));
+  page += "</ul><h2>Pictures</h2>";
   std::vector<line> curves;
   for (std::size_t i = 0; i < units.size(); ++i) {
     const auto& of = units[i].of;
