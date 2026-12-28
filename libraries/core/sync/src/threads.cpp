@@ -3,7 +3,6 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <csignal>
 #include <cstdio>
 #include <exception>
 #include <mutex>
@@ -20,6 +19,7 @@ namespace vtr::sync::detail {
 struct work {
   std::mutex lock;
   std::atomic<bool> asked{false};
+  bool never_asked = false; // the thread's own: a job without a stop runs
   // Under the lock: what waits in that work, and how it is woken.
   void* waits = nullptr;
   void (*wake)(void*) noexcept = nullptr;
@@ -55,32 +55,6 @@ namespace {
 constinit thread_local helper* this_helper = nullptr; // null on a thread that is not ours
 
 void to_standard_error(const char* line) noexcept { (void)std::fputs(line, stderr); }
-
-// Between its making and its end, the calling thread takes no signal: a thread that is made
-// meanwhile never does. Handlers then run on the program's own threads, and a library that
-// blocks in poll() on ours is not interrupted. Those of a fault stay with who made it.
-class no_signals {
-public:
-#if defined(__unix__) || defined(__APPLE__)
-  no_signals() noexcept {
-    sigset_t most;
-    sigfillset(&most);
-    for (const int fault : {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGABRT})
-      sigdelset(&most, fault);
-    pthread_sigmask(SIG_SETMASK, &most, &before_);
-  }
-  ~no_signals() { pthread_sigmask(SIG_SETMASK, &before_, nullptr); }
-
-private:
-  sigset_t before_;
-#else
-  no_signals() noexcept = default;
-  ~no_signals() {} // NOLINT(modernize-use-equals-default): so that no warning calls it unused
-#endif
-public:
-  no_signals(const no_signals&) = delete;
-  no_signals& operator=(const no_signals&) = delete;
-};
 
 void run_helper(helper* self) noexcept {
   this_helper = self;
@@ -133,6 +107,17 @@ void say_unread(const std::exception_ptr& failure, place made) noexcept {
   when_standing_still().say(line);
 }
 
+void say_no_room(place made) noexcept {
+  char line[512];
+  (void)std::snprintf(line, sizeof line,
+                      "vtr: a job of sync::workers has waited %.1f seconds for room in a "
+                      "sync::mailbox (%s:%u), and nothing can stop it. If nobody receives there "
+                      "any more, it waits for ever: run(scope.token(), work) lets it go\n",
+                      static_cast<double>(when_standing_still().after.ns) / 1e9, made.file,
+                      made.line);
+  when_standing_still().say(line);
+}
+
 wait_in_work::wait_in_work(void* on, void (*wake)(void*) noexcept) noexcept
     : in_(this_helper == nullptr ? nullptr : &this_helper->mine) {
   if (in_ == nullptr)
@@ -150,6 +135,7 @@ wait_in_work::~wait_in_work() {
 bool wait_in_work::asked_to_stop() const noexcept {
   return in_ != nullptr && in_->asked.load(std::memory_order_acquire);
 }
+bool wait_in_work::never_asked() const noexcept { return in_ != nullptr && in_->never_asked; }
 
 // --- thread_group -----------------------------------------------------------------------------
 
@@ -166,7 +152,6 @@ void thread_group::start(void (*body)(void*) noexcept, void* with) {
   }
   auto* made = new helper(body, with);
   try {
-    const no_signals none;
     made->thread = std::thread(&run_helper, made);
   } catch (const std::system_error&) {
     delete made;
@@ -293,6 +278,7 @@ void crew::serve(void* with) noexcept {
     }
     // Under the lock, as whoever asks a job to stop: he asks this one, not the last.
     mine.asked.store(false, std::memory_order_relaxed);
+    mine.never_asked = !one->can_stop;
     one->asked = &mine.asked;
     one->on = this_helper;
     one->at = job::state::running;

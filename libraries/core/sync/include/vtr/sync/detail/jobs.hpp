@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <exception>
+#include <expected>
 #include <functional>
 #include <optional>
 #include <span>
@@ -77,6 +78,12 @@ template <class T>
 struct stoppable<io::result<T>> {
   using type = io::result<T>;
 };
+// An expected whose error is another: within an io::result, `if (answer)` would be true for a
+// job that failed.
+template <class T>
+inline constexpr bool own_error = false;
+template <class T, class Error>
+inline constexpr bool own_error<std::expected<T, Error>> = !std::is_same_v<Error, io::error>;
 
 // Where a job leaves its answer or its failure, on its thread, and its task takes it.
 template <class T>
@@ -154,12 +161,26 @@ inline constexpr bool is_reference_wrapper<std::reference_wrapper<T>> = true;
 template <class Given, class T = std::decay_t<Given>>
 inline constexpr bool only_points =
     std::ranges::enable_borrowed_range<T> || is_reference_wrapper<T>;
-// A `char` pointer that is no literal: some string's c_str().
-template <class Given, class T = std::decay_t<Given>>
+// An array, whose copy would be its address. A string literal is one, and it would stay; but
+// nothing tells it from a variable of the task.
+template <class Given>
+inline constexpr bool is_array = std::is_array_v<std::remove_reference_t<Given>>;
+template <class T>
+inline constexpr bool is_character = false;
+template <>
+inline constexpr bool is_character<char> = true;
+template <>
+inline constexpr bool is_character<wchar_t> = true;
+template <>
+inline constexpr bool is_character<char8_t> = true;
+template <>
+inline constexpr bool is_character<char16_t> = true;
+template <>
+inline constexpr bool is_character<char32_t> = true;
+// A pointer to characters: some string's c_str().
+template <class Given, class T = std::remove_cvref_t<Given>>
 inline constexpr bool points_to_text =
-    std::is_pointer_v<T> && std::is_same_v<std::remove_cv_t<std::remove_pointer_t<T>>, char> &&
-    !(std::is_array_v<std::remove_reference_t<Given>> &&
-      std::is_const_v<std::remove_extent_t<std::remove_reference_t<Given>>>);
+    std::is_pointer_v<T> && is_character<std::remove_cv_t<std::remove_pointer_t<T>>>;
 template <class T>
 inline constexpr bool of_the_loop =
     is_task<T> || std::is_same_v<T, io::cancel_token> || std::is_same_v<T, exec::executor*>;

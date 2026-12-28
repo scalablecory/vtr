@@ -94,7 +94,10 @@ public:
 
     // Any thread, any time; it cannot fail. Rings before one wait wake it once.
     void ring() noexcept {
-      rung_.store(true, std::memory_order_release);
+      // An exchange, not a store: of two threads that ring before one wait, the loop's take()
+      // reads the second's word, and it is to see what the first one wrote too. A store would
+      // end the first one's release sequence.
+      (void)rung_.exchange(true, std::memory_order_acq_rel);
       on_->sleep_.wake();
     }
     // Asked when the program would sleep for good, on its thread: can a ring still bring

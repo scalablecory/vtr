@@ -204,6 +204,84 @@ TEST_CASE("sync workers: a task that throws beside a job that waits in send does
 }
 
 namespace {
+constexpr const char* waits_for_room = "run(scope.token(), work)";
+int times_said() {
+  int count = 0;
+  for (auto at = heard_lines::lines().find(waits_for_room); at != std::string::npos;
+       at = heard_lines::lines().find(waits_for_room, at + 1))
+    ++count;
+  return count;
+}
+// Three values into a box that holds two, with a stop or with none.
+task<void> sends_three(sync::workers& crew, sync::mailbox<int, 2>::sender out,
+                       std::optional<io::cancel_token> stop) {
+  const auto work = [&] {
+    for (int i = 0; i < 3 && out.send(i); ++i) {
+    }
+  };
+  if (stop)
+    (void)co_await crew.run(*stop, work);
+  else
+    co_await crew.run(work);
+}
+// Receives nothing for a while, and then all; `said` lines have come until then.
+task<void> receives_late(exec::executor& on, sync::mailbox<int, 2>& progress, int said) {
+  co_await on.sleep_for(time::milliseconds(100));
+  CHECK_EQ(times_said(), said);
+  while (co_await progress.receive()) {
+  }
+}
+task<void> one_late_round(exec::program& here, sync::workers& crew,
+                          std::optional<io::cancel_token> stop, int said) {
+  sync::mailbox<int, 2> progress(here);
+  co_await exec::with_scope([&](exec::open_scope& scope) {
+    scope.start(sends_three(crew, progress.make_sender(), stop));
+    scope.start(receives_late(here.loop(), progress, said));
+  });
+}
+task<void> sends_many(sync::workers& crew, sync::mailbox<int, 2>::sender out) {
+  co_await crew.run([&] {
+    for (int i = 0; i < 60 && out.send(i); ++i) {
+    }
+  });
+}
+// The box is full all the time, and it moves.
+task<void> takes_its_time(exec::executor& on, sync::mailbox<int, 2>& progress, int& taken) {
+  while (co_await progress.receive()) {
+    ++taken;
+    co_await on.sleep_for(time::milliseconds(10));
+  }
+}
+} // namespace
+
+TEST_CASE("sync workers: a job that waits long for room, and cannot be stopped, says why") {
+  const heard_lines heard(time::milliseconds(20));
+  exec::run([](exec::program& here) -> task<void> {
+    sync::workers crew(here);
+    io::cancel_source stop;
+    co_await one_late_round(here, crew, stop.token(), 0);
+    co_await one_late_round(here, crew, std::nullopt, 1);
+    CHECK(heard_lines::has("sync_workers_test.cpp:"));          // the place of the box
+    co_await one_late_round(here, crew, io::cancel_token(), 2); // nobody can stop this one
+  });
+}
+
+TEST_CASE("sync workers: a job that finds room in time says nothing") {
+  const heard_lines heard(time::milliseconds(400));
+  exec::run([](exec::program& here) -> task<void> {
+    sync::workers crew(here);
+    sync::mailbox<int, 2> progress(here);
+    int count = 0;
+    co_await exec::with_scope([&](exec::open_scope& scope) {
+      scope.start(sends_many(crew, progress.make_sender()));
+      scope.start(takes_its_time(here.loop(), progress, count));
+    });
+    CHECK_EQ(count, 60);
+  });
+  CHECK_EQ(times_said(), 0);
+}
+
+namespace {
 // Tells when it is destroyed, and where.
 struct tracked {
   std::thread::id* last;

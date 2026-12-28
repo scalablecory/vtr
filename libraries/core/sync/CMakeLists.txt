@@ -38,7 +38,7 @@ if(TARGET sync_workers_test AND VTR_COMPILE_TESTS)
     "the function captures nothing"
     "only point to"
     "only point to"
-    "a char pointer"
+    "a pointer to text"
     "belong to the loop"
     "takes them by value"
     "unused-result|nodiscard"
@@ -46,8 +46,15 @@ if(TARGET sync_workers_test AND VTR_COMPILE_TESTS)
     "deleted|use of deleted function|call to implicitly-deleted|no matching"
     "another thread cannot wake this machine"
     "another thread cannot wake this"
-    "the work takes the sender")
-  foreach(n RANGE 17)
+    "the work takes the sender"
+    "Pass a std::array"
+    "Pass a std::array"
+    "a pointer to text"
+    "an error of its own"
+    "an error of its own"
+    "exec::program& here"
+    "exec::program& here")
+  foreach(n RANGE 24)
     add_test(NAME sync_threads_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -Wall
       -Werror -c -o ${CMAKE_CURRENT_BINARY_DIR}/sync_threads_refused_${n}.o -DVTR_CASE=${n}
       @${threads_flags} ${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_threads_refused.cpp)
@@ -118,4 +125,18 @@ vtr_example(NAME sync_phone SOURCES examples/sync_phone.cpp DEPS sync simulation
   OUTPUT examples/sync_phone.out FOOTPRINT sync)
 vtr_example(NAME sync_levels SOURCES examples/sync_levels.cpp DEPS sync
   OUTPUT examples/sync_levels.out)
+# Real threads: a keyboard, a folder of photos, a drive that does not answer.
+vtr_example(NAME sync_kitchen SOURCES examples/sync_kitchen.cpp examples/kitchen.hpp DEPS sync
+  OUTPUT examples/sync_kitchen.out DRIVER examples/sync_kitchen.py)
+vtr_example(NAME sync_kitchen_test SOURCES examples/sync_kitchen_test.cpp examples/kitchen.hpp
+  DEPS sync simulation OUTPUT examples/sync_kitchen_test.out)
+if(WIN32) # their scripts make a link and a named pipe, which a user there cannot
+  vtr_example(NAME sync_twins SOURCES examples/sync_twins.cpp DEPS sync crypto)
+  vtr_example(NAME sync_drive SOURCES examples/sync_drive.cpp DEPS sync)
+else()
+  vtr_example(NAME sync_twins SOURCES examples/sync_twins.cpp DEPS sync crypto
+    OUTPUT examples/sync_twins.out DRIVER examples/sync_twins.py)
+  vtr_example(NAME sync_drive SOURCES examples/sync_drive.cpp DEPS sync
+    OUTPUT examples/sync_drive.out DRIVER examples/sync_drive.py)
+endif()
 vtr_benchmark(NAME sync_bench SOURCES benchmarks/sync_bench.cpp DEPS sync)

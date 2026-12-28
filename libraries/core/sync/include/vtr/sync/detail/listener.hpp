@@ -7,6 +7,7 @@
 values through sync::mpsc_ring and sync::wake_flag (vtr/sync/rings.hpp)"
 #endif
 
+#include <concepts>
 #include <type_traits>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
@@ -39,7 +40,11 @@ namespace detail {
 
 template <class Here>
 exec::executor& loop_of(Here& here) noexcept {
-  static_assert(wakeable_loop<Here>,
+  static_assert(!std::is_same_v<Here, exec::executor>,
+                "sync: another thread cannot wake an executor alone. In exec::run name the type, "
+                "[](exec::program& here): with auto& it is an executor. Otherwise give the ring "
+                "or port that the loop sleeps in too");
+  static_assert(wakeable_loop<Here> || std::is_same_v<Here, exec::executor>,
                 "sync: another thread cannot wake this. Give an exec::program, the network of "
                 "net::run, or an executor and its ring or port, with vtr/uring/doorbell.hpp or "
                 "vtr/iocp/doorbell.hpp included");

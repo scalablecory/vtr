@@ -17,6 +17,11 @@
 //                                      waited for, and may look at a sync::stop_asked
 //   run_with_copies(stop, f, args...)  for a time limit: a stop ends the wait at once
 //
+// A job that sends into a sync::mailbox is given a stop, that of the scope in which its task
+// runs: run(scope.token(), work). When the task that receives has failed, nobody makes room
+// any more, and only a stop lets such a job go. Without one the program hangs there; after
+// three seconds a line on the standard error says so.
+//
 // A job that runs cannot be ended. When its task or the crew goes, the loop stands still until
 // the job is over, and a line on the standard error says so after three seconds.
 //
@@ -75,6 +80,7 @@ public:
   template <class Work>
   run_awaiter<Work, true> run(io::cancel_token stop, Work work) {
     checked<Work>();
+    error_fits<typename detail::job_traits<Work&>::type>();
     return {crew_, stop, std::move(work)};
   }
 
@@ -103,10 +109,13 @@ public:
                   "workers::run_with_copies: a string_view, a span and a std::ref only point to "
                   "what may be gone when a stop left the job behind. Pass a std::string, a "
                   "std::vector or the object itself");
+    static_assert(!(detail::is_array<Given> || ...),
+                  "workers::run_with_copies: of an array, a text in quotes too, only the address "
+                  "would be copied. Pass a std::array, a std::vector or a std::string");
     static_assert(!(detail::points_to_text<Given> || ...),
-                  "workers::run_with_copies: a char pointer, as from c_str(), points to what may "
-                  "be gone when a stop left the job behind. Pass a std::string, and call c_str() "
-                  "in the function");
+                  "workers::run_with_copies: a pointer to text, as from c_str(), points to what "
+                  "may be gone when a stop left the job behind. Pass a std::string, and call "
+                  "c_str() in the function");
     static_assert(!(detail::of_the_loop<std::decay_t<Given>> || ...),
                   "workers::run_with_copies: a task, a cancel_token and an executor belong to the "
                   "loop. For a stop, let the function take a sync::stop_asked first");
@@ -114,6 +123,7 @@ public:
     static_assert(job::traits::calls,
                   "workers::run_with_copies: the function cannot be called with copies of these "
                   "arguments. It takes them by value or as const&");
+    error_fits<typename job::given>();
     return {crew_, stop, new job(std::move(function), std::forward<Given>(arguments)...)};
   }
 
@@ -122,6 +132,13 @@ private:
   static consteval void checked() {
     static_assert(detail::job_traits<Work&>::calls,
                   "workers::run takes something to call: run([&] { return shrink(photo); })");
+  }
+  template <class Given>
+  static consteval void error_fits() {
+    static_assert(!detail::own_error<Given>,
+                  "sync::workers: this job gives a std::expected with an error of its own, and a "
+                  "stop gives an io::error, so that the answer would hold one expected in another. "
+                  "Let the job throw, or give an io::result");
   }
   static void heard(void* me) noexcept { static_cast<workers*>(me)->crew_.heard(); }
   static bool can_ring(void* me) noexcept { return static_cast<workers*>(me)->crew_.can_ring(); }
@@ -151,6 +168,7 @@ public:
   void await_suspend(std::coroutine_handle<> waiter) noexcept {
     node_.handle = waiter;
     this->wakes = &node_;
+    this->can_stop = stop_.can_be_canceled();
     this->call = [](detail::job& mine) noexcept {
       auto& self = static_cast<run_awaiter&>(mine);
       self.outcome_.fill([&self] {

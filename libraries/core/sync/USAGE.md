@@ -7,8 +7,9 @@ the thread that everything runs on. With `vtr::sync` the task that has to wait s
 aside, and the others go on.
 
 This is for a program written with `vtr::task` on the
-[executor](../../io/executor/USAGE.md). Its [rings](#hand-something-to-another-thread) are
-for any two threads.
+[executor](../../io/executor/USAGE.md). It also brings in work that has to be done on
+[another thread](#listen-to-a-thread-that-waits-for-someone-else), and its
+[rings](#between-two-threads-without-a-loop) are for any two threads.
 
 Between two `co_await`s nothing else runs on your thread, so data that you only touch
 there needs none of this.
@@ -186,10 +187,213 @@ report tickets map
 The lock ends with `mine`, as a turn does, and needs a name for the same reason. Those who
 wait get it in the order they came.
 
-## Hand something to another thread
+## Listen to a thread that waits for someone else
 
-All of the above is for one thread, and has no locks inside. Between two threads, or two
-cores without an operating system, use the rings in `<vtr/sync/rings.hpp>`. Here a sound
+Some calls stop the thread they are on until something happens outside: a person types a
+line, a sensor's library has a reading. On your one thread everything else would stand
+still with it. A `sync::mailbox` gives such a call a thread of its own, and your tasks
+await what it sends. This kitchen timer watches many dishes and reads the keyboard:
+
+<!-- example: examples/kitchen.hpp#kitchen -->
+```cpp
+struct dish {
+  std::string name;
+  int seconds;
+};
+using orders = sync::mailbox<dish>;
+
+task<void> cook(exec::executor& clock, dish on_stove) {
+  co_await clock.sleep_for(time::seconds(on_stove.seconds));
+  std::printf("%s: ready\n", on_stove.name.c_str());
+}
+
+task<void> take_orders(exec::executor& clock, orders& typed, exec::open_scope& stove) {
+  while (auto next = co_await typed.receive()) // empty when the thread is done
+    stove.start(cook(clock, std::move(*next)));
+}
+
+inline task<void> kitchen(exec::executor& clock, orders& typed) {
+  co_await exec::with_scope(
+      [&](exec::open_scope& stove) { return take_orders(clock, typed, stove); });
+}
+```
+
+`receive` waits for the next dish without holding the others up. The thread's half is an
+ordinary function that may block as long as it likes:
+
+<!-- example: examples/sync_kitchen.cpp#thread -->
+```cpp
+void read_keyboard(orders::sender& out) {
+  for (std::string line; std::getline(std::cin, line);) { // waits for a person
+    dish next{};
+    if (!(std::istringstream(line) >> next.name >> next.seconds))
+      std::cerr << "a dish and its seconds, please: tea 180\n";
+    else if (!out.send(next))
+      return; // nobody listens any more
+  }
+}
+
+task<void> start(exec::program& here) {
+  orders typed(here);
+  typed.start(read_keyboard); // on a thread of its own
+  co_await kitchen(here.loop(), typed);
+}
+
+int main() { exec::run(start); }
+```
+
+<!-- output: examples/sync_kitchen.out -->
+```text
+> tea 2
+> egg
+a dish and its seconds, please: tea 180
+> egg 1
+egg: ready
+tea: ready
+```
+
+`exec::program` is what an ordinary program runs on, and another thread can wake it. In a
+program with a network, give the box that: `orders typed(net);` in what `net::run` starts.
+Include `<vtr/sync/mailbox.hpp>` and `<vtr/exec/program.hpp>`.
+
+- **The end.** When the thread returns, `receive` first gives what is left and then an
+  empty `optional`, so the loop ends. When the box goes first, `send` says `false`, and
+  the thread should return: the box waits for it.
+- **An exception** that leaves the thread's function comes out of `receive`, after all
+  that it had sent.
+- **A full box** has 64 values, or the number you give: `sync::mailbox<dish, 8>`. `send`
+  waits for room. `try_send` never waits and says `full`, for a thread that must not stop.
+- **More threads** may send to the same box: call `start` once for each.
+
+**A call that never returns holds your program at its end.** Nothing can break off a
+`getline` for which nobody types, nor a read from a sensor that says nothing. If the task
+above failed, the program would end only with the next dish typed. After three seconds a
+line on the standard error says where it hangs. Where the library has a time limit for the
+call, set one and ask `out.closed()` after each.
+
+A thread that you did not start, a sound driver's for example, gets a sender from you. Make
+it where the box is and hand it over:
+`driver.on_block([out = box.make_sender()](auto& block) { (void)out.try_send(loudness(block)); });`
+The sender lives in the thread's function here, and goes with it. If you keep it in a
+variable of your task and let the thread use it from there, the box never learns that the
+thread is done, and `receive` waits for ever.
+
+## Let another thread do the work
+
+The other way round: you want one answer, and it takes long. `sync::workers` has threads
+of its own, and `co_await crew.run(work)` gives what `work` returned. Here four of them
+read your photos and find those that you have twice:
+
+<!-- example: examples/sync_twins.cpp#twins -->
+```cpp
+// Reads the whole file, which takes as long as the disk needs.
+crypto::sha256::digest fingerprint(const files::path& file) {
+  std::ifstream in(file, std::ios::binary);
+  if (!in)
+    throw std::runtime_error("cannot be read");
+  crypto::sha256 all;
+  std::vector<char> piece(1 << 16);
+  while (in.read(piece.data(), std::ssize(piece)), in.gcount() > 0)
+    all.update(std::as_bytes(std::span(piece).first(static_cast<std::size_t>(in.gcount()))));
+  return all.finish();
+}
+
+struct search {
+  sync::workers readers;
+  std::map<crypto::sha256::digest, std::string> seen{};
+};
+
+task<void> look_at(search& here, files::path file) {
+  const std::string name = file.filename().string();
+  try {
+    const auto print = co_await here.readers.run([&] { return fingerprint(file); });
+    const auto [first, is_new] = here.seen.try_emplace(print, name); // on the loop: no lock
+    if (!is_new)
+      std::printf("%s is %s once more\n", name.c_str(), first->second.c_str());
+  } catch (const std::exception& failure) {
+    std::printf("%s: %s\n", name.c_str(), failure.what());
+  }
+}
+
+task<void> look_through(exec::program& loop, files::path folder) {
+  search here{sync::workers(loop, 4)}; // four files at a time
+  co_await exec::with_scope([&](exec::open_scope& all) {
+    for (const auto& entry : files::directory_iterator(folder))
+      if (!entry.is_directory())
+        all.start(look_at(here, entry.path()));
+  });
+  std::printf("%zu different files\n", here.seen.size());
+}
+```
+
+A folder with a photo that is there twice, and a link that leads nowhere:
+
+<!-- output: examples/sync_twins.out -->
+```text
+beach-copy.jpg is beach.jpg once more
+old.jpg: cannot be read
+3 different files
+```
+
+`run` waits until the work is over, whatever happens, so the lambda may use the variables
+around it. What it throws comes out of the `co_await`. The map needs no lock, because
+`look_at` goes on where it began, on the one thread that all your tasks share. Between the
+braces of the lambda it is the other way: touch nothing there that another task may be
+using.
+
+With one thread, `sync::workers crew(loop);`, the work is done in order, one at a time.
+That is what a library wants that is not made for threads.
+
+**Give up after a while.** A call that you want to leave behind must not use your
+variables, so `run_with_copies` takes a function and copies what you give it:
+
+<!-- example: examples/sync_drive.cpp#drive -->
+```cpp
+std::string first_line(std::string file) {
+  std::ifstream in(file); // a network drive that is gone can take minutes here
+  std::string line;
+  if (!std::getline(in, line))
+    throw std::runtime_error("there is nothing to read");
+  return line;
+}
+
+task<void> show(exec::program& here, std::string file) {
+  sync::workers reader(here);
+  const auto line = co_await io::within(
+      here.loop(), 2_s, [&](auto stop) { return reader.run_with_copies(stop, first_line, file); });
+  std::puts(line ? line->c_str() : "the drive does not answer");
+} // waits here for a read that is still under way
+```
+
+<!-- output: examples/sync_drive.out -->
+```text
+$ sync_drive letter.txt
+Dear Ada,
+$ sync_drive gone.txt
+the drive does not answer
+vtr: the end of sync::workers (sync_drive.cpp:23) waits for a thread that is still at work, 3.0 seconds now, and the loop stands still meanwhile
+```
+
+The answer came after two seconds. But the read itself still hung, and a thread cannot be
+ended from outside, so the crew waited for it at its brace. A call that hangs also keeps
+its thread, and with one thread everybody behind it waits.
+
+| | What the work may use | What a time limit does | What it costs |
+|---|---|---|---|
+| `run(work)` | your variables | nothing: it takes no token | no allocation |
+| `run(stop, work)` | your variables | takes work out of the line that has not begun. Work that has begun is waited for; it can look at the `sync::stop_asked` that it may take | no allocation |
+| `run_with_copies(stop, f, ...)` | only its copies of what you pass | ends the wait at once. The call goes on alone, and its answer is dropped | one allocation, and the copies |
+
+**Work that sends to a mailbox needs a token**, that of its scope:
+`crew.run(tasks.token(), work)`. A `send` waits while the box is full. If the task that
+receives has failed, nobody makes room any more, and only the token lets the work go: its
+`send` then says `false`. With a plain `run(work)` the program hangs there, and after
+three seconds a line on the standard error tells you so.
+
+## Between two threads without a loop
+
+If neither side is a task, or there is no operating system but two cores, use the rings in
+`<vtr/sync/rings.hpp>`. Here a sound
 thread tells a display how loud it is. It must never wait, so when the display is behind,
 it leaves a level out:
 
@@ -321,9 +525,9 @@ warn when you drop its answer.
   But a turn gives its place back to the semaphore, which has to be there still, and
   nothing notices when it is not. So let the scope that holds the tasks end first, as in
   all the programs here.
-- **It is used from another thread or an interrupt handler.** Nothing notices, and the
-  queues break. Use a ring for the one, and for the other `exec::interrupt_source`, the
-  executor's way from a handler to a task.
+- **A semaphore, event, mutex or channel is used from another thread or an interrupt
+  handler.** Nothing notices, and the queues break. Use a mailbox for the one, and for the
+  other `exec::interrupt_source`, the executor's way from a handler to a task.
 
 ## Testing your program
 
@@ -374,6 +578,41 @@ A few come out right without the lock too, which is why one try is no test. A te
 which tasks wait for each other ends with
 `nothing can happen any more in the simulated world`. The world cannot say which tasks
 those are: look for the guard or turn that is held too long.
+
+A program with other threads is tested the same way. In a simulated world there are none:
+`run` does its work on the spot, and a task plays the thread that sends. This is the
+kitchen timer from above with a roast of three hours:
+
+<!-- example: examples/sync_kitchen_test.cpp#test -->
+```cpp
+task<void> a_cook_types(exec::executor& clock, orders::sender out) {
+  (void)out.try_send(dish{"roast", 3 * 60 * 60});
+  co_await clock.sleep_for(2_h);
+  (void)out.try_send(dish{"potatoes", 30 * 60});
+} // `out` ends: no more will come
+
+task<void> evening(exec::executor& clock, sim::world& world) {
+  orders typed(clock, world);
+  clock.spawn(a_cook_types(clock, typed.make_sender()));
+  co_await kitchen(clock, typed);
+  std::printf("after %d minutes\n", static_cast<int>(clock.now().ns / 60'000'000'000));
+}
+
+int main() {
+  sim::world world;
+  exec::run(world, [&](exec::executor& clock) { return evening(clock, world); });
+}
+```
+
+<!-- output: examples/sync_kitchen_test.out -->
+```text
+potatoes: ready
+roast: ready
+after 180 minutes
+```
+
+Include `<vtr/sim/doorbell.hpp>` for it. What races between real threads such a test
+cannot find: build your program once with `-fsanitize=thread` and let it run.
 
 ## Where it stands
 

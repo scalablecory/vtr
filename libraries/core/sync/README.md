@@ -1,18 +1,24 @@
 # sync
 
-Status: preview (0.4.0). Decisions 0016, 0029, 0252.
+Status: preview (0.4.0). Decisions 0016, 0029, 0252, 0283.
 
 Names: target `vtr::sync`, include `<vtr/sync/...>`, namespace `vtr::sync`.
 
-How coroutines on one executor wait for each other, and how cores hand messages to one
-another. The first never blocks a thread and has no atomics; the second is a header of its
-own, which only a program with several cores or threads includes. Header-only and
-freestanding; it allocates nothing.
+How coroutines on one executor wait for each other, for other threads and for work done on
+them, and how cores hand messages to one another. The first never blocks a thread and has
+no atomics; each of the others is a header of its own, which only a program with several
+cores or threads includes. Header-only, freestanding and without an allocation, but for
+the mailbox and the workers, which need a system with threads.
 [USAGE.md](USAGE.md) shows it in use.
 
 - `event`, `semaphore`, `mutex` (which may be held across `co_await`) and a bounded
   `channel<T, N>`, each first come, first served. A `semaphore::turn` and a `mutex::guard`
   give back what was taken, and every wait can be called off.
+- `mailbox<T, N>`: a task awaits what other threads send, and what they threw. The box
+  starts the threads, or gives a `sender` to one that is there already.
+- `workers`: `co_await crew.run(work)` does the work on another thread and brings back its
+  answer or what it threw; with a token it is taken out of the line, and
+  `run_with_copies` lets a time limit leave it behind.
 - `spsc_ring<T, N>` and `mpsc_ring<T, N>`: bounded rings from one core, or from several,
   to one. `try_push` fails when full and `drain` takes a batch; values are moved through,
   a lease included. `mpsc_ring::try_push_with` writes a large value straight into its
@@ -21,14 +27,18 @@ freestanding; it allocates nothing.
   and the ring empty. Below it `wake_flag`, for a consumer that is no thread: it goes to
   sleep without missing a message, and is rung once for each sleep.
 
-API: `vtr/sync/sync.hpp`, `vtr/sync/rings.hpp`. Each header's comments are the reference;
-the second states the order of the memory operations and the progress of each ring.
+API: `vtr/sync/sync.hpp`, `vtr/sync/mailbox.hpp`, `vtr/sync/workers.hpp`,
+`vtr/sync/rings.hpp`. Each header's comments are the reference; the last states the order
+of the memory operations and the progress of each ring.
 
 Examples: `examples/sync_example.cpp` (two downloads at a time),
 `examples/sync_scanner.cpp` (a scanner and a slower disk), `examples/sync_printer.cpp`
 (one document at a time), `examples/sync_phone.cpp` (someone stops waiting),
-`examples/sync_levels.cpp` (two threads) and `examples/sync_printer_test.cpp` (a test over
-a thousand seeds).
+`examples/sync_kitchen.cpp` (a keyboard and many timers), `examples/sync_twins.cpp`
+(photos read on four threads), `examples/sync_drive.cpp` (a drive that does not answer),
+`examples/sync_levels.cpp` (two threads), `examples/sync_printer_test.cpp` (a test over a
+thousand seeds) and `examples/sync_kitchen_test.cpp` (a program with threads, tested
+without them).
 
 Untrusted input: none.
 Footprint gate: `sync_footprint`.
@@ -46,6 +56,7 @@ Footprint gate: `sync_footprint`.
 - `include/vtr/sync/detail/threads.hpp`, `src/threads.cpp`: the threads of a box and of a
   crew, their end, and the line that says why an end waits.
 - `examples/printer.hpp`: the shared printer of two of the examples.
+- `examples/kitchen.hpp`: the kitchen timer, for its program and its test.
 
 ## Ownership, cancellation, allocation
 
@@ -67,15 +78,34 @@ canceled `take` or `lock` gives a turn or guard that is `false`. What comes firs
 a wait that was granted and then canceled succeeds, and one canceled first says
 `canceled`, also if an event is set before it runs.
 
+A `mailbox` and its senders share one block of memory, which goes with the last of them:
+a sender that outlives its box says `closed`. A box ends its threads by saying so, and
+waits for them; the values that are left it destroys on the loop's thread. A stop of
+`receive` counts before values that are there, unlike a channel's, since a thread does not
+hear it and could go on filling the box; the values stay for the next `receive`. A job
+that `run` has begun may use the frame of the task that waits, so the task's end, a stop's
+too, waits for the job. One of `run_with_copies` owns what it uses and is left behind; the
+crew waits for it at its own end. One wait at a time: a second task in `receive`, and a
+box or crew that goes while a task waits for it, panic.
+
 ### Errors
 
-Nothing throws. A wait that was called off returns `error::canceled`, and so does a send;
-a send to a closed channel returns `error::closed`. `try_send` returns `sent`, `full` or
-`closed`. Both move from the value only when it was sent: `send(v)` of a variable leaves
-it there, and the value of `send(T(...))` goes with the statement. A receive returns
-`nullopt` when canceled, and when the channel is closed and empty. A channel's values have
-a `noexcept` move, or it does not compile: a value is moved after its receiver was chosen.
-Destroying a primitive that a task waits on panics, and so does destroying a locked mutex.
+Making a `mailbox` or `workers`, `start` and `make_sender` throw `out_of_space`
+(`no_space`) when the system has no thread or memory left, `std::bad_alloc`, and what the
+doorbell of the ring or port throws; what had begun is taken back. `receive` throws what a
+thread of the box threw, and can be called again. `run` and `run_with_copies` throw what
+the work threw, and the second `std::bad_alloc`. A failure that nobody received when the
+box goes is a line on the standard error; that of a job which was left behind is dropped.
+A `receive` that was called off is empty, and a `run` says `canceled`.
+
+Nothing else throws. A wait that was called off returns `error::canceled`, and so does a
+send; a send to a closed channel returns `error::closed`. `try_send` returns `sent`,
+`full` or `closed`. Both move from the value only when it was sent: `send(v)` of a
+variable leaves it there, and the value of `send(T(...))` goes with the statement. A
+receive returns `nullopt` when canceled, and when the channel is closed and empty. A
+channel's values have a `noexcept` move, or it does not compile: a value is moved after
+its receiver was chosen. Destroying a primitive that a task waits on panics, and so does
+destroying a locked mutex.
 
 ### Concurrency
 
@@ -86,12 +116,22 @@ the woken waiter before it runs, so a later caller (`try_acquire`, `try_send`,
 `try_receive` or a new awaiter) cannot take them: a woken waiter always gets what it was
 woken for, and waiters are served in arrival order.
 
+All of a `mailbox` and of `workers` belongs to the thread of the loop. A `sender` belongs
+to the thread that it was given to, and `stop_asked` to the job. The threads that they
+start block the signals which the thread that made them blocks, as with `std::thread`.
+
 ## Limits and frames
 
 A `channel<T, N>` holds N values, and a ring N, a power of two. Waiters have no limit.
 There are no coroutines: waits are awaiters, which lie in the frame that awaits them: 88
 bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 120 for
 `send` and 104 for `receive`, on 64-bit Linux.
+
+A `mailbox<T, N>` holds N values, 64 without a number, and N is a power of two. It
+allocates when it is made, for an `int` 1216 bytes and one coroutine frame, and for each
+thread that it starts; for a value nothing. Its `receive` takes 72 bytes in the frame that
+awaits, a `run` 144 around a lambda with one reference. Jobs wait in line without a limit,
+each in the frame of its task. `run_with_copies` allocates once.
 
 ## Known hazards
 
@@ -120,7 +160,6 @@ bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 
   the guard lies in the awaiter, which is what makes GCC warn about the other.
 - **A semaphore must outlive the units taken from it.** A turn that ends, or a
   `release()`, after the semaphore was destroyed writes to freed memory; nothing notices.
-
 - **A thread that blocks for good holds the program at its end.** A box waits for the
   threads that it started, and a crew for its jobs. Nothing can end a call that hangs in
   somebody's library, a read from a sensor that says nothing among them; after three
@@ -130,6 +169,17 @@ bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 
   whoever calls when a value is taken gets the place: beside a thread that calls `try_send`
   in a loop, one in `send` got 3,491 values into a box of four in a second and the other
   12.8 million.
+- **A job without a stop can wait in `send` for ever.** When the task that receives has
+  failed and the box is full, a job that `run(work)` began waits for room, and its task
+  and the scope with it. After three seconds a line on the standard error names the box.
+  `run(scope.token(), work)` lets the job go.
+- **A sender that stays in a task keeps its box open.** `receive` gives its end when the
+  last sender has gone, so a thread that uses a variable of the task by reference ends
+  unnoticed. Move the sender into the thread.
+- **A signal can interrupt a call on one of our threads** (Linux). A handler runs on any
+  thread that does not block the signal, and a `poll` or `read` of a library there may
+  return `EINTR`, which some libraries take for a failure. A program that has handlers
+  blocks their signals before it makes the box or the crew.
 
 ## Not supported
 
@@ -157,6 +207,13 @@ bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 
   real threads, and under TSan on linux-tsan.
 - `sync_model_test` (6 cases): the checker itself finds a lost update and a deadlock, its
   search ends when threads wait in a loop, and it refuses a scenario it cannot replay.
+- `sync_mailbox_test` (16 cases) and `sync_workers_test` (17 cases): each end, stop and
+  failure of a box and of a crew at each moment, with real threads, also under TSan.
+- `sync_mail_model_test` (6 cases, three shards): the block that a box shares with two
+  senders, in every schedule with up to 2 preemptions, also under TSO.
+- `sync_machines_test` (5 cases): both on each thing that a loop sleeps in, the simulated
+  ones too. `sync_no_thread_test` (3 cases): a system without a thread left.
+- `sync_threads_refused_0` to `_24`: what is written wrongly does not compile, and why.
 - The examples' output, compared line for line.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
@@ -190,3 +247,17 @@ per-core counters next to the fields other cores write measured no difference (o
 cores write those only when they send a message), so they are not padded.
 
 The 2026-12-07 numbers (5.2 and 2.7, load 4.2 to 6.6) were within noise of these.
+
+2026-12-28, AMD Ryzen 9 5950X under WSL2 (32 hardware threads, not pinned), clang 20
+optimized (linux-clang), median of 5 in one run, not under the machine lock, at a 1-minute
+load average of 6.6; so only their size counts:
+
+| Benchmark | ns/op |
+|---|---|
+| mailbox `try_send` and `receive`, one thread | 23 |
+| mailbox `send` and `receive`, two threads, per value (a box of 1024) | 183 |
+| workers `run` of nothing, there and back | 28,700 |
+| mailbox made and destroyed | 113 |
+
+A `run` costs two wake-ups of a sleeping thread, so it is for work that takes a
+millisecond, not a microsecond.

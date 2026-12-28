@@ -15,6 +15,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `mpsc_ring::full`, `pushed` and `taken`.
 - Known hazard (README): A thread that blocks for good holds the program at its end.
 - Known hazard (README): A `try_send` that never rests keeps a `send` waiting.
+- Known hazard (README): A job without a stop can wait in `send` for ever.
+- Known hazard (README): A sender that stays in a task keeps its box open.
+- Known hazard (README): A signal can interrupt a call on one of our threads.
 - Fixed: with `VTR_ASYNC_FRAMES` a dropped `co_await m.lock()`, `s.take()` or `c.send(v)`
   warned no more: the promise's wrapper around the awaiter (coro's `async_frame.hpp`) lost
   the attribute. The three awaiters declare `warns_dropped_result`, and the wrapper carries

@@ -1,6 +1,5 @@
 // A system that has no thread left for a crew or a box. This program's pthread_create, which
-// std::thread calls, refuses from a certain call on; and it counts what the threads block of
-// the signals.
+// std::thread calls, refuses from a certain call on. And which signals our threads block.
 #include <atomic>
 #include <cerrno>
 #include <csignal>
@@ -66,16 +65,23 @@ TEST_CASE("sync no thread: a box that gets none destroys the work, and works on"
   });
 }
 
-TEST_CASE("sync no thread: a thread of ours takes no signal but those of a fault") {
+// A program that a job starts inherits what its thread blocks: with SIGTERM or SIGINT among
+// them it could be ended by neither kill nor Ctrl-C.
+TEST_CASE("sync no thread: a thread of ours blocks the signals that its maker blocks") {
   exec::run([](exec::program& here) -> task<void> {
-    sync::workers crew(here);
     const auto blocked = [](int which) {
       sigset_t now;
       pthread_sigmask(SIG_SETMASK, nullptr, &now);
       return sigismember(&now, which) == 1;
     };
-    CHECK(co_await crew.run([&] { return blocked(SIGINT) && blocked(SIGCHLD); }));
-    CHECK(!co_await crew.run([&] { return blocked(SIGSEGV) || blocked(SIGABRT); }));
-    CHECK(!blocked(SIGINT)); // here nothing changed
+    sigset_t one;
+    sigset_t before;
+    sigemptyset(&one);
+    sigaddset(&one, SIGUSR1);
+    pthread_sigmask(SIG_BLOCK, &one, &before);
+    sync::workers crew(here);
+    pthread_sigmask(SIG_SETMASK, &before, nullptr);
+    CHECK(co_await crew.run([&] { return blocked(SIGUSR1); }));
+    CHECK(!co_await crew.run([&] { return blocked(SIGINT) || blocked(SIGTERM); }));
   });
 }

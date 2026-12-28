@@ -1,5 +1,7 @@
 // Compiled by sync_threads_refused_N (CMakeLists.txt) with -Werror: what is written wrongly
 // with mailbox.hpp and workers.hpp does not compile, and says why. Case 0 compiles.
+#include <array>
+#include <expected>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -15,7 +17,10 @@ struct handle;
 int shrink(int size) { return size / 2; }
 int ask(const std::string& question) { return static_cast<int>(question.size()); }
 int look_at(handle* device) { return device == nullptr; }
-int read_text(const char* text) { return *text; }
+[[maybe_unused]] int read_text(const char* text) { return *text; }
+[[maybe_unused]] int first_of(const float* samples) { return static_cast<int>(*samples); }
+int total(const std::array<float, 2>& of) { return static_cast<int>(of[0] + of[1]); }
+struct shop_error {};
 [[maybe_unused]] task<int> fetch() { co_return 1; }
 struct pinned {
   pinned() = default;
@@ -29,7 +34,7 @@ task<int> uses_all(exec::program& here, sync::workers& crew, sync::mailbox<int>&
   int sum = co_await crew.run([] { return shrink(4); });
   const std::string text = "why?";
   sum += (co_await crew.run_with_copies(stop, ask, text)).value_or(0);
-  sum += (co_await crew.run_with_copies(stop, read_text, "a literal stays")).value_or(0);
+  sum += (co_await crew.run_with_copies(stop, total, std::array{1.0F, 2.0F})).value_or(0);
   sum += (co_await crew.run_with_copies(stop, look_at, nullptr)).value_or(0);
   if (!out.send(sum))
     co_return 0;
@@ -71,6 +76,32 @@ task<int> uses_all(exec::program& here, sync::workers& crew, sync::mailbox<int>&
   sync::workers other(here.loop());
 #elif VTR_CASE == 17
   box.start([] {});
+#elif VTR_CASE == 18
+  const float samples[2] = {1, 2}; // its copy would be its address
+  sum += (co_await crew.run_with_copies(stop, first_of, samples)).value_or(0);
+#elif VTR_CASE == 19
+  sum += (co_await crew.run_with_copies(stop, read_text, "a literal")).value_or(0);
+#elif VTR_CASE == 20
+  const std::wstring wide = L"why?";
+  (void)co_await crew.run_with_copies(
+      stop, [](const wchar_t* at) { return *at == L'w'; }, wide.c_str());
+#elif VTR_CASE == 21
+  // `if (answer)` would be true for a job that failed.
+  (void)co_await crew.run(
+      stop, []() -> std::expected<int, shop_error> { return std::unexpected(shop_error()); });
+#elif VTR_CASE == 22
+  (void)co_await crew.run_with_copies(
+      stop, []() -> std::expected<int, shop_error> { return std::unexpected(shop_error()); });
+#elif VTR_CASE == 23
+  exec::run([](auto& loop) -> task<void> {
+    const sync::mailbox<int> other(loop);
+    co_return;
+  });
+#elif VTR_CASE == 24
+  exec::run([](auto& loop) -> task<void> {
+    const sync::workers other(loop);
+    co_return;
+  });
 #endif
   (void)here;
   co_return sum;

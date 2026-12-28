@@ -131,16 +131,21 @@ public:
     return true;
   }
   void awake() noexcept { flag_.awake(); }
-  // The bell rang. Before the one that receives is looked at.
-  void heard() noexcept {
+  // The bell rang. Before the one that receives is looked at. True when a job that nobody can
+  // stop has begun to wait for room, since the last take.
+  bool heard() noexcept {
     heard_end_ = !has_senders();
     if (stuck_.load(std::memory_order_acquire) == 0)
-      return;
-    if (ring_.full())
+      return false;
+    if (ring_.full()) {
       owed_ = true; // the next take rings
-    else
-      let_in();
+      return never_asked_.exchange(false, std::memory_order_relaxed);
+    }
+    let_in();
+    return false;
   }
+  // Somebody has waited for room since heard(), and nothing was taken.
+  [[nodiscard]] bool still_full() const noexcept { return owed_; }
   // After this no thread uses the bell, and nobody waits for room.
   void close() noexcept {
     std::uint32_t now = ringing_.fetch_or(1, std::memory_order_acq_rel) | 1;
@@ -168,6 +173,8 @@ private:
       const std::uint32_t before = room_.load(std::memory_order_acquire);
       if (waiting.asked_to_stop())
         return false;
+      if (waiting.never_asked())
+        never_asked_.store(true, std::memory_order_relaxed);
       stuck_.store(1, std::memory_order_release);
       const send_outcome outcome = try_send(value); // room that was made before is found here
       if (outcome != send_outcome::full)
@@ -186,6 +193,7 @@ private:
       A::notify_all(ringing_);
   }
   void let_in() noexcept {
+    never_asked_.store(false, std::memory_order_relaxed);
     stuck_.store(0, std::memory_order_relaxed);
     move_room();
   }
@@ -222,6 +230,10 @@ private:
   bool had_sender_ = false;
   bool heard_end_ = true; // no sender is left, and the bell has told so; true before the first
   bool owed_ = false;     // somebody waits for room, and there was none: the next take rings
+  // The senders' again: one of those that wait for room cannot be stopped. Only a line for a
+  // person depends on it, so it is no word of the policy, whose schedules a model would have
+  // to try. It is here because there is room for it.
+  std::atomic<bool> never_asked_{false};
 };
 
 } // namespace vtr::sync::detail

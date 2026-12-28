@@ -35,6 +35,9 @@ struct standing_still {
 
 // Tells of a failure that nobody received before its box went.
 void say_unread(const std::exception_ptr& failure, place made) noexcept;
+// Tells of a job without a stop that has waited so long for room in the box that was `made`
+// there.
+void say_no_room(place made) noexcept;
 
 // While it lives, whoever asks the work of this thread to stop also calls `wake(on)`, on his
 // own thread. On a thread that a box or a crew made it is that thread's work; elsewhere nobody
@@ -46,6 +49,8 @@ public:
   wait_in_work& operator=(const wait_in_work&) = delete;
   ~wait_in_work();
   [[nodiscard]] bool asked_to_stop() const noexcept;
+  // The work is a job of a crew that nobody can ask to stop.
+  [[nodiscard]] bool never_asked() const noexcept;
 
 private:
   struct work* in_;
@@ -85,7 +90,8 @@ struct job {
   job* next = nullptr;         // in the line, or among those that are over
   struct helper* on = nullptr; // the thread that runs it
   state at = state::ours;
-  bool left = false; // nobody waits any more: it is dropped when it is over
+  bool left = false;    // nobody waits any more: it is dropped when it is over
+  bool can_stop = true; // its waiter has a stop; set before it is added
 };
 
 // The threads that do jobs. On the loop's thread, but for what its threads do.

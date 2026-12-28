@@ -36,6 +36,7 @@
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/exec/quiet_timer.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/sync/detail/listener.hpp>
 #include <vtr/sync/detail/mail.hpp>
@@ -95,8 +96,10 @@ public:
     }
     // Waits for room; false when nobody listens any more. In a job of sync::workers, and on a
     // thread that another box started, it is false too when that work is asked to stop while
-    // this box is full. The value is taken only when it is true. On the loop's own thread,
-    // which alone makes room, it panics when the box is full.
+    // this box is full. A job can be asked only when its run() was given a stop: write
+    // run(scope.token(), work), or it waits for ever once the task that receives has failed.
+    // The value is taken only when it is true. On the loop's own thread, which alone makes
+    // room, it panics when the box is full.
     [[nodiscard]] bool send(T& value) const noexcept { return shared().send(value); }
     [[nodiscard]] bool send(T&& value) const noexcept { return shared().send(value); }
     // A copy, of a value that stays with the caller.
@@ -126,6 +129,9 @@ public:
   };
 
   // On the thread of the box, before the thread that gets it begins; on another it panics.
+  // Move it into the thread: [out = box.make_sender()] { ... }. One that stays here, and that
+  // the thread uses by reference, keeps the box open: receive() then waits for ever when the
+  // thread is done.
   [[nodiscard]] sender make_sender() noexcept {
     at_home();
     return sender(*mail_);
@@ -252,12 +258,22 @@ private:
   }
   static void heard(void* me) noexcept {
     auto& self = *static_cast<mailbox*>(me);
-    self.mail_->heard();
+    if (self.mail_->heard() && !self.told_full_)
+      self.full_.arm(self.ex_->now() + detail::when_standing_still().after);
+    else if (!self.mail_->still_full())
+      self.full_.disarm();
     receive_awaiter* waits = self.receiving_;
     if (waits != nullptr && !waits->node_.queued() && self.mail_->sleep())
       self.ex_->post(waits->node_);
   }
   static bool can_ring(void* me) noexcept { return static_cast<mailbox*>(me)->mail_->can_ring(); }
+  static void full_for_long(void* me) noexcept {
+    auto& self = *static_cast<mailbox*>(me);
+    if (!self.mail_->still_full()) // room was made, and the bell has not told so yet
+      return;
+    self.told_full_ = true;
+    detail::say_no_room(self.made_);
+  }
   // The box's share of the block.
   struct share {
     mail* held = new mail;
@@ -274,6 +290,8 @@ private:
   share mail_;
   detail::listener ear_;
   receive_awaiter* receiving_ = nullptr; // the one that waits, or was woken and has not run
+  bool told_full_ = false;               // the line of full_ has gone out, once for each box
+  exec::quiet_timer full_{*ex_, this, &full_for_long}; // since a job without a stop waits
   detail::thread_group threads_;
 };
 

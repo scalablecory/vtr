@@ -179,8 +179,9 @@ in the box for the next `receive`.
   when the box is full.
 - **8. Whoever stands still says so.** When the end of a box or a crew, or the end of a
   task whose job runs, has waited three seconds for a thread, one line on the standard
-  error names the file and line where the box or crew was made. It is in the source file
-  that only programs with threads link.
+  error names the file and line where the box or crew was made. So does a job without a
+  stop that has waited as long in `send`, once for each box. The text is in the source
+  file that only programs with threads link.
 - **9. A program that takes neither** gets no byte: two headers of their own, and the code
   that starts threads in a source file that an image does not build. In an image the
   headers are an `#error` that names the rings.
@@ -224,18 +225,18 @@ waiting senders with one test of a plain `bool`.
 
 ### Where it allocates, and how large
 
-Bytes on 64-bit Linux, from the prototype with GCC 14 `-O2`; an empty `task<int>` there
-has a frame of 120.
+Bytes on 64-bit Linux, of the library with GCC 14.
 
-| | allocates | in the frame that awaits | the whole frame |
-|---|---|---|---|
-| `box.receive()` of 8 bytes | nothing | 72 | 240 |
-| `crew.run(work)`, a reference in, an `int` out | nothing | 104 | 264 |
-| `crew.run(stop, work)` | nothing | 104 | 288 |
-| `sender::try_send`, `send` | nothing | | |
-| `mailbox<level, 64>` | when made: the shared block (1216) and one frame | 72 | |
-| `workers` | when made: one frame, its state, the threads' stacks | | |
-| `box.start` | the thread | | |
+| | allocates | in the frame that has it |
+|---|---|---|
+| `box.receive()` of an `int` | nothing | 72 |
+| `crew.run(work)`, a reference in, an `int` out | nothing | 144 |
+| `crew.run(stop, work)` | nothing | 144 |
+| `crew.run_with_copies(stop, f, ...)` | the job, once | 72 |
+| `sender::try_send`, `send` | nothing | |
+| `mailbox<int, 64>` | when made: the shared block (1216) and one frame | 176 |
+| `workers` | when made: one frame, its state, the threads' stacks | 88 |
+| `box.start` | the thread | |
 
 ### When something goes wrong
 
@@ -253,7 +254,7 @@ has a frame of 120.
 | The object goes while a task waits for it | panic | panic |
 | No memory, or no thread, when made | those that began are joined, then `out_of_space` | the same |
 | The doorbell's wait is refused for want of memory | it looks again a millisecond later | the same |
-| A signal comes (Linux) | our threads block all but those of a fault, so a handler runs elsewhere and a library's `poll` is not interrupted | the same |
+| A signal comes (Linux) | our threads block what their maker blocks, as `std::thread` has it. Blocking more would be inherited by a program that a job starts, which neither Ctrl-C nor `kill` could then end. So a handler may run on one of them, and a library's `poll` there may say `EINTR` | the same |
 | `fork()` | the child has none of the threads: `exec` or `_exit` there, as after every `fork` with threads | the same |
 | A job or thread calls `exit()` | the program ends there and then: static objects are destroyed on that thread, the loop's tasks are not | the same |
 
@@ -267,8 +268,12 @@ has a frame of 120.
 | a job that gives a reference, or what cannot be moved | does not compile: "a job gives its answer by value" |
 | `crew.run(stop, work)` with a time limit | the limit ends with the job, not before. The guide's program with a limit has `run_with_copies` |
 | `crew.run_with_copies(stop, [&] { ... })` | does not compile: "the function captures nothing; pass what it uses as arguments" |
-| `crew.run_with_copies(stop, ask, &text)`, a pointer, or a `string_view` | the view does not compile. A pointer does, for a library's handle: what it points to has to outlive the crew. A `char*`, as `c_str()` gives, does not |
-| in a scope, a job that waits in `send`, started with `run(work)` | nobody can ask it to stop, so a scope whose other task throws waits until somebody empties the box. `run(scope.token(), work)` is the form for a job that sends, and the guide says so |
+| `crew.run_with_copies(stop, ask, &text)`, a pointer, or a `string_view` | the view does not compile. A pointer does, for a library's handle: what it points to has to outlive the crew. A pointer to text, as `c_str()` gives, does not |
+| `crew.run_with_copies(stop, sum, samples)`, an array of the task | does not compile: only its address would be copied. A string literal is an array too and nothing tells it from a variable, so it is refused as well. `std::array`, `std::vector` or `std::string` |
+| a job with a stop that gives `std::expected<T, own_error>` | does not compile: within the `io::result`, `if (answer)` would be true for a job that failed. It throws, or gives an `io::result` |
+| in a scope, a job that waits in `send`, started with `run(work)` | nobody can ask it to stop, so a scope whose other task throws waits until somebody empties the box. After three seconds a line on the standard error names the box and `run(scope.token(), work)`, the form for a job that sends |
+| `auto out = box.make_sender();` in the task, and a thread that uses `out` by reference | the box stays open when the thread is done, and `receive` waits for ever. Nothing notices: a sender does not know on which thread it lies. `[out = box.make_sender()]` moves it |
+| `exec::run([](auto& here) ...)` with a box | does not compile: `here` is an executor then. The message says to write `exec::program&` |
 | `workers(here, 0)` | one thread |
 | `make_sender()` on the new thread | panics, and says where to call it |
 | `receive` from a box that never got a sender | an `exec::program` panics when nothing else can happen; with a ring, a port or a network the task waits |
@@ -303,8 +308,15 @@ has a frame of 120.
 
 ## Evidence
 
-2026-12-28, Ryzen 9 5950X under WSL2, a first prototype outside the tree, GCC 14 and
-Clang 20. The sizes above and these numbers are its, not the library's:
+The library's tests are listed in `libraries/core/sync/README.md`, "Verification", and its
+speed is under "Benchmarks" there. A second reader of the built library ran stops, ends
+and destructions at random moments, 60,000 rounds under ThreadSanitizer, and found no
+fault in the hand-over. Of what the reader found, an array whose address was copied, a
+blocked signal that a child program inherited, and a job that waited in `send` without a
+word changed the design.
+
+Before that, 2026-12-28, Ryzen 9 5950X under WSL2, a first prototype outside the tree,
+GCC 14 and Clang 20. These numbers are its, not the library's:
 
 - 200,000 values through a box of 64 with `send` arrived all and in order, also under
   ThreadSanitizer; a receiver that left early ended a thread that was waiting for room; an

@@ -171,6 +171,7 @@ struct policy {
       const model::around a;
       return in_ != nullptr && in_->asked;
     }
+    [[nodiscard]] static bool never_asked() { return false; }
 
   private:
     work_of_first* in_;
