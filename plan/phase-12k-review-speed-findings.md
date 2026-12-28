@@ -470,6 +470,26 @@ instead, and 12k runs one worker.
     **Budget:** no image grows. **Given up:** link time, and more binaries to keep right.
   - **Regression guard:** the image tests and footprint gates on the new presets; the wrap
     of `__cxa_throw`, the unwinder and the memory functions are the known hazards.
+  - **Tried** (2026-12-28, the PC; Clang 20, `-flto=thin` in scratch builds):
+    - **The image: no preset.** hello_web on kvm-x86_64 is 11.3% larger, not smaller
+      (`llvm-size`'s text 1,732,330 to 1,928,889 bytes). With `-import-instr-limit` at 0,
+      5, 10 and 30 it is 2.8, 3.0, 4.0 and 1.3% smaller; those four were linked, not
+      booted.
+    - **What does not link:** `boot_smoke`. `memcpy`, `vtr_panic_handler`, `vtr_cpu_index`
+      and `std::terminate` are undefined: LTO makes calls of them after the linker has
+      searched the archives. An image needs them kept by name before LTO is tried again.
+    - **The hazards, in hello_web's linked image:** 20 calls go to the wrap of
+      `__cxa_throw`, as without LTO. `__cxa_throw` and `vtr_exception_take` become weak,
+      with one definition each. No memory function calls itself. The image boots, and
+      `hello_web_qemu` passes all but HTTP/3, skipped for want of a curl that has it; the
+      throw, unwind and interrupt images pass. Four footprint gates fail, since the
+      symbols that they require are inlined away.
+    - **The Linux process** hello_web is 16.7% smaller (2,561,203 to 2,134,694 bytes). The
+      item sets no limit for it.
+    - **`http_bench`, instructions:** parsing a browser's request head -5.1 to -7.6%, a
+      4 KiB head -2.6%, round trips -2.2 to -5.4%, the scans and chunked decoding 0.
+    - [ ] `http_bench`'s times on a quiet machine, which decide on a Linux preset: the
+          measure is the median change over all its rows, set before the run.
 
 - [ ] 14. The UDP receive of `iocp` that waits. Not from the review: found on 2026-12-24
       while `rio`'s guide was written. `hal/windows/iocp` alone.
