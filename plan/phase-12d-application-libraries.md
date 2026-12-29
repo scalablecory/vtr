@@ -3,21 +3,21 @@
 *Milestone numbers below are the ones before 2026-12-28:
 [old and new](done/README.md#the-milestones-old-numbers).*
 
-Split from phase 12 (the owner, 2026-12-13). Since 2026-12-17, when the phases were
-aligned with the milestones, it is part of M18, the rest of the libraries
-(`plan/milestones.md`, "The milestones after M4"): what hello-web (M5) takes from it,
-server-sent events and the UEFI host's lease-resolver test, moved to 12g, and its
-routing-speed, prepared-head and frame-cost items moved to 12h (M6). `web`'s routing, up
-to and including coroutine handlers, had priority (the owner, 2026-12-13) and has
-landed. `web`'s static files are the first application that uses phase 12's storage.
+The libraries an application takes besides the protocols: `compress`, `json`, `charconv`,
+`log` and what `web` still lacks. `web`'s static files are the first application that uses
+the storage libraries.
 
-The application framework's B3 order (`plan/adhoc/app-host-proposal.md`, "B3"; the
-owner placed A1, B1, B2, A2 and A3 in phase 12i, M5b, on 2026-12-23): static files with
+**Reached when** every item below is done, or closed by the lead with its reason.
+
+The order of what follows the framework's own phase, 12i
+(`plan/adhoc/app-host-proposal.md`, "B3"): static files with
 conditional and range requests, on 12i's streamed responses; compression, as a property
 of a route or group; multipart uploads, on `web::body_reader`; more than one core, a set
 per core, with a design for shared state first; WebSockets (11e), authenticated by 12i's
 filters; OpenAPI from the route types; ACME and OpenTelemetry (12b) as 12i's services;
 sessions and cross-origin rules as filters; HTTP caching last.
+
+## Items
 
 - [ ] `compress`: inflate first (a client must accept what servers send), deflate
       after, Zstandard later. It is streaming, bounded and freestanding, fuzzed, and

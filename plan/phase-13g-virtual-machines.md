@@ -12,23 +12,24 @@ part" holds up none of it.
 *Milestone numbers below are the ones before 2026-12-28:
 [old and new](done/README.md#the-milestones-old-numbers).*
 
-Until 2026-12-28 this phase was Hyper-V and Windows: M9 (the owner, 2026-12-17;
-`plan/milestones.md`, "The milestones after M4"): 13g's Hyper-V section on QEMU, 11c's
-Windows toolchain, IOCP, Registered I/O and I/O rings, then the `hyperv-x86_64`
-composition on the owner's Windows machine and the Windows VM runs. Split from phase 13b
-(the owner, 2026-12-13) as the virtual-machine targets; on 2026-12-17, when the phases
-were aligned with the milestones, its clouds section and the VM targets the cloud images
-need (decision 0036's Arm items, virtio-console, microvm) moved to phase 14 (M19), the
-Windows items came from 11c, and the owner's Windows-machine items from phase 15. The
-minimal DHCPv4 server moved to phase 12c (2026-12-14).
+Order: the Hyper-V code on a development machine (QEMU/KVM, the simulated host), then a
+Windows machine, which needs it.
 
-Order: the Hyper-V code and the Windows backends on this machine (QEMU/KVM, the
-simulated host, Wine), then the owner's Windows machine, which needs both.
+## Items
 
-## Hyper-V, ahead of the real host (moved from phase 15, 2026-12-13)
+### What M8 asks for beyond the parts (Claude, 2026-12-28)
 
-Everything about Hyper-V that a development machine can build and test is here, so the
-owner's Windows machine (the last section) only verifies it. The pinned QEMU
+- [ ] On Hyper-V, hello-web serves on every processor that the runner gives it, up to 8.
+      NetVSC and StorVSC have run there on one core only.
+- [ ] An hour under load on KVM, and one on Hyper-V: no crash, no memory that grows, no
+      dropped log records left unexplained.
+- [ ] The numbers on both, beside Linux and Windows on the same machine, from phase 12r's
+      suite, with a reason for each row that vtr loses.
+
+### Hyper-V, ahead of the real host
+
+Everything about Hyper-V that a development machine can build and test is here, so a
+Windows machine (the next section) only verifies it. The pinned QEMU
 (11.1.4, decision 0049; 13h's Q1 makes it the one every test uses) with KVM provides:
 - Hyper-V's enlightenments, through the `hv-*` CPU properties: the hypercall page, VP
   index, the reference TSC page, SynIC and synthetic timers;
@@ -284,11 +285,10 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         no network adapter on its VMBus): its mutation entry is an expected
         survivor in `platforms/hyperv-x86_64/tests/mutations.json`.
 
-## On the owner's Windows machine (from phase 15)
+### On the owner's Windows machine (from phase 15)
 
-Moved from phase 15 on 2026-12-17: the Hyper-V bring-up and the Windows VM runs, which
-need the owner's Windows machine. Like the hardware phases, they write no new drivers or
-features; what the machine shows is fixed with a test that fails without the fix.
+The Hyper-V bring-up and the Windows VM runs. Like the hardware phases, they write no new
+drivers or features; what the machine shows is fixed with a test that fails without the fix.
 
 - From phase 15, Hyper-V and x86-64:
   - [x] Hyper-V, on the owner's Windows machine: the `hyperv-x86_64` composition (13g)
@@ -308,17 +308,6 @@ features; what the machine shows is fixed with a test that fails without the fix
           (`machine_serial_line_test`, `console_stall_qemu`). On Hyper-V the image without
           that stopped answering while its reader stalled, and with it did not; a pipe that
           nobody connects holds nothing.
-
-## Items
-
-### What M8 asks for beyond the parts (Claude, 2026-12-28)
-
-- [ ] On Hyper-V, hello-web serves on every processor that the runner gives it, up to 8.
-      NetVSC and StorVSC have run there on one core only.
-- [ ] An hour under load on KVM, and one on Hyper-V: no crash, no memory that grows, no
-      dropped log records left unexplained.
-- [ ] The numbers on both, beside Linux and Windows on the same machine, from phase 12r's
-      suite, with a reason for each row that vtr loses.
 
 ### From phase 12m and the clouds
 

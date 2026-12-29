@@ -27,8 +27,11 @@ lists items that left the plan without being done, each with its reason.
 | [12g](phase-12g-showcase.md) | The hello-web showcase (M5) |
 | [13b](phase-13b-emulated-devices.md) | The M1 application on QEMU's `raspi3b`, `xlnx-zcu102` and `q35` |
 
-A file here of a phase that is still open (12d, 12f, 13, 13e to 13j) holds its finished
-items in full.
+A file here of a phase that is still open holds its finished items in full.
+
+**Two counts of open items.** `tools/plan.py left` counts the unticked boxes of the phase
+files: 1,727 on 2026-12-28. `tools/plan.py census` counts those of `plan/tools.md` and
+`plan/upkeep.md` too: 2,328 that day. The other 601 were there before; none was added.
 
 ## Closed on 2026-12-28, when the plan was arranged around M6
 
@@ -45,7 +48,7 @@ Parts of phases that stay open:
 
 | From | Went to |
 |---|---|
-| 12m, batches 3; 4, 5; 7, 8, 11, 12; 9, 10, 14, 15; 13a to 13c | [19](../phase-19-web-apis.md); [23](../phase-23-network-apis.md); [20](../phase-20-storage-time-media-apis.md); [21](../phase-21-bus-and-chip-apis.md); [24](../phase-24-operating-system-apis.md) |
+| 12m, batches 1, 2; 3; 4, 5; 7, 8; 11, 12; 9, 10, 14, 15; 13a to 13c | [30](../phase-30-core-io-apis.md); [19](../phase-19-web-apis.md); [23](../phase-23-network-apis.md); [20](../phase-20-storage-time-media-apis.md); [31](../phase-31-media-apis.md); [21](../phase-21-bus-and-chip-apis.md); [24](../phase-24-operating-system-apis.md) |
 | 12m, the Pi 3B's components; `hyperv`, `virtio`; handlers as types, TSM-1 | [25](../phase-25-pi-3b-emulated.md); [13g](../phase-13g-virtual-machines.md); [16](../phase-16-performance-loop.md) |
 | 13f, BCM2837; RP1, RP2350, the Zero 2 W's gadget mode | [25](../phase-25-pi-3b-emulated.md); [26](../phase-26-boards-emulated.md) |
 | 13g, the Windows backends; hello-web's large answers | [22](../phase-22-windows.md); [16](../phase-16-performance-loop.md) |

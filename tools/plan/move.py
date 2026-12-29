@@ -30,17 +30,16 @@ class Found:
 
 def search_files(root, done=False):
     """[(phase id or None, file)] searched: the open phase files, then plan/upkeep.md and
-    plan/tools.md; with done, plan/done/ and plan/adhoc/ too."""
+    plan/tools.md with its parts in plan/tools/; with done, plan/done/ and plan/adhoc/ too."""
     out = list(P.phase_files(root))
     out += [(None, rel) for rel in OPEN_FILES if os.path.exists(os.path.join(root, rel))]
-    if done:
-        for sub in ('plan/done', 'plan/adhoc'):
-            d = os.path.join(root, sub)
-            if os.path.isdir(d):
-                for name in sorted(os.listdir(d)):
-                    if name.endswith('.md') and name != 'README.md':
-                        m = P.PHASE_FILE.match(name)
-                        out.append((m.group(1) if m else None, sub + '/' + name))
+    for sub in ('plan/tools',) + (('plan/done', 'plan/adhoc') if done else ()):
+        d = os.path.join(root, sub)
+        if os.path.isdir(d):
+            for name in sorted(os.listdir(d)):
+                if name.endswith('.md') and name != 'README.md':
+                    m = P.PHASE_FILE.match(name)
+                    out.append((m.group(1) if m else None, sub + '/' + name))
     return out
 
 
@@ -247,6 +246,7 @@ def state_changes(root, new_texts):
         shutil.copytree(os.path.join(root, 'plan'), os.path.join(d, 'plan'),
                         ignore=shutil.ignore_patterns('self-reviews'))
         for rel, text in new_texts.items():
+            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
             with open(os.path.join(d, rel), 'w', encoding='utf-8') as f:
                 f.write(text)
         after = indexes.id_states(d)

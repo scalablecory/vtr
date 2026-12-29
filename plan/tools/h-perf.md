@@ -1,0 +1,86 @@
+# Tools: H. Perf, bench and the lock
+
+## H. Perf, bench and the lock
+
+*8 done: [in full](../done/tools.md).*
+
+- [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
+  where the preset is Debug, finds its binary. (From the io-prototype step 4 second
+  self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the
+  routing work built GCC's by hand.)
+- [ ] **H3.** `insn.py` tables: several benchmarks in one table, `--pair A B` printing two
+  cases side by side under their names, `--each --minus BASE --per N` for a probe's
+  per-variant table without hand arithmetic, and tools/perf/variants.py, instructions per
+  case for each compile-time variant of a benchmark. (From tools batch 5, 2026-12-15;
+  also one-arena design and io-prototype step 4 second, 2026-12-16; `default_pool`
+  give-back, 2026-12-17.)
+- [ ] **H4.** `insn.py --by-function --base OTHER` (or `--diff OTHER`): a per-function
+  change between two binaries (`--base` prints only the new list). (From tools batch 5,
+  2026-12-15; also 12g (i3) lists and bitmaps, 2026-12-16.)
+- [ ] **H5.** An instruction-count ratchet per benchmark, as the footprint gates ratchet
+  bytes (WRP-3's inlining has no other guard). (From tools batch 5, 2026-12-15.)
+- [ ] **H6.** `insn.py` names a harness without `--iterations` instead of printing
+  valgrind's log, and names the valid iteration multiple when it refuses a count. (From
+  tools batch 5, 2026-12-15.)
+- [ ] **H7.** `lock.py run -- tools/bench/collect.py` waits on itself (collect.py takes
+  the lock its parent holds) until the wait runs out: a tool that takes the lock inside
+  `lock.py run` is told so at once, or is admitted as its holder's child. (From the QPACK
+  batch, 2026-12-22; met again by usage-linux, 2026-12-24.)
+- [ ] **H8.** Lock and collect limits labelled as maximum admission load, with admission,
+  sampled range and release load apart; median-of-process-medians apart from collect's
+  fastest median; idle exit work out of counters; bounded parameter selections and
+  expected fixture, comparator and count metadata in insn and collect retention, with
+  pointwise deltas, independent maxima and ties; interleaved and reversed wall sweeps,
+  failure and finally records kept beside exact counts and idle phases. Admission does not
+  establish a continuous bound or a speed claim. (From the counted-parts self-review,
+  2026-12-20: admitted below 1.0, sampled 1.18; also adjacent receive, 2026-12-20:
+  admission 0.30, range 0.295–0.713, end 0.737, 44.935 s; parser experiments,
+  2026-12-20: a 459-cut batch with 1850 rows and 9258 terminal processes, admission 0.83,
+  samples 0.827–1.783, release 1.135; TAP/holes, 2026-12-20: HTTP admission 0.94 later
+  sampled 1.93457.)
+- [ ] **H9.** `tools/perf/lock.py` refuses, or gives an estimate, when the load stays high
+  (it refuses with exit 75 after `--wait` seconds today), and the `measure` skill sets a
+  cut-off after which a measurement is a recorded gap. (From the http frames
+  self-review, 2026-12-13: 15 minutes lost at a load of 9 to 17.)
+- [ ] **H10.** A per-item mode in `bench.hpp`, so `insn.py` counts a single request of a
+  benchmark's set. (From tools batch 5, 2026-12-15.)
+- [ ] **H11.** `gheap_compare` takes `--builds A,B,C --rounds N` (rotated order, medians
+  and spread, raw lines kept, exit 1 when a side or round is missing). (From the Windows
+  PC's StorVSC, heap round 2 and over-aligned frames notes, 2026-12-22.)
+- [ ] **H12.** A short listing of a benchmark's measured loops. (From the Windows PC's 13g
+  and 13i self-reviews, 2026-12-22.)
+- [ ] **H13.** An inline_count.py in tools/perf: the instructions in one function's body
+  as compiled, for fast-path claims (with D9 for choosing the image). (From the 12g arena
+  self-review, 2026-12-16.)
+- [ ] **H15.** A new tools/perf/exits.py: VM exits a request, from the idle-timer batch's
+  `count.py`; and `insn.py` over a benchmark's `--filter` for two binaries. (From the 12k
+  idle-timer and signing self-reviews, 2026-12-23.)
+- [ ] **H16.** A check that refuses a committed `*.profraw` (an LLVM profile a test run
+  writes in its working directory): one reached main's merge from `speed`
+  (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
+  under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
+- [ ] **H63.** `ab_headers.py REV PROGRAM.cpp`: a header library before and after a change, by
+  its output, its object file, its compile time and its instructions. Five commands by hand
+  for the theme engine's template. (From the 12o theme-studio-two self-review, 2026-12-24.)
+  It also compares the printed lines of a sweep over the same inputs: how many differ, the
+  largest differences, the time. And `precheck` compiles the changed `.cpp` files with
+  Clang (`-fsyntax-only`): a gate of 12 minutes failed on a warning that GCC lacks. (From
+  the 12o wide-themes self-review, 2026-12-25.)
+- [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
+  in, one table of median and range with the load out; it reads a Windows program's CRLF.
+  `window.sh` and `summary.py` were written by hand and changed between two windows. (From
+  the usage-windows self-review, 2026-12-24.) An entry has an environment of its own
+  (`LD_PRELOAD`, `GLIBC_TUNABLES`), and any number in a line can be taken, not only
+  `ns/op`. (From the usage-linux self-review, 2026-12-24.)
+- [ ] **H60.** `tools/perf/uprof.py bench --filter` with a space in the text fails: uProf
+  splits the program's arguments, the benchmark prints its usage, and the tool says only
+  "the benchmark did not finish under uProf". It should quote the argument, or refuse the
+  text at once; and show the program's standard error. Names in `rio_bench` cannot be
+  chosen without a space, so a copy with other names was built. (Windows PC's batch 13b,
+  2026-12-24.)
+
+Done:
+
+- [ ] **H17.** `lock.py run -- CMD` refuses at once, naming the tool, when CMD is one that
+  takes the lock itself (`bench/collect.py`, `perf/ab.py`), instead of deadlocking; the
+  measure skill says so, and a worker wrapped one anyway. (12g display, 2026-12-24.)

@@ -2,6 +2,7 @@
 Mutations: tools/tests/plan_mutations.json."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -10,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from plan import cli, items, report  # noqa: E402
+from plan import cli, items, report, shape  # noqa: E402
 from test_docs_check import tree  # noqa: E402
 
 PLAN = '''# Plan
@@ -63,7 +64,11 @@ def fixture(extra=None):
              'plan/phase-03-late.md': LATE, 'plan/phase-14-cloud.md': CLOUD,
              'plan/done/phase-01-old.md': '- [x] old\n'}
     files.update(extra or {})
-    return tree(files)
+    d = tree(files)
+    ratchet = Path(d.name, shape.RATCHET)  # these files have no phase file's shape
+    ratchet.parent.mkdir(parents=True)
+    ratchet.write_text(json.dumps(shape.measure(d.name)))
+    return d
 
 
 def run(root, *argv):
@@ -176,9 +181,11 @@ class CheckAndWrite(unittest.TestCase):
             code, out = run(root, 'check')
             self.assertEqual(code, 0, out)
             text = Path(root, 'PLAN.md').read_text()
-            self.assertIn('- [2](plan/phase-02-net.md): 2 open, 2 open sub-items, 2 ticked\n'
-                          '  - Routing: the table and its lookup', text)
-            self.assertIn('- (ticked) Ticked, with a gap', text)
+            # M4 is the first milestone with work left: its phase alone lists items.
+            self.assertIn('- 2: 2 + 2\n- 10: 1 + 0', text)
+            self.assertIn('  - Handshake.\n- 3: ', text)
+            self.assertIn('The first items are those of M4;', text)
+            self.assertNotIn('Routing', text)
             self.assertIn('the status row says "Not started"', text)  # 10 has a tick
             self.assertIn('| [2](plan/phase-02-net.md) | Net | Host | Started |', text)
             self.assertIn("## What's left", text)
@@ -186,10 +193,11 @@ class CheckAndWrite(unittest.TestCase):
 
     def test_first_items_only(self):
         many = ''.join('- [ ] item %d.\n' % k for k in range(5))
-        with fixture({'plan/phase-03-late.md': many}) as root:
+        many += '- [x] Ticked.\n  - [ ] Its gap.\n'
+        with fixture({'plan/phase-10-tls.md': many}) as root:
             run(root, 'write')
             text = Path(root, 'PLAN.md').read_text()
-            self.assertIn('(the first 3 of 5 below)', text)
+            self.assertIn('  - and 3 more\n', text)
             self.assertIn('item 2.', text)
             self.assertNotIn('item 3.', text)
 
