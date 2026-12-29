@@ -92,9 +92,14 @@ and with them what each waits in, under the same rules; no child may be the one 
 destroys it. Coroutine lambdas with captures are not used.
 
 `when_all` of a vector takes the tasks over, and gives the results in a vector with the
-same allocator; both take their room before any task runs. Of a span it takes the tasks
-out, so the places are empty afterwards, and their room must outlive the wait. In both,
-finished tasks keep their frames until the last one has ended.
+same allocator; these have their room before any task runs. Of a span it takes the tasks
+out, so the places are empty afterwards, and their room must outlive the wait. A task of a
+span is given up before the wait or after it: one that is destroyed, assigned over or
+moved away meanwhile ends the program, with a line that says so. In every form a task's
+frame goes when the task ends, and what it was given by value with it.
+
+A `when_all` takes tasks that have not been started. It resumes one that waits for
+something already as if that had come, and nothing checks that.
 
 So an owner gives a task up by destroying it, by assigning to it, or by going itself with
 the task as its member, and each thing that is waited for lets go or panics by name. Not
@@ -307,8 +312,8 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
   order; a variable that its task's locals assign to; a result aligned to 64 bytes.
 - `coro_when_all_results_test` (6 cases): results, whoever ends first, and what goes
   early.
-- `coro_when_all_range_test` (13 cases): the same for a vector and a span, and an empty
-  task in one.
+- `coro_when_all_range_test` (21 cases): the same for a vector and a span, and each misuse
+  that panics.
 - `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is
   said.
 - `coro_callback_test` (14 cases): answers, failures, late calls, a place used again.

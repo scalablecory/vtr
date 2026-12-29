@@ -332,40 +332,247 @@ TEST_CASE("coro: a coroutine destroyed while it waits for a span takes the tasks
 }
 
 namespace {
-// A standard allocator that counts what is taken from its memory.
+vtr::task<void> wait_for(std::allocator_arg_t, frames_type& frames, std::span<vtr::task<void>> all,
+                         std::string& said) {
+  try {
+    co_await vtr::when_all(std::allocator_arg, frames, all);
+    said = "done";
+  } catch (const vtr::out_of_space&) {
+    said = "out of space";
+  }
+}
+} // namespace
+
+TEST_CASE("coro: the tasks of a span that was refused a frame can still be run") {
+  frames_type frames;
+  std::array<event, 3> on;
+  std::array<int, 3> places{};
+  std::string said;
+  std::array<vtr::task<void>, 3> puts;
+  for (std::size_t i = 0; i < 3; ++i)
+    puts[i] = put(std::allocator_arg, frames, on[i], 7, places[i]);
+  frames.refuse_after = 3; // the waiting one's, and those around two tasks, are there
+  frames.refusals = 1;
+  vtr::start_detached(wait_for(std::allocator_arg, frames, puts, said));
+  CHECK_EQ(said, std::string("out of space"));
+  CHECK_EQ(frames.in_use(), 3u);
+  // One by itself, as a runner does it, and the others by another wait.
+  puts[0].handle().resume();
+  on[0].fire();
+  CHECK(puts[0].done());
+  vtr::start_detached(wait_for(std::allocator_arg, frames, std::span(puts).subspan<1>(), said));
+  on[1].fire();
+  on[2].fire();
+  CHECK_EQ(said, std::string("done"));
+  CHECK(places == std::array<int, 3>({7, 7, 7}));
+}
+
+TEST_CASE("coro: what is put into the place of a task that has ended stays there") {
+  frames_type frames;
+  std::array<event, 3> on;
+  std::array<int, 3> places{};
+  for (const bool given_up : {false, true}) {
+    std::string said;
+    std::array<vtr::task<void>, 2> puts;
+    for (std::size_t i = 0; i < 2; ++i)
+      puts[i] = put(std::allocator_arg, frames, on[i], 7, places[i]);
+    const auto waiting = vtr::make_detached(wait_for(std::allocator_arg, frames, puts, said));
+    waiting.resume();
+    on[0].fire();
+    CHECK(!puts[0].valid());
+    puts[0] = put(std::allocator_arg, frames, on[2], 7, places[2]);
+    if (given_up)
+      waiting.destroy();
+    else
+      on[1].fire();
+    CHECK_EQ(said, std::string(given_up ? "" : "done"));
+    CHECK(puts[0].valid());
+    CHECK(!puts[1].valid());
+    CHECK_EQ(frames.in_use(), 1u);
+  }
+}
+
+TEST_CASE("coro: a task of a span that is given up or moved away in the wait panics") {
+  const auto during = [](auto act) {
+    return vtr::testing::panics_with([act] {
+      frames_type frames;
+      std::array<event, 2> on;
+      std::array<int, 2> places{};
+      std::string said;
+      std::array<vtr::task<void>, 2> puts;
+      for (std::size_t i = 0; i < 2; ++i)
+        puts[i] = put(std::allocator_arg, frames, on[i], 7, places[i]);
+      vtr::start_detached(wait_for(std::allocator_arg, frames, puts, said));
+      act(puts, on);
+    });
+  };
+  const auto given_up = during([](auto& puts, auto&) { puts[1] = {}; });
+  CHECK(given_up.first);
+  CHECK(given_up.second.contains("a task of the span was given up while it is waited for"));
+  const auto moved = during([](auto& puts, auto& on) {
+    const vtr::task<void> mine = std::move(puts[1]);
+    on[1].fire();
+  });
+  CHECK(moved.first);
+  CHECK(moved.second.contains("a task of the span was moved away while it is waited for"));
+}
+
+namespace {
+vtr::task<void> takes_away(std::array<vtr::task<void>, 2>& puts, vtr::task<void>& to) {
+  to = std::move(puts[1]);
+  co_return;
+}
+vtr::task<void> ends_at_once() { co_return; }
+vtr::task<void> waits_twice() {
+  std::vector<vtr::task<void>> one;
+  one.push_back(ends_at_once());
+  auto waits = vtr::when_all(std::move(one));
+  co_await waits;
+  co_await waits;
+}
+} // namespace
+
+TEST_CASE("coro: a task that takes another out of its span before that has begun panics") {
+  const auto [ended, said] = vtr::testing::panics_with([] {
+    frames_type frames;
+    std::string out;
+    std::array<vtr::task<void>, 2> puts;
+    vtr::task<void> to;
+    event on;
+    int place = 0;
+    puts[0] = takes_away(puts, to);
+    puts[1] = put(std::allocator_arg, frames, on, 7, place);
+    vtr::start_detached(wait_for(std::allocator_arg, frames, puts, out));
+  });
+  CHECK(ended);
+  CHECK(said.contains("a task of the span was moved away while it is waited for"));
+}
+
+TEST_CASE("coro: a when_all of a vector that is awaited twice panics") {
+  const auto [ended, said] = vtr::testing::panics_with([] { vtr::start_detached(waits_twice()); });
+  CHECK(ended);
+  CHECK(said.contains("when_all: awaited a second time"));
+}
+
+namespace {
+// A permit, which lets another go on when it goes.
+struct permit {
+  event* next;
+  explicit permit(event* waits) : next(waits) {}
+  permit(permit&& from) noexcept : next(std::exchange(from.next, nullptr)) {}
+  permit& operator=(permit&&) = delete;
+  ~permit() {
+    if (next != nullptr && next->waiter)
+      next->fire();
+  }
+};
+vtr::task<int> holds(event& on, permit /*until it ends*/) {
+  co_await on;
+  co_return 1;
+}
+struct no_longer_waits {
+  event* on;
+  ~no_longer_waits() { on->waiter = {}; }
+};
+vtr::task<permit> gives(event& on, event* next) {
+  const no_longer_waits at_the_end{&on};
+  co_await on;
+  co_return permit(next);
+}
+vtr::task<void> takes_permits(event& on, event& free, bool& done) {
+  std::vector<vtr::task<permit>> both;
+  both.push_back(gives(free, nullptr));
+  both.push_back(gives(on, &free));
+  (void)co_await vtr::when_all(std::move(both));
+  done = true;
+}
+} // namespace
+
+TEST_CASE("coro: what a task of a vector was given by value goes when the task ends") {
+  event on, free;
+  int sum = 0;
+  std::vector<vtr::task<int>> two;
+  two.push_back(later(free, 1)); // which waits for the permit
+  two.push_back(holds(on, permit(&free)));
+  vtr::start_detached(add(std::move(two), sum));
+  CHECK_EQ(sum, 0);
+  on.fire();
+  CHECK_EQ(sum, 3);
+}
+
+TEST_CASE("coro: a result that ends the last task while its parent is destroyed resumes nobody") {
+  event on, free;
+  bool done = false;
+  const auto waiting = vtr::make_detached(takes_permits(on, free, done));
+  waiting.resume();
+  on.fire(); // the permit lies among the results now
+  CHECK(static_cast<bool>(free.waiter));
+  waiting.destroy();
+  CHECK(!done);
+}
+
+namespace {
+// A standard allocator that counts what is taken from its memory, and can refuse.
+struct counted_memory {
+  int taken = 0;
+  int refuse_at = 0; // the piece, counted from 1; none when it is 0
+};
 template <class T>
 struct counted {
   using value_type = T;
-  int* taken;
-  explicit counted(int& count) : taken(&count) {}
+  counted_memory* memory;
+  explicit counted(counted_memory& from) : memory(&from) {}
   template <class U>
-  counted(const counted<U>& other) : taken(other.taken) {} // NOLINT(google-explicit-constructor)
+  counted(const counted<U>& other) // NOLINT(google-explicit-constructor)
+      : memory(other.memory) {}
   T* allocate(std::size_t n) {
-    ++*taken;
+    if (++memory->taken == memory->refuse_at)
+      throw std::bad_alloc();
     return std::allocator<T>().allocate(n);
   }
   void deallocate(T* at, std::size_t n) { std::allocator<T>().deallocate(at, n); }
   template <class U>
   bool operator==(const counted<U>& other) const {
-    return taken == other.taken;
+    return memory == other.memory;
   }
 };
-vtr::task<void> add_there(int& taken, int& sum) {
-  std::vector<vtr::task<int>, counted<vtr::task<int>>> numbers{counted<vtr::task<int>>(taken)};
+vtr::task<int> counts_itself(int n, int& ran) {
+  ++ran;
+  co_return n;
+}
+vtr::task<void> add_there(counted_memory& from, int& ran, int& sum) {
+  std::vector<vtr::task<int>, counted<vtr::task<int>>> numbers{counted<vtr::task<int>>(from)};
   numbers.reserve(3);
   for (int i = 1; i < 4; ++i)
-    numbers.push_back(at_once(i));
-  const std::vector<int, counted<int>> all = co_await vtr::when_all(std::move(numbers));
-  sum = std::accumulate(all.begin(), all.end(), 0);
+    numbers.push_back(counts_itself(i, ran));
+  try {
+    const std::vector<int, counted<int>> all = co_await vtr::when_all(std::move(numbers));
+    sum = std::accumulate(all.begin(), all.end(), 0);
+  } catch (const std::bad_alloc&) {
+    sum = -1;
+  }
 }
 } // namespace
 
 TEST_CASE("coro: the results of a vector come from the memory that its tasks are in") {
-  int taken = 0;
+  counted_memory from;
+  int ran = 0;
   int sum = 0;
-  vtr::start_detached(add_there(taken, sum));
+  vtr::start_detached(add_there(from, ran, sum));
   CHECK_EQ(sum, 6);
-  CHECK_EQ(taken, 2); // the tasks, and the results once
+  CHECK_EQ(ran, 3);
+  CHECK_EQ(from.taken, 3); // the tasks, the places and the results
+}
+
+TEST_CASE("coro: a vector whose results find no room throws, and has run no task") {
+  for (const int piece : {2, 3}) {
+    counted_memory from{.taken = 0, .refuse_at = piece};
+    int ran = 0;
+    int sum = 0;
+    vtr::start_detached(add_there(from, ran, sum));
+    CHECK_EQ(sum, -1);
+    CHECK_EQ(ran, 0);
+  }
 }
 
 namespace {
@@ -398,11 +605,18 @@ TEST_CASE("coro: the chain of who waits leads from a task of a vector to its par
   CHECK(seen == std::vector<int>({5, 5}));
 }
 
-TEST_CASE("coro: a vector with an empty task in it panics, and says so") {
-  const auto [ended, said] = vtr::testing::panics_with([] {
-    int sum = 0;
-    vtr::start_detached(add(std::vector<vtr::task<int>>(1), sum));
-  });
-  CHECK(ended);
-  CHECK(said.contains("when_all: a task in the row is empty, or has run already"));
+TEST_CASE("coro: a vector with a task in it that is empty or has ended panics, and says so") {
+  for (const bool has_ended : {false, true}) {
+    const auto [ended, said] = vtr::testing::panics_with([has_ended] {
+      int sum = 0;
+      std::vector<vtr::task<int>> one(1);
+      if (has_ended) {
+        one[0] = at_once(1);
+        one[0].handle().resume();
+      }
+      vtr::start_detached(add(std::move(one), sum));
+    });
+    CHECK(ended);
+    CHECK(said.contains("when_all: a task in the row is empty, or has run already"));
+  }
 }

@@ -27,13 +27,16 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   looks at its task's variable and assigns to it, as the task is assigned over and as the
   variable goes; and a result aligned to 64 bytes, given by a task that waits for another,
   thrown past, and never made.
-- `coro_when_all_range_test.cpp` (13 cases): `when_all` of a vector, with results in every
+- `coro_when_all_range_test.cpp` (21 cases): `when_all` of a vector, with results in every
   order of ending; tasks that end at once, none, and a thousand; two failures, of which
-  the first in time is thrown; each frame refused in turn; the parent destroyed with every
-  set of the tasks ended before, and one task that ends another as it goes; results from
-  the memory that the tasks' vector uses; a span, whose places are empty afterwards, or as
-  they were when a frame is refused; the walk from inside a task to the parent; and the
-  panic for an empty task.
+  the first in time is thrown; each frame refused in turn, and the room for the results;
+  the parent destroyed with every set of the tasks ended before, one task that ends
+  another as it goes, and a result that would; a permit given by value, for which another
+  task of the vector waits; results from the memory that the tasks' vector uses; a span,
+  whose places are empty afterwards, whose tasks can still be run when a frame is refused,
+  and in whose place of an ended task another may lie; the walk from inside a task to the
+  parent; and the panics: a task that is empty or has ended, one given up or moved away in
+  the wait, and a second await.
 - `coro_when_all_results_test.cpp` (6 cases): `when_all` of a number, nothing and a parcel
   that can only be moved, ended in each of the six orders; tasks that do not wait; two
   failures beside a result, of which the first is thrown and the result destroyed; the
