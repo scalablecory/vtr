@@ -36,11 +36,13 @@ accepted").
         building with this?"): the collector is Claude's guess at a typical service; a
         real one named by the owner replaces it, and one with no web server brings
         `app::run` into scope.
-- [ ] 2. A decision record amending decisions 0104 (host options), 0108 (items 8 to 12,
+- [x] 2. A decision record amending decisions 0104 (host options), 0108 (items 8 to 12,
       the NTP clock), 0116 (amendment A1, the host view and metrics) and 0117 (which
       events routes are allowed), for A1 to A3 and B1's second item. It also settles the
       rule for a failing service: the proposal's is that a service whose `run` throws is
-      logged and stops the program, unless it catches the failure itself.
+      logged and stops the program, unless it catches the failure itself. Landed as
+      decision 0284 (`design/decisions/0284-a-framework-for-applications.md`), proposed
+      until the owner accepts it; each of the four records carries the amending entry.
 - [ ] 3. B1, what is wrong ("B1: fix what is wrong"), each with a test that fails today:
   - [ ] One rule for bodies: a handler gets a body only through a parameter that asks for
         one (a described type, `web::body_bytes`, `web::body_reader&`), so what it sees

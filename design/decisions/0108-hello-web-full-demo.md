@@ -154,6 +154,12 @@ as an option, chosen.
   `std::nullopt`.
 
 ### (b) Time from NTP
+
+Amended by decision 0284 item 7: `wall_clock`, `wall_time`, `time_quality` and the
+service-status types move to `ntp::`, the time pages to `platforms/web-host/`, and `web`
+keeps only the `date_source` concept. The items below describe the clock as it stood in
+`web`.
+
 - **8. The option**: `web::ntp("pool.ntp.org")` (`<vtr/web/ntp.hpp>`) takes a server name,
   checked at compile time (a `consteval` constructor, as `web::mdns`), and optional
   fields `.servers` (addresses to poll, at most `N`, default 4) and `.holdover_s`. Its
@@ -283,7 +289,8 @@ as an option, chosen.
   level. Sinks are the host's choice: the serial console and the display on the images,
   stderr on Linux, a recording sink in the twin. Without it the host keeps today's
   direct prints and links no `log` code. The ready line and boot timing stay direct
-  prints either way: tests read them.
+  prints either way: tests read them. (Amended by decision 0284 item 8: the option and
+  the application's logging move to `vtr::app` as `app::event_log`.)
 - **26. The display, portable part**: libraries/media/text-grid (`vtr::text-grid`),
   freestanding, depending on `log` for its sink header only: a `framebuffer_view` (base,
   width, height, stride in pixels, a pixel format: RGB or BGR 8:8:8:8, or channel masks
@@ -493,6 +500,16 @@ as an option, chosen.
     (`hello_web_twin` "as on the Linux host, right after a first step from no time"), and
     on the hosts: `hello_web_linux` and `hello_web_qemu` bound `offset_s` by the same 2 s
     as the time.
+- **A6. The clock moves to `ntp`, and the app names to `vtr::app` (decision 0284).**
+  Item 7 of decision 0284 amends items 8 to 12: `web::wall_clock`, `web::wall_time` and
+  `web::time_quality` become `ntp::wall_clock`, `ntp::wall_time` and
+  `ntp::time_quality`; `web::time_status`, `web::time_source` and
+  `web::replaced_time_source` become `ntp::service_status` and its parts; `time_page.hpp`
+  and `time_json.hpp` move to `platforms/web-host/`; `web` keeps the `date_source`
+  concept, matched by shape, and drops `ntp` and `timebase`; `ntp` becomes compiled or
+  takes the clock inline. Its item 8 also moves the `web::event_log` option and the
+  application's logging (item 25 and A2's names) to `vtr::app` as `app::event_log`, and
+  the other host options of A1, keeping `web::https`, `web::h2` and `web::h3` in `web`.
 
 ## Consequences
 - Dependency order. Can start now: (d) (`log`, `text-grid`, `gop.hpp`), (b) (the service

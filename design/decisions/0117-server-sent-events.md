@@ -3,9 +3,10 @@
 - Status: auto-accepted (implemented 2026-12-17, before the owner could accept it)
 - Date: 2026-12-17
 - Phase: 12g
-- Governs: `examples/hello-web/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `libraries/net/http3/`, `libraries/net/netstack/`, `libraries/net/netstack/tests/`,
-  `libraries/net/tcp/`, `libraries/net/web/`, `platforms/web-host/`
+- Governs: `examples/hello-web/`, `examples/collector/`, `libraries/net/http/`,
+  `libraries/net/http2/`, `libraries/net/http3/`, `libraries/net/netstack/`,
+  `libraries/net/netstack/tests/`, `libraries/net/tcp/`, `libraries/net/web/`,
+  `platforms/web-host/`
 
 ## Context
 
@@ -68,7 +69,10 @@ bound.
   compares the target's path as written; an escaped spelling of it reaches the table's
   stand-in handler, a 404. A router with an events route is awaited even without a
   coroutine route (its operator() returns a ready awaited_response), since the mixed kind
-  is an awaited one.
+  is an awaited one. (Amended by decision 0284 item 10: events routes gain captures and
+  are matched as a GET route of the same pattern; filters, when they exist, run before
+  the head so an events route can refuse with an ordinary response; the early head of
+  item 3 stays for an accepted stream.)
 - **3. The response.** `event_writer` sets 200 with `Content-Type: text/event-stream`
   and `Cache-Control: no-cache` and no length: chunked on HTTP/1.1, delimited by close on
   HTTP/1.0, DATA frames on HTTP/2. A HEAD to an events route gets the head alone.
@@ -98,7 +102,9 @@ bound.
   handler returns. Returning ends the response (the last chunk, END_STREAM).
   As built: the token is `event_writer::stop()`, over the servers'
   `response_stream::stop()`; on HTTP/1.1 the watch runs for a mixed handler's streamed
-  request without a body (`connection::start_watch`), as for an awaited one.
+  request without a body (`connection::start_watch`), as for an awaited one. (Amended by
+  decision 0284 item 10: the route is selected by the matcher like a GET route with the
+  same pattern, captures included; the watch and cancellation stay.)
 - **7. No fuzz target.** The route reads no input beyond the request head, which the
   servers' parsers already fuzz; the writer only formats.
 
@@ -138,6 +144,17 @@ bound.
   acknowledging altogether keeps the large writes in flight until retransmission gives up
   (minutes) or the connection is ended; the http server's `write_timeout` ends a
   response's write first. On Linux the kernel's socket buffer paces the copy.
+
+- **A2. Captures, and refusing before the head (decision 0284 item 10).** Item 2's
+  literal-path rule is amended: an events route with a capture, such as
+  `web::events<"/devices/{id}/feed", feed>`, takes the request the router's matcher
+  selects for it, as a GET route with the same pattern does (escaped spellings, the
+  capture's binding rules, the 405 and Allow choice), and the handler binds the capture
+  as any handler does. Events routes can refuse a request as an ordinary response from a
+  filter before the head is sent, once filters exist; item 3's early head stays for the
+  accepted stream, because it is what makes a browser's `EventSource` open at once.
+  Predicates and bodies on events routes stay unsupported. Item 6's watch covers a route
+  so selected.
 
 ## Evidence
 
