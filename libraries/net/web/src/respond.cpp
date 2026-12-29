@@ -6,12 +6,16 @@
 
 namespace vtr::web::detail {
 
+// Mirrored in libraries/net/http/include/vtr/http/parser.hpp reason_phrase, with a newline:
+// change both.
 std::string_view reason_of(std::uint16_t code) noexcept {
   switch (code) {
   case 400:
     return "Bad Request\n";
   case 401:
     return "Unauthorized\n";
+  case 402:
+    return "Payment Required\n";
   case 403:
     return "Forbidden\n";
   case 404:
@@ -20,20 +24,70 @@ std::string_view reason_of(std::uint16_t code) noexcept {
     return "Method Not Allowed\n";
   case 406:
     return "Not Acceptable\n";
+  case 407:
+    return "Proxy Authentication Required\n";
+  case 408:
+    return "Request Timeout\n";
   case 409:
     return "Conflict\n";
   case 410:
     return "Gone\n";
+  case 411:
+    return "Length Required\n";
+  case 412:
+    return "Precondition Failed\n";
+  case 413:
+    return "Content Too Large\n";
+  case 414:
+    return "URI Too Long\n";
   case 415:
     return "Unsupported Media Type\n";
+  case 416:
+    return "Range Not Satisfiable\n";
+  case 417:
+    return "Expectation Failed\n";
+  case 421:
+    return "Misdirected Request\n";
   case 422:
     return "Unprocessable Content\n";
+  case 423:
+    return "Locked\n";
+  case 424:
+    return "Failed Dependency\n";
+  case 425:
+    return "Too Early\n";
+  case 426:
+    return "Upgrade Required\n";
+  case 428:
+    return "Precondition Required\n";
+  case 429:
+    return "Too Many Requests\n";
+  case 431:
+    return "Request Header Fields Too Large\n";
+  case 451:
+    return "Unavailable For Legal Reasons\n";
   case 500:
     return "Internal Server Error\n";
   case 501:
     return "Not Implemented\n";
+  case 502:
+    return "Bad Gateway\n";
   case 503:
     return "Service Unavailable\n";
+  case 504:
+    return "Gateway Timeout\n";
+  case 505:
+    return "HTTP Version Not Supported\n";
+  case 506:
+    return "Variant Also Negotiates\n";
+  case 507:
+    return "Insufficient Storage\n";
+  case 508:
+    return "Loop Detected\n";
+  case 510:
+    return "Not Extended\n";
+  case 511:
+    return "Network Authentication Required\n";
   default:
     return code >= 500 ? "Server Error\n" : "Client Error\n";
   }
@@ -43,6 +97,15 @@ void write_status(http::response& rs, std::uint16_t code) noexcept {
   rs.status = code;
   if (code >= 400)
     (void)rs.write(reason_of(code)); // a reason that does not fit leaves the body empty
+}
+
+void write_unauthorized(http::response& rs, std::string_view challenge) noexcept {
+  write_status(rs, 401);
+  if (!rs.add_field("WWW-Authenticate", challenge)) {
+    rs.clear_body();
+    rs.content_type = http::default_content_type();
+    write_status(rs, 500);
+  }
 }
 
 void write_unavailable(http::response& rs, std::uint32_t retry_after_s) noexcept {

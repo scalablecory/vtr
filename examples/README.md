@@ -43,6 +43,9 @@ that library's own `examples/` directory.
   interoperability test.
 - [`reverse-proxy`](reverse-proxy/README.md): an HTTP server whose handler forwards each
   request upstream with `http::client`, bodies in pieces without an intermediate copy.
+- [`collector`](collector/README.md): the device-reading collector written first as the
+  application framework's target; its specification, routes and framework asks are in its
+  README, and its source is not built yet.
 - [`storage-demo`](storage-demo/README.md): a bootable image that reads its own ESP over
   virtio-blk, runs the block contract on a GPT partition and writes a FAT16 partition the
   host then checks with `fsck.fat`.

@@ -33,13 +33,41 @@ struct is_handler_task : std::false_type {};
 template <class T>
 struct is_handler_task<handler_task<T>> : std::true_type {};
 
-// Whether a handler's parameters (a std::tuple) may hold a body parameter: the router then
-// pulls the body and looks for body_answered in the binding's status.
+// Whether parameter A asks for the whole request body: a described type (body_parameter)
+// or web::body_bytes, by value or const reference.
+template <class A>
+consteval bool whole_body_param() noexcept {
+  using U = std::remove_cvref_t<A>;
+  if constexpr (!std::same_as<A, U> && !std::same_as<A, const U&>)
+    return false;
+  else
+    return body_parameter<U>::enabled || std::same_as<U, body_bytes>;
+}
+// Whether parameter A is the streaming reader, web::body_reader& (body.hpp).
+template <class A>
+constexpr bool body_reader_param = std::same_as<A, body_reader&>;
+
+// Whether a handler's parameters (a std::tuple) ask for the request body: the router then
+// is a pulling handler, pulling the whole body for a whole-body route and handing a
+// body_reader route the stream, and looking for body_answered in a binding's status.
 template <class Args>
 struct reads_body : std::false_type {};
 template <class... A>
 struct reads_body<std::tuple<A...>>
-    : std::bool_constant<(body_parameter<std::remove_cvref_t<A>>::enabled || ...)> {};
+    : std::bool_constant<((whole_body_param<A>() || body_reader_param<A>) || ...)> {};
+// Whether a handler's parameters ask for the whole body (pulled before the binding).
+template <class Args>
+struct expects_whole_body : std::false_type {};
+template <class... A>
+struct expects_whole_body<std::tuple<A...>> : std::bool_constant<(whole_body_param<A>() || ...)> {};
+// Whether a handler's parameters ask for a body_reader& (the body streamed as it arrives).
+template <class Args>
+struct streams_body : std::false_type {};
+template <class... A>
+struct streams_body<std::tuple<A...>> : std::bool_constant<(body_reader_param<A> || ...)> {};
+
+// A table with no streaming body route has no body_reader to pass through dispatch.
+struct no_body_reader {};
 
 // R(A...) as a function pointer, a member-function pointer (`object` its class) or a
 // closure's call operator (`object` void: the closure is called directly).

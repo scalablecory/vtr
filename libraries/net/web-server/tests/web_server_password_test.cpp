@@ -307,9 +307,9 @@ struct notes {
   int posts = 0;
   std::string body;
 };
-std::string_view note(notes& home, const http::request& rq) {
+std::string_view note(notes& home, web::body_bytes body) {
   ++home.posts;
-  home.body.assign(reinterpret_cast<const char*>(rq.body.data()), rq.body.size());
+  home.body.assign(reinterpret_cast<const char*>(body.data()), body.size());
   return "noted";
 }
 struct notes_api : web::routes<web::post<"/", note>, web::post<"/porch", note>> {};

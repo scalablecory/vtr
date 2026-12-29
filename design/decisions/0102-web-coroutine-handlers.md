@@ -80,15 +80,19 @@ response buffer each.
   from a coroutine handler (a flag in every request, and no way to keep the head past the
   response), or the connection deferring the release (it cannot see a router called
   outside a server).
-- **8. The peer's drop reaches the handler.** While an awaited handler's request (without
-  a body) waits, the connection reads its buffer's spare room (`connection::watch_peer`,
+- **8. The peer's drop reaches the handler.** While an awaited handler's request (body
+  or not) waits, the connection reads its buffer's spare room (`connection::watch_peer`,
   one more frame from the connection's allocator): the peer's end of stream or a failed
   read requests the handler's stop, which joins the server's (`http::request::stop()`).
-  Data (a pipelined request) ends the watch and stays for the next request. A request with
-  a body is not watched: a failed read gives the buffer, and the body the handler sees
-  there, back to the pool. A client that half-closes after its request is taken for gone,
-  as nginx takes it; its answer still goes out. `detach()` is refused while the buffer is
-  being read. A buffered table instantiates none of it.
+  The watch reads body bytes into the buffer for the handler without taking them away
+  and keeps watching while the body is incomplete; a body reader pauses the watch before
+  a read and restarts it after, so one read is outstanding. A pipelined request after
+  the body (buffered or read) ends the watch and stays for the next request. A failed
+  read leaves the buffer, and the body borrowed from it, intact. A client that
+  half-closes after its request is taken for gone, as nginx takes it; its answer still
+  goes out. `detach()` is refused while a read is outstanding. A buffered table
+  instantiates none of it. (Amended at implementation in phase 12i: item 8 first applied
+  to requests without a body.)
 
 ## Consequences
 - The connection's frames are the same whatever the handlers hold; the arena source must

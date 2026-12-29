@@ -63,9 +63,14 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/ntp`, `examples/hello-web/`, `examples/web-app/`, and the guides and
   READMEs of the changed components. Where 12i builds on decision 0261 (`network`,
   `web-client`, `web-server`, `ntp-keeper`, the PC lead's for corrections), a change to
-  one of those is asked under the PC's claim first; nothing in 12i's first batch touches
-  them. The PC asks here before changing `web`, `web-json`, `ntp`, `web-host` or
-  hello-web.
+  one of those is asked under the PC's claim first. The PC asks here before changing
+  `web`, `web-json`, `ntp`, `web-host` or hello-web.
+  - **To the PC lead: web-server's tests after the body rule** (2026-12-28): 12i batch
+    1 (merged) converted `length_of`'s parameter in `web_server_caller_test.cpp` and
+    three expectations in `web_server_memory_test.cpp` and `web_server_password_test.cpp`
+    to `web::body_bytes` / the new 413 reason, a tiny addition forced by `web`'s removal
+    of the raw `rq.body` path. Their tests and web-json's ran on linux-gcc. Nothing else
+    there changed; the rest stays yours.
   - **To the PC lead: the merge hold is lifted** (2026-12-28): the last line is covered
     at this tree and `tools/ci.sh status last-line` passes. The fixes that closed it: the
     stat cache cleared after a build, the manifest written only when its content changes,

@@ -67,16 +67,23 @@ What each test covers, the evidence behind the README's Verification.
   request ends, a handler's own mark and rewind), results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
   integer conversion, `binds_state`, `binds_cause` and a `web::cause` from the router's
-  `cause_source` or none (24 cases).
+  `cause_source` or none; a 401's `WWW-Authenticate` challenge named at compile time,
+  including a result's alternative and one with no room for the field turned into a 500,
+  and a runtime 401 without a declared challenge turned into a 500; a 507's reason on the
+  status line and as the body, and every standard status's reason body (30 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
   chunked; copied at every growth, under four times its size), 413 when the arena's memory
   refuses it, a failed body left to the server, a route without a body answered unread, a
-  body route chosen by Accept saying Vary once though matched twice, and a `json_limit`: a
+  body route chosen by Accept saying Vary once though matched twice, a `json_limit`: a
   declared length over it refused before a byte is read, a chunked body as soon as it
   passes it, a body given whole, exactly the limit taken, and the cause a host's source
   held at the router's call bound by a body route's handler after its body is read and by
-  a bodyless route of the table, the source holding none after (14 cases).
+  a bodyless route of the table, the source holding none after; a `web::body_bytes` route
+  beside a described-body route gets its whole body, and a route binding the request sees
+  no raw body in a table with a body route or without one; a `web::body_reader&` route
+  reads a body larger than the arena as pieces arrive, reads an empty piece when the
+  request has no body, and a bodyless route beside it reads no body (19 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and its
   timeout decided per get, a stop, no arena room, a refused target, an empty pool, a
@@ -104,11 +111,12 @@ What each test covers, the evidence behind the README's Verification.
 
 - `web_serve_test`: coroutine handlers through `http`'s connection: the connection's
   frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
-  a dropped or half-closed peer stopping its handler, a request pipelined behind one, an
-  upstream fetch through the `http` client in the state; Date sent only over a wall
-  clock, a served `OPTIONS *` and 501, a prepared head byte for byte the head written
-  without it, a body over a `json_limit` answered 413 with the connection kept, and a
-  declared length over `max_body` the server's 413 and close (13 cases).
+  a dropped or half-closed peer stopping its handler (with or without a body, streamed or
+  whole, chunked too), a request pipelined behind one without stopping it, an upstream
+  fetch through the `http` client in the state; Date sent only over a wall clock, a
+  served `OPTIONS *` and 501, a prepared head byte for byte the head written without it, a
+  body over a `json_limit` answered 413 with the connection kept, and a declared length
+  over `max_body` the server's 413 and close (23 cases).
 - `web_h2_test`: one table served by `http2`'s server: plain and coroutine routes on one
   connection at once, a coroutine handler's throw a 500 with the connection kept, the
   server's stop reaching an awaiting handler, a prepared head decoding to the fields
@@ -144,9 +152,10 @@ What each test covers, the evidence behind the README's Verification.
 
 ## Compile-time refusals
 
-- `web_refused_0` to `web_refused_17`: a valid table compiles, and one table per
+- `web_refused_0` to `web_refused_20`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic, as do two `json_limit`s on
-  one route and one on a route that binds no body.
+  one route and one on a route that binds no whole body; the removed bare
+  `web::unauthorized()` form, an empty challenge, and `web::status_of<401>` each fail.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
   (decision 0108 item 13), so a handler naming a version's own request or response type
   (`http2::response&`) fails with its diagnostic.

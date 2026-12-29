@@ -13,9 +13,9 @@ using namespace lamp_house;
 
 namespace {
 
-std::string_view length_of(const http::request& asked, web::arena& room) {
+std::string_view length_of(web::body_bytes body, web::arena& room) {
   auto* const text = static_cast<char*>(room.allocate(20, 1));
-  return {text, charconv::format_integer(asked.body.size(), std::span<char, 20>(text, 20))};
+  return {text, charconv::format_integer(body.size(), std::span<char, 20>(text, 20))};
 }
 std::string_view colour(const http::request& asked) { return asked.head.find("X-Colour"); }
 

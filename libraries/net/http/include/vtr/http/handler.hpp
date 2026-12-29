@@ -141,15 +141,17 @@ concept mixed_handler = requires(const H& h, const request_head& head) {
 };
 
 namespace detail {
-// What a request needs to give its buffer away (filled by the connection), and the body
-// stream of a pulling handler's request with a body (nullptr otherwise).
+// What a request needs to give its buffer away (filled by the connection), the body
+// stream of a pulling handler's request with a body (nullptr otherwise), and whether a
+// peer watch has a read outstanding in the buffer.
 struct detach_state {
   vtr::lease* in;
   buffer_pool* pool;
   std::size_t body_from, body_size, consumed;
   bool detached = false;
   body_stream* stream = nullptr;
-  bool gathered = false; // the body is in the request's arena, not in `in`: not detached
+  bool gathered = false;          // the body is in the request's arena, not in `in`: not detached
+  const bool* watching = nullptr; // the connection's peer watch, if any
 };
 // A sent reply's teardown (http::connection's): gives back what `more` holds and releases
 // `refund`'s buffer and charge. One out-of-line copy for every send loop (src/response.cpp).
@@ -214,51 +216,52 @@ public:
     return request(head, body, d_, holder, stop_);
   }
   // The server's stop for this connection: requested when the server stops, and for an
-  // awaited handler's request without a body also when the peer drops while the handler
-  // runs (its end of stream or a reset; connection::watch_peer). An awaited handler passes
-  // it to what it awaits, so neither waits out the handler's own deadlines (a buffered
-  // handler, which never suspends, has no use for it).
+  // awaited or mixed handler's request when the peer drops while the handler runs (its end
+  // of stream or a reset; connection::watch_peer), a body included. An awaited handler
+  // passes it to what it awaits, so neither waits out the handler's own deadlines (a
+  // buffered handler, which never suspends, has no use for it).
   [[nodiscard]] io::cancel_token stop() const noexcept { return stop_; }
 
   // Takes the connection buffer so the body outlives the call without a copy. The head
   // stays in the request's arena (take_arena controls its separate lifetime). Charged to
   // `budget`; the connection takes a fresh buffer. Empty (and `budget.refused`
   // counted) when the budget or the pool cannot cover it, when already detached, while
-  // the connection reads its buffer to watch for the peer's drop (an awaited handler's
-  // request without a body), or when the body was too long for the connection buffer and
-  // was gathered into the request's arena (take_arena keeps that body, with the head).
+  // the connection reads its buffer to watch for the peer's drop, or when the body was too
+  // long for the connection buffer and was gathered into the request's arena (take_arena
+  // keeps that body, with the head).
   [[nodiscard]] retained detach(retention_budget& budget) const noexcept {
-    retained r;
-    if (!d_ || d_->detached || d_->gathered || d_->in->empty()) {
+    retained kept;
+    if (!d_ || d_->detached || d_->gathered || d_->in->empty() ||
+        (d_->watching != nullptr && *d_->watching)) {
       ++budget.refused;
-      return r;
+      return kept;
     }
     const std::uint32_t cap = d_->in->capacity();
     if (budget.limit - budget.used < cap) {
       ++budget.refused;
-      return r;
+      return kept;
     }
     vtr::lease fresh = d_->pool->try_acquire();
     const std::size_t rest = d_->in->size() - d_->consumed;
     if (fresh.empty() || fresh.tailroom() < rest) {
       ++budget.refused;
-      return r;
+      return kept;
     }
     if (rest)
       std::memcpy(fresh.append(static_cast<std::uint32_t>(rest)).data(),
                   d_->in->bytes().data() + d_->consumed, rest);
-    r.l_ = std::move(*d_->in);
-    r.l_.set_region(static_cast<std::uint32_t>(r.l_.offset() + d_->body_from),
-                    static_cast<std::uint32_t>(d_->body_size));
+    kept.l_ = std::move(*d_->in);
+    kept.l_.set_region(static_cast<std::uint32_t>(kept.l_.offset() + d_->body_from),
+                       static_cast<std::uint32_t>(d_->body_size));
     *d_->in = std::move(fresh);
     d_->detached = true;
-    r.b_ = &budget;
-    r.charged_ = cap;
+    kept.b_ = &budget;
+    kept.charged_ = cap;
     budget.used += cap;
     if (budget.used > budget.peak)
       budget.peak = budget.used;
     ++budget.detached;
-    return r;
+    return kept;
   }
 
 private:

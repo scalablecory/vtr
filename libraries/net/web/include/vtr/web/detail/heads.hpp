@@ -65,6 +65,10 @@ template <std::uint16_t C>
 struct codes_of<status_of<C>> {
   using type = codes<C>;
 };
+template <fixed_string Challenge>
+struct codes_of<unauthorized_t<Challenge>> {
+  using type = codes<401>;
+};
 template <>
 struct codes_of<unavailable_t> {
   using type = codes<unavailable_t::code>;

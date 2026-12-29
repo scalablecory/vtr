@@ -23,33 +23,63 @@ accepted").
 
 ## Items, in the proposal's order ("Order")
 
-- [ ] 1. The collector's source, in examples/collector/, written first as a specification,
-      as its author would want to write it ("The second application"): readings POSTed
-      as JSON and in batches larger than memory, tokens with user and operator roles, a
-      list by device and time range, a streamed export, a live feed for authorized users,
-      a background job that drops old readings and forwards summaries by HTTPS POST, its
+- [x] 1. The collector's source, in examples/collector/, written as a specification, as
+      its author would want to write it ("The second application"): readings POSTed as
+      JSON and in batches larger than memory, tokens with user and operator roles, a list
+      by device and time range, a streamed export, a live feed for authorized users, a
+      background job that drops old readings and forwards summaries by HTTPS POST, its
       own `/metrics` counters and log lines, and its settings read at start. It keeps its
-      readings in memory: storage that survives a restart is 12e's (M18).
+      readings in memory: storage that survives a restart is 12e's (M18). The
+      specification is `examples/collector/README.md`, with the source in
+      `examples/collector/collector.cpp`; neither is in a build.
   - [ ] The owner's answer to the proposal's question 2 ("What do you picture people
         building with this?"): the collector is Claude's guess at a typical service; a
         real one named by the owner replaces it, and one with no web server brings
         `app::run` into scope.
-- [ ] 2. A decision record amending decisions 0104 (host options), 0108 (items 8 to 12,
+- [x] 2. A decision record amending decisions 0104 (host options), 0108 (items 8 to 12,
       the NTP clock), 0116 (amendment A1, the host view and metrics) and 0117 (which
       events routes are allowed), for A1 to A3 and B1's second item. It also settles the
       rule for a failing service: the proposal's is that a service whose `run` throws is
-      logged and stops the program, unless it catches the failure itself.
+      logged and stops the program, unless it catches the failure itself. Landed as
+      decision 0286 (`design/decisions/0286-a-framework-for-applications.md`), proposed
+      until the owner accepts it; each of the four records carries the amending entry.
 - [ ] 3. B1, what is wrong ("B1: fix what is wrong"), each with a test that fails today:
-  - [ ] One rule for bodies: a handler gets a body only through a parameter that asks for
+  - [x] One rule for bodies: a handler gets a body only through a parameter that asks for
         one (a described type, `web::body_bytes`, `web::body_reader&`), so what it sees
         never depends on another route; adding a JSON route no longer empties the body
-        another handler reads. A route without a body parameter costs what it does today.
+        another handler reads. Landed: `web::body_bytes` and `web::body_reader&` in
+        `vtr/web/body.hpp`; the request a handler binds has an empty body in every table.
+    - [ ] Its cost on a route without a body parameter:
+          `tools/footprint/footprint.py diff --symbols hello_web,hello_minimal -p
+          kvm-x86_64 --base 51cbf6582` measured hello_web `.text` +4608, `.rodata` +2464,
+          symbols +4512 (2,046,267 -> 2,050,779 bytes; 3201 -> 3208 names) and
+          hello_minimal `.text` +704, `.rodata` +2416, symbols +690 (787,597 -> 788,287).
+          hello_web's largest changes are `watch_peer` +2553, `body_reader::read` +2160,
+          old `watch_peer` -1874, `pause_watch` +1086 and router dispatch +1040 / -1027;
+          hello_minimal's growth is `reason_phrase` +412 and `reason_of` +310. The diff
+          covers the whole batch (watch and body features, reason phrases), not the body
+          rule alone; the body rule's share is not separated and is not zero.
+          `qemu-aarch64` was not measured. The two `hello_inlined_linux` entries in
+          `examples/hello-web/tests/mutations.json` (`invoke.hpp`'s `apart` and
+          `call_apart`) are expected survivors under linux-clang after the larger
+          dispatch.
   - [ ] Events routes can refuse, as an ordinary response from a filter before the head;
         decision 0117's early head stays; events routes gain captures.
-  - [ ] A valid 401: `web::unauthorized<"Bearer">` names its challenge, the bare form
-        goes, and the status line uses the standard reason for every status the framework
-        answers.
-  - [ ] The peer watch covers requests with a body (WEB-4's open part).
+  - [x] A valid 401: `web::unauthorized<"Bearer">` names its challenge at compile time,
+        the bare forms are gone, and every standard status the framework answers has its
+        standard reason on the status line and as a body. Landed: `web::unauthorized_t`
+        carries the challenge and answers `WWW-Authenticate`; `web::status_of<401>` and
+        `web::unauthorized()` are refused; `http::reason_phrase` and `respond.cpp` span
+        the standard statuses.
+  - [x] The peer watch covers requests with a body (WEB-4's open part): a request's
+        handler stops when its peer drops or half-closes during the upload, after the body
+        or while a streamed body is read, and a pipelined next request ends the watch
+        without stopping it; chunked bodies included. Landed: `watch_peer` reads into the
+        buffer's spare room without taking the body away, the body reader pauses it around
+        its own reads, and `respond_awaited`, `start_watch` and
+        `body_reader::buffered_state` share the buffer; a failed read leaves the buffer
+        and body intact (decision 0102 item 8 amended). Tests: `http_awaited_test`,
+        `http_mixed_test`, `http_pulled_test`, `web_serve_test`.
   - [ ] The README describes fallbacks as they are, and a fallback no longer hides a 405.
 - [ ] 4. A1, one composition class with the application in it ("A1: one composition
       class"): one template replaces `bundle`, `option_services` and `run_with`, over a

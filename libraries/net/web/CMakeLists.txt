@@ -107,7 +107,9 @@ if(VTR_COMPILE_TESTS)
     "captures of different kinds" "captures of different kinds"
     "each is the more specific" "each is the more specific"
     "an empty segment" "differ in number" "a catch-all" "match the same requests"
-    "each is the more specific" "at most one json_limit" "binds no body")
+    "each is the more specific" "at most one json_limit" "binds no whole body"
+    "no matching function for call to" "web::unauthorized: a 401 names its challenge"
+    "web::status_of: a 401 names its challenge")
   list(LENGTH web_refused_expect web_refused_cases)
   math(EXPR web_refused_last "${web_refused_cases} - 1")
   foreach(n RANGE ${web_refused_last})
@@ -148,8 +150,8 @@ if(VTR_COMPILE_TESTS)
   # query by reference, does not compile (decision 0102); case 0 compiles (and is built
   # into web_coro_test too, so -Werror and clang-tidy see it).
   set(web_coro_refused_expect "compiles" "takes web::arena& or const http::request&"
-    "takes its captures, queries and body by value"
-    "takes its captures, queries and body by value")
+    "takes its captures, queries and body bytes by value"
+    "takes its captures, queries and body bytes by value")
   foreach(n 0 1 2 3)
     add_test(NAME web_coro_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${web_version_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_coro_refused.cpp)

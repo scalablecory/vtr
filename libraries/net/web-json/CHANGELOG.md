@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The guide's outputs follow `web`'s standard reason phrases: a body past the router's
+  limit says `413 Content Too Large`, and `web::insufficient_storage()` says `507
+  Insufficient Storage`.
 - An enumeration with names (`json::names`) in a body and in a result. A 400 for a text that
   is none of them has them in its problem, as the extension member `names`.
 - A body may have `std::string`, `std::vector`, `std::map` and `std::span<const T>`

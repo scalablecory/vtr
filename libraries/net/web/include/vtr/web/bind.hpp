@@ -3,7 +3,9 @@
 //
 //   - `S&` or `const S&`: a state object the router was built with (one per type);
 //   - `web::arena&`: the request's arena, for what the handler allocates for the request;
-//   - `const http::request&`, `http::response&`: the request and the response themselves;
+//   - `const http::request&`, `http::response&`: the request (its head, the request's
+//     arena and stop) and the response themselves. The request a handler binds has an empty
+//     body whichever routes stand beside it: a body comes only through a body parameter;
 //   - `io::cancel_token` (by value): the server's stop for the connection
 //     (`http::request::stop()`), for what a coroutine handler awaits;
 //   - `web::cause` (by value; cause.hpp): the event log's operation the request is, from
@@ -12,9 +14,13 @@
 //     `std::string_view`, or a type with `from_text` (below). A catch-all `{name...}` binds
 //     a `std::string_view`;
 //   - `web::query<"name", T, default>` and `web::required_query<"name", T>`;
-//   - a type an adapter reads from the request body (`body_parameter`, below: with
-//     `<vtr/web/json.hpp>`, a JSON-described type), by value or `const T&`: at most one per
-//     handler, and only on a POST, PUT or PATCH route (both compile errors).
+//   - a body parameter: a type an adapter reads from the request body (`body_parameter`,
+//     below: with `<vtr/web/json.hpp>`, a JSON-described type), `web::body_bytes` (the whole
+//     body, in the request's arena), or `web::body_reader&` (a coroutine handler's reader
+//     for the body as it arrives; body.hpp), at most one per handler, and only on a POST,
+//     PUT or PATCH route (both compile errors). A described type is bound by value or
+//     `const T&`; `web::body_bytes` by value or `const web::body_bytes&`; a coroutine
+//     handler takes described and whole bodies by value.
 //
 // A capture's syntax is checked while matching (an integer is digits, a bool "true" or
 // "false", text non-empty), so a segment without it matches no route (404). Once the
@@ -53,6 +59,9 @@
 
 namespace vtr::web {
 
+struct body_bytes; // body.hpp
+class body_reader; // body.hpp
+
 // The request's arena as a handler binds it (`web::arena&`): the request's alloc::arena
 // itself (decision 0114 item 4). A handler allocates from it, and may mark() and rewind()
 // to a position it took; what it holds lives until the request ends. A handler does not
@@ -77,9 +86,9 @@ concept from_text = requires(std::string_view text) {
 // `body_answered` set when `read` wrote the response itself (the router then only counts
 // it). After a refusal the router rewinds the request's arena to before the binding. A
 // program that includes no adapter has no body parameter and none of this code. `rq.body`
-// holds the whole body: a router with a body route pulls it into the request's arena
-// first (router.hpp). Not to be confused with a server's body_reader (http, http2), which
-// a streaming handler reads a body through.
+// holds the whole body: a router with a whole-body route pulls it into the request's arena
+// first (router.hpp). A `web::body_reader&` parameter reads the body as it arrives instead
+// (body.hpp); the `http::request` a handler binds has an empty body either way.
 template <class T>
 struct body_parameter {
   static constexpr bool enabled = false;

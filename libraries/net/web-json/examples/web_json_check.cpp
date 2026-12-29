@@ -24,7 +24,7 @@ int main() {
   for (int i = 1; i < 8; ++i)
     (void)ask(app, "POST", "/rooms", R"({"name":"cell","wanted":12})");
   expect(ask(app, "POST", "/rooms", R"({"name":"one too many","wanted":12})"), 507,
-         "Server Error\n");
+         "Insufficient Storage\n");
   expect(ask(app, "PUT", "/rooms/3", R"({"name":"cell","wanted":95})"), 422,
          R"({"title":"Unprocessable Content","status":422,"detail":"between 5 and 30",)"
          R"("pointer":"/wanted"})");
