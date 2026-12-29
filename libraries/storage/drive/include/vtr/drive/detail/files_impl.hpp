@@ -725,8 +725,10 @@ auto basic_drive<D, System, Clock>::list_into(std::string_view path, std::size_t
       continue;
     }
     bool left_by_keep = false;
-    if (by_copies_ != nullptr)
-      left_by_keep = co_await (this->*by_copies_->is_left_by_keep)(one);
+    if (by_copies_ != nullptr) {
+      task<bool> telling = (this->*by_copies_->is_left_by_keep)(one); // in two steps, as in begin()
+      left_by_keep = co_await std::move(telling);
+    }
     if (!out.add({.name = one.name_view(),
                   .size = one.is_dir() ? 0 : one.size,
                   .changed = detail::date_of(System::time_of(one)),

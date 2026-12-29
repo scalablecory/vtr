@@ -219,11 +219,11 @@ What a program links, in bytes, over the same program with the device alone (Cla
 
 | the program | code | constants |
 |---|---|---|
-| calls `append()`, for names in every alphabet | 240,304 | 11,208 |
-| the same with `fat::ascii_letters` | 239,728 | 10,480 |
-| and calls `list()` | +5,792 | +128 |
+| calls `append()`, for names in every alphabet | 242,144 | 11,304 |
+| the same with `fat::ascii_letters` | 241,568 | 10,576 |
+| and calls `list()` | +6,384 | +160 |
 | or calls `keep()` | +8,864 | +176 |
-| calls `load()` alone, and so has no code that writes | 115,408 | 8,984 |
+| calls `load()` alone, and so has no code that writes | 117,760 | 9,080 |
 | the first line's, and calls `erase_and_format()` | +40,848 | +844 |
 | or calls `erase_whole_disk()` | +25,936 | +556 |
 | or calls `partition_to_erase()` and `erase_partition()` | +46,832 | +924 |
