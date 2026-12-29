@@ -9,6 +9,58 @@ core, the driver and the composed call. Removed before the report.
       target; EDNS over UDP against dnsmasq; the connection; the composed call; the twin;
       the real TLS peer. A reader each for the core and the connection, then the mutants.
 
+## Where it stands (paused 2026-12-28)
+
+**Done and committed:** the core and its reader's findings; EDNS over UDP; the kept
+connections (c8e3617c4, 060d72c99), whose tests passed on linux-gcc, linux-clang and
+linux-asan before the files were renamed, and on linux-gcc after it. `precheck` of
+dns-over-tls fails in its release step: no example, benchmark or footprint gate yet.
+
+**Not run:** any gate, `ci.sh deps` whole, mutation entries of dns-over-tls (none written:
+they wait for the reader), the qemu-aarch64 footprint, dns-windows on windows-clang. The
+`hello_web` footprint on kvm-x86_64 was taken before the last edits to `resolver.hpp`.
+
+**Next: the reader's findings on the connection, then the composed call.** Of the composed
+call nothing is written. Its shape, from reading what it stands on (not compiled):
+
+- `over_tls<Plain>` holds the servers (texts copied: a setting's text may be gone), the
+  options `authorities` and `clock`, a `random::generator` and one resolver, which derives
+  from `machine_resolver` with `Ports = kept_connections<opener>`. `resolver()` gives a
+  handle to it. `.exactly` belongs to each server, not to the options.
+- The opener: `plain.connect`, then `tls::over(plain, ...)`; `no_buffer_space` is thrown.
+- A wrong setting (address, name, port 53, none or more than three servers, one twice) is
+  an `invalid_argument` with an enum of its own, so that it is no `privacy_error`.
+- A lookup, in order: what `plain`'s resolver knows here; an address as text, `localhost`
+  and `.local` by our own; the clock; the servers. A clock never set fails before the
+  resolver, so it is not remembered. The bound is `before_vtr` of tls-connect's
+  `secure_block.hpp`, a detail there: mirror it, and say so at our end.
+- `searching_resolver` needs a public call for "what is known without a server"; its
+  `known_without_servers` is private, and a new hosts file is read in steps before it.
+- Passed through where `plain` has them: `authorities`, `wall_clock`, `tell`, `ctrl_c`,
+  the secret files and their lock, `neighborhood`, `doorbell_for`, and `start`, `leave`
+  and `has_left`. `trouble()` is `net::trouble_of(plain)`: without `no_name_server`, which
+  is no trouble here.
+- The hook: an optional const member `raise_why_no_names()`, called in `net::connect`
+  (`connect_or_stop`) and in ntp-keeper's `ask_or_stop` for `names_silent` and
+  `names_failed` alone, after the machine's own trouble. `web::client` rethrows a failure
+  of another domain unchanged (`raise_as_web_error`). ntp-keeper is the PC lead's by
+  `plan/claims.md`; "off limits: ntp" is read as `libraries/net/ntp`.
+- `was_not_private(e)` can be read as "the name leaked"; `no_private_names(e)` cannot.
+  A proposal to the lead, not decided.
+- The clock from an `ntp::answer`: `net::told_time`, a template over anything whose
+  `at(now)` gives a `utc()`, so that `network` does not depend on ntp-keeper.
+- To try first: whether `{{.address = ..., .name = ...}}` and a list known only at run
+  time can both be taken.
+
+**After it:** the twin with the port-53 counter, the TLS peer, then the documents, record
+0284 and the gates (section 10, and the lead's list of statements to update).
+
+**Asked of the connection's reader, answers not seen yet:** the lifetimes of `over()`; a
+question that is on two connections or on none; whether there are ever more than two
+connections to a server; whether the bounds hold against late answers; whether
+`no_resources` and `no_space` are told apart rightly. Settled by the lead: a connection in
+use past its certificate's last day stays a hazard in the README, without machinery.
+
 ## What changed
 
 1. **The error says why, and is a case.** Its own error domain, `dns::privacy_error`, has
