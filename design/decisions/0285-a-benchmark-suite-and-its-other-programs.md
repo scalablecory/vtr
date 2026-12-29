@@ -13,10 +13,11 @@ and "to collect traces from for optimization". Their words are whole in
 `plan/phase-12r-benchmark-suite.md`. Every choice below is Claude's.
 
 The same day the owner added: "make sure the benchmark avoids eating up 100% system CPU
-while in deevelopment. i don't want the host system to lag out." To Claude's first answer,
-half of the machine, they said: "the cap needs to be 4 threads. i have 16 cores and 32
-threads. 16 threads will just take the full CPU. be smarter." Item 12 has it; its other
-numbers are Claude's.
+while in deevelopment. i don't want the host system to lag out." Then: "the cap needs to
+be 4 threads. i have 16 cores and 32 threads. 16 threads will just take the full CPU. be
+smarter." And: "note the 4 threads are just while you're developing it. it's not a hard
+limit for the tool." So the 4 threads are a rule of phase 12r for its agents, and item 12
+is what the tool does.
 
 What was there: decision 0030's comparison of one small answer over HTTP/1.1, with `wrk`,
 on Linux, closed loop only. `wrk` speaks neither HTTP/2 nor HTTP/3 and has no set rate.
@@ -124,17 +125,16 @@ turned away from it in version 11, so the suite measures which is better here (i
   placement and load average; a page is made from it. Two files are compared by the
   medians of their runs. Where the ranges of the runs overlap the answer is "not told
   apart". A row that vtr loses is shown like one that it wins.
-- **12. A run has a budget of 4 threads, and the suite enforces it.** All programs of a
-  run together, on both sides of the border between Windows and WSL and in the VM; more
-  only by an option that names the number, which an agent uses after the owner's yes to
-  that very run. Memory and time are bounded too, and whatever ends the tool ends all that
-  it started. The means are a systemd unit of the user in WSL, given the affinity of the
-  shell that asked, which it would not inherit, and a job object on Windows: the kernel
-  then keeps the limit when a program does not. Turned down: half of the machine, which
-  the owner refused; `nice` alone, which Windows does not see from inside WSL; `taskset`
-  alone, which a program can undo and which ends nothing; and a note in the guide. The
-  price: a page shows servers on one thread, which says nothing of how they grow and may
-  flatter vtr, whose loops have one thread each. The page says so.
+- **12. The suite uses the threads that it was started with, all of them, and leaves
+  nothing running.** By default a quarter for the server, a quarter for the tool and half
+  for the databases; options change each. It has no cap of its own: a primary suite must
+  be able to use the whole machine. It prints what it will use before it starts, and never
+  widens the affinity that it was given, so that a bound shell bounds a whole run; a page
+  from such a run says that it was bound. The means are a systemd unit of the user in WSL,
+  which has to be told the affinity, and a job object on Windows; both also end every
+  program when the suite is gone, however it went. The alternatives: a small default,
+  which gives who wants a result a number that means little; and `taskset` alone, which
+  leaves the databases running after a crash.
 - **13. How a server reaches its databases is shown, and is no hidden advantage.** Each
   server uses what its own client library offers, with as many connections to PostgreSQL
   as suit it best, up to 100, found by the same short runs for each. The page has the
@@ -175,7 +175,7 @@ turned away from it in version 11, so the suite measures which is better here (i
   [`memcache-async`](https://docs.rs/memcache-async/latest/memcache_async/ascii/struct.Protocol.html),
   whose calls need the connection for themselves. `EnyimMemcachedCore`'s limits (100
   connections, 100 ms) are from its source; that it lends is taken from its pool.
-- Item 12's price: [garbage collection in
+- Why a run on one thread is no comparison: [garbage collection in
   .NET](https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/workstation-server-gc),
   the server kind is not used on one logical processor.
 - crates.io and nuget.org, 2026-12-28: `axum` 0.8.9, `tokio-postgres` 0.7.19,

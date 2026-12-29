@@ -6,15 +6,14 @@ batch's report. Paths here are of files that do not exist yet, so they are plain
 
 ## Two programs
 
-- **suite** (Python, benchmarks/suite/suite.py): starts, places, bounds and ends
-  everything; reads the servers' CPU time; finds the rate for a share; makes the page and
-  the comparison. It does nothing while a run is measured but read the counters once a
-  second.
+- **suite** (Python, benchmarks/suite/suite.py): starts, places and ends everything; reads
+  the servers' CPU time; finds the rate for a share; makes the page and the comparison. It
+  does nothing while a run is measured but read the counters once a second.
 - **load** (C++, benchmarks/suite/load/): makes requests and measures them. It takes a
   plan of one run on its command line, prints a table, and writes one JSON file. It can be
   used alone against any server.
 
-Why two: what bounds a program must outlive it, and `load` has to stay small enough to be
+Why two: what ends a program must outlive it, and `load` has to stay small enough to be
 trusted. Alternative: one C++ program, with process control for two systems in it.
 
 ## load, from the inside out
@@ -36,17 +35,22 @@ What a request's latency is: from the moment that it was due (with a rate) or wa
 the closed loop) until the last byte of its answer. Beside it, apart: how late the tool
 itself was, from "a place was free and it was due" to the send.
 
-## suite, the limits first
+## suite, placement and the stop first
 
-- WSL: `systemd-run --user`, with the affinity that the suite itself has, or fewer; the
-  quota, memory without swap, the end of time. The suite reads the unit's limits back
-  before it starts a load, and refuses when one is not there.
-- Without a user's systemd it starts no servers. `load` alone still works, on the threads
-  that it is given.
-- Windows: a small holder in C++ makes the job object, puts itself in, starts the program,
-  and ends when its input is closed or no line has come for 5 seconds.
-- `--processors` above 4 prints what it will take and needs the number twice, so that a
-  typing mistake does not do it.
+- It reads its own affinity, divides it (a quarter server, a quarter tool, half databases;
+  at least 1 each, and with fewer than 3 threads it says who shares), prints the division,
+  the memory and the time, and starts.
+- WSL: the suite starts itself again as the main process of a `systemd-run --user` unit,
+  with that affinity as the unit's. Only so does the unit end when the suite is killed.
+  Ctrl+C ends the program that asked for the unit and perhaps not the unit, so the inner
+  suite also ends when its input is closed: tried first.
+- Without a user's systemd it starts no servers, and says why. `load` alone still works.
+- Windows: a small holder in C++ makes the job object with as many threads as it is told,
+  puts itself in, starts the program, and ends when its input is closed or no line has
+  come for 5 seconds. Started from Windows, the suite takes the affinity it has there.
+- `--memory` sets the unit's and the job's limit; without it there is none.
+- No limit of its own on threads. On this PC an agent's shell is bound to 4, and that is
+  all that the rule of the plan needs.
 
 Every way to end, against everybody who is still there:
 
@@ -58,7 +62,7 @@ Every way to end, against everybody who is still there:
 | the terminal is closed | as Ctrl+C | the same | the same | none |
 | the server crashes | gone | ended | ended | the row says "crashed" |
 | `load` crashes | ended | ended | ended | the row says so |
-| memory is used up | the unit is ended | the same | the job is ended | the row says which limit |
+| `--memory` is used up | the unit is ended | the same | the job is ended | the row says so |
 | WSL is shut down | gone | gone | no line for 5 s: ended | none |
 
 ## A command typed wrongly
@@ -77,7 +81,7 @@ The last is new, and small: the tool is a thing that can do harm by a mistake.
 
 ## Order
 
-1. suite's limits and their tests, on 2 threads.
+1. suite's placement and stop, with their tests, on 2 threads.
 2. histogram, schedule, mix, places, each with its judge.
 3. HTTP/1.1, plain, against the C server with a set delay and against `wrk`; then a
    reader.
@@ -91,6 +95,6 @@ First thing to run for the owner: after 3, against hello-web.
 
 - Whether closing the input of a Windows program started from WSL reaches it when the
   suite dies; so the 5 seconds.
-- Whether `load` on one thread can fill a server on one thread over TLS. If not, uncapped
-  rows say "tool", and the databases give up a thread.
+- Whether `load` can fill a server with as many threads as its own over TLS, and how much
+  the databases need for each of the server's: the default division follows from both.
 - How far apart `wrk` and `load` may be on a shared computer: measured first, then bound.
