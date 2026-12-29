@@ -67,5 +67,10 @@ Usage guide unchanged: it is about programs on Linux and Windows.
   network for; it ran portable code, some thirty times slower. On a network without
   `crypto_features` a line says so at the start.
 Usage guide unchanged: a program writes nothing for it.
+- On every core of a Linux machine, under `net::run_on_every_core`, the servers of the
+  cores are one: `web::limits` counts all, there is one key, one password and one name,
+  and each line comes once (`cores_error` for what is refused).
+- An object that is const can be given to `serve`, for handlers that take it as const.
+- Known hazard (README): On every core, some of what is shared is not seen.
 - Known hazard (README): With `web::found_as` a name of the DNS needs `web::called`.
 - Known hazard (README): A handler that computes holds up everybody.

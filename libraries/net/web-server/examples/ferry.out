@@ -1,0 +1,16 @@
+$ ./ferry &
+serving on http://127.0.0.1:8080/seats, on ...
+$ curl localhost:8080/seats
+{"free":40}
+$ curl -X POST localhost:8080/seats
+{"seat":1}
+$ curl -X POST localhost:8080/seats
+{"seat":2}
+$ seq 100 | xargs -P 20 -n 1 curl -s -X POST localhost:8080/seats | grep -o seat | wc -l
+38
+$ curl localhost:8080/seats
+{"free":0}
+$ fg
+./ferry
+^C
+40 seats sold

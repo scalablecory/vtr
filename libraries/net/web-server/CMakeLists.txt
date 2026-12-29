@@ -96,6 +96,9 @@ else()
 endif()
 vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
   OUTPUT examples/kettle.out DRIVER examples/kettle.py)
+vtr_example(NAME ferry SOURCES examples/ferry.cpp
+  DEPS web-server web-json net-linux uring sync
+  OUTPUT examples/ferry.out DRIVER examples/ferry.py)
 vtr_example(NAME porch_lamp_test SOURCES examples/porch_lamp_test.cpp examples/porch.hpp
   DEPS web-server network-testing OUTPUT examples/porch_lamp_test.out)
 # A program that does not name web::https links nothing of TLS, of certificates or of the key's

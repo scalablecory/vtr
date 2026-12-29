@@ -94,6 +94,20 @@ Who gets a connection:
   system's own.
 - **12.** Open connections do not move (0029 item 10's first sentence stands).
 
+The web server on it:
+
+- **16.** `web::serve` is called on each core with the same options, as any program is,
+  and the servers at one port find each other (`net::together`). There is no option for
+  it: a program changes from one core to all by its call of `net::run_on_every_core`
+  alone.
+- **17.** To its clients and to the person at the console it is one server. `web::limits`
+  is that of all cores. The first core makes the key and the password, the others take
+  them, and one core has the name. A line comes once, and the ends are summed.
+- **18.** An object that a core made for itself is refused, for a client would see that of
+  the core which it happened to reach. The compiler refuses it where the call has no
+  `one_each`; otherwise the start does, by the object's address and with its type's name,
+  on one core too, so that it does not depend on the machine where it is tried.
+
 What of decision 0029 is amended, for hosted programs that run this way:
 
 - **13.** Item 1: the threads are not bound to processors. Tokio and .NET do not bind
@@ -118,7 +132,8 @@ What of decision 0029 is amended, for hosted programs that run this way:
   each processor, or for each physical core (item 14)? (3) Bound threads against unbound
   ones (item 13). (4) How many new connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
-- Not built yet: `web::serve` on it, Windows, HTTP/2, HTTP/3.
+- An object given as const goes to handlers that take it as const, in `web`'s router too.
+- Not built yet: Windows, HTTP/2, HTTP/3.
 - Hyper-V has no listener to share. There frames are led to their core by a hash, as in
   `multiqueue-http`. The programs stay as they are; no portable part names a thread.
 
@@ -131,5 +146,6 @@ What of decision 0029 is amended, for hosted programs that run this way:
 - `hal/linux/net-linux`: real threads on 4 cores. The rule for cores that were woken in
   item 8 comes from there: at a load of 11, 5 of 12 runs gave 64 connections unequally
   (44, 4, 3 and 13 in the worst), and 1 of 16 with it.
+- `libraries/net/web-server`: whole servers on made-up cores, and with real threads.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.

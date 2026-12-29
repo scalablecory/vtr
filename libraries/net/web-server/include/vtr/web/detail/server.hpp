@@ -737,6 +737,8 @@ private:
         many_.all->guard.wrong.with([&](auto& it) {
           it.one(from, net_->loop().now(), [this](std::string_view text) noexcept { tell(text); });
         });
+      else
+        (void)this, (void)from;
     };
     auto&& front = [&]() -> decltype(auto) {
       if constexpr (has_password)

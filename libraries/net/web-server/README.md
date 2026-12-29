@@ -27,15 +27,17 @@ Windows, on a network that a test makes up, and compiles for boards.
   each browser for it once. No handler sees a request without it.
 - A name at home with one option, `web::found_as{"lamp"}`: others open
   `http://lamp.local:8080` and find the server in lists of web servers.
+- Every core of the computer, on Linux, when the program runs by
+  `net::run_on_every_core`: one server to its clients and in its lines.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `called`, `limits`, `times`, `tells`, `arenas_from`),
-`vtr/web/serve_error.hpp` (`serve_error`); `vtr/web/kept_in.hpp` (`kept_in`);
-`vtr/web/https.hpp` (`https`), `vtr/web/kept_identity.hpp` (`kept_identity`),
-`vtr/web/https_error.hpp` (`https_error`); `vtr/web/password.hpp` (`password`,
-`password_over_http`), `vtr/web/kept_password.hpp` (`kept_password`),
-`vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp` (`found_as`);
-for tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
+`vtr/web/serve_error.hpp` (`serve_error`), `vtr/web/cores_error.hpp` (`cores_error`);
+`vtr/web/kept_in.hpp` (`kept_in`); `vtr/web/https.hpp` (`https`),
+`vtr/web/kept_identity.hpp` (`kept_identity`), `vtr/web/https_error.hpp` (`https_error`);
+`vtr/web/password.hpp` (`password`, `password_over_http`), `vtr/web/kept_password.hpp`
+(`kept_password`), `vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp`
+(`found_as`); for tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
 [`network-testing`](../network-testing/README.md)'s network.
 
 Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
@@ -43,6 +45,7 @@ Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/porch_lamp_https.cpp` (for other machines, over https),
 `examples/porch_lamp_home.cpp` (with a name, https and a password),
 `examples/kettle.cpp` (a server beside the program's own work),
+`examples/ferry.cpp` (a server on every core),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
 Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz`; the form, the cookie and the field with a password, and its file, fuzzed by `web_server_sign_in_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
@@ -53,6 +56,9 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
 - `include/vtr/web/serve.hpp`: the call, and what it promises.
 - `include/vtr/web/serve_options.hpp`: what it can be told.
 - `include/vtr/web/serve_error.hpp`: why it does not start.
+- `include/vtr/web/cores_error.hpp`: why it does not start on several cores.
+- `include/vtr/web/detail/many_cores.hpp`, `src/many_cores.cpp`: what the servers of all
+  cores count together, tell once and make once.
 - `include/vtr/web/https.hpp`: the option for https, and one connection's TLS.
 - `include/vtr/web/https_error.hpp`: why there is no https.
 - `include/vtr/web/kept_identity.hpp`: the server's key and certificate as they are kept,
@@ -121,6 +127,22 @@ A stranger to a server with `web::password` takes no place of `limits::requests`
 memory for a body: it is read in the receive buffer and thrown away. The answer takes a
 frame of its own from the default pool for as long as it is being given.
 
+### On every core
+
+Under `net::run_on_every_core` each core calls `serve` with the same options, and each has
+the connections that it was given, with their buffers, from first to last. `web::limits`
+is that of all cores together, for connections and for requests. The first core makes or
+reads the key and the password, or finds that it cannot, and the others wait for it; one
+of them has the name of `web::found_as`. A line is told once for all: where they serve,
+with the number of cores; failed handlers, one a second; what is open at the end, summed.
+A core that is not ready after one second is not waited for, and the line says so.
+
+The program's objects are the cores' together, and a handler runs on several of them at
+once. So each is const, or made for threads (`sync::guarded`), or there is one for each
+core (`net::one_each`). One that the program makes itself on each core would show each
+client the core's own: it does not compile, and where a `net::one_each` is beside it, it
+is refused at the start with a line that names its type, also on a machine with one core.
+
 ### Errors
 
 `serve` throws before it serves: `state_conflict` for a port that is taken or not allowed,
@@ -143,6 +165,10 @@ it: the network's `why_full(io::error, std::span<char>)`.
 With `web::found_as` a name that is no host name is an `invalid_argument` with an
 `mdns::text_error`. What goes wrong with the name later is a line for the user, one in
 five seconds at the most, and is tried again; it does not end the server.
+
+On several cores also `invalid_argument` with a `cores_error`: an object that each core
+made for itself, or cores that serve one port with different options for https or a
+password. What one core throws ends the server on all of them.
 
 ## Limits and frames
 
@@ -214,7 +240,12 @@ page that asks for the password takes another 5,344 from the pool while it is an
   the wrong lamp, which only `web::https` notices. The certificate is for `lamp-2.local`
   to `lamp-9.local` too; from `lamp-10.local` on browsers warn, and the line with the name
   says so. Give each server a name of its own.
-- **A handler that computes holds up everybody.** All connections share one thread.
+- **A handler that computes holds up everybody** on its core: with `net::run` that is
+  every connection, with `net::run_on_every_core` those that the core has. They do not
+  move.
+- **On every core, some of what is shared is not seen.** A global variable, a pointer
+  inside a const object, a `mutable` member and what a type with `shared_by_threads` does
+  not guard are used by several threads at once, and nobody is told.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
   alone, on Windows for the user, the system and administrators. At each start the server
   warns when others can read or change it, or own it, and says what helps: on Windows two
@@ -230,7 +261,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
 ## Not supported
 
 - HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
-- Several threads: a second server on the same port, in a thread of its own.
+- Every core on Windows and on a board.
+- News from one core to the event streams of the others.
 
 ## Verification
 
@@ -262,9 +294,14 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_refused_1` to `web_server_refused_10`: an object that no handler takes, an
-  option that is there twice, a name for a server that others cannot reach, and a password
-  that goes over http unsaid do not compile. Mutations: `tests/mutations.json`.
+- `web_server_cores_test` (22 cases), whole servers on the cores of a made-up machine: who
+  answers, each limit, each line, the key, the password, the name, a core that is late,
+  one that throws, what is refused. `web_server_together_test` (13 cases): the same counts
+  and lines step by step. `web_server_threads_test` (3 cases, Linux): with real threads.
+- `web_server_refused_1` to `web_server_refused_12`: an object that no handler takes, one
+  that each core made or that a handler would change though it is const, an option that is
+  there twice, a name for a server that others cannot reach, and a password that goes over
+  http unsaid do not compile. Mutations: `tests/mutations.json`.
 - `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on, and so for a stranger, for the page's form and
   for a name; no page for a buffer or for a secure connection; no memory to begin.
@@ -272,7 +309,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   over http and https; four servers in threads that start at once with one file; that
   https uses the processor's instructions, by its CPU time beside portable code.
 - `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`,
-  `porch_lamp_home_runs` and `kettle_runs`, asked by curl; `porch_lamp_test_runs`.
+  `porch_lamp_home_runs`, `kettle_runs` and `ferry_runs`, asked by curl;
+  `porch_lamp_test_runs`.
 - `web_server_plain_footprint`, `web_server_nameless_footprint` and
   `web_server_open_footprint`: without `web::https` nothing of TLS or certificates is
   linked, without `web::found_as` nothing of multicast DNS, and without `web::password`

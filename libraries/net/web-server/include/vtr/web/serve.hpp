@@ -57,6 +57,13 @@
 // others at home, http://lamp.local: web::found_as, likewise (vtr/web/found_as.hpp). A password
 // for everybody: web::password (vtr/web/password.hpp).
 //
+// On every core. With net::run_on_every_core in the place of net::run (decision 0289, items 16 to
+// 18) each core makes the same call, and together they are one server: one line, one certificate,
+// one password, one name, and web::limits that count for all. The state objects are then the
+// cores' together, and stand behind the program in that call: a sync::guarded<house>, a const
+// object, or a net::one_each<shop>, of which each core has its own. One that the program makes
+// itself is refused, by the compiler where it can see it and else at the start.
+//
 // The next step down: http::serve (vtr/http/server.hpp) with a web::router, where the listener,
 // the buffers and the limits are the program's.
 #pragma once

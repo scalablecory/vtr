@@ -432,11 +432,11 @@ lost is saved when it changes. To end the server from your program, let
 the work beside it return: `when_any` then stops the server through `stop`, and the open
 requests still get their answers. The options and `stop` can stand in any order.
 
-**One thread serves all.** A handler that computes for a second holds up everybody for
-that second, and so does your own work beside the server. One that waits, for a file or
-another server, is a coroutine and holds up nobody; what it knew of your objects may have
-changed when it goes on. Give what it waits for its `io::cancel_token`, a parameter as the
-others, or the server's end waits for it.
+**One thread serves all**, unless you [use every core](#use-every-core). A handler that
+computes for a second holds up everybody for that second, and so does your own work beside
+the server. One that waits, for a file or another server, is a coroutine and holds up
+nobody; what it knew of your objects may have changed when it goes on. Give what it waits
+for its `io::cancel_token`, a parameter as the others, or the server's end waits for it.
 
 **Say what is too much.** `web::limits` has no limit on connections and requests unless
 you set one. Here the fifty-first connection is told to come back later, and a body of
@@ -453,6 +453,106 @@ long answer is there whole until the client has read it. A body is there whole t
 the handler sees it, on every route. A client that keeps back the last byte of a body of
 64 KiB, the most without `web::limits{.body_bytes = ...}`, holds 100 KiB for as long as
 `web::times::body` lets it.
+
+## Use every core
+
+One core is enough for most programs. When your handlers compute, or very many people ask,
+let all cores serve. On Linux that is `net::run_on_every_core` in the
+place of `net::run`. A ferry with 40 seats, of which nobody gets the seat of somebody
+else:
+
+<!-- example: examples/ferry.cpp -->
+```cpp
+// Sells the seats of a ferry on every core of the computer, each of them once:
+//   GET /seats    POST /seats
+#include <print>
+#include <vtr/net/system_cores.hpp>
+#include <vtr/sync/guarded.hpp>
+#include <vtr/web/json.hpp>
+#include <vtr/web/serve.hpp>
+
+using namespace vtr;
+
+struct ferry {
+  int seats = 40;
+  int sold = 0;
+};
+using shared_ferry = sync::guarded<ferry>; // which one core at a time looks at or changes
+
+struct ticket {
+  int seat;
+  static constexpr auto json = json::members();
+};
+struct notice {
+  int free;
+  static constexpr auto json = json::members();
+};
+
+notice free_seats(shared_ferry& boat) {
+  return {boat.with([](ferry& it) { return it.seats - it.sold; })};
+}
+// Looks and takes in one with(): another core may want the last seat at the same moment.
+web::result<ticket, web::conflict_t> sell(shared_ferry& boat) {
+  const int seat = boat.with([](ferry& it) { return it.sold < it.seats ? ++it.sold : 0; });
+  if (seat == 0)
+    return web::conflict();
+  return ticket{seat};
+}
+struct ferry_api : web::routes<web::get<"/seats", free_seats>, web::post<"/seats", sell>> {};
+
+int main() try {
+  shared_ferry boat;
+  net::run_on_every_core([](auto& net, auto& it) { return web::serve<ferry_api>(net, it); }, boat);
+  std::println("{} seats sold", boat.with([](ferry& it) { return it.sold; }));
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/ferry.out -->
+```text
+$ ./ferry &
+serving on http://127.0.0.1:8080/seats, on ...
+$ curl localhost:8080/seats
+{"free":40}
+$ curl -X POST localhost:8080/seats
+{"seat":1}
+$ curl -X POST localhost:8080/seats
+{"seat":2}
+$ seq 100 | xargs -P 20 -n 1 curl -s -X POST localhost:8080/seats | grep -o seat | wc -l
+38
+$ curl localhost:8080/seats
+{"free":0}
+$ fg
+./ferry
+^C
+40 seats sold
+```
+
+To those who ask it is one server, and to you too: one line says that it serves, one
+certificate and one password are good on all cores, and `web::limits` counts everything
+together. Whoever connects goes to the core that has the fewest connections, and stays
+there.
+
+**Two cores may be in your handlers at the same moment.** So the objects that they get
+stand behind the program in the call, and each is one of these:
+
+| You give | The handlers take | What it is for |
+| --- | --- | --- |
+| a `sync::guarded<ferry>` | `sync::guarded<ferry>&` | what they change: one core at a time is inside `with()` |
+| a `const` object | `const prices&` | what nobody changes |
+| `net::one_each<shop>(settings)` | `shop&` | one for each core, such as its connection to a database |
+
+What belongs together is done in one `with()`: between two of them somebody else may have
+taken the last seat. Forget the `guarded`, or make the object inside the program, where
+each core would have a ferry of its own, and the compiler says what to write. With a
+`net::one_each` in the call it cannot see the second mistake. Then the server says so when
+it starts, on your computer with one core as on the one with 32.
+
+What neither of them sees is a global variable that a handler changes, or a pointer in a
+`const` object. [net-linux's guide](../../../hal/linux/net-linux/USAGE.md#use-every-core)
+has the whole list.
 
 ## When it goes wrong
 
@@ -540,5 +640,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full
   machine can end the server. Wanted: that connection is closed, as over http.
-- "Several threads: a second server on the same port, in a thread of its own." breaks 4:
-  one processor core is all that it uses. Wanted: `web::threads{4}`.
+- "Every core on Windows and on a board." breaks 4: there one core is all that it uses.
+  Wanted: `net::run_on_every_core` on Windows.
+- "News from one core to the event streams of the others." breaks 4: a page that waits for
+  news hears those of its own core alone. Wanted: a signal that all cores hear.

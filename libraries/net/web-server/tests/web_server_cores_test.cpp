@@ -198,19 +198,62 @@ TEST_CASE("web server cores: a stream of events takes a place too, and is refuse
   CHECK(has(at.got[3], "200 OK"));
 }
 
-TEST_CASE("web server cores: a request that is refused for its name takes no place") {
+TEST_CASE("web server cores: a request that is refused for its name needs no place") {
   world at;
   play_on(
       2, at,
       [](world& on) -> task<void> {
-        for (int i = 0; i < 3; ++i)
-          on.got.push_back(co_await answer_to(on.net, get("/which", "evil.example")));
+        caller first(on.net);
+        REQUIRE(co_await first.connect());
+        (void)co_await first.say(get("/news")); // has the one place
+        (void)co_await first.hear(100_ms);
+        on.got.push_back(co_await answer_to(on.net, get("/which", "evil.example")));
         on.got.push_back(co_await answer_to(on.net, get("/which")));
         on.stop();
       },
       nothing_more, web::limits{.requests = 1});
-  CHECK_EQ(count(at.got, "421 "), 3);
-  CHECK_EQ(count(at.got, "200 OK"), 1);
+  REQUIRE(at.got.size() == 2);
+  CHECK(has(at.got[0], "421 "));
+  CHECK(has(at.got[1], "503 "));
+}
+
+TEST_CASE("web server cores: clients that go before their answer leave their places") {
+  world at;
+  play_on(
+      2, at,
+      [](world& on) -> task<void> {
+        for (int i = 0; i < 5; ++i) {
+          caller gone(on.net);
+          REQUIRE(co_await gone.connect());
+          (void)co_await gone.say(get("/slow"));
+          (void)co_await on.sleep(50_ms);
+          gone.hang_up();
+          (void)co_await on.sleep(1_s);
+        }
+        on.got.push_back(co_await answer_to(on.net, get("/which")));
+        on.stop();
+      },
+      nothing_more, web::limits{.requests = 1});
+  REQUIRE(at.got.size() == 1);
+  CHECK(has(at.got[0], "200 OK"));
+}
+
+TEST_CASE("web server cores: who has an answer and stays needs no place") {
+  world at;
+  play_on(
+      2, at,
+      [](world& on) -> task<void> {
+        std::array<std::optional<caller>, 3> stay;
+        for (auto& one : stay) {
+          one.emplace(on.net);
+          REQUIRE(co_await one->connect());
+          (void)co_await one->say(get("/which"));
+          on.got.push_back(co_await one->hear(100_ms));
+        }
+        on.stop();
+      },
+      nothing_more, web::limits{.requests = 1});
+  CHECK_EQ(count(at.got, "200 OK"), 3);
 }
 
 TEST_CASE("web server cores: limits::connections counts the connections of all cores") {
@@ -451,8 +494,8 @@ TEST_CASE("web server cores: so is an arena memory that each core has made") {
       at, 2,
       [](auto& net, auto& given) {
         return [](auto& here, counted& shared) -> task<void> {
-          alloc::arena_memory mine;
-          co_await web::serve<counted_api>(here, shared, web::arenas_from{mine});
+          alloc::arena_memory own;
+          co_await web::serve<counted_api>(here, shared, web::arenas_from{own});
         }(net, given);
       },
       all);
