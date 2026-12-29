@@ -576,12 +576,15 @@ private:
   };
   // Waits for the bell as long as the network lives: it is there to wake the loop.
   static task<void> hear(on_core& me) {
+    std::optional<typename System::ear> ear;
     while (!me.quiet_.requested()) {
       bool heard = false;
       try {
-        co_await me.all_->bell_of(me.index_).wait(static_cast<below&>(me), me.quiet_.token());
+        if (!ear)
+          ear.emplace(static_cast<below&>(me), me.all_->bell_of(me.index_));
+        co_await ear->wait(me.quiet_.token());
         heard = true;
-      } catch (...) { // no memory for its frame
+      } catch (...) { // no memory for it, or for its frame
       }
       if (!heard) // the core looks for itself each millisecond until there is some
         (void)co_await me.loop().sleep_for(time::milliseconds(1), me.quiet_.token());

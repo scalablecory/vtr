@@ -14,8 +14,15 @@ using namespace quic_test;
 
 namespace {
 
+// Random numbers that may stop.
+struct entropy_that_stops {
+  random::seeded_source source{3};
+  bool stopped = false;
+  bool fill(std::span<std::byte> out) noexcept { return !stopped && source.fill(out); }
+};
+
 struct rig {
-  random::seeded_source ent{3};
+  entropy_that_stops ent;
   std::array<std::byte, 32> key{};
   config cfg{.entropy = random::entropy_ref(ent), .static_key = key};
   std::unique_ptr<storage> st1 = std::make_unique<storage>(), st2 = std::make_unique<storage>();
@@ -23,11 +30,15 @@ struct rig {
   fake_tls t1{{.side = role::server, .seed = 7}}, t2{{.side = role::server, .seed = 8}};
   connection* slots[2] = {&c1, &c2};
   bool refuse = false;
+  std::size_t most_sessions, sessions = 0; // counted with a bound only; 0: there is none
   std::unique_ptr<endpoint> ep;
   instant now{5'000'000'000};
 
-  explicit rig(bool retry = false, std::uint32_t resets = 16, std::size_t reserve = 0) {
-    endpoint_config ec{.connection = cfg, .tls = {this, &rig::make}};
+  explicit rig(bool retry = false, std::uint32_t resets = 16, std::size_t reserve = 0,
+               std::size_t most = 0)
+      : most_sessions(most) {
+    endpoint_config ec{.connection = cfg,
+                       .tls = {this, &rig::make, most != 0 ? &rig::done : nullptr}};
     ec.require_retry = retry;
     ec.resets_per_window = resets;
     ec.retry_reserve = reserve;
@@ -35,10 +46,12 @@ struct rig {
   }
   static tls_session* make(void* ctx, std::size_t i) noexcept {
     auto* r = static_cast<rig*>(ctx);
-    if (r->refuse)
+    if (r->refuse || (r->most_sessions != 0 && r->sessions == r->most_sessions))
       return nullptr;
+    ++r->sessions;
     return i == 0 ? static_cast<tls_session*>(&r->t1) : &r->t2;
   }
+  static void done(void* ctx, std::size_t) noexcept { --static_cast<rig*>(ctx)->sessions; }
 };
 
 // A client's first datagram.
@@ -114,7 +127,9 @@ TEST_CASE("quic endpoint: the TLS factory refusing leaves the slot free") {
   CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).conn == nullptr);
   CHECK(r.c1.state() == conn_state::idle);
   r.refuse = false;
-  CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).accepted);
+  const auto taken = r.ep->receive(d, addr(1, 1), r.now, reply);
+  CHECK(taken.accepted);
+  CHECK_EQ(taken.reply, 0u); // no refusal, no Retry
 }
 
 TEST_CASE("quic endpoint: a refused client gets CONNECTION_REFUSED in an Initial, within 3x "
@@ -124,7 +139,15 @@ TEST_CASE("quic endpoint: a refused client gets CONNECTION_REFUSED in an Initial
   client_side a(23);
   auto d = a.first(r.now);
   std::array<std::byte, 1500> reply{};
+  // It has to prove its address first.
+  const auto asked = r.ep->receive(d, addr(1, 1), r.now, reply);
+  CHECK_EQ(r.ep->statistics().retries, 1u);
+  a.c.receive(std::span(reply.data(), asked.reply), addr(2, 443), 0, r.now);
+  const auto again = a.c.send(a.out, r.now);
+  REQUIRE(again.size >= 1200);
+  d.assign(a.out.begin(), a.out.begin() + static_cast<std::ptrdiff_t>(again.size));
   const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
+  CHECK_EQ(r.ep->statistics().refused, 1u);
   CHECK(res.conn == nullptr);
   REQUIRE(res.reply > 0);
   CHECK(res.reply <= 3 * d.size()); // 8.1
@@ -144,13 +167,6 @@ TEST_CASE("quic endpoint: a refused client gets CONNECTION_REFUSED in an Initial
   CHECK(!a.c.close_reason().app);
   CHECK_EQ(a.c.close_reason().code,
            static_cast<std::uint64_t>(transport_error::connection_refused));
-  // A client that is not refused gets no such answer: its Initial starts a connection.
-  r.refuse = false;
-  client_side b(24);
-  auto db = b.first(r.now);
-  const auto ok = r.ep->receive(db, addr(1, 2), r.now, reply);
-  CHECK(ok.accepted);
-  CHECK_EQ(ok.reply, 0u);
 }
 
 TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1200 bytes") {
@@ -338,13 +354,16 @@ TEST_CASE("quic endpoint: retry_reserve sends Retry before the slots run out") {
 namespace {
 
 // `c` comes from `from` when no slot is free: a Retry, then its Initial with the token.
-endpoint::outcome come_with_token(rig& r, client_side& c, const path_address& from) {
+// `no_entropy`: then the server has no random numbers any more.
+endpoint::outcome come_with_token(rig& r, client_side& c, const path_address& from,
+                                  bool no_entropy = false) {
   auto first = c.first(r.now);
   std::array<std::byte, 1500> reply{};
   const auto retry = r.ep->receive(first, from, r.now, reply);
   REQUIRE(retry.reply > 0);
   c.c.receive(std::span(reply).first(retry.reply), addr(2, 443), 0, r.now);
   const auto d = c.c.send(c.out, r.now);
+  r.ent.stopped = no_entropy;
   return r.ep->receive(std::span(c.out).first(d.size), from, r.now, reply);
 }
 
@@ -367,6 +386,84 @@ TEST_CASE("quic endpoint: a validated client takes the slot of the oldest unprov
   REQUIRE(after.accepted);
   CHECK(after.conn == next);
   CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: with slots free and no memory for a handshake the same rule holds") {
+  rig r(false, 16, 0, 1); // two slots, one session at a time
+  std::array<std::byte, 1500> reply{};
+  client_side forged(21), another(22), real(23), late(24);
+  auto d = forged.first(r.now);
+  REQUIRE(r.ep->receive(d, addr(11, 1), r.now, reply).accepted);
+  d = another.first(r.now);
+  const auto asked = r.ep->receive(d, addr(12, 1), r.now, reply);
+  CHECK(!asked.accepted);
+  header h;
+  REQUIRE(parse_header(std::span(reply).first(asked.reply), 0, h) == header_status::ok);
+  CHECK(h.type == packet_type::retry);
+  CHECK_EQ(r.ep->in_use(), 1u);
+  const auto took = come_with_token(r, real, addr(13, 1));
+  REQUIRE(took.accepted);
+  CHECK(took.conn->address_validated());
+  CHECK_EQ(r.ep->statistics().evicted, 1u);
+  CHECK_EQ(r.ep->statistics().retries, 2u);
+  CHECK_EQ(r.ep->in_use(), 1u); // the unproven one's memory is what it has
+  CHECK(!come_with_token(r, late, addr(14, 1)).accepted); // nobody unproven is left
+  CHECK_EQ(r.ep->statistics().refused, 1u);
+  CHECK(took.conn->state() == conn_state::handshaking);
+  CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: a handshake that fails for want of anything but memory ends no other") {
+  rig r(false, 16, 1); // two slots, and with one free the address has to be proven
+  std::array<std::byte, 1500> reply{};
+  client_side waits(21), real(22);
+  auto d = waits.first(r.now);
+  const auto first = r.ep->receive(d, addr(11, 1), r.now, reply);
+  REQUIRE(first.accepted);
+  CHECK(!come_with_token(r, real, addr(12, 1), true).accepted);
+  CHECK_EQ(r.ep->statistics().evicted, 0u);
+  CHECK_EQ(r.ep->statistics().refused, 1u);
+  CHECK(first.conn->state() == conn_state::handshaking);
+  CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: a datagram that lifts the anti-amplification limit arms the loss timer "
+          "(RFC 9002 A.6)") {
+  // The smallest flight that takes the whole limit: nothing of it waits to be sent.
+  constexpr std::size_t limit = 3 * 1200;
+  bool tried = false;
+  for (std::size_t padding = 2800; padding < 3600 && !tried; padding += 16) {
+    rig r;
+    r.t1 = fake_tls({.side = role::server, .seed = 7, .padding = padding});
+    std::array<std::byte, 1500> reply{}, out{};
+    client_side client(21);
+    auto d = client.first(r.now);
+    header h;
+    REQUIRE(parse_header(d, 0, h) == header_status::ok);
+    packet_key read, write;
+    initial_keys(h.dcid, role::client, read, write);
+    REQUIRE(d.size() == 1200);
+    connection* const server = r.ep->receive(d, addr(11, 1), r.now, reply).conn;
+    REQUIRE(server != nullptr);
+    while (server->send(out, r.now).size != 0) { // all of it is lost but the first packet
+    }
+    if (server->statistics().bytes_sent + 64 <= limit)
+      continue;
+    tried = true;
+    const instant sent = r.now;
+    CHECK(server->next_timeout() >= sent + time::seconds(10)); // no probe could go
+    r.now = sent + time::milliseconds(50);
+    // The client's Initial that acknowledges the ServerHello, and asks for no answer.
+    auto ack = seal_packet(write, packet_type::initial, h.dcid, h.scid, 1, hex("0200000000"), 1200);
+    CHECK(r.ep->receive(ack, addr(11, 1), r.now, reply).conn == server);
+    CHECK(!server->address_validated());
+    CHECK(server->send(out, r.now).size == 0); // there is nothing new
+    const instant due = server->next_timeout();
+    CHECK(due <= sent + time::seconds(1));
+    server->on_timeout(std::max(due, r.now));
+    CHECK(server->send(out, std::max(due, r.now)).size != 0); // the lost packets' bytes again
+  }
+  CHECK(tried);
 }
 
 TEST_CASE("quic endpoint: a handshake that has had a Handshake packet, though no Finished, "

@@ -4,7 +4,8 @@
 - Date: 2026-12-28
 - Phase: 12r (batches 7 and 8)
 - Governs: `libraries/core/sync/`, `libraries/net/network/`,
-  `libraries/net/network-testing/`, `libraries/net/web-server/`, `hal/linux/net-linux/`
+  `libraries/net/network-testing/`, `libraries/net/web-server/`, `hal/linux/net-linux/`,
+  `hal/windows/net-windows/`, `hal/windows/iocp/`
 
 ## Context
 
@@ -77,7 +78,8 @@ Who gets a connection:
 
 - **7.** One thread does nothing but accept, and gives each connection to the core that
   has the fewest over all ports. It knows what it gave; each core counts what has ended.
-  The same code serves Linux and Windows.
+  The same code serves Linux and Windows. On Windows the accepting thread's listener
+  belongs to no completion port, so a connection can be attached to the port of any core.
 - **8.** What a core has not taken by the second look, 1 to 2 ms, goes to one whose loop
   sleeps. A core that was woken and that its system has not let run yet does not compute:
   it keeps its connections for 16 looks more. On a busy machine all cores wake late, and
@@ -148,7 +150,11 @@ What of decision 0029 is amended, for hosted programs that run this way:
   ones (item 13). (4) How many new connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
-- Not built yet: Windows, HTTP/2, HTTP/3.
+- Not built yet: HTTP/2, HTTP/3.
+- On Windows an `AcceptEx` on each core's port was turned down: it takes the next client
+  whether its core is free or computes, and nobody else can have that client then. More
+  than 64 processors, which Windows puts into groups, are counted by its documents' words:
+  no machine here has them.
 - Hyper-V has no listener to share. There frames are led to their core by a hash, as in
   `multiqueue-http`. The programs stay as they are; no portable part names a thread.
 
@@ -161,6 +167,7 @@ What of decision 0029 is amended, for hosted programs that run this way:
 - `hal/linux/net-linux`: real threads on 4 cores. The rule for cores that were woken in
   item 8 comes from there: at a load of 11, 5 of 12 runs gave 64 connections unequally
   (44, 4, 3 and 13 in the worst), and 1 of 16 with it.
+- `hal/windows/net-windows`: the same on Windows, on 4 of its processors.
 - `libraries/net/web-server`: whole servers on made-up cores, and with real threads.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.

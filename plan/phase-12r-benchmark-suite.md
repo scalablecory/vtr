@@ -135,16 +135,20 @@ A thread here is one of the 32 processors that Windows counts, two for each core
 
 ## While it is developed on this PC
 
-The owner's rule for us, not the tool's: 4 threads.
+The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
+(2026-12-29; 4 threads before). That is one thread of each core, processors 0, 2, 4 to 14,
+for all our work together.
 
-- An agent starts the suite, and all else, from a shell that is bound to 4 threads. The
-  suite then divides those: server 1, tool 1, databases 2. Tests in ctest take 2.
-- Its builds use 2 jobs, and it runs with `nice`.
-- The page of such a run says by itself that it was bound to 4 of 32 threads and is no
-  result to compare platforms by. It does show whether a change made vtr faster on one
-  thread, and that the suite works.
-- Claude's reading: a run by an agent on more than 4 threads of this PC waits for the
-  owner's word, since it can make the desktop lag.
+- An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
+  window the suite divides them, never two parts on one core. Claude's first division, to
+  be tried: server 0, 2, 4, 6; tool 8, 10; databases 12, 14. The result file has the
+  processors of the server and the tool. Beside other work it takes fewer, and tests in
+  ctest take 2.
+- Its builds use 4 jobs, and it runs with `nice`.
+- The page of such a run says by itself that it was bound to 8 of 32 threads: the server
+  has 4 cores, and what 16 would do it cannot say.
+- Claude's reading: a run by an agent on more than these waits for the owner's word, since
+  it can make the desktop lag.
 
 ## How a run is placed on this PC
 
@@ -164,45 +168,7 @@ The owner's rule for us, not the tool's: 4 threads.
 
 ## What the first page looks like
 
-**Every number here is invented.** It shows the form alone.
-
-```text
-The shop, contract 1, `browse`            2027-01-05, AMD Ryzen 9 5950X, WSL2, load 0.3
-HTTP/1.1, 128 connections, 1 request at once, 5 runs of 10 s each, by turns
-32 threads of 32: server 8, tool 8, PostgreSQL 16.16 and memcached 16
-
-UNCAPPED, TLS           requests/s   (runs)        P50      P90      P99      max   server  limit
-  vtr 022127b96            101,000   (99-103k)    1.1 ms   1.9 ms   4.0 ms   21 ms    99 %   server
-  Tokio, axum 0.8.9        100,000   (97-102k)    1.2 ms   2.0 ms   4.1 ms   19 ms    99 %   server
-  ASP.NET Core 10.0.16      99,000   (96-101k)    1.2 ms   2.1 ms   4.4 ms   33 ms    98 %   server
-  not told apart
-UNCAPPED, PLAIN HTTP       ...
-
-AT 50 % OF THE CPU         rate    measured       P50      P90      P99      max
-  vtr                    50,000     50.4 %       0.4 ms   0.6 ms   1.2 ms    9 ms
-  ...
-AT ONE RATE, 49,000/s      ...
-
-SERVER THREADS                1        2        4        8       16
-  vtr                    13,000   26,000   51,000  101,000  140,000 limit: database
-  ...
-
-TO THE DATABASE         connections   sent behind another   waited for a connection
-  vtr                             8                  61 %                       2 %
-  Tokio                          16                  48 %                       2 %
-  ASP.NET Core                   64             cannot                       18 %
-
-sessions not in memcached 5.0 %, looked up in PostgreSQL (asked for: 5 %)
-wrong answers 0, errors 0, late by the tool's own fault 0.0 %
-PostgreSQL 61 %, memcached 12 %, tool 58 % busy
-This is one PC. It says nothing of a network.
-```
-
-The same page from a run that was bound has this as its second line:
-
-```text
-BOUND TO 4 OF 32 THREADS by who started it: no result to compare platforms by
-```
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## How each server reaches its databases
 
@@ -283,6 +249,22 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
+    - [ ] It leaves the computer its outgoing ports. Windows has 16,384, and one that was
+          closed first on this side waits two minutes: a test used up 15,279 of them
+          (2026-12-29), and a browser could then have been refused. Before a load the tool
+          counts what is free. A load with a new connection for each request, and the end
+          of thousands of connections, ends them by a reset once the protocol's end has
+          been seen, or spreads them over addresses of 127/8 (`--addresses`), or stops
+          with a clear line before the ports run out.
+    - [ ] The same line on Linux, for a server on another computer. On loopback Linux
+          holds without it: 28,232 ports for each address of a server, one that waits is
+          given again after a second or two (`tcp_tw_reuse` 2, loopback alone), and a
+          connection to somewhere else may use the same port. Tried on 2026-12-29 with 200
+          ports: the 201st connection was refused, 2.5 s later there were 200 again, and
+          connections ended by a reset left none waiting. To another computer a port waits
+          60 s, and the tool says only afterwards that a connection could not be made.
+          While they wait, a program that asks for any free port to listen on does not
+          get one of them.
   - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name (--scenario)... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
           Core's has: those two scenarios end there with the 404 that came.
@@ -389,10 +371,15 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The law of a closed loop (connections = requests a second x time of each), and
         `wrk` on a quiet computer: a reader's figures agree with both
         (`benchmarks/suite/load/README.md`).
-- [x] A result as a file (`load --result`, `load_result_test`), and
-      `benchmarks/suite/compare.py` for two of them or for several of each (`compare_test`).
-  - [ ] In a result, which processors each side was bound to, and not only how many; and the
-        versions and processors of the databases, which the baseline command knows.
+- [x] A result as a file (load --result, load_result_test), and benchmarks/suite/compare.py for... (done: plan/done/phase-12r-benchmark-suite.md)
+  - [ ] How much the starts of one server differ on a quiet computer: it decides how many
+        the baseline takes. 2 % need ten of each for a difference of 5 %, 3 % seventeen;
+        the main line, the requests a second of `browse`, seven and twelve. Beside the
+        other work of 2026-12-29 they differed by 36 %, and nothing under twice as many
+        requests would have shown.
+  - [ ] In a result, the versions and processors of the databases, which the baseline
+        command knows.
+  - [ ] Three servers take turns as A B C, C B A, so that each two of them do.
   - [ ] Two servers at the same share of their processors do not answer as many requests,
         so their times do not compare: `compare` has a second table, both at the lowest
         rate that each of them held (0285 item 4).
@@ -442,20 +429,10 @@ for each core. For the owner: point it at any server and read the table.
         commits hold up the reads that share a connection with them.
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
-  - [ ] A call without a token beside `/me`: Enyim, the memcached client that most
-        programs on .NET use, starts five timers for each look-up and cancels none, and
-        the difference of the two shows what it costs. After one timeout it also leaves
-        memcached alone for some seconds, so that every token is asked of PostgreSQL.
-  - [ ] It says of ASP.NET Core: MsQuic's version on each system (2.6.0 on Linux; Windows
-        brings 2.5.12), and that MsQuic makes a worker for each processor of the machine
-        however few it was given; that the contract's characters in JSON turn off the fast
-        path of its serializer; that its Argon2id is libsodium's, with AVX-512 where the
-        processor has it, and Rust's has AVX2.
-  - [ ] It says of Tokio: one task receives for all connections of HTTP/3, as a usual
-        service has it, which is a limit on many cores; a logout sends memcached two
-        commands; and over HTTP/1.1 it closes a connection whose request body it has not
-        read, so that a client which still sends a large one may miss the answer 413. That
-        is hyper's way, and no scenario sends one.
+  - [ ] A call without a token beside `/me`, which shows what
+        [Enyim](adhoc/phase-12r-details.md#what-the-page-says-of-the-two-servers) costs.
+  - [ ] It says what holds each of the two back
+        ([the list](adhoc/phase-12r-details.md#what-the-page-says-of-the-two-servers)).
 - [ ] The second mix, `browse-login`, with a login in every 1,000 requests: what a
       password hash of 20 ms does to the answers beside it.
 
@@ -545,15 +522,26 @@ for each core. For the owner: point it at any server and read the table.
           time that all cores close and open it again (85 MiB after 1,500).
     - [ ] What the reader did not reach: https under load on several cores,
           `web::found_as` with real threads, memory that runs out while it serves, more
-          than 4 cores.
+          than 8 cores (`net_linux_cores_test` and `net_windows_cores_test` ran on 8 by
+          hand, 2026-12-29).
     - [ ] Its numbers, in the quiet run. A first look on a busy machine (load average 10 to
           17, linux-clang, a page that computes for some 40 us, the load tool on a fourth
           thread): two cores answered 1.94 and 1.97 times as many requests as one. Three
           had too little of the machine to say; a request cost 41 us of CPU time on one,
           two and three.
     - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
-  - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
-        the socket to no port.
+  - [x] Windows: `net::run_on_every_core` there, with one accepting thread by the same code
+        as on Linux, and `web::serve` with HTTP/1.1 and https on it (2026-12-29).
+    - [ ] Not tried, for want of the machine: more than 64 processors, which Windows puts
+          into groups. `net::usable_cores` follows its documents there.
+    - [ ] Not tried: Ctrl-C while connections are dealt out, https while cores end or fail,
+          a job that allows some processor groups only.
+    - [ ] `iocp_quic_test`, "a QUIC server that has refusals reported": once, with 93 other
+          tests in the same run, Windows reported 92 of the 100 refusals that it counts;
+          alone it passed 3 of 3. Not explained.
+    - [ ] Its numbers, in the quiet run: what a new connection costs the accepting thread.
+          It calls Windows four times for each: the accept, two for what the socket has of
+          its listener, and one that finds nobody.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
 - [ ] The quiet run, with the owner's word for more than 4 threads: the four questions
       that decision 0289 lists as open.

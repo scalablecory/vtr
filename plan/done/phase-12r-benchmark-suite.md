@@ -95,6 +95,10 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
           customers who sent them (their numbers, added up), and memcached was asked for
           each session (`load_kept_work_test`). What was answered is on the disk
           (`conformance.py`; `synchronous_commit` turned off fails it on both servers).
+- [x] A result as a file (`load --result`, `load_result_test`), and
+      `benchmarks/suite/compare.py` for several of each server (`compare_test`): it names
+      a difference only between five starts or more of each, measured in turns with a
+      fresh database each, and about two equal servers on 1 page of 100 at most.
 
 ## 2. The contract, the database and the first two servers
 

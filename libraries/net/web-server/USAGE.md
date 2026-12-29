@@ -754,9 +754,8 @@ and is asked by all connections: it chooses words, and leaves the work to the ha
 ## Use every core
 
 One core is enough for most programs. When your handlers compute, or very many people ask,
-let all cores serve. On Linux that is `net::run_on_every_core` in the
-place of `net::run`. A ferry with 40 seats, of which nobody gets the seat of somebody
-else:
+let all cores serve. That is `net::run_on_every_core` in the place of `net::run`. A ferry
+with 40 seats, of which nobody gets the seat of somebody else:
 
 <!-- example: examples/ferry.cpp -->
 ```cpp
@@ -956,7 +955,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   restart. Wanted: the server looks at the files again by itself.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full
   machine can end the server. Wanted: that connection is closed, as over http.
-- "Every core on Windows and on a board." breaks 4: there one core is all that it uses.
-  Wanted: `net::run_on_every_core` on Windows.
+- "Every core on a board." breaks 4: there one core is all that it uses. Wanted:
+  `net::run_on_every_core` in an image.
 - "News from one core to the event streams of the others." breaks 4: a page that waits for
   news hears those of its own core alone. Wanted: a signal that all cores hear.

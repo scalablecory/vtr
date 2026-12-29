@@ -125,6 +125,7 @@ void endpoint::state_changed(detail::seat& of) noexcept {
   free_ -= of.in == place::free;
   of.in = to;
   if (to == place::free) {
+    end_session(of);
     no_turn(of);
     ++free_;
     list(to).push_front(of);
@@ -133,7 +134,16 @@ void endpoint::state_changed(detail::seat& of) noexcept {
   }
 }
 
+void endpoint::end_session(detail::seat& of) noexcept {
+  if (!of.session)
+    return;
+  of.session = false;
+  of.of->tls_ = nullptr;
+  cfg_.tls.done(cfg_.tls.ctx, of.number);
+}
+
 void endpoint::leave(detail::seat& of) noexcept {
+  end_session(of);
   no_turn(of);
   place_list::erase(of);
   free_ -= of.in == place::free;
@@ -412,6 +422,8 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
   } else if (number != 0) {
     out.conn = slots_[number - 1];
     out.conn->receive(d, from, 0, now);
+    if (out.conn->session_over())
+      end_session(out.conn->seat_);
     ++stats_.routed;
     return out;
   }
@@ -442,6 +454,37 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
   return start(d, h, from, now, reply);
 }
 
+std::size_t endpoint::retry(const header& h, const path_address& from, instant now,
+                            std::span<std::byte> reply) noexcept {
+  if (reply.size() < min_initial_datagram)
+    return 0;
+  connection_id scid;
+  scid.resize(cfg_.connection.local_cid_length);
+  std::array<std::byte, 9 + max_cid_length + mac_size> token{};
+  std::byte r = std::byte{0};
+  if (!cfg_.connection.entropy.fill(scid.data()) || !cfg_.connection.entropy.fill(std::span(&r, 1)))
+    return 0;
+  const std::size_t tl = make_token(from, h.dcid, scid.bytes(), now, token);
+  const std::size_t size = write_retry(reply, h.scid, scid.bytes(), h.dcid,
+                                       std::span(token.data(), tl), static_cast<std::uint8_t>(r));
+  stats_.retries += size != 0;
+  return size;
+}
+
+endpoint::begun endpoint::begin(connection& c, const accept_info& info, const path_address& from,
+                                instant now) noexcept {
+  if (c.state() != conn_state::idle)
+    c.reset();
+  tls_session* const tls = cfg_.tls.make(cfg_.tls.ctx, c.seat_.number);
+  c.seat_.session = tls != nullptr && cfg_.tls.done != nullptr;
+  const std::uint64_t before = c.statistics().no_memory;
+  if (tls != nullptr && c.accept(cfg_.connection, *tls, info, from, now))
+    return begun::yes;
+  const bool memory = tls == nullptr || c.statistics().no_memory != before;
+  c.reset();
+  return memory ? begun::no_memory : begun::no;
+}
+
 endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const path_address& from,
                                   instant now, std::span<std::byte> reply) noexcept {
   outcome out;
@@ -452,24 +495,11 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
   connection_id odcid;
   // Address validation first when asked to, and when the slots run short, so a spoofed
   // Initial cannot take one (8.1.2).
-  if (cfg_.require_retry || !h.token.empty() || free_ <= cfg_.retry_reserve) {
-    if (h.token.empty()) {
-      if (reply.size() < min_initial_datagram)
-        return out;
-      connection_id scid;
-      scid.resize(cfg_.connection.local_cid_length);
-      std::array<std::byte, 9 + max_cid_length + mac_size> token{};
-      std::byte r = std::byte{0};
-      if (!cfg_.connection.entropy.fill(scid.data()) ||
-          !cfg_.connection.entropy.fill(std::span(&r, 1)))
-        return out;
-      const std::size_t tl = make_token(from, h.dcid, scid.bytes(), now, token);
-      out.reply = write_retry(reply, h.scid, scid.bytes(), h.dcid, std::span(token.data(), tl),
-                              static_cast<std::uint8_t>(r));
-      if (out.reply)
-        ++stats_.retries;
-      return out;
-    }
+  if (h.token.empty() && (cfg_.require_retry || free_ <= cfg_.retry_reserve)) {
+    out.reply = retry(h, from, now, reply);
+    return out;
+  }
+  if (!h.token.empty()) {
     if (!check_token(h.token, from, h.dcid, now, odcid)) {
       ++stats_.invalid_tokens; // 8.1.3: dropped
       return out;
@@ -478,16 +508,22 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
     info.retried = true;
     info.address_validated = true;
   }
-  if (connection* const c = slot_for(info.address_validated, now)) {
-    if (c->state() != conn_state::idle)
-      c->reset();
-    tls_session* tls = cfg_.tls.make(cfg_.tls.ctx, c->seat_.number);
-    if (!tls || !c->accept(cfg_.connection, *tls, info, from, now)) {
-      c->reset();
-      ++stats_.refused;
-      out.reply = refusal(h, reply);
+  connection* c = slot_for(info.address_validated, now);
+  begun did = c != nullptr ? begin(*c, info, from, now) : begun::no;
+  if (did == begun::no_memory) {
+    // There is a slot and no memory for a handshake (connection_pools, the TLS sessions'): the
+    // same rule as for slots.
+    if (!info.address_validated) {
+      out.reply = retry(h, from, now, reply);
       return out;
     }
+    if (!list(place::unvalidated).empty()) {
+      ++stats_.evicted;
+      c = list(place::unvalidated).front().of;
+      did = begin(*c, info, from, now);
+    }
+  }
+  if (did == begun::yes) {
     c->receive(d, from, 0, now);
     ++stats_.accepted;
     out.conn = c;

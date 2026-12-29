@@ -70,6 +70,10 @@ Placed by Claude under the delegation, 2026-12-11.
 
 *1 done: [in full](done/upkeep.md).*
 
+- [ ] `libraries/net/network/include/vtr/net/detail/one_core.hpp` knows a type of one core
+  by a mark, by a list and by a look into plain structs: one of the three goes when the
+  next type is added (self-review of `web::serve` on every core, 2026-12-29).
+
 From the selected exchange-source self-review (2026-12-21):
 
 - [ ] Guard newly allocated objects through ownership-vector admission in ordinary
@@ -182,7 +186,10 @@ change 2), each under a line naming its old parent.
 - [ ] `test_cable_trial.py`'s sweep failed once at load 35 (2026-12-28): its shell program
       never saw a cable that was out for 0.3 s, since each look runs `ip` and `grep`. 3 of
       3 green at load 10. Wanted: it reads the carrier from `/sys`, or the shortest outage
-      is made of looks and not of seconds.
+      is made of looks and not of seconds. Failed a second time in `ci.sh deps` under load
+      (2026-12-29), and passed 3 of 3 alone.
+- [ ] `test_hello_linux_keep.py` failed once among the tool tests of a commit while other
+      builds ran (2026-12-29), and passed at the next try. Not explained.
 - [ ] `fat_torn_test` (12 cases) takes 41.3 s alone, and more than 120 s in the outer tier
       at load 11 (2026-12-25). Shrink or split it under a minute at load. The same for
       `kept_power_test` (6 cases) 42.9 s alone, past 120 s at load 10 on a thermally

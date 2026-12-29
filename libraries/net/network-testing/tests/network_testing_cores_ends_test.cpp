@@ -252,15 +252,21 @@ TEST_CASE("cores: what waits as a core leaves is kept for one that listens and a
 
 namespace {
 
-// The made-up system, whose first wait for a bell finds no memory.
+// The made-up system, whose first ear, and whose first wait for a bell, find no memory.
 struct short_of_memory : net::testing::detail::made_up_system {
+  static inline int ears = 0;
   static inline int waits = 0;
-  struct bell {
-    void ring() noexcept {}
-    static task<void> wait(net::testing::detail::made_up_core& net, io::cancel_token stop) {
+  static inline time::instant last; // when it waited
+  struct ear : made_up_system::ear {
+    ear(net::testing::detail::made_up_core& on, bell& hears) : made_up_system::ear(on, hears) {
+      if (++ears == 1)
+        throw std::bad_alloc();
+    }
+    task<void> wait(io::cancel_token stop) {
+      last = now();
       if (++waits == 1)
         throw std::bad_alloc();
-      return made_up_system::bell::wait(net, stop);
+      return made_up_system::ear::wait(stop);
     }
   };
 };
@@ -270,10 +276,14 @@ struct short_of_memory : net::testing::detail::made_up_system {
 TEST_CASE("cores: one that found no memory to wait for its bell waits again a millisecond later") {
   made_up_network machine;
   short_of_memory::machine = &machine;
-  short_of_memory::waits = 0;
+  short_of_memory::ears = short_of_memory::waits = 0;
   net::detail::doors<short_of_memory> all(1);
+  const time::instant began = machine.loop().now();
   net::on_core<short_of_memory> core(&all, 0, machine);
-  CHECK_EQ(short_of_memory::waits, 1);
-  net::run(machine, [](auto& net) { return rest(net, 2_ms); });
+  CHECK_EQ(short_of_memory::ears, 1);
+  CHECK_EQ(short_of_memory::waits, 0);
+  net::run(machine, [](auto& net) { return rest(net, 4_ms); });
+  CHECK_EQ(short_of_memory::ears, 2);
   CHECK_EQ(short_of_memory::waits, 2);
+  CHECK_EQ(short_of_memory::last - began, 2_ms); // one for each refusal
 }

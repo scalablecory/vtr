@@ -4,6 +4,7 @@
 // connection.hpp; the bodies are in src/buffers.cpp.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -59,7 +60,8 @@ struct recv_buffer {
   std::uint64_t highest = 0; // one past the largest offset received
   range_set<buffer_ranges> have;
 
-  enum class insert_result : std::uint8_t { ok, beyond, no_room };
+  // beyond: past the ring's end; no_room: one gap too many to remember; no_ring: there is none.
+  enum class insert_result : std::uint8_t { ok, beyond, no_room, no_ring };
   insert_result insert(std::uint64_t off, std::span<const std::byte> d) noexcept;
   [[nodiscard]] std::size_t contiguous() const noexcept;
   // The first contiguous piece (the ring may split it in two).
@@ -94,6 +96,28 @@ enum class recv_state : std::uint8_t {
   reset_read
 };
 
+// What happened to a stream, after which it may need its rings of a pool no more.
+enum class ring_end : std::uint8_t {
+  acknowledged, // bytes that we sent, perhaps all that there are
+  send_over,    // nothing of what was written is sent again
+  read,         // received bytes, perhaps all that there are
+  stream_over   // both directions
+};
+
+// A ring of a connection's own for a few bytes to send (connection_memory::small_rings).
+struct small_ring {
+  static constexpr std::size_t size = 256;
+  std::array<std::byte, size> bytes{};
+  bool taken = false; // a stream's `lent` is this one
+
+  // This ring, which comes back when the lease ends.
+  [[nodiscard]] vtr::lease take() noexcept {
+    taken = true;
+    return vtr::lease::lend(bytes, *this);
+  }
+  void give_back() noexcept { taken = false; }
+};
+
 // One stream that is open, or room for one.
 struct stream_slot {
   bool used = false;
@@ -110,9 +134,9 @@ struct stream_slot {
   bool fin_pending = false;     // FIN still to be sent (again)
   bool fin_acked = false;
   bool flush = false;           // send what is buffered without waiting for a full packet
-  std::uint64_t reset_code = 0; // our RESET_STREAM
+  std::uint64_t reset_code = 0; // our RESET_STREAM, also one that a STOP_SENDING asked for
   std::uint64_t stop_code = 0;  // our STOP_SENDING
-  std::uint64_t peer_code = 0;  // the peer's RESET_STREAM or STOP_SENDING
+  std::uint64_t peer_code = 0;  // the peer's RESET_STREAM
   bool max_data_pending = false, blocked_pending = false, reset_pending = false,
        stop_pending = false;
   std::uint64_t blocked_at = 0;
@@ -120,10 +144,20 @@ struct stream_slot {
   bool ev_opened = false, ev_readable = false, ev_writable = false, ev_reset = false,
        ev_stop = false;
   bool was_blocked = false; // a write found no room or credit: report writable later
-  // The ring from config::send_rings that `tx` works in, and the storage's, which waits
-  // meanwhile. Both empty while tx has the storage's.
+  bool large = false;       // `lent` is one of config::send_rings
+  bool small = false;       // `lent` is one of connection_memory::small_rings; never both
+  // The ring from a pool that `tx` works in, and the storage's, which waits meanwhile. Both
+  // empty while tx has the storage's. A slot without rings of its own (rings on demand,
+  // connection_memory.hpp) never has an own_ring: with nothing lent, tx.mem is null and
+  // tx.cap the size of a ring to come. The same for rx and rx_ring.
   vtr::lease lent;
   std::span<std::byte> own_ring;
+  vtr::lease rx_ring;
+
+  // The rings that it has of pools that connections share.
+  [[nodiscard]] unsigned shared_rings() const noexcept {
+    return (rx_ring.empty() ? 0u : 1u) + (lent.empty() || small ? 0u : 1u);
+  }
 
   // Takes a ring of `rings` if this one is what holds the stream back: a ring's worth was
   // acknowledged, and less than `packet` bytes wait to be sent.
@@ -132,6 +166,24 @@ struct stream_slot {
   void shrink() noexcept;
   // A fresh slot over the storage's rings.
   void clear() noexcept;
+
+  // The rest is for rings on demand, and does nothing in a slot with rings of its own.
+  // A ring for tx, which has none: false when `ring` is empty.
+  bool take_send_ring(vtr::lease ring) noexcept;
+  // Gives tx's ring back when all of it is acknowledged (drop: whatever it holds). A writer
+  // that waits for room keeps it: it would need one again at once, and might not get it.
+  void give_send_ring() noexcept {
+    if (tx.base == tx.end && !was_blocked)
+      drop_send_ring();
+  }
+  void drop_send_ring() noexcept;
+  // Gives rx's back when it holds no byte.
+  void give_receive_ring() noexcept {
+    if (!rx_ring.empty() && rx.have.empty()) {
+      rx.mem = nullptr;
+      rx_ring.reset();
+    }
+  }
 };
 
 } // namespace detail

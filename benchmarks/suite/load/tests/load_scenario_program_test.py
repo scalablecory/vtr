@@ -7,6 +7,7 @@ Usage: load_scenario_program_test.py LOAD PLAIN_SERVER   (the second is not used
 import concurrent.futures
 import contextlib
 import http.server
+import json
 import os
 import signal
 import socket
@@ -205,8 +206,17 @@ class Scenario(unittest.TestCase):
 
     def test_a_cache_that_is_not_asked_is_a_doubt(self):
         with Shop('own') as shop:
-            done = shop.load('logout')
+            name = os.path.join(shop.folder.name, 'result')
+            done = shop.load('logout', '--result', name)
+            with open(name, encoding='utf-8') as f:
+                result = json.load(f)
         self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(result['loads'][0]['failed'])
+        its = result['shop']
+        self.assertRegex(its.pop('data'), '^[0-9a-f]{12}$')
+        self.assertEqual(its, {'contract': '1', 'began': '2027-01-05T10:20:30.000000Z',
+                               'bytes': 40_000_000, 'new_orders': 0, 'cold_used': 0,
+                               'cold': 200_000})
         self.assertIn('It was asked for 0 sessions, and ', done.stdout)
         self.assertIn('the server looks for them elsewhere', done.stdout)
 

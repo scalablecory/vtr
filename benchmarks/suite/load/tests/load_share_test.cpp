@@ -265,6 +265,57 @@ TEST_CASE("load: the processors that a server was given are those on which its t
   CHECK_EQ(told({}, {}), "0 of 0");
 }
 
+TEST_CASE("load: a set of processors is written by its numbers") {
+  CHECK_EQ(load::numbers_text({}), "");
+  CHECK_EQ(load::numbers_text(load::processor_set(0b1)), "0");
+  CHECK_EQ(load::numbers_text(load::processor_set(0b11'0110'1111)), "0-3,5-6,8-9");
+  load::processor_set last;
+  last[1023] = true;
+  CHECK_EQ(load::numbers_text(last), "1023");
+  last[1022] = last[4] = true;
+  CHECK_EQ(load::numbers_text(last), "4,1022-1023");
+}
+
+TEST_CASE("load: of a program's arguments only what the suite knows is kept") {
+  const auto told = [](const std::vector<std::string>& arguments, std::string_view home) {
+    std::string out;
+    for (const std::string& each : load::arguments_to_keep(arguments, home))
+      out += (out.empty() ? "" : " ") + each;
+    return out;
+  };
+  const auto of = [&](std::vector<std::string> arguments) {
+    arguments.insert(arguments.begin(), "/home/ann/shop");
+    return told(arguments, "/home/ann");
+  };
+  CHECK_EQ(of({"--threads=4", "--listen", "127.0.0.1:80", "--connections", "100"}),
+           "~/shop --threads=4 --listen 127.0.0.1:80 --connections 100");
+  // A password in the forms that people give one.
+  CHECK_EQ(of({"-phunter4"}), "~/shop (not kept)");
+  CHECK_EQ(of({"-p", "hunter4"}), "~/shop (not kept) (not kept)");
+  CHECK_EQ(of({"--password", "hunter4", "--lent", "2"}), "~/shop --password (not kept) --lent 2");
+  CHECK_EQ(of({"--password", "--hunter4", "--lent", "2"}), "~/shop --password (not kept) --lent 2");
+  CHECK_EQ(of({"--password=a=b", "--pin=1234", "--pin", "1234", "1234"}),
+           "~/shop --password=(not kept) --pin=(not kept) --pin (not kept) (not kept)");
+  CHECK_EQ(of({"--db", "host=h password=hunter4"}), "~/shop --db (not kept)");
+  CHECK_EQ(of({"--Shop:Db=Password=hunter4", "DB_TOKEN=hunter4"}), "~/shop (not kept) (not kept)");
+  CHECK_EQ(of({"--postgres", "postgres://ann:hunter4@127.0.0.1/shop", "--postgres=127.x"}),
+           "~/shop --postgres (not kept) --postgres=(not kept)");
+  CHECK_EQ(of({"--listen", "192.0.2.1:80", "--root", "/home/ann/www", "--threads="}),
+           "~/shop --listen (not kept) --root (not kept) --threads=(not kept)");
+  // A flag of somebody's hides what follows, unless that is an option of the suite's servers.
+  CHECK_EQ(of({"--quiet", "--fast", "--fast"}), "~/shop --quiet (not kept) (not kept)");
+  CHECK_EQ(of({"-p", "--hunter4"}), "~/shop (not kept) (not kept)");
+  CHECK_EQ(told({"/bin/shop"}, "/"), "/bin/shop");
+}
+
+TEST_CASE("load: this program is a process with a start of its own") {
+  const load::server_process own = load::server_process::this_one();
+  CHECK(own.given().any());
+  REQUIRE(!own.arguments().empty());
+  CHECK(own.arguments()[0].contains("load_share_test"));
+  CHECK(own.start().ends_with(" s after the computer's"));
+}
+
 TEST_CASE("load: a file that opens and cannot be read ends no measurement") {
   CHECK(!load::text_of("/proc/self/stat").empty());
   CHECK_EQ(load::text_of("/proc/self"), ""); // a directory: it opens, and each read of it fails

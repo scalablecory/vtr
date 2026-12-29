@@ -11,13 +11,88 @@
 // Winsock's functions are called through import pointers, which the linker takes from here
 // instead of ws2_32's import library; so this sees every call in the program, the library's
 // own too. It does not see a call made inside another DLL.
+//
+// It also ends a program with a failure that leaves the computer short of ports. Windows has
+// 16,384 for outgoing connections, for all programs together, and the end that closes a TCP
+// connection first keeps its port for two minutes. So a test's clients end with a reset
+// (SO_LINGER for no time, or a stream's abort()), or let the server close first. At the program's
+// end it counts the ports that wait after a connection to one of its own listeners; it knows
+// nothing of clients of a server in another program.
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <utility>
+#include <vector>
 #include <vtr/core/panic.hpp>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
 #include <Windows.h>
+#include <iphlpapi.h>
+
+namespace {
+// The ports that this program has listened at, a bit for each.
+std::array<std::atomic<std::uint32_t>, 65536 / 32> listened{};
+void note_listened(std::uint16_t port) {
+  listened[port / 32].fetch_or(std::uint32_t{1} << (port % 32), std::memory_order_relaxed);
+}
+bool has_listened(DWORD port_in_network_order) {
+  const std::uint16_t port = ::ntohs(static_cast<std::uint16_t>(port_in_network_order));
+  return (listened[port / 32].load(std::memory_order_relaxed) >> (port % 32) & 1) != 0;
+}
+
+// The rows of one of Windows' tables of connections that wait for the end of their two minutes and
+// went to a port of this program. Called by its name, so that no program links iphlpapi for it.
+template <class Table>
+int waiting_in(const char* name) {
+  const HMODULE library = ::LoadLibraryW(L"iphlpapi.dll");
+  const auto read = library == nullptr
+                        ? nullptr
+                        : reinterpret_cast<ULONG(WINAPI*)(Table*, ULONG*, BOOL)>(
+                              reinterpret_cast<void*>(::GetProcAddress(library, name)));
+  if (read == nullptr)
+    return 0;
+  std::vector<std::uint64_t> room;
+  ULONG size = 0;
+  ULONG status = ERROR_INSUFFICIENT_BUFFER;
+  for (int i = 0; i < 8 && status == ERROR_INSUFFICIENT_BUFFER; ++i) { // it may grow meanwhile
+    room.resize(size / 8 + 1);
+    size = static_cast<ULONG>(room.size() * 8);
+    status = read(reinterpret_cast<Table*>(room.data()), &size, FALSE);
+  }
+  if (status != NO_ERROR)
+    return 0;
+  const auto* const table = reinterpret_cast<const Table*>(room.data());
+  int count = 0;
+  for (DWORD i = 0; i < table->dwNumEntries; ++i)
+    if (table->table[i].State == MIB_TCP_STATE_TIME_WAIT &&
+        has_listened(table->table[i].dwRemotePort))
+      ++count;
+  return count;
+}
+
+// How many ports a program may leave so. Two dozen such programs in two minutes leave the
+// computer a quarter of its ports.
+constexpr int most_ports_left = 500;
+} // namespace
+
+namespace vtr::iocp::testing {
+int ports_left() { // declared in fixtures.hpp
+  return waiting_in<::MIB_TCPTABLE>("GetTcpTable") + waiting_in<::MIB_TCP6TABLE>("GetTcp6Table");
+}
+void end_if_ports_are_left(int most) { // declared in fixtures.hpp
+  if (const int left = ports_left(); left > most) {
+    std::fprintf(stderr,
+                 "this program leaves %d of the computer's ports for outgoing connections in use "
+                 "for two minutes\n",
+                 left);
+    vtr::panic("a test's clients closed first: let them end with a reset (SO_LINGER, abort())");
+  }
+}
+} // namespace vtr::iocp::testing
 
 namespace {
 bool is_loopback(const ::sockaddr* at, int size) {
@@ -122,9 +197,14 @@ int WSAAPI checked_bind(SOCKET socket, const ::sockaddr* at, int size) {
 int WSAAPI checked_listen(SOCKET socket, int backlog) {
   ::sockaddr_storage at{};
   int size = sizeof at;
-  if (::getsockname(socket, reinterpret_cast<::sockaddr*>(&at), &size) == 0 &&
-      !is_loopback(reinterpret_cast<const ::sockaddr*>(&at), size))
-    vtr::panic("a test listened on an address other than loopback");
+  if (::getsockname(socket, reinterpret_cast<::sockaddr*>(&at), &size) == 0) {
+    if (!is_loopback(reinterpret_cast<const ::sockaddr*>(&at), size))
+      vtr::panic("a test listened on an address other than loopback");
+    // Of both families the port lies at the same place.
+    note_listened(::ntohs(reinterpret_cast<const ::sockaddr_in*>(&at)->sin_port));
+    [[maybe_unused]] static const int asked =
+        std::atexit([] { vtr::iocp::testing::end_if_ports_are_left(most_ports_left); });
+  }
   static const auto real = winsock<decltype(&::listen)>("listen");
   return real(socket, backlog);
 }

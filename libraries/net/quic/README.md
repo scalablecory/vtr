@@ -36,7 +36,7 @@ parameters and defaults), `vtr/quic/recovery.hpp`, `vtr/quic/protection.hpp`
 (`packet_key`), and the codecs `vtr/quic/varint.hpp`, `packet.hpp`, `frame.hpp`,
 `transport_params.hpp`.
 
-Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`, and 1-RTT packets into an established connection by `quic_connection_fuzz`
+Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`, and 1-RTT packets into an established connection by `quic_connection_fuzz` and, with memory on demand, `quic_on_demand_fuzz`
 Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_no_quic_footprint`
 
 ## Files
@@ -63,8 +63,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   connection and a TLS 1.3 handshake.
 - `include/vtr/quic/tls_adapter.hpp`: `tls_client_session` and `tls_server_session`, the
   `tls` library's handshake in QUIC mode behind `tls_session`.
-- `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role, over
-  `connection_storage`), its `config`, `stats`, events and close information.
+- `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role), its `config`,
+  `stats`, events and close information.
+- `include/vtr/quic/connection_memory.hpp`: what a connection works in:
+  `connection_storage`, all of it from the start, or `lean_connection_storage`, whose
+  rings and handshake memory come from two pools as they are needed.
 - `include/vtr/quic/connection_user.hpp`: `connection_user`, what a protocol over QUIC
   keeps for a connection.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
@@ -89,13 +92,18 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   faults and a virtual clock (`settle` steps it without jumping to an idle timeout), and
   `transfer` for one-way stream transfers; used by these tests, the fuzz targets and
   `http3`'s.
+- `include/vtr/quic/testing/pooled_storage.hpp`: testing support (hosted): one
+  connection's storage with memory on demand, its pools beside it.
 - `include/vtr/quic/testing/packets.hpp`: testing support (hosted): `seal_packet`, a
   protected packet built by hand with any frames, for a misbehaving peer holding the keys.
 - `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
   double's keys into an established client or server (key updates included).
+- `fuzz/on_demand_fuzz.cpp`: `quic_on_demand_fuzz`, the same packets and writes for a
+  connection with 0 to 4 rings and for one with fixed storage, which must stay alike.
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), opening streams
   and the events.
-- `src/streams.cpp`: writing, reading and ending a stream.
+- `src/streams.cpp`: a stream's slot, writing, reading and ending a stream.
+- `src/on_demand.cpp`: the rings and the handshake's buffer from pools, and back.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
 - `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
   and the timers.
@@ -212,13 +220,30 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   loop of a connection when a datagram went to it or its timer is due. Who writes to
   another connection, or closes it, calls `wake(connection)`: without it the bytes wait
   for that connection's next datagram or timer.
-- **All slots are there from the start.** A server's memory is that of its slots, taken or
-  not, and their number is its limit.
+- **All slots are there from the start.** Their number is a server's limit, and their
+  memory is taken whether they are or not. With `connection_storage` that is all memory;
+  with `lean_connection_storage` the rings and the handshakes' buffers are not in it.
+- **Dry pools end connections.** With `lean_connection_storage` bytes for which there is
+  no ring are left out, and their packet comes again. The connection whose ring has gone
+  longest without progress then gives way: after `config::ring_timeout` (10 s) it is
+  closed with INTERNAL_ERROR, also when it is this side's program that does not read, or a
+  user who paused a long download: the web host's 30 s for that count only while there are
+  rings. A
+  client's one byte on a stream holds a whole ring until it is read, so a program that
+  wants a limit sets one on the pools (`alloc::limited`).
+  The larger rings of `config::send_rings` count too. When their pool and the `rings` pool
+  have one limit together, two of them stay with their own pool, so it can take the end of
+  up to three connections until another one gets a ring.
+- **A client that sends a byte in order every few seconds keeps its rings.** It makes
+  progress. Many such clients can hold every ring of a limited pool, and others wait until
+  their own idle timeout.
 - **Slots under spoofed Initials.** A handshake holds its slot until
-  `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), first
-  Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
+  `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), or the
+  memory for one more handshake or TLS session, first Initials get a Retry and a validated
+  client takes the slot of an unvalidated handshake.
   A flood of spoofed Initials therefore costs Retry packets (each smaller than its
-  trigger), not slots; a flood of validated clients still fills them.
+  trigger), not slots; a flood of validated clients still fills them, also from one
+  address: there is no limit for each.
 - **Slots of closed connections.** With records (`closed_connection`, the endpoint's third
   argument), a new client takes the slot of a closing or draining connection (RFC 9000
   10.2.1 lets it keep only the IDs and the close packet): the record answers the old
@@ -237,9 +262,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   packets than that were sent behind it (a receiver acknowledging at a high rate over a
   long path) is no longer kept: no sample, counted in `missed_rtt_samples`. Fewer samples,
   never a wrong one.
-- **A refused Initial is answered.** Every refusal (no slot, or a TLS session refused)
-  costs one unpadded Initial with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the
-  Initial that caused it, so it amplifies nothing.
+- **A refused Initial is answered.** Every refusal (no slot, no TLS session, or no memory
+  for the handshake, for a client that has proved its address) costs one unpadded Initial
+  with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the Initial that caused it, so it
+  amplifies nothing.
 
 ## Not supported
 0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
@@ -261,26 +287,33 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   (`quic_codec_test`); RFC 9002's arithmetic (`quic_recovery_test`).
 - `quic_connection_test` (42 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, closing.
-  `quic_misbehaviour_test` (41): each nameable peer misbehaviour closes with RFC 9000's
-  error. `quic_endpoint_test` (20): routing, slots, stateless reset, Retry tokens,
+  `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
+  error. `quic_endpoint_test` (23): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
-- One behaviour a case: `quic_streams_test` (29, stream and flow-control frames, when
+- `quic_on_demand_test` (24): what a connection with memory on demand holds and until
+  when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
+  packet for whose bytes there is no ring, and that nothing of it counts twice.
+  `quic_shared_rings_test` (20): who gives way, and 20 clients at a few rings. Seven of
+  these suites also run over such connections (`quic_connection_on_demand_test` and the
+  like).
+- One behaviour a case: `quic_streams_test` (30, stream and flow-control frames, when
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
-  acknowledged),
-  `quic_handshake_test` (22, keys per level, Retry, Version Negotiation, key updates,
-  resets, the anti-deadlock probe, no 1-RTT PTO before confirmation), `quic_paths_test`
-  (8, validation, migration, NO_VIABLE_PATH), `quic_timing_test` (17, ACK timing, RTT
-  samples (an ACK-only largest's too), losses, the PTO, idle and keep-alive, closing, a
-  close's period from the driver's next turn) on the virtual clock.
+  acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
+  key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),
+  `quic_paths_test` (15, validation, migration, an address that comes back,
+  NO_VIABLE_PATH), `quic_timing_test` (17, ACK timing, RTT samples (an ACK-only largest's
+  too), losses, the PTO, idle and keep-alive, closing, a close's period from the driver's
+  next turn) on the virtual clock.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   aioquic in both directions (`quic_interop`), h3spec's QUIC group (`quic_h3spec`,
   decision 0220), the interop runner against quic-go and ngtcp2 (decision 0221).
-- Fuzz targets `quic_packet_fuzz` (22 seeds) and `quic_connection_fuzz` (6); matrices
-  `rfc9000.md`, `rfc9001.md`, `rfc9002.md`. The usage guide's examples run in ctest.
+- Fuzz targets `quic_packet_fuzz`, `quic_connection_fuzz` and `quic_on_demand_fuzz`;
+  matrices `rfc9000.md`, `rfc9001.md`, `rfc9002.md`. The usage guide's examples run in
+  ctest.
 - Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in
   `tests/mutations.json`. `partial: adversarial review not run`.
 

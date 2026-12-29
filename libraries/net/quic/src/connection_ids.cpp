@@ -1,5 +1,5 @@
 // The QUIC connection's IDs (RFC 9000 5.1): those it issues, those that the peer issued, and
-// their retirement. Which of them a path uses is in connection.cpp.
+// their retirement, and which of them a new path of the peer's gets.
 #include <algorithm>
 #include <utility>
 #include <vtr/crypto/bytes.hpp>
@@ -16,6 +16,16 @@ connection::~connection() {
   if (connection_user* const user = std::exchange(user_, nullptr))
     user->connection_gone();
   stand_up();
+  if (mem_.holder != nullptr && mem_.holder->rings != 0) // the slots keep theirs a while longer
+    (this->*pooled().count_rings)(-static_cast<int>(mem_.holder->rings));
+  drop_previous_key();
+  give_handshake_memory();
+  if (mem_.keys != nullptr) {
+    for (packet_key& k : mem_.keys->read)
+      k.clear();
+    for (packet_key& k : mem_.keys->write)
+      k.clear();
+  }
 }
 
 void connection::sit_down(detail::seat_owner& in, std::uint32_t number) noexcept {
@@ -93,10 +103,11 @@ bool connection::make_cid(connection_id& out) noexcept {
 bool connection::name_first_id(bool on) noexcept {
   if (seat_.owner == nullptr || on == initial_named_)
     return true;
-  if (on)
-    initial_named_ =
-        seat_.owner->add_name(seat_, name_kind::first_id, initial_dcid_.bytes()) == answer::added;
-  else {
+  if (on) {
+    const answer told = seat_.owner->add_name(seat_, name_kind::first_id, initial_dcid_.bytes());
+    initial_named_ = told == answer::added;
+    stats_.no_memory += told == answer::no_memory;
+  } else {
     seat_.owner->remove_name(seat_, name_kind::first_id, initial_dcid_.bytes());
     initial_named_ = false;
   }
@@ -112,6 +123,7 @@ bool connection::make_named_cid(local_cid& c) noexcept {
       return true;
     const answer told = seat_.owner->add_name(seat_, name_kind::id, c.cid.bytes());
     c.named = told == answer::added;
+    stats_.no_memory += told == answer::no_memory;
     if (told != answer::taken)
       return c.named;
   }
@@ -301,6 +313,24 @@ bool connection::retire_peer_cid(std::size_t i) noexcept {
   if (c.seq >= peer_retire_prior_to_)
     peer_retired_.add_merge(c.seq, c.seq + 1);
   return true;
+}
+
+std::size_t connection::choose_path_cid(std::size_t p, std::span<const std::byte> dcid) noexcept {
+  // 9.5: never one ID to two peer addresses, except that a peer whose packets keep their
+  // DCID did not move on purpose (a NAT rebinding): it MAY keep the current one.
+  if (paths_[active_].dcid == dcid) {
+    ++stats_.cid_reused;
+    return peer_cids_.size();
+  }
+  for (std::size_t i = 0; i < peer_cids_.size(); ++i) {
+    if (peer_cids_[i].live && !peer_cids_[i].used) {
+      paths_[p].peer_cid = i;
+      peer_cids_[i].used = true;
+      name_token(peer_cids_[i]);
+      return i;
+    }
+  }
+  return peer_cids_.size() + 1;
 }
 
 bool connection::on_retire_connection_id(const frame& f, std::span<const std::byte> dcid) noexcept {

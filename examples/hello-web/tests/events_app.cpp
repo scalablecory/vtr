@@ -148,8 +148,9 @@ int vtr::platform::app_main() noexcept {
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h2{},
                        events, live, limit, refusals);
 #elif defined(HELLO_EVENTS_H3)
-  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h3{},
-                       events, live, limit);
+  // As few bytes of buffers as it takes: one handshake at a time.
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
+                       web::h3{.buffer_bytes = web_host::h3_buffers::least}, events, live, limit);
 #elif defined(HELLO_EVENTS_UNCOVERED)
   // A name the leaf (vtr.local alone) does not cover: the host panics at start.
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},

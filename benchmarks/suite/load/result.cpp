@@ -1,5 +1,6 @@
 #include "result.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
@@ -28,10 +29,20 @@ origin origin_in(const std::string& file) {
   return {};
 }
 
+std::string address_to_keep(const target& to, bool seen_here) {
+  const bool own_name = to.host == "localhost" || to.host == "::1" || to.host.starts_with("127.");
+  const std::size_t query = to.path.find('?');
+  return (to.secure ? "https://" : "http://") +
+         (own_name    ? to.authority
+          : seen_here ? "localhost:" + std::to_string(to.port)
+                      : "another computer") +
+         to.path.substr(0, query) + (query == std::string::npos ? "" : "?...");
+}
+
 load_runs of(const options& what, std::span<const tally> runs, const server_use& server,
              std::string report, std::vector<std::string> doubts) {
   load_runs out;
-  out.asked = {.address = what.to.address(),
+  out.asked = {.address = address_to_keep(what.to, !server.name.empty()),
                .protocol = std::string(name_of(what.speaks)),
                .tls = what.to.secure,
                .scenario = what.mix.name,
@@ -42,13 +53,19 @@ load_runs of(const options& what, std::span<const tally> runs, const server_use&
                .rate = what.rate,
                .server_cpu = std::nullopt,
                .seconds = what.seconds,
-               .warm_up_seconds = server.before.seconds,
+               .warm_up_seconds = what.warm_up,
+               .warmed_up_in = server.before.seconds,
                .headers = {}};
   if (what.server_cpu.size() == 1)
     out.asked.server_cpu = what.server_cpu.front();
   for (const header& each : what.to.headers)
     out.asked.headers.push_back(each.name);
+  const std::string whole = what.to.address();
+  if (const std::size_t at = report.find(whole); at != std::string::npos)
+    report.replace(at, whole.size(), out.asked.address);
   out.report = std::move(report);
+  out.failed = !server.not_kept.empty() || !server.cache_doubt.empty() ||
+               std::ranges::any_of(runs, [](const tally& its) { return its.went_wrong() != 0; });
   out.doubts = std::move(doubts);
   for (std::size_t i = 0; i < runs.size(); ++i) {
     const tally& its = runs[i];

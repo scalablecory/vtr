@@ -18,7 +18,7 @@ if(NOT WIN32)
   set_source_files_properties(kept_work.cpp PROPERTIES COMPILE_DEFINITIONS
     VTR_SUITE_DATABASE="${CMAKE_CURRENT_SOURCE_DIR}/../database.py")
   vtr_test(NAME load_kept_work_test SOURCES tests/load_kept_work_test.cpp kept_work.cpp
-    python_linux.cpp cold_linux.cpp report.cpp options.cpp ${load_scenarios}
+    python_linux.cpp cold_linux.cpp report.cpp options.cpp result.cpp ${load_scenarios}
     DEPS ${load_deps} uri json)
   if(TARGET load) # what a result says of the program that measured
     string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)
@@ -42,9 +42,11 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
-  add_test(NAME compare_test COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_test.py)
-  set_tests_properties(compare_test PROPERTIES TIMEOUT 60 LABELS "build-nothing")
+  foreach(name compare_test compare_odds_test)
+    add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py)
+    set_tests_properties(${name} PROPERTIES TIMEOUT 120 LABELS "build-nothing")
+  endforeach()
   vtr_example(NAME load_http3_server SOURCES tests/http3_server.cpp
     DEPS ${load_deps} pools network-testing)
   add_test(NAME load_http3_program_test COMMAND ${Python3_EXECUTABLE}

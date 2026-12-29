@@ -34,7 +34,7 @@ Windows, on a network that a test makes up, and compiles for boards.
   each browser for it once. No handler sees a request without it.
 - A name at home with one option, `web::found_as{"lamp"}`: others open
   `http://lamp.local:8080` and find the server in lists of web servers.
-- Every core of the computer, on Linux, when the program runs by
+- Every core of the computer, on Linux and Windows, when the program runs by
   `net::run_on_every_core`: one server to its clients and in its lines.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
@@ -299,7 +299,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate is read once, at the start.
 - A certificate whose key is not on P-256, such as RSA, and a key file that a group may
   read.
-- Every core on Windows and on a board.
+- Every core on a board.
 - News from one core to the event streams of the others.
 
 ## Verification
@@ -348,7 +348,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   answers, each limit, each line, the key, the password, the name, a core that is late,
   one that throws, one whose program ends its server, what is refused.
   `web_server_together_test` (18 cases): the same counts and lines step by step.
-  `web_server_threads_test` (5 cases, Linux): with real threads.
+  `web_server_threads_test` (5 cases, Linux and Windows): with real threads.
 - `web_server_refused_1` to `web_server_refused_24`: an object that no handler takes, one
   that each core made, a global one, a request's arena or body that all cores would keep,
   one that a handler or filter would change though it is const, an option that is there

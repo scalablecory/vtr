@@ -38,10 +38,15 @@
 namespace vtr::quic {
 
 // Makes the TLS session for the connection in `slot` (a fresh one each time the slot is
-// reused). Null refuses the connection.
+// reused). Null: there is none for it now, so a client that has not proved its address is
+// asked to (a Retry), and one that has takes the place of one that has not, or is refused.
 struct tls_factory {
   void* ctx;
   tls_session* (*make)(void* ctx, std::size_t slot) noexcept;
+  // Optional: the session made last for `slot` is used no more, once for each made: when its
+  // handshake is complete, or when the connection or the endpoint ends before. Never called
+  // from inside the session. Null: a session is to stay until the next make for its slot.
+  void (*done)(void* ctx, std::size_t slot) noexcept = nullptr;
 };
 
 struct endpoint_config {
@@ -53,7 +58,9 @@ struct endpoint_config {
   // Without require_retry, a client Initial without a token gets a Retry when at most
   // this many slots are free (0: when none is), so a spoofed source address cannot take
   // the last slots; a client with a valid token may then take the slot of a handshake
-  // whose address was never validated (review P11Q-2).
+  // whose address was never validated. The same without a count when there is a slot and no
+  // memory for one more handshake: the tls_factory gives no session, or the connection's
+  // connection_pools no buffer.
   std::size_t retry_reserve = 0;
   duration token_lifetime = time::seconds(10);
   // Stateless resets: at most this many per reset_window.
@@ -65,7 +72,7 @@ struct endpoint_stats {
   std::uint64_t datagrams = 0, routed = 0, accepted = 0, version_negotiations = 0, retries = 0,
                 stateless_resets = 0;
   std::uint64_t dropped = 0, // unparsable, or a long header for no connection
-      refused = 0,           // no slot for a validated client, or the TLS factory refused (answered
+      refused = 0,           // no slot or no memory for a validated client's handshake (answered
                              // with CONNECTION_REFUSED)
       short_initials = 0,    // Initials under 1200 bytes, or first DCIDs under 8 bytes
       invalid_tokens = 0,    // a Retry token that failed its check or expired
@@ -194,7 +201,11 @@ private:
   void remove_name(detail::seat& of, detail::name_kind kind,
                    std::span<const std::byte> name) noexcept override;
   void state_changed(detail::seat& of) noexcept override;
+  void wants_turn(detail::seat& of) noexcept override { ready(*of.of); }
   void leave(detail::seat& of) noexcept override;
+  // Tells the factory that the connection's session has done its part, once for each (if it
+  // wants to know); the connection forgets it.
+  void end_session(detail::seat& of) noexcept;
   // Neither ready nor timed: it has nothing left to do.
   void no_turn(detail::seat& of) noexcept;
   // Whether a turn of this connection has a use.
@@ -225,6 +236,14 @@ private:
   // The part of receive for a client's first Initial.
   outcome start(std::span<std::byte> d, const header& h, const path_address& from, instant now,
                 std::span<std::byte> reply) noexcept;
+  // The Retry that asks this client to prove its address, into `reply`; its size, 0 without.
+  std::size_t retry(const header& h, const path_address& from, instant now,
+                    std::span<std::byte> reply) noexcept;
+  // no_memory: there is no session or no memory for a handshake. no: anything else is missing.
+  enum class begun : std::uint8_t { yes, no_memory, no };
+  // Begins a connection in `c`, whatever that was before. Unless it did, `c` is free.
+  begun begin(connection& c, const accept_info& info, const path_address& from,
+              instant now) noexcept;
 
   // What the record answers a datagram of `size` bytes from `from` with, into `reply`.
   std::size_t answer_closed(closed_connection& k, std::size_t size, const path_address& from,
