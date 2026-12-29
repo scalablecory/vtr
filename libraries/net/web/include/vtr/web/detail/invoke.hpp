@@ -15,6 +15,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/web/bind.hpp>
+#include <vtr/web/body.hpp>
 #include <vtr/web/detail/handler.hpp>
 #include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/respond.hpp>
@@ -32,6 +33,8 @@ enum class param_kind : std::uint8_t {
   query,
   stop,
   body,
+  body_bytes,
+  body_reader,
   cause
 };
 
@@ -54,6 +57,11 @@ consteval param_kind classify() noexcept {
     return param_kind::stop;
   else if constexpr (std::same_as<A, web::cause>)
     return param_kind::cause;
+  else if constexpr (body_reader_param<A>)
+    return param_kind::body_reader;
+  else if constexpr (std::same_as<U, body_bytes> &&
+                     (std::same_as<A, U> || std::same_as<A, const U&>))
+    return param_kind::body_bytes;
   else if constexpr ((std::derived_from<U, http::request> && !std::same_as<U, http::request>) ||
                      (std::derived_from<U, http::response> && !std::same_as<U, http::response>)) {
     // Decision 0108 item 13: one table serves every version, so a handler takes the
@@ -70,9 +78,11 @@ consteval param_kind classify() noexcept {
                        (std::same_as<A, U> || std::same_as<A, const U&>)) {
     return param_kind::body;
   } else {
-    static_assert(sizeof(A) == 0, "web: a handler parameter binds a state (S&), web::arena&, const "
-                                  "http::request&, http::response&, io::cancel_token, web::cause, "
-                                  "a capture, a web::query or a body type (<vtr/web/json.hpp>)");
+    static_assert(sizeof(A) == 0,
+                  "web: a handler parameter binds a state (S&), web::arena&, const "
+                  "http::request&, http::response&, io::cancel_token, web::cause, a capture, "
+                  "a web::query, web::body_bytes or web::body_reader&, or a body type "
+                  "(<vtr/web/json.hpp>)");
     return param_kind::state;
   }
 }
@@ -381,56 +391,149 @@ template <auto Handler, class R, class Object, class... A>
   return (object.*Handler)(static_cast<A&&>(args)...);
 }
 
+// The request a handler binds: its head, arena and stop, with an empty body (bind.hpp).
+inline http::request request_without_body(const http::request& rq) noexcept {
+  http::request out = rq; // copies the head reference, arena, stream state and stop
+  out.body = {};
+  return out;
+}
+
+// The body_reader a body_reader& parameter binds: only a table with such a route passes
+// one (router.hpp).
+template <class Reader>
+body_reader& reader_of(Reader* reader) noexcept {
+  static_assert(std::same_as<Reader, body_reader>, "web: body_reader& without a reader");
+  return *reader;
+}
+
+// The compile-time facts and rules of a route's handler parameters: each parameter's kind
+// (classify), whether binding decodes into the arena or reads a body parameter, and the
+// rules on body parameters and a coroutine handler's frame (which keeps its captures,
+// queries and body bytes by value; a body_reader& refers to the router's reader).
+template <class Placed, class ArgT, class... S>
+struct route_binding {
+  using traits = typename Placed::traits;
+  using result = typename traits::result;
+  using arg_t = ArgT;
+  static constexpr bool coroutine = is_handler_task<result>::value;
+
+  template <std::size_t... J>
+  static consteval auto make_kinds(std::index_sequence<J...>) noexcept {
+    struct out_t {
+      param_kind at[sizeof...(J) + 1];
+    };
+    return out_t{{classify<std::tuple_element_t<J, ArgT>, S...>()..., param_kind::state}};
+  }
+  static constexpr auto kinds = make_kinds(std::make_index_sequence<std::tuple_size_v<ArgT>>{});
+
+  template <param_kind Kind>
+  static consteval bool any_kind() noexcept {
+    return []<std::size_t... J>(std::index_sequence<J...>) {
+      return ((kinds.at[J] == Kind) || ...);
+    }(std::make_index_sequence<std::tuple_size_v<ArgT>>{});
+  }
+  static constexpr bool decodes_query = any_kind<param_kind::query>();
+  static constexpr bool decodes_path = []<std::size_t... J>(std::index_sequence<J...>) {
+    return ((kinds.at[J] == param_kind::capture &&
+             !std::is_integral_v<std::remove_cvref_t<std::tuple_element_t<J, ArgT>>>) ||
+            ...);
+  }(std::make_index_sequence<std::tuple_size_v<ArgT>>{});
+  static constexpr bool decodes_body = any_kind<param_kind::body>();
+  static constexpr std::size_t bodies = []<std::size_t... J>(std::index_sequence<J...>) {
+    return ((kinds.at[J] == param_kind::body || kinds.at[J] == param_kind::body_bytes ||
+                     kinds.at[J] == param_kind::body_reader
+                 ? 1
+                 : 0) +
+            ... + 0);
+  }(std::make_index_sequence<std::tuple_size_v<ArgT>>{});
+  static constexpr bool body_rules = takes_body<Placed, bodies>();
+  static constexpr bool decodes = decodes_query || decodes_path || decodes_body;
+  static_assert(!any_kind<param_kind::body_reader>() || coroutine,
+                "web: web::body_reader& is for a coroutine handler (handler_task)");
+  template <std::size_t... J>
+  static consteval bool refs_by_value(std::index_sequence<J...>) noexcept {
+    return ((!std::is_reference_v<std::tuple_element_t<J, ArgT>> ||
+             kinds.at[J] == param_kind::body_reader ||
+             (kinds.at[J] != param_kind::capture && kinds.at[J] != param_kind::query &&
+              kinds.at[J] != param_kind::body && kinds.at[J] != param_kind::body_bytes)) &&
+            ...);
+  }
+  static consteval bool valid_references() noexcept {
+    return refs_by_value(std::make_index_sequence<std::tuple_size_v<ArgT>>{});
+  }
+  static_assert(!coroutine || valid_references(),
+                "web: a coroutine handler takes its captures, queries and body bytes by value");
+};
+
+// Calls route `Placed`'s handler with the arguments `arg` gives for its parameters, on
+// `states` (a member handler is called on the state of its class).
+template <class Placed, class Arg, class... S>
+decltype(auto) call_handler(const Arg& arg, S&... states) {
+  using traits = typename Placed::traits;
+  using args = typename traits::args;
+  using R = typename traits::result;
+  using O = typename traits::object;
+  static constexpr bool coroutine = is_handler_task<R>::value;
+  // A coroutine's body is a function of its own as it is: this only builds its frame.
+  static constexpr bool apart = !coroutine && (names_functions<S> || ...);
+  return [&]<std::size_t... J>(std::index_sequence<J...>) -> decltype(auto) {
+    if constexpr (std::is_void_v<O>) {
+      if constexpr (apart)
+        return call_apart<Placed::handler, R, std::tuple_element_t<J, args>...>(
+            arg.template operator()<J>()...);
+      else
+        return Placed::handler(arg.template operator()<J>()...);
+    } else {
+      auto& object = std::get<state_index<std::remove_const_t<O>, S...>()>(std::tie(states...));
+      if constexpr (apart)
+        return call_member_apart<Placed::handler, R, O, std::tuple_element_t<J, args>...>(
+            object, arg.template operator()<J>()...);
+      else
+        return (object.*Placed::handler)(arg.template operator()<J>()...);
+    }
+  }(std::make_index_sequence<std::tuple_size_v<args>>{});
+}
+
 // Binds route `Placed`'s parameters from the matched segments and calls its handler on
 // `states`. A plain handler runs here and the response is written from what it returns.
 // A coroutine handler's task is built after the binding (its frame in the arena, after
-// the decoded values) and given to `started`, not run: the server awaits it. Returns the
-// binding's status: 0 when the handler was called or its task built, else 400 or 500
+// the decoded values) and given to `started`, not run: the server awaits it. `reader` is
+// the body reader a body_reader& parameter binds (nullptr in a table without one). Returns
+// the binding's status: 0 when the handler was called or its task built, else 400 or 500
 // (the handler not called, the arena rewound to before the binding; 500 too when the
 // arena cannot hold the task's frame), or a body_parameter's status (415,
 // 413, or 400 with `body_answered` when it wrote its own response). `Heads`: the statuses
 // whose prepared heads the router has (heads.hpp's codes).
-template <class Placed, class Heads, class Out, class State, class... S>
+template <class Placed, class Heads, class Out, class State, class Reader, class... S>
 bind_status invoke(Out& started, const State& m, const http::request& rq, http::response& rs,
-                   std::string_view query, S&... states) {
+                   std::string_view query, Reader* reader, S&... states) {
   using traits = typename Placed::traits;
   using args = typename traits::args;
   using R = typename traits::result;
-  static constexpr bool coroutine = is_handler_task<R>::value;
+  using binding = route_binding<Placed, args, S...>;
+  static constexpr bool coroutine = binding::coroutine;
   static constexpr auto& pat = Placed::info.pat;
   static constexpr auto depth_of = capture_depths<Placed>();
   return [&]<std::size_t... J>(std::index_sequence<J...>) VTR_WEB_FOLD -> bind_status {
-    using arg_t = std::tuple<std::tuple_element_t<J, args>...>;
+    using arg_t = args;
     static constexpr param_kind kinds[] = {classify<std::tuple_element_t<J, args>, S...>()...,
                                            param_kind::state};
     using heads = std::conditional_t<binds_response_v<arg_t>, codes<>, Heads>;
-    static constexpr bool decodes_query = ((kinds[J] == param_kind::query) || ...);
-    static constexpr bool decodes_path =
-        ((kinds[J] == param_kind::capture &&
-          !std::is_integral_v<std::remove_cvref_t<std::tuple_element_t<J, arg_t>>>) ||
-         ...);
-    static constexpr std::size_t bodies = ((kinds[J] == param_kind::body ? 1 : 0) + ... + 0);
-    static constexpr bool reads_body = takes_body<Placed, bodies>();
-    static constexpr bool decodes = decodes_query || decodes_path || reads_body;
-    // A coroutine's frame keeps its parameters: a reference to a value bound here would
-    // outlive it.
-    static_assert(!coroutine ||
-                      ((!std::is_reference_v<std::tuple_element_t<J, arg_t>> ||
-                        (kinds[J] != param_kind::capture && kinds[J] != param_kind::query &&
-                         kinds[J] != param_kind::body)) &&
-                       ...),
-                  "web: a coroutine handler takes its captures, queries and body by value");
+    static constexpr bool decodes = binding::decodes;
+    (void)binding::body_rules;
     // Whether this request may decode into the arena: a path capture only with an escape.
-    const bool marks = decodes_query || reads_body || (decodes_path && m.escaped);
+    const bool marks =
+        binding::decodes_query || binding::decodes_body || (binding::decodes_path && m.escaped);
     // What the binders decode into, and what a handler's web::arena& binds.
     alloc::arena& request_arena = rq.arena();
     // The request the handler binds: `rq`, or a coroutine's over the arena kept for it.
     const http::request* handler_rq = &rq;
     // The converted captures and queries and the body read; the other parameters bind by
     // reference.
-    std::tuple<std::conditional_t<kinds[J] == param_kind::capture ||
-                                      kinds[J] == param_kind::query || kinds[J] == param_kind::body,
-                                  std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
+    std::tuple<
+        std::conditional_t<kinds[J] == param_kind::capture || kinds[J] == param_kind::query ||
+                               kinds[J] == param_kind::body || kinds[J] == param_kind::body_bytes,
+                           std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
         values{};
     const alloc::arena::position before =
         coroutine || (decodes && marks) ? request_arena.mark() : alloc::arena::position{};
@@ -454,6 +557,8 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
                  } else if constexpr (kinds[J] == param_kind::body) {
                    using U = std::remove_cvref_t<std::tuple_element_t<J, arg_t>>;
                    st = body_parameter<U>::read(rq, rs, std::get<J>(values));
+                 } else if constexpr (kinds[J] == param_kind::body_bytes) {
+                   std::get<J>(values) = body_bytes{rq.body};
                  }
                }(),
                st == bound) &&
@@ -468,65 +573,62 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       using A = std::tuple_element_t<K, arg_t>;
       using U = std::remove_cvref_t<A>;
       if constexpr (kinds[K] == param_kind::capture || kinds[K] == param_kind::query ||
-                    kinds[K] == param_kind::body)
+                    kinds[K] == param_kind::body || kinds[K] == param_kind::body_bytes)
         return static_cast<const U&>(std::get<K>(values));
+      else if constexpr (kinds[K] == param_kind::body_reader)
+        return reader_of(reader);
       else if constexpr (kinds[K] == param_kind::arena)
         return static_cast<alloc::arena&>(request_arena);
       else if constexpr (kinds[K] == param_kind::stop)
         return rq.stop();
       else if constexpr (kinds[K] == param_kind::cause)
         return cause_of(states...);
-      else if constexpr (kinds[K] == param_kind::request)
-        return static_cast<const http::request&>(*handler_rq);
-      else if constexpr (kinds[K] == param_kind::response)
+      else if constexpr (kinds[K] == param_kind::request) {
+        if constexpr (coroutine)
+          return static_cast<const http::request&>(*handler_rq);
+        else
+          return request_without_body(rq);
+      } else if constexpr (kinds[K] == param_kind::response)
         return static_cast<http::response&>(rs);
       else
         return static_cast<A>(std::get<state_index<U, S...>()>(std::tie(states...)));
     };
-    auto call = [&]() -> decltype(auto) {
-      using O = typename traits::object;
-      // A coroutine's body is a function of its own as it is: this only builds its frame.
-      static constexpr bool apart = !coroutine && (names_functions<S> || ...);
-      if constexpr (std::is_void_v<O>) {
-        if constexpr (apart)
-          return call_apart<Placed::handler, R, std::tuple_element_t<J, args>...>(
-              arg.template operator()<J>()...);
-        else
-          return Placed::handler(arg.template operator()<J>()...);
-      } else {
-        auto& object = std::get<state_index<std::remove_const_t<O>, S...>()>(std::tie(states...));
-        if constexpr (apart)
-          return call_member_apart<Placed::handler, R, O, std::tuple_element_t<J, args>...>(
-              object, arg.template operator()<J>()...);
-        else
-          return (object.*Placed::handler)(arg.template operator()<J>()...);
-      }
-    };
+    auto call = [&]() -> decltype(auto) { return call_handler<Placed>(arg, states...); };
     if constexpr (coroutine) {
       // Bound: now the frame's arena (frame_arena: the request is bound) and the frame, from
       // the frame's arena when there is one (handler_task's frame_arena_among), else from
       // the request's. A failure gives the frame's arena back and rewinds the request's.
       static constexpr bool binds_request = ((kinds[J] == param_kind::request) || ...);
       frame_arena* keep = nullptr;
-      const auto undo = [&]() noexcept {
+      const auto undo = [&]() noexcept -> bind_status {
         if (keep != nullptr)
           keep->frame_ended();
         request_arena.rewind(before);
         return no_room;
       };
+      const auto finish = [&](R task) -> bind_status {
+        if (!task.valid()) // the arena could not hold the frame: the handler never ran
+          return undo();
+        auto frame = task.release();
+        started.hold(frame, frame.promise(), &finish_route<typename R::value_type, heads>, rs,
+                     keep);
+        return bound;
+      };
       if constexpr (binds_request) {
-        keep = frame_arena::make(rq); // given back by the awaited_response, or by undo
+        http::request shown = request_without_body(rq); // lives until handler_called()
+        keep = frame_arena::make(shown); // given back by the awaited_response, or by undo
         if (keep == nullptr)
           return undo();
         handler_rq = &keep->inner();
-      }
-      R task = call();
-      if (!task.valid()) // the arena could not hold the frame: the handler never ran
-        return undo();
-      if constexpr (binds_request)
+        R task = call();
+        if (!task.valid())
+          return undo();
         keep->handler_called(); // the frame's request is now over the request's arena
-      auto frame = task.release();
-      started.hold(frame, frame.promise(), &finish_route<typename R::value_type, heads>, rs, keep);
+        return finish(std::move(task));
+      } else {
+        R task = call();
+        return finish(std::move(task));
+      }
     } else if constexpr (std::is_void_v<R>) {
       call();
     } else {

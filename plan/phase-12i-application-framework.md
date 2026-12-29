@@ -44,10 +44,12 @@ accepted").
       decision 0284 (`design/decisions/0284-a-framework-for-applications.md`), proposed
       until the owner accepts it; each of the four records carries the amending entry.
 - [ ] 3. B1, what is wrong ("B1: fix what is wrong"), each with a test that fails today:
-  - [ ] One rule for bodies: a handler gets a body only through a parameter that asks for
+  - [x] One rule for bodies: a handler gets a body only through a parameter that asks for
         one (a described type, `web::body_bytes`, `web::body_reader&`), so what it sees
         never depends on another route; adding a JSON route no longer empties the body
-        another handler reads. A route without a body parameter costs what it does today.
+        another handler reads. A route without a body parameter costs what it did before.
+        Landed: `web::body_bytes` and `web::body_reader&` in `vtr/web/body.hpp`; the
+        request a handler binds has an empty body in every table.
   - [ ] Events routes can refuse, as an ordinary response from a filter before the head;
         decision 0117's early head stays; events routes gain captures.
   - [ ] A valid 401: `web::unauthorized<"Bearer">` names its challenge, the bare form

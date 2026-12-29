@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: a handler gets a request body only through a body parameter: a described type,
+  the new `web::body_bytes` (the whole body in the request's arena) or the new
+  `web::body_reader&` (a coroutine handler reads pieces as they arrive, so a body larger
+  than memory stays streamed). A table with either is a pulling handler, and its
+  whole-body routes' bodies are pulled before binding; a route binding
+  `const http::request&` sees an empty body in every table, whatever other routes are
+  beside it. A route without a body parameter reads no body. `web::json_limit<N>` applies
+  only to a route binding the whole body (`web::body_bytes` or a described type).
+- Usage guide unchanged: the guide's routes read no request body.
 - `fetch_hook::connect_waiting`: a reported get is its connect's watch where the connector
   has `connect_watched` (`dns::connector` over netstack's streams), and the hook hears the
   wait for the SYN-ACK with its retransmission deadline (decision 0244 amendment A4). A

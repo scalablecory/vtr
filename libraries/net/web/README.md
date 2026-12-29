@@ -32,20 +32,28 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   Retry-After), `web::created(value, location)` (201 with a body and a run-time Location
   after the prepared head; 500 for a location with a byte no URI holds), and
   `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold.
+- Body parameters (`bind.hpp`, `body.hpp`): a handler gets the request body only through a
+  parameter that asks for one: a described type (`body_parameter`, below),
+  `web::body_bytes` (the whole body in the request's arena; 413 when it does not fit), or
+  `web::body_reader&` (a coroutine handler reads pieces as they arrive with
+  `co_await body.read()`; a body larger than memory stays streamed). The request a handler
+  binds has an empty body whichever routes stand beside it. A table with a body route
+  makes the router a pulling handler (`http::pulling_handler`): the server calls it after
+  the head, and only the chosen whole-body route's body is pulled into the request's arena
+  before its parameters bind; no other route reads the body.
 - Adapter points for body types (`body_parameter`, `body_writer`): `web-json`'s
   `<vtr/web/json.hpp>` makes JSON-described types parameters read from the body and
-  results; a program without an adapter has none of it. A table with a body route makes
-  the router a pulling handler (`http::pulling_handler`): the server calls it after the
-  head, and the chosen body route's body is pulled into the request's arena (413 when it
-  does not fit) before its parameters bind; no other route reads the body.
+  results; a program without an adapter has none of it.
 - A body limit per route (`web::json_limit<N>`, decision 0108 item 5): past it 413 (RFC
   9110 15.5.14), a declared length refused before a byte is read, a body without one as
-  soon as the bytes read pass N. The server's `max_body` still applies first, with its own
-  413, so the route's limit is in effect the smaller one; a limit above `max_body` changes
-  nothing and is not refused, since `max_body` is a run-time setting the table cannot
-  see. What the router leaves unread is the server's: HTTP/1.1 reads and discards it (at
-  most `max_body`) and keeps the connection, HTTP/2 resets the stream with NO_ERROR after
-  the 413 (RFC 9113 8.1). A table without a `json_limit` has none of its code.
+  soon as the bytes read pass N. It applies to a whole-body route (`web::body_bytes` or a
+  described type), not a `web::body_reader&` one. The server's `max_body` still applies
+  first, with its own 413, so the route's limit is in effect the smaller one; a limit
+  above `max_body` changes nothing and is not refused, since `max_body` is a run-time
+  setting the table cannot see. What the router leaves unread is the server's: HTTP/1.1
+  reads and discards it (at most `max_body`) and keeps the connection, HTTP/2 resets the
+  stream with NO_ERROR after the 413 (RFC 9113 8.1). A table without a `json_limit` has
+  none of its code.
 - Prepared heads (decisions 0028 and 0048): each status the table answers with a text
   body or none (its result types' statuses, its predicates' failures, its own refusals)
   has its status line and `Content-Type` prepared at compile time
@@ -200,7 +208,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/cause.hpp`: `cause`, the event log's operation a handler's work is
   done for, and `cause_source`, the state a host binds to give it (decision 0244).
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
-  `required_query`.
+  `required_query`, `body_parameter`.
+- `include/vtr/web/body.hpp`: `body_bytes` (the whole body as a handler parameter) and
+  `body_reader` (a coroutine handler's reader for the body as it arrives).
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,
   `query_is`; the route option `json_limit`.
 - `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses,

@@ -72,11 +72,15 @@ What each test covers, the evidence behind the README's Verification.
   whole into the arena (one block for a declared length, grown in place or copied when
   chunked; copied at every growth, under four times its size), 413 when the arena's memory
   refuses it, a failed body left to the server, a route without a body answered unread, a
-  body route chosen by Accept saying Vary once though matched twice, and a `json_limit`: a
+  body route chosen by Accept saying Vary once though matched twice, a `json_limit`: a
   declared length over it refused before a byte is read, a chunked body as soon as it
   passes it, a body given whole, exactly the limit taken, and the cause a host's source
   held at the router's call bound by a body route's handler after its body is read and by
-  a bodyless route of the table, the source holding none after (14 cases).
+  a bodyless route of the table, the source holding none after; a `web::body_bytes` route
+  beside a described-body route gets its whole body, and a route binding the request sees
+  no raw body in a table with a body route or without one; a `web::body_reader&` route
+  reads a body larger than the arena as pieces arrive, reads an empty piece when the
+  request has no body, and a bodyless route beside it reads no body (19 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and its
   timeout decided per get, a stop, no arena room, a refused target, an empty pool, a
@@ -146,7 +150,7 @@ What each test covers, the evidence behind the README's Verification.
 
 - `web_refused_0` to `web_refused_17`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic, as do two `json_limit`s on
-  one route and one on a route that binds no body.
+  one route and one on a route that binds no whole body.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
   (decision 0108 item 13), so a handler naming a version's own request or response type
   (`http2::response&`) fails with its diagnostic.
