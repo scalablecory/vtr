@@ -244,7 +244,7 @@ struct awaited_handler {
 template <class Scenario>
 void poke(Scenario& sc, std::size_t slot = 0) {
   (void)sc.srv->conn[slot].ping();
-  sc.server.datagram_driver().wake();
+  sc.server.datagram_driver().wake(sc.srv->conn[slot]);
 }
 
 // Another client, at an address and port of its own, with its own stop; it asks "/" and

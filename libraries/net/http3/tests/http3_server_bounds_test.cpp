@@ -535,3 +535,39 @@ TEST_CASE("http3 server: a handshake never completed does not count against its 
   CHECK_EQ(sc.stats.connections, 1u);
   real.stop.request_cancel();
 }
+
+namespace {
+
+// How many turns the server's connections have for one request, with `others` quiet beside it.
+template <class Handler>
+std::uint64_t turns_of_a_request(std::uint8_t others) {
+  Handler h{};
+  scenario<Handler, alloc::default_pool, 3> sc(h);
+  if constexpr (requires { h.ex; })
+    h.ex = &sc.fx.ex;
+  std::vector<std::unique_ptr<peer>> peers;
+  for (std::uint8_t i = 0; i <= others; ++i) {
+    peers.push_back(std::make_unique<peer>(sc.fx, at(2, static_cast<std::uint16_t>(50001 + i)),
+                                           static_cast<std::uint8_t>(11 + i)));
+    sc.fx.ex.spawn(dial(sc.fx, *peers.back()));
+    REQUIRE(sc.fx.run_until([&] { return peers.back()->app.requests[0].done; }));
+  }
+  settle(sc);
+  REQUIRE(sc.server.sessions() == others + 1u);
+  const std::uint64_t before = sc.dstats.turns;
+  auto& asked = peers.front()->app.requests;
+  asked.push_back(get("/again"));
+  poke(sc);
+  REQUIRE(sc.fx.run_until([&] { return asked.back().done; }));
+  settle(sc);
+  CHECK_EQ(asked.back().status, 200u);
+  return sc.dstats.turns - before;
+}
+
+} // namespace
+
+TEST_CASE("http3 server: a request gives turns to its own connection and to no other") {
+  CHECK_EQ(turns_of_a_request<buffered_handler>(2), turns_of_a_request<buffered_handler>(0));
+  CHECK_EQ(turns_of_a_request<awaited>(2), turns_of_a_request<awaited>(0));
+  CHECK_EQ(turns_of_a_request<big_streamer>(2), turns_of_a_request<big_streamer>(0));
+}

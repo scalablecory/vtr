@@ -98,7 +98,9 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   another address served beside it, the address served again once its first has gone,
   also while the ended connection's handler still runs (its state held); a client whose
   handshake never completed (its Initial, then silence) not counted. The stall case
-  measures the heap after a first exchange and finds it there again after the reset.
+  measures the heap after a first exchange and finds it there again after the reset. A
+  request takes as many turns with two quiet connections beside its own as alone, for a
+  buffered, an awaited and a streaming handler.
 - `http3_server_stop_test`: serve's stop (RFC 9114 5.2). The GOAWAY at once, naming stream
   4 after one request; that request's handler not stopped (its whole second) and answered,
   serve returning when the client closes, not at `drain_timeout`; a request opened after

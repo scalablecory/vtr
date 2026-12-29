@@ -302,7 +302,12 @@ void server<Socket, Timers, Handler, Frames>::begin_drain() noexcept {
     drive_.request_cancel();
     return;
   }
-  wake();
+  wake_all();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::wake(const session& s) noexcept {
+  driver_.wake(*s.quic);
 }
 
 // A turn of `c` while draining (`s`, its live state or none): its GOAWAY, then its close once the
@@ -491,7 +496,7 @@ void server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) noexcept 
   const stall_sweep sweep = s.h3.expire_stalled(timers_->now(), cfg_->stall_timeout);
   if (sweep.expired != 0) {
     stats_->stall_timeouts += sweep.expired;
-    wake(); // the resets go out
+    wake(s); // the resets go out
   }
   arm_stall(sweep.next);
 }
@@ -551,7 +556,7 @@ void server<Socket, Timers, Handler, Frames>::arm_stall(time::instant at) noexce
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::stall_fired(io::cancel_registration* r) noexcept {
-  static_cast<stall_alarm*>(r)->self->wake(); // every connection turns, and sweeps
+  static_cast<stall_alarm*>(r)->self->wake_all(); // every connection turns, and sweeps
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
@@ -571,7 +576,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Handler, c
 void server<Socket, Timers, Handler, Frames>::refuse(session& s, quic::stream_id id,
                                                      std::uint16_t status) noexcept {
   (void)s.h3.respond(id, status, {}, {}); // a refusal resets the stream instead
-  wake();
+  wake(s);
 }
 
 // A refusal of a request no run serves: a response that could not go (the stream reset)
@@ -672,9 +677,9 @@ std::coroutine_handle<> server<Socket, Timers, Handler, Frames>::run_ended(run& 
   task.destroy(); // the frame: its response and buffers go back
   --s.running;
   --running_;
+  wake(s);
   if (!s.live && s.running == 0)
     free_session(s);
-  wake();
   if (running_ == 0 && serve_waiter_)
     return std::exchange(serve_waiter_, {});
   return std::noop_coroutine();
@@ -755,7 +760,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_awaited
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::answer(session& s, quic::stream_id id, response& rs,
                                                      vtr::lease& rb) noexcept {
-  wake();
+  wake(s);
   if (!rs.valid_status()) {
     ++stats_->invalid_status;
     return refuse(s, id, 500);
@@ -835,7 +840,7 @@ bool server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream
     return false;
   }
   ++stats_->responses;
-  wake();
+  wake(s);
   return true;
 }
 
