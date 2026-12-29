@@ -31,7 +31,7 @@ Calls 2 to 8 need `Authorization: Bearer <token>`.
 - A request's body comes with `Content-Type: application/json`. A member of it that the
   table does not name is ignored, and a number in quotes is not a number.
 - The token is looked at before the rest of the request: without a good one a call answers
-  401, whatever else is wrong.
+  401, whatever else is wrong. A path that is no call answers 404, with or without one.
 
 ## Failures
 

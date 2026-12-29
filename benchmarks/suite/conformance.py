@@ -242,9 +242,11 @@ class Accounts(Case):
                 self.refused(401, 'not_signed_in', method, path, body=body,
                              head={} if value is None else {'Authorization': value})
 
-    def test_other_paths_are_not_found(self):
+    def test_other_paths_are_not_found_with_or_without_a_token(self):
+        good = token_of(3)
         for path in ('/', '/nothing', '/me/x', '/orders/1/lines'):
-            self.refused(404, 'not_found', 'GET', path, token_of(3))
+            for token in (good, None, good[1:]):
+                self.refused(404, 'not_found', 'GET', path, token)
 
 
 class Cache(Case):
