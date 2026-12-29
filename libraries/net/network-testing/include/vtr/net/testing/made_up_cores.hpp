@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/coro/task.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
@@ -66,6 +67,9 @@ public:
   }
   [[nodiscard]] x509::certificate_list authorities() { return machine_->authorities(); }
   [[nodiscard]] made_up_time& wall_clock() noexcept { return machine_->wall_clock(); }
+  [[nodiscard]] crypto::cpu_features crypto_features() const noexcept {
+    return machine_->crypto_features();
+  }
   task<bool> ctrl_c(io::cancel_token stop = {}) { return machine_->ctrl_c(stop); }
   void tell(std::string_view line) noexcept { machine_->tell(line); }
   [[nodiscard]] std::optional<secret_file> read_secret(std::string_view path,

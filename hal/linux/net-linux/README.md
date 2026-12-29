@@ -58,6 +58,7 @@ Footprint gate: `net-linux_footprint`
 - `src/group_socket.cpp`: the sockets on port 5353 of one link, one of each family.
 - `src/console.cpp`: Ctrl-C and `kill`, and lines for the console. A program that calls
   neither does not link it.
+- `src/processor.cpp`: `crypto_features`, what the processor has for AES-GCM.
 - `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file
   that only its user can read, replaced whole, by one writer at a time: the calls of
   `secrets`. Linked by who calls them (`web-server`, for its key). A program that is
@@ -152,10 +153,10 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 
 ## Verification
 
-- `net_linux_test` (5 cases): the contract suite of `network`, over `::1` and over
+- `net_linux_test` (6 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
-  busy server; the unspecified address.
-- `net_linux_cores_test` (18 cases), with real threads: connections evenly on four cores,
+  busy server; the unspecified address; the processor's instructions for AES-GCM.
+- `net_linux_cores_test` (19 cases), with real threads: connections evenly on four cores,
   thousands that come and go, a core that computes or has enough to do, a program that
   throws, what outlives it, Ctrl-C, one core without a thread, the affinity, no thread to
   be had, descriptors that run out. `net_linux_threads_test` (1 case): when the last

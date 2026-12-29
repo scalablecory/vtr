@@ -18,6 +18,7 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/desk/ctrl_c.hpp>
 #include <vtr/desk/error.hpp>
 #include <vtr/desk/network_card.hpp>
@@ -68,6 +69,9 @@ public:
   [[nodiscard]] bool link_up() const noexcept { return card_->link_up(); }
   std::optional<bool> link_changed() noexcept { return card_->link_changed(); }
   [[nodiscard]] static constexpr bool ready() noexcept { return network_card::ready(); }
+
+  // net::knowing_card: this computer's processor, as net-linux tells it.
+  [[nodiscard]] static crypto::cpu_features crypto_features() noexcept;
 
 private:
   plain_board* board_; // null once this was moved from

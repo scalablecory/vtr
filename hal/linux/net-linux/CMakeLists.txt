@@ -3,10 +3,10 @@ project(vtr-net-linux VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME net-linux KIND hosted
-  DEPS core coro time buffer random random-linux async-io executor dns dns-linux uring network
+  DEPS core coro time buffer random random-linux async-io executor crypto dns dns-linux uring network
     secrets secrets-linux topology-linux x509 x509-linux
   SOURCES src/console.cpp src/descriptors.cpp src/group_socket.cpp src/neighborhood.cpp
-          src/secret_file.cpp src/system_cores.cpp src/system_network.cpp src/system_sockets.cpp)
+          src/processor.cpp src/secret_file.cpp src/system_cores.cpp src/system_network.cpp src/system_sockets.cpp)
 # Each sets up a ring, and names uring for that: none is registered where there is no io_uring.
 vtr_test(NAME net_linux_test SOURCES tests/net_linux_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_cores_test SOURCES tests/net_linux_cores_test.cpp DEPS net-linux uring)

@@ -38,6 +38,16 @@ TEST_CASE("net linux: the unspecified address is this computer") {
   CHECK(net::run([](auto& net) { return net::testing::unspecified_is_here(net); }));
 }
 
+TEST_CASE("net linux: the processor's instructions for AES-GCM are what the compiler sees too") {
+  const crypto::cpu_features has = system_network::crypto_features();
+#if defined(__x86_64__)
+  CHECK_EQ(has.aes, __builtin_cpu_supports("aes") != 0);
+  CHECK_EQ(has.clmul, __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3"));
+#else
+  CHECK_EQ(has.aes, has.clmul); // Arm processors have both or neither
+#endif
+}
+
 TEST_CASE("net linux: the time is the system's") {
   CHECK(net::testing::has_the_time<system_network>());
   CHECK(net::testing::has_fine_time<system_network>());

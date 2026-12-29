@@ -5,12 +5,14 @@
 #include <optional>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/hyperv/kept_adapter.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/packet.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/x86_64/crypto_features.hpp>
 
 namespace vtr::hyperv {
 
@@ -63,6 +65,11 @@ public:
 
   // Why there is no network, for the person who runs the program.
   [[nodiscard]] const char* why_gone() const noexcept { return adapter_->why_gone(); }
+
+  // net::knowing_card: what the virtual machine's processor has for AES-GCM.
+  [[nodiscard]] static crypto::cpu_features crypto_features() noexcept {
+    return x86_64::crypto_features();
+  }
 
 private:
   kept_adapter* adapter_;

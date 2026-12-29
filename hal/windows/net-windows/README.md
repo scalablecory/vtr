@@ -41,6 +41,7 @@ Footprint gate: none (hosted, on Windows alone)
 - `src/neighborhood.cpp`: the links and their addresses, from the IP Helper API, which of
   them count, and how a socket joins a link's group.
 - `src/console.cpp`: Ctrl-C and Ctrl-Break, and lines for the console.
+- `src/processor.cpp`: `crypto_features`, what the processor has for AES-GCM.
 - `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file for
   its user, the system and administrators, replaced whole, by one writer at a time: the
   calls of `secrets`, with its lock, which is one for a folder: a file there, hidden and
@@ -118,10 +119,11 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
 
 ## Verification
 
-- `net_windows_test` (7 cases): the contract suite of `network`, over `::1` and over
+- `net_windows_test` (8 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
-  busy server; the unspecified address; no IPv6, no sockets and another program's layer
-  (**by injection only**). Mutations: `tests/mutations.json`.
+  busy server; the unspecified address; the processor's instructions for AES-GCM; no IPv6,
+  no sockets and another program's layer (**by injection only**). Mutations:
+  `tests/mutations.json`.
 - `net_windows_console_test` (2 cases), in a console of its own without a window: Ctrl-C and
   Ctrl-Break heard by all who wait; the second one ends the program.
 - `net_windows_secret_file_test` (7 cases): a file that is written, read and replaced for

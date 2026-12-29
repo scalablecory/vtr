@@ -23,6 +23,7 @@
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/dns/system_resolver.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
@@ -113,6 +114,10 @@ public:
   // milliseconds. Throws: as x509::system_anchors (no list).
   [[nodiscard]] static x509::certificate_list authorities() { return x509::system_anchors(); }
   [[nodiscard]] system_time& wall_clock() noexcept { return time_; }
+  // The processor's instructions for AES-GCM, which TLS and QUIC have to be told of: without them
+  // they run portable code, some thirty times slower. It asks the processor each time, which a
+  // virtual machine pays for dearly, so a server or a client asks once and keeps the answer.
+  [[nodiscard]] static crypto::cpu_features crypto_features() noexcept;
 
   // Waits for the person at the console to end the program, with Ctrl-C or Ctrl-Break: true
   // then, false once `stop` is. While a call waits, the first one does nothing else, and the

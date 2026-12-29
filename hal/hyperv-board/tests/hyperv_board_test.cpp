@@ -124,6 +124,12 @@ TEST_CASE("board: a machine on Hyper-V keeps the contract of a network") {
   }
 }
 
+TEST_CASE("board: its machine tells the processor's instructions for AES-GCM") {
+  const crypto::cpu_features has = net::machine<hv::network_adapter>::crypto_features();
+  CHECK_EQ(has.aes, __builtin_cpu_supports("aes") != 0);
+  CHECK_EQ(has.clmul, __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3"));
+}
+
 TEST_CASE(
     "board: an adapter that is taken away is a cable that was out, and what is new works with "
     "the next one") {

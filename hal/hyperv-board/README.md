@@ -143,21 +143,22 @@ The objects on x86-64 with Clang 20: `board` 3,392 bytes, `network_adapter` 32, 
 
 ## Verification
 
-`hyperv_board_test` (11 cases): `net::network`'s contract on `net::machine` with this
-board; an adapter that is taken away and replaced, with another hardware address and with
-the same; none at first; a shutdown; two networks one after the other with a disk
-controller beside them; a host that is silent from the start, and one that later keeps the
-adapter's memory; frames that the host keeps, until the leave and beyond it; and a program
-inside a program. `hyperv_board_silence_test` (9 cases): what one network leaves to the
-next when the host does not answer, coroutines that nobody waits for, two machines before
-one DHCPv6 server, a second network beside the first, and a wait that outlives the board.
-`hyperv_board_random_test` (2 cases): 200 random machines from fixed seeds, and 200 whose
-programs also read a disk and the clock, wait for a shutdown and ask for `off()`; 50 of
-each in a build without optimization. `hyperv_board_off_test` (10 cases): `off()` in one
-time on the bus, across two and between them, without memory, and in a program that ends
-by itself; what the board says of its adapter. `hyperv_board_memory_test` (3 cases): each
-block of memory that a join or `off()` asks for, refused in its turn.
-`clipboard_day_runs`: the clipboard by its name, across a change of the adapter.
+`hyperv_board_test` (12 cases): `net::network`'s contract on `net::machine` with this
+board; the processor's instructions for AES-GCM; an adapter that is taken away and
+replaced, with another hardware address and with the same; none at first; a shutdown; two
+networks one after the other with a disk controller beside them; a host that is silent
+from the start, and one that later keeps the adapter's memory; frames that the host keeps,
+until the leave and beyond it; and a program inside a program. `hyperv_board_silence_test`
+(9 cases): what one network leaves to the next when the host does not answer, coroutines
+that nobody waits for, two machines before one DHCPv6 server, a second network beside the
+first, and a wait that outlives the board. `hyperv_board_random_test` (2 cases): 200
+random machines from fixed seeds, and 200 whose programs also read a disk and the clock,
+wait for a shutdown and ask for `off()`; 50 of each in a build without optimization.
+`hyperv_board_off_test` (10 cases): `off()` in one time on the bus, across two and between
+them, without memory, and in a program that ends by itself; what the board says of its
+adapter. `hyperv_board_memory_test` (3 cases): each block of memory that a join or `off()`
+asks for, refused in its turn. `clipboard_day_runs`: the clipboard by its name, across a
+change of the adapter.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,

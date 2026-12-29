@@ -4,8 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # A computer with Linux as net::machine takes it (decision 0271).
 vtr_library(NAME desk-board KIND hosted
-  DEPS core coro time buffer pools random random-linux async-io executor uring
-  SOURCES src/network_card.cpp src/ctrl_c.cpp src/trouble.cpp)
+  DEPS core coro time buffer pools random random-linux async-io executor crypto net-linux uring
+  SOURCES src/network_card.cpp src/ctrl_c.cpp src/processor.cpp src/trouble.cpp)
 # Each makes and deletes TAP devices: only in a network namespace of its own.
 function(desk_board_netns_test name)
   vtr_test(NAME ${name} SOURCES tests/${name}.cpp DEPS desk-board net-config ${ARGN})

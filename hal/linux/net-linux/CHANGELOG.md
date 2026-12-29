@@ -51,6 +51,9 @@ limits.
 - `net::run_on_every_core` (`system_cores.hpp`, decision 0289): a program once on each core,
   whose listeners share one port; the guide has a program for it, and what the compiler
   does not see.
+- `system_network::crypto_features`: the processor's instructions for AES-GCM, for who sets
+  up TLS or QUIC. Without them these run portable code, some thirty times slower.
+Usage guide unchanged: a library that has TLS asks, and a program does not.
 - Known hazards (README): What the cores share without saying so. A program that listens
   anew for ever grows.
 - Known hazard (README): Two networks in one program are two loops.

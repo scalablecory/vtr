@@ -266,6 +266,11 @@ void made_up_network::write_secret(std::string_view path, std::span<const std::b
 }
 void made_up_network::disk_without_rights() noexcept { state_->disk_without_rights = true; }
 
+crypto::cpu_features made_up_network::crypto_features() const noexcept { return state_->processor; }
+void made_up_network::processor_has(crypto::cpu_features these) noexcept {
+  state_->processor = these;
+}
+
 void made_up_network::add_host(std::string_view name) { (void)state_->add(name); }
 void made_up_network::silence(std::string_view name, bool silent) {
   if (state_->find(name) == nullptr)

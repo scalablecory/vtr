@@ -87,6 +87,15 @@ TEST_CASE("net windows: the system's network passes the suite, over IPv6 and ove
   CHECK(net::testing::passes_suite<system_network>(loopback4));
 }
 
+TEST_CASE("net windows: a processor with AVX2 has the instructions for AES-GCM too") {
+  // Windows does not say whether it has AES; every x86-64 processor with AVX2 does.
+  if (!::IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE))
+    SKIP("this processor has no AVX2");
+  const crypto::cpu_features has = system_network::crypto_features();
+  CHECK(has.aes);
+  CHECK(has.clmul);
+}
+
 TEST_CASE("net windows: the time is the system's") {
   CHECK(net::testing::has_the_time<system_network>());
   CHECK(net::testing::has_fine_time<system_network>());
