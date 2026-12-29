@@ -1,0 +1,91 @@
+# TechEmpower's entries of ASP.NET Core and axum, and what we would take over
+
+For the item "These rows as the projects' own entries at TechEmpower have them" in
+[phase 16](../phase-16-performance-loop.md). A proposal of Claude's, before any code. Read
+on 2026-12-29 at one revision of `TechEmpower/FrameworkBenchmarks`, the last of its
+`master`: 57d92fbec6f8fd7431bc77326dd0484e60c96e20 (2026-03-23). Nothing here was built or
+measured; what an entry does is from its source.
+
+## What they do
+
+**ASP.NET Core, `frameworks/CSharp/aspnetcore/src/Minimal`.** .NET 10, Npgsql 10.0.0,
+Dapper 2.1.66, RazorSlices 0.9.5.
+
+**axum, `frameworks/Rust/axum`** (called Axum below). Not one program but several, each
+for some tests: `axum` (no database), `axum-pg`, `axum-pg-pool`, `axum-sqlx` and two for
+MongoDB. Rust 1.91; Tokio 1.48.0, axum 0.8.7, hyper 1.8.1, hyper-util 0.1.18,
+tokio-postgres 0.7.15, deadpool-postgres 0.14.1, yarte 0.15.7, quick_cache 0.6.18,
+mimalloc 0.1.48. `simd-json` is there and off.
+
+| Test | ASP.NET Core Minimal | axum |
+|---|---|---|
+| `/plaintext` | returns a string | returns a static string |
+| `/json` | an anonymous object, serialized without generated code | `Json` with serde_json |
+| `/db` | Dapper, a pooled connection | one statement on the connection of its thread |
+| `/queries` | each row waits for the one before: 20 round trips for 20 rows | all at once on that connection |
+| `/updates` | reads as `/queries`, then one `update` with two `unnest` | reads all at once, then one `update` with `unnest` |
+| `/fortunes` | Dapper, sort, a RazorSlices page | read as a stream, sort, a yarte page |
+| `/cached-queries` | has none (Platform has: .NET's `MemoryCache`, filled at the start) | `axum-sqlx` alone: quick_cache, filled at the start from `world` |
+
+**Settings, ASP.NET Core:** no logging at all; `AllowSynchronousIO`; an HTML encoder that
+lets Katakana, Hiragana and the long dash through. In its image
+`DOTNET_GCDynamicAdaptationMode=0`, `DOTNET_ReadyToRun=0` and
+`DOTNET_HillClimbing_Disable=1`. Its connection string: `Maximum Pool Size=18`,
+`Enlist=false`, `Max Auto Prepare=4`, `Multiplexing=true`, `Write Coalescing Buffer
+Threshold Bytes=1000`, no TLS. `dotnet publish -c Release` with no further options. Inline
+scheduling is in Platform alone, not in Minimal.
+
+**Settings, axum:** `axum` and `axum-pg` start a runtime of one thread for each processor,
+each with a listener of its own on the same port (`SO_REUSEPORT`, backlog 4096) and, in
+`axum-pg`, one connection to PostgreSQL. The others have Tokio's usual runtime and 56
+connections. HTTP/1.1 through hyper-util's builder with `pipeline_flush` for every test,
+`TCP_NODELAY`, a `Server: Axum` header. Fat LTO, one codegen unit,
+`-C target-cpu=native`, mimalloc.
+
+**Newer than ours:** nothing. We have .NET 10, and Rust 1.96 on Windows and 1.101 on
+Linux.
+
+## What is different here, and what I propose
+
+| Theirs | Ours | Proposal |
+|---|---|---|
+| **A listener and runtime for each thread** (axum) | one listener. A direction noted for the suite, not confirmed as the owner's: "just a single TCP/QUIC port and not like running 4 completely isolated servers" | **A question for the lead.** It is one port and one process, but threads that share nothing. I propose to do as they do on Linux, named on the page, with the shop's mode beside it. Windows has no `SO_REUSEPORT`: there one thread accepts and hands connections to the runtimes |
+| **Npgsql 10 with multiplexing** | Npgsql 11, which has none | 10.0.0 for these rows. One project cannot have both versions, so ASP.NET Core gets a second program, not a mode. To be tried: whether each statement still has its own Sync, as `techempower.md` wants |
+| **Dapper**, a small ORM | "No server has an ORM" (`techempower.md`, 0285 item 2) | take it, and change that sentence: it is what their entry has. The page names it, for vtr and axum have none |
+| **20 round trips for `/queries`** (ASP.NET Core) | `techempower.md` allows 1, and 2 for `/updates` | keep ours, one batch with a Sync after each statement. A comment in Platform calls a batch "not permitted"; the rules allow pipelining, and axum's entry does it. Theirs would make ASP.NET Core wait 20 times where the others wait once |
+| **`update` without a lock on the rows** | `renew` locks them in order | keep ours: updates waited for each other here until PostgreSQL ended one |
+| **Minimal's `/updates`** answers other pairs than it writes: it sorts the ids and keeps the rows as they were | the answer is what is kept | keep ours |
+| **axum's `/updates`** may draw an id twice | all ids differ | keep ours |
+| **No `/cached-queries` in Minimal** | `MemoryCache`, misses read from `cachedworld` | keep ours, but filled at the start as in Platform |
+| **quick_cache**, filled from `world`; a row that is missing is `null` | moka, misses read from `cachedworld` | quick_cache, filled at the start from `cachedworld`, misses still read |
+| **sqlx** for that test alone | tokio-postgres | keep ours: with a full cache no statement is sent |
+| **yarte** | askama | yarte, if its page passes ours. Its template engine is part of what they chose |
+| **RazorSlices** | a Razor component | RazorSlices 0.9.5 with their encoder |
+| **Older crates** | Tokio 1.55.1, axum 0.8.9, hyper 1.13.1, tokio-postgres 0.7.19 | keep ours. Their README names the most recent versions as a principle |
+| **`target-cpu=native`** | not set; vtr's build has it no more than ours | take it for this program. Then vtr's build for these rows gets the same, or the page names the difference |
+| **No logging, `AllowSynchronousIO`, the three `DOTNET_*` variables** (ASP.NET Core); **`pipeline_flush` for every test** (axum) | warnings are logged, none of the others is set; `--pipeline-flush` for `/plaintext` alone | take them all, for these programs only |
+| **A failure ends in a panic** or 500 | 503 `busy` | keep ours: the contract's limits and failures hold for every row |
+| **`/queries/20`, `?q=20`** | `?queries=20`, `?count=100` | keep ours |
+| **HTTP/1.1 without TLS alone** | five ways | their settings for HTTP/1.1; the other ways as in the shop, and the page says that no entry has them |
+| **18 connections** (ASP.NET Core), **one for each thread** or 56 (axum) | at most 100, looked for | the best of a search that has theirs in its list: 18, and one for each processor |
+| **PostgreSQL 18**, 2,000 connections, `synchronous_commit = off`, `wal_level = minimal`, `work_mem = 64MB` | PostgreSQL 16, 110 connections, commits wait for the disk; `shared_buffers = 256MB` in both | keep ours for all three servers; `techempower.md` names them for the page but for the version and `work_mem`, which I add |
+
+## The shape
+
+- **ASP.NET Core:** a second project beside the shop, with only these seven calls.
+- **Tokio:** a second binary in the same crate, so that the shop's program does not
+  change.
+- `conformance.py --part techempower` holds for both. The shop's programs keep their
+  seven calls until the new ones pass, and the page then takes these rows from the new.
+- Written anew after theirs. A file that takes lines over names the source, its revision
+  and the licence: their repository is under a BSD licence of three clauses, and the files
+  of Minimal say Apache 2.0, (c) .NET Foundation.
+- The page names both entries with the revision above; that ASP.NET Core also has
+  Platform there, which answers without routes; and what differs from the shop's mode.
+
+## What waits for the lead
+
+1. One runtime and listener for each thread in Tokio's rows.
+2. Dapper, against the sentence that no server has an ORM.
+3. `/queries` of ASP.NET Core stays one batch, though their entry waits for each row.
+4. `target-cpu=native`, which vtr's build would then need too, or a sentence on the page.

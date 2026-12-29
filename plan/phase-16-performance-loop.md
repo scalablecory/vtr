@@ -357,7 +357,8 @@ and the last round's hardware are not in what was read. The first item settles t
       there: packages and versions, data access, page, cache, build flags and settings.
       The page names the entry and its revision, and what differs from the shop's mode.
       The number of connections to PostgreSQL is theirs scaled to the processors, or the
-      best of `benchmarks/suite/connections.py`, whichever is faster.
+      best of `benchmarks/suite/connections.py`, whichever is faster. What they do, and a
+      proposal for each difference: [the two entries](adhoc/techempower-entries.md).
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in

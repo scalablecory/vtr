@@ -68,7 +68,13 @@ turned away from it in version 11, so the suite measures which is better here (i
   asked about these two: "You can use those rust packages. The Tokio and ASP servers
   should be written with high perf idiomatic design that those projects would consider a
   fair implementation."). vtr: `web::serve` and the two
-  clients of items 7 and 8. The alternatives were the hand-tuned entries of public
+  clients of items 7 and 8. For the rows of TechEmpower's tests the owner said the same
+  day, asked about the package RazorSlices: "You may use whatever idiomatic packages you
+  want. ASP has implemented techempower so you should probably do exactly what they're
+  doing for the best perf comparison". Claude's reading: the two servers get a mode of
+  its own for these rows, after the projects' entries there; which packages that brings
+  is proposed in `plan/adhoc/techempower-entries.md`, and comes into this list with its
+  versions when it is built. The alternatives were the hand-tuned entries of public
   benchmarks, which nobody would maintain, and an ORM on each side, which measures the
   ORM.
 - **3. Closed loop, and open loop.** Without a rate, each place (a connection times its
