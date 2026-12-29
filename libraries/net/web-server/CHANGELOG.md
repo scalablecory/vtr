@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::h2`: HTTP/2 beside HTTP/1.1 at the same port, over https. `web::limits::requests`
+  counts each request of a connection, and a password lets in the request that has it.
+  `limits::requests_per_connection` is told to the client; nothing bounds it by default
+  but the 100 places of a connection.
 - An object with `answer_refusal` (`web/refusals.hpp`), given to `web::serve`, writes the
   body of the server's refusals too: a name that is not its own, another site's page, no
   room. `examples/box_office.cpp` and a section of the guide show it.

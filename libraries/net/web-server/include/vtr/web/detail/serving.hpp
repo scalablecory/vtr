@@ -144,6 +144,25 @@ private:
   static void ends(io::cancel_registration* self) noexcept;
 };
 
+// What the handlers of a connection hold for the request that they serve: its `visit`. Where a
+// connection has many requests at once, the function that they call names it (`serves`), so that
+// the handlers have no parameter for it, and keep their names.
+template <class Hears>
+struct request_of {
+  using type = visit;
+};
+template <class Hears>
+  requires requires { typename Hears::serves; }
+struct request_of<Hears> {
+  using type = typename Hears::serves;
+};
+
+// Such a function, of a lambda.
+template <class Lambda>
+struct for_each_request : Lambda {
+  using serves = asking;
+};
+
 // A connection's reads: between two requests the server's end ends them too. `Make` returns the
 // stream's own read with the token that it is given.
 template <class Make>

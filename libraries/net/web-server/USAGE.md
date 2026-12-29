@@ -944,13 +944,14 @@ same calls without the password. `told()` has the lines about handlers that fail
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1 only.
-One password for everybody comes with it; accounts are yours to write, with a filter.
+It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1, and
+over https HTTP/2 when you add `web::h2{}` (`vtr/web/h2.hpp`) to the call. One password
+for everybody comes with it; accounts are yours to write, with a filter.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "HTTP/2 and HTTP/3; TLS 1.2." breaks 4: a browser asks for a page's thirty pictures over
-  six connections, one after the other on each.
+- "HTTP/2 without https; HTTP/3; TLS 1.2." breaks 4: on a network that loses packets, one
+  that is lost holds up all answers of its connection.
 - "A certificate is read once" breaks 4: every new one, each 60 days or so, takes a
   restart. Wanted: the server looks at the files again by itself.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full

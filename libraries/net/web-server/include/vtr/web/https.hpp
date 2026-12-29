@@ -23,7 +23,8 @@
 // and addresses. It does not run out. When the names change, the next start makes a new one
 // with the same key.
 //
-// The port speaks https alone: TLS 1.3, and HTTP/1.1 in it. Who asks it over plain HTTP, as a
+// The port speaks https alone: TLS 1.3, and HTTP/1.1 in it, with web::h2 (vtr/web/h2.hpp) also
+// HTTP/2. Who asks it over plain HTTP, as a
 // browser does when `https://` is left out, is told so in a line.
 //
 // It encrypts with the processor's instructions, which the network names (`crypto_features`, as
@@ -169,15 +170,19 @@ class secure_line {
 public:
   using state_type = tls::stream_state<server_type, first_look<Below>>;
 
-  // `who` is an own_identity or a given_identity, which outlives it.
+  // `who` is an own_identity or a given_identity, which outlives it, as `protocols` does.
   template <class Identity>
   secure_line(crypto::hmac_drbg& chance, const Identity& who, crypto::cpu_features cpu,
               Below below) noexcept
+      : secure_line(chance, who, cpu, std::move(below), secure_protocols) {}
+  template <class Identity>
+  secure_line(crypto::hmac_drbg& chance, const Identity& who, crypto::cpu_features cpu, Below below,
+              std::span<const std::string_view> protocols) noexcept
       : server_({.random = chance,
                  .clock = tls::clock_ref(clock_),
                  .certificates = who.chain(),
                  .key = who.key(),
-                 .alpn = secure_protocols,
+                 .alpn = protocols,
                  .cpu = cpu},
                 messages_),
         state_(server_, first_look<Below>(std::move(below), no_tls_),
@@ -270,16 +275,18 @@ protected:
     else
       return {};
   }
-  // One connection's TLS. Throws: out_of_space; `below` is closed then.
-  template <class Identity, io::converted_stream Stream>
-  line_owner<Stream> open_as(const Identity& who, Stream below) {
+  // One connection's TLS. `protocols` are those offered to the client where HTTP/1.1 is not the
+  // only one. Throws: out_of_space; `below` is closed then.
+  template <class Identity, io::converted_stream Stream, class... Protocols>
+  line_owner<Stream> open_as(const Identity& who, Stream below, const Protocols&... protocols) {
     using line_type = secure_line<Stream>;
     // The pages come in powers of two.
     static_assert(sizeof(line_type) <= 65536, "a secure connection no longer fits 64 KiB");
     void* const room = alloc::pages::allocate(sizeof(line_type), alignof(line_type));
     if (room == nullptr)
       raise<out_of_space>(errc::no_buffer_space);
-    return line_owner<Stream>(::new (room) line_type(*chance_, who, cpu_, std::move(below)));
+    return line_owner<Stream>(::new (room)
+                                  line_type(*chance_, who, cpu_, std::move(below), protocols...));
   }
 
 private:
@@ -343,6 +350,10 @@ public:
   template <io::converted_stream Stream>
   line_owner<Stream> open(Stream below) {
     return open_as(who_, std::move(below));
+  }
+  template <io::converted_stream Stream>
+  line_owner<Stream> open(Stream below, std::span<const std::string_view> protocols) {
+    return open_as(who_, std::move(below), protocols);
   }
 
 private:
@@ -414,6 +425,10 @@ public:
   template <io::converted_stream Stream>
   line_owner<Stream> open(Stream below) {
     return open_as(*who_, std::move(below));
+  }
+  template <io::converted_stream Stream>
+  line_owner<Stream> open(Stream below, std::span<const std::string_view> protocols) {
+    return open_as(*who_, std::move(below), protocols);
   }
 
 private:

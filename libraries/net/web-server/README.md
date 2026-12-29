@@ -36,13 +36,16 @@ Windows, on a network that a test makes up, and compiles for boards.
   `http://lamp.local:8080` and find the server in lists of web servers.
 - Every core of the computer, on Linux and Windows, when the program runs by
   `net::run_on_every_core`: one server to its clients and in its lines.
+- HTTP/2 beside HTTP/1.1 at the same port with one option, `web::h2`, over https: a
+  browser sends all its requests at once over one connection.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `at`, `called`, `limits`, `times`, `tells`, `arenas_from`),
 `vtr/web/serve_error.hpp` (`serve_error`), `vtr/web/cores_error.hpp` (`cores_error`);
 `vtr/web/kept_in.hpp` (`kept_in`); `vtr/web/https.hpp` (`https`), `vtr/web/from_files.hpp`
 (`from_files`, `from_pem`), `vtr/web/kept_identity.hpp` (`kept_identity`),
-`vtr/web/https_error.hpp` (`https_error`); `vtr/web/password.hpp` (`password`,
+`vtr/web/https_error.hpp` (`https_error`); `vtr/web/h2.hpp` (`h2`);
+`vtr/web/password.hpp` (`password`,
 `password_over_http`), `vtr/web/kept_password.hpp` (`kept_password`),
 `vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp` (`found_as`); for
 tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
@@ -71,6 +74,9 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
 - `include/vtr/web/detail/many_cores.hpp`, `src/many_cores.cpp`: what the servers of all
   cores count together, tell once and make once.
 - `include/vtr/web/https.hpp`: the option for https, and one connection's TLS.
+- `include/vtr/web/h2.hpp`: the option for HTTP/2.
+- `include/vtr/web/detail/many_requests.hpp`: a connection of HTTP/2: the handlers of each
+  request, and the stream that the server's end cuts.
 - `include/vtr/web/from_files.hpp`: a certificate that an authority signed, as files or as
   texts.
 - `include/vtr/web/detail/given_identity.hpp`, `src/given_identity.cpp`: reads such a
@@ -294,7 +300,13 @@ page that asks for the password takes another 5,344 from the pool while it is an
 
 ## Not supported
 
-- HTTP/2 and HTTP/3; TLS 1.2.
+- HTTP/2 without https; HTTP/3; TLS 1.2.
+- Over HTTP/2, more than 100 requests at once on one connection: the client is told so,
+  and sends the next one when an answer has come.
+- Over HTTP/2, a page of `answer_refusal` for a request whose fields or body are too long:
+  the client gets the status alone.
+- Over HTTP/2, more than 16 KiB of fields in one request, whatever `limits::header_bytes`
+  says.
 - Asking an authority for a certificate (ACME): certbot or another client does it. A
   certificate is read once, at the start.
 - A certificate whose key is not on P-256, such as RSA, and a key file that a group may
@@ -332,6 +344,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
+- `web_server_h2_test` (6 cases): the same answers in both versions, the limit on requests
+  within one connection, a client that is told a limit, a password for one request beside
+  others without it, and the end with a slow page, one that is too slow, and an event
+  stream.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
   it, texts in place of files, other names, a chain that is missing, has a gap or another
   order, too early, soon over, and each pair of files

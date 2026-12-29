@@ -119,6 +119,10 @@ struct limits {
   unsigned connections = no_limit;
   // At the same time. A request over the limit is answered with 503, and its connection stays.
   unsigned requests = no_limit;
+  // At the same time on one connection, for web::h2 (vtr/web/h2.hpp): over HTTP/1.1 there is one.
+  // The client is told the number, and holds more back. With `no_limit` it is told 100, which is
+  // as many as a connection has room for.
+  unsigned requests_per_connection = no_limit;
   // A request's first line and its fields, each field counting 32 bytes more. A longer one is
   // answered with 431.
   std::uint32_t header_bytes = 8192;
@@ -132,8 +136,8 @@ struct limits {
   // Refuses a limit of zero, but for bodies, a size over `most_bytes`, and a body that is
   // larger than half of what this machine's pointers reach.
   [[nodiscard]] constexpr bool valid() const noexcept {
-    return connections > 0 && requests > 0 && header_bytes > 0 && receive_bytes > 0 &&
-           header_bytes <= most_bytes && receive_bytes <= most_bytes &&
+    return connections > 0 && requests > 0 && requests_per_connection > 0 && header_bytes > 0 &&
+           receive_bytes > 0 && header_bytes <= most_bytes && receive_bytes <= most_bytes &&
            body_bytes <= ~std::size_t{0} / 2;
   }
 };

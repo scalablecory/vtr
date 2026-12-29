@@ -3,8 +3,8 @@ project(vtr-web-server VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME web-server KIND portable
-  DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
-    web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
+  DEPS core allocators arena charconv coro time async-io buffer pools random executor http http2
+    network web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
     src/given_identity.cpp src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp
     src/many_cores.cpp)
@@ -17,6 +17,8 @@ vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cp
   DEPS web-server web-json network-testing random)
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
+vtr_test(NAME web_server_h2_test SOURCES tests/web_server_h2_test.cpp
+  DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_given_test SOURCES tests/web_server_given_test.cpp
   DEPS web-server web-client network-testing random x509)
 vtr_test(NAME web_server_cores_test SOURCES tests/web_server_cores_test.cpp
