@@ -270,12 +270,14 @@ and the last round's hardware are not in what was read. The first item settles t
 
 ## The owner's part
 
-The lead asks for all of these at once; each says what it unlocks.
+The lead asks for the first three at once; each says what it unlocks.
 
 - [ ] The way from the Hyper-V machine to the database: a port and a firewall rule. Unlocks
       the rows of vtr on Hyper-V that use the database.
 - [ ] The limit of 8 processors in the Hyper-V runner. Unlocks Hyper-V on every core.
 - [ ] When the suite may have the whole PC. Unlocks numbers above 4 threads.
 - [ ] The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
-      baseline and traces.
+      baseline and traces. This and the next one wait: the owner, 2026-12-28, asked whether
+      that computer may get the installs: "don't worry about the linux lead right now."
+      Nobody asks again until the suite works on this PC.
 - [ ] Starting the Linux lead, when item 12's page is there.

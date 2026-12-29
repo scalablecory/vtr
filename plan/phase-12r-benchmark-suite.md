@@ -370,8 +370,10 @@ for each core. For the owner: point it at any server and read the table.
       from PostgreSQL's log. The contract is frozen as version 1 since the first server
       passed.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
-  - [x] On Linux: passes the conformance test (2026-12-28). `servers/build.py` builds it with
-        the SDK of Windows, so WSL needs no SDK.
+  - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
+        with it, and HTTP/3 with MsQuic (2026-12-28), with the round trips to PostgreSQL that
+        the contract allows. `servers/build.py` builds it with the SDK of Windows, so WSL
+        needs no SDK.
   - [ ] On Windows: built, not run. A program in WSL does not reach 127.0.0.1 of Windows, so
         the conformance test needs a way there.
   - [ ] Its counters have no number of open connections, nor of requests that waited for a

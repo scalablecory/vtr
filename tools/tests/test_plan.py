@@ -182,7 +182,7 @@ class CheckAndWrite(unittest.TestCase):
             self.assertEqual(code, 0, out)
             text = Path(root, 'PLAN.md').read_text()
             # M4 is the first milestone with work left: its phase alone lists items.
-            self.assertIn('- 2: 2 open, 2 sub-items\n- 10: 1 open, 0 sub-items', text)
+            self.assertIn('- 2: 2 + 2\n- 10: 1 + 0', text)
             self.assertIn('  - Handshake.\n- 3: ', text)
             self.assertIn('The first items are those of M4;', text)
             self.assertNotIn('Routing', text)

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Whether a server of the shop does what contract.md says. One that does not is not measured.
 
-  conformance.py [--over WAY,..] SERVER [ARG...]   # e.g. .../publish/shop/release_linux-x64/shop
+  conformance.py [--over WAY,..] [--only TEXT] SERVER [ARG...]
 
 Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
 names, asks every call, and stops all three. What an answer has to be comes from the database, by
 queries of this file's own. What the server sent to PostgreSQL is read from its log.
 
 It does so over each version of HTTP, with fresh data for each: http1, https (HTTP/1.1 by TLS), h2c
-(HTTP/2 without), h2 and h3. --over names fewer. What does not depend on the version, as what the
-server does when a database is away, is asked over http1 alone. The client is curl (asking.py); a
-version that it does not speak is told as not run, and the exit status is then 3 and not 0.
+(HTTP/2 without), h2 and h3. --over names fewer, --only the cases with TEXT in their name. What does
+not depend on the version, as what the server does when a database is away, is asked over http1
+alone. The client is curl (asking.py); a version that it does not speak is told as not run, and the
+exit status is then 3 and not 0.
 """
 import base64
 import concurrent.futures
@@ -72,11 +73,25 @@ class Shop:
         for _ in range(600):
             if self.server.poll() is not None:
                 break
-            with contextlib.suppress(OSError):
-                socket.create_connection(('127.0.0.1', self.port), 1).close()
+            if self.listens():
                 return
             time.sleep(0.05)
-        raise database.Missing('the server did not start; its output is in %s' % path)
+        raise database.Missing('the server did not start, or does not listen at all of its ports;'
+                               ' its output is in %s' % path)
+
+    def listens(self):
+        """At every port that will be asked: they do not open at one moment."""
+        with contextlib.suppress(OSError):
+            for port in (self.port, self.safe_port, self.clear_port):
+                socket.create_connection(('127.0.0.1', port), 1).close()
+            if self.way != 'h3':
+                return True
+            with socket.socket(type=socket.SOCK_DGRAM) as probe:
+                try:
+                    probe.bind(('127.0.0.1', self.safe_port))
+                except OSError:
+                    return True  # the server has it
+        return False
 
     def stop(self):
         if self.server is not None and self.server.poll() is None:
@@ -626,14 +641,17 @@ class Neighbors(Case):
         shop.server.wait(30)
 
 
-def passes(way, command):
-    """Whether all cases over it do."""
+def passes(way, command, only):
+    """Whether all cases over it do, and there is one."""
     global shop
     kinds = (Accounts, Cache, Products, Orders)
     if way == 'http1':
         kinds += (Database, Ports, Neighbors)
     cases = unittest.TestSuite(
-        unittest.defaultTestLoader.loadTestsFromTestCase(kind) for kind in kinds)
+        case for kind in kinds for case in unittest.defaultTestLoader.loadTestsFromTestCase(kind)
+        if only in case.id())
+    if not cases.countTestCases():
+        raise database.Missing('no case over %s has "%s" in its name' % (way, only))
     shop = Shop(command, way)
     try:
         shop.start()
@@ -643,9 +661,13 @@ def passes(way, command):
 
 
 def main():
-    ways, command = list(asking.WAYS), sys.argv[1:]
-    if command[:1] == ['--over'] and len(command) > 1:
-        ways, command = command[1].split(','), command[2:]
+    ways, only, command = list(asking.WAYS), '', sys.argv[1:]
+    while len(command) > 1 and command[0] in ('--over', '--only'):
+        if command[0] == '--over':
+            ways = command[1].split(',')
+        else:
+            only = command[1]
+        command = command[2:]
     if not command or command[0].startswith('-') or not set(ways) <= set(asking.WAYS):
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -657,7 +679,7 @@ def main():
                 results[way] = 'NOT RUN: %s does not speak it' % (asking.curl() or 'no curl, which')
                 continue
             print('== over', way, flush=True)
-            results[way] = 'passed' if passes(way, command) else 'FAILED'
+            results[way] = 'passed' if passes(way, command, only) else 'FAILED'
     except database.Missing as why:
         print('conformance:', why, file=sys.stderr)
         return 1

@@ -99,15 +99,15 @@ def section(root):
         c = P.counts(its)
         total = [a + b for a, b in zip(total, c)]
         note = drift(status, c)
-        body.append('- %s: %d open, %d sub-items%s' % (pid, c[0], c[1],
-                                                      '; ' + note if note else ''))
+        body.append('- %s: %d + %d%s' % (pid, c[0], c[1], '; ' + note if note else ''))
         shown = [it for it in its if it.has_open()] if pid in now else []
         for it in shown[:SHOWN]:
             body.append(item_line(it, '  ', P.one_line(it.text, SECTION_WIDTH),
                                   ('- (ticked) ', '- ')))
         if len(shown) > SHOWN:
             body.append('  - and %d more' % (len(shown) - SHOWN))
-    head = '%d phase files open: %s.' % (len(rows), count_text(total))
+    head = '%d phase files open: %s. Below: open items + open sub-items.' % (
+        len(rows), count_text(total))
     if name:
         head += ' The first items are those of %s;' % name
     return '\n'.join([head + ' `tools/plan.py left [PHASE...] [--depth 2]` lists them all.',

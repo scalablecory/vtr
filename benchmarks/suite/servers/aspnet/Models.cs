@@ -15,7 +15,7 @@ public record OrderList(IReadOnlyList<OrderSummary> Orders);
 public record OrderLine(long ProductId, string Name, int Quantity, int PriceCents);
 public record Order(long Id, DateTime PlacedAt, long TotalCents, IReadOnlyList<OrderLine> Lines);
 public record Failure(string Error);
-public record ClientCounters(int? Open, long? Behind, long? Waited);
+public record ClientCounters(int? Open, long? Behind, long? Waited, long? WaitedNs);
 public record CountersAnswer(ClientCounters Postgres, ClientCounters Memcached, long[] BusyNs);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]

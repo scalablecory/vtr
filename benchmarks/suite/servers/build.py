@@ -5,10 +5,11 @@
   build.py tokio      # with Rust from database.py's folder, which keeps the crates too
 
 No tier builds these servers (decision 0285 item 2): they need the network once, for the packages
-that their lock files name. The build has two processors.
+that their lock files name. A build has two processors at most.
 """
 import contextlib
 import os
+import shutil
 import subprocess
 import sys
 
@@ -39,6 +40,9 @@ def aspnet():
          '--disable-build-servers', '-p:RestoreLockedMode=true', '-v:quiet'],
         cwd='/mnt/c', check=True, env={**os.environ, **QUIET, 'WSLENV': ':'.join(QUIET)})
     os.chmod(program, 0o755)  # Windows writes it, without the right to run
+    # The runtime looks for MsQuic beside its own libraries first.
+    shutil.copy(os.path.join(database.folder(), 'debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2'),
+                os.path.dirname(program))
     return program
 
 
@@ -47,7 +51,7 @@ def tokio():
     out = os.path.join(OUT, 'tokio')
     subprocess.run(
         ['nice', os.path.join(installed, 'cargo/bin/cargo'), '+' + RUST, 'build', '--release',
-         '--locked', '--jobs', '2', '--quiet'],
+         '--locked', '--jobs', '1', '--quiet'],
         cwd=os.path.join(HERE, 'tokio'), check=True,
         env={**os.environ, 'RUSTUP_HOME': os.path.join(installed, 'rustup'),
              'CARGO_HOME': os.path.join(installed, 'cargo'), 'CARGO_TARGET_DIR': out})
