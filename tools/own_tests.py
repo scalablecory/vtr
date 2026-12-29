@@ -13,7 +13,7 @@ import cmake_tests  # noqa: E402  the CMake files' tests, without a configure
 import registry  # noqa: E402  cmake/registry.json
 
 TOPS = tuple('libraries/' + a for a in registry.AREAS) + tuple(
-    'hal/' + b for b in registry.HAL_BACKENDS) + ('hal', 'platforms', 'examples')
+    'hal/' + b for b in registry.HAL_BACKENDS) + ('hal',) + registry.APPLICATION_TOPS
 UNREADABLE = (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError)
 # The script that opens a page in a headless browser (tools/browser/run_page.py).
 PAGE_SCRIPT = 'tools/browser/run_page.py'

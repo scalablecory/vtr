@@ -163,7 +163,7 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 LOGS = os.path.join(ROOT, 'build', 'logs')
-SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/')
+SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/', 'benchmarks/')
 TIDY_DIRS = ('libraries/', 'hal/')
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -2061,7 +2061,7 @@ COMPONENT_TOPS = tuple('libraries/' + a for a in LIBRARY_AREAS) + tuple(
 
 
 def component_dir(name, root=ROOT):
-    for top in COMPONENT_TOPS + ('platforms', 'examples'):
+    for top in COMPONENT_TOPS + registry.APPLICATION_TOPS:
         if os.path.isfile(os.path.join(root, top, name, 'CMakeLists.txt')):
             return top + '/' + name
     return None
@@ -2178,7 +2178,7 @@ def components():
     """(name, directory, include directories under include/vtr/, namespace) of every
     component: the target is vtr::<name>; the include path and namespace often differ."""
     out = []
-    for top in COMPONENT_TOPS + ('platforms', 'examples'):
+    for top in COMPONENT_TOPS + registry.APPLICATION_TOPS:
         base = os.path.join(ROOT, top)
         if not os.path.isdir(base):
             continue

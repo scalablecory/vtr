@@ -71,7 +71,8 @@ def hw_use(line):
 
 PRIVATE_DIRS = ('tests', 'examples', 'fuzz')
 FOREIGN_RATCHET = os.path.join('tools', 'check-deps', 'foreign-includes.json')
-UNIT_GLOBS = (('libraries', 2), ('hal', 1), ('hal', 2), ('platforms', 1), ('examples', 1))
+UNIT_GLOBS = (('libraries', 2), ('hal', 1), ('hal', 2)) + tuple(
+    (top, 1) for top in registry.APPLICATION_TOPS)
 TARGET_INCLUDE = re.compile(r'target_include_directories\s*\(([^)]*)\)', re.S)
 CMAKE_SET = re.compile(r'\bset\s*\(\s*(\w+)\s+"?([^)\s"]+)"?\s*\)')
 LOCAL_INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
@@ -80,8 +81,8 @@ DETAIL_INCLUDE = re.compile(r'^\s*#\s*include\s*<(vtr/[^>]*/detail/[^>]*)>', re.
 
 def unit_dirs(root):
     """The component and composition directories (relative): libraries/<area>/<name>,
-    hal/<name>, hal/<backend>/<name>, platforms/<name>, examples/<name>, each holding a
-    CMakeLists.txt."""
+    hal/<name>, hal/<backend>/<name>, and <name> in registry.APPLICATION_TOPS, each
+    holding a CMakeLists.txt."""
     units = set()
     for top, depth in UNIT_GLOBS:
         base = os.path.join(root, top)

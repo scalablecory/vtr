@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     arena entries(room);
     const arena::position start = entries.mark();
     int vtr_fields = 0;
-    const double v = ns_per(
+    const double vtr_ns = ns_per(
         [&] {
           vtr::http::head_parser p;
           vtr::http::request_head h;
@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
         iterations);
     // picohttpparser
     int pico_fields = 0;
-    const double p = ns_per(
+    const double pico_ns = ns_per(
         [&] {
           const char *method, *path;
           size_t method_len, path_len, num = 64;
@@ -108,7 +108,7 @@ int main(int argc, char** argv) {
     llhttp_settings_init(&settings);
     settings.on_header_field = on_field;
     settings.on_headers_complete = on_headers_complete;
-    const double l = ns_per(
+    const double llhttp_ns = ns_per(
         [&] {
           llhttp_t parser;
           llhttp_init(&parser, HTTP_REQUEST, &settings);
@@ -121,7 +121,8 @@ int main(int argc, char** argv) {
         iterations);
     std::printf("%-12s %5zu B  fields vtr %d pico %d llhttp %d  ns: vtr %.1f  pico %.1f  "
                 "llhttp %.1f\n",
-                rq.name, rq.text.size(), vtr_fields, pico_fields, fields_llhttp, v, p, l);
+                rq.name, rq.text.size(), vtr_fields, pico_fields, fields_llhttp, vtr_ns, pico_ns,
+                llhttp_ns);
   }
   return sink == -1;
 }
