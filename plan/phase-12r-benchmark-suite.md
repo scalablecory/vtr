@@ -140,31 +140,19 @@ The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
 for all our work together.
 
 - An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
-  window the suite divides them, never two parts on one core. Claude's first division, to
-  be tried: server 0, 2, 4, 6; tool 8, 10; databases 12, 14. The result file has the
-  processors of the server and the tool. Beside other work it takes fewer, and tests in
-  ctest take 2.
+  window the suite divides them, never two parts on one core: server 0, 2; tool 4, 6;
+  databases 8 to 14, since with fewer the databases are full first ([the
+  numbers](adhoc/phase-12r-details.md#who-gets-which-processors)). The result file has the
+  processors of all three. Beside other work it takes fewer, and tests in ctest take 2.
 - Its builds use 4 jobs, and it runs with `nice`.
 - The page of such a run says by itself that it was bound to 8 of 32 threads: the server
-  has 4 cores, and what 16 would do it cannot say.
+  has 2 cores, and what 16 would do it cannot say.
 - Claude's reading: a run by an agent on more than these waits for the owner's word, since
   it can make the desktop lag.
 
 ## How a run is placed on this PC
 
-- Linux rows: all in WSL, by `taskset`, server, tool and databases on threads of their
-  own, and on cores of their own where there are enough. When two must share, the page
-  says which.
-- Windows rows: the server and the tool on Windows, by their processes' affinity; the
-  database and memcached in WSL, since memcached has no Windows version of its own.
-  Nothing in WSL can choose a real processor, so there the numbers are kept apart but the
-  threads may meet; the page says so.
-- Hyper-V rows: the image in the VM, the tool on Windows. The VM has to reach the
-  database; Windows does not route between the VM and WSL, so a way in is made then, which
-  needs the owner (below).
-- The servers take turns, one short run each, round after round, so that a slow drift of
-  the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
-  measurement does.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What the first page looks like
 
@@ -374,11 +362,17 @@ for each core. For the owner: point it at any server and read the table.
 - [x] A result as a file (load --result, load_result_test), and benchmarks/suite/compare.py for... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] How much the starts of one server differ on a quiet computer: it decides how many
         the baseline takes. 2 % need ten of each for a difference of 5 %, 3 % seventeen;
-        the main line, the requests a second of `browse`, seven and twelve. Beside the
-        other work of 2026-12-29 they differed by 36 %, and nothing under twice as many
-        requests would have shown.
-  - [ ] In a result, the versions and processors of the databases, which the baseline
-        command knows.
+        the main line, the requests a second of `browse`, seven and twelve. Twelve of
+        Tokio on a quiet PC differed by 0.62 % (memory by 11 %). ASP.NET Core's are to be
+        measured.
+  - [x] In a result, the versions and processors of the databases (load_result_test).
+  - [x] Who was full: (done: plan/done/phase-12r-benchmark-suite.md)
+  - [x] A long run has its course, says what rose all through it and how small a rise would
+        not show (load_trend_test, load_course_test, load_long_run_test).
+    - [ ] The runs of 20 minutes, on a quiet computer: `browse` without a rate on each
+          server, 23 minutes each; and one of vtr by HTTP/3. Then the hour.
+  - [ ] A server that answers products from its memory passes (`load/shop.cpp`, `stock`):
+        try PostgreSQL's count of reads of `products` against those that were answered.
   - [ ] Three servers take turns as A B C, C B A, so that each two of them do.
   - [ ] Two servers at the same share of their processors do not answer as many requests,
         so their times do not compare: `compare` has a second table, both at the lowest
@@ -455,14 +449,15 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 4. The shop on vtr, on one core
 
+*1 done: [in full](done/phase-12r-benchmark-suite.md).*
+
 - [ ] benchmarks/suite/servers/vtr, one source for Linux and Windows over HTTP/1.1,
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
 - [ ] One command measures the three servers and makes the page above.
-- [ ] vtr's server read by somebody who has not written it, with the same questions as the
-      other two: what was left slow, and what was made special for this test?
-- [ ] What `web` lacks for it goes to the Linux lead as questions; what `web-server` lacks
-      is built.
+- [ ] What `web` and `web-server` lack for it is built.
+  - [ ] Where vtr needs more lines than the other two: the list is in
+        `benchmarks/suite/servers/vtr/README.md`.
   - [x] An API's refusals in one form of its own (`answer_refusal`,
         `web_server_refusals_test`), also what the server refuses before a handler.
   - [x] A certificate that an authority signed, from its two files
@@ -543,8 +538,9 @@ for each core. For the owner: point it at any server and read the table.
           It calls Windows four times for each: the accept, two for what the socket has of
           its listener, and one that finds nobody.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
-- [ ] The quiet run, with the owner's word for more than 8 threads: the three questions
-      that decision 0289 lists as open.
+- [ ] The quiet run, with the owner's word for more than 8 cores: the three questions that
+      decision 0289 lists as open. [Which processors, and how many
+      minutes](adhoc/phase-12r-details.md#who-gets-which-processors).
 - [ ] While developing: the server on 2 threads, the tool and the databases on 1 each,
       `GET /me` alone.
 - [ ] The page of 1, 2, 4, 8 and 16 threads for each server, and how evenly vtr's threads

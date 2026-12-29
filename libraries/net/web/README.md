@@ -23,7 +23,7 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   once, none read when no route has one.
 - Bindings: state objects by type, `web::arena`, the request and the response, the
   connection's stop (`io::cancel_token`), captures, `web::query` with a default and
-  `web::required_query`.
+  `web::required_query`; a parameter sent twice is 400.
 - `web::field<"authorization">`, a header field by name: its value and whether it was
   there; one sent twice is 400.
 - Filters: `web::filter<who_asks>` at the head of a `web::group` runs before each route of
@@ -490,7 +490,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   ones (16 cases of `web_match_test`), 40 tables drawn at random against a reference (1
   case of `web_match_tables_test`), its paths in an image, 32-bit ones too
   (`web_match_qemu`), 200 routes at Clang's default limit (`web_large_table_test`), and
-  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (29
+  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (33
   cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s

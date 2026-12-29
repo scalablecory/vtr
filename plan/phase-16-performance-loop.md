@@ -36,8 +36,19 @@ costs that no trace asks for stay in 12k, 12j and 17.
         (`http3_server_many_test`): a request takes 43,700 instructions with 100 of them,
         46,400 with 1,000 and 48,400 with 10,000, over a real socket at 2,000 requests a
         second. With 3,000 it took some 660,000 before.
-  - [ ] Those were runs of five seconds on loopback with a trial server. 40,000
-        connections are untested.
+  - [x] `hello_web` serves 10,000 HTTP/3 connections as it serves 100: 2,000 requests a
+        second at P50 110 us and P99 175 us, against 103 and 165 us, nothing lost, 607 MB
+        at the peak (2026-12-29, three runs of 10 s on loopback; the table is in the
+        README of `http3`).
+  - [ ] partial: HTTP/3 holds 40,000 connections. At 2,000 requests a second, with the
+        server's processor at 82 %, 8.5 % of the requests got lost with their connection,
+        3,269 connections ended by a stateless reset, new ones were refused 481,496 times,
+        and 37,824 were held at once. Some 15,000 datagrams were dropped at the start of
+        each run, when the load tool closes all connections and opens them again. Done
+        when a run at that rate loses none.
+  - [ ] In a closed loop `hello_web` on one core loses connections: of 10,000, 7.4 % of
+        the requests with them, at 31,347 requests a second; of 40,000 the P99 is over 25
+        s at 21,007. The one UDP socket drops the datagrams (the item on it below).
   - [x] The Linux web host's UDP socket holds 4 MiB while the server is busy, and the host
         says so where the system allows less (`uring::hold_datagrams`,
         `net_linux_descriptors_test`); both networks have the call for `web::serve`'s
@@ -90,14 +101,33 @@ costs that no trace asks for stay in 12k, 12j and 17.
         many datagrams with one call (`recvmmsg`, GRO)?
   - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
         byte in order every nine seconds keeps it for ever. Only as a setting.
-  - [ ] A QUIC client of ours whose port changes under way can stand still until its idle
-        timeout, in two ways that the server cannot mend. (1) Its probes repeat lost
-        NEW_CONNECTION_ID frames alone; these are probing frames (RFC 9000 9.1), so the
-        server does not move and acknowledges to the dead address: 2 of 300 uploads with 5
-        % loss, one of them seen in its trail. A PING in such a probe mends it (the lead:
-        yes; RFC 9000 19.2 lets either side send one at any time). Test: those uploads.
-        (2) A client that only downloads has nothing in flight: 21 of 300 at 5 % loss. It
+  - [x] A QUIC client's probe that repeats lost NEW_CONNECTION_ID frames alone has a PING
+        beside them: these are probing frames (RFC 9000 9.1), and a server that got nothing
+        else did not follow it to a new port (`quic_paths_test`). Of 300 uploads at 20 %
+        loss with one change, 7 stay unfinished and not 13.
+  - [ ] A QUIC client of ours that only downloads and whose port changes under way can stand
+        still until its idle timeout: it has nothing in flight, 21 of 300 at 5 % loss. It
         has to ask (`ping()`) when what it waits for stops coming; HTTP/3's client could.
+  - [x] A QUIC server follows a client that moves on purpose (a new connection ID each
+        time, RFC 9000 9.5) as often as it moves: it retires the client's ID of a path
+        that it gave up (5.1.2), and the client gives another (`quic_paths_test`). Ten
+        moves a second apart, 100 simulated worlds for each case: before, none finished;
+        now all do at 0 and 5 % loss, and at 20 % 98 with four IDs and 93 with two.
+    - [ ] A lost RETIRE_CONNECTION_ID, or its answer, leaves the server without an unused
+          ID for a while, and it refuses the client's next move until one comes: a packet
+          was refused in 6 of 100 of those worlds at 5 % loss, in 14 (four IDs) and 42
+          (two) at 20 %, in none without loss.
+  - [x] Every PATH_CHALLENGE has data of its own (RFC 9000 8.2.1, 13.3), and an answer to
+        any of the last four proves the address, for round trips longer than the PTO
+        (`quic_paths_test`).
+  - [x] A packet sent to the old host and acknowledged or lost after a move to another
+        gives no RTT sample there and changes no window (RFC 9000 9.4; `quic_paths_test`).
+        The proven host's window and RTT are kept until another is proven. With this item
+        and the two above, `quic::connection` has 14,784 bytes and not 14,544 (linux-gcc).
+  - [ ] By reading, not reproduced: an ACK of nothing but a packet that probed another
+        path raises `largest_acked` and sets the PTO's backoff back, though nothing
+        counted was acknowledged. Loss detection should go by the largest packet that
+        counted.
   - [ ] There is no limit for each address on a QUIC server's handshakes (decision 0287
         item 15): one real address can answer the Retries and fill their memory for 10 s
         at a time. The same for the slots. Many users may share an address (a NAT), so the
@@ -145,6 +175,22 @@ costs that no trace asks for stay in 12k, 12j and 17.
 - [ ] 12. The page that wakes the Linux lead: what to install, the one command, its time,
       where results go. It is written when, on this PC, every row has run, Hyper-V on every
       core among them, the sustained run has passed for each server, and item 1 is done.
+- [ ] 13. What a reader of vtr's shop found (2026-12-29), to be measured before it is
+      changed:
+  - [ ] A login takes 19.7 ms of processor time on vtr, 16.0 on ASP.NET Core and 14.0 on
+        Tokio. First: which part of it is our Argon2, and which the rest?
+  - [ ] An idle HTTP/1.1 connection is closed after 30 s (`web::times::silence`); Kestrel
+        waits 130 s, and Tokio's hyper for ever. The shop sets 120 s on all three. Is 30 s
+        right for a server with tens of thousands of quiet visitors? What one of them
+        holds in memory, against the handshake that it needs when it comes back.
+  - [ ] `memcached`: a `put` for a key that cannot be there yet. The shop's sign-in asks
+        for a key that it has just drawn, so that it may fill it: one command too many.
+  - [ ] `arena`: a `copy` that throws `out_of_space`. Today each use has an `if` and a
+        `raise`, at three places of the shop.
+  - [ ] `json`: a moment (`utc_time`) as a member, with `T` and `Z`.
+  - [ ] `web`: a parameter that is the token of `Authorization: Bearer`.
+  - [ ] The shop's `place` has four `std::vector`s beside the request's arena, and keys of
+        the cache are `std::string`s: allocations that a request need not make.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 

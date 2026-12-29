@@ -39,6 +39,7 @@ builder.WebHost.ConfigureKestrel(kestrel =>
             });
         });
     kestrel.Limits.MaxRequestBodySize = 16 * 1024;
+    kestrel.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(120);
 });
 
 builder.Services.ConfigureHttpJsonOptions(json =>

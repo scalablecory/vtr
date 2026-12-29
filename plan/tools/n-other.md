@@ -460,6 +460,9 @@
   changed between the two is not tested again when its record is stale. The changed stage
   should take those tests in. The tier run in another checkout gets past it. (The PC's
   lead, a round that failed twice with no failing test, 2026-12-25.)
+- [ ] **N186.** A second `check.py done` on one commit repeats passed tests: 12 of the 16
+  that the first had passed, before the 3 mutation entries that were left. Cause unknown.
+  (The benchmark suite, 9ee67e13d, 2026-12-29.)
 - [ ] **N185.** `check.py done`, from the self-review of `web::serve` on every core
   (2026-12-29):
   - [ ] It keeps the steps of precheck that finished, as it keeps passed tests, so that a

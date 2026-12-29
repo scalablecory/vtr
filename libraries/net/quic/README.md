@@ -105,6 +105,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `src/streams.cpp`: a stream's slot, writing, reading and ending a stream.
 - `src/on_demand.cpp`: the rings and the handshake's buffer from pools, and back.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
+- `src/paths.cpp`: the network paths, their validation, and a move to another address.
 - `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
   and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
@@ -304,7 +305,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
   key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),
-  `quic_paths_test` (15, validation, migration, an address that comes back,
+  `quic_paths_test` (28, validation, migration, an address that comes back,
   NO_VIABLE_PATH), `quic_timing_test` (17, ACK timing, RTT samples (an ACK-only largest's
   too), losses, the PTO, idle and keep-alive, closing, a close's period from the driver's
   next turn) on the virtual clock.

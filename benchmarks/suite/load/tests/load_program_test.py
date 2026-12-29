@@ -10,10 +10,9 @@ The exact figures are those of load_worker_test, on virtual time.
 
 Usage: load_program_test.py LOAD PLAIN_SERVER
 """
-import re
 import unittest
 
-from running import bound_work, load, main, ms, number, server
+from running import bound_work, found, load, main, ms, number, server
 
 
 class Program(unittest.TestCase):
@@ -58,8 +57,7 @@ class Program(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('2 runs of 1 s without a warm-up, 2 threads make the load', done.stdout)
         self.assertIn('run 2 of 2: ', done.stdout)
-        low, high = re.search(r'^requests a second +\d+ +(\d+) +(\d+)$', done.stdout,
-                              re.M).groups()
+        low, high = found(r'^requests a second +\d+ +(\d+) +(\d+)$', done.stdout).groups()
         self.assertTrue(130 < int(low) <= int(high) < 270, done.stdout)
 
     def test_nobody_there(self):

@@ -614,6 +614,100 @@ TEST_CASE("load: a full thread is named before a wait for processors, and that b
   CHECK(load::what_stops(0.5, idle, idle, 0.7) == limit::elsewhere);
 }
 
+TEST_CASE("load: a server that was far above a share is not full when it does not hold it") {
+  using load::limit;
+  const load::server_look still{.share = 0.01, .busiest = 0.02, .in_line = 0};
+  const load::server_look one_thread{.share = 0.5, .busiest = 0.99, .in_line = 0.01};
+  CHECK(load::what_stops(0.25, still, one_thread, 0.1) == limit::held_up);
+  CHECK(load::what_stops(0.46, still, one_thread, 0.1) == limit::thread);
+  const load::server_look all{.share = 0.97, .busiest = 0.97, .in_line = 0.01};
+  CHECK(load::what_stops(0.75, still, all, 0.1) == limit::held_up);
+  CHECK(load::what_stops(0.93, still, all, 0.1) == limit::processors);
+  // What held it up is named when it is seen.
+  CHECK(load::what_stops(0.75, still, all, 0.9) == limit::tool);
+  const load::server_look crowded{.share = 0.4, .busiest = 0.4, .in_line = 0.5};
+  CHECK(load::what_stops(0.75, crowded, all, 0.1) == limit::line);
+}
+
+TEST_CASE("load: databases or a tool that were full before the server take its place") {
+  using load::full_one;
+  load::options what = *typed({"localhost"});
+  std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};
+  load::server_use use{.name = "shop", .processors = 4, .shares = {0.6}, .busiest = {0.7}};
+  use.databases_processors = 2;
+  use.databases_shares = {0.93};
+  const auto who = [&] { return load::who_was_full(what, 1, runs, use); };
+  const auto flaw = [&](std::string_view name) {
+    const auto all = load::flaws(what, 1, runs, use);
+    return std::find(all.begin(), all.end(), name) != all.end();
+  };
+  CHECK(who() == full_one::databases);
+  std::string text = told(what, runs, true, use);
+  CHECK(has(text,
+            "\nTHE DATABASES WERE FULL, AND THE SERVER HAD 40 % idle: they computed for 93 % "
+            "of the time of 2 processors. So these numbers say what the databases can do, and "
+            "nothing of what the server can.\n"));
+  CHECK(has(text, "\ndatabases' CPU           93.0 %\n"));
+  CHECK(!has(text, "waited for something else"));
+  CHECK(flaw("the databases were full, and not the server"));
+
+  use.shares = {0.9}; // both are: it is the server's limit too
+  CHECK(who() == full_one::server);
+  text = told(what, runs, true, use);
+  CHECK(
+      has(text, "The databases were full too: they computed for 93 % of the time of 2 processors"));
+  CHECK(has(text, "all that it could do"));
+  CHECK(flaw("the databases were full"));
+  use.shares = {0.4}; // of four processors, with one thread that can do no more
+  use.busiest = {0.95};
+  CHECK(who() == full_one::server);
+
+  use.busiest = {0.5};
+  use.databases_shares = {0.84};
+  CHECK(who() == full_one::elsewhere);
+  CHECK(!has(told(what, runs, true, use), "databases were full"));
+  runs[0].used.computed = 8_s; // of ten: busy, and could do more
+  CHECK(who() == full_one::elsewhere);
+  text = told(what, runs, true, use);
+  CHECK(!has(text, "waited for something else"));
+  CHECK(flaw("the tool was busy"));
+  runs[0].used.computed = 8'600_ms;
+  CHECK(who() == full_one::tool);
+  text = told(what, runs, true, use);
+  CHECK(has(text, "\nTHIS PROGRAM WAS FULL, AND THE SERVER HAD 60 % idle: "));
+  CHECK(flaw("the tool was full, and not the server"));
+  CHECK(!flaw("the tool was busy"));
+
+  // memcached's threads, or the one of a connection to PostgreSQL, while other processors idle.
+  use.databases_busiest = {0.97};
+  CHECK(who() == full_one::tool); // that is sure, and the thread may be of no concern
+  runs[0].used.computed = 2_s;
+  CHECK(who() == full_one::databases);
+  text = told(what, runs, true, use);
+  CHECK(has(text, "\nONE THREAD OF THE DATABASES WAS FULL, AND THE SERVER HAD 60 % idle: it "
+                  "computed for 97 % of the time, "));
+  CHECK(!has(text, "THE DATABASES WERE FULL"));
+  CHECK(flaw("the databases were full, and not the server"));
+  use.databases_busiest = {0.89};
+  CHECK(who() == full_one::elsewhere);
+  use.databases_busiest = {};
+
+  // A server that did all that was asked for need not be full, and a full database slows it all
+  // the same.
+  what.rate = 100;
+  runs[0].due_in_time = runs[0].ended_in_time = 1000;
+  CHECK(who() == full_one::nobody);
+  use.databases_shares = {0.93};
+  CHECK(who() == full_one::nobody);
+  CHECK(flaw("the databases were full"));
+  runs[0].due_in_time = 5000;
+  CHECK(who() == full_one::databases);
+  use.shares = {}; // a server that is not seen
+  CHECK(who() == full_one::nobody);
+  CHECK_EQ(load::name_of(full_one::nobody), "");
+  CHECK_EQ(load::name_of(full_one::elsewhere), "elsewhere");
+}
+
 TEST_CASE("load: a server that just reaches the share is not told that it cannot") {
   CHECK_EQ(load::full_text(75, 0.246, 4, load::limit::thread),
            "  75 % is more than this server can use: it is full at 24.6 % of 4 processors, since "

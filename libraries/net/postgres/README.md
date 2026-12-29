@@ -165,7 +165,7 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
   `postgres_sign_in_test` (4 cases, with RFC 7677's exchange), `postgres_startup_test`
   (5 cases), `postgres_statement_test` (6 cases), `postgres_session_test` (21 cases): the
   layers without I/O, each length and order that a server can get wrong.
-- `postgres_database_test` (19 cases): the calls and their answers.
+- `postgres_database_test` (20 cases): the calls and their answers.
 - `postgres_trouble_test` (31 cases): lost connections, full and silent servers, limits.
 - `postgres_care_test` (21 cases): what a caller is told, against what was done.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
@@ -181,4 +181,13 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 
 ## Benchmarks
 
-Not measured yet: `postgres_bench` has the cases.
+`benchmarks/postgres_bench.cpp`, linux-clang (optimized), Ryzen 9 5950X under WSL2, not
+pinned, load 0.95, 2026-12-29 (`tools/bench/collect.py postgres_bench --runs 10`). The
+server is made up and runs in the same program over loopback, so its half and the
+system's are in each number, and PostgreSQL's own work is in none:
+
+| Case | ns for each statement |
+|---|---|
+| one row, one statement after the other | 13,054 |
+| one row, 64 statements at once on 2 connections | 1,672 |
+| 1,000 rows | 245,627 |

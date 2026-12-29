@@ -268,7 +268,7 @@ TEST_CASE("load: a result tells no name of a computer and no query of an address
 TEST_CASE("load: runs with a wrong answer, or work that the databases do not have, have failed") {
   load::options what;
   const auto failed = [&what](const load::tally& one, const load::server_use& use) {
-    return load::kept::of(what, std::vector{one}, use, "", {}).failed;
+    return load::kept::of(what, 1, std::vector{one}, use, "", {}).failed;
   };
   CHECK(!failed({}, {}));
   load::tally wrong_one;
@@ -280,6 +280,36 @@ TEST_CASE("load: runs with a wrong answer, or work that the databases do not hav
   use = {};
   use.not_kept.emplace_back("it has 0 orders");
   CHECK(failed({}, use));
+}
+
+TEST_CASE("load: a result has what the databases used in each run, and who was full") {
+  load::options what;
+  what.runs = 2;
+  load::server_use use{
+      .name = "shop", .processors = 4, .shares = {0.5, 0.6}, .busiest = {0.6, 0.6}};
+  use.databases_processors = 2;
+  const std::vector<load::tally> runs(2);
+  load::kept::load_runs its = load::kept::of(what, 1, runs, use, "", {});
+  CHECK_EQ(its.full, "elsewhere");
+  CHECK(!its.runs[0].databases_share);
+  use.databases_shares = {0.9, 0.95};
+  its = load::kept::of(what, 1, runs, use, "", {});
+  CHECK_EQ(its.full, "databases");
+  CHECK_EQ(its.runs[1].databases_share.value_or(0), 0.95);
+  CHECK_EQ(load::kept::of(what, 1, {}, use, "", {}).full, ""); // no run was made
+}
+
+TEST_CASE("load: what a run made larger in the databases is told") {
+  load::shop_counts first, then;
+  first.bytes = 83'000'000;
+  first.log_bytes = 5'000'000;
+  then.bytes = 95'000'000;
+  then.log_bytes = 50'100'000;
+  CHECK_EQ(load::growth_text(first, then),
+           "The shop's tables grew by 12.0 MB, to 95.0 MB, and PostgreSQL wrote 45.1 MB of its "
+           "log.");
+  then.bytes = 80'000'000; // a vacuum gave some back
+  CHECK(has(load::growth_text(first, then), "grew by 0.00 KB, to 80.0 MB"));
 }
 
 TEST_CASE("load: a server whose sessions do not stay in memcached is a doubt") {

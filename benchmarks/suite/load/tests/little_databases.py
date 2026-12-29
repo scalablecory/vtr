@@ -25,10 +25,12 @@ class Answers(socketserver.StreamRequestHandler):
         counts = self.server.count()
         word = self.rfile.readline().strip()
         if word == b'stats':
-            self.wfile.write(b'STAT cmd_get %d\r\nSTAT cmd_set %d\r\nSTAT pid 1\r\nEND\r\n'
+            self.wfile.write(b'STAT version 1.6.24\r\nSTAT cmd_get %d\r\nSTAT cmd_set %d\r\n'
+                             b'STAT pid 1\r\nEND\r\n'
                              % (counts['asked'], counts['stored']))
         elif word == b'counts':
             its = {'new_orders': counts['orders'] - 200_000, 'bytes': 40_000_000,
+                   'log_bytes': 3_000_000, 'postgres': '16.4 (Little)',
                    'began': '2027-01-05T10:20:30.000000Z', **counts}
             self.wfile.write(json.dumps({name: value for name, value in its.items()
                                          if name not in ('asked', 'stored')}).encode())

@@ -94,7 +94,7 @@ struct sent_packet {
   std::uint64_t ack_largest = ~std::uint64_t{0}; // the largest we acknowledged in it
   bool live = false, ack_eliciting = false, in_flight = false;
   std::uint8_t nframes = 0;
-  std::uint8_t path = 0;
+  std::uint32_t epoch = 0; // connection::epoch_ when it was sent
   std::array<sent_frame, max_frames_per_packet> frames{};
 };
 

@@ -62,15 +62,16 @@ What each test covers, the evidence behind the README's Verification.
   with the table's error handler not called (a route runs only once the head went out); a
   route naming the request's head given it, before or after its state; only a table with
   one a mixed handler (12 cases); over HTTP/2 in `web_h2_test`.
-- `web_bind_test`: each binding, query defaults and refusals (control bytes included),
-  `takes_any_bytes`, the arena's rewind (a rejected route's run given back before the
-  request ends, a handler's own mark and rewind), results, response overflow, lambdas,
-  controllers, nested groups, derived tables, a handler's throw and `on_failure`,
-  integer conversion, `binds_state`, `binds_cause` and a `web::cause` from the router's
-  `cause_source` or none; a 401's `WWW-Authenticate` challenge named at compile time,
-  including a result's alternative and one with no room for the field turned into a 500,
-  and a runtime 401 without a declared challenge turned into a 500; a 507's reason on the
-  status line and as the body, and every standard status's reason body (32 cases).
+- `web_bind_test`: each binding, query defaults and refusals (control bytes and a parameter
+  sent twice included), `takes_any_bytes`, the arena's rewind (a rejected route's run
+  given back before the request ends, a handler's own mark and rewind), results, response
+  overflow, lambdas, controllers, nested groups, derived tables, a handler's throw and
+  `on_failure`, integer conversion, `binds_state`, `binds_cause` and a `web::cause` from
+  the router's `cause_source` or none; a 401's `WWW-Authenticate` challenge named at
+  compile time, including a result's alternative and one with no room for the field turned
+  into a 500, and a runtime 401 without a declared challenge turned into a 500; a 507's
+  reason on the status line and as the body, and every standard status's reason body (33
+  cases).
 - `web_refusals_test`: an outcome's word as its text, two outcomes of one status, a 401
   with one; which outcomes a result takes; a state object with `answer_refusal` at the
   router, asked once for each refusal (4 cases). With a server around it:

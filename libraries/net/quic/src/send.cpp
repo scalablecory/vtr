@@ -22,6 +22,15 @@ struct connection::builder {
   bool cwnd_ok = true;
 
   [[nodiscard]] bool full() const noexcept { return rec.nframes >= max_frames_per_packet; }
+  // Of the frames that are sent again, NEW_CONNECTION_ID at most. It is a probing frame (RFC
+  // 9000 9.1): a server does not follow a client to a new address for it, and acknowledges it
+  // to the old one, so a client's probe has a PING beside it.
+  [[nodiscard]] bool only_ids() const noexcept {
+    for (std::size_t i = 0; i < rec.nframes; ++i)
+      if (rec.frames[i].kind != detail::frame_kind::new_connection_id)
+        return false;
+    return true;
+  }
   void note(detail::frame_kind k, std::uint64_t id = 0, std::uint64_t off = 0, std::size_t len = 0,
             bool fin = false) noexcept {
     auto& f = rec.frames[rec.nframes++];
@@ -170,16 +179,16 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
     return d;
   std::size_t p = active_;
   bool probe = false;
-  if (state_ != conn_state::closing) {
-    const std::size_t other = 1 - active_;
+  if (state_ != conn_state::closing && can_send_level(level::application)) {
     // Not while its anti-amplification limit is used up: what is owed there waits for the
     // peer's next datagram from there, and this path goes on.
-    if (paths_[other].live && can_send_level(level::application) &&
-        (paths_[other].response_pending || paths_[other].challenge_pending) &&
-        amp_budget(other) >= least_datagram) {
-      p = other;
-      probe = true;
-    }
+    for (std::size_t i = 0; i < paths_.size() && !probe; ++i)
+      if (i != active_ && paths_[i].live && paths_[i].peer_cid < peer_cids_.size() &&
+          (paths_[i].response_pending || paths_[i].challenge_pending) &&
+          amp_budget(i) >= least_datagram) {
+        p = i;
+        probe = true;
+      }
   }
   std::array<level, level_count> ls{};
   std::size_t n = 0;
@@ -318,18 +327,22 @@ std::size_t connection::build_packet(level l, std::span<std::byte> area, std::si
   rec.pn = pn;
   rec.time = now;
   rec.size = static_cast<std::uint32_t>(total);
-  rec.path = static_cast<std::uint8_t>(p);
+  rec.epoch = epoch_;
   rec.ack_eliciting = b.eliciting;
   rec.in_flight = rec.in_flight || b.eliciting;
   ++s.next_pn;
   s.largest_sent = pn;
   ++stats_.packets_sent;
-  if (rec.in_flight || rec.ack_eliciting)
+  // A packet that probes the other path has no record: neither its loss nor its bytes say
+  // anything of the active path, whose window and timer go on without it (9.4). Its frames
+  // are not sent again; `challenge_next` is the timer of a PATH_CHALLENGE.
+  if (!probe && (rec.in_flight || rec.ack_eliciting))
     record(l, rec, now);
-  else
+  else if (!probe)
     note_ack_only(s, pn, now);
   if (b.eliciting) {
-    s.probe = false;
+    if (!probe)
+      s.probe = false;
     if (idle_restart_on_send_) {
       restart_idle(now);
       idle_restart_on_send_ = false;
@@ -547,7 +560,8 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
         [&](writer& w) { write_connection_close(w, app_frame, code, close_.frame, reason); });
     return;
   }
-  if (!s.received.empty() && (s.ack_pending || s.unacked_eliciting > 0))
+  // Not where a path is only probed: nobody may be there to read it.
+  if (!probe && !s.received.empty() && (s.ack_pending || s.unacked_eliciting > 0))
     write_ack_frame(b, l, now_);
   auto& pa = paths_[p];
   if (l == level::application) {
@@ -556,10 +570,11 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
       pa.response_pending = false;
       b.eliciting = true;
     }
-    if (pa.challenge_pending &&
-        b.put([&](writer& w) { write_path_frame(w, frame_type::path_challenge, pa.challenge); })) {
+    if (pa.challenge_pending && b.put([&](writer& w) {
+          write_path_frame(w, frame_type::path_challenge,
+                           pa.challenges[(pa.challenged - 1) % pa.challenges.size()]);
+        })) {
       pa.challenge_pending = false;
-      ++pa.challenges_sent;
       b.eliciting = true;
     }
   }
@@ -625,7 +640,7 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
         add_max_streams(b, true);
     }
   }
-  if (s.probe && !b.eliciting &&
+  if (s.probe && (!b.eliciting || (role_ == role::client && b.only_ids())) &&
       b.put([](writer& w) { w.u8(static_cast<std::uint8_t>(frame_type::ping)); }))
     b.eliciting = true;
 }
@@ -677,8 +692,8 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
     if (p.ack_largest + 1 > sp.floor)
       sp.floor = p.ack_largest + 1;
   }
-  if (p.in_flight)
-    cc_.on_acked(p.size, p.time, acked_app_limited_);
+  if (new_reno* const window = window_of(p); window != nullptr && p.in_flight)
+    window->on_acked(p.size, p.time, acked_app_limited_);
   if (p.ack_eliciting && sp.ack_eliciting_in_flight)
     --sp.ack_eliciting_in_flight;
   p.live = false;
@@ -687,8 +702,8 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
 void connection::on_packet_lost(level l, detail::sent_packet& p) noexcept {
   auto& sp = spaces_[lvl(l)];
   ++stats_.lost_packets;
-  if (p.in_flight)
-    cc_.on_lost(p.size);
+  if (new_reno* const window = window_of(p); window != nullptr && p.in_flight)
+    window->on_lost(p.size);
   if (p.ack_eliciting && sp.ack_eliciting_in_flight)
     --sp.ack_eliciting_in_flight;
   p.live = false;
@@ -747,7 +762,8 @@ bool connection::on_ack(level l, const frame& f, instant now) noexcept {
       ++stats_.missed_rtt_samples;
     }
   }
-  if (sample && eliciting) {
+  // 9.4: not one that went to another host. Only 1-RTT packets can have.
+  if (sample && eliciting && (l != level::application || largest >= epoch_from_)) {
     duration delay = duration::zero();
     if (l == level::application) {
       const std::uint64_t exp = peer_tp_applied_ ? peer_tp_.ack_delay_exponent : 3;
@@ -802,11 +818,12 @@ void connection::detect_lost(level l, instant now) noexcept {
     if (rec.pn > s.largest_acked)
       break;
     if (rec.time <= lost_before || s.largest_acked >= rec.pn + packet_threshold) {
-      if (rec.in_flight) {
+      const bool here = rec.epoch == epoch_; // a loss elsewhere says nothing of this path (9.4)
+      if (rec.in_flight && here) {
         any_lost = true;
         last_lost = std::max(last_lost, rec.time);
       }
-      if (!rtt_.has_sample() || rec.time <= rtt_.first_sample()) {
+      if (!here || !rtt_.has_sample() || rec.time <= rtt_.first_sample()) {
         run = false;
       } else if (rec.ack_eliciting) {
         if (run) {
