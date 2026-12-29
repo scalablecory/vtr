@@ -53,7 +53,13 @@ usage:
 
 `budget` and `check` read the budgets of KEY-async in place of KEY's for a binary built with
 VTR_ASYNC_FRAMES (coro's full tier, decision 0107 item 4; cmake/vtr.cmake), whose frame header
-`vtr::async_frame` has a `site`: its frames are larger, so it keeps budgets of its own.
+`vtr::async_frame` has a `site`: its frames are larger, so it keeps budgets of its own. Every
+hosted preset that checks frames has the option on, so budgets for KEY beside KEY-async's are
+read by nobody and go stale: `check` fails on them, unless the spec's "without_async" names the
+ctest test that reads them, from a program built with the option off (coro's `coro_off_frames`).
+A binary without the option is then skipped (exit 77).
+  frames.py drop-unread SPEC...
+      takes such budgets out of each SPEC (its other fields and keys kept, its indent too).
 
 Needs llvm-dwarfdump-20 and llvm-cxxfilt-20 (c++filt cannot demangle Clang's constrained
 templates): exit 77 (a skip) when they are missing; exit 2 for a usage error, a spec with
@@ -309,18 +315,43 @@ def elided(structs, demangle, pattern=None):
     return lines
 
 
-def write_budgets(path, key, budgets):
-    """Sets the spec's budgets for `key`, keeping the file's other fields and its indent;
-    returns lines naming each budget that changed, was added or was dropped."""
+def rewrite(path, change):
+    """Writes the spec as `change(it)` leaves it, with the file's indent."""
     with open(path) as fh:
         text = fh.read()
     spec = json.loads(text)
     indent = re.match(r'\{\n( +)', text)
-    old = spec.setdefault('budgets', {}).get(key, {})
-    spec['budgets'][key] = budgets
+    change(spec)
     with open(path, 'w') as fh:
         fh.write(json.dumps(spec, indent=len(indent.group(1)) if indent else 1,
                             ensure_ascii=False) + '\n')
+
+
+def unread(spec):
+    """The keys of the budgets that no test reads."""
+    budgets = spec.get('budgets', {})
+    return [] if spec.get('without_async') else [k for k in budgets if k + '-async' in budgets]
+
+
+def cmd_drop_unread(paths):
+    for path in paths:
+        with open(path) as fh:
+            keys = unread(json.load(fh))
+        if keys:
+            rewrite(path, lambda spec, keys=keys: [spec['budgets'].pop(k) for k in keys])
+        print(f'{path}: {", ".join(keys) or "nothing"} dropped')
+    return 0
+
+
+def write_budgets(path, key, budgets):
+    """Sets the spec's budgets for `key`, keeping the file's other fields and its indent;
+    returns lines naming each budget that changed, was added or was dropped."""
+    old = {}
+
+    def change(spec):
+        old.update(spec.setdefault('budgets', {}).get(key, {}))
+        spec['budgets'][key] = budgets
+    rewrite(path, change)
     lines = [f'{old[n]:6d} -> {b:6d}  {n}' for n, b in budgets.items()
              if n in old and old[n] != b]
     lines += [f'   new -> {b:6d}  {n}' for n, b in budgets.items() if n not in old]
@@ -449,6 +480,10 @@ def cmd_budget(args):
     pattern, exclude = spec['pattern'], spec.get('exclude')
     structs = read_binary(binary)
     key = async_key(structs, key)
+    if key in unread({**spec, 'budgets': {**spec.get('budgets', {}), key: {}}}):
+        print(f'frames: not written: this binary is built with VTR_ASYNC_FRAMES off, and no test '
+              f'would read its budgets beside those of {key}-async', file=sys.stderr)
+        return 2
     found = frames(structs, demangle, pattern, exclude)
     if not found:
         print(f'frames: no coroutine frames match {pattern}', file=sys.stderr)
@@ -457,7 +492,9 @@ def cmd_budget(args):
     for line in lines:
         print(line)
     print(f'frames budget {key}: {len(found)} budgets written to {path}, {len(lines)} changed')
-    return 0
+    with open(path) as fh:
+        left = unread(json.load(fh))
+    return cmd_drop_unread([path]) if left else 0
 
 
 def main(argv):
@@ -466,9 +503,12 @@ def main(argv):
         import try_copy  # here: a test that lists a binary's frames needs none of it
         return try_copy.main(argv[1:], lambda binary, pattern: frames(
             read_binary(binary), demangle, pattern), diff)
-    if len(argv) < 2 or argv[0] not in ('list', 'check', 'diff', 'elided', 'budget'):
+    if len(argv) < 2 or argv[0] not in ('list', 'check', 'diff', 'elided', 'budget',
+                                        'drop-unread'):
         print(__doc__, file=sys.stderr)
         return 2
+    if argv[0] == 'drop-unread':
+        return cmd_drop_unread(argv[1:])
     if argv[0] == 'elided':
         if len(argv) not in (2, 3):
             print(__doc__, file=sys.stderr)
@@ -499,6 +539,16 @@ def main(argv):
         spec = json.load(fh)
     structs = read_binary(argv[2])
     key = async_key(structs, argv[3])
+    stale = unread(spec)
+    if stale and not proposing:
+        print(f'[FAIL] {argv[1]}: no test reads its budgets for {", ".join(stale)}: every preset '
+              'that checks frames has VTR_ASYNC_FRAMES on; take them out: tools/frames/frames.py '
+              f'drop-unread {argv[1]}')
+        return 1
+    if key not in spec['budgets'] and key + '-async' in spec['budgets'] and not proposing:
+        print(f'SKIPPED: this build has VTR_ASYNC_FRAMES off, and {argv[1]} has budgets for '
+              'builds with it alone')
+        return 77
     if key not in spec['budgets'] and not proposing:
         print(f'frames: {argv[1]} has no budgets for {key}', file=sys.stderr)
         return 2

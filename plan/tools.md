@@ -3482,13 +3482,19 @@ Done:
   - [x] A shorter gate for a component of which only examples and guides changed: lint,
     release, and the changed examples on linux-asan (`--only
     lint,release,careless,examples`, `tools/gate_examples.py`; 40 s for one of `arena`).
-- [ ] **N174.** Frame budgets that no build checks. 20 `*frames*.json` files hold budgets
-  for hosted builds without async frames (`GNU-Debug`, `Clang-RelWithDebInfo`), beside
-  those with `-async`; every hosted preset that runs these tests has `VTR_ASYNC_FRAMES`
-  on, so nothing reads the first ones. Copied ones in `drive` were up to ten times too
-  wide, and no check said so. Either one build with the option off checks them all (two
-  builds of `drive`'s two tests gave its numbers), or the keys go from every file. (A
-  thousand bad days for a drive, 2026-12-28.)
+- [x] **N174.** Frame budgets that no build checks are gone, and `frames.py check` fails
+  on new ones (tools batch 28, 2026-12-28). 20 `*frames*.json` files held budgets for
+  hosted builds without async frames (`GNU-Debug`, `Clang-RelWithDebInfo`), beside those
+  with `-async`; every hosted preset that runs these tests has `VTR_ASYNC_FRAMES` on, so
+  nothing read the first ones. Copied ones in `drive` were up to ten times too wide, and
+  no check said so. (A thousand bad days for a drive, 2026-12-28.)
+  - [x] `coro`'s stay: `coro_off_frames` reads them, which the spec's `without_async`
+    says. A build with the option off now skips the other 19 specs' tests (exit 77): only
+    somebody who configures one by hand, with the compiler and build type of a preset, ran
+    them.
+  - [x] The other way, a build with the option off that checks them all, was not taken:
+    it is the same code without the option's members, so what grows there grows in the
+    budgets that are read, and each gate of 14 components would build its tests twice.
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
   - [x] `footprint.py diff OLD NEW --symbols --part NAME=REGEX` says what one saved image

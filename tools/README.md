@@ -279,7 +279,9 @@ Components:
   `libraries/net/http/tests/frames.json`; a spec's `exclude` leaves a test's elided
   handler frames out); `check ... --propose` prints budgets for KEY (measured plus 64,
   rounded up to 64) in place of the verdict, and `budget SPEC BINARY KEY` writes them into
-  the spec, listing each that changed; `frames.py elided BINARY [REGEX]` names each
+  the spec, listing each that changed; `check` fails on budgets that no build reads (KEY
+  beside KEY-async: every preset that checks frames has `VTR_ASYNC_FRAMES` on), and
+  `drop-unread SPEC...` takes them out; `frames.py elided BINARY [REGEX]` names each
   coroutine elided into a caller, with its callers; `frames.py diff BEFORE AFTER [REGEX]`
   lists the coroutines whose frame grew or shrank between two binaries, then the new and
   gone ones; `frames.py try TARGET --copy FILE[=HEADER] [-p PRESET] [REGEX]` lists the
