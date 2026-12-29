@@ -73,6 +73,16 @@ concept machine_card = io::packet_device<C> && io::link_device<C> && requires(co
 template <class C>
 concept changing_card = machine_card<C> && C::mac_may_change;
 
+// One whose board knows the processor: `static crypto::cpu_features crypto_features() noexcept`
+// says what it has for AES-GCM. The machine then has the same function, as a system's network has,
+// for TLS and QUIC on it; without one they run portable code, some thirty times slower. It may be
+// called for each connection, so the card asks the processor once and keeps the answer: a virtual
+// machine pays dearly for the question.
+template <class C>
+concept knowing_card = machine_card<C> && requires {
+  { C::crypto_features() } noexcept;
+};
+
 // What a machine is made from, below its network: the events, with the executor on them, random
 // numbers, and the network card. `make_card` gives a card that takes its buffers from `frames`;
 // a card that has to be started where it lies has `start(card)` in its board. With
@@ -134,6 +144,12 @@ public:
   machine_listener listen(const io::ipv6_endpoint& at);
   socket_type bind(const io::ipv6_endpoint& at);
   [[nodiscard]] resolver_type resolver() { return resolver_type(*this); }
+  // The processor's instructions for AES-GCM, where the card says them.
+  [[nodiscard]] static auto crypto_features() noexcept
+    requires knowing_card<Card>
+  {
+    return Card::crypto_features();
+  }
   bool poll() noexcept;
   void wait(time::instant deadline) noexcept;
 

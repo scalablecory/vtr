@@ -5,6 +5,7 @@
 #include <array>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/net/testing/datagram_server.hpp>
+#include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
 
 namespace {
@@ -449,6 +450,15 @@ TEST_CASE("network-testing: a datagram is lost on the way there, and on the way 
   CHECK_EQ(heard, 2);
   net.plug_in();
   CHECK_EQ(net::run(net, asks), "hello from there after 1020; ");
+}
+
+TEST_CASE("network-testing: the processor has no instructions for AES-GCM until the test says so") {
+  made_up_network net;
+  net::testing::detail::made_up_core core(net);
+  CHECK(!net.crypto_features().aes && !net.crypto_features().clmul);
+  net.processor_has({.aes = true});
+  CHECK(net.crypto_features().aes && !net.crypto_features().clmul);
+  CHECK(core.crypto_features().aes && !core.crypto_features().clmul);
 }
 
 TEST_CASE("network-testing: a machine has one datagram server at a port, for as long as it lives") {

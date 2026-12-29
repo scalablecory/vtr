@@ -6,6 +6,11 @@ vtr_library(NAME network KIND portable HEADER_ONLY
   DEPS core random coro time async-io buffer executor dns sync)
 vtr_test(NAME network_dealing_test SOURCES tests/network_dealing_test.cpp DEPS network)
 vtr_test(NAME network_doors_test SOURCES tests/network_doors_test.cpp DEPS network)
+# It replaces operator new, as ThreadSanitizer's runtime does, with memory from aligned_alloc, which
+# Windows does not have.
+if(NOT WIN32 AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
+  vtr_test(NAME network_doors_memory_test SOURCES tests/network_doors_memory_test.cpp DEPS network)
+endif()
 vtr_test(NAME network_dealing_model_test SOURCES tests/network_dealing_model_test.cpp DEPS network
   TIMEOUT 60 SHARDS 4)
 if(TARGET network_dealing_model_test)

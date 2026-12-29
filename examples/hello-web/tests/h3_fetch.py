@@ -99,6 +99,7 @@ def check_curl(curl, hosts, port, checks, cafile, pin, log, workdir):
         if answers is None:
             return 'curl --alt-svc: exit %d, %r' % (run.returncode, run.stderr[-400:])
         versions.append(answers[0][1])
+        self_signed_check.h2_runs += answers[0][1] == '2'
     if versions[0] == '3' or versions[1] != '3':
         return 'curl --alt-svc used HTTP/%s, then HTTP/%s; wanted TCP, then 3' % tuple(versions)
     log('curl followed Alt-Svc from HTTP/%s to HTTP/3' % versions[0])

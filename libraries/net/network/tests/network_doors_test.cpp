@@ -17,7 +17,11 @@ namespace {
 struct quiet_system {
   struct passed {};
   struct door {
-    explicit door(const io::ipv6_endpoint& at) : at_(at) {}
+    explicit door(const io::ipv6_endpoint& at) : at_(at) {
+      ++tries;
+      if (taken)
+        io::raise_failure(io::error::address_in_use);
+    }
     static std::expected<passed, io::error> accept() noexcept {
       return std::unexpected(would_wait);
     }
@@ -32,9 +36,11 @@ struct quiet_system {
   struct bell {
     void ring() noexcept {}
   };
+  struct watched {};
   struct sleep {
     void ring() noexcept {}
-    void wait(std::span<door* const> doors, std::optional<time::duration> most) noexcept {
+    void wait(std::span<door* const> doors, std::span<watched>,
+              std::optional<time::duration> most) noexcept {
       waited_at.push_back(doors.size());
       without_end = !most;
       if (waited_at.size() == 1)
@@ -53,6 +59,8 @@ struct quiet_system {
   }
 
   static inline std::vector<std::size_t> waited_at; // at how many doors, each time
+  static inline bool taken = false;                 // the ports, by another program
+  static inline int tries = 0;                      // to open one
   static inline int told_port = -1;
   static inline bool without_end = false;
   static inline net::detail::doors<quiet_system>* all = nullptr;
@@ -75,6 +83,58 @@ TEST_CASE(
   all.listen(0, {io::ipv6_address::any(), 0}, 0).count_dropped();
   all.close_all();
   CHECK_EQ(quiet_system::told_port, 4000);
+}
+
+namespace {
+// Whether this core has the port then; else it is in use.
+bool opens(net::detail::doors<quiet_system>& all, std::size_t core, std::uint16_t number) {
+  try {
+    all.listen(core, {io::ipv6_address::any(), number}, 0);
+    return true;
+  } catch (const state_conflict& e) {
+    CHECK(e.is(errc::address_in_use));
+    return false;
+  }
+}
+} // namespace
+
+TEST_CASE("doors: a port that one core could not open fails on all, until one tries it anew") {
+  net::detail::doors<quiet_system> all(3);
+  quiet_system::taken = true;
+  quiet_system::tries = 0;
+  CHECK(!opens(all, 0, 80));
+  quiet_system::taken = false; // the other program has gone meanwhile
+  CHECK(!opens(all, 1, 80));
+  CHECK_EQ(quiet_system::tries, 1);
+  CHECK(opens(all, 1, 81)); // another port
+  CHECK(opens(all, 1, 80)); // a second time
+  CHECK(opens(all, 2, 80)); // which had not asked before
+  CHECK(opens(all, 0, 80));
+  CHECK_EQ(quiet_system::tries, 3);
+  CHECK(!opens(all, 0, 80)); // it has it
+}
+
+TEST_CASE("doors: a second try that fails is again the answer for all") {
+  net::detail::doors<quiet_system> all(2);
+  quiet_system::taken = true;
+  quiet_system::tries = 0;
+  CHECK(!opens(all, 0, 80));
+  CHECK(!opens(all, 0, 80));
+  quiet_system::taken = false;
+  CHECK(!opens(all, 1, 80));
+  CHECK_EQ(quiet_system::tries, 2);
+  CHECK(opens(all, 1, 80));
+}
+
+TEST_CASE("doors: once a port was opened after all nobody hears of the try that failed") {
+  net::detail::doors<quiet_system> all(2);
+  const io::ipv6_endpoint at{io::ipv6_address::any(), 80};
+  quiet_system::taken = true;
+  CHECK(!opens(all, 0, 80));
+  quiet_system::taken = false;
+  all.leave(0, all.listen(0, at, 0));
+  (void)all.round(); // which closes it
+  CHECK(opens(all, 1, 80));
 }
 
 TEST_CASE("doors: a port says where it listened after another thread has closed it") {

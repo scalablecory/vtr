@@ -21,7 +21,8 @@ what `rio` sends, whose sockets are bound before. Mutations: `mutations.json`.
   options, packet sources, error codes, and what the guard lets pass.
 - `iocp_doorbell_test` (11 cases): rings before, during and after a wait and from other
   threads, cancellation, and a doorbell destroyed with its packet at each stage.
-- `iocp_limits_test` (5 cases): no descriptor for an accept (**by injection only**), an
-  address not ours, multicast on the loopback interface, and a gather over 1 GiB.
+- `iocp_limits_test` (6 cases): no descriptor for an accept (**by injection only**), a
+  thousand connections at once that nobody accepts, an address not ours, multicast on the
+  loopback interface, and a gather over 1 GiB.
 - The examples, whose output is compared. The usage guide shows them.
 - The upper layers over iocp: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- What finds the names of a struct's members is a library of its own, `members`, which
+  this one needs. `json::members` is as it was.
+
+Usage guide unchanged: a program that uses `json` sees no difference.
+
 - The example `json_first` refuses fewer than no workers.
 - The guide's first program reads its settings from a file, and names the file in what it
   says about a mistake.

@@ -24,11 +24,11 @@
 #include <exception>
 #include <expected>
 #include <optional>
+#include <poll.h>
 #include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
@@ -37,8 +37,6 @@
 #include <vtr/net/every_core.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/time/time.hpp>
-
-struct pollfd;
 
 namespace vtr::net {
 
@@ -93,14 +91,10 @@ struct linux_cores {
     // On the core that it wakes: until it was rung since the last wait, or the stop.
     task<void> wait(system_network& net, io::cancel_token stop);
   };
-  class sleep : public counted_bell {
-  public:
-    sleep();
-    ~sleep();
-    void wait(std::span<door* const> doors, std::optional<time::duration> most) noexcept;
-
-  private:
-    std::vector<::pollfd> watched_;
+  using watched = ::pollfd;
+  struct sleep : counted_bell {
+    void wait(std::span<door* const> doors, std::span<watched> room,
+              std::optional<time::duration> most) noexcept;
   };
 
   static time::instant now() noexcept { return uring::monotonic_clock().now(); }

@@ -136,6 +136,13 @@ public:
 
   [[nodiscard]] const endpoint_stats& statistics() const noexcept { return stats_; }
   [[nodiscard]] std::span<connection* const> slots() const noexcept { return slots_; }
+  // The place of `which`, one of an endpoint's connections, among its slots.
+  [[nodiscard]] static std::size_t slot_of(const connection& which) noexcept {
+    return which.seat_.number;
+  }
+  // How many connections there are: neither idle nor closed, so with those whose handshake
+  // goes on and those in their closing period.
+  [[nodiscard]] std::size_t in_use() const noexcept { return slots_.size() - free_; }
 
   // Whose turn it is, for a driver (quic::driver): a turn lets the application act, runs the
   // connection's timer and sends what it has. A connection is asked for by ready() or by its
