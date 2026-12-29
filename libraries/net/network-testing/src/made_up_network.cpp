@@ -217,6 +217,12 @@ x509::certificate_list made_up_network::authorities() {
   VTR_ASSERT(added.has_value());
   return out;
 }
+certificate_files made_up_network::certificate_for(std::string_view host, int days_left) {
+  constexpr std::int64_t day = 86400;
+  const std::int64_t now = state_->unix_seconds();
+  return state_->authority().files_for(host, now + (std::int64_t{days_left} - 90) * day,
+                                       now + days_left * day);
+}
 made_up_time& made_up_network::wall_clock() noexcept { return state_->wall; }
 
 task<bool> made_up_network::ctrl_c(io::cancel_token stop) {
@@ -248,7 +254,7 @@ std::optional<secret_file> made_up_network::read_secret(std::string_view path,
     return std::nullopt;
   const made_up_file& file = at->second;
   if (file.locked)
-    raise<io_failure>(secret_file_error::cannot_read);
+    raise<io_failure>(file.why_locked);
   const std::size_t size = std::min(file.bytes.size(), out.size());
   std::copy_n(file.bytes.begin(), size, out.begin());
   return secret_file{.size = size,

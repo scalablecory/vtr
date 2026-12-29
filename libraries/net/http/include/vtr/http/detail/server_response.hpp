@@ -691,7 +691,8 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uin
     (void)co_await send(std::move(out), last_write(false)); // the connection closes next
 }
 
-// The error response, head and body, ready to send; empty when no buffer was to be had.
+// The error response, head and body, ready to send; empty when no buffer was to be had. The
+// body is the handler's refusal_response's when it has one and writes any, else `why`.
 // Built here, not in send_error, so the `response` stays out of the coroutine frame.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::lease
@@ -706,9 +707,23 @@ connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status
     return out;
   response rs(out);
   rs.status = status;
-  rs.write(why);
-  rs.write("\n");
-  if (!write_head(out, rs, body_kind::length, out.size(), false))
+  bool has_body = false;
+  if constexpr (refusing_handler<Handler>) {
+    h_->refusal_response(arena_taken_ ? nullptr : refused_, why, rs);
+    if (rs.forwarded_ || !detail::refuses(rs.status)) { // neither is this answer's to send
+      rs.forwarded_ = {};
+      rs.status = status;
+    }
+    has_body = out.size() != 0;
+  }
+  if (!has_body) {
+    rs.write(why);
+    rs.write("\n");
+  }
+  const std::uint32_t size = out.size();
+  if (to_head_) // RFC 9110 9.3.2: the size that GET would have, and no content
+    out.clear(out.headroom());
+  if (!write_head(out, rs, body_kind::length, size, false))
     out = {};
   return out;
 }

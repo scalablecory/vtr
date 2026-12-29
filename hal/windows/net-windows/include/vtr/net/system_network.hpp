@@ -137,7 +137,8 @@ public:
   // The first bytes of the file `path` (UTF-8), which has a secret of the program's, into `out`;
   // nothing when there is no such file. For a small one when the program starts: it blocks.
   // `mend` has two lines for the command prompt where they help, with the file's whole path and
-  // this user's name. Throws: io_failure (secret_file_error::cannot_read); std::bad_alloc.
+  // this user's name. Throws: io_failure (secret_file_error::cannot_read, no_file);
+  // std::bad_alloc.
   [[nodiscard]] static std::optional<secret_file> read_secret(std::string_view path,
                                                               std::span<std::byte> out);
   // Writes the file, for this user, the system and the administrators to read. After a failure

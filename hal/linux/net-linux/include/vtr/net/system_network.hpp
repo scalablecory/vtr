@@ -119,7 +119,7 @@ public:
 
   // The first bytes of the file `path`, which has a secret of the program's, into `out`; nothing
   // when there is no such file. For a small one when the program starts: it blocks. Throws:
-  // io_failure (secret_file_error::cannot_read).
+  // io_failure (secret_file_error::cannot_read, no_file, folder_shut).
   [[nodiscard]] static std::optional<secret_file> read_secret(std::string_view path,
                                                               std::span<std::byte> out);
   // Writes the file, for this user alone to read. After a failure or a power cut it is the old

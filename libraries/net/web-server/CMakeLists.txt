@@ -6,14 +6,19 @@ vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
     web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
-    src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp src/many_cores.cpp)
-foreach(t web_server_test web_server_front_page_test web_server_end_test web_server_clients_test
-    web_server_caller_test web_server_password_test web_server_sign_in_test
-    web_server_together_test)
+    src/given_identity.cpp src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp
+    src/many_cores.cpp)
+foreach(t web_server_test web_server_at_test web_server_front_page_test web_server_end_test
+    web_server_clients_test web_server_caller_test web_server_password_test
+    web_server_sign_in_test web_server_together_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
+vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cpp
+  DEPS web-server web-json network-testing random)
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
+vtr_test(NAME web_server_given_test SOURCES tests/web_server_given_test.cpp
+  DEPS web-server web-client network-testing random x509)
 vtr_test(NAME web_server_cores_test SOURCES tests/web_server_cores_test.cpp
   DEPS web-server web-client tls-connect network-testing random sync)
 vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp
@@ -38,8 +43,14 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "this handler can change an object that was given as const"
     "what this sync::guarded holds has a part of one core"
     "or all change a global one at the same time"
-    "what this sync::guarded holds has a part of one core")
-  foreach(n RANGE 16)
+    "what this sync::guarded holds has a part of one core"
+    "answer_refusal is called on no request in this form"
+    "answer_refusal is called on no request in this form"
+    "two state objects have answer_refusal" "web::at has the port already"
+    "web::at names one address" "web_at_takes_an_address_and_a_port"
+    "leads others to every address of this machine"
+    "over http others on the network can read the password")
+  foreach(n RANGE 24)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
@@ -85,6 +96,11 @@ vtr_example(NAME porch_lamp SOURCES examples/porch_lamp.cpp examples/porch.hpp e
 vtr_example(NAME porch_lamp_https SOURCES examples/porch_lamp_https.cpp examples/porch.hpp
   DEPS web-server net-linux uring
   OUTPUT examples/porch_lamp_https.out DRIVER examples/porch_lamp_https.py)
+# Its driver gets the lamp's files by the script.
+vtr_example(NAME porch_lamp_signed SOURCES examples/porch_lamp_signed.cpp examples/porch.hpp
+  examples/copy_certificate.sh
+  DEPS web-server net-linux uring
+  OUTPUT examples/porch_lamp_signed.out DRIVER examples/porch_lamp_signed.py)
 if(WIN32) # built and not run: it lets others in, which no test may do there
   vtr_example(NAME porch_lamp_name SOURCES examples/porch_lamp_name.cpp examples/porch.hpp
     DEPS web-server net-system)
@@ -102,6 +118,9 @@ vtr_example(NAME bills SOURCES examples/bills.cpp DEPS web-server crypto net-lin
   OUTPUT examples/bills.out DRIVER examples/bills.py)
 vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
   OUTPUT examples/kettle.out DRIVER examples/kettle.py)
+vtr_example(NAME box_office SOURCES examples/box_office.cpp
+  DEPS web-server web-json net-linux uring
+  OUTPUT examples/box_office.out DRIVER examples/box_office.py)
 vtr_example(NAME ferry SOURCES examples/ferry.cpp
   DEPS web-server web-json net-linux uring sync
   OUTPUT examples/ferry.out DRIVER examples/ferry.py)
@@ -117,6 +136,17 @@ if(TARGET porch_lamp AND VTR_BUILD_TESTS)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp> ${without})
   add_test(NAME web_server_https_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_https> ${with})
+  # A server that makes its own certificate links nothing that reads a given one, and the reverse.
+  add_test(NAME web_server_own_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_https>
+    --forbid given_identity --forbid pem --require own_identity)
+  add_test(NAME web_server_given_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_signed>
+    --forbid own_identity --forbid "x509::issue" --require given_identity --require pem)
+  set_tests_properties(web_server_own_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_https" TIMEOUT 60)
+  set_tests_properties(web_server_given_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_signed" TIMEOUT 60)
   set_tests_properties(web_server_plain_footprint PROPERTIES
     LABELS "footprint;build-target:porch_lamp" TIMEOUT 60)
   set_tests_properties(web_server_https_footprint PROPERTIES

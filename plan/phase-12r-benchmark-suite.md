@@ -429,20 +429,10 @@ for each core. For the owner: point it at any server and read the table.
         commits hold up the reads that share a connection with them.
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
-  - [ ] A call without a token beside `/me`: Enyim, the memcached client that most
-        programs on .NET use, starts five timers for each look-up and cancels none, and
-        the difference of the two shows what it costs. After one timeout it also leaves
-        memcached alone for some seconds, so that every token is asked of PostgreSQL.
-  - [ ] It says of ASP.NET Core: MsQuic's version on each system (2.6.0 on Linux; Windows
-        brings 2.5.12), and that MsQuic makes a worker for each processor of the machine
-        however few it was given; that the contract's characters in JSON turn off the fast
-        path of its serializer; that its Argon2id is libsodium's, with AVX-512 where the
-        processor has it, and Rust's has AVX2.
-  - [ ] It says of Tokio: one task receives for all connections of HTTP/3, as a usual
-        service has it, which is a limit on many cores; a logout sends memcached two
-        commands; and over HTTP/1.1 it closes a connection whose request body it has not
-        read, so that a client which still sends a large one may miss the answer 413. That
-        is hyper's way, and no scenario sends one.
+  - [ ] A call without a token beside `/me`, which shows what
+        [Enyim](adhoc/phase-12r-details.md#what-the-page-says-of-the-two-servers) costs.
+  - [ ] It says what holds each of the two back
+        ([the list](adhoc/phase-12r-details.md#what-the-page-says-of-the-two-servers)).
 - [ ] The second mix, `browse-login`, with a login in every 1,000 requests: what a
       password hash of 20 ms does to the answers beside it.
 
@@ -473,6 +463,20 @@ for each core. For the owner: point it at any server and read the table.
       other two: what was left slow, and what was made special for this test?
 - [ ] What `web` lacks for it goes to the Linux lead as questions; what `web-server` lacks
       is built.
+  - [x] An API's refusals in one form of its own (`answer_refusal`,
+        `web_server_refusals_test`), also what the server refuses before a handler.
+  - [x] A certificate that an authority signed, from its two files
+        (`web_server_given_test`).
+    - [ ] Root's key that the server's group may read is refused, as are a container's
+          secrets ([the rule](adhoc/phase-12r-details.md#which-key-files-a-server-takes)).
+    - [ ] A renewed certificate without a restart of the server.
+    - [ ] The two files on Windows: tried with a made-up network only.
+  - [x] One address of the machine and a port (`web::at`, `web_server_at_test`).
+  - [x] How many statements wait behind others (`database_stats::behind`,
+        `postgres_care_test`).
+  - [ ] Over HTTP/2 and HTTP/3 what the server refuses itself has no body.
+  - [x] A server given by its address needs no resolver (`network_test`).
+    - [ ] `tls-connect` (`reach`) and `web-client` (`reach_by_own_names`) still make one.
 
 ### 5. Hyper-V without an operating system, on one core
 

@@ -141,7 +141,7 @@ struct serve_policy {
     }
     // Tell the client why rather than closing without a word (RFC 9110 15.6.4). No frame is
     // needed: the loop writes it, under a short deadline.
-    vtr::lease reply = busy_reply(resp_pool);
+    vtr::lease reply = busy_reply(resp_pool, handler);
     if (!reply.empty() && !admitted && stats.rejecting < cfg.lingering_rejections) {
       ++stats.rejecting;
       bool started = false;

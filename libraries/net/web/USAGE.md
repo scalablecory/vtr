@@ -434,6 +434,32 @@ names only that one. A 401 carries the challenge as `WWW-Authenticate` (RFC 9110
 15.5.2), and a runtime 401 with no declared challenge is answered 500 Internal Server
 Error; every standard status the framework answers has its standard reason phrase.
 
+Two outcomes of one status are told apart by a word:
+`web::status_of<409, "sold_out">` beside `web::status_of<409, "not_yet_open">`, and
+`web::unauthorized<"Bearer", "expired">()`. The word is the text of the answer.
+
+An API whose answers are all JSON wants its refusals in JSON too. Give the router, or the
+server, an object with `answer_refusal` (`refusals.hpp`): it returns the body of every
+answer of 400 to 599 that no handler wrote, as a handler returns one, and may choose
+another status with `web::with_status`.
+[`web-server`'s guide](../web-server/USAGE.md#say-no-in-your-own-form) has a program. Its
+fields stay the library's: `WWW-Authenticate`, `Allow`, `Retry-After`. It is asked for all
+in the table above, for the outcomes of results and filters, and for what an HTTP/1.1
+server refuses before the router sees it. It is not asked for these:
+
+| The answer | What the client gets |
+|---|---|
+| over HTTP/2 and HTTP/3, what the server refuses itself: a head or a body too large (431, 413), a request too slow (408), no room (503), a handler's status that is none, as 700 (500) | the status and no body |
+| plain HTTP to a port that speaks TLS | one line of text: to write `https://` |
+| with `web::password`, what a stranger gets, and what is refused with its head (400, 408, 431, and 413 for a declared length) or finds no room (503), when it is not known yet who asks | the page or the line that asks for the password; the server's line of text; for the 503 no body |
+| an error page's, when a `web::error_page` stands beside it | the page |
+| what a handler wrote itself to a `http::response&`, or a type of yours with its `body_writer` | what it wrote |
+
+When the body cannot be written, because it is longer than the server's buffer or is JSON
+with text that is not UTF-8 (a header field can be anything), the client gets the status
+with its usual words, as "Not Found". A refusal does not become a 401, 405, 407 or 426 if
+it was none: each of these needs a field that only the library's own has, as `Allow`.
+
 What a handler throws is a bare 500, unless the state you pass holds an error handler. One
 comes with the library (`errors.hpp`): a page that says what was thrown, where, and what
 called it. On a web host (a program made with `vtr_app(... TRACES)`) it is

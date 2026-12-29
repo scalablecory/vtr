@@ -11,11 +11,11 @@
 // `parse_trust_anchor` does, because old authorities have it.
 //
 // It allocates, so it is there where the standard library is a hosted one. Without a heap,
-// `parse` reads DER in place.
+// `read_pem_chain` (pem_chain.hpp) reads into room of the caller's.
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
+#include <vtr/x509/pem_error.hpp> // IWYU pragma: export
 #if __STDC_HOSTED__
 #include <expected>
 #include <span>
@@ -93,34 +93,6 @@ private:
   std::size_t left_out_ = 0;
   system_trust_owner system_; // empty but for a list of a system that has one
 };
-
-// Why a text gives no certificates.
-enum class pem_refusal : std::uint8_t {
-  no_certificate, // no block of any kind
-  binary,         // DER: `parse` reads it
-  utf16,          // a text of two bytes a character
-  private_key,    // these four: the block that is there in place of a certificate
-  locked_key,
-  request,
-  other_block,
-  cut_off,      // a beginning without its end, or an end without its beginning
-  damaged,      // a character that does not belong there, or bytes that are no DER
-  not_accepted, // whole, but outside of what this library reads: `cause` says what
-  too_large,    // over max_pem_text
-  too_many,     // over max_pem_certificates
-};
-
-// A refused text: the reason, and where to look.
-struct pem_error {
-  pem_refusal why;
-  std::size_t line = 1; // counted from 1; the block's first when no single line is wrong
-  error cause{};        // the parser's reason, for `damaged` and `not_accepted` only
-
-  bool operator==(const pem_error&) const = default;
-};
-
-// A sentence for whoever gave the file.
-[[nodiscard]] std::string_view describe(const pem_error& refusal) noexcept;
 
 // The certificates in `text`, at least one. The list has its own copy: `text` may go.
 [[nodiscard]] std::expected<certificate_list, pem_error> read_pem(std::string_view text);

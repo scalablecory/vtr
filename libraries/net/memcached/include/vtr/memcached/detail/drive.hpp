@@ -92,18 +92,9 @@ task<void> write_what_comes(Stream& stream, line& on) {
   on.close(trouble::hung_up);
 }
 
-// Of its own, so that what the search for the server needs is gone when the connection is there.
-template <net::network Network>
-task<std::optional<typename Network::stream_type>> open(Network& net, line& on) {
-  auto names = net.resolver();
-  auto stream = co_await net::connect(net, names, on.where().host(), on.where().port, on.over());
-  if (!stream)
-    co_return std::nullopt;
-  co_return std::move(*stream);
-}
 template <net::network Network>
 task<void> use(Network& net, line& on) {
-  auto stream = co_await open(net, on);
+  auto stream = co_await net::connect(net, on.where().host(), on.where().port, on.over());
   if (!stream)
     co_return;
   on.opened();

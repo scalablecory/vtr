@@ -21,12 +21,12 @@
 // (vtr/http/peer.hpp; an IPv4 peer mapped); over a stream that does not know it, the
 // unspecified address.
 //
-// The report is made where the handler's call (a plain route) or its await (a coroutine
-// route) ends, by a guard that sees whether it ended by a throw; the wrapper catches
-// nothing, so the server's handler boundary (decision 0096 item 19) is unchanged. The
-// handler's other members the server reads (on_failure, failure_response, unix_time) are
-// passed through. A host builds one only for an application that passes web::event_log;
-// without it the host serves the handler itself, so none of this is compiled.
+// The report is made where the handler's call (a plain route) or its await (a coroutine route)
+// ends, by a guard that sees whether it ended by a throw; the wrapper catches nothing, so the
+// server's handler boundary (decision 0096 item 19) is unchanged. The handler's other members the
+// server reads (on_failure, failure_response, refusal_response, unix_time) are passed through. A
+// host builds one only for an application that passes web::event_log; without it the host serves
+// the handler itself, so none of this is compiled.
 #pragma once
 
 #include <coroutine>
@@ -298,6 +298,12 @@ public:
     requires requires(Handler& h) { h.failure_response(head, thrown, rs); }
   {
     handler_->failure_response(head, thrown, rs);
+  }
+  void refusal_response(const http::request_head* head, std::string_view why,
+                        http::response& rs) noexcept
+    requires(http::refusing_handler<Handler>)
+  {
+    handler_->refusal_response(head, why, rs);
   }
   // The handler's Date source as it gives it: seconds, or an optional of them (an NTP clock
   // not yet set: no Date).

@@ -87,6 +87,10 @@ std::string_view keep(shop& s, const customer& c, web_testing::text_body text) {
   s.log += std::to_string(c.id) + " keeps " + std::string(text.text);
   return "kept\n";
 }
+std::string_view keep_for_nobody(shop& s, web_testing::text_body text) {
+  s.log += "keeps " + std::string(text.text);
+  return "kept\n";
+}
 web::handler_task<std::string_view> later(shop& s, const customer& c, web::arena& arena) {
   (void)arena;
   s.log += "later ";
@@ -97,7 +101,7 @@ web::handler_task<std::string_view> later(shop& s, const customer& c, web::arena
 
 struct plain_api
     : web::routes<
-          web::get<"/open", anybody>,
+          web::get<"/open", anybody>, web::post<"/open", keep_for_nobody>,
           web::group<"/me", web::filter<who_asks>, web::get<"", hello>, web::get<"/any", anybody>,
                      web::get<"/pages", needs_page>, web::get<"/later", later>,
                      web::post<"/notes", keep>, web::post<"/short", keep, web::json_limit<4>>>> {};
@@ -310,6 +314,11 @@ TEST_CASE("web filter: routes outside its group, and requests without a route, d
   const answer& a = c.ask(app, "GET", "/open");
   CHECK_EQ(a.status, 200);
   CHECK_EQ(s.log, "anybody");
+  s.log.clear();
+  scripted_reader note{.pieces = {"a no", "te"}};
+  c.ask(app, "POST", "/open", {}, &note);
+  CHECK_EQ(a.status, 200);
+  CHECK_EQ(s.log, "keeps a note");
   s.log.clear();
   c.ask(app, "GET", "/me/none");
   CHECK_EQ(a.status, 404);

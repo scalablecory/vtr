@@ -108,6 +108,14 @@ void write_unauthorized(http::response& rs, std::string_view challenge) noexcept
   }
 }
 
+void write_word(http::response& rs, std::uint16_t code, std::string_view word) noexcept {
+  if (rs.status != code || word.empty())
+    return;
+  rs.clear_body();
+  if (rs.write(word))
+    (void)rs.write("\n");
+}
+
 void write_unavailable(http::response& rs, std::uint32_t retry_after_s) noexcept {
   // 2^0 to 2^17 s: constant text, so the field's value outlives the response head.
   static constexpr std::string_view powers[] = {

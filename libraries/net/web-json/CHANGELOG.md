@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The 400 and 422 of a body are written by an object with `answer_refusal`
+  (`web/refusals.hpp`) when the program has one. The usage guide says so.
 - Fixed: `web::testing::ask` of a table with a `web::filter` answered an empty 200 for each
   route behind it, whatever the filter and the handler said, so a test could pass that
   should not have. It runs them now and gives their answer: look again at a test that

@@ -62,7 +62,11 @@ struct filter_arena {
 // What the filters of a route passed, in their order; the last is destroyed first, as it may
 // refer to an earlier one, and each before the arena that its text may lie in.
 template <class... Guards>
-struct passed {};
+struct passed {
+  // For a route without a filter, which asks for none: Clang wants the name all the same.
+  template <std::size_t K>
+  void found() noexcept = delete;
+};
 template <class First, class... Rest>
 struct passed<First, Rest...> {
   [[no_unique_address]] filter_arena<First> memory;

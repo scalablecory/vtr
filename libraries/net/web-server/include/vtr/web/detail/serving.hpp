@@ -241,5 +241,7 @@ std::optional<serve_error> why_no_listener(const failure& below, std::uint16_t p
 // "port 8080 is in use: by another program, or this one runs already", for the person at the
 // console; what the exception then says is the same for every port.
 line no_port_line(serve_error why, std::uint16_t port) noexcept;
+// "192.0.2.7 is no address of this machine".
+line no_address_line(const io::ipv6_address& host) noexcept;
 
 } // namespace vtr::web::detail

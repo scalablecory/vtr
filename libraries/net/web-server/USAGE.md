@@ -266,6 +266,14 @@ section adds, whoever reaches the port may switch the lamp. In a home behind a r
 is your family and your guests; on a machine with a public address it is the world.
 Without it, it is still every program on this machine, those of its other users too.
 
+**One address of several.** A machine that is in your home's network and in another one
+serves the home alone with `web::at{"10.0.0.7:8443"}`, or `web::at{"[fd00::7]:8443"}`, in
+place of `web::from_everywhere` and `web::port`. A program that is told on its command
+line where to serve gives that text: `web::at{std::string_view(argv[1])}`. Who reaches the
+address is let in, so `127.0.0.1` is for this machine alone, and `0.0.0.0` is every
+address that it has, IPv6 too. If the machine has not got the address, or not yet, the
+server does not start and says so.
+
 **Pages of other websites** are open in the same browser as yours. What they may do here:
 
 - Change something with a PUT, POST or DELETE: no, that is a 403. Your own page may, when
@@ -285,6 +293,113 @@ Without it, it is still every program on this machine, those of its other users 
 
 A device without files keeps its key in flash or on a disk: `web::kept_in(place)`, with a
 place of [`kept`](../../storage/kept/USAGE.md).
+
+## Serve strangers, with a certificate that they believe
+
+A machine with a name in the DNS gets a certificate that every browser believes, from an
+authority such as Let's Encrypt. [certbot](https://certbot.eff.org/) asks for it, and
+writes two files, usually to `/etc/letsencrypt/live/` and the name. The server takes both.
+
+<!-- example: examples/porch_lamp_signed.cpp -->
+```cpp
+// The lamp on the porch for the whole world, with the certificate that an authority signed.
+#include "porch.hpp"
+
+#include <cstdio>
+#include <print>
+#include <vtr/net/system_network.hpp>
+#include <vtr/web/https.hpp>
+#include <vtr/web/serve.hpp>
+
+int main(int argc, char** argv) try {
+  if (argc != 4)
+    return std::puts("usage: porch_lamp_signed NAME fullchain.pem privkey.pem"), 1;
+  house home;
+  net::run([&](auto& net) {
+    return web::serve<lamp_api>(net, home, web::from_everywhere{}, web::called{argv[1]},
+                                web::https{.credentials = web::from_files(argv[2], argv[3])});
+  });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/porch_lamp_signed.out -->
+```text
+$ ./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem &
+its certificate is for lamp.example.org, until ...
+serving on https://127.0.0.1:8080/porch and for other machines
+$ curl --cacert root.pem --resolve lamp.example.org:8080:10.0.0.7 https://lamp.example.org:8080/porch
+off
+$ fg
+./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem
+^C
+$ ./porch_lamp_signed lamp.example.org fullchain.pem old.pem
+old.pem, line 1: this key does not belong to the certificate: each new certificate has a key of its own, so take both files from one place
+the certificate or the key that this server was given cannot be used: a line before this says which, and why
+$ chmod 644 privkey.pem
+$ ./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem
+privkey.pem holds the server's key, and others on this machine can read it: chmod 600 helps, or another owner or disk if that changes nothing
+others on this machine can read or change the server's private key: the line before this says what helps
+```
+
+- **A pair that nobody would believe does not start.** The line says which of the two
+  files it is and what helps: when one is missing, or something else than it should be;
+  when the key is another certificate's; when the certificate has ended.
+- **The key is for its owner's eyes.** If others on the machine can read or change its
+  file, the server does not start. A group's right to read it counts too, as with Debian's
+  group `ssl-cert`: give the server a copy of its own. certbot's files are for root alone,
+  and the server should not run as root, so it needs a copy there as well:
+  [the next part](#copy-certbots-files-for-the-server) has a script for it.
+- **After a new certificate, start the server again.** It reads the files once. One from
+  Let's Encrypt is good for 90 days at most, and the server says at its start until when,
+  and whether it should have a newer one by now. A server that runs past that day goes on,
+  and browsers warn.
+- **The key is one on the curve P-256,** which is what certbot makes unless told
+  otherwise. An RSA key is refused with what to ask for: `--key-type ecdsa`.
+- **Names that the certificate lacks are told at the start.** Give the server's names in
+  `web::called`, so that it can compare them.
+- **A chain with a gap is told at the start.** Browsers often find a missing certificate
+  themselves, and curl and most programs do not. Give the file with the whole chain,
+  `fullchain.pem`, and not `cert.pem`.
+- **Browsers look for https at port 443.** `web::port{443}` is not for everybody on Linux:
+  `setcap cap_net_bind_service=+ep` and the program's path lets it have such a port.
+- **A machine without files** gives the texts: `web::from_pem(chain, key)`. If they are
+  built into the program, whoever has the program has the key.
+
+In a test, `net.certificate_for("lamp.example.org")` of a
+[`made_up_network`](../network-testing/README.md) gives both texts, and its clients
+believe them.
+
+### Copy certbot's files for the server
+
+certbot renews a certificate by itself, and then runs, as root, each program that lies in
+`/etc/letsencrypt/renewal-hooks/deploy/`. This one gives the server its own copy and
+starts it again. Save it there as `lamp`, change the names at its top to yours, make it
+executable with `chmod +x`, and run it once by hand as its first lines say:
+
+<!-- example: examples/copy_certificate.sh -->
+```sh
+#!/bin/sh
+# Gives the server its own copy of a new certificate, and starts it again. certbot runs this after
+# each renewal. The first time, for the certificate that is there already, you do:
+#   sudo RENEWED_LINEAGE=/etc/letsencrypt/live/lamp.example.org \
+#        /etc/letsencrypt/renewal-hooks/deploy/lamp
+set -e
+name=lamp.example.org # the certificate's
+user=lamp             # whom the server runs as
+folder=/etc/lamp      # for the copies
+service=lamp          # what systemd calls the server
+
+[ "${RENEWED_LINEAGE##*/}" = "$name" ] || exit 0 # another certificate of this machine
+install -d -m 700 -o "$user" "$folder"
+install -m 600 -o "$user" "$RENEWED_LINEAGE/fullchain.pem" "$RENEWED_LINEAGE/privkey.pem" "$folder"
+systemctl restart "$service"
+```
+
+The files for `web::from_files` are then `/etc/lamp/fullchain.pem` and
+`/etc/lamp/privkey.pem`.
 
 ## Let in only who has the password
 
@@ -545,6 +660,97 @@ the handler sees it, on every route. A client that keeps back the last byte of a
 64 KiB, the most without `web::limits{.body_bytes = ...}`, holds 100 KiB for as long as
 `web::times::body` lets it.
 
+## Say no in your own form
+
+An answer that says no is a line of text, `Not Found`. An API that speaks JSON says it in
+JSON, once for all: an object with `answer_refusal`, given to `web::serve`, makes the body
+of each. This is most of [`box_office.cpp`](examples/box_office.cpp):
+
+<!-- example: examples/box_office.cpp#refusals -->
+```cpp
+struct refusal {
+  std::string_view error;
+  static constexpr auto json = json::members();
+};
+
+// Asked for the body of every answer that says no.
+struct in_one_form {
+  static refusal answer_refusal(const web::refused& why) noexcept {
+    if (!why.word.empty()) // of an outcome below
+      return {why.word};
+    switch (why.status) {
+    case 404:
+      return {"not_found"};
+    case 413:
+      return {"too_large"};
+    default:
+      return {why.status < 500 ? "bad_request" : "try_later"};
+    }
+  }
+};
+
+web::result<play, web::not_found_t> look(const theater& house, std::uint32_t id) {
+  if (id >= std::size(house.plays))
+    return web::not_found();
+  return house.plays[id];
+}
+
+using sold_out = web::status_of<409, "sold_out">;
+using not_yet_open = web::status_of<409, "not_yet_open">;
+
+web::result<play, web::not_found_t, sold_out, not_yet_open> sell(theater& house, std::uint32_t id,
+                                                                 const order& wanted) {
+  if (id >= std::size(house.plays))
+    return web::not_found();
+  play& it = house.plays[id];
+  if (!it.open)
+    return not_yet_open{};
+  if (it.seats_left < wanted.seats)
+    return sold_out{};
+  it.seats_left -= wanted.seats;
+  return it;
+}
+
+struct theater_api
+    : web::routes<web::get<"/plays/{id}", look>, web::post<"/plays/{id}/tickets", sell>> {};
+
+int main() try {
+  theater house;
+  const in_one_form refusals;
+  net::run([&](auto& net) { return web::serve<theater_api>(net, house, refusals); });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/box_office.out -->
+```text
+$ ./box_office &
+serving on http://127.0.0.1:8080/
+$ curl localhost:8080/plays/0
+{"name":"Hamlet","seats_left":3,"open":true}
+$ curl --json '{"seats": 2}' localhost:8080/plays/0/tickets
+{"name":"Hamlet","seats_left":1,"open":true}
+$ curl --json '{"seats": 2}' localhost:8080/plays/0/tickets
+{"error":"sold_out"}
+$ curl --json '{"seats": 2}' localhost:8080/plays/1/tickets
+{"error":"not_yet_open"}
+$ curl --json '{"seats": "two"}' localhost:8080/plays/0/tickets
+{"error":"bad_request"}
+$ curl localhost:8080/films
+{"error":"not_found"}
+$ fg
+./box_office
+^C
+```
+
+The server's own refusals go through it too, those of a request that nobody can read or
+that finds no room. The few that do not are in
+[`web`'s guide](../web/USAGE.md#when-it-goes-wrong). To answer with another status, return
+`web::with_status{400, refusal{"bad_request"}}`. The function is `noexcept` and `const`,
+and is asked by all connections: it chooses words, and leaves the work to the handlers.
+
 ## Use every core
 
 One core is enough for most programs. When your handlers compute, or very many people ask,
@@ -663,12 +869,17 @@ Before it serves, `web::serve` throws, with a text for people as you saw above:
 
 - `vtr::state_conflict`: the port is taken (`web::serve_error::port_taken`), or this
   system does not allow it (`port_refused`), which is so for 80 on most Linux systems. A
-  line on the console, or to `web::tells`, has said before which port it is. Or
-  the file that should hold the key holds something else
-  (`web::https_error::key_foreign`).
-- `vtr::invalid_argument`: a limit, a time or a name in `web::called` that makes no sense.
+  line on the console, or to `web::tells`, has said before which port it is. Or this
+  machine has not the address in `web::at` (`no_such_address`). Or the file that should
+  hold the key holds something else (`web::https_error::key_foreign`), or a file of an
+  authority's certificate is missing, has ended, or shows its key to others
+  (`no_credentials`, `certificate_ended`, `key_open_to_others`).
+- `vtr::invalid_argument`: a limit, a time or a name in `web::called` that makes no sense,
+  or a text for `web::at` that is no address and port (`bad_address`); one in the source
+  does not compile.
 - `vtr::malformed_data`: the kept key is damaged (`key_damaged`). Put a copy back, or
-  remove the file. The server never writes over a file that it does not understand.
+  remove the file. The server never writes over a file that it does not understand. Or the
+  files of an authority's certificate are no such pair (`bad_credentials`).
 - `vtr::io_failure`: the key's file cannot be read or written, or there are no random
   numbers for a key. Also from `net::run`, on a Linux system that forbids io_uring. The
   password's file fails in the same ways: `web::password_error` has the reasons.
@@ -738,9 +949,10 @@ One password for everybody comes with it; accounts are yours to write, with a fi
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority." breaks 4: strangers'
-  browsers warn. Wanted:
-  `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
+- "HTTP/2 and HTTP/3; TLS 1.2." breaks 4: a browser asks for a page's thirty pictures over
+  six connections, one after the other on each.
+- "A certificate is read once" breaks 4: every new one, each 60 days or so, takes a
+  restart. Wanted: the server looks at the files again by itself.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full
   machine can end the server. Wanted: that connection is closed, as over http.
 - "Every core on a board." breaks 4: there one core is all that it uses. Wanted:

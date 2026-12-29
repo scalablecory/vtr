@@ -24,7 +24,9 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
 - A web server that answers by path, over http and https, and has bad days.
 - A time server that is right, or wrong, slow, silent or broken.
 - A private name server, for a program over [`dns::over_tls`](../dns-over-tls/README.md).
-- Its own authority for certificates, trusted by this network alone, and a date.
+- Its own authority for certificates, trusted by this network alone, and a date. For a
+  program that is a server itself, the two files that such an authority gives it
+  (`certificate_for`).
 - Time is a number, so an hour takes none, and the same seed gives the same run.
 - A program that waits for what never comes is told for what.
 - The test presses Ctrl-C, and reads what the program told its user.
@@ -109,9 +111,10 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
 - Two cores at one object at the same moment: the made-up ones take turns on one thread.
 
 ## Verification
-- `network_testing_test` (22 cases): the contract suite that the systems' networks pass
+- `network_testing_test` (23 cases): the contract suite that the systems' networks pass
   (`network`'s `network_contract.hpp`), at `::1` and `127.0.0.1` and with no case left
-  out; machines, names, the cable, the date, the seed, Ctrl-C, files with a secret,
+  out; machines, names, the cable, the date, the seed, Ctrl-C, files with a secret, the
+  files of a server's certificate,
   the processor's instructions, datagram servers, and the texts of `expect_failure`.
 - `network_testing_server_test` (15 cases): each step of a server, and what ends a program
   that is stuck, or does not end one that waits for a time.

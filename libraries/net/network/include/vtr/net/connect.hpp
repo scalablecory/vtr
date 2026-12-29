@@ -10,16 +10,22 @@
 // What fails is thrown, with the step that failed: `connect_error`.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vtr/core/endian.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/host_text.hpp>
+#include <vtr/dns/resolver.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/legacy.hpp>
@@ -181,6 +187,55 @@ connect_or_stop(Network& net, Names& names, std::string_view host, std::uint16_t
   raise<connection_failure>(found);
 }
 
+// The network's own resolver, made at the first question for a name: it opens sockets and reads
+// files, and an address as text needs none of that.
+template <network Network>
+class own_names {
+public:
+  explicit own_names(Network& net) noexcept : net_(&net) {}
+
+  // As dns::connector asks. Throws: what the network's resolver does.
+  task<dns::result> resolve(const char* host, std::uint16_t type, io::cancel_token stop) {
+    if (const auto v4 = io::parse_ipv4(host)) {
+      std::array<std::byte, 4> bytes;
+      store_be32(bytes.data(), v4->value);
+      co_return given(dns::type_a, bytes, type);
+    }
+    if (const auto v6 = io::parse_ipv6(host))
+      co_return given(dns::type_aaaa, std::as_bytes(std::span(v6->bytes)), type);
+    if (!made_)
+      made_.emplace(*net_);
+    co_return co_await made_->names.resolve(host, type, stop);
+  }
+
+private:
+  struct made {
+    explicit made(Network& net) : names(net.resolver()) {}
+    decltype(std::declval<Network&>().resolver()) names;
+  };
+  static dns::result given(std::uint16_t its, std::span<const std::byte> bytes,
+                           std::uint16_t type) noexcept {
+    dns::result out;
+    out.type = type;
+    out.code = its == type ? dns::status::ok : dns::status::no_data;
+    if (its == type) {
+      std::ranges::copy(bytes, out.addresses[0].begin());
+      out.count = 1;
+    }
+    return out;
+  }
+
+  Network* net_;
+  std::optional<made> made_;
+};
+template <network Network>
+task<std::optional<typename Network::stream_type>>
+connect_by_own_names(Network& net, std::string_view host, std::uint16_t port,
+                     io::cancel_token stop) {
+  own_names names(net);
+  co_return co_await connect_or_stop(net, names, host, port, stop);
+}
+
 template <class T>
 task<T> never_stopped(task<std::optional<T>> work) {
   auto made = co_await std::move(work);
@@ -206,6 +261,19 @@ template <network Network, class Names>
 task<typename Network::stream_type> connect(Network& net, Names& names, std::string_view host,
                                             std::uint16_t port) {
   return detail::never_stopped(detail::connect_or_stop(net, names, host, port, {}));
+}
+
+// The same with the network's own resolver, which is there for this lookup alone and is not made
+// for a `host` that is an address: for who connects seldom, or to a server that a person names.
+template <network Network>
+task<std::optional<typename Network::stream_type>>
+connect(Network& net, std::string_view host, std::uint16_t port, io::cancel_token stop) {
+  return detail::connect_by_own_names(net, host, port, stop);
+}
+template <network Network>
+task<typename Network::stream_type> connect(Network& net, std::string_view host,
+                                            std::uint16_t port) {
+  return detail::never_stopped(detail::connect_by_own_names(net, host, port, {}));
 }
 
 } // namespace vtr::net

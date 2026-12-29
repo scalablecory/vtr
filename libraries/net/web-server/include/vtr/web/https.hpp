@@ -1,13 +1,19 @@
-// web::serve over https (decision 0261, C), with a certificate that the server makes itself:
+// web::serve over https (decision 0261, C), with a certificate that an authority signed, or with
+// one that the server makes itself:
 //
+//   web::serve<shop_api>(net, shop, web::https{
+//       .credentials = web::from_files("fullchain.pem", "privkey.pem")});
 //   web::serve<lamp_api>(net, home, web::https{});
 //   web::serve<lamp_api>(net, home, web::https{.credentials = web::kept_in("house.key")});
 //
-// Nobody has signed such a certificate, so a browser warns, and asks whether to go on. The
-// server prints the certificate's fingerprint, and in a second line its beginning and its end as
-// a browser shows them, for a person to compare. A program trusts the server with
-// tls::connect's and web::client's option `exactly`, which takes the first line's text as it is
-// printed, from "SHA-256" on.
+// The first is for a server that strangers come to: vtr/web/from_files.hpp says what it does with
+// the two files. The others are for a home, where nobody has a name that an authority signs for.
+//
+// Nobody has signed the server's own certificate, so a browser warns, and asks whether to go on.
+// The server prints the certificate's fingerprint, and in a second line its beginning and its end
+// as a browser shows them, for a person to compare. A program trusts the server with tls::connect's
+// and web::client's option `exactly`, which takes the first line's text as it is printed, from
+// "SHA-256" on.
 //
 // Without `credentials` each start makes a new key, and the browser asks again. With
 // `web::kept_in` (vtr/web/kept_in.hpp) the server stays the same one: its key and certificate
@@ -55,10 +61,12 @@
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web/cores_error.hpp>
+#include <vtr/web/detail/given_identity.hpp>
 #include <vtr/web/detail/kept_file.hpp>
 #include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/own_identity.hpp>
 #include <vtr/web/detail/wiped.hpp>
+#include <vtr/web/from_files.hpp> // IWYU pragma: export
 #include <vtr/web/https_error.hpp>
 #include <vtr/web/kept_identity.hpp>
 #include <vtr/web/kept_in.hpp> // IWYU pragma: export
@@ -69,17 +77,24 @@ namespace vtr::web {
 namespace detail {
 template <class Kept>
 class secure_end;
+template <class Given>
+class given_end;
+// Whether an authority signed them (vtr/web/from_files.hpp).
+template <class Credentials>
+inline constexpr bool are_given = std::same_as<Credentials, credentials_in_files> ||
+                                  std::same_as<Credentials, credentials_in_text>;
 } // namespace detail
 
 // The option.
 template <class Kept = kept_nowhere>
 struct https {
-  static_assert(
-      detail::can_keep<Kept, kept_identity>,
-      "web::https: credentials is web::kept_in(\"house.key\"), or web::kept_in(place) with "
-      "a place of kept::value<web::kept_identity>");
+  static_assert(detail::can_keep<Kept, kept_identity> || detail::are_given<Kept>,
+                "web::https: credentials is web::from_files(\"fullchain.pem\", \"privkey.pem\"), "
+                "web::kept_in(\"house.key\"), or web::kept_in(place) with a place of "
+                "kept::value<web::kept_identity>");
   using serve_option = void;
-  using secured_by = detail::secure_end<Kept>;
+  using secured_by = std::conditional_t<detail::are_given<Kept>, detail::given_end<Kept>,
+                                        detail::secure_end<Kept>>;
   Kept credentials = {};
 };
 https() -> https<kept_nowhere>;
@@ -154,7 +169,9 @@ class secure_line {
 public:
   using state_type = tls::stream_state<server_type, first_look<Below>>;
 
-  secure_line(crypto::hmac_drbg& chance, const own_identity& who, crypto::cpu_features cpu,
+  // `who` is an own_identity or a given_identity, which outlives it.
+  template <class Identity>
+  secure_line(crypto::hmac_drbg& chance, const Identity& who, crypto::cpu_features cpu,
               Below below) noexcept
       : server_({.random = chance,
                  .clock = tls::clock_ref(clock_),
@@ -218,13 +235,62 @@ struct identity_in_file {
   }
 };
 
-// What a server with web::https has beside one without: who it is, and how a connection begins.
-template <class Kept>
-class secure_end {
+// How a connection begins on a server with web::https, whoever that is.
+class secure_lines {
 public:
   static constexpr std::string_view scheme = "https";
   // For a client that speaks plain HTTP; empty when there is no buffer.
   static vtr::lease told_of_https(buffer_pool& from) noexcept { return https_reply(from); }
+
+protected:
+  // Throws: io_failure (https_error::no_random_numbers).
+  template <class Network>
+  void take_chance(Network& net) {
+    auto made = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(net.entropy())});
+    if (!made)
+      raise<io_failure>(https_error::no_random_numbers);
+    chance_.emplace(std::move(*made));
+  }
+  template <class Network>
+  void look_at_processor(Network& net) noexcept {
+    if constexpr (requires { net.crypto_features(); })
+      cpu_ = net.crypto_features();
+  }
+  template <class Network, class Tell>
+  void look_at_processor(Network& net, Tell& tell) noexcept {
+    look_at_processor(net);
+    if constexpr (!requires { net.crypto_features(); })
+      tell(slow_line);
+  }
+  // Seconds since 1970, where the network knows them.
+  template <class Network>
+  static std::optional<std::int64_t> time_of(Network& net) noexcept {
+    if constexpr (knows_time<Network>)
+      return static_cast<std::int64_t>(net.wall_clock().unix_ms() / 1000);
+    else
+      return {};
+  }
+  // One connection's TLS. Throws: out_of_space; `below` is closed then.
+  template <class Identity, io::converted_stream Stream>
+  line_owner<Stream> open_as(const Identity& who, Stream below) {
+    using line_type = secure_line<Stream>;
+    // The pages come in powers of two.
+    static_assert(sizeof(line_type) <= 65536, "a secure connection no longer fits 64 KiB");
+    void* const room = alloc::pages::allocate(sizeof(line_type), alignof(line_type));
+    if (room == nullptr)
+      raise<out_of_space>(errc::no_buffer_space);
+    return line_owner<Stream>(::new (room) line_type(*chance_, who, cpu_, std::move(below)));
+  }
+
+private:
+  std::optional<crypto::hmac_drbg> chance_; // of all connections
+  crypto::cpu_features cpu_;                // none until the network was asked
+};
+
+// What a server with web::https has beside one without: who it is.
+template <class Kept>
+class secure_end : public secure_lines {
+public:
   // The option outlives it: both lie in the frame that serves.
   explicit secure_end(const https<Kept>& option) noexcept : kept_(option.credentials) {}
 
@@ -232,13 +298,8 @@ public:
   // Throws: https_error; what the place throws.
   template <class Network, class Tell>
   task<void> begin(Network& net, std::span<const std::string_view> names, Tell tell) {
-    auto made = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(net.entropy())});
-    if (!made)
-      raise<io_failure>(https_error::no_random_numbers);
-    chance_.emplace(std::move(*made));
-    std::optional<std::int64_t> now;
-    if constexpr (knows_time<Network>)
-      now = static_cast<std::int64_t>(net.wall_clock().unix_ms() / 1000);
+    take_chance(net);
+    const std::optional<std::int64_t> now = time_of(net);
     if constexpr (std::same_as<Kept, kept_in_file>) {
       identity_in_file one{&who_, names, now, random::entropy_ref(net.entropy())};
       kept_file<identity_in_file, Network, Tell> file(net, kept_.path.view(), one, tell);
@@ -250,10 +311,7 @@ public:
     }
     tell(certificate_line(who_.certificate()).view());
     tell(compare_line(who_.certificate()).view());
-    if constexpr (requires { net.crypto_features(); })
-      cpu_ = net.crypto_features();
-    else
-      tell(slow_line);
+    look_at_processor(net, tell);
     co_return;
   }
 
@@ -274,27 +332,17 @@ public:
     const bool there = co_await all.identity.get(net.loop(), stop, net.core().stop(), make);
     if (!there || made_here)
       co_return there;
-    auto made = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(net.entropy())});
-    if (!made)
-      raise<io_failure>(https_error::no_random_numbers);
-    chance_.emplace(std::move(*made));
+    take_chance(net);
     if (!who_.take(all.identity.secret(), names, {})) // looked at already for the time of day
       raise<invalid_argument>(cores_error::not_alike);
-    if constexpr (requires { net.crypto_features(); })
-      cpu_ = net.crypto_features();
+    look_at_processor(net);
     co_return true;
   }
 
-  // One connection's TLS. Throws: out_of_space; `below` is closed then.
+  // As open_as.
   template <io::converted_stream Stream>
   line_owner<Stream> open(Stream below) {
-    using line_type = secure_line<Stream>;
-    // The pages come in powers of two.
-    static_assert(sizeof(line_type) <= 65536, "a secure connection no longer fits 64 KiB");
-    void* const room = alloc::pages::allocate(sizeof(line_type), alignof(line_type));
-    if (room == nullptr)
-      raise<out_of_space>(errc::no_buffer_space);
-    return line_owner<Stream>(::new (room) line_type(*chance_, who_, cpu_, std::move(below)));
+    return open_as(who_, std::move(below));
   }
 
 private:
@@ -322,9 +370,108 @@ private:
   }
 
   const Kept& kept_;
-  std::optional<crypto::hmac_drbg> chance_; // of all connections
   own_identity who_;
-  crypto::cpu_features cpu_; // none until `begin` asks the network
+};
+
+// The same with web::from_files or web::from_pem.
+template <class Given>
+class given_end : public secure_lines {
+public:
+  // The option outlives it.
+  explicit given_end(const https<Given>& option) noexcept : given_(option.credentials) {}
+
+  // Reads who the server is. `tell` takes a line for the program's user. Throws: https_error,
+  // after a line that says what is wrong with which file; out_of_space.
+  template <class Network, class Tell>
+  task<void> begin(Network& net, std::span<const std::string_view> names, Tell tell) {
+    take_chance(net);
+    take(net, names, tell, own_);
+    look_at_processor(net, tell);
+    co_return;
+  }
+
+  // What the servers of all cores have together (detail/many_cores.hpp): both, so that the files
+  // are read once, and no core has another certificate than the others.
+  struct for_all {
+    made_once<given_identity> identity;
+  };
+  // As `begin`, where the first core that comes reads them, for all. False when the stop came
+  // before. `all` outlives the connections.
+  template <class Network, class Tell>
+  task<bool> begin_on_many(Network& net, for_all& all, std::span<const std::string_view> names,
+                           io::cancel_token stop, Tell tell) {
+    const auto make = [&](given_identity& out) { return take_for_all(net, names, tell, out); };
+    const bool there = co_await all.identity.get(net.loop(), stop, net.core().stop(), make);
+    if (!there)
+      co_return false;
+    who_ = &all.identity.secret();
+    take_chance(net);
+    look_at_processor(net);
+    co_return true;
+  }
+
+  // As open_as.
+  template <io::converted_stream Stream>
+  line_owner<Stream> open(Stream below) {
+    return open_as(*who_, std::move(below));
+  }
+
+private:
+  template <class Network, class Tell>
+  task<void> take_for_all(Network& net, std::span<const std::string_view> names, Tell tell,
+                          given_identity& out) {
+    take(net, names, tell, out);
+    if constexpr (!requires { net.crypto_features(); })
+      tell(slow_line);
+    co_return;
+  }
+  // Throws: as `begin`.
+  template <class Network, class Tell>
+  void take(Network& net, std::span<const std::string_view> names, Tell& tell,
+            given_identity& out) {
+    const line_taker tells{&tell, [](void* self, std::string_view text) noexcept {
+                             (*static_cast<Tell*>(self))(text);
+                           }};
+    if constexpr (std::same_as<Given, credentials_in_files>) {
+      static_assert(keeps_secrets<Network>,
+                    "web::from_files: this network's machine has no files. Give it the texts: "
+                    "web::from_pem(chain, key)");
+      const file_texts room;
+      const std::string_view chain = given_.chain.view(), key = given_.key.view();
+      const std::string_view chain_text =
+          read(net, chain, room.chain(), "the server's certificate", false, tells);
+      const std::string_view key_text =
+          read(net, key, room.key(), "the server's private key", true, tells);
+      out.take({chain, chain_text}, {key, key_text}, names, time_of(net), tells);
+    } else {
+      out.take({"the certificate's text", given_.chain}, {"the key's text", given_.key}, names,
+               time_of(net), tells);
+    }
+  }
+  // The text of a file, in `room`. One that is `secret` nobody else may read or change. Throws: as
+  // `begin`.
+  template <class Network>
+  static std::string_view read(Network& net, std::string_view path, std::span<std::byte> room,
+                               std::string_view what, bool secret, line_taker tell) {
+    decltype(net.read_secret(path, room)) found;
+    file_fault fault = file_fault::missing;
+    try {
+      found = net.read_secret(path, room);
+    } catch (const io_failure& e) {
+      fault = fault_of(e);
+    }
+    if (!found)
+      raise_unusable(fault, path, what, tell);
+    if (secret && (found->others_can_read || found->others_can_write))
+      raise_open_key(path, found->others_can_read, found->others_can_write, found->mend, tell);
+    if (found->size == room.size())
+      raise_unusable(file_fault::too_large, path, what, tell);
+    return {reinterpret_cast<const char*>(room.data()), found->size};
+  }
+
+  const Given& given_;
+  given_identity own_; // of a program on one core
+  const given_identity* who_ = &own_;
 };
 
 } // namespace detail

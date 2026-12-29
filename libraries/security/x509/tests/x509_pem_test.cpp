@@ -1,6 +1,6 @@
 // read_pem on what people download and edit: line ends, text around the blocks, several
 // certificates, keys, half a file; each refusal with its line and its sentence. And
-// certificate_list and certificate::dns_names.
+// read_pem_chain, certificate_list and certificate::dns_names.
 #include "support.hpp"
 #include <algorithm>
 #include <memory>
@@ -11,6 +11,7 @@
 #include <vector>
 #include <vtr/testing/testing.hpp>
 #include <vtr/x509/pem.hpp>
+#include <vtr/x509/pem_chain.hpp>
 
 using namespace vtr;
 using namespace vtr::x509;
@@ -19,30 +20,8 @@ using why = pem_refusal;
 
 namespace {
 
-std::string base64(bytes in) {
-  constexpr std::string_view digits =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  std::string out;
-  for (std::size_t i = 0; i < in.size(); i += 3) {
-    unsigned three = 0;
-    for (std::size_t j = 0; j < 3; ++j)
-      three = (three << 8) | (i + j < in.size() ? std::to_integer<unsigned>(in[i + j]) : 0);
-    for (std::size_t j = 0; j < 4; ++j)
-      out += i + j > in.size() ? '=' : digits[(three >> (18 - 6 * j)) & 63];
-  }
-  return out;
-}
-
-// A block as OpenSSL writes it: 64 characters a line.
 std::string block(bytes der, std::string_view eol = "\n", std::string_view indent = "") {
-  const std::string text = base64(der);
-  std::string out;
-  const auto line = [&](std::string_view s) { ((out += indent) += s) += eol; };
-  line("-----BEGIN CERTIFICATE-----");
-  for (std::size_t i = 0; i < text.size(); i += 64)
-    line(std::string_view(text).substr(i, 64));
-  line("-----END CERTIFICATE-----");
-  return out;
+  return x509::testing::pem_block("CERTIFICATE", der, eol, indent);
 }
 
 std::string leaf() { return block(der_of("leaf")); }
@@ -334,10 +313,62 @@ TEST_CASE("dns_names gives the DNS names of a certificate, in order, and nothing
 
 TEST_CASE("each refusal has a sentence of its own") {
   std::vector<std::string_view> seen;
-  for (int i = 0; i <= static_cast<int>(why::too_many); ++i) {
+  for (int i = 0; describe({static_cast<why>(i)}) != "unknown"; ++i) {
     const auto text = describe({static_cast<why>(i)});
     CHECK(text.size() > 20);
     CHECK(!std::ranges::contains(seen, text));
     seen.push_back(text);
   }
+  CHECK(seen.size() > static_cast<std::size_t>(why::no_chain_room));
+}
+
+namespace {
+
+// read_pem_chain into room of exactly these sizes, so that ASan sees a write past them.
+struct chain_read {
+  chain_read(std::string_view text, std::size_t room_size, std::size_t most)
+      : room(new std::byte[room_size]), places(most) {
+    const std::unique_ptr<char[]> exact(new char[text.size()]);
+    std::ranges::copy(text, exact.get());
+    got = read_pem_chain({exact.get(), text.size()}, {room.get(), room_size}, places);
+  }
+  bool holds(std::initializer_list<const char*> names) const {
+    if (!got || *got != names.size())
+      return false;
+    std::size_t i = 0;
+    for (const char* name : names)
+      if (!std::ranges::equal(places[i++], der_of(name)))
+        return false;
+    return true;
+  }
+  std::unique_ptr<std::byte[]> room;
+  std::vector<bytes> places;
+  std::expected<std::size_t, pem_error> got = 0;
+};
+
+} // namespace
+
+TEST_CASE("a chain is read into the caller's room, in the order of the file") {
+  const std::string both = leaf() + block(der_of("ica"));
+  const std::size_t size = der_of("leaf").size() + der_of("ica").size();
+  CHECK(chain_read(both, size, 2).holds({"leaf", "ica"}));
+  CHECK(chain_read("\xef\xbb\xbf" + key + both, size + 9, 5).holds({"leaf", "ica"}));
+  // What read_pem refuses, with its line.
+  const auto refusal = [&](std::string_view text) { return chain_read(text, 9000, 8).got.error(); };
+  CHECK(refusal(key) == pem_error{why::private_key, 1});
+  CHECK(refusal("a\n" + both.substr(0, 400)) == pem_error{why::cut_off, 2});
+  CHECK(refusal(der::as_chars(der_of("leaf"))).why == why::binary);
+  CHECK(refusal(block(der_of("ica_unknown_critical"))) ==
+        pem_error{why::not_accepted, 1, error::unknown_critical_extension});
+}
+
+TEST_CASE("a chain that does not fit is refused, at the certificate that is too much") {
+  const std::string first = leaf(), both = first + block(der_of("ica"));
+  const std::size_t size = der_of("leaf").size() + der_of("ica").size();
+  const auto second = 1 + static_cast<std::size_t>(std::ranges::count(first, '\n'));
+  const chain_read short_room(both, size - 1, 2), short_list(both, size, 1);
+  REQUIRE(!short_room.got);
+  CHECK(short_room.got.error() == pem_error{why::no_chain_room, second});
+  REQUIRE(!short_list.got);
+  CHECK(short_list.got.error() == pem_error{why::no_chain_room, second});
 }

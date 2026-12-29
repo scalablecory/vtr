@@ -23,6 +23,7 @@ constexpr auto& subject_alt_name = oid_bytes_v<0x55, 0x1d, 0x11>;
 constexpr auto& basic_constraints = oid_bytes_v<0x55, 0x1d, 0x13>;
 constexpr auto& authority_key_id = oid_bytes_v<0x55, 0x1d, 0x23>;
 constexpr auto& ext_key_usage = oid_bytes_v<0x55, 0x1d, 0x25>;
+constexpr auto& p256 = oid_bytes_v<0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7>;
 constexpr auto& server_auth = oid_bytes_v<0x2b, 6, 1, 5, 5, 7, 3, 1>;
 
 // Writes `tag { content() }`.
@@ -135,23 +136,54 @@ std::vector<std::byte> to_be_signed(const contents& in, std::span<const std::byt
   return room;
 }
 
+// A block as openssl writes it (RFC 7468).
+std::string pem(std::string_view label, std::span<const std::byte> bytes) {
+  constexpr std::string_view digits =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out = "-----BEGIN " + std::string(label) + "-----";
+  for (std::size_t i = 0; i < bytes.size(); i += 3) {
+    if (i % 48 == 0) // 64 characters
+      out += '\n';
+    unsigned three = 0;
+    for (std::size_t j = 0; j < 3; ++j)
+      three = three << 8 | (i + j < bytes.size() ? std::to_integer<unsigned>(bytes[i + j]) : 0);
+    for (std::size_t j = 0; j < 4; ++j)
+      out += i + j > bytes.size() ? '=' : digits[three >> (18 - 6 * j) & 63];
+  }
+  return out + "\n-----END " + std::string(label) + "-----\n";
+}
+
 // 1950 to 9999: what RFC 5280 can write.
 constexpr der::seconds always_from = der::days_from_civil(1950, 1, 1) * 86400;
 constexpr der::seconds always_to = der::days_from_civil(9999, 12, 31) * 86400;
 
 } // namespace
 
-test_authority::signer test_authority::new_key() {
+test_authority::secret test_authority::new_key() {
   while (true) {
-    std::array<std::byte, 32> secret;
-    (void)chance_.fill(secret);
-    if (auto key = signer::from_private(secret))
-      return *std::move(key);
+    secret key;
+    (void)chance_.fill(key);
+    if (signer::from_private(key))
+      return key;
   }
 }
 
+certificate_files test_authority::files_for(std::string_view host, der::seconds from,
+                                            der::seconds to) {
+  std::array<std::byte, 128> room;
+  der::writer key(room);
+  inside(key, der::tag::sequence, [&] { // RFC 5915
+    key.integer(1);
+    key.octets(server_secret_);
+    inside(key, der::tag::context_constructed(0), [&] { key.oid(p256); });
+  });
+  return {.chain = pem("CERTIFICATE", issue(host, from, to)) + pem("CERTIFICATE", root_),
+          .key = pem("EC PRIVATE KEY", key.written())};
+}
+
 test_authority::test_authority(std::uint64_t seed, std::string_view name)
-    : chance_(seed), name_(name), key_(new_key()), server_key_(new_key()) {
+    : chance_(seed), name_(name), key_(*signer::from_private(new_key())), server_secret_(new_key()),
+      server_key_(*signer::from_private(server_secret_)) {
   root_ = sign(to_be_signed({.issuer = name_,
                              .subject = name_,
                              .issuer_key = key_,
