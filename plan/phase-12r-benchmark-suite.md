@@ -386,20 +386,35 @@ for each core. For the owner: point it at any server and read the table.
       is good; memcached, then PostgreSQL, stopped in the middle; the statements' texts
       and that each is prepared, from PostgreSQL's log. The contract is frozen as version
       1 since the first server passed.
+- [x] A server that was not built from the sources that are there is refused (`built.py`):
+      a mutation run leaves one with a planted fault behind.
+  - [ ] The load tool and the baseline command ask it too, before they start a server.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
   - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
         with it, and HTTP/3 with MsQuic (2026-12-28), with the round trips to PostgreSQL that
         the contract allows. `servers/build.py` builds it with the SDK of Windows, so WSL
         needs no SDK.
-  - [ ] On Windows: built, not run. A program in WSL does not reach 127.0.0.1 of Windows, so
-        the conformance test needs a way there.
+  - [x] On Windows: passes both parts of the conformance test over all five ways, HTTP/3
+        with the MsQuic that .NET brings (2026-12-29). A program in WSL does not reach
+        127.0.0.1 of Windows, so `beside.py` and `servers/beside/` carry the connections
+        over standard input and output, for answers and never for load. They hold the
+        server on the processors that it was given by a job object, which MsQuic's threads
+        leave otherwise.
+  - [ ] On Windows its key is in a file of the user's profile
+        (`%APPDATA%\Microsoft\Crypto\Keys`) while it runs, since Windows' TLS takes none
+        that is only in memory. `beside.exe` removes what a killed one left; whatever
+        starts the server for load does so too.
+  - [ ] Not checked on Windows: that nothing else is written into the user's profile.
   - [ ] Its counters have no number of open connections, nor of requests that waited for a
         connection to memcached: neither client tells it.
 - [ ] The server on Tokio, for Windows and Linux.
   - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
         with it, and HTTP/3 (2026-12-28), with the round trips to PostgreSQL that the
         contract allows.
-  - [ ] On Windows: not built.
+  - [x] On Windows: passes the same as on Linux (2026-12-29), built by the nightly that is
+        there.
+  - [ ] That is 1.96, and Linux has 1.101: the page says so, or the owner is asked for the
+        same version before the two are compared.
 - [x] The conformance test over each version of HTTP, by a private curl that shares no code
       with any server, vtr's own included. It holds back what the databases answer, to
       count round trips and to let clients leave in the middle of a call. Without that
