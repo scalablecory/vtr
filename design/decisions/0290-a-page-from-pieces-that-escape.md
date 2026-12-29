@@ -101,6 +101,25 @@ template.
   `web::html` is. A page that is cut off is never sent as a whole one.
 - **9. A header of its own** (`web/page.hpp`): a program without it has none of it.
 
+What the build added or did otherwise, and why:
+
+- **Item 5 otherwise.** A segment that is `..`, `.` or empty is written as `.`, the folder
+  that it stands in, and not left out: with an empty first word `/{a}/{b}` would be `//b`,
+  whose `b` is a site. Two values, or a value and dots alone, in one segment do not
+  compile, since together they can be `..`.
+- **Items 3 and 4, more names.** The addresses are all attributes that HTML's index gives
+  as a URL and those of older pages and of SVG; the boolean ones are the index's.
+- **An address** may be relative, `http:`, `https:`, or `mailto:` behind its `?`. With a
+  value in it, it has no space, no `\`, no unfinished `%`, and no `&` before its `?`: a
+  browser reads such an address otherwise than it stands.
+- **Item 6, more.** A `<title>` and a `<textarea>` begin and end in one piece. HTML that a
+  browser would mend does not compile. A tag with `http-equiv`, or an SVG animation, takes
+  no value: a browser takes orders from it.
+- **Fractions** do not compile; the program chooses the places (`charconv::fixed`).
+- **A page that is not returned** is taken out of the response, so a handler can begin one
+  and still answer 404. `finish()` ends one where nothing is returned, as in an error
+  handler.
+
 What a person writes wrongly, and what becomes of it:
 
 | Written | What happens |

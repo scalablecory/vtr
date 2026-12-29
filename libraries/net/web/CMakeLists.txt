@@ -3,8 +3,9 @@ project(vtr-web VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME web KIND portable DEPS core allocators arena uri http dns throw-trace ntp timebase charconv
+  members
   SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp src/wall_clock.cpp
-  src/time_page.cpp)
+  src/time_page.cpp src/page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
 # The matcher by itself; tests/freestanding/web_match.cpp runs its cases in an image.
 vtr_test(NAME web_match_test SOURCES tests/web_match_test.cpp DEPS web random)
@@ -29,6 +30,16 @@ vtr_test(NAME web_large_table_test SOURCES tests/web_large_table_test.cpp DEPS w
 vtr_test(NAME web_table_steps_test SOURCES tests/web_table_steps_test.cpp DEPS web)
 vtr_test(NAME web_heads_test SOURCES tests/web_heads_test.cpp DEPS web)
 vtr_test(NAME web_created_test SOURCES tests/web_created_test.cpp DEPS web)
+# Pages made from pieces: what the compiler reads, what is written, and what a browser finds.
+vtr_test(NAME web_page_pieces_test SOURCES tests/web_page_pieces_test.cpp DEPS web)
+vtr_test(NAME web_page_test SOURCES tests/web_page_test.cpp tests/web_page_refused.cpp DEPS web)
+vtr_example(NAME web_page_browser SOURCES tests/web_page_browser.cpp DEPS web pools random)
+if(TARGET web_page_browser AND VTR_BUILD_TESTS AND NOT WIN32)
+  add_test(NAME web_page_browser_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_page_browser.py $<TARGET_FILE:web_page_browser>)
+  set_tests_properties(web_page_browser_test PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77
+    LABELS "build-target:web_page_browser")
+endif()
 vtr_test(NAME web_event_format_test SOURCES tests/web_event_format_test.cpp DEPS web)
 vtr_test(NAME web_wall_clock_test SOURCES tests/web_wall_clock_test.cpp DEPS web)
 vtr_test(NAME web_time_page_test SOURCES tests/web_time_page_test.cpp DEPS web)
@@ -68,6 +79,8 @@ vtr_example(NAME web_lamps_test SOURCES examples/web_lamps_test.cpp examples/lam
   DEPS web web-json OUTPUT examples/web_lamps_test.out)
 vtr_example(NAME web_accounts SOURCES examples/web_accounts.cpp DEPS web web-json crypto
   OUTPUT examples/web_accounts.out)
+vtr_example(NAME web_guest_book SOURCES examples/web_guest_book.cpp DEPS web web-json
+  OUTPUT examples/web_guest_book.out)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web
   OUTPUT examples/web_example.out FOOTPRINT web)
 # Pay-for-use: the example's table has no predicate and no coroutine route, and its state no
@@ -87,8 +100,8 @@ if(TARGET web_example AND VTR_BUILD_TESTS)
     --forbid "write_error_page" --forbid "failure_response" --forbid "__wrap___cxa_"
     --forbid "throw_trace" --forbid "vtr::ntp::" --forbid "wall_clock" --forbid "format_status"
     --forbid "time_status_page" --forbid "write_unavailable" --forbid "event_writer"
-    --forbid "start_events" --forbid "event_index" --forbid "start_watch"
-    --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond|error_page|wall_clock|time_page)")
+    --forbid "start_events" --forbid "event_index" --forbid "start_watch" --forbid "web::page"
+    --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond|error_page|wall_clock|time_page|page)")
   set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"
     TIMEOUT 60)
 endif()
@@ -99,6 +112,7 @@ if(TARGET http_hello AND VTR_BUILD_TESTS)
     TIMEOUT 60)
 endif()
 vtr_benchmark(NAME web_bench SOURCES benchmarks/web_bench.cpp DEPS web)
+vtr_benchmark(NAME web_page_bench SOURCES benchmarks/web_page_bench.cpp DEPS web)
 vtr_fuzz(NAME web_match_fuzz SOURCES fuzz/match_fuzz.cpp DEPS web CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 # Negotiation through the router against fuzz/accept_reference.hpp, which
 # web_accept_reference_test checks by hand.
@@ -153,6 +167,28 @@ if(VTR_COMPILE_TESTS)
     if(NOT n EQUAL 0)
       set_tests_properties(web_version_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a handler names no HTTP version")
+    endif()
+  endforeach()
+  # A page's piece that would let a value do more than be shown, and what the compiler says.
+  set(web_page_refused_expect "compiles"
+    "the struct has no member `.massage.`. It has: id, message, read, weight, origin"
+    "`.url.` could choose the site" "`.id.` stands in an attribute that is a script"
+    "`.id.` needs a struct with a member of this name" "of it is in the piece"
+    "the bool `.read.` stands where a word is shown" "`.message.` has to be a bool"
+    "how many places of `.weight.` are shown" "`.origin.` is neither"
+    "values are given as a plain struct" "a piece ends between tags" "`.read.` stands in a tag"
+    "`.message.` needs quotes" "deleted" "constant expression|no matching")
+  list(LENGTH web_page_refused_expect web_page_refused_cases)
+  math(EXPR web_page_refused_last "${web_page_refused_cases} - 1")
+  foreach(n RANGE ${web_page_refused_last})
+    add_test(NAME web_page_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} ${web_version_includes} -I${VTR_ROOT}/libraries/core/members/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_page_refused.cpp)
+    set_tests_properties(web_page_refused_${n} PROPERTIES LABELS "build-target:web_test"
+      TIMEOUT 60)
+    if(NOT n EQUAL 0)
+      list(GET web_page_refused_expect ${n} expect)
+      set_tests_properties(web_page_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
     endif()
   endforeach()
   # What a filter passes comes from nowhere else, and no route of its group is without it.

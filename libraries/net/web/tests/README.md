@@ -51,6 +51,18 @@ What each test covers, the evidence behind the README's Verification.
   every delimiter), none for an empty location, a 500 for each kind of byte no
   URI-reference holds (CR LF, space, control, raw non-ASCII, a cut or non-hex escape, '"',
   '<', '\') and for no room, a body type's 500 (5 cases).
+- `web_page_pieces_test`: a page's pieces as the compiler reads them: a name's place
+  between tags, in attributes and in addresses, each kind of place that is refused, HTML
+  that a browser would mend, braces, where a piece may end, and the compiler's sentence
+  (14 cases). `web_page_refused_*` has the compiler say fifteen of them.
+- `web_page_test`: what is written for a text, a number and a bool at each place, words
+  that would lead to another folder or site, a layout; a page as a handler's result, one
+  that is given up, one that finds no buffer, and misuse (12 cases).
+- `web_page_browser_test`: 4,000 pieces drawn at random from tags, attributes, addresses
+  and fragments of them (`web_page_browser.cpp`), each written with a harmless value and
+  with a hostile one. A headless browser reads both, and finds the same tags, attributes
+  and addresses, with the value itself in its place. It is first shown eight pages that
+  escape too little, and has to find them out. Skipped without a browser.
 - `web_event_format_test`: the event stream's lines (data split at LF, CR and CRLF, a
   name and an id, an empty id), a name or id that would start a line refused before a
   byte is written, a buffer one short, comments and `retry` (7 cases).

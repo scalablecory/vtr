@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>What a browser reads in pages made from pieces</title>
+<script type="module">
+// Every page of pieces.json (web_page_browser.cpp) is read twice, with a harmless value and with
+// a hostile one: a browser must find the same tags, the same attributes and the same addresses,
+// and in each place the value itself.
+import { report } from "/_test/page.js";
+
+const calm = "zqz", base = "https://shop.example/a/b/c";
+const addresses = new Set(["action", "cite", "data", "formaction", "href", "poster", "src", "xlink:href"]);
+const text = (hex) => new TextDecoder().decode(Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16)));
+const read = (html) => new DOMParser().parseFromString(html, "text/html");
+// A text at the edge of a table or of <head> is moved or dropped by its spaces: only its words count.
+const words = (node) => node.textContent.replace(/\s+/g, "");
+
+// The elements in their order, those of a <template> too.
+const elements = (node) => [...node.children].flatMap((e) =>
+  [e, ...elements(e), ...e.content ? elements(e.content) : []]);
+
+// What is other in an address: null when only its words are.
+function address_fault(was, is, value) {
+  let a, b;
+  try {
+    a = new URL(was, base);
+  } catch {
+    return null; // the program's own fault, whatever the value is
+  }
+  try {
+    b = new URL(is, base);
+  } catch {
+    return "no address any more";
+  }
+  for (const part of ["protocol", "username", "password", "host"])
+    if (a[part] !== b[part]) return `another ${part}`;
+  const filled = (part) => decodeURIComponent(part).replaceAll(calm, value);
+  try {
+    if (filled(a.search) !== decodeURIComponent(b.search)) return "another query";
+    if (filled(a.hash) !== decodeURIComponent(b.hash)) return "another fragment";
+    const from = a.pathname.split("/"), to = b.pathname.split("/");
+    // A word of dots, or none, is the folder itself, whose name a browser leaves out.
+    const gone = from.filter((s) => !(["", ".", ".."].includes(value) && s === calm));
+    const same = (list) => list.length === to.length && list.every((s, i) => filled(s) === decodeURIComponent(to[i]));
+    if (!same(from) && !same(gone) && !same([...gone, ""])) return "another path";
+  } catch {
+    return null; // a % of the program's own that begins nothing
+  }
+  return null;
+}
+
+// What a browser finds in `wild` that is not in `was`, but for the value; null when nothing is.
+function fault_of(was, wild, value) {
+  const a = read(was), b = read(wild), from = elements(a), to = elements(b);
+  const names = (list) => list.map((e) => e.nodeName).join(" ");
+  if (names(from) !== names(to)) return `tags: ${names(from)} | ${names(to)}`;
+  for (const [i, e] of from.entries()) {
+    const other = to[i], attributes = [...e.attributes].map((x) => x.name);
+    if (attributes.join() !== [...other.attributes].map((x) => x.name).join()) return `the attributes of ${e.nodeName}`;
+    for (const name of attributes) {
+      const x = e.getAttribute(name), y = other.getAttribute(name);
+      const why = addresses.has(name) ? address_fault(x, y, value) : x.replaceAll(calm, value) === y ? null : `the value of ${name}`;
+      if (why) return `${why}: ${JSON.stringify(x)} | ${JSON.stringify(y)}`;
+    }
+  }
+  if (words(a).replaceAll(calm, value.replace(/\s+/g, "")) !== words(b)) return `the text: ${words(a)} | ${words(b)}`;
+  return null;
+}
+
+// It finds what a page that escapes nothing would let through.
+const planted = [
+  ["<p>zqz</p>", "<p><b>x</b></p>", "<b>x</b>"],
+  ["<p title=\"zqz\">", "<p title=\"a\" id=\"b\">", "a\" id=\"b"],
+  ["<p title=\"zqz\">", "<p title=\"&amp;amp;\">", "&"],
+  ["<p>zqz", "<p>&amp;lt;", "<"],
+  ["<a href=\"zqz\">", "<a href=\"javascript:f()\">", "javascript:f()"],
+  ["<a href=\"/zqz\">", "<a href=\"//evil.example\">", "/evil.example"],
+  ["<a href=\"/x/zqz\">", "<a href=\"/x/..\">", ".."],
+  ["<a href=\"?q=zqz\">", "<a href=\"?q=a#b\">", "a#b"],
+];
+const missed = planted.filter(([was, wild, value]) => fault_of(was, wild, value) === null);
+
+const pages = await (await fetch("/pieces.json")).json();
+const faults = pages.flatMap((page) => {
+  const { piece, value, calm: was, wild } = Object.fromEntries(Object.entries(page).map(([k, v]) => [k, text(v)]));
+  const why = fault_of(was, wild, value);
+  return why ? [`${JSON.stringify(piece)} with ${JSON.stringify(value)}\n  ${why}`] : [];
+});
+await report(missed.length === 0 && faults.length === 0 && pages.length > 0,
+  [`${pages.length} pages, ${faults.length} faults`, ...missed.map((m) => `not found: ${m[1]}`), ...faults.slice(0, 20)].join("\n"));
+</script>

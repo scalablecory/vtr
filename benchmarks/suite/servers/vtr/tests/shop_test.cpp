@@ -148,7 +148,16 @@ struct data {
     const auto it = changed.find(id);
     return it == changed.end() ? 100000 + id : it->second;
   }
+  std::vector<std::pair<std::int64_t, std::string>> fortunes{
+      {11, "<script>alert(\"it's\")</script>"}, {5, "a & b"}, {12, "フレームワーク"}, {2, "B"}};
   void knows_the_world() {
+    knows.on("select id, message from fortune", {{"id", int4}, {"message", text}},
+             [this](const auto&) {
+               reply out;
+               for (const auto& [id, message] : fortunes)
+                 out.rows.push_back({whole_number(id, 4), message});
+               return out;
+             });
     knows.on("select id, randomnumber from world where id = $1",
              {{"id", int4}, {"randomnumber", int4}}, [this](const auto& given) {
                const std::int64_t id = given.whole(0);
@@ -577,6 +586,27 @@ task<void> answers_the_tests(scene& at) { // without a token
   }
 }
 
+task<void> shows_the_fortunes(scene& at) {
+  const std::string before = "200 <!DOCTYPE html><html><head><title>Fortunes</title></head><body>"
+                             "<table><tr><th>id</th><th>message</th></tr>",
+                    behind = "</table></body></html>",
+                    added = "<tr><td>0</td><td>Additional fortune added at request time.</td></tr>";
+  CHECK_EQ(co_await at.get("/fortunes"),
+           before +
+               "<tr><td>11</td><td>&lt;script&gt;alert(&quot;it&#39;s&quot;)&lt;/script&gt;</td>"
+               "</tr>" +
+               added +
+               "<tr><td>2</td><td>B</td></tr><tr><td>5</td><td>a &amp; b</td></tr>"
+               "<tr><td>12</td><td>フレームワーク</td></tr>" +
+               behind);
+  CHECK_EQ(at.statements(), 1u);
+  at.kept.fortunes = {{7, "new"}}; // nothing is kept
+  CHECK_EQ(co_await at.get("/fortunes"),
+           before + added + "<tr><td>7</td><td>new</td></tr>" + behind);
+  at.kept.fortunes.clear();
+  CHECK_EQ(co_await at.get("/fortunes"), before + added + behind);
+}
+
 task<void> draws_from_all(scene& at) {
   std::vector<std::int64_t> ids;
   for (int i = 0; i < 10; ++i) {
@@ -860,6 +890,10 @@ TEST_CASE("shop: the tests of TechEmpower read and write as many rows as they ar
 TEST_CASE("shop: the rows of the tests are drawn from the whole table") {
   data has;
   with_shop(has, draws_from_all);
+}
+TEST_CASE("shop: the page of fortunes is sorted and escaped, and read anew each time") {
+  data has;
+  with_shop(has, shows_the_fortunes);
 }
 TEST_CASE("shop: a test of which one row fails is busy, and writes nothing") {
   data has;

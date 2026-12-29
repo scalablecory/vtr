@@ -239,6 +239,13 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/detail/refuse.hpp`: how its answer is written.
 - `include/vtr/web/html.hpp`: `html`, static HTML text as a handler result (text/html; a
   page with no buffer left for it is a 500; decision 0116 item 2).
+- `include/vtr/web/page.hpp`: `page`, HTML made from pieces as a handler result, with what
+  is put in escaped by its place (decision 0290); `src/page.cpp`: what it writes.
+- `include/vtr/web/detail/page_piece.hpp`: reads a piece while compiling: the place of
+  each name in it, and what is refused.
+- `include/vtr/web/detail/page_address.hpp`: the same for an address in a piece.
+- `include/vtr/web/detail/page_fault.hpp`: what is refused, and the compiler's sentences.
+- `include/vtr/web/detail/page_values.hpp`: the members of a struct that a piece names.
 - `include/vtr/web/script.hpp`: `script`, static JavaScript as a handler result
   (text/javascript, as `html`; decision 0116 amendment A1).
 - `include/vtr/web/style.hpp`: `style`, a static style sheet as a handler result (text/css,
@@ -463,6 +470,12 @@ in this component.
 - A filter guards the routes in its group and no others: a route for the same data that is
   written outside of the group is open. It compiles as long as its handler does not ask
   for what the filter passes.
+- A page (`page.hpp`) escapes for the browser, not for the page's scripts: a script that
+  puts an attribute's text into `innerHTML`, or a library that runs attributes of its own
+  as programs, takes a stranger's text for more than text.
+- A page has the response that it is written into to itself: a second page, or a body
+  written before it, panics. One that a handler does not return is taken out again, and so
+  is all that the handler wrote beside it.
 
 ## Not supported
 
@@ -472,6 +485,9 @@ in this component.
   HEAD takes it only spelled as written (an escaped spelling is answered 404).
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
+- HTML from a stranger in a page (a comment with bold words), a link to an address that a
+  stranger typed, and values in a page's scripts and styles.
+- A refusal's body as a page (`refusals.hpp`): it is written before there is a page.
 - Something that runs after a group's handlers.
 - A filter that redirects, to a page to sign in on say: it refuses with a 4xx or 5xx.
 - An events route behind a filter: a compile error. Its function takes the request's head
@@ -501,7 +517,10 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `web_refusals_test`, and `web-server`'s `web_server_refusals_test`).
 - Filters and `web::field` (26 cases of `web_filter_test`), and behind the servers of
   HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
-- Compile-time refusals: `web_refused_*`, `web_filter_refused_*`,
+- Pages: how a piece is read (14 cases of `web_page_pieces_test`), what is written for a
+  value and what becomes of a page (12 cases of `web_page_test`), and in a real browser
+  4,000 pieces drawn at random, each with a hostile value (`web_page_browser_test`).
+- Compile-time refusals: `web_refused_*`, `web_page_refused_*`, `web_filter_refused_*`,
   `web_filter_nobody_refused_*`, `web_version_refused_*`,
   `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference

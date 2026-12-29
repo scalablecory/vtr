@@ -20,6 +20,7 @@
 #include <vtr/postgres/database.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web/json.hpp>
+#include <vtr/web/page.hpp>
 #include <vtr/web/routes.hpp>
 
 #include "services.hpp"
@@ -133,8 +134,31 @@ inline web::handler_task<worlds> update(services& with, queries wanted, web::are
   co_return found;
 }
 
-using tests =
-    web::group<"", web::get<"/plaintext", plaintext>, web::get<"/json", hello>,
-               web::get<"/db", one>, web::get<"/queries", several>, web::get<"/updates", update>>;
+struct fortune {
+  std::int32_t id;
+  std::string_view message;
+};
+
+inline web::handler_task<web::page> fortunes(services& with, web::arena& arena,
+                                             http::response& answer) {
+  const auto kept = co_await with.database.all<fortune>(arena, "select id, message from fortune");
+  alloc::arena_std_vector<fortune> all(arena);
+  all.reserve(kept.size() + 1);
+  all.assign(kept.begin(), kept.end());
+  all.push_back({0, "Additional fortune added at request time."});
+  std::ranges::sort(all, {}, &fortune::message);
+
+  web::page out(answer);
+  out.add<"<!DOCTYPE html><html><head><title>Fortunes</title></head><body><table>"
+          "<tr><th>id</th><th>message</th></tr>">();
+  for (const fortune& each : all)
+    out.add<"<tr><td>{id}</td><td>{message}</td></tr>">(each);
+  out.add<"</table></body></html>">();
+  co_return out;
+}
+
+using tests = web::group<"", web::get<"/plaintext", plaintext>, web::get<"/json", hello>,
+                         web::get<"/db", one>, web::get<"/queries", several>,
+                         web::get<"/fortunes", fortunes>, web::get<"/updates", update>>;
 
 } // namespace shop::techempower
