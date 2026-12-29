@@ -64,10 +64,15 @@ costs that no trace asks for stay in 12k, 12j and 17.
         s and more. That fits one earlier run of ten, which answered 1,259 requests a
         second (5,283 datagrams dropped) without a stall made on purpose; it did not come
         again, so its cause is not shown.
-  - [ ] A QUIC server takes one datagram from its socket, does its work, and takes the
-        next. Emptying the socket first would have saved at most those 1,012 of 2,391, for
-        2 KiB of the program's memory each, and under steady overload it only moves the
-        queue. Not done for that reason; not measured.
+  - [x] A QUIC server takes what waits at its socket into memory of its own while it works,
+        every 0.1 ms of work, at most 8 MiB (`quic/detail/backlog.hpp`,
+        `io::waiting_datagram_socket`), and gives a full server's young handshakes half a
+        second. Of 40,000 connections that all close at once no close is lost, so their
+        places are free for those that come next.
+    - [ ] A client that says goodbye in a datagram that gets lost holds its place until
+          the idle timeout. Whether a full server should send a PING to who has been
+          silent longest, before it turns a newcomer away, is not decided: it costs a
+          round trip in which the newcomer waits, and the packets.
   - [x] An ended stream costs no packet: the client's credit for new streams goes with the
         next packet that is acknowledged anyway (`quic_streams_test`), and a static QPACK
         name is found by its length. A request of the same trial takes 28,200 instructions
@@ -96,9 +101,9 @@ costs that no trace asks for stay in 12k, 12j and 17.
         Neither side stood still. Over two sockets of the same server all were answered,
         the slowest in 756 ms (49,614 and 70,360 requests/s), and with 2,500 connections
         nothing was dropped. A socket for each core is the repair on several cores; a
-        server on one core has it still. Two cheap questions first, in a quiet window: does
-        the driver empty the socket before it works on requests (above), and does it take
-        many datagrams with one call (`recvmmsg`, GRO)?
+        server on one core has it still. The driver empties the socket now while it works,
+        up to 256 datagrams a time (above); the closed loop has not been measured since.
+        Left: a larger socket buffer where the system allows it, and GRO.
   - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
         byte in order every nine seconds keeps it for ever. Only as a setting.
   - [x] A QUIC client's probe that repeats lost NEW_CONNECTION_ID frames alone has a PING

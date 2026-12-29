@@ -386,41 +386,41 @@ TEST_CASE("quic paths: an address that the client only passed through does not h
 TEST_CASE("quic paths: back on an address that was validated, an answer that never comes ends "
           "nothing (9.3)") {
   for (const bool hears : {false, true}) { // all that goes there is lost, or the challenges
-    established<> e;
-    auto& h = e.h;
-    path_log log(e);
+    established<> pair;
+    auto& net = pair.h;
+    path_log log(pair);
     log.dark = addr(9, 40000);
-    const auto own = h.client_addr[0];
-    auto inner = h.tap;
-    h.tap = [&](dir d, std::vector<std::byte>& b) {
+    const auto own = net.client_addr[0];
+    auto inner = net.tap;
+    net.tap = [&](dir d, std::vector<std::byte>& b) {
       return inner(d, b) && !(d == dir::to_client && (log.all.back().challenge || !hears));
     };
-    there_and_back(h, *log.dark);
-    pause(h, time::seconds(8));
+    there_and_back(net, *log.dark);
+    pause(net, time::seconds(8));
     bool challenged = false;
     for (const auto& x : log.all)
       challenged |= x.challenge && x.to == own;
     CHECK(challenged);
-    CHECK_EQ(h.server.statistics().path_failures, 2u); // the address it passed through, and this
-    CHECK(h.server.state() == conn_state::established);
-    CHECK(moved_to(h, own));
-    REQUIRE(h.server.write(0, hex("06"), io::write_option::flush).has_value());
-    REQUIRE(h.settle(time::milliseconds(200)));
+    CHECK_EQ(net.server.statistics().path_failures, 2u); // the address it passed through, and this
+    CHECK(net.server.state() == conn_state::established);
+    CHECK(moved_to(net, own));
+    REQUIRE(net.server.write(0, hex("06"), io::write_option::flush).has_value());
+    REQUIRE(net.settle(time::milliseconds(200)));
     // Once the client seems to leave, the address is given up and nothing more is sent there,
     // but not when somebody heard and answered since: then it is the way back (9.3.2).
-    h.tap = inner;
+    net.tap = inner;
     log.dark = addr(1, 41000);
-    const auto copy = next_packet(e);
-    h.tap = [&](dir d, std::vector<std::byte>& b) { return inner(d, b) && d == dir::to_client; };
+    const auto copy = next_packet(pair);
+    net.tap = [&](dir d, std::vector<std::byte>& b) { return inner(d, b) && d == dir::to_client; };
     log.all.clear();
-    inject_from(h, *log.dark, copy);
-    CHECK(moved_to(h, *log.dark));
-    REQUIRE(h.settle(time::milliseconds(200)));
+    inject_from(net, *log.dark, copy);
+    CHECK(moved_to(net, *log.dark));
+    REQUIRE(net.settle(time::milliseconds(200)));
     std::size_t there = 0;
     for (const auto& x : log.all)
       there += x.way == dir::to_client && x.to == own;
     CHECK_EQ(there != 0, hears);
-    CHECK(h.server.state() == conn_state::established);
+    CHECK(net.server.state() == conn_state::established);
   }
 }
 
