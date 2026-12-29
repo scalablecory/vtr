@@ -3041,10 +3041,15 @@ Done:
     at the gate: a `CMakeLists.txt` was edited while they ran, so no proof was kept, and
     ten later runs pushed the file of their verdicts out. Such a run is kept now, and
     counted in a note (tools batch 27, 2026-12-28).
-  - [ ] `check.py test NAME -p A,B` runs the presets side by side. Not two calls at once:
-    a test with a `RESOURCE_LOCK`, or labelled `quiet`, runs alone within one preset only
-    (`tools/test_jobs.py`), so the presets need a lock between them, held shared by the
-    builds and the other tests and alone by these. (Left out of tools batch 27.)
+  - [x] `check.py test NAME -p A,B` runs two presets at a time (`tools/preset_runs.py`;
+    tools batch 28, 2026-12-28). They share the jobs of one, so a test with a
+    `RESOURCE_LOCK`, or labelled `quiet`, runs alone over both, builds included: a planted
+    pair never met in 50 rounds, while ordinary tests did. An edited `fat_torn_test` on
+    linux-gcc and linux-clang took 32 s and not 63 (3 jobs, load about 12).
+  - [ ] Nothing is gained where the work fills the jobs already: `json`'s 41 short tests
+    took 16 to 17 s on both presets, side by side or in turn (3 jobs). A build of over 9
+    steps with 7 jobs or fewer takes all of them, so two such builds go one after the
+    other.
   - [x] `check_release.py` given a component's name refuses with `check.py precheck NAME`
     (tools batch 27, 2026-12-28).
 - [ ] **N169.** A check that notices LLVM #230940, where Clang for Windows loses a value

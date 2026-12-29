@@ -74,7 +74,8 @@ A whole tree is built only when asked for: `build` without a target needs `--all
 refuses one of over 600 steps for a test with no `build-target:` label unless `--full` is given; a
 build of over 300 steps is said before it starts. `test -p A,B` (or `-p no-os`, the five presets
 without an operating system) prints a line per preset, all output for one that fails, and leaves out
-with a `[skip]` line the tests a preset does not register; a TEST that none registers fails.
+with a `[skip]` line the tests a preset does not register; a TEST that none registers fails. Two
+presets run at a time and share the jobs of one (tools/preset_runs.py; in turn with --repeat).
 `build -p A,B` builds on each. Several tests run at a time, as in the tiers: `-j N`, else as many as
 $CTEST_PARALLEL_LEVEL or $CMAKE_BUILD_PARALLEL_LEVEL says, else 8. Each has a ctest, a log and a
 time limit of its own; their lines come in the order asked for. A test with a RESOURCE_LOCK or a
@@ -420,13 +421,15 @@ def build(preset, targets, keep_going=False):
     if keep_going:
         cmd += ['--', '-k', '0']
     log = log_path(preset + '-build')
-    st, out, secs = run(cmd, log)
+    # Of two presets' builds none goes on unseen when this call is ended.
+    contained = {'contained': True} if preset_runs.room.shared else {}
+    st, out, secs = run(cmd, log, **contained)
     if st != 0 and "rebuilding 'build.ninja': subcommand failed" in out:
         # A value that only CMake can read (preset_cache.asked leaves it out) may be why.
         with configuring(preset):
             cst, _, _ = run(['cmake', '--preset', preset], log_path(preset + '-configure'))
         if cst == 0:
-            st, out, secs = run(cmd, log)
+            st, out, secs = run(cmd, log, **contained)
     objects = [t for t in targets if t.endswith(('.o', '.obj'))]  # `--includers`: hundreds
     named = [t for t in targets if t not in objects] + (
         ['%d objects' % len(objects)] if objects else [])
@@ -1042,12 +1045,11 @@ def manifest_is_old(preset):
     return planned_steps(os.path.join(ROOT, 'build', preset), {'build.ninja'}) != 0
 
 
-def may_build(preset, per_test, fresh, full):
+def may_build(preset, per_test, fresh, full, n):
     """Whether `test` goes on to build what PER_TEST ({test: targets, None for the whole
-    tree}) needs; says how much that is when it is much, or the tree is FRESH."""
+    tree}) needs, N steps (planned_steps' answer); says how much that is when it is much, or
+    the tree is FRESH."""
     whole = [name for name, targets in per_test.items() if targets is None]
-    n = planned_steps(os.path.join(ROOT, 'build', preset),
-                      None if whole else set().union(*per_test.values()))
     if isinstance(n, str) or (n <= WARN_STEPS and not fresh):
         return True  # what stops ninja is the build's to report
     names = '%s%s' % (', '.join(whole[:6]), ' ...' if len(whole) > 6 else '')
@@ -1128,24 +1130,56 @@ def test_as_asked(args):
     return test_presets(args, presets)
 
 
-def test_presets(args, presets):
-    """`test -p A,B`: one line per preset, with all its output when it fails. A preset is
-    asked only for the tests it registers; a TEST that none registers fails."""
-    statuses, found = [], set()
+def in_one_preset(args, preset):
+    """test_presets' part of one preset, which prints: (its status, the tests it registers, its
+    seconds, what failed as failures.found has it, which temporary directories stay)."""
+    start, ran, noted = time.monotonic(), [], len(failures.found)
+    status = test_preset(args, preset, ran) if ensure_configured(preset) else 1
+    return status, ran, time.monotonic() - start, failures.found[noted:], sorted(
+        test_tmp.run_dir.kept)
+
+
+def in_turn(args, presets):
+    """What preset_runs.run_all gives, of one preset after another in this process."""
     for preset in presets:
-        start = time.monotonic()
-        if not ensure_configured(preset):
-            statuses.append(1)
-            continue
-        text, ran, noted = io.StringIO(), [], len(failures.found)
+        text, noted = io.StringIO(), len(failures.found)
         with contextlib.redirect_stdout(text):
-            status = test_preset(args, preset, ran)
-        if status in (1, DID_NOT_RUN) and len(failures.found) == noted:
+            gave = in_one_preset(args, preset)
+        del failures.found[noted:]
+        yield preset, text.getvalue(), gave, 0
+
+
+def beside(args, presets):
+    """The same of two presets at a time, each in a process of its own."""
+    # Made here, or it would go, or stay, with the process of one preset.
+    folders = [test_tmp.base(w) for w in {p.startswith('windows-') for p in presets}]
+    for preset, text, gave, ended in preset_runs.run_all(
+            presets, lambda preset: in_one_preset(args, preset), processors.build_jobs(),
+            test_jobs.jobs(getattr(args, 'jobs', None))):
+        if gave is None:
+            text += '[FAIL] %s: its run ended without an answer (%s)\n' % (
+                preset, 'signal %d' % -ended if ended < 0 else 'exit status %d' % ended)
+            gave = 1, [], 0.0, [], filter(None, folders)
+        yield preset, text, gave, ended
+
+
+def test_presets(args, presets):
+    """`test -p A,B`: one line per preset, with all its output when it fails; two presets at a
+    time (tools/preset_runs.py), each line as soon as those before it are out. A preset is asked
+    only for the tests it registers; a TEST that none registers fails."""
+    statuses, found = [], set()
+    runs = (beside if preset_runs.side_by_side(args, presets) else in_turn)(args, presets)
+    for preset, text, (status, ran, secs, failed, kept), _ in runs:
+        for folder in kept:
+            test_tmp.run_dir.keep(folder)
+        failures.found.extend(map(tuple, failed))
+        lines = text.splitlines()
+        if status in (1, DID_NOT_RUN) and not failed:
             # What stopped it is printed, and another preset's lines may follow.
-            failures.note(preset, next((l.partition('] ')[2].rstrip(':') for l in text.getvalue(
-                ).splitlines() if l.startswith(('[FAIL]', '[REFUSED]'))), 'no test ran'))
+            failures.note(preset, next((
+                l.partition('] ')[2].removeprefix(preset + ': ').rstrip(':')
+                for l in lines if l.startswith(('[FAIL]', '[REFUSED]'))), 'no test ran'))
         found.update(ran)
-        lines = text.getvalue().splitlines()
         # With --show a passing test's own line stays too: it says whose lines follow it.
         if status == 0 and not getattr(args, 'plan', False) and not getattr(args, 'show', None):
             lines = [l for l in lines if l.startswith(('[skip]', '[note]', '[ok] repeat'))]
@@ -1153,8 +1187,7 @@ def test_presets(args, presets):
             print(line)
         if ran and status != DID_NOT_RUN:
             print('[%s] %s: %d test(s) (%.1f s)' % (
-                {0: 'ok', KNOWN_SKIPS: 'SKIP'}.get(status, 'FAIL'), preset, len(ran),
-                time.monotonic() - start),
+                {0: 'ok', KNOWN_SKIPS: 'SKIP'}.get(status, 'FAIL'), preset, len(ran), secs),
                   flush=True)
         statuses.append(status)
     missing = [n for n in dict.fromkeys((args.test or '').split(','))
@@ -1265,17 +1298,19 @@ def run_found(args, preset, infos, fresh, several):
         return DID_NOT_RUN
     record_result(preset, None, None, None, None, None)  # the tree's state, while it builds
     if whole_tree or targets:
-        if not may_build(preset, per_test, fresh, getattr(args, 'full', False)):
+        steps = planned_steps(build_dir, None if whole_tree else targets)
+        if not may_build(preset, per_test, fresh, getattr(args, 'full', False), steps):
             return DID_NOT_RUN
-        if not build(preset, [] if whole_tree else sorted(targets),
-                     *([True] if getattr(args, 'keep_going', False) else [])):
-            return 1
+        with preset_runs.room.build(steps):
+            if not build(preset, [] if whole_tree else sorted(targets),
+                         *([True] if getattr(args, 'keep_going', False) else [])):
+                return 1
     repeat, most = getattr(args, 'repeat', None), test_jobs.jobs(getattr(args, 'jobs', None))
-    if not repeat and most > 1 and len(infos) > 1:
+    if not repeat and (most > 1 and len(infos) > 1 or preset_runs.room.shared):
         return worst(test_jobs.run_all(
             build_dir, infos, most,
             lambda t: started(args, preset, build_dir, t[0], *t[1]),
-            lambda t, ran: tell_test(args, preset, t[0], ran)))
+            lambda t, ran: tell_test(args, preset, t[0], ran), preset_runs.room))
     run_test = repeat_one_test if repeat else run_one_test
     return worst([run_test(args, preset, build_dir, name, command, props)
                   for name, (command, props) in infos])
@@ -1948,6 +1983,7 @@ import preset_cache  # noqa: E402  whether a build folder holds what its preset 
 import disk  # noqa: E402  how much room it has
 import merge_base  # noqa: E402  the commit a branch left main at
 import once  # noqa: E402  an option given twice
+import preset_runs  # noqa: E402  the presets of `test -p A,B` beside each other
 import processors  # noqa: E402  how many this may use
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
