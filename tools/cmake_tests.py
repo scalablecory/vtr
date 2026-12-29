@@ -256,7 +256,7 @@ class Interp:
         self.commands = {}  # test name -> its COMMAND's first word
         self.words = {}  # test name -> its COMMAND's words
         self.wrapped = {}  # test name -> the targets whose files its later words name
-        self.words = {}  # test name -> its COMMAND's words
+        self.asks_names = set()  # Windows programs with ASKS_NAMES (cmake/vtr.cmake)
         self.links = {}  # target -> what target_link_libraries names for it
         self.disabled = set()  # tests registered and never run: the property DISABLED
         self.labels = {}  # test name -> its LABELS
@@ -884,6 +884,11 @@ class Interp:
         self.dirs[name] = self.dir
         self.node['tests'].append(name)
         self.test_names.add(name)
+
+    def c_set_target_properties(self, a, raw):
+        at = a.index('PROPERTIES')
+        if _truthy(dict(zip(a[at + 1::2], a[at + 2::2])).get('VTR_GUARD_ASKS_NAMES', 'OFF')):
+            self.asks_names |= set(a[:at])
 
     def c_set_tests_properties(self, a, raw):
         at = a.index('PROPERTIES')

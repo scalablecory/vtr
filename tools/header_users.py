@@ -13,8 +13,11 @@ When public headers of the component changed since main, those that main has too
   use its name and `using namespace` of the one it is in), then one of each component, then the
   rest, until the limit is over (LIMIT). What was not checked is counted, with the command for all.
 
-And it names the tests of programs that the component is in, on every preset that has them, which
-no gate of it runs (C67); tools/component_users.py chooses them.
+Then the tests of others that the change can fail, which no other step runs (C67): those of the
+programs that the component is in, on every preset that has them (tools/component_users.py chooses
+them), and those of other libraries that use it. The lists that are cheap run here, at most four
+minutes in all, and the others are named, the shortest first, with their price and their command:
+tools/users_run.py says which (N176).
 
 It misses: what fails only when it runs or is linked; a source that linux-gcc does not compile
 (another system's, an image's), which `[INCOMPLETE]` counts; a new name that is no namespace; and,
@@ -24,7 +27,8 @@ end of a batch; 51 of `net-linux` took 44 s and 15 of `parse` 6 s. With 32 jobs 
 that include `core`'s panic.hpp took 120 s (2026-12-28). A source whose `using namespace` comes from
 a header is not known as one that a new namespace can harm: it waits for its ordinary turn.
 
-It ends with 0, 1 for a source that does not compile, 2 when nothing could be told."""
+It ends with 0, 1 for a source that does not compile or a test that fails, 2 when nothing could be
+told."""
 import argparse
 import math
 import os
@@ -40,13 +44,13 @@ import merge_base  # noqa: E402  the commit a branch left main at
 import processors  # noqa: E402  how many jobs
 import reach  # noqa: E402  what includes a header
 import sweep  # noqa: E402  the syntax check
+import users_run  # noqa: E402  runs the tests of others that are cheap
 
 ROOT = check.ROOT
 PRESET = 'linux-gcc'
 LIMIT = 120  # seconds for the sources of others; http's 237 nearly fit
 SECOND_JOBS = 2.5  # seconds of one job that a source takes: 1.6 to 2.6 were measured
-TESTS = 15  # seconds to find the tests that are named, mostly for the CMake files of 7 presets
-NAMED = 4  # tests of a preset by name
+TESTS = 15  # seconds to find the tests of others and their price: 5 to 22 were measured
 
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*[<"]([^>"]+)[>"]', re.M)
 OPENED = re.compile(r'^[ \t]*(?:inline[ \t]+)?namespace[ \t]+(vtr(?:::\w+)+)[ \t]*\{', re.M)
@@ -166,16 +170,20 @@ def users(headers, directories, root=ROOT):
     return list(out.items()), reach.all_gaps(check, graph, reached)
 
 
-def takes(directories, changed, root=ROOT):
-    """(at least, likely, at most) seconds of the gate's step, by how many sources it has. An
-    unconfigured preset has all that the limit lets."""
+def takes(dirs, changed, root=ROOT):
+    """(at least, likely, at most) seconds of the gate's step for the components `dirs`, {name:
+    directory}, by how many sources it has and by the tests of others that it runs. An
+    unconfigured preset has all sources that the limit lets."""
+    directories = list(dirs.values())
     headers = of(directories, changed, root)
+    run, most = users_run.takes(dirs, component_users.of, root)
     if not headers:
-        return TESTS / 2, TESTS, TESTS * 2
+        return TESTS / 2 + run / 2, TESTS + run, TESTS * 2 + most
     built = os.path.isfile(os.path.join(root, 'build', PRESET, 'build.ninja'))
     count = len(users(headers, directories, root)[0]) if built else math.inf
     likely = min(LIMIT, count * SECOND_JOBS / processors.build_jobs())
-    return TESTS / 2 + likely / 2, TESTS + likely, TESTS * 2 + min(LIMIT, likely * 2)
+    return (TESTS / 2 + (likely + run) / 2, TESTS + likely + run,
+            TESTS * 2 + min(LIMIT, likely * 2) + most)
 
 
 def first_error(out):
@@ -229,21 +237,6 @@ def tell_brought(found):
     return every
 
 
-def tell_tests(name, directory, root=ROOT):
-    """Names the tests of programs that the component is in, which its gate does not run."""
-    found, unknown = component_users.of(name, directory, root)
-    for preset, why in unknown:
-        print('[note] users: which tests of %s have %s is not known: %s' % (preset, name, why))
-    for preset, tests, count in found:
-        print('[note] users: not run, on %s: %s' % (preset, reach.some(tests, NAMED) + (
-            '' if count == len(tests) else ' (one of each program; %d have %s)' % (count, name))))
-    print('[note] users: not run, the tests of other libraries that use %s: tools/check.py test '
-          '--dependents %s -p %s%s' % (
-              name, name, 'windows-clang' if directory.startswith('hal/windows/') else PRESET,
-              '; the commands of those above: tools/check.py list --users ' + name
-              if found else ''))
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -265,9 +258,7 @@ def main(argv=None):
         status = compiled(headers, dirs.values(), names, a.jobs, a.limit)
     else:
         print('[note] users: no public header that main has changed, so no source was compiled')
-    for name, directory in dirs.items() if not status else ():  # else what failed is said last
-        tell_tests(name, directory)
-    return status
+    return status or users_run.step(dirs, component_users.of, ROOT, a.jobs)
 
 
 if __name__ == '__main__':

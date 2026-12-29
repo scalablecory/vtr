@@ -2968,11 +2968,31 @@ Done:
 
 ## N. Other tools
 
-- [ ] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
+- [ ] **N-new-a.** Two findings of a worker about the gate (2026-12-28).
+  - [x] The lint step keeps to `CMAKE_BUILD_PARALLEL_LEVEL`: it ran one clang-tidy for
+    each processor, 32 here beside a limit of 3. `VTR_TIDY_JOBS` still wins. With a limit
+    of 3 a long lint takes longer, and `precheck` reads fewer sources in its 20 s and
+    names the others. (Tools batch 28, 2026-12-28.)
+  - [x] `check.py warm` says under each preset how many of its build steps were of other
+    components, whose, and why. Most of what a worker saw was a fault: ninja's
+    `vtr/NAME/all` holds the tests, benchmarks and examples of every component that CMake
+    first met below NAME (`vtr/network/all` has `vtr/net-linux/all`), and the first build
+    of a gate built them all. It builds the component's own now. (Tools batch 28.)
+  - [ ] `mutate.py` compiles its mutants four at a time whatever the limit is
+    (`tools/mutate/compile.py`, `JOBS`), and `tools/ci/unit_tests.py` runs up to its own
+    number of tests.
+- [x] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
   prints the others shortest first, each with its price. Its first full runs took 228 s in
   four gates and found nothing; a line of what it had not run named the test that failed
   an hour later, and nobody read it. (N176 to N178: from the self-review of a vault and
-  the passwords of users, 2026-12-28.)
+  the passwords of users, 2026-12-28.) `tools/users_run.py`: 150 s of likely time for all
+  lists together, ended after 240 s. A fault planted in `net-windows` that only
+  `web_server_system_test` shows failed the gate, whose last line names the test; the 23
+  tests took 26 s there with their build. (Tools batch 28, 2026-12-28.)
+  - [ ] A list on a preset that is not configured here has no price, so it is named and
+    not run: the images' presets in a worktree that never built one.
+  - [ ] A program that may ask a name server is run only when it stands in the list of
+    those that were read (`ASK_NOBODY`): a new one is named and not run.
 - [ ] **N177.** `check.py test` and the gate say when a test's time on linux-gcc, times
   what the standalone build takes for others, is over its limit: `crypto_vault_runs` took
   14 s there and ran out of 60 s in the closing gate.

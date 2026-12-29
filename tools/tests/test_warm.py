@@ -6,6 +6,7 @@ import io
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -125,6 +126,40 @@ class Warm(unittest.TestCase):
         for bad in ({'tests': None}, {'built': False}):
             self.one(**bad)
             self.assertEqual(self.noted, [])
+
+    def test_what_was_built_for_others_is_said_with_its_time_and_the_reason(self):
+        after = {'vtr/a/a_test': (0, 1000, '9'), 'vtr/a/CMakeFiles/a_test.dir/t.o': (0, 5000, '9'),
+                 'vtr/b-c/CMakeFiles/vtr_b_c.dir/src/x.o': (0, 60000, '9'),
+                 'vtr/b-c/libvtr_b_c.a': (0, 1000, '9'), 'vtr/b-c/peer': (0, 2000, '9'),
+                 'vtr/old/libvtr_old.a': (0, 90000, '1'), 'tools/x.o': (0, 31000, '9')}
+        before = {'vtr/old/libvtr_old.a': (0, 90000, '1'), 'vtr/a/a_test': (0, 1000, '8')}
+        self.assertEqual(warm.for_others(before, after, ['a'], False), (
+            '4 of 6 build steps, 94 % of their time, were of others, for the tests: libraries that '
+            'they link: b-c 61.0 s; programs and generated files: tools 31.0 s, b-c 2.0 s'))
+        self.assertIn(' of others, for the tests and the probe: ',
+                      warm.for_others(before, after, ['a'], True))
+        self.assertIn(' of others, for the probe: ', warm.for_others(before, after, [], True))
+        self.assertIsNone(warm.for_others(before, after, ['a', 'b-c', 'tools'], False))
+        self.assertIsNone(warm.for_others(after, after, ['a'], False))
+        many = {'vtr/n%d/libx.a' % i: (0, 1000 * i, '9') for i in range(1, 8)}
+        self.assertTrue(warm.for_others({}, many, ['a'], False).endswith(
+            ': n7 7.0 s, n6 6.0 s, n5 5.0 s, n4 4.0 s, n3 3.0 s and 2 more, 3.0 s'))
+
+    def test_the_times_are_those_of_ninjas_log(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(check, 'ROOT', root):
+            self.assertEqual(warm.built('p'), {})
+            log = Path(root, 'build/p/.ninja_log')
+            log.parent.mkdir(parents=True)
+            log.write_text('# ninja log v5\n1\t2\t3\tvtr/a/x.o\tff\n1\t9\t3\t/r/build.ninja\tfe\n'
+                           '4\t6\t7\tvtr/a/x.o\tff\n')
+            self.assertEqual(warm.built('p'), {'vtr/a/x.o': (4, 6, '7')})
+
+    def test_it_follows_the_line_of_its_preset(self):
+        trees = {'p': [{}, {'vtr/z/libvtr_z.a': (0, 3000, '1')}]}
+        with patch.object(warm, 'built', side_effect=lambda p: trees.get(p, [{}, {}]).pop(0)):
+            out = self.warm('a', presets='p')[1]
+        self.assertRegex(out, r'\[ok\] warm p: a \(.*\)\n    1 of 1 build steps, 100 % of their '
+                         'time, were of others, for the tests: libraries that they link: z 3.0 s\n')
 
     def test_one_preset(self):
         self.assertEqual(self.one(), (True, ['a', 'b'], 0))

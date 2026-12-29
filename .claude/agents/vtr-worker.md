@@ -249,9 +249,10 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Before changing what an interface returns, throws or leaves behind (a file on the disk,
   a lock), list every caller outside the component (demos, examples, sims and tests
   included) and convert each in the same commit (`plan/rules.md`, "Library obligations").
-  Then run the last lines of the gate's step `users`, the cheap ones first
-  (`check.py test --dependents NAME`): it names them and does not run them, and the test
-  that failed an hour later was in such a line. Before partitioning or sharing storage,
+  The gate's step `users` runs the tests of these callers that are cheap, and ends with
+  the others, the shortest first, each with its price and its command: run those that the
+  change can fail. A test that failed an hour later was once in such a line. Before
+  partitioning or sharing storage,
   inventory retained-cost getters, source affinity and ownership promises as well as
   constructors. Compare the fields and sizes of every retained record on both pointer
   widths before migrating callers; writable capacity and retained backing cost can differ.

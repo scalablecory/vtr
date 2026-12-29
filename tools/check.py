@@ -126,7 +126,8 @@ other presets have (an image's), six at most, the others named. The step `sizes`
 other components that compare a size or a count of a program with the branch's change in it
 (tools/size_tests.py), twelve at most on each preset of this gate. The step `users` compiles the
 sources of others that include a changed public header, for two minutes, says what that header newly
-brings, and names the tests of others that no gate of the component runs (tools/header_users.py).
+brings, and runs the tests of others that use the component where these are cheap, for four minutes
+at most (tools/users_run.py); the other lists it names, each with its price and its command.
 The step `careless` runs the examples that the branch changed with bad names and files and a full
 disk (tools/usage/careless.py), for 50 s a component after they are built; it fails for a new fault,
 not for one that tools/usage/careless_known.json lists. With `--presets` a component that has no
@@ -1941,6 +1942,7 @@ if __name__ == '__main__':  # gate.py imports `check`: that is this module, not 
     sys.modules['check'] = sys.modules['__main__']
 import gate  # noqa: E402  `gate` and `precheck`
 import gate_price  # noqa: E402  the time for the end of a batch
+import gate_reach  # noqa: E402  what ninja builds in one component's directory
 import listing  # noqa: E402  `list`
 import preset_cache  # noqa: E402  whether a build folder holds what its preset gives
 import disk  # noqa: E402  how much room it has
@@ -2063,8 +2065,9 @@ def component_tests(preset, name, build_first=True, leave=None, left_out=None):
         # A failed build here is a failed gate: the tests it did not build would otherwise
         # drop out of the run unseen, and the gate end with "all steps passed" under a
         # [FAIL] build line (a gate was reported doing so on linux-clang and linux-asan,
-        # 2026-12-12).
-        if not build(preset, ['vtr/%s/all' % name]):
+        # 2026-12-12). ninja's vtr/NAME/all alone would build the tests and examples of each
+        # component that CMake first met below this one, too.
+        if not build(preset, gate_reach.of_directory(build_dir, name) or ['vtr/%s/all' % name]):
             return found, False
         return component_tests(preset, name, build_first=False, leave=leave,
                                left_out=left_out)
