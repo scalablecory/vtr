@@ -37,17 +37,54 @@ AAVMF_VARS = '/usr/share/AAVMF/AAVMF_VARS.fd'
 SUCCESS = 33
 
 
+class _Output:
+    """A child's output the test reads (seek(0), read()) while the child writes: the
+    reader keeps its own position and takes the bytes with pread, never through the file
+    description's offset, which the child's writes share. A write landing between the
+    test's seek and its read, or during it, moves that offset to the end: a read through
+    it gave '' or skipped the text before ("link up" seen as "link p" under load). Line
+    ends come as text mode gave them."""
+
+    def __init__(self, path):
+        self._file = open(path, 'wb+') if path else tempfile.TemporaryFile(mode='wb+')
+        flags = fcntl.fcntl(self._file.fileno(), fcntl.F_GETFL)
+        fcntl.fcntl(self._file.fileno(), fcntl.F_SETFL, flags | os.O_APPEND)
+        self._pos = 0
+
+    def fileno(self):
+        return self._file.fileno()
+
+    def seek(self, pos):
+        self._pos = pos
+        return pos
+
+    def read(self):
+        chunks = []
+        while True:
+            chunk = os.pread(self._file.fileno(), 1 << 16, self._pos)
+            if not chunk:
+                break
+            self._pos += len(chunk)
+            chunks.append(chunk)
+        text = b''.join(chunks).decode('utf-8', errors='replace')
+        return text.replace('\r\n', '\n').replace('\r', '\n')
+
+    def close(self):
+        self._file.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
 def output_file(path=None):
     """A file for a child's stdout that the test reads (seek(0), read()) while the child
-    still writes it: PATH, emptied, or one without a name. The child shares this file
-    description and its offset: without O_APPEND, a write that lands between the test's
-    seek and its read goes to wherever the test left the offset (offset 0), and the test
-    never sees that byte at the end ("link p" for "link up" under load). With O_APPEND
-    every write goes to the end."""
-    out = open(path, 'w+') if path else tempfile.TemporaryFile(mode='w+')
-    flags = fcntl.fcntl(out.fileno(), fcntl.F_GETFL)
-    fcntl.fcntl(out.fileno(), fcntl.F_SETFL, flags | os.O_APPEND)
-    return out
+    still writes it: PATH, emptied, or one without a name. Every write appends (O_APPEND,
+    whatever the shared offset holds), and the reader takes the text by position
+    (_Output)."""
+    return _Output(path)
 
 
 def monitor_command(path, command, timeout=20):

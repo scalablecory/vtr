@@ -167,6 +167,32 @@ TEST_CASE("lsda: a chain that loops is cut at max_actions records") {
         error::truncated);
 }
 
+TEST_CASE("lsda: a displacement whose sum overflows is refused") {
+  // One call site with action 1, and a record whose next field is INT64_MAX: adding it to
+  // the field's offset overflows a signed 64-bit integer (the fuzz preset's UBSan sees it).
+  vtr::unwind::testing::bytes b;
+  b.u8(pe::omit).u8(pe::omit).u8(pe::uleb128).uleb(4).uleb(0).uleb(4).uleb(8).uleb(1);
+  b.sleb(0).sleb(INT64_MAX);
+  std::vector<std::byte> bytes(lead);
+  bytes.insert(bytes.end(), b.data().begin(), b.data().end());
+  const section<word> sec{bytes, table_at};
+  const auto h = parse_header(sec, placed::lsda(), fn, no_memory);
+  REQUIRE(h.has_value());
+  CHECK(walk_actions(sec, *h, 1, [](std::int64_t) { return true; }).error_or(no_error) ==
+        error::truncated);
+  // Negative displacements too: INT64_MIN from an offset past zero wraps below it.
+  vtr::unwind::testing::bytes n;
+  n.u8(pe::omit).u8(pe::omit).u8(pe::uleb128).uleb(4).uleb(0).uleb(4).uleb(8).uleb(1);
+  n.sleb(0).sleb(INT64_MIN);
+  std::vector<std::byte> neg(lead);
+  neg.insert(neg.end(), n.data().begin(), n.data().end());
+  const section<word> nsec{neg, table_at};
+  const auto nh = parse_header(nsec, placed::lsda(), fn, no_memory);
+  REQUIRE(nh.has_value());
+  CHECK(walk_actions(nsec, *nh, 1, [](std::int64_t) { return true; }).error_or(no_error) ==
+        error::truncated);
+}
+
 TEST_CASE("lsda: Arm's TARGET2 entries are pc-relative words of the image's pointer size") {
   // GCC and Clang on 32-bit Arm: encoding pcrel | absptr, each entry R_ARM_TARGET2, which
   // a bare-metal link resolves pc-relative (GNU ld's --target2=rel).
