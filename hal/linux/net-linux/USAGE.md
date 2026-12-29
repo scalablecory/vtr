@@ -160,6 +160,17 @@ struct roll {
   int left = 100;
 };
 
+// The next number, or 0 when there is none. What belongs together is done in one with(): another
+// core may have drawn the last one just before.
+int draw(sync::guarded<roll>& tickets) {
+  return tickets.with([](roll& it) {
+    if (it.left == 0)
+      return 0;
+    --it.left;
+    return ++it.drawn;
+  });
+}
+
 // Runs once on each core, with a network of its own. All of them have the one roll.
 task<void> hand_out(auto& net, sync::guarded<roll>& tickets) {
   auto door = net.listen({io::ipv6_address::any(), 7001}); // one door, whose visitors they share
@@ -167,21 +178,15 @@ task<void> hand_out(auto& net, sync::guarded<roll>& tickets) {
   while (!over.requested()) {
     auto visitor = co_await door.accept(over);
     if (!visitor)
-      continue; // it has hung up already, or the roll is empty
-    // What belongs together is done in one with().
-    const roll now = tickets.with([](roll& it) {
-      if (it.left != 0) {
-        ++it.drawn;
-        --it.left;
-      }
-      return it;
-    });
-    const std::string words = "number " + std::to_string(now.drawn) + "\n";
+      continue; // it has hung up already, or the machine goes home
+    const int number = draw(tickets);
+    const std::string words =
+        number != 0 ? "number " + std::to_string(number) + "\n" : "the roll is empty\n";
     std::array<std::byte, 32> room;
     auto text = lease::borrow(room);
     std::ranges::copy(std::as_bytes(std::span(words)), text.append(words.size()).begin());
     (void)co_await visitor->write(std::move(text));
-    if (now.left == 0)
+    if (number == 100)
       net.core().end_all(); // the other cores too
   }
 }
@@ -215,7 +220,9 @@ What the cores have together stands behind the program:
 
 Anything else does not compile, and the compiler's message says which of the three to
 take. `with()` is short and waits for nothing, because another core stands still
-meanwhile.
+meanwhile. A core's own `shop` is there until the program, and what that spawned on
+`net.loop()`, has ended. If the shop itself starts something that goes on, it keeps that
+in an `exec::task_scope` of its own.
 
 - `net.core().share_of(90)`: this core's part of a number that is meant for the whole
   program, such as the connections to a database.
@@ -230,6 +237,8 @@ program reaches in another way. These compile, and go wrong now and then under l
 - A global or `static` variable that the program changes. Give it as an argument.
 - A pointer in a `const` object: the object is constant, what it points to is not. Put
   the thing itself in, or a `sync::guarded` around it.
+- A lambda as an argument that captures something by reference, `[&prices]`. Give
+  `prices` itself.
 - A `mutable` member, such as a cache that a `const` function fills. Each core gets its
   own cache with `net::one_each`, or all share one in a `sync::guarded`.
 

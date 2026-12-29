@@ -18,25 +18,33 @@
 //                                       changes it
 //   net::one_each<shop>(settings)       none of them share it: each core makes a shop of its own
 //                                       from its network and these arguments, or from these alone,
-//                                       and keeps it until its program has ended
+//                                       and keeps it until its program, and what that spawned on
+//                                       net.loop(), has ended. A shop that starts something of its
+//                                       own keeps that in an exec::task_scope: what it spawned on
+//                                       the loop would be waited for before the shop ends
 //
-// Anything else does not compile. It looks at types and not at what is in them: a pointer or a
-// `mutable` member in a const object passes, and so does a global variable.
+// Anything else does not compile. It looks at types and not at what is in a struct or a lambda: a
+// pointer, a reference or a `mutable` member in one passes, and so does a global variable.
 //
 // Each system has the call itself: vtr/net/system_network.hpp's network runs on every core with
 // vtr/net/system_cores.hpp.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <concepts>
 #include <cstddef>
+#include <exception>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vtr/coro/task.hpp>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/on_core.hpp>
 #include <vtr/net/run.hpp>
@@ -51,28 +59,44 @@ struct at_most {
 
 namespace detail {
 
+// std::shared_ptr and std::unique_ptr, whose header is not needed here.
 template <class T>
-inline constexpr bool made_for_threads = requires { typename T::shared_by_threads; };
+concept owning_pointer = requires(const T& it) {
+  typename T::element_type;
+  { it.get() } -> std::same_as<typename T::element_type*>;
+};
 template <class T>
-inline constexpr bool made_for_threads<std::atomic<T>> = true;
-// Leads to an object that is not in it, whose type does not say whether anybody changes it.
+struct parts_lead_away; // for a template over types and for an array: whether one of its types does
+// Leads to an object that is not in it, whose type does not say whether anybody changes it. A
+// function is no such object.
 template <class T>
-inline constexpr bool leads_away = std::is_pointer_v<T>;
+inline constexpr bool leads_away =
+    std::is_reference_v<T> ||
+    (std::is_pointer_v<T> && !std::is_function_v<std::remove_pointer_t<T>>) || owning_pointer<T> ||
+    parts_lead_away<std::remove_cv_t<T>>::value;
 template <class T>
 inline constexpr bool leads_away<std::reference_wrapper<T>> = true;
 template <class T, std::size_t Extent>
 inline constexpr bool leads_away<std::span<T, Extent>> = true;
 template <class Sign, class Traits>
 inline constexpr bool leads_away<std::basic_string_view<Sign, Traits>> = true;
-template <class Call>
-inline constexpr bool leads_away<std::function<Call>> = true;
-// std::shared_ptr and std::unique_ptr, whose header is not needed here.
 template <class T>
-  requires requires(const T& it) {
-    typename T::element_type;
-    { it.get() } -> std::same_as<typename T::element_type*>;
-  }
-inline constexpr bool leads_away<T> = true;
+struct parts_lead_away : std::false_type {};
+// std::vector, std::optional, std::tuple; and std::function and its like, over a function's type.
+template <template <class...> class Holder, class... Ts>
+struct parts_lead_away<Holder<Ts...>>
+    : std::bool_constant<((std::is_function_v<Ts> || leads_away<Ts>) || ...)> {};
+template <class T, std::size_t Size>
+struct parts_lead_away<std::array<T, Size>> : std::bool_constant<leads_away<T>> {};
+template <class T, std::size_t Size>
+struct parts_lead_away<T[Size]> : std::bool_constant<leads_away<T>> {};
+
+template <class T>
+inline constexpr bool made_for_threads = requires { typename T::shared_by_threads; };
+template <class T>
+inline constexpr bool made_for_threads<std::atomic<T>> = !leads_away<T>;
+template <>
+inline constexpr bool made_for_threads<std::atomic_flag> = true;
 
 // Resumes who waits at once, on the thread that calls.
 template <class T>
@@ -103,8 +127,13 @@ consteval void check_shared() {
   }
 }
 
-// How the call keeps an argument: by reference what has a name, and what was made in the call as
-// a const object of its own, unless it is made for threads.
+// How run_on_every_core has an argument, which outlives it: what was made in the call as const,
+// unless it is made for threads.
+template <class Given>
+using lent = std::conditional_t<std::is_lvalue_reference_v<Given> ||
+                                    made_for_threads<std::remove_cvref_t<Given>>,
+                                Given&&, const std::remove_cvref_t<Given>&>;
+// How one_each keeps one, which may be called before: a copy of what was made in the call.
 template <class Given>
 using kept = std::conditional_t<
     std::is_lvalue_reference_v<Given>, Given,
@@ -121,18 +150,24 @@ inline constexpr bool is_one_each = false;
 template <class T, class... Kept>
 inline constexpr bool is_one_each<one_for_each<T, Kept...>> = true;
 
+// What an on_this_core is made from, where it stays: what one_each makes may be unable to move.
+template <class Kept, class Network>
+struct seed {
+  Network& net;
+  std::remove_reference_t<Kept>& shared;
+};
 // What the program is given for one argument, on one core.
 template <class Kept, class Network>
 struct on_this_core {
-  on_this_core(Network& /*net*/, std::remove_reference_t<Kept>& shared) noexcept : it(shared) {}
+  explicit on_this_core(seed<Kept, Network> from) noexcept : it(from.shared) {}
   std::remove_reference_t<Kept>& it;
 };
 template <class Kept, class Network>
   requires is_one_each<std::remove_cvref_t<Kept>>
 struct on_this_core<Kept, Network> {
   using made = typename std::remove_cvref_t<Kept>::made;
-  on_this_core(Network& net, const std::remove_cvref_t<Kept>& plan)
-      : it(std::apply([&](auto&... from) { return make(net, from...); }, plan.from)) {}
+  explicit on_this_core(seed<Kept, Network> plan)
+      : it(std::apply([&](auto&... from) { return make(plan.net, from...); }, plan.shared.from)) {}
   template <class... From>
   static made make(Network& net, From&... from) {
     if constexpr (std::is_constructible_v<made, Network&, From&...>)
@@ -147,19 +182,23 @@ struct on_this_core<Kept, Network> {
   made it;
 };
 
-// The program with what it is given, which lives until it has ended.
-template <class Network, class Program, class... Kept>
-task<void> with_its_own(Network& net, const Program& program, std::tuple<Kept...>& given) {
-  return [](Network& on, const Program& runs, std::tuple<Kept...>& from) -> task<void> {
-    std::tuple<on_this_core<Kept, Network>...> own = std::apply(
-        [&](auto&... each) {
-          return std::tuple<on_this_core<Kept, Network>...>(
-              on_this_core<Kept, Network>(on, each)...);
-        },
-        from);
-    co_await std::apply([&](auto&... each) { return runs(on, each.it...); }, own);
-  }(net, program, given);
-}
+// All that the program is given on one core. It outlives the program and what that spawned.
+template <class Network, class... Kept>
+class given_here {
+  using each_of = std::tuple<on_this_core<Kept, Network>...>;
+
+public:
+  given_here(Network& net, std::tuple<Kept...>& from)
+      : each_(std::apply([&](auto&... one) { return each_of(seed<Kept, Network>{net, one}...); },
+                         from)) {}
+  template <class Program>
+  task<void> start(Network& net, const Program& program) {
+    return std::apply([&](auto&... one) { return program(net, one.it...); }, each_);
+  }
+
+private:
+  each_of each_;
+};
 
 } // namespace detail
 
@@ -197,14 +236,52 @@ consteval void check_program() {
    ...);
 }
 
-// One core's part, on its own thread: makes its network and runs the program on it. What it throws
-// is everybody's end.
+// One core's part, on its own thread: makes its network, and then does as net::run, but that what
+// the core has of its own ends between what was spawned and what nobody counts. What the program
+// throws is everybody's end, at once: what it spawned may wait for the stop.
 template <class System, class Program, class... Kept>
 void run_one_core(doors<System>* all, std::size_t index, const Program& program,
                   std::tuple<Kept...>& given) {
   using network = on_core<System>;
+  static_assert(!works_beside<network>);
   network net(all, index);
-  run(net, [&](network& here) { return with_its_own(here, program, given); });
+  exec::executor& loop = net.loop();
+  std::exception_ptr failure;
+  {
+    std::optional<given_here<network, Kept...>> own;
+    std::optional<task<void>> work;
+    try {
+      own.emplace(net, given);
+      work.emplace(own->start(net, program));
+    } catch (...) {
+      failure = std::current_exception();
+    }
+    if (work) {
+      work->handle().resume();
+      exec::event_loop(loop, [&] { return work->done(); }, net);
+      failure = std::exchange(work->handle().promise().failure, nullptr);
+    }
+    const auto alone = [&] { return loop.stats().live_tasks == 0; };
+    if (!failure) {
+      exec::event_loop(loop, alone, net);
+    } else {
+      if (all != nullptr)
+        all->failed(failure);
+      net.core().end_all();
+      {
+        io::cancel_source late;
+        const exec::executor::deadline limit(loop, late, loop.now() + leave_within);
+        exec::event_loop(loop, [&] { return late.requested() || alone(); }, net);
+      }
+      if (!alone())
+        left_running(failure);
+    }
+  }
+  run(net, [&](network& /*here*/) -> task<void> {
+    if (failure)
+      std::rethrow_exception(std::exchange(failure, nullptr));
+    return []() -> task<void> { co_return; }();
+  });
 }
 
 } // namespace detail

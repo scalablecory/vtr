@@ -1,10 +1,13 @@
 // A program on every core of this system (vtr/net/system_cores.hpp), with real threads, over the
 // loopback interface. Who gets a connection, step by step: network_testing_cores_test.cpp.
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <netinet/in.h>
 #include <numeric>
@@ -34,7 +37,9 @@ const io::ipv6_endpoint any_port{
 // A client's socket, blocking, which waits two seconds at most.
 class client {
 public:
-  explicit client(std::uint16_t port) : fd_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
+  explicit client(std::uint16_t port)
+      : client(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0), port) {}
+  client(int with, std::uint16_t port) : fd_(with) {
     ::sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_port = ::htons(port);
@@ -247,6 +252,153 @@ TEST_CASE("net-linux cores: what one core throws ends the others and is thrown b
   CHECK_EQ(stopped.load(), static_cast<int>(std::min(cores, net::usable_cores())) - 1);
 }
 
+TEST_CASE("net-linux cores: what a core has of its own outlives what its program spawned") {
+  struct shop {
+    explicit shop(std::atomic<int>& of) : open(of) { ++open; }
+    shop(const shop&) = delete;
+    shop& operator=(const shop&) = delete;
+    ~shop() {
+      --open;
+      here = false;
+    }
+    std::atomic<int>& open;
+    bool here = true;
+  };
+  for (const std::size_t most : {std::size_t{1}, cores}) {
+    std::atomic<int> open = 0;
+    std::atomic<int> seen = 0;
+    net::run_on_every_core(
+        net::at_most{most},
+        [](auto& net, shop& mine, auto& all) -> task<void> {
+          REQUIRE(net.loop().spawn(
+              [](net::core_network& on, shop& looked_at, std::atomic<int>& into) -> task<void> {
+                (void)co_await on.loop().sleep_for(5_ms);
+                into += looked_at.here ? 1 : 0;
+              }(net, mine, all)));
+          co_return;
+        },
+        net::one_each<shop>(open), seen);
+    CHECK_EQ(seen.load(), static_cast<int>(std::min(most, net::usable_cores())));
+    CHECK_EQ(open.load(), 0);
+  }
+}
+
+TEST_CASE("net-linux cores: what the program that throws had spawned hears the stop at once") {
+  for (const std::size_t most : {std::size_t{1}, cores}) {
+    std::string thrown;
+    std::atomic<int> heard = 0;
+    const auto began = std::chrono::steady_clock::now();
+    try {
+      net::run_on_every_core(
+          net::at_most{most},
+          [](auto& net, auto& all) -> task<void> {
+            REQUIRE(net.loop().spawn([](net::core_network& on, auto& count) -> task<void> {
+              const io::cancel_token stop = on.core().stop();
+              while (!stop.requested())
+                (void)co_await on.loop().sleep_for(10_s, stop);
+              ++count;
+            }(net, all)));
+            if (net.core().first())
+              throw std::runtime_error("no oven");
+            co_return;
+          },
+          heard);
+    } catch (const std::runtime_error& e) {
+      thrown = e.what();
+    }
+    CHECK_EQ(thrown, "no oven");
+    CHECK_EQ(heard.load(), static_cast<int>(std::min(most, net::usable_cores())));
+    CHECK(std::chrono::steady_clock::now() - began < std::chrono::milliseconds(900));
+  }
+}
+
+// Nobody counts it, and it ends as its core's network does, which its listener is part of.
+TEST_CASE("net-linux cores: a coroutine that was let go may have a listener") {
+  CHECK(testing::holds_in_child(
+      [] {
+        // A server that says nothing, and hangs up once the program has long ended.
+        const int door = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        ::sockaddr_in at{};
+        at.sin_family = AF_INET;
+        at.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
+        ::socklen_t size = sizeof at;
+        REQUIRE(::bind(door, reinterpret_cast<const ::sockaddr*>(&at), size) == 0);
+        REQUIRE(::listen(door, 8) == 0);
+        REQUIRE(::getsockname(door, reinterpret_cast<::sockaddr*>(&at), &size) == 0);
+        const std::size_t count = std::min(cores, net::usable_cores());
+        std::thread server([door, count] {
+          std::vector<int> all;
+          for (std::size_t i = 0; i < count; ++i)
+            all.push_back(::accept(door, nullptr, nullptr));
+          std::this_thread::sleep_for(std::chrono::milliseconds(200));
+          for (const int one : all)
+            ::close(one);
+        });
+        std::atomic<int> ended = 0;
+        net::run_on_every_core(
+            net::at_most{cores},
+            [](auto& net, const std::uint16_t& port, auto& all) -> task<void> {
+              auto stream = co_await net.connect({any_port.address(), port});
+              REQUIRE(stream);
+              (void)start_detached([](net::core_network& on, net::core_network::stream_type quiet,
+                                      std::atomic<int>& ends) -> task<void> {
+                auto listener = on.listen(any_port);
+                std::array<std::byte, 16> in{};
+                (void)co_await quiet.read(lease::borrow(in));
+                ++ends;
+              }(net, std::move(*stream), all));
+            },
+            std::uint16_t{::ntohs(at.sin_port)}, ended);
+        server.join();
+        return ended == static_cast<int>(count);
+      },
+      20));
+}
+
+// Each core has one visitor at a time. All but one core have theirs, who stay.
+TEST_CASE("net-linux cores: a core with a visitor that takes no other leaves them to the rest") {
+  if (net::usable_cores() < cores)
+    SKIP("fewer than four processors here");
+  std::atomic<std::uint16_t> port = 0;
+  std::atomic<int> accepting = 0;
+  std::atomic<bool> over = false;
+  std::vector<double> waits_ms;
+  int unserved = 0;
+  std::thread beside([&] {
+    while (accepting < static_cast<int>(cores))
+      std::this_thread::yield();
+    std::vector<client> stay;
+    for (std::size_t i = 0; i + 1 < cores; ++i)
+      unserved += stay.emplace_back(port).core() < 0 ? 1 : 0;
+    for (int i = 0; i < 40; ++i) {
+      const auto began = std::chrono::steady_clock::now();
+      unserved += client(port).core() < 0 ? 1 : 0;
+      waits_ms.push_back(
+          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began)
+              .count());
+    }
+    over = true;
+  });
+  net::run_on_every_core(
+      net::at_most{cores},
+      [](auto& net, auto& at, auto& ready, const std::atomic<bool>& end) -> task<void> {
+        if (net.core().first())
+          REQUIRE(net.loop().spawn(end_when(net, end)));
+        auto listener = net.listen(any_port);
+        at = listener.local_endpoint().port();
+        const io::cancel_token stop = net.core().stop();
+        ++ready;
+        while (!stop.requested())
+          if (auto got = co_await listener.accept(stop))
+            co_await greet(std::move(*got), static_cast<char>(net.core().index()));
+      },
+      port, accepting, over);
+  beside.join();
+  std::ranges::sort(waits_ms);
+  CHECK_EQ(unserved, 0);
+  CHECK(waits_ms[waits_ms.size() / 2] < 8.0); // 17 ms and more when they are given to those too
+}
+
 TEST_CASE("net-linux cores: Ctrl-C is heard by every core") {
   std::atomic<int> waiting = 0;
   std::atomic<int> heard = 0;
@@ -346,6 +498,71 @@ TEST_CASE("net-linux cores: with any number of descriptors it runs or says that 
         return ran && full > 3;
       },
       40));
+}
+
+TEST_CASE("net-linux cores: who comes while there is no descriptor is served once there is one") {
+  CHECK(testing::holds_in_child(
+      [] {
+        std::atomic<std::uint16_t> port = 0;
+        std::atomic<bool> over = false;
+        std::atomic<int> accepting = 0;
+        std::atomic<int> failures = 0;
+        int told = 0;
+        double busy_ms = 0;
+        bool served = false;
+        std::thread beside([&] {
+          while (accepting < static_cast<int>(std::min(cores, net::usable_cores())))
+            std::this_thread::yield();
+          const int early = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+          const int top = ::dup(early);
+          ::close(top);
+          ::rlimit before{};
+          ::getrlimit(RLIMIT_NOFILE, &before);
+          const ::rlimit none{.rlim_cur = static_cast<::rlim_t>(top), .rlim_max = before.rlim_max};
+          ::setrlimit(RLIMIT_NOFILE, &none);
+          const auto used = [] {
+            ::rusage now{};
+            ::getrusage(RUSAGE_SELF, &now);
+            return static_cast<double>(now.ru_utime.tv_sec + now.ru_stime.tv_sec) * 1e3 +
+                   static_cast<double>(now.ru_utime.tv_usec + now.ru_stime.tv_usec) / 1e3;
+          };
+          const double at_first = used();
+          client waits(early, port);
+          std::this_thread::sleep_for(std::chrono::milliseconds(350));
+          busy_ms = used() - at_first;
+          told = failures;
+          ::setrlimit(RLIMIT_NOFILE, &before);
+          served = waits.core() >= 0 && client(port).core() >= 0;
+          over = true;
+        });
+        net::run_on_every_core(
+            net::at_most{cores},
+            [](auto& net, auto& at, auto& ready, auto& count,
+               const std::atomic<bool>& end) -> task<void> {
+              if (net.core().first())
+                REQUIRE(net.loop().spawn(end_when(net, end)));
+              auto listener = net.listen(any_port);
+              at = listener.local_endpoint().port();
+              const io::cancel_token stop = net.core().stop();
+              ++ready;
+              while (!stop.requested()) {
+                auto got = co_await listener.accept(stop);
+                if (got)
+                  REQUIRE(net.loop().spawn(greet(std::move(*got), 1)));
+                else
+                  count += got.error() == io::error::no_descriptors ? 1 : 0;
+              }
+            },
+            port, accepting, failures, over);
+        beside.join();
+        // A try each tenth of a second, and one core hears of each.
+        const bool holds = served && told >= 2 && told <= 8 && busy_ms < 175;
+        if (!holds)
+          std::fprintf(stderr, "served %d, told %d times, busy for %.1f ms\n", served, told,
+                       busy_ms);
+        return holds;
+      },
+      20));
 }
 
 TEST_CASE("net-linux cores: a connection that no core took is closed") {

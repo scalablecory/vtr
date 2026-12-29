@@ -76,8 +76,10 @@ public:
 
   public:
     port(std::size_t cores, const io::ipv6_endpoint& at, std::size_t nth)
-        : door_(at), asked_(at), nth_(nth), seats_(cores), listens_(cores) {}
-    [[nodiscard]] io::ipv6_endpoint local_endpoint() const { return door_.local_endpoint(); }
+        : door_(at), asked_(at), local_(door_.local_endpoint()), nth_(nth), seats_(cores),
+          listens_(cores) {}
+    // Where it listens, and listened once it is closed. Any core.
+    [[nodiscard]] const io::ipv6_endpoint& local_endpoint() const noexcept { return local_; }
     [[nodiscard]] seat_type& seat_of(std::size_t core) noexcept { return seats_[core]; }
     // From now on at most so many connections, of all cores together; what comes beyond them is
     // marked. The last core that says it counts; they all say the same.
@@ -100,6 +102,7 @@ public:
   private:
     typename System::door door_;
     const io::ipv6_endpoint asked_;
+    const io::ipv6_endpoint local_;
     const std::size_t nth_; // with port 0: which of a core's; else 0
     std::vector<seat_type> seats_;
     std::atomic<std::uint64_t> most_{UINT64_MAX};
@@ -113,6 +116,7 @@ public:
     bool gone_ = false;   // it has; the keeper writes this, under the guard
     // The keeper's alone.
     std::optional<dealer_type> dealer_;
+    bool listened_ = false;      // some core has a listener there, which may not accept yet
     std::optional<passed> hand_; // accepted, and no core had room
     time::instant pause_{};      // no accept before it
   };
@@ -144,6 +148,8 @@ public:
         if (there.listens_[core])
           io::raise_failure(io::error::address_in_use);
         there.closed_ = false; // all had left, and the keeper has not closed it yet
+        if (there.listeners_ == 0)
+          there.most(UINT64_MAX); // that was the limit of those
         there.listens_[core] = true;
         ++there.listeners_;
         return found{&there};
@@ -225,10 +231,11 @@ public:
         continue;
       if (now >= one->pause_)
         accept_some(*one);
-      const bool waits = one->dealer_->look(ring_core(), [&](const arrival& thing) noexcept {
+      const auto drop = [&](const arrival& thing) noexcept {
         System::drop(thing.connection);
         one->count_dropped();
-      });
+      };
+      const bool waits = one->dealer_->look(ring_core(), drop, one->listened_);
       if (waits)
         within(look_again);
       if (one->hand_)
@@ -276,6 +283,7 @@ private:
           one.dealer_.emplace(one.seats_, dealt_);
           known_.push_back(&one);
         }
+        one.listened_ = one.listeners_ != 0;
         if (one.closed_)
           close(one);
       }
@@ -284,7 +292,6 @@ private:
   void close(port& one) noexcept {
     if (std::exchange(one.gone_, true))
       return;
-    const io::ipv6_endpoint at = one.local_endpoint();
     one.door_.close();
     const auto drop = [&](const arrival& thing) noexcept {
       System::drop(thing.connection);
@@ -294,7 +301,7 @@ private:
       drop({.connection = *std::exchange(one.hand_, std::nullopt)});
     (void)one.dealer_->look([](std::size_t) noexcept {}, drop);
     if (one.dropped() != 0)
-      System::tell_dropped(one.dropped(), at);
+      System::tell_dropped(one.dropped(), one.local_);
   }
 
   // Those who wait at the door, until nobody does or no core has room.

@@ -1,0 +1,198 @@
+// What ends when, in a program on every core of a made-up machine: what a core has of its own, the
+// stop, a stream's place in the count, a listener that another takes over, and a core that is
+// deaf for a moment. Who gets a connection: network_testing_cores_test.cpp.
+#include "small_programs.hpp"
+
+#include <array>
+#include <atomic>
+#include <new>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <vtr/net/testing/made_up_cores.hpp>
+#include <vtr/sync/guarded.hpp>
+
+namespace {
+
+using net::testing::made_up_core_network;
+using net::testing::made_up_cores;
+
+const io::ipv6_endpoint door_at{io::ipv6_address::any(), 8080};
+const io::ipv6_endpoint reach_at{
+    io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1)), 8080};
+
+// Cannot move, and says when it ends.
+struct shop {
+  explicit shop(std::atomic<int>& of) : open(of) { ++open; }
+  shop(const shop&) = delete;
+  shop& operator=(const shop&) = delete;
+  ~shop() { --open; }
+  std::atomic<int>& open;
+};
+
+task<void> look_later(made_up_core_network& net, std::atomic<int>& open, std::atomic<int>& seen) {
+  (void)co_await net.loop().sleep_for(50_ms);
+  seen += open.load();
+}
+task<void> until_the_stop(made_up_core_network& net, std::atomic<int>& heard) {
+  const io::cancel_token stop = net.core().stop();
+  while (!stop.requested())
+    (void)co_await net.loop().sleep_for(1_s, stop);
+  ++heard;
+}
+
+// So many clients at once, that stay for 100 ms.
+void come(made_up_network& machine, int clients) {
+  for (int i = clients; i != 0; --i)
+    REQUIRE(machine.loop().spawn([](made_up_network& net) -> task<void> {
+      auto stream = co_await net.connect(reach_at);
+      REQUIRE(stream);
+      (void)co_await net.loop().sleep_for(100_ms);
+    }(machine)));
+}
+
+} // namespace
+
+TEST_CASE("cores: what a core has of its own is there until what its program spawned has ended") {
+  made_up_network machine;
+  made_up_cores on(machine, 3);
+  std::atomic<int> open = 0;
+  std::atomic<int> seen = 0;
+  on.run(
+      [](auto& net, shop& mine, auto& all) -> task<void> {
+        REQUIRE(net.loop().spawn(look_later(net, mine.open, all)));
+        co_return;
+      },
+      net::one_each<shop>(open), seen);
+  CHECK_EQ(seen.load(), 9);
+  CHECK_EQ(open.load(), 0);
+}
+
+TEST_CASE("cores: what the program that throws had spawned hears the stop") {
+  made_up_network machine;
+  made_up_cores on(machine, 2);
+  std::atomic<int> heard = 0;
+  std::string thrown;
+  try {
+    on.run(
+        [](auto& net, auto& all) -> task<void> {
+          REQUIRE(net.loop().spawn(until_the_stop(net, all)));
+          if (net.core().first())
+            throw std::runtime_error("no oven");
+          co_return;
+        },
+        heard);
+  } catch (const std::runtime_error& e) {
+    thrown = e.what();
+  }
+  CHECK_EQ(thrown, "no oven");
+  CHECK_EQ(heard.load(), 2);
+}
+
+TEST_CASE("cores: the core that ends all has the stop when the call returns") {
+  made_up_network machine;
+  made_up_cores on(machine, 2);
+  on.run([](auto& net) -> task<void> {
+    if (net.core().first()) {
+      net.core().end_all();
+      CHECK(net.core().stop().requested());
+    }
+    co_return;
+  });
+}
+
+TEST_CASE("cores: what was made in the call is lent to the program and does not move") {
+  made_up_network machine;
+  made_up_cores on(machine, 3);
+  on.run(
+      [](auto& net, std::atomic<int>& all, const std::string& text) -> task<void> {
+        all += static_cast<int>(text.size());
+        (void)co_await net.loop().sleep_for(1_ms);
+        CHECK_EQ(all.load(), 9);
+      },
+      std::atomic<int>{0}, std::string("pay"));
+}
+
+TEST_CASE("cores: a stream that counts does not become one that does not") {
+  using counted = made_up_core_network::stream_type;
+  CHECK(!(std::is_constructible_v<made_up_network::stream_type, counted&&>));
+  CHECK(!(std::is_convertible_v<counted*, made_up_network::stream_type*>));
+}
+
+TEST_CASE("cores: a limit ends with those who listened under it") {
+  made_up_network machine;
+  made_up_cores on(machine, 2);
+  std::atomic<int> had = 0;
+  std::atomic<int> one_too_many = 0;
+  machine.after(10_ms, [&] { come(machine, 3); });
+  on.run(
+      [](auto& net, auto& served, auto& refused) -> task<void> {
+        if (!net.core().first())
+          co_return;
+        {
+          auto before = net.listen(door_at);
+          before.most(1);
+        }
+        auto listener = net.listen(door_at); // at once: the port is still open
+        std::array<std::optional<made_up_core_network::stream_type>, 3> all;
+        for (auto& one : all) {
+          auto got = co_await listener.accept();
+          REQUIRE(got);
+          ++(got->one_too_many() ? refused : served);
+          one.emplace(std::move(*got));
+        }
+      },
+      had, one_too_many);
+  CHECK_EQ(had.load(), 3);
+  CHECK_EQ(one_too_many.load(), 0);
+}
+
+TEST_CASE("cores: what waits as a core leaves is kept for one that listens and accepts later") {
+  made_up_network machine;
+  made_up_cores on(machine, 2);
+  std::atomic<int> had = 0;
+  machine.after(10_ms, [&] { come(machine, 3); });
+  on.run(
+      [](auto& net, auto& served) -> task<void> {
+        auto listener = net.listen(door_at);
+        if (net.core().first()) { // takes one and leaves the others
+          REQUIRE(co_await listener.accept());
+          co_return;
+        }
+        (void)co_await net.loop().sleep_for(30_ms);
+        for (; served != 2; ++served)
+          REQUIRE(co_await listener.accept());
+      },
+      had);
+  CHECK_EQ(had.load(), 2);
+  CHECK(machine.told().empty());
+}
+
+namespace {
+
+// The made-up system, whose first wait for a bell finds no memory.
+struct short_of_memory : net::testing::detail::made_up_system {
+  static inline int waits = 0;
+  struct bell {
+    void ring() noexcept {}
+    static task<void> wait(net::testing::detail::made_up_core& net, io::cancel_token stop) {
+      if (++waits == 1)
+        throw std::bad_alloc();
+      return made_up_system::bell::wait(net, stop);
+    }
+  };
+};
+
+} // namespace
+
+TEST_CASE("cores: one that found no memory to wait for its bell waits again a millisecond later") {
+  made_up_network machine;
+  short_of_memory::machine = &machine;
+  short_of_memory::waits = 0;
+  net::detail::doors<short_of_memory> all(1);
+  net::on_core<short_of_memory> core(&all, 0, machine);
+  CHECK_EQ(short_of_memory::waits, 1);
+  net::run(machine, [](auto& net) { return rest(net, 2_ms); });
+  CHECK_EQ(short_of_memory::waits, 2);
+}

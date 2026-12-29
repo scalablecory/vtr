@@ -358,6 +358,55 @@ TEST_CASE("dealing: nobody takes part, before and after") {
   CHECK(dealer.deal(3, true, no_ring) == dealt::nobody);
 }
 
+TEST_CASE("dealing: a core that is away gets nothing but when all are, and then nobody looks") {
+  table<8> on(2);
+  on.seats[0].away();
+  for (int i = 0; i < 3; ++i)
+    CHECK(on.dealer.deal(i, true, no_ring) == dealt::given);
+  CHECK(on.drain(1) == std::vector<int>({0, 1, 2}));
+  on.seats[1].away();
+  CHECK(on.dealer.deal(3, true, no_ring) == dealt::given); // the first has the fewest
+  CHECK(!on.dealer.look(no_ring, no_drop));                // who joins rings
+  on.seats[1].join();
+  on.cores[1].idle(true);
+  CHECK(on.dealer.look(no_ring, no_drop));
+  CHECK(on.drain(1) == std::vector<int>({3}));
+  CHECK(on.drain(0).empty());
+}
+
+TEST_CASE("dealing: what a core got before it was away goes on at the second look") {
+  table<8> on(2);
+  on.cores[0].idle(true);
+  on.cores[1].idle(true);
+  CHECK(on.dealer.deal(0, true, no_ring) == dealt::given); // it is rung, which excuses it
+  on.seats[0].away();
+  CHECK(on.dealer.look(no_ring, no_drop));
+  CHECK_EQ(on.dealer.moved(), 0U);
+  CHECK(on.dealer.look(no_ring, no_drop));
+  CHECK_EQ(on.dealer.moved(), 1U);
+  CHECK(on.drain(1) == std::vector<int>({0}));
+}
+
+TEST_CASE("dealing: what waits as the last core leaves is kept for one that is to come") {
+  using dealer_type = net::detail::dealer<int, 4>;
+  std::vector<dealer_type::core_type> cores(2);
+  std::vector<dealer_type::seat_type> seats(2);
+  dealer_type dealer(seats, cores);
+  seats[0].join();
+  CHECK(dealer.deal(1, true, no_ring) == dealt::given);
+  seats[0].leave();
+  int back = 0;
+  const auto drop = [&](int) noexcept { ++back; };
+  CHECK(!dealer.look(no_ring, drop, true)); // and it rings
+  seats[1].join();
+  CHECK(dealer.look(no_ring, drop, true));
+  CHECK_EQ(back, 0);
+  int thing = 0;
+  bool counts = false;
+  CHECK(seats[1].take(thing, counts));
+  CHECK_EQ(thing, 1);
+}
+
 // Beside a model that keeps every thing in a list: who may have it, and how many each has.
 TEST_CASE("dealing: a long run gives what a plain model gives") {
   constexpr std::size_t cores = 5;
@@ -376,8 +425,10 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
     bool rung = false;   // was idle until something came, and has not run since
     bool helps = false;  // was idle until something of this look came
     bool missed = false; // something was withdrawn since it last looked
+    bool away = false;
+    [[nodiscard]] bool still() const { return missed || away; }
   };
-  std::array<int, 6> happened{};
+  std::array<int, 8> happened{};
   for (unsigned seed = 1; seed <= 40; ++seed) {
     std::mt19937 random(seed);
     table<room> on(cores);
@@ -394,9 +445,10 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
         const plain& one = all[core];
         if (one.cells.size() == room)
           continue;
-        if (but && (core == *but || one.missed || !(one.idle || one.helps)))
+        if (but && (core == *but || one.still() || !(one.idle || one.helps)))
           continue;
-        if (!best || std::pair(one.missed, load(core)) < std::pair(all[*best].missed, load(*best)))
+        if (!best ||
+            std::pair(one.still(), load(core)) < std::pair(all[*best].still(), load(*best)))
           best = core;
       }
       return best;
@@ -405,6 +457,13 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
     bool refused = false; // the last one that was dealt
     for (int step = 0; step < 5000; ++step) {
       const std::size_t who = random() % cores;
+      // At times most are away for long, so that all are now and then.
+      if (random() % 8 == 0) {
+        plain& one = all[random() % cores];
+        one.away = random() % 1000 < (step / 1000 % 2 == 0 ? 100U : 900U);
+        auto& seat = on.seats[static_cast<std::size_t>(&one - all.data())];
+        one.away ? seat.away() : seat.join();
+      }
       // Many things for quick cores, or few for those that hardly look: 9 is the dealer's look.
       const auto what = std::array{"0000556789", "0578889999"}[seed % 2][random() % 10] - '0';
       if (what < 5) {
@@ -449,7 +508,9 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
               --one.patience;
               continue;
             }
-            if (all[from].rung && one.excused != 16) {
+            if (all[from].away)
+              ++happened[6];
+            if (all[from].rung && !all[from].away && one.excused != 16) {
               ++one.excused;
               ++happened[5];
               continue;
@@ -473,6 +534,10 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
         for (const auto& core : all)
           for (const auto& one : core.cells)
             waits |= !one.withdrawn;
+        if (std::ranges::all_of(all, [](const plain& one) { return one.away; })) {
+          happened[7] += waits ? 1 : 0;
+          waits = false;
+        }
         CHECK_EQ(on.dealer.look(no_ring, no_drop), waits);
         ++happened[3];
       }
@@ -482,7 +547,8 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
       CHECK_EQ(on.dealer.held(), held);
     }
   }
-  // Given, refused, moved, looks, moved for the third time or more, and excused.
+  // Given, refused, moved, looks, moved for the third time or more, excused, due to go from one
+  // that is away, and waiting while all are.
   for (const int times : happened)
     CHECK_EQ(std::min(times, 200), 200);
 }

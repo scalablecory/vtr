@@ -123,9 +123,9 @@ could not tell them from a sleeping coroutine of the program's.
   of one, and a stop during the lookup; a sleep, told from two clocks.
 - `network_run_refused_0` to `_2`: a program that returns a part of the network that `run`
   made does not compile.
-- `network_dealing_test` (22 cases): how connections are dealt out to cores, also beside a
+- `network_dealing_test` (25 cases): how connections are dealt out to cores, also beside a
   plain model and between threads with two ports. `network_dealing_model_test` (9 cases):
-  every schedule of a few steps loses nothing. `network_doors_test` (2 cases): where the
+  every schedule of a few steps loses nothing. `network_doors_test` (3 cases): where the
   thread that accepts sleeps, and the port that its line names.
 - `network_first_runs`: the example, whose server starts late.
 - The contract suite runs on both networks (`net_linux_test`, `net_windows_test`).

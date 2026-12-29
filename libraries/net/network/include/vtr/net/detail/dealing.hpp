@@ -24,6 +24,9 @@
 // then it says idle(true), and idle(false) before it does anything else. A bell takes any number
 // of rings: one may come for a thing that is taken already, and only wakes.
 //
+// A core that goes to sleep and takes nothing at a seat meanwhile says away() there, and join()
+// when it looks again. What waits for it then goes to one that has time.
+//
 // A core that joins rings the dealing thread, which may hold a thing that nobody was there for;
 // so does one that ends a thing when the caller compares held() with a limit.
 //
@@ -96,6 +99,10 @@ public:
   // --- the core
   // Takes part from now on: when it first looks for something.
   void join() noexcept { here_.store(1, std::memory_order_release); }
+  // Goes to sleep and does not look here meanwhile, as one that has enough to do. It gets what
+  // comes when all do so, and keeps nothing that another has time for. Undone by join(), after
+  // which it wakes the dealing thread.
+  void away() noexcept { here_.store(3, std::memory_order_release); }
   // The next thing, and whether it counts; false when there is none.
   bool take(T& into, bool& out_counts) noexcept {
     for (;;) {
@@ -151,7 +158,7 @@ private:
 
   // What the core writes and the dealer reads.
   alignas(sync::cache_line) word<std::uint32_t> ended_{0};
-  word<std::uint32_t> here_{0}; // 0: not yet, 1: takes part, 2: has left
+  word<std::uint32_t> here_{0}; // 0: not yet, 1: takes part, 2: has left, 3: is away
   std::size_t taken_ = 0;       // the core's alone
   sync::wake_flag<A> flag_;
   // The dealer's alone.
@@ -201,18 +208,23 @@ public:
   }
 
   // Moves what has waited too long, and all that waits at a core that has left. `drop(thing)` gets
-  // what no core is there for. True while something waits, or the last deal() found all full:
-  // look again in a millisecond, and deal again.
+  // what no core is there for, unless one is to come (`expected`), which rings when it joins. True
+  // while something waits, or the last deal() found all full: look again in a millisecond, and
+  // deal again. Not when every core that takes part is away, since the first to join() rings.
   template <class Ring, class Drop>
-  bool look(Ring ring, Drop drop) noexcept {
+  bool look(Ring ring, Drop drop, bool expected = false) noexcept {
     for (core_type& one : cores_)
       one.helps_ = false;
     for (seat_type& one : seats_)
       one.before_ = one.put_; // what this look gives has not waited yet
     bool waits = refused_;
+    bool anybody = false; // who is not away
     for (std::size_t from = 0; from < seats_.size(); ++from) {
       seat_type& one = seats_[from];
-      const bool left = one.here_.load(std::memory_order_acquire) == 2;
+      const std::uint32_t here = one.here_.load(std::memory_order_acquire);
+      const bool left = here == 2;
+      const bool away = here == 3;
+      anybody |= here == 1;
       bool all_busy = false;
       next_waiting(one);
       // By the difference: what this look gave may have carried looked_ past before_.
@@ -224,7 +236,8 @@ public:
           --waiting.patience;
           continue;
         }
-        if (!left && waiting.excused != most_excused && loop_of(from) == loop_state::rung) {
+        if (!left && !away && waiting.excused != most_excused &&
+            loop_of(from) == loop_state::rung) {
           ++waiting.excused;
           continue;
         }
@@ -232,8 +245,8 @@ public:
           continue;
         bool any = false;
         const std::size_t to = fewest(from, !left, any);
-        if (to == none() && (!left || any)) {
-          all_busy = true; // nobody has time for it, or room
+        if (to == none() && (!left || any || expected)) {
+          all_busy = true; // nobody has time for it, or room, or is there yet
           continue;
         }
         const T thing = waiting.thing;
@@ -251,7 +264,7 @@ public:
       }
       waits |= next_waiting(one);
     }
-    return waits;
+    return waits && anybody;
   }
 
   // How many of this port the cores have now: given, that count, and not ended.
@@ -295,10 +308,10 @@ private:
         return true;
     return false;
   }
-  // The core with the fewest that has room, and is not `but`; none() when there is no such one.
-  // One that stands still is chosen when all do, and never for what another has kept waiting
-  // (`quick`), which takes a core whose loop slept as this look began. `any`: whether another
-  // takes part at all.
+  // The core with the fewest that has room, and is not `but`; none() when there is no such one. One
+  // that stands still or is away is chosen when all do so, and never for what another has kept
+  // waiting (`quick`), which takes a core whose loop slept as this look began. `any`: whether
+  // another takes part at all.
   std::size_t fewest(std::size_t but, bool quick, bool& any) const noexcept {
     std::size_t best = none();
     std::uint32_t least = 0;
@@ -307,10 +320,11 @@ private:
     for (std::size_t k = 1; k <= seats_.size(); ++k) {
       const std::size_t i = (last_ + k) % seats_.size();
       const seat_type& one = seats_[i];
-      if (i == but || one.here_.load(std::memory_order_acquire) != 1)
+      const std::uint32_t here = one.here_.load(std::memory_order_acquire);
+      if (i == but || (here != 1 && here != 3))
         continue;
       any = true;
-      const bool still = stands_still(i);
+      const bool still = here == 3 || stands_still(i);
       const bool sleeps = cores_[i].helps_ || loop_of(i) == loop_state::sleeps;
       if (quick && (still || !sleeps))
         continue;

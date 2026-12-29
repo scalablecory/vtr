@@ -10,6 +10,11 @@ vtr_library(NAME net-linux KIND hosted
 # Each sets up a ring, and names uring for that: none is registered where there is no io_uring.
 vtr_test(NAME net_linux_test SOURCES tests/net_linux_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_cores_test SOURCES tests/net_linux_cores_test.cpp DEPS net-linux uring)
+# It has a pthread_create of its own, as the sanitizers' runtimes do.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  vtr_test(NAME net_linux_threads_test SOURCES tests/net_linux_threads_test.cpp
+    DEPS net-linux uring)
+endif()
 vtr_test(NAME net_linux_start_test SOURCES tests/net_linux_start_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_descriptors_test SOURCES tests/net_linux_descriptors_test.cpp
   DEPS net-linux uring)

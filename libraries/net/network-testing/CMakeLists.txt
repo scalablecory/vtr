@@ -10,7 +10,7 @@ vtr_library(NAME network-testing KIND portable
           src/made_up_neighbor.cpp src/datagram_server.cpp src/private_server.cpp src/server.cpp
           src/test_authority.cpp src/web_server.cpp)
 foreach(t network_testing_test network_testing_server_test network_testing_links_test
-          network_testing_cores_test)
+          network_testing_cores_test network_testing_cores_ends_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS network-testing)
 endforeach()
 # What a program on every core may not be given (tests/network_testing_cores_refused.cpp), with the
@@ -29,8 +29,12 @@ if(TARGET network_testing_cores_test AND VTR_COMPILE_TESTS)
     "every core would change this object"
     "net::one_each: no constructor takes"
     "a pointer, a view or a std::function"
+    "a pointer, a view or a std::function"
+    "a pointer, a view or a std::function"
+    "a pointer, a view or a std::function"
+    "a pointer, a view or a std::function"
     "a pointer, a view or a std::function")
-  foreach(n RANGE 9)
+  foreach(n RANGE 13)
     add_test(NAME network_testing_cores_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${cores_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/network_testing_cores_refused.cpp)

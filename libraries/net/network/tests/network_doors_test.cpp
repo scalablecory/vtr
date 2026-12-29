@@ -76,3 +76,10 @@ TEST_CASE(
   all.close_all();
   CHECK_EQ(quiet_system::told_port, 4000);
 }
+
+TEST_CASE("doors: a port says where it listened after another thread has closed it") {
+  net::detail::doors<quiet_system> all(1);
+  const auto& there = all.listen(0, {io::ipv6_address::any(), 0}, 0);
+  all.close_all();
+  CHECK_EQ(there.local_endpoint().port(), 4000);
+}

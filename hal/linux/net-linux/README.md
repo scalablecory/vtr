@@ -90,7 +90,9 @@ keeps port 5353 to itself. Sending where there is no address of that family, or 
 any more, is a value: `network_unreachable`.
 
 `run_on_every_core` throws what the program threw on the core where it threw first, or a
-constructor of `one_each`, after all cores have ended; `invalid_argument` for
+constructor of `one_each`, after all cores have ended. The stop is requested at once, and
+a task that a program spawned and that does not hear it within a second ends the process
+with a panic, as with `net::run`. It throws `invalid_argument` for
 `at_most{0}`; `out_of_space` with `no_space` when the system refuses a thread, with the
 program begun on no core. An accept that fails is told to one core, whose `accept` gives
 it, and the next try comes 100 ms later.
@@ -114,6 +116,8 @@ ring, a descriptor for its bell, and room for 1024 accepted connections at each 
 all are full, the rest wait in the system's queue. With one core there is no thread, bell
 or room. A connection that waits for a core that computes goes to a sleeping one after 1
 to 2 ms; a core that the system has not let run yet keeps its connections for 16 ms more.
+A core that sleeps and accepts nobody at a port, because it has enough to do, gets none
+there while another accepts.
 
 A neighborhood has two descriptors, and three for each socket. It looks at the first 64
 links that work, and gives `net::max_links` of those that count. Who waits for a change
@@ -126,7 +130,8 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
   on the other.
 - **What the cores share without saying so.** The compiler refuses an argument that is not
   made for several threads. It does not see a global variable, a pointer in a `const`
-  object, or a `mutable` member: [the guide](USAGE.md#use-every-core) says what to write.
+  object, a `mutable` member, or what a lambda captured by reference: [the
+  guide](USAGE.md#use-every-core) says what to write.
 - **A program that listens anew for ever grows.** On every core, the memory of a port that
   was closed (about 16 KB for each core) goes back when the run ends, since its last
   connections may live on. A server that keeps its ports is not touched.
@@ -152,10 +157,12 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - `net_linux_test` (5 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address.
-- `net_linux_cores_test` (13 cases), with real threads: connections evenly on four cores,
-  thousands that come and go, a core that computes, a program that throws, Ctrl-C, one
-  core without a thread, the affinity, no thread to be had, no descriptor left. Step by
-  step in `network-testing` (`network_testing_cores_test`).
+- `net_linux_cores_test` (18 cases), with real threads: connections evenly on four cores,
+  thousands that come and go, a core that computes or has enough to do, a program that
+  throws, what outlives it, Ctrl-C, one core without a thread, the affinity, no thread to
+  be had, descriptors that run out. `net_linux_threads_test` (1 case): when the last
+  thread cannot be started no program begins. Step by step in `network-testing`
+  (`network_testing_cores_test`).
 - `net_linux_start_test` (2 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left.
 - `net_linux_descriptors_test` (5 cases), in child processes: the limit that the first
@@ -182,7 +189,7 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
   links, connects to it, keeps it when one link is cut, and finds it by IPv6 alone.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `ticket_machine_runs`, where eight
-  draw 100 numbers at the same time; `net_app_test_runs`,
+  at a time draw 100 numbers and twenty come too late; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.
 - Mutations: `tests/mutations.json`.
 - **Not tested**: more than four cores with real threads; a real kernel from before Linux

@@ -9,7 +9,8 @@
 // The program is given what net::run_on_every_core gives it, and the connections are dealt out by
 // the same code. But there is one thread: the cores take turns on the network's loop, in one
 // order, and in the network's time. So a run is the same each time, and two cores are never at the
-// same object at the same moment: a race between them does not show here.
+// same object at the same moment: a race between them does not show here. What each core has of its
+// own (net::one_each) ends when the programs of all have ended.
 #pragma once
 
 #include <concepts>
@@ -206,14 +207,16 @@ public:
   template <class Program, class... Args>
   void run(const Program& program, Args&&... args) {
     net::detail::check_program<made_up_core_network, Program, Args&&...>();
-    std::tuple<net::detail::kept<Args>...> given{std::forward<Args>(args)...};
+    std::tuple<net::detail::lent<Args>...> given{std::forward<Args>(args)...};
+    using own_type = net::detail::given_here<made_up_core_network, net::detail::lent<Args>...>;
     system::machine = machine_;
     shared all(of_.size());
-    std::vector<task<void>> programs;
     std::list<made_up_core_network> nets;
+    std::list<std::optional<own_type>> owns;
+    std::vector<task<void>> programs;
     for (std::size_t i = 0; i < of_.size(); ++i) {
       made_up_core_network& net = nets.emplace_back(&all, i, *machine_);
-      programs.push_back(one(all, i, net, of_[i], program, given));
+      programs.push_back(one(all, i, net, owns.emplace_back(), of_[i], program, given));
     }
     turns each{this, &all, &nets, {}};
     for (auto& program_of : programs)
@@ -228,6 +231,7 @@ public:
           return loop.stats().live_tasks == 0;
         },
         *machine_, each);
+    owns.clear();
     nets.clear();
     all.close_all();
     exec::event_loop(loop, [&] { return !loop.has_ready(); }, *machine_);
@@ -285,16 +289,20 @@ private:
     }
   };
 
-  template <class Program, class... Kept>
+  template <class Own, class Program, class... Kept>
   static task<void> one(shared& all, std::size_t index, made_up_core_network& net,
-                        const core_state& how, const Program& program, std::tuple<Kept...>& given) {
+                        std::optional<Own>& own, const core_state& how, const Program& program,
+                        std::tuple<Kept...>& given) {
     if (how.starts_after != time::duration::zero())
       (void)co_await net.loop().sleep_for(how.starts_after);
     try {
-      co_await net::detail::with_its_own(net, program, given);
+      own.emplace(net, given);
+      co_await own->start(net, program);
     } catch (...) {
       all.failed(std::current_exception());
     }
+    if (all.ending())
+      net.core().end_all(); // heard here at once
     all.finished(index);
   }
 

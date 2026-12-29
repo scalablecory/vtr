@@ -16,6 +16,17 @@ struct roll {
   int left = 100;
 };
 
+// The next number, or 0 when there is none. What belongs together is done in one with(): another
+// core may have drawn the last one just before.
+int draw(sync::guarded<roll>& tickets) {
+  return tickets.with([](roll& it) {
+    if (it.left == 0)
+      return 0;
+    --it.left;
+    return ++it.drawn;
+  });
+}
+
 // Runs once on each core, with a network of its own. All of them have the one roll.
 task<void> hand_out(auto& net, sync::guarded<roll>& tickets) {
   auto door = net.listen({io::ipv6_address::any(), 7001}); // one door, whose visitors they share
@@ -23,21 +34,15 @@ task<void> hand_out(auto& net, sync::guarded<roll>& tickets) {
   while (!over.requested()) {
     auto visitor = co_await door.accept(over);
     if (!visitor)
-      continue; // it has hung up already, or the roll is empty
-    // What belongs together is done in one with().
-    const roll now = tickets.with([](roll& it) {
-      if (it.left != 0) {
-        ++it.drawn;
-        --it.left;
-      }
-      return it;
-    });
-    const std::string words = "number " + std::to_string(now.drawn) + "\n";
+      continue; // it has hung up already, or the machine goes home
+    const int number = draw(tickets);
+    const std::string words =
+        number != 0 ? "number " + std::to_string(number) + "\n" : "the roll is empty\n";
     std::array<std::byte, 32> room;
     auto text = lease::borrow(room);
     std::ranges::copy(std::as_bytes(std::span(words)), text.append(words.size()).begin());
     (void)co_await visitor->write(std::move(text));
-    if (now.left == 0)
+    if (number == 100)
       net.core().end_all(); // the other cores too
   }
 }

@@ -1,10 +1,16 @@
 // What a program on every core may not be given (vtr/net/every_core.hpp): case 0 compiles; each
 // other case must fail with the message of a static_assert (the list in ../CMakeLists.txt).
+#include <array>
 #include <atomic>
+#include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <vector>
 #include <vtr/coro/task.hpp>
 #include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/sync/guarded.hpp>
@@ -31,6 +37,9 @@ int main() {
   sync::guarded<shop> all(1);
   cores.run(program, motto, std::string("made in the call"), visitors, all,
             net::one_each<shop>(10));
+  std::atomic_flag once;
+  cores.run(program, once, std::atomic<int>{0}, sync::guarded<shop>(1), &std::strlen,
+            std::map<std::string, std::vector<int>>{});
 #elif VTR_CASE == 1
   shop everybodys(1);
   cores.run(program, everybodys);
@@ -54,6 +63,16 @@ int main() {
   cores.run(program, std::make_shared<shop>(1));
 #elif VTR_CASE == 9
   cores.run(program, std::function<void()>([&] { ++count; }));
+#elif VTR_CASE == 10
+  shop everybodys(1);
+  cores.run(program, std::tie(everybodys));
+#elif VTR_CASE == 11
+  cores.run(program, std::vector<int*>{&count});
+#elif VTR_CASE == 12
+  std::atomic<int*> where{&count};
+  cores.run(program, where);
+#elif VTR_CASE == 13
+  cores.run(program, std::array<std::optional<std::string_view>, 1>{"whose?"});
 #endif
   return count;
 }

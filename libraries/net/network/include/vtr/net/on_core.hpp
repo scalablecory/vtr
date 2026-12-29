@@ -37,13 +37,23 @@ template <class System>
 class on_core;
 
 // One connection of a core: the system's stream, which tells when it has ended, so that the next
-// one goes to the core with the fewest. It ends on its core's thread, before its network.
+// one goes to the core with the fewest. It ends on its core's thread, before its network. It is no
+// system's stream to others: one that was moved into that would be open and in no count.
 template <class System>
-class core_stream : public System::network::stream_type {
+class core_stream : private System::network::stream_type {
   using below = typename System::network::stream_type;
   using seat_type = typename detail::doors<System>::seat_type;
 
 public:
+  using endpoint_type = io::ipv6_endpoint;
+  using below::local_endpoint;
+  using below::peer_endpoint;
+  using below::read;
+  using below::shutdown_write;
+  using below::write;
+  using below::write_gather;
+  using below::write_owned;
+
   // One that this machine opened; it is in no count.
   explicit core_stream(below&& made) noexcept : below(std::move(made)) {}
   // One that was accepted. `counted`: null for one that is in no count.
@@ -114,11 +124,17 @@ struct core_door {
   // Whether it looks for connections now. Otherwise what comes waits in the seat.
   [[nodiscard]] bool looks() const noexcept { return joined && !waiting.empty(); }
 
+  // Somebody waits here now: for the first time, or again.
   void join() noexcept {
-    if (std::exchange(joined, true))
+    if (std::exchange(joined, true) && !std::exchange(away, false))
       return;
     seat->join();
     all->news(); // the keeper may hold a connection that nobody was there for
+  }
+  // Before the core sleeps: nobody waits here, so what comes goes to others.
+  void nobody_waits() noexcept {
+    if (joined && !closed && !std::exchange(away, true))
+      seat->away();
   }
   void leave() noexcept {
     if (std::exchange(closed, true))
@@ -145,6 +161,7 @@ struct core_door {
   std::size_t accepts = 0;                       // that are there, waiting or not
   bool woken = false;                            // one of them, and it has not run yet
   bool joined = false;                           // since the first accept
+  bool away = false;                             // since a sleep with no accept
   bool closed = false;
   bool gone = false; // its listener is; the network forgets it once `accepts` is 0
 };
@@ -299,12 +316,11 @@ public:
   [[nodiscard]] std::size_t share_of(std::size_t whole) const noexcept {
     return std::max<std::size_t>(1, whole / count() + (index_ < whole % count() ? 1 : 0));
   }
-  // Every core's stop, this one's too: ctrl_c() is true, and stop() requested.
+  // Every core's stop: ctrl_c() is true, and stop() requested, on this core when it returns.
   void end_all() noexcept {
-    if (all_ == nullptr)
-      own_->request_cancel();
-    else
+    if (all_ != nullptr)
       all_->end_all();
+    own_->request_cancel();
   }
   // Once end_all was called, somebody pressed Ctrl-C and a core heard of it, or a core's program
   // has thrown.
@@ -316,11 +332,37 @@ private:
   std::size_t index_;
 };
 
-// See the top of this file. It belongs to its core's thread.
+namespace detail {
+
+// What the network of a core has beside its system's. That one goes first, and coroutines that
+// nobody counts end meanwhile, which may have a listener or the stop.
 template <class System>
-class on_core : public System::network {
+struct beside_network {
+  doors<System>* all_; // the run's; null on one core
+  std::size_t index_;
+  std::size_t free_ports_ = 0; // listens with port 0
+  io::cancel_source ending_{}; // the stop of all, seen here
+  io::cancel_source quiet_{};  // ends `bell_`
+  std::list<core_door<System>> doors_{};
+  std::optional<task<void>> bell_{};
+};
+
+} // namespace detail
+
+// See the top of this file. It belongs to its core's thread. A function that is given one takes it
+// as `auto&` or as net::core_network&: as the system's network it would listen for itself.
+template <class System>
+class on_core : detail::beside_network<System>, public System::network {
   using below = typename System::network;
   using shared = detail::doors<System>;
+  using beside = detail::beside_network<System>;
+  using beside::all_;
+  using beside::bell_;
+  using beside::doors_;
+  using beside::ending_;
+  using beside::free_ports_;
+  using beside::index_;
+  using beside::quiet_;
 
 public:
   using endpoint_type = io::ipv6_endpoint;
@@ -330,7 +372,7 @@ public:
   // `all` is null for a program on one core. Throws: as the system's network.
   template <class... Below>
   explicit on_core(shared* all, std::size_t index, Below&&... args)
-      : below(std::forward<Below>(args)...), all_(all), index_(index) {
+      : beside{.all_ = all, .index_ = index}, below(std::forward<Below>(args)...) {
     if (all_ != nullptr) {
       bell_.emplace(hear(*this));
       bell_->handle().resume();
@@ -339,6 +381,7 @@ public:
   on_core(const on_core&) = delete;
   on_core& operator=(const on_core&) = delete;
   ~on_core() {
+    ending_.request_cancel(); // for who still waits for it
     if (!bell_)
       return;
     quiet_.request_cancel();
@@ -428,7 +471,11 @@ public:
   // False when there is something to look at after all.
   bool may_sleep() noexcept {
     for (auto it = doors_.begin(); it != doors_.end(); ++it) {
-      if (!it->looks() || it->seat->prepare_sleep())
+      if (!it->looks()) {
+        it->nobody_waits();
+        continue;
+      }
+      if (it->seat->prepare_sleep())
         continue;
       while (it != doors_.begin())
         if ((--it)->looks())
@@ -455,17 +502,17 @@ private:
   };
   // Waits for the bell as long as the network lives: it is there to wake the loop.
   static task<void> hear(on_core& me) {
-    while (!me.quiet_.requested())
-      co_await me.all_->bell_of(me.index_).wait(static_cast<below&>(me), me.quiet_.token());
+    while (!me.quiet_.requested()) {
+      bool heard = false;
+      try {
+        co_await me.all_->bell_of(me.index_).wait(static_cast<below&>(me), me.quiet_.token());
+        heard = true;
+      } catch (...) { // no memory for its frame
+      }
+      if (!heard) // the core looks for itself each millisecond until there is some
+        (void)co_await me.loop().sleep_for(time::milliseconds(1), me.quiet_.token());
+    }
   }
-
-  shared* all_; // the run's; null on one core
-  std::size_t index_;
-  std::size_t free_ports_ = 0; // listens with port 0
-  io::cancel_source ending_;   // the stop of all, seen here
-  io::cancel_source quiet_;    // ends `bell_`
-  std::list<detail::core_door<System>> doors_;
-  std::optional<task<void>> bell_;
 };
 
 } // namespace vtr::net

@@ -61,14 +61,17 @@ The program:
   with the member type `shared_by_threads`), and what is `const` or made in the call. Any
   other does not compile, and the message names what to write.
 - **3.** `net::one_each<T>(...)` makes a T on each core from its network and these
-  arguments. It needs no lock, because no other thread comes there.
+  arguments. It needs no lock, because no other thread comes there. The T outlives the
+  program and all that it spawned on its loop; what the T itself starts it keeps in a
+  scope.
 - **4.** `sync::guarded<T>` is an object that several threads use one at a time, only
   inside `with(function)`. It gives values out, no references.
 - **5.** `net.core()` has `index()`, `count()`, `first()`, `share_of(whole)`, `stop()` and
   `end_all()`. A number that a person writes is the whole program's: a pool takes
   `share_of` of it.
 - **6.** What the types do not show (a global variable, a pointer in a `const` object, a
-  `mutable` member) stands in the guide beside the first program.
+  `mutable` member, a lambda's capture by reference) stands in the guide beside the first
+  program. A pointer or view in a standard container or tuple is seen, and refused.
 
 Who gets a connection:
 
@@ -78,12 +81,13 @@ Who gets a connection:
 - **8.** What a core has not taken by the second look, 1 to 2 ms, goes to one whose loop
   sleeps. A core that was woken and that its system has not let run yet does not compute:
   it keeps its connections for 16 looks more. On a busy machine all cores wake late, and
-  without this rule connections went round and ended unequal.
+  without this rule connections went round and ended unequal. A core that sleeps without
+  an accept at a port has enough to do: it is passed over there while another accepts.
 - **9.** Each core has room for 1024 connections at a port. When all are full the thread
   stops accepting, and the system's queue holds the rest.
 - **10.** A connection that was accepted is served, or closed with a count and a line. A
   port that is closed stays in memory until the run ends, because its last streams still
-  count in it.
+  count in it. No program begins before every core has its thread.
 - **11.** With one core there is no thread, no ring and no bell: the listener is the
   system's own.
 - **12.** Open connections do not move (0029 item 10's first sentence stands).

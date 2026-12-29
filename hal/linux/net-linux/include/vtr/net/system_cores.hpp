@@ -107,8 +107,8 @@ struct linux_cores {
 };
 
 // Calls `body(with, core)` for each core of `all`, on a thread of its own, the first on the
-// caller's, and keeps the doors on another one meanwhile. When a thread cannot be started, all
-// end, and `all` has that failure (out_of_space, no_space).
+// caller's, and keeps the doors on another one meanwhile. When a thread cannot be started,
+// `body` is called for none, and `all` has that failure (out_of_space, no_space).
 void run_threads(doors<linux_cores>& all, void (*body)(void* with, std::size_t core) noexcept,
                  void* with);
 
@@ -130,7 +130,7 @@ void run_on_every_core(at_most cores, const Program& program, Args&&... args) {
   if (cores.cores == 0)
     raise<invalid_argument>(errc::invalid_argument);
   using system = detail::linux_cores;
-  std::tuple<detail::kept<Args>...> given{std::forward<Args>(args)...};
+  std::tuple<detail::lent<Args>...> given{std::forward<Args>(args)...};
   const std::size_t count = std::min(cores.cores, usable_cores());
   if (count == 1)
     return detail::run_one_core<system>(nullptr, 0, program, given);
