@@ -43,6 +43,9 @@ owner is named.
 - The bullets are the scope. What is added is what they cannot do without: a client for
   PostgreSQL and one for memcached, a server on every core, and HTTP/2 and HTTP/3 where
   `web::serve` has none.
+- "H2 and H3 are needed too, as well as HTTPS." (the owner, 2026-12-28, when told that the
+  load tool speaks plain HTTP/1.1 only). Claude's reading: in the tool and in all three
+  servers, as a part of what makes the suite finished ("Batches", the order).
 - The application is a small shop, eight calls:
   [`benchmarks/suite/contract.md`](../benchmarks/suite/contract.md). The choices and what
   was turned down: [decision
@@ -246,6 +249,15 @@ ASP.NET Core comes first of the servers: its clients are proven, so what fails t
 contract. Tokio's is a second look at the same. Their page tries the tool, the contract
 and the search for a share of the CPU before vtr's clients rest on them.
 
+**The order** (proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and
+HTTP/3): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The numbers stay as they are, since other
+texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in this order,
+before its result file, `compare` and its Windows build. In batch 2 ASP.NET Core and Tokio
+have all of them from the start, where their platform does. vtr's HTTP/2 and HTTP/3
+(batch 8) come before the profiles (batch 6), and with them batch 7, which changes the
+same files. The alternative was profiles first: they would help to make HTTP/1.1 faster
+while the suite could not yet compare what most people's browsers speak.
+
 ### 1. The load tool
 
 In benchmarks/suite/load: a program in C++ over `net::network`, one thread and one network
@@ -268,19 +280,41 @@ for each core. For the owner: point it at any server and read the table.
         Linux alone.
   - [ ] The shop's mix of calls. An order is never sent behind another request, nor
         another behind it (RFC 9112 9.3.2); the page says so when `--at-once` is over 1.
+  - [ ] HTTPS for HTTP/1.1. The report names the protocol that was spoken, here and for
+        the two below, and never takes another one in silence.
   - [ ] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
-        batches and cannot start a request at a set moment. By TLS alone.
+        batches and cannot start a request at a set moment. By TLS alone. `--at-once` is
+        the number of streams, as for HTTP/3.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
+  - [ ] 10,000 connections and more, with no work for a request or a moment that grows
+        with their number, and with a known memory for each; for servers that hold tens of
+        thousands (`plan/rules.md`, "Between embedded and general purpose"). Read, not
+        measured: a request takes and gives back its connection in a constant time; all
+        connections are gone through at the start, at the two edges of the measured time,
+        and every tick after its end; each has 16 KiB to read into, its coroutines and its
+        requests beside that. One address of the server gives about 28,000 ports: more
+        connections need several addresses, as 127.0.0.2.
 - [x] Every answer's status, length and content is checked against the first answer. Wrong
       answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
       said, with what stopped it.
   - [x] For HTTP/1.1 on Linux, one share or several: the listening program is found by its
-        socket, and its share is what it computed over the processors that its threads can
-        use (`load_share_test`, `load_program_test`).
-  - [ ] What the system computes for the server outside of its threads (0285 item 5), and
-        a container that may use less than its processors.
+        socket, and its share is what it and its children computed over the processors
+        that it was given: those that it may run on, or `--server-processors`
+        (`load_share_test`, `load_server_cpu_test`).
+  - [x] A share that a server does not reach by its own design is a result ("full at 25 %
+        of 4 processors"). A full thread in a server that is not full is told, and a share
+        too small for so many requests is refused (`--server-pid` names the right
+        process).
+  - [x] The rate is the one of the share, not the first that is near: within 1 % for
+        shares from 25 % on, for made-up servers whose share grows with the rate's 0.4th
+        to 3rd power, and with a part that never ends (`load_share_test`).
+  - [ ] Work in another process that is only a part of all goes unnoticed: a share is
+        refused only under a microsecond for each request.
+  - [ ] What the system computes for the server outside of its threads (0285 item 5; at
+        most about 2 points on loopback, by a reader's measurement), and a container that
+        may use less than its processors, which has to be said with `--server-processors`.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
       time, a delay of its own over a tenth of the times that it tells, or a wait for a
       processor that another program had.
@@ -288,8 +322,11 @@ for each core. For the owner: point it at any server and read the table.
       while no connection is free, and the number of threads changes no time.
   - [ ] A connection that is just being made again counts as a free one, so a request can
         wait for it while another connection is open and idle.
-  - [ ] `load_program_test` takes 23 s, and 34 s on a busy computer, of the 60 s that it
-        has: split it.
+- [x] Requests that a server drops after an idle time are counted as dropped when they are
+      more than one in a hundred of those (`load_worker_test`); fewer are told apart, and
+      never called ordinary.
+- [x] The summary of several shares has the processors, the share asked for beside the
+      reached one, what is wrong with each row, and a row for one that was not reached.
 - [ ] Its judges, for HTTP/1.1: a server on plain sockets with a set delay
       (`load_program_test`), and a simulated network with exact times
       (`load_worker_test`), a server that stands still for a second among them, which the
@@ -298,6 +335,9 @@ for each core. For the owner: point it at any server and read the table.
         `wrk` on a quiet computer: a reader's figures agree with both
         (`benchmarks/suite/load/README.md`).
 - [ ] A result as a file, and `compare` for two of them.
+  - [ ] Two servers at the same share of their processors do not answer as many requests,
+        so their times do not compare: `compare` has a second table, both at the lowest
+        rate that each of them held (0285 item 4).
 
 ### 2. The contract, the database and the first two servers
 
@@ -415,9 +455,12 @@ for each core. For the owner: point it at any server and read the table.
       servers?", all in one folder in WSL that can simply be deleted, without
       administrator rights; the Windows builds also put packages into their usual Rust and
       .NET folders. The folder is `~/.local/opt/vtr-bench`. The yes does not cover the
-      table's rows for Rust on Windows, a .NET SDK for Linux and MsQuic, nor `perf`, a
-      service, or anything that needs root (Claude's reading): each of them is asked for
-      when it is needed.
+      table's rows for Rust on Windows and a .NET SDK for Linux, nor `perf`, a service, or
+      anything that needs root (Claude's reading): each of them is asked for when it is
+      needed.
+- [x] MsQuic (the owner, 2026-12-28): "you may download MsQuic". Claude's reading: the
+      table's row, from Microsoft's own package server, unpacked into the same folder
+      without root or a new package source, and for ASP.NET Core's server alone.
 
   | What | Download | Where | For |
   |---|---|---|---|
@@ -426,7 +469,7 @@ for each core. For the owner: point it at any server and read the table.
   | the same version for Windows, beside the nightly that is there | not looked up | the user's `.rustup` | Tokio on Windows; the nightly 1.96 may do |
   | crates and packages of decision 0285 item 2 | not known before the first build | the folder; on Windows the user's caches | Tokio, ASP.NET Core |
   | .NET for Linux | none of its own: the Windows SDK publishes for Linux, and fetched the runtime as a package | the user's NuGet folder on Windows | ASP.NET Core on Linux |
-  | MsQuic 2.6.0 for Linux | 2.8 MB, from Microsoft's packages | WSL | ASP.NET Core's HTTP/3 on Linux, batch 8 |
+  | MsQuic 2.6.0 for Linux | 2.8 MB, from Microsoft's packages | WSL | ASP.NET Core's HTTP/3 on Linux, batch 2 |
 
   What is there since 2026-12-28, pinned by its SHA-256. PostgreSQL ran on a Unix socket
   alone, from its packages taken apart (`initdb -L`, `LD_LIBRARY_PATH`), and took every
