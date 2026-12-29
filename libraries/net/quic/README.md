@@ -113,9 +113,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - A server's endpoint has one block of memory, the index of its connections' IDs, from
   `alloc::default_pool`. It doubles when it is half full and gives memory back as
   connections end. Without memory for a new client's IDs the client is refused with
-  CONNECTION_REFUSED; without memory for more IDs a connection has fewer spare ones.
+  CONNECTION_REFUSED; without memory for more IDs a connection has fewer spare ones, and
+  the rest with a later datagram.
 - An endpoint and the connections in its slots may end in either order, and another
-  endpoint over the same slots takes the connections over.
+  endpoint over the same slots takes the connections over. It needs records of closed
+  connections (`closed_connection`) of its own while the first one lives.
 - `receive` decrypts in place: the datagram's bytes are overwritten. `send` writes into
   the caller's buffer. Stream data is copied into the stream's send ring and held until
   acknowledged; received data waits in the stream's receive ring (its flow-control
@@ -130,8 +132,13 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   The driver then suspends on the next receive. A server's connection that found no buffer
   keeps its turn: it is tried again when a datagram finds one, at a `wake()`, or after 1
   ms, doubling to 16 ms. The reserve is taken by the first wait that finds a buffer and
-  held until the driver goes. A failed receive or send waits 1 ms, doubling to 1 s, before
-  the next attempt.
+  held until the driver goes.
+- A datagram that the socket fails to send for another reason (no route, a refusal that
+  ICMP reports) is lost, as on the way, and counted in `driver_stats::socket_errors`: its
+  connection's timers send it again, and no other connection waits. After a failed receive
+  the next begins 1 ms later, doubling to 1 s, while turns, timers and sending go on. What
+  ICMP reports of an earlier datagram costs a receive no wait the first time and 1 ms when
+  it comes twice in a row, since anybody can forge it.
 - Entropy (connection IDs, PATH_CHALLENGE data, stateless reset bytes) and the static
   key (reset tokens, Retry tokens) come from the config and have no defaults.
 
@@ -149,8 +156,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - An endpoint's work for a datagram, a due timer, a `wake(connection)` or a new client
   does not grow with its connections, but for the logarithm in the timer queue;
   `driver::wake()` without a connection runs them all. Its index has 16 to 32 bytes for
-  each ID while it grows. A server looks at its socket after at most 64 turns
-  (`driver::turns_between_looks`), after two when a datagram was there.
+  each ID while it grows, and up to 64 after most connections have gone. A server looks at
+  its socket after at most 64 turns (`driver::turns_between_looks`), after two when a
+  datagram was there. The datagram's connection has the first of them; connections that
+  were woken and those whose timers are due then go by turns, each kind in its order.
 - `max_frames_per_packet` (10) retransmittable frames recorded per packet;
   `max_local_cids` (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16)
   packet number ranges per space (the lowest is forgotten, and older packets count as
@@ -197,8 +206,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - **Slots of closed connections.** With records (`closed_connection`, the endpoint's third
   argument), a new client takes the slot of a closing or draining connection (RFC 9000
   10.2.1 lets it keep only the IDs and the close packet): the record answers the old
-  peer's datagrams with the same CONNECTION_CLOSE until the closing period ends. Without a
-  free record such a connection keeps its slot until its period ends. An established
+  peer's datagrams with the same CONNECTION_CLOSE until the closing period ends. The
+  connection that began to close first goes first, though another may end sooner. Without
+  a free record such a connection keeps its slot until its period ends. An established
   connection its peer abandoned holds its slot until the idle timeout.
 - **A client's stateless reset is recognised by its token alone.** A 1-RTT datagram no
   connection ID routes, whose last 16 bytes are the reset token of an ID in use, ends the
@@ -239,8 +249,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   error. `quic_endpoint_test` (18): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
-  `quic_endpoint_names_test` (6) and `quic_id_table_test` (6): the index, also without
-  memory. `quic_turns_test` (10): who has a turn at a server of up to 400 connections.
+  `quic_endpoint_names_test` (9) and `quic_id_table_test` (6): the index, also without
+  memory. `quic_turns_test` (18): who has a turn at a server of up to 400 connections,
+  also when sends or receives fail.
 - One behaviour a case: `quic_streams_test` (23, stream and flow-control frames, lost
   control frames, a stream's sending end and every stream's acknowledged),
   `quic_handshake_test` (22, keys per level, Retry, Version Negotiation, key updates,

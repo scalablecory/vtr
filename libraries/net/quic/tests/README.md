@@ -84,21 +84,27 @@ connections say.
 
 The index alone (6 cases): random lives of 600 entries, and of 24 with nearly equal
 hashes, each step compared with a plain list; more equal hashes at the end than the tail
-holds; no memory to grow or to shrink. Behind an endpoint (6): a client refused without
-memory for its IDs and accepted afterwards, fewer IDs for a connection when there is none
-for more, an ID drawn that another connection has, one reset token for a hundred
-connections, a second endpoint over the same slots, and an endpoint and its connections
-ending in either order.
+holds; no memory to grow or to shrink. Behind an endpoint (9): a client refused without
+memory for our ID or only for its own first one, and accepted afterwards; fewer IDs for a
+connection when there is none for more, and all of them once there is; an ID drawn that
+another connection has; one reset token for a hundred connections; the token of the ID in
+use after the client retired the one before; a first ID that comes again after its
+connection's record has ended; a second endpoint over the same slots; and an endpoint and
+its connections ending in either order.
 
 ## quic_turns_test
 
-10 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
-by hand: whose turn a datagram, a delayed ACK and a wake is; two turns for each datagram
-while they keep coming; more than 64 datagrams from one connection; bytes written outside
-a turn; a wake for a connection that has ended, and for its slot's next client; a reset or
-destroyed connection whose turn waits, and one that ends in its turn; 400 delayed ACKs due
-at once, in whose midst a datagram is received and a stop is heard; a handler that wakes
-its connection at every turn; no buffer for two connections, which send once there is one.
+18 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
+by hand: whose turn a datagram, a delayed ACK and a wake is; woken and due connections by
+turns, a datagram's before them, also with 400 woken; a due timer beside a connection that
+is woken at each turn; up to 100 clients that nothing can be sent to beside one that asks
+each 10 ms; a socket without room; receives that fail for ever, and ICMP's reports before
+each datagram; two turns for each datagram while they keep coming; more than 64 datagrams
+from one connection; bytes written outside a turn; a wake for a connection that has ended,
+and for its slot's next client; a reset or destroyed connection whose turn waits, and one
+that ends in its turn; 400 delayed ACKs due at once, in whose midst a datagram is received
+and a stop is heard; a handler that wakes its connection at every turn; no buffer for two
+connections, which send once there is one.
 
 ## quic_streams_test
 

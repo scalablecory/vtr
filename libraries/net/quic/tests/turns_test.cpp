@@ -515,12 +515,18 @@ TEST_CASE("quic turns: clients that nothing can be sent to hold up no other") {
       for (std::size_t i = 0; i < lost; ++i)
         hall::write_to(*h.guests[i]);
       h.serving->wake();
+      const time::instant woken = h.world.now();
+      time::instant first_turn = time::instant::max(); // of the good one, the last in line
       time::duration longest{};
       std::uint64_t received = 0;
       h.log.on_turn = [&](connection& c) {
-        if (&c == &good.server)
-          received = c.statistics().datagrams_received;
+        if (&c != &good.server)
+          return;
+        first_turn = std::min(first_turn, h.world.now());
+        received = c.statistics().datagrams_received;
       };
+      h.run(time::milliseconds(10));
+      CHECK_EQ(first_turn, woken);
       for (int asked = 0; asked < 100; ++asked) {
         const std::uint64_t want = good.server.statistics().datagrams_received + 1;
         const time::instant at = h.world.now();
@@ -543,6 +549,25 @@ TEST_CASE("quic turns: clients that nothing can be sent to hold up no other") {
     }
 }
 
+TEST_CASE("quic turns: a socket without room for a datagram gets no second one in the same turn") {
+  hall h(1, true, 1);
+  h.server_socket->sending = io::error::no_buffer_space;
+  h.begin();
+  connection& c = h.guests[0]->server;
+  const auto id = c.open_stream(stream_kind::bidi);
+  REQUIRE(id);
+  const std::vector<std::byte> data(8000); // seven datagrams, within the first window
+  REQUIRE(c.write(*id, data, io::write_option::flush));
+  const std::uint64_t before = h.stats.no_buffer;
+  h.serving->wake(c);
+  h.run(time::microseconds(1));
+  CHECK_EQ(h.stats.no_buffer, before + 1);
+  h.server_socket->bad_port = 0;
+  const std::uint64_t sent = h.stats.datagrams_out;
+  h.run(time::milliseconds(2)); // the next try
+  CHECK(h.stats.datagrams_out >= sent + 6);
+}
+
 TEST_CASE("quic turns: failed receives stop neither turns nor sending, and are no spin") {
   hall h(4);
   h.server_socket->receiving = io::error::io_failure;
@@ -561,6 +586,19 @@ TEST_CASE("quic turns: failed receives stop neither turns nor sending, and are n
     h.run(time::milliseconds(1));
   }
   CHECK(h.server_socket->receives < 22);
+  // The pings' probe timeouts, which nobody's datagram ends, come at their times.
+  time::duration latest{};
+  std::size_t due = 0;
+  h.log.on_turn = [&](connection& c) {
+    if (c.next_timeout() > h.world.now())
+      return;
+    ++due;
+    latest = std::max(latest, h.world.now() - c.next_timeout());
+  };
+  h.run(time::seconds(3));
+  h.log.on_turn = nullptr;
+  CHECK(due >= 4u);
+  CHECK(latest < time::milliseconds(1));
   h.server_socket->failures = 0;
   h.say(*h.guests[2]);
   h.run(time::seconds(1)); // the longest rest

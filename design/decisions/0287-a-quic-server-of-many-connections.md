@@ -53,16 +53,23 @@ connection (chosen) needs neither. A client's connection pays its 88 bytes too, 
   long run of equal hashes, through which others' datagrams go. The rest of its
   connections end by their idle timeout.
 - **5. Without memory** for a new client's IDs it is refused as for want of a slot. An
-  existing connection issues fewer spare IDs. A closed connection's record forgets the ID.
+  existing connection issues fewer spare IDs, and the rest when a later datagram finds
+  memory. A closed connection's record forgets the ID.
 - **6. A connection has a turn when something happened to it:** a datagram, its timer, or
   `driver::wake(connection)`. `driver::wake()` still gives one to all. A writer from
   outside a turn that wakes nobody waits for the connection's next turn; until now any
-  timer of any connection sent such bytes by accident.
+  timer of any connection sent such bytes by accident. A datagram's connection is next.
+  Then a woken one and one whose timer is due go by turns, so neither kind waits for all
+  of the other: a connection that is woken at each of its turns would else keep every
+  timer from its own.
 - **7. The socket is looked at after 64 turns,** and after two turns when a datagram was
   there. Two, because one is the datagram's own connection's and one makes the number of
   waiting turns sink.
-- **8. A connection that finds no buffer keeps its turn,** and is tried again after 1 ms,
-  doubling to 16 ms.
+- **8. Nobody waits for one client's trouble.** A connection that finds no buffer keeps
+  its turn, and all are tried again after 1 ms, doubling to 16 ms, since the buffers are
+  everybody's. A datagram that cannot be sent for another reason is lost, and only its own
+  connection's timers repeat it: a client without a route, or an ICMP message that a
+  stranger made up, must not stop the server.
 
 Not built, and proposed with it:
 
