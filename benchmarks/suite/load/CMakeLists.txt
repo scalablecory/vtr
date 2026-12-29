@@ -6,6 +6,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(load_deps network http http2 http3 qpack quic dns random arena executor sync async-io buffer coro
   time crypto tls tls-connect x509)
+# What the processor has for ciphers (secure.hpp).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+  list(APPEND load_deps x86_64)
+elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+  list(APPEND load_deps aarch64)
+endif()
 if(NOT WIN32)
   vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp system_linux.cpp
     server_process.cpp server_process_linux.cpp DEPS ${load_deps} uri net-system)
@@ -21,6 +27,13 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
+  vtr_example(NAME load_http3_server SOURCES tests/http3_server.cpp
+    DEPS ${load_deps} pools net-system network-testing)
+  add_test(NAME load_http3_program_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/load_http3_program_test.py
+    $<TARGET_FILE:load> $<TARGET_FILE:load_http3_server>)
+  set_tests_properties(load_http3_program_test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+    LABELS "build-target:load;build-target:load_http3_server")
 endif()
 vtr_fuzz(NAME load_answers_fuzz SOURCES fuzz/answers_fuzz.cpp DEPS http arena
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

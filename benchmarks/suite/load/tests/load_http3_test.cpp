@@ -60,10 +60,10 @@ load::part a_part() {
 task<time::instant> now_of(network& net) { co_return net.loop().now(); }
 
 task<load::tally> work_and_stop(network& net, load::part mine, const load::belief& whom,
-                                load::testing::http3_server& server, double rate,
+                                load::testing::http3_server<>& server, double rate,
                                 exec::open_scope& scope) {
   scope.start(server.serve(scope));
-  load::arrivals due(std::max(rate, 1.0), 1, 1);
+  load::arrivals due(rate > 0 ? rate : 1, 1, 1);
   if (rate > 0)
     mine.due = &due;
   load::quic_network<network> safe(net, mine.page.host, whom, mine.at_once,
@@ -77,7 +77,7 @@ task<load::tally> work_and_stop(network& net, load::part mine, const load::belie
 }
 task<load::tally> measure(network& net, const load::part& mine, const load::belief& whom,
                           const http3_behaviour& how, http3_served& seen, double rate) {
-  load::testing::http3_server server(net, port, how, seen); // it outlives all that the scope runs
+  load::testing::http3_server<> server(net, port, how, seen); // it outlives all that the scope runs
   co_return co_await exec::with_scope(
       [&](exec::open_scope& scope) { return work_and_stop(net, mine, whom, server, rate, scope); });
 }
@@ -431,7 +431,7 @@ namespace {
 using looked = std::expected<load::found, std::string>;
 
 task<looked> look_and_stop(network& net, const load::options& what, load::belief& whom,
-                           load::testing::http3_server& server, exec::open_scope& scope) {
+                           load::testing::http3_server<>& server, exec::open_scope& scope) {
   scope.start(server.serve(scope));
   auto told = co_await load::look(net, what, whom);
   scope.cancel();
@@ -439,7 +439,7 @@ task<looked> look_and_stop(network& net, const load::options& what, load::belief
 }
 task<looked> look_with_server(network& net, const load::options& what, load::belief& whom,
                               const http3_behaviour& how, http3_served& seen) {
-  load::testing::http3_server server(net, what.to.port, how, seen);
+  load::testing::http3_server<> server(net, what.to.port, how, seen);
   co_return co_await exec::with_scope(
       [&](exec::open_scope& scope) { return look_and_stop(net, what, whom, server, scope); });
 }

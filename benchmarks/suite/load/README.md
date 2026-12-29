@@ -190,8 +190,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `report.hpp`, `report.cpp`: the table and the lines under it.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time.
 - `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
-  made-up network and `plain_server.cpp` one on the system's sockets, all with a set
-  delay. `running.py` starts the last one and the program.
+  made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
+  with a set delay. `running.py` starts the last two and the program.
 - `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`, `fuzz/http3_fuzz.cpp`: what a server
   says is judged the same in one piece and in three.
 
@@ -215,8 +215,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   look.
 - `load_words_test` (35 cases): what is typed, the first look, and every line of the
   report.
-- `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,
-  and runs by TLS on virtual time with their handshakes counted on both sides.
+- `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
+  the server's CPU, a server without room, and the bound on its own work for a request
+  (about 9,000 instructions and 2.7 us, as below).
+- `load_secure_test` (10 cases): who is believed by which `--trust`, what the refusals say,
+  the processor's own instructions for the cipher, and runs by TLS on virtual time with
+  their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
 - `load_share_test` (13 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true

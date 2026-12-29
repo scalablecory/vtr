@@ -146,6 +146,14 @@ TEST_CASE("load: a server is believed by its own certificate, its authority's or
   }
 }
 
+#if defined(__x86_64__)
+TEST_CASE("load: the cipher runs on the processor's own instructions, where it has them") {
+  const crypto::cpu_features told = load::secure_options({}, load::protocol::http1).cpu;
+  CHECK_EQ(told.aes, __builtin_cpu_supports("aes") != 0);
+  CHECK_EQ(told.clmul, __builtin_cpu_supports("pclmul") != 0);
+}
+#endif
+
 TEST_CASE("load: a server's own certificate is right under whatever name, an authority's is not") {
   const papers server("elsewhere.example");
   CHECK(look(server, "own.pem", pem(server.own)).told.has_value());

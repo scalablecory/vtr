@@ -32,6 +32,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/tls/testing/secure_peer.hpp>
 
+#include "../secure.hpp"
 #include "stub_http2.hpp"
 
 namespace load::testing {
@@ -86,6 +87,7 @@ struct http3_behaviour {
   vtr::time::duration idle = vtr::time::seconds(30); // it ends a connection on which nothing comes
   std::uint64_t loses_each = 0; // of its datagrams, every so manieth is lost; 0: none
   const vtr::tls::testing::identity* who = nullptr; // as behaviour::who, and needed
+  std::size_t places = 6;                           // connections at a time
 };
 
 // What the server counted.
@@ -99,9 +101,10 @@ struct http3_served {
 };
 
 // The server's socket, which can lose what it sends.
+template <class Socket>
 struct lossy {
   using endpoint_type = vtr::io::ipv6_endpoint;
-  vtr::net::testing::made_up_network::socket_type below;
+  Socket below;
   std::uint64_t loses_each; // as http3_behaviour's
   std::uint64_t sent = 0;
   auto receive_from(vtr::lease room, vtr::io::cancel_token stop) {
@@ -117,12 +120,13 @@ struct lossy {
   }
 };
 
-// The server on one UDP port.
+// The server on one UDP port of ::1.
+template <class Net = vtr::net::testing::made_up_network>
 class http3_server {
   using signer = vtr::tls::testing::signer;
   using session = vtr::quic::tls_server_session<vtr::tls::default_provider, signer>;
   using storage = vtr::quic::connection_storage<112, 4096>;
-  static constexpr std::size_t places = 6; // connections at a time
+  using socket = lossy<typename Net::socket_type>;
 
   // One of the connections, from its handshake on.
   struct guest {
@@ -137,8 +141,7 @@ class http3_server {
   };
 
 public:
-  http3_server(vtr::net::testing::made_up_network& net, std::uint16_t port,
-               const http3_behaviour& how, http3_served& seen)
+  http3_server(Net& net, std::uint16_t port, const http3_behaviour& how, http3_served& seen)
       : net_(&net), how_(&how), seen_(&seen),
         socket_{net.bind(vtr::io::ipv6_endpoint(vtr::io::ipv6_address::loopback(), port)),
                 how.loses_each},
@@ -150,7 +153,8 @@ public:
                      .key = how.who->key,
                      .alpn = how.who->alpn},
         driver_(socket_, net.loop(), datagrams_, counts_) {
-    for (std::size_t i = 0; i < places; ++i) {
+    sessions_.resize(how.places);
+    for (std::size_t i = 0; i < how.places; ++i) {
       memory_.push_back(std::make_unique<storage>());
       connections_.push_back(std::make_unique<vtr::quic::connection>(memory_[i]->memory()));
       slots_.push_back(connections_[i].get());
@@ -159,11 +163,14 @@ public:
   http3_server(const http3_server&) = delete;
   http3_server& operator=(const http3_server&) = delete;
 
+  [[nodiscard]] std::uint16_t port() const noexcept { return socket_.local_endpoint().port(); }
+
   // Until the scope ends.
   vtr::task<void> serve(vtr::exec::open_scope& scope) {
     scope_ = &scope;
     vtr::quic::endpoint door({.connection = {.entropy = vtr::random::entropy_ref(net_->entropy()),
                                              .static_key = reset_key_,
+                                             .cpu = load::cpu_for_ciphers(),
                                              .idle_timeout = how_->idle,
                                              .max_streams_bidi = how_->streams},
                               .tls = {this, &http3_server::greet}},
@@ -285,10 +292,10 @@ private:
     driver_.wake(one);
   }
 
-  vtr::net::testing::made_up_network* net_;
+  Net* net_;
   const http3_behaviour* how_;
   http3_served* seen_;
-  lossy socket_;
+  socket socket_;
   vtr::tls::testing::no_time time_;
   vtr::crypto::hmac_drbg chance_;
   session::config credentials_;
@@ -298,11 +305,11 @@ private:
   std::vector<vtr::quic::connection*> slots_;
   // So that one that has ended gives its place back at once.
   std::vector<vtr::quic::closed_connection> closed_{100};
-  std::array<std::unique_ptr<session>, places> sessions_;
+  std::vector<std::unique_ptr<session>> sessions_;
   std::map<vtr::quic::connection*, guest> guests_;
   vtr::paged_buffer_pool<> datagrams_{2048};
   vtr::quic::driver_stats counts_;
-  vtr::quic::driver<lossy, vtr::exec::executor> driver_;
+  vtr::quic::driver<socket, vtr::exec::executor> driver_;
   vtr::exec::open_scope* scope_ = nullptr; // in serve()
 };
 

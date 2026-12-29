@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 #include <vtr/coro/task.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
@@ -16,6 +17,11 @@
 #include <vtr/tls/connect.hpp>
 #include <vtr/tls/provider.hpp>
 #include <vtr/x509/pem.hpp>
+#if defined(__x86_64__)
+#include <vtr/x86_64/crypto_features.hpp>
+#elif defined(__aarch64__)
+#include <vtr/aarch64/crypto_features.hpp>
+#endif
 
 #include "target.hpp"
 
@@ -60,17 +66,37 @@ inline constexpr std::string_view agreed_on = "TLS_AES_128_GCM_SHA256 and X25519
 template <class Stream>
 using secure_stream = vtr::tls::secure_stream<Stream, one_of_each>;
 
+// What this computer's processor has for that cipher. In portable code it is nine tenths of the
+// tool's work by HTTP/3.
+[[nodiscard]] inline vtr::crypto::cpu_features cpu_for_ciphers() noexcept {
+#if defined(__x86_64__)
+  return vtr::x86_64::crypto_features();
+#elif defined(__aarch64__)
+  return vtr::aarch64::crypto_features();
+#else
+  return {};
+#endif
+}
+
+// How a connection to a server is made secure that is offered nothing but `speaks`. `whom`
+// outlives the options.
+[[nodiscard]] inline vtr::tls::connect_options secure_options(const belief& whom, protocol speaks) {
+  vtr::tls::connect_options out;
+  out.authorities = whom.authorities;
+  out.exactly = whom.exactly;
+  out.alpn = speaks == protocol::http2 ? http2_id : http1_id;
+  out.cpu = cpu_for_ciphers();
+  return out;
+}
+
 // TLS over `way` with the server `name`, to which nothing but `speaks` is offered. Empty when it
 // was stopped. Throws: as tls::over. `whom` and `name` outlive the task.
 template <vtr::net::network Net>
 vtr::task<std::optional<secure_stream<typename Net::stream_type>>>
 secured(Net& net, typename Net::stream_type way, std::string_view name, const belief& whom,
         protocol speaks, vtr::io::cancel_token stop) {
-  vtr::tls::connect_options options;
-  options.authorities = whom.authorities;
-  options.exactly = whom.exactly;
-  options.alpn = speaks == protocol::http2 ? http2_id : http1_id;
-  co_return co_await vtr::tls::over<one_of_each>(net, std::move(way), name, options, stop);
+  co_return co_await vtr::tls::over<one_of_each>(net, std::move(way), name,
+                                                 secure_options(whom, speaks), stop);
 }
 // Whether the server has chosen `speaks`. One that chooses nothing speaks HTTP/1.1.
 template <class Stream>

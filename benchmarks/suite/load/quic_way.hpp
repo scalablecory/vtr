@@ -6,7 +6,7 @@
 // (quic::connection), which http3.hpp drives. One that nobody drives any more says goodbye:
 // otherwise its server would keep it until its idle time is over.
 //
-// A connection takes about 45 KB, and 64 KB of addresses for each stream it may have, of which the
+// A connection takes about 95 KB, and 64 KB of addresses for each stream it may have, of which the
 // system gives what the answers fill.
 #pragma once
 
@@ -160,7 +160,8 @@ struct quic_block {
              .authenticator = checks,
              .server_name = name,
              .alpn = http3_id,
-             .request_tickets = false}),
+             .request_tickets = false,
+             .cpu = cpu_for_ciphers()}),
         connection(memory.layout()),
         end{.connection = &connection, .loop = &on, .from = vtr::quic::to_path(server)} {}
 
@@ -299,6 +300,7 @@ public:
     const vtr::quic::config how{
         .entropy = vtr::random::entropy_ref(net_->entropy()),
         .static_key = reset_key_,
+        .cpu = cpu_for_ciphers(),
         .max_udp_payload_size = datagram_room,
         .max_data = detail::quic_memory::window(at_once_),
         .max_streams_bidi = 0, // a server opens none (RFC 9114 6.1)
