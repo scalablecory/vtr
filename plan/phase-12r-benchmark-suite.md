@@ -530,7 +530,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] `web::h2`: over https, and without it for a client that begins with HTTP/2's own
         words, on every core (decision 0289 items 23 to 26; `web_server_h2_test`).
     - [ ] A quiet connection of HTTP/2 holds some 110 KiB, so 10,000 of them a gigabyte.
-          `http2`'s storage on demand is work that has begun elsewhere (phase 16, R1).
+          `http2`'s storage on demand is work that has begun elsewhere (phase 16, R1). It
+          opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
   - [ ] The shop with both.
