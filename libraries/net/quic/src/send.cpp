@@ -22,6 +22,15 @@ struct connection::builder {
   bool cwnd_ok = true;
 
   [[nodiscard]] bool full() const noexcept { return rec.nframes >= max_frames_per_packet; }
+  // Of the frames that are sent again, NEW_CONNECTION_ID at most. It is a probing frame (RFC
+  // 9000 9.1): a server does not follow a client to a new address for it, and acknowledges it
+  // to the old one, so a client's probe has a PING beside it.
+  [[nodiscard]] bool only_ids() const noexcept {
+    for (std::size_t i = 0; i < rec.nframes; ++i)
+      if (rec.frames[i].kind != detail::frame_kind::new_connection_id)
+        return false;
+    return true;
+  }
   void note(detail::frame_kind k, std::uint64_t id = 0, std::uint64_t off = 0, std::size_t len = 0,
             bool fin = false) noexcept {
     auto& f = rec.frames[rec.nframes++];
@@ -625,7 +634,7 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
         add_max_streams(b, true);
     }
   }
-  if (s.probe && !b.eliciting &&
+  if (s.probe && (!b.eliciting || (role_ == role::client && b.only_ids())) &&
       b.put([](writer& w) { w.u8(static_cast<std::uint8_t>(frame_type::ping)); }))
     b.eliciting = true;
 }
