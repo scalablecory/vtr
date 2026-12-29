@@ -84,8 +84,10 @@ costs that no trace asks for stay in 12k, 12j and 17.
         buffer has at most 4 MB there, and a client's repeats come at doubling distances.
         Neither side stood still. Over two sockets of the same server all were answered,
         the slowest in 756 ms (49,614 and 70,360 requests/s), and with 2,500 connections
-        nothing was dropped. A socket for each core is the repair; beside it, emptying the
-        socket before the work (above).
+        nothing was dropped. A socket for each core is the repair on several cores; a
+        server on one core has it still. Two cheap questions first, in a quiet window: does
+        the driver empty the socket before it works on requests (above), and does it take
+        many datagrams with one call (`recvmmsg`, GRO)?
   - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
         byte in order every nine seconds keeps it for ever. Only as a setting.
   - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece

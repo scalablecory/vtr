@@ -361,6 +361,18 @@ TEST_CASE("quic shared rings: the larger rings of one that went deaf count too")
   for (stream_id& id : ids)
     id = *holder.h.server.open_stream(stream_kind::uni);
   const auto some = pattern(ring + 1000, 1);
+  // A ring's worth is acknowledged on each, so none has a ring when its larger one comes.
+  const std::size_t rings_at_first = few.rings.stats().live_bytes;
+  for (const stream_id id : ids) {
+    REQUIRE(holder.h.server.write(id, pattern(ring, 2), io::write_option::flush) ==
+            std::size_t{ring});
+    const auto all_back = [&] {
+      (void)read_all(holder.h.client, id);
+      return few.rings.stats().live_bytes == rings_at_first;
+    };
+    REQUIRE(holder.h.run_until(all_back, time::seconds(5)));
+  }
+  REQUIRE(large.stats().live_bytes == 0);
   const auto all_large = [&] {
     for (const stream_id id : ids) {
       (void)holder.h.server.write(id, some, io::write_option::flush);
