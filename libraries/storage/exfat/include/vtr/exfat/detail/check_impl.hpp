@@ -28,9 +28,7 @@ task<result<bool>> checker<V, Fix>::allocated(std::uint32_t c) {
 
 template <class V, bool Fix>
 task<result<void>> checker<V, Fix>::all_used(std::uint32_t cluster, std::uint64_t lba) {
-  if (v.l_.from_backup) // nothing is written yet
-    co_return std::unexpected(error::io);
-  if (auto x = co_await v.answers(0); !x) // which every repair could read, or has restored
+  if (auto x = co_await v.answers(0); !x) // every repair could read sector 0
     co_return x;
   auto s = co_await v.sector(lba, kind::alloc, V::access::overwrite);
   if (!s)
@@ -55,82 +53,12 @@ task<result<check_report>> checker<V, Fix>::mount_and_run(D& dev, std::span<std:
         of->abandon();
     }
   } forgets{&v};
-  if (auto x = co_await v.mount_with(dev, cache, upcase, {}, V::copy_use::restored); !x)
+  if (auto x = co_await v.mount(dev, cache, upcase); !x) // reads_copy: whose disk is it by now?
     co_return std::unexpected(x.error());
-  const bool restores = v.l_.from_backup;
-  if (restores) {
-    if (v.ro_)
-      co_return std::unexpected(error::read_only);
-    if (bits.size() < repair_bitmap_words(v.l_))
-      co_return std::unexpected(error::invalid_argument);
-    if (auto x = co_await may_restore(); !x)
-      co_return std::unexpected(x.error());
-    if (auto x = co_await restore_boot_region(); !x)
-      co_return std::unexpected(x.error());
-  }
   auto done = co_await run();
-  if (done) {
-    done->bad_boot_regions += restores;
+  if (done)
     forgets.of = nullptr;
-  }
   co_return done;
-}
-
-template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::may_restore() {
-  v.empty_cache();
-  const std::uint64_t blocks = v.dev_->geometry().block_count;
-  auto now = co_await v.boot_region(0, blocks);
-  if (now) // it is not to be written over: a new mount takes it
-    co_return std::unexpected(error::reads_copy);
-  const bool counts = co_await v.backup_counts(now.error());
-  if (!counts)
-    co_return std::unexpected(error::reads_copy);
-  now = co_await v.boot_region(12, blocks);
-  if (!now || !v.same_volume(*now))
-    co_return std::unexpected(error::io); // the disk fails, or it is another one
-  begin(pass::look);
-  if (auto x = co_await walk(); !x)
-    co_return std::unexpected(x.error() == error::io ? error::io : error::reads_copy);
-  // What no power cut leaves (README, "Crash consistency"): the disk is not the backup's.
-  if (r.unallocated_in_use != 0 || r.invalid_directories != 0 || r.too_deep != 0)
-    co_return std::unexpected(error::reads_copy);
-  co_return result<void>{};
-}
-
-template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::restore_boot_region() {
-  for (std::uint32_t i = 0; i < 12; ++i) {
-    // What is right stays: on a disk with sectors of 4096 bytes the end of the main region shares
-    // one with the start of the backup, which a cut would take too.
-    auto old = co_await v.sector(i, kind::boot, V::access::read);
-    if (!old && old.error() != error::io)
-      co_return std::unexpected(old.error());
-    if (!old)
-      if (auto x = co_await v.answers(12 + i); !x)
-        co_return x;
-    auto good = co_await v.sector(12 + i, kind::boot, V::access::read);
-    if (!good)
-      co_return std::unexpected(good.error());
-    if (i == 0) {
-      store_le16(*good + 106, volume_flag::dirty);
-      (*good)[112] = std::byte{0xff}; // PercentInUse: not known
-    } else if (old && std::memcmp(*old, *good, v.ss_) == 0) {
-      continue;
-    }
-    v.flush_.written();
-    if (!co_await block::transfer(*v.dev_, block::direction::write, i, 1, {*good, v.ss_}))
-      co_return std::unexpected(error::io);
-  }
-  if (auto s = co_await v.sync(); !s)
-    co_return s;
-  v.empty_cache();
-  auto main = co_await v.boot_region(0, v.l_.volume_length);
-  if (!main) // written, and still it cannot be read
-    co_return std::unexpected(error::io);
-  v.l_ = *main;
-  v.marked_dirty_ = true;
-  co_return result<void>{};
 }
 
 template <class V, bool Fix>
@@ -362,7 +290,7 @@ task<result<void>> checker<V, Fix>::decide_and_act() {
 template <class V, bool Fix>
 task<result<check_report>> checker<V, Fix>::run() {
   const layout& geo = v.l_;
-  if (bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
+  if (!v.mounted() || bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
     co_return std::unexpected(error::invalid_argument);
   if (fix && (v.ro_ || v.closing_))
     co_return std::unexpected(error::read_only);

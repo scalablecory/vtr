@@ -209,7 +209,7 @@ TEST_CASE("a cut while lost sectors are written again takes nothing that was saf
           user<counting_slot> after(one);
           if (const auto mended = run(after.in, after.on.repair());
               mended.is(drive_error::first_block_lost))
-            CHECK(run(after.in, after.on.repair_from_copies()).ok());
+            CHECK(run(after.in, after.on.open_from_copies()).ok());
           const std::string now = loaded(one, photo);
           CHECK((now == picture() || (is_gone && now.size() != picture().size())));
         }

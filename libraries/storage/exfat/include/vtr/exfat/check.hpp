@@ -33,11 +33,10 @@
 // are orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed; a
 // sector of the bitmap that cannot be read is made anew from the sets. The backup region is only
 // reported, never written (3: "implementations should not modify the contents of the Backup Boot
-// region"). Nor does repair() write the main one from it: whose the disk is by now, a lost sector 0
-// does not say. repair_from_copies() is the call for who was asked. A disk with another volume than
-// the one that was mounted gives io. A volume
-// whose root holds an unknown critical primary does not mount, so repair never deletes an entry a
-// newer implementation may need. It needs the whole tree: with a directory deeper than
+// region"). Nor does any repair write the main one from it: nothing on a disk without its sector 0
+// proves whose it is by now. A disk with another volume than the one that was mounted gives io. A
+// volume whose root holds an unknown critical primary does not mount, so repair never deletes an
+// entry a newer implementation may need. It needs the whole tree: with a directory deeper than
 // max_check_depth it changes nothing and fails with unsupported. It fails with corrupt, changing
 // nothing, for a contiguous file whose valid data length is more than the volume holds too: nothing
 // says where it ends. On success the volume takes writes again (volume::needs_repair()). The entry
@@ -188,13 +187,6 @@ struct checker {
   template <class D>
   task<result<check_report>> mount_and_run(D& dev, std::span<std::byte> cache,
                                            std::span<std::uint32_t> upcase);
-  // For it, before the first write: whether the main region may be written from the backup. The
-  // main one cannot be used now either, and nothing on the disk is as no power cut leaves it: else
-  // reads_copy. The backup is still this volume's: else io.
-  [[gnu::noinline]] task<result<void>> may_restore();
-  // Then writes the main boot region again from the backup that the mount used, marked dirty,
-  // and reads it back; io when it is still not whole, and then nothing else is written.
-  [[gnu::noinline]] task<result<void>> restore_boot_region();
   // Repairing, after the last sync: whether the bitmap can be read now.
   [[gnu::noinline]] task<result<void>> read_bitmap_back();
   bool remade_ = false; // all_used() wrote a sector of the bitmap
@@ -347,14 +339,11 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
   co_return r;
 }
 
-// Repairs a volume that mount() refuses with reads_copy, because its main boot region is lost: that
-// is written again from the backup, marked dirty, before anything else, and read back (io when it
-// is still not whole); then the rest is done as repair() does it. **Only for a person who says that
-// nobody else has used this disk since**: the backup can be of a volume that was here before, and
-// then what stands in its place now is gone. It looks at the whole volume first, and fails with
-// reads_copy, nothing written, when something is as no power cut leaves it. `vol` is not mounted,
-// and takes writes when this succeeds; after a failure it is not mounted. `bitmap`: as repair()'s,
-// whose geometry() mount_from_copies() gives.
+// Mounts and repairs a volume in one call. **One whose main boot region is lost it refuses** with
+// reads_copy, nothing written: the backup can be of a volume that was here before the disk became
+// somebody else's, and nothing on it proves which. mount_from_copies() reads the files, to save
+// them elsewhere; then format(). `vol` is not mounted, and takes writes when this succeeds; after
+// a failure it is not mounted. `bitmap`: as repair()'s, whose geometry() mount_from_copies() gives.
 template <class V, class D>
 task<result<check_report>>
 repair_from_copies(V& vol, D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,

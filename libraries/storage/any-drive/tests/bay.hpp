@@ -62,6 +62,7 @@ public:
   }
   unsigned reads = 0, writes = 0, flushes = 0;
   unsigned fail_at = 0; // the request from now on that fails; 0: none
+  unsigned pull_at = 0; // the request from now on at which the disk is pulled; 0: none
   bool slow = false;    // a read takes a millisecond; else each request ends at once
   std::uint64_t lost = ~std::uint64_t{0}; // no read of this block succeeds until it is written
 
@@ -95,6 +96,8 @@ public:
 
 private:
   void answer(std::uint64_t lba, std::uint64_t count) {
+    if (pull_at != 0 && --pull_at == 0)
+      pull();
     if (!known_)
       io::raise_block_failure(io::error::not_connected);
     if (fail_at != 0 && --fail_at == 0)

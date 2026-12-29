@@ -15,10 +15,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   files that was about (`repair_report::files_by_copy`, `names_by_copy`).
 - New: `error::reads_copy`, `volume::reads_copy()`, `volume::mount_from_copies()` and
   `repair_from_copies()`. A volume that writes never reads from a copy, and a volume that
-  reads from a copy never writes: a file that only the second FAT knows is not given, a
-  volume without its boot sector does not mount, and only the calls with "from_copies" in
-  their names do more. `repair()` has `most_proven`, the size up to which it makes sure of
-  the second FAT.
+  reads from a copy never writes: a file that only the second FAT knows is not given, and
+  a volume without its boot sector is only read, by `mount_from_copies()`. No repair
+  writes that sector from its copy: nothing proves whose the disk is by now. `repair()`
+  has `most_proven`, the size up to which it makes sure of the second FAT.
+- New: `mount_from_copies()` passes over a lost sector of a directory, which
+  `dir_cursor::damaged` counts, and `entry_info::may_be_deleted` marks the names behind
+  it. New hazard: "A name behind a lost sector of a directory may be a deleted file's".
+- Changed: every call on a volume that is not mounted fails with `invalid_argument`.
+  `open()` said `not_found`, and after an `unmount()` some answered from the cache.
+- Fixed: in a build without tail calls (GCC at `-O0` and `-Og`) a repair took stack by the
+  length of the longest file: 414 KB for one of 900 clusters.
 - Changed: `sync()` writes the second FAT after a flush of the first one, so that no cut
   takes a sector of both: a flush more when the FAT changed, and at mount and unmount.
 - New hazards: "A disk that says yes to a flush and does nothing",

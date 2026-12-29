@@ -20,6 +20,17 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Files off a damaged card, and no more than that** (2026-12-28, 0241 item 10, 0245 item
+  20): a volume with an unreadable block still gives its other files, and says which it
+  cannot. `repair_from_copies()` now refuses a disk whose first block is lost and writes
+  nothing, since another system can have formatted it: copy the files off, then format.
+  The owner: "the purpose of this repo is not SD card recovery", so 12m's three open items
+  on damaged media are not planned. `fat`'s base program has 1,680 bytes more.
+- **The benchmark suite is planned** (2026-12-28, phase 12r in M6, decision 0285
+  proposed): a load tool, and one REST application on vtr, Tokio and ASP.NET Core. Nothing
+  is built. Two questions for you stand under its claim.
+- **This PC works on 4 threads** (the owner, 2026-12-28, while things are developed here):
+  our rounds take longer. The suite itself has no such limit.
 - **Tools batch 28** (2026-12-28):
   - A gate runs the cheap tests of the components that use the changed one, four minutes
     at most, and says which it left out. Its lint keeps to `CMAKE_BUILD_PARALLEL_LEVEL`.
@@ -46,8 +57,6 @@ Since a596484f9:
     still finds all. `find_services` says whom it left out. `hello_web` has 32 bytes more.
   - **A drive after a cut** (0241 item 11, 0245 item 20): `mount_from_copies()`,
     `repair_from_copies()`, `take_unsafe()`. A volume that writes never reads from a copy.
-    Soon `repair_from_copies()` refuses a disk whose first block is lost: it can write
-    over a disk that another system has formatted since.
   - **The passwords of a server's users** (0282): `crypto::keep_password` and
     `check_password`, and the library `passwords`. On Windows the folder of a server's key
     keeps an empty hidden `.vtr-secrets-lock`: a test that counts the files there sees one

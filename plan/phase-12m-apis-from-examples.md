@@ -2678,28 +2678,32 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             another life before, a clone: `drive_bad_days_test` lives such days at random
             and holds that nothing that was safe is lost without a word. A volume that
             writes never reads from a copy, and one that reads from a copy never writes.
-        - [ ] The first block of an exFAT or FAT32 volume that is lost waits for a
-              person's `repair_from_copies()`, and a logger on exFAT stops there. Inside a
-              partition that a readable table names today the block has a witness of the
-              present: with it the block could be written unasked.
+        - [x] A card without the first block of its exFAT or FAT32 volume is read by the
+              copy (`open_from_copies()`) and never written: `repair_from_copies()`
+              refuses it, since nothing on a disk proves whose it is by now (decision 0245
+              item 20; `drive_copies_test`). The person copies the files off and formats.
+              The list marks what may be a deleted file, and gives the name that a cut
+              `keep()` was for; `any_drive` says when the other volume may have the
+              program's file too.
+        - The three open items that follow are not planned: this is not a recovery tool
+          (the lead, 2026-12-28, after the owner's "the purpose of this repo is not SD
+          card recovery").
         - [ ] No copy: the first block of FAT12 and FAT16, a sector of a directory or of a
               file, exFAT's only FAT, which holds the chain of its root. What was in it is
               lost, and is said. Also a sector of both FATs, or the first block and a
               sector of the first FAT together.
         - [ ] A disk of 4096-byte sectors under blocks of 512 loses eight blocks at a cut,
               and refuses to write a part of them: the table's second copy helps no more.
-        - [ ] `free_bytes()` over a FAT sector that cannot be read throws, though the
-              second FAT could tell the number.
         - [ ] A card that was cut, or whose drive was held open when it met the lost
               sector, is marked as in use, and then the second FAT is held to the weaker
               rule of a cut: a sector of it that is older than one cut could pass.
-        - [ ] Unoptimized GCC (`-O0`) nests tasks that end at once on the stack. exFAT's
-              `extend()` still awaits `attach()` for each new cluster, and FAT's repair
-              `fat_next()` for each of a chain (`length`, `reserve`, `proves`), until a
-              sector has to be read. `drive_bad_days_exfat_test` in the standalone build
-              ends with a stack of 4 MiB and not with 2. No image is built so. Wanted with
-              the repair: a test that compares the depth on two volumes, one ten times as
-              large.
+        - [x] `free_bytes()` over a FAT sector that cannot be read counts by the second
+              FAT after `mount_from_copies()`, and says `reads_copy` on another volume
+              that is only read (`fat_lost_directory_test`).
+        - [x] Without tail calls (GCC at `-O0`) the stack does not grow with a file's
+              length: the loops of `fat` and `exfat` start a task only for a sector that
+              is not in the cache (`fat_stack_test` and `exfat_stack_test` compare 90 and
+              900 clusters).
       - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
         know why a drive wants a file's name. The old wish, a drive that makes a mark of
         its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that
@@ -3126,30 +3130,25 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             reach, for `mount_from_copies()` too, as it was before (95 of 3,000 cuts).
             It passes over such a sector and says that names may be missing
             (`exfat_copies_test`).
-      - [ ] `fat`'s `mount_from_copies()` does not pass over a lost sector of a directory:
-            the files that stand behind it in that directory are out of reach (`io`).
-      - [ ] exFAT: with the FAT's first sector lost, which has the root's chain, nothing
-            of the volume can be read (8 of 3,000 cuts). A mount to save files could take
-            the root's first cluster and say that names may be missing.
-      - [ ] exFAT: with sector 0 and a sector of the bitmap both lost,
-            `repair_from_copies()` fails with `io` for ever: its look at the disk needs
-            the bitmap (1 of 3,000 cuts, two cuts in a row). The files can be read by
-            `mount_from_copies()`.
-      - [ ] The sentence of `io` ("see that it is still connected, and try again") names
-            no call that helps when a sector of exFAT's root is lost for good. The guide
-            and the README do.
+      - [x] `fat`'s `mount_from_copies()` passes over a lost sector of a directory too,
+            and says that names may be missing (`fat_lost_directory_test`).
+      - [x] exFAT: with the FAT's first sector lost, which has the root's chain,
+            `mount_from_copies()` gives the files of the root's first cluster and says
+            that names may be missing (`exfat_lost_test`).
+      - [x] exFAT: with sector 0 and a sector of the bitmap both lost, the files are read
+            by `mount_from_copies()`, and no repair takes the disk (`exfat_lost_test`).
+      - [x] The sentence of `io` names the calls that help when a sector is lost for good.
       - [ ] After a failed flush a device may show what it lost. A repair by another
             program, one that was started again meanwhile, or a program that keeps two
             copies in files, believes it: no cure is known (both guides, "When `sync`
             fails").
-      - [ ] `open()` on a `fat::volume` that never mounted says `not_found`: a program
-            that did not look at `mount()`'s answer believes that its file is gone.
-            Wanted: `invalid_argument`, as `sync()` says.
+      - [x] Every call on a `fat::volume` or an `exfat::volume` that is not mounted says
+            `invalid_argument` (`fat_unmounted_test`, `exfat_unmounted_test`).
 - [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
       copies, exFAT) over the finished disk of each other one and over a blank disk, whole
       and with a power cut at each write, and asks every reader: the new owner alone finds
       the disk, or after a cut at most one. It found an MBR over a FAT or exFAT volume.
-      - [ ] `sd` has no test with `exfat` or with a partition table.
+      - [x] `sd` is tested with `exfat` and with an MBR and a GPT (`sd_table_test`).
 - [x] `take_free_blocks`, which was copied in five cost examples, is one helper of
       `allocators`' testing headers (`free_blocks.hpp`): `block` does not depend on the pool.
 

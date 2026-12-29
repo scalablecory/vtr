@@ -162,6 +162,7 @@ file volume<D, CacheSectors, Letters>::to_file(const entry_record& e) const noex
   f.size = e.is_dir() ? 0 : e.size;
   f.attributes = e.attributes;
   f.entry = e.where();
+  f.may_be_deleted = e.may_be_deleted;
   f.mount = mount_number_;
   return f;
 }
@@ -389,20 +390,35 @@ task<result<void>> volume<D, CacheSectors, Letters>::search(const file& dir, wan
     kind mk = kind::dir;
     const step st = scan_step(c, s, m, mk);
     if (st == step::miss) {
-      if (auto r = co_await load(m, mk); !r)
+      if (auto r = co_await load_or_pass(c, s, m, mk); !r)
         co_return std::unexpected(r.error());
       continue;
     }
     if (st == step::corrupt)
       co_return std::unexpected(error::corrupt);
     if (st != step::ok)
-      co_return std::unexpected(error::not_found);
+      co_return std::unexpected(c.damaged != 0 ? error::io : error::not_found);
     if (!matches(s, what))
       continue;
+    out.may_be_deleted = c.may_be_deleted;
     if (what.named != nullptr)
       put_name(s, *what.named);
     co_return result<void>{};
   }
+}
+
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::load_or_pass(dir_cursor& c, scan_state& s,
+                                                                  std::uint64_t lba, kind k) {
+  const auto there = co_await sector(lba, k, access::read); // not load(): a frame less
+  if (there)
+    co_return result<void>{};
+  if (by_copies_ == nullptr || there.error() != error::io)
+    co_return std::unexpected(there.error());
+  auto passing = (this->*by_copies_)(lba, nullptr, &c); // two steps: GCC fails on one
+  const auto passed = co_await std::move(passing);
+  s.drop_long_name();
+  co_return passed;
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>

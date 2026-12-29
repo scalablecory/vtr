@@ -89,7 +89,7 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::byte> cache,
                                                        std::span<std::uint32_t> upcase,
-                                                       mount_options o, copy_use copies) {
+                                                       mount_options o, bool by_copies) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
   const io::block_geometry disk = dev.geometry();
@@ -97,7 +97,8 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
       reinterpret_cast<std::uintptr_t>(cache.data()) % disk.buffer_alignment)
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
-  if (copies != copy_use::read)
+  ++mount_number_; // what root() gave before is no handle of this mount
+  if (!by_copies)
     pass_over_ = nullptr;
   // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
   struct forget {
@@ -141,7 +142,19 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
   root_.mount = mount_number_;
   root_.attributes = attr::directory;
   root_.first_cluster = l_.root_cluster;
-  auto n = co_await chain_length(l_.root_cluster);
+  result<std::uint32_t> n = std::uint32_t{0};
+  for (unsigned reads = 0; reads < 3; ++reads) {
+    // To save files it is as long as it may be: a scan ends at the end mark, or where it needs the
+    // sector of the FAT that is lost, and then says so (load_or_pass()). Not after one read that
+    // failed once: a root without an end mark would then seem to be damaged.
+    if (reads == 2)
+      n = static_cast<std::uint32_t>(
+          std::min<std::uint64_t>(max_dir_bytes >> l_.cluster_shift, l_.cluster_count));
+    else
+      n = co_await chain_length(l_.root_cluster);
+    if (n || n.error() != error::io || pass_over_ == nullptr)
+      break;
+  }
   if (!n)
     co_return std::unexpected(n.error());
   if (std::uint64_t{*n} << l_.cluster_shift > max_dir_bytes)
@@ -167,7 +180,9 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
   // the mark is, has to be whole before anything is written.
   was_dirty_ = (l_.flags & volume_flag::dirty) != 0 || l_.from_backup;
   needs_repair_ = !ro_ && was_dirty_;
-  if (l_.from_backup || (!ro_ && !was_dirty_)) {
+  // The bitmap is unknown (0 clusters) only to who saves files, when the root's sector with its
+  // entry is lost: then nothing shows whether the backup still speaks of this disk.
+  if (bm_.clusters != 0 && (l_.from_backup || (!ro_ && !was_dirty_))) {
     // The clusters of the bitmap, the up-case table and the root are allocated: one the
     // bitmap calls free would go to the next file, and mkdir zeroes what it takes (P12S-20).
     // A bitmap that cannot be read needs a repair too, which makes it anew.
@@ -178,7 +193,7 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
       co_return std::unexpected(why);
     needs_repair_ = !ro_ && (was_dirty_ || !ok || !*ok);
   }
-  if (l_.from_backup && copies == copy_use::never) // here, so that mount_from_copies() succeeds
+  if (l_.from_backup && !by_copies) // here, so that mount_from_copies() succeeds
     co_return std::unexpected(error::reads_copy);
   if (!ro_ && !needs_repair_) {
     // The last step: a mount that fails before it leaves the volume clean. One that asks for a
@@ -376,7 +391,7 @@ task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::s
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::next(dir_cursor& c, entry_info& out) {
-  if (c.dir.mount != mount_number_)
+  if (dev_ == nullptr || c.dir.mount != mount_number_)
     co_return std::unexpected(error::invalid_argument);
   if (!c.dir.is_dir())
     co_return std::unexpected(error::not_dir);
@@ -398,6 +413,7 @@ task<result<void>> volume<D, CacheSectors>::next(dir_cursor& c, entry_info& out)
     case step::ok:
       c.damaged += s.bad_sets;
       out.name_size = name_of(s.buf, out.name);
+      out.may_be_deleted = c.dir.may_be_deleted;
       co_return result<void>{};
     default:
       c.damaged += s.bad_sets;

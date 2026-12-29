@@ -66,24 +66,34 @@ bool same_boot_regions(std::span<const std::byte> media) {
   return true;
 }
 
+// A card without its first boot region gives the photos that were saved to who asks for them by the
+// second one, and nothing is written to it. False: it has that region.
+bool is_for_reading_only(sim::trial& t, disk& d, const std::vector<photo>& saved) {
+  fs<> camera(d);
+  const auto before = d.media;
+  const auto opened = camera.mount({.read_only = true});
+  if (opened || opened.error() != exfat::error::reads_copy)
+    return false;
+  const auto refused = camera.mount();
+  t.must(!refused && refused.error() == exfat::error::reads_copy, "it does not open for writing");
+  const auto mended = camera.repair_from_copies();
+  t.must(!mended && mended.error() == exfat::error::reads_copy, "no repair takes it");
+  t.must(camera.mount_from_copies().has_value(), "the card can be read by its copy");
+  t.must(camera.vol.geometry().from_backup, "the second region is used");
+  for (const photo& one : saved)
+    t.must(same(camera.get(one.name), one.bytes), "{} was saved and can be read", one.name);
+  const auto put = camera.put("/too early.jpg", photo_number(8).bytes);
+  t.must(!put && put.error() == exfat::error::read_only, "no photo is taken");
+  t.must(camera.unmount() && d.media == before, "nothing is written");
+  return true;
+}
+
 // The card opens with the photos that were saved, takes the next one, and nothing is wrong then.
 void goes_on(sim::trial& t, disk& d, std::vector<photo> saved) {
   {
     fs<> camera(d);
     const auto before = d.media;
-    auto opened = camera.mount();
-    if (!opened && opened.error() == exfat::error::reads_copy) {
-      t.must(camera.mount_from_copies().has_value(), "the card can be read by its copy");
-      for (const photo& one : saved)
-        t.must(same(camera.get(one.name), one.bytes), "{} was saved and can be read", one.name);
-      t.must(!camera.put("/too early.jpg", photo_number(8).bytes) && camera.unmount() &&
-                 d.media == before,
-             "nothing is written before the repair");
-      const auto mended = camera.repair_from_copies();
-      t.must(mended.has_value(), "the card is repaired: {}",
-             mended ? "yes" : exfat::describe(mended.error()));
-      opened = {};
-    }
+    const auto opened = camera.mount();
     t.must(opened.has_value(), "the card opens again: {}",
            opened ? "yes" : exfat::describe(opened.error()));
     for (const photo& one : saved)
@@ -149,13 +159,14 @@ void switched_off_while_saving(sim::trial& t, const std::vector<std::byte>& card
     }
   if (!files_can_be_read)
     return; // README, "Known hazards": what stood in such a sector is gone
+  if (is_for_reading_only(t, d, saved))
+    return;
   goes_on(t, d, saved);
   t.must(every_sector_can_be_read(layout, health), "every sector can be read");
 }
 
-// A card whose first boot region is damaged, or cannot be read, is used from the second one, and
-// the camera is switched off while it saves.
-void switched_off_on_the_second_region(sim::trial& t, std::vector<std::byte> card) {
+// A card whose first boot region is damaged, or cannot be read, is read by the second one.
+void read_by_the_second_region(sim::trial& t, std::vector<std::byte> card) {
   const std::uint64_t which = t.dice().below(12);
   if (which != 0)
     card[which * 512 + 7] ^= std::byte{0x10};
@@ -163,66 +174,41 @@ void switched_off_on_the_second_region(sim::trial& t, std::vector<std::byte> car
   if (which == 0)
     d.dev.fail_reads(0, 1);
   t.note("sector {} of the card's first boot region is damaged, and the second one is used", which);
-  std::vector<photo> saved{photo_number(1), photo_number(2)};
-  {
-    fs<> camera(d);
-    const auto opened = camera.mount();
-    t.must(!opened && opened.error() == exfat::error::reads_copy, "the card does not open unasked");
-    const auto mended = camera.repair_from_copies();
-    if (which == 0) {
-      // Its sector stays bad: the camera shows the photos and says why it takes no new one.
-      t.must(!mended && mended.error() == exfat::error::io, "the repair says that it failed");
-      t.must(camera.mount_from_copies().has_value(), "the card can still be read");
-      t.must(camera.vol.geometry().from_backup, "the second region is used");
-      const auto refused = camera.put("/evening 3.jpg", photo_number(3).bytes);
-      t.must(!refused && refused.error() == exfat::error::read_only, "no photo is taken");
-      for (const photo& one : saved)
-        t.must(same(camera.get(one.name), one.bytes), "{} can be read", one.name);
-      return;
-    }
-    t.must(mended.has_value() && !camera.vol.geometry().from_backup, "the card is repaired");
-    const photo third = photo_number(3);
-    t.must(camera.put(third.name, third.bytes) && camera.sync(), "photo 3 is saved");
-    saved.push_back(third);
-    // One that is given up in the middle.
-    d.dev.cut_power_after_writes(1 + t.dice().below(4), {.seed = t.dice().next()});
-    (void)(camera.put("/evening 4.jpg", photo_number(4).bytes) && camera.sync());
-  }
-  if (d.dev.powered())
-    d.dev.power_cut({.seed = t.dice().next()});
-  t.note("the camera is switched off while it saves photo 4");
-  d.dev.power_on();
-  {
-    fs<> camera(d);
-    t.must(camera.mount({.read_only = true}).has_value(), "the card opens again");
-    t.must(camera.vol.was_dirty(), "the card says that it was not put away properly");
-  }
-  goes_on(t, d, saved);
+  t.must(is_for_reading_only(t, d, {photo_number(1), photo_number(2)}),
+         "it opens only by the copy");
 }
 
-// Night after night the camera is switched off as it starts, while it repairs the card too.
+// The camera is switched off while it saves, and then night after night as it starts, while it
+// repairs the card too.
 void switched_off_during_the_repair(sim::trial& t, const std::vector<std::byte>& card,
                                     std::uint32_t sector_blocks) {
   disk d(card);
   std::vector<block_health> health(card.size() / 512, block_health::sound);
   d.dev.torn_blocks_fail(health, sector_blocks);
+  const auto layout = exfat::parse_boot_sector(card, 512, card.size() / 512).value();
+  const std::vector<photo> saved{photo_number(1), photo_number(2)};
   for (int night = 1; night <= 4; ++night) {
-    const std::uint64_t at = night == 1 ? 1 : 1 + t.dice().below(14);
+    const std::uint64_t at = 1 + t.dice().below(14);
     d.dev.cut_power_after_writes(at, {.seed = t.dice().next()});
     {
       fs<> camera(d);
-      if (!camera.mount())
-        (void)camera.repair_from_copies();
-      else if (camera.vol.needs_repair())
+      if (camera.mount() && camera.vol.needs_repair())
         (void)camera.repair();
+      else if (night == 1)
+        (void)camera.put(photo_number(3).name, photo_number(3).bytes);
     }
     if (d.dev.powered())
       d.dev.power_cut({.seed = t.dice().next()});
-    t.note("night {}: the camera is switched off as it starts, at write {}", night, at);
+    t.note("night {}: the camera is switched off, at write {}", night, at);
     d.dev.power_on();
+    for (std::uint64_t lba = layout.heap_offset + layout.sectors_per_cluster; lba < health.size();
+         ++lba)
+      if (health[lba] == block_health::unreadable)
+        return; // README, "Known hazards": what stood in such a sector is gone
   }
-  goes_on(t, d, {photo_number(1), photo_number(2)});
-  const auto layout = exfat::parse_boot_sector(card, 512, card.size() / 512).value();
+  if (is_for_reading_only(t, d, saved))
+    return;
+  goes_on(t, d, saved);
   t.must(every_sector_can_be_read(layout, health), "every sector can be read");
 }
 
@@ -233,8 +219,8 @@ TEST_CASE("exfat unreadable: a camera that is switched off while it saves finds 
   CHECK(sim::search(300, switched_off_while_saving, card_with_photos(), 8u));
 }
 
-TEST_CASE("exfat unreadable: a card that is used from its second boot region says it is in use") {
-  CHECK(sim::search(200, switched_off_on_the_second_region, card_with_photos()));
+TEST_CASE("exfat unreadable: a card without its first boot region is read, and never written") {
+  CHECK(sim::search(200, read_by_the_second_region, card_with_photos()));
 }
 
 TEST_CASE("exfat unreadable: a map of free space that stays bad leaves the card to be read only") {

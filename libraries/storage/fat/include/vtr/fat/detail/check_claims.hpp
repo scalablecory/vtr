@@ -8,16 +8,6 @@
 
 namespace vtr::fat {
 
-template <class V, check_job Job>
-task<result<std::uint32_t>> checker<V, Job>::fat_next(std::uint32_t cluster) {
-  std::uint32_t next = 0;
-  std::uint64_t m = 0;
-  while (!v.fat_peek(cluster, next, m))
-    if (auto x = co_await v.load(m, kind::fat); !x)
-      co_return std::unexpected(x.error());
-  co_return next;
-}
-
 // A chain of exactly the clusters the size needs; for a directory, whose entry has no size,
 // one that ends, from a cluster that begins with the directory's own "." and "..".
 template <class V, check_job Job>
@@ -29,15 +19,17 @@ task<result<bool>> checker<V, Job>::proves(const claim& what) {
   for (std::uint64_t n = 1;; ++n) {
     if (!geo.valid_cluster(cluster) || n > most || n > geo.cluster_count)
       co_return false;
-    auto next = co_await fat_next(cluster);
-    if (!next)
-      co_return std::unexpected(next.error());
-    if (geo.is_eoc(*next)) {
+    std::uint32_t next = 0;
+    std::uint64_t m = 0;
+    while (!v.fat_peek(cluster, next, m)) // no task for each cluster: they would nest at -O0
+      if (auto x = co_await v.load(m, kind::fat); !x)
+        co_return std::unexpected(x.error());
+    if (geo.is_eoc(next)) {
       if (!what.directory)
         co_return n == most;
       break;
     }
-    cluster = *next; // a free or bad cluster's entry holds no valid cluster
+    cluster = next; // a free or bad cluster's entry holds no valid cluster
   }
   auto s = co_await v.sector(geo.cluster_sector(what.first), kind::dir, access::read);
   if (!s)
@@ -67,10 +59,12 @@ task<result<void>> checker<V, Job>::reserve(std::uint32_t first, const found_fil
       break;
     }
     bits[check_bitmap_words(v.l_) + c / 64] |= std::uint64_t{1} << (c % 64);
-    auto next = co_await fat_next(c);
-    if (!next)
-      co_return std::unexpected(next.error());
-    c = *next;
+    std::uint32_t next = 0;
+    std::uint64_t m = 0;
+    while (!v.fat_peek(c, next, m))
+      if (auto x = co_await v.load(m, kind::fat); !x)
+        co_return std::unexpected(x.error());
+    c = next;
   }
   co_return result<void>{};
 }

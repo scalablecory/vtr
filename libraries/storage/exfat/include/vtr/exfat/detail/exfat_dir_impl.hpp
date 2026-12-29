@@ -115,6 +115,7 @@ file volume<D, CacheSectors>::to_file(const entry_record& e) const noexcept {
     f.size = f.valid = max_dir_bytes;
   f.slots = e.slots;
   f.slot_count = e.slot_count;
+  f.may_be_deleted = e.may_be_deleted;
   f.mount = mount_number_;
   return f;
 }
@@ -277,6 +278,7 @@ task<result<void>> volume<D, CacheSectors>::search(const file& dir, wanted& what
     kind mk = kind::dir;
     const step st = scan_step(c, s, m, mk);
     if (st == step::ok) {
+      out.may_be_deleted = c.dir.may_be_deleted;
       if (what.named != nullptr)
         what.named->name_size = name_of(s.buf, what.named->name);
       co_return result<void>{};
@@ -302,9 +304,9 @@ task<result<bool>> volume<D, CacheSectors>::load_or_pass(dir_cursor& c, std::uin
   const auto loaded = co_await load(lba, k);
   if (loaded)
     co_return true;
-  if (pass_over_ == nullptr || k != kind::dir || loaded.error() != error::io)
+  if (pass_over_ == nullptr || loaded.error() != error::io)
     co_return std::unexpected(loaded.error());
-  auto passing = (this->*pass_over_)(c);
+  auto passing = (this->*pass_over_)(c, k);
   const auto passed = co_await std::move(passing);
   if (!passed)
     co_return std::unexpected(passed.error());
@@ -312,11 +314,13 @@ task<result<bool>> volume<D, CacheSectors>::load_or_pass(dir_cursor& c, std::uin
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::pass_over(dir_cursor& c) {
-  // The mount has read this one, to learn the root's length.
-  const auto same = co_await answers(l_.fat_sector(l_.root_cluster));
-  if (same)
+task<result<void>> volume<D, CacheSectors>::pass_over(dir_cursor& c, kind of) {
+  const auto same = co_await answers(l_.from_backup ? 12 : 0); // the one that the mount took
+  if (same) {
     c.index = (c.index | (ss_ / 32 - 1)) + 1;
+    c.done = of != kind::dir;
+    c.dir.may_be_deleted = true; // the end mark may have been in it
+  }
   co_return same;
 }
 
@@ -339,6 +343,8 @@ task<result<void>> volume<D, CacheSectors>::locate(std::string_view path, file& 
   if (what.up != nullptr)
     *what.up = root();
   what.name = {};
+  if (dev_ == nullptr) // the cache may still have what an earlier mount read
+    co_return std::unexpected(error::invalid_argument);
   for (std::size_t at = 0;;) {
     // Not find(): it calls memchr, which freestanding runtimes lack; nor substr(), which can throw.
     while (at < path.size() && path[at] == '/')

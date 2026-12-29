@@ -72,6 +72,16 @@ there, takes the rest at the next sync. A locked card behind an `sd::obeys_lock`
 either speed, is mounted and read, and a write is refused with nothing sent; behind a plain
 host it is written.
 
+## sd_table_test
+
+`tests/sd_table_test.cpp`: cards as they are sold, with an MBR or a GPT and one partition,
+under a `fat::drive` and an `exfat::drive` over both kinds of card. Two drives after one
+another append a line, a third reads all three, and no block outside the partition has
+changed. Then the simulated card cannot read one block: an exFAT volume's first, whose
+file is given after `open_from_copies()`, or the first of a FAT volume's table, which
+needs no other call. Nothing is written until the program asks for a repair, and then the
+card reads the block again and the drive takes a line.
+
 ## Other runs of the card driver
 
 `sdhci_test` runs the same card driver behind the SDHCI register model, and

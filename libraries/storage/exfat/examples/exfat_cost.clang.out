@@ -4,11 +4,11 @@ nothing                     240       0      0       0
 format a card of 8 MiB     2688      56     47       5
 mount                      3392      28      1       1
 unmount                    1664       0      1       1
-make a directory           6848       2      2       0
+make a directory           5312       2      2       0
 open a new file in it      4768       2      0       0
-the first record, sync     4464       1      3       3
+the first record, sync     2928       1      3       3
 one more, sync             2928       2      2       2
-write 64 KiB, sync         4464       1      3       3
+write 64 KiB, sync         2928       1      3       3
 read 64 KiB                 928       1      0       0
 the next name in a list    1984       1      0       0
 rename the file            4768       2      2       2

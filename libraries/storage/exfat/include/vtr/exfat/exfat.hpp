@@ -156,6 +156,10 @@ private:
 // A file or directory as its entry set says, all but the name.
 struct entry_record {
   std::uint16_t attributes = 0;
+  // Only on a volume of mount_from_copies(): a sector of its directory before this entry is lost,
+  // or one of a directory above. The directory may have ended there, and what lies behind the end
+  // was deleted, by whoever wrote on the volume: **the bytes can be those of another file.**
+  bool may_be_deleted = false;
   std::uint32_t first_cluster = 0;
   std::uint64_t size = 0;  // DataLength
   std::uint64_t valid = 0; // ValidDataLength
@@ -181,9 +185,10 @@ struct file {
   std::uint64_t size = 0, valid = 0;
   std::uint16_t attributes = 0;
   bool contiguous = false;
-  bool root = false;    // the root directory (no entry set; size from its chain)
-  bool system = false;  // the bitmap or the up-case table (no entry set)
-  bool writable = true; // open_mode::write, and the entry has no attr::read_only
+  bool root = false;           // the root directory (no entry set; size from its chain)
+  bool system = false;         // the bitmap or the up-case table (no entry set)
+  bool writable = true;        // open_mode::write, and the entry has no attr::read_only
+  bool may_be_deleted = false; // as entry_record says it
   std::uint32_t create_time = 0;
   set_places slots;
   std::uint8_t slot_count = 0;
@@ -194,7 +199,7 @@ struct file {
 };
 
 struct dir_cursor {
-  file dir;
+  file dir;                // its may_be_deleted: of each entry from here on
   std::uint64_t index = 0; // the next entry's index in the directory
   bool done = false;
   // The damaged entry sets that next() has passed over: at the end, more than 0 says that the
@@ -324,22 +329,24 @@ public:
   // table); more mappings than room fails with unsupported.
   task<result<void>> mount(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
                            mount_options o = {}) {
-    return mount_with(dev, cache, upcase, o, copy_use::never);
+    return mount_with(dev, cache, upcase, o, false);
   }
   // Mounts to save files from a disk whose main boot region is lost: by the backup, when it is
   // needed (layout::from_backup). That can be of a volume that is no more, **so a file's bytes may
-  // be another's.** Never writes: a volume that is mounted so stays read-only. For who was asked;
-  // repair_from_copies() (check.hpp) mends the disk.
+  // be another's.** Never writes: a volume that is mounted so stays read-only. For who was asked.
+  // No repair writes the main region again: copy the files off, then format the disk.
   //
   // A sector of a directory that cannot be read, the root's among them, is passed over, and its
   // files are out of reach: next() counts it in dir_cursor::damaged, so the list says that names
-  // may be missing, and a name that is not found then fails with io, not not_found. When the
-  // up-case table cannot be read, only the letters a to z are found in either case.
+  // may be missing, and a name that is not found then fails with io, not not_found. The same when
+  // the sector of the FAT that says how a directory goes on cannot be read: there is one FAT, and
+  // the directory ends there. When the up-case table cannot be read, only the letters a to z are
+  // found in either case.
   task<result<void>> mount_from_copies(D& dev, std::span<std::byte> cache,
                                        std::span<std::uint32_t> upcase) {
     if (dev_ == nullptr)
       pass_over_ = &volume::pass_over;
-    return mount_with(dev, cache, upcase, {.read_only = true}, copy_use::read);
+    return mount_with(dev, cache, upcase, {.read_only = true}, true);
   }
 
   // Writes everything back (sync), clears VolumeDirty if its mount set it (a volume found
@@ -523,7 +530,8 @@ private:
   task<result<std::size_t>> victim();
   // A sector could not be read, and a repair goes on without it: first the device shows that it is
   // the sector, and that it still answers from the same medium (drive/detail/window.hpp), by a
-  // read of `lba`, which could be read before. Sector 0 has to be this volume's too, else io.
+  // read of `lba`, which could be read before. A boot sector (0, 12) has to be this volume's too,
+  // else io.
   [[gnu::noinline]] task<result<void>> answers(std::uint64_t lba);
   // Whether a boot region that was read now is of the volume that was mounted.
   [[nodiscard]] bool same_volume(const layout& now) const noexcept {
@@ -573,12 +581,10 @@ private:
   }
 
   // --- the boot region ---------------------------------------------------------------------
-  // What a mount does when only the backup boot region can be used: mount() refuses,
-  // mount_from_copies() reads by it, and repair_from_copies() (check.hpp) looks further, then
-  // writes the main one before anything else.
-  enum class copy_use : std::uint8_t { never, read, restored };
+  // What the mounts share. When only the backup boot region can be used, mount() refuses, and
+  // mount_from_copies() (`by_copies`) reads by it.
   task<result<void>> mount_with(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
-                                mount_options o, copy_use copies);
+                                mount_options o, bool by_copies);
   // The boot sector at `base` (0: main, 12: backup), parsed, its region's checksum checked.
   task<result<layout>> boot_region(std::uint64_t base, std::uint64_t blocks);
   // Whether the backup may be asked when the main region failed with `why`: it cannot be read, or
@@ -627,8 +633,10 @@ private:
   [[gnu::noinline]] task<result<void>> grow(file& f, std::uint32_t need, bool zero);
   task<result<void>> extend(file& f, std::uint32_t need, bool zero);
 
-  // Links the taken cluster `c` after `f`'s last and counts it.
-  task<result<void>> attach(file& f, std::uint32_t c);
+  // Writes a contiguous file's clusters as a chain in the FAT: the next one is not behind them.
+  task<result<void>> to_chain(file& f);
+  // Links the taken cluster `c` after `f`'s last and counts it: ok, miss, corrupt.
+  step attach_step(file& f, std::uint32_t c, std::uint64_t& miss) noexcept;
 
   // Frees `f`'s clusters from chain index `keep` on (a chain is ended at keep - 1), and
   // leaves `f` with `keep` clusters.
@@ -758,10 +766,11 @@ private:
 
   // load(), for a directory's scan. On a volume that was mounted to save files, a sector of the
   // directory that cannot be read is passed over: the cursor moves behind it, and the answer is
-  // false. The scan then drops the set that it was in.
+  // false. The scan then drops the set that it was in. Behind a sector of the FAT that cannot be
+  // read (kind::alloc) nobody knows how the directory goes on, and it ends.
   [[gnu::noinline]] task<result<bool>> load_or_pass(dir_cursor& c, std::uint64_t lba, kind k);
   // Moves the cursor behind the sector, when the device still answers from the same medium.
-  task<result<void>> pass_over(dir_cursor& c);
+  task<result<void>> pass_over(dir_cursor& c, kind of);
 
   // What a search is for: a name in any spelling, or without one any set at all.
   struct wanted {
@@ -838,7 +847,7 @@ private:
   volume_stats stats_{};
   // Null but on a volume of mount_from_copies(), so that a program without that call does not link
   // what it does.
-  task<result<void>> (volume::*pass_over_)(dir_cursor&) = nullptr;
+  task<result<void>> (volume::*pass_over_)(dir_cursor&, kind) = nullptr;
 };
 
 } // namespace vtr::exfat

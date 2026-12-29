@@ -19,10 +19,17 @@ unlicensed (decision 0001).
   `unsupported`.
 - New: `volume::mount_from_copies()`, to be read only, `volume::reads_copy()` and
   `repair_from_copies()`. A volume that writes never reads from a copy, and a volume that
-  reads from a copy never writes. The first one also passes over a lost sector of a
-  directory: one of the root's put every file of the card out of reach.
-- Fixed: in a build with GCC and no optimization, a check or a repair of a volume of 2 GB
-  overflowed the stack: its loops started a coroutine for each cluster.
+  reads from a copy never writes: no repair writes the main boot region from the backup,
+  since nothing proves whose the disk is by now. `mount_from_copies()` also passes over a
+  lost sector of a directory, or of the FAT that says how one goes on: one of the root's
+  put every file of the card out of reach. `entry_info::may_be_deleted` marks the names
+  behind it. New hazard: "A name behind a lost sector of a directory may be a deleted
+  file's".
+- Changed: every call on a volume that is not mounted fails with `invalid_argument`.
+  `open()` named another cause, and after an `unmount()` some answered from the cache.
+- Fixed: in a build without tail calls (GCC at `-O0` and `-Og`) a check, a repair and a
+  write took stack by the volume's or the file's length: their loops started a coroutine
+  for each cluster.
 - Fixed: a repair looks whether the disk is the one that was mounted before it writes.
 - New hazards: "An old backup boot region can speak for a disk that is no longer exFAT's"
   and "A disk that says yes to a flush and does nothing".

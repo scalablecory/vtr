@@ -138,9 +138,9 @@ switched off four nights in a row while it repairs. In the end both FATs say the
 every sector before the files can be read, and `fsck.fat -n` finds nothing where it is
 installed. A photo that only the second FAT knows is given after a check, and each check
 in the search finds it right. Single cases put the bad sector where they want it: FAT32's
-sector 0 (read from the backup, and written again, byte for byte, only when asked for by
-name), one that stays bad (read only, with `io`), another system's (`not_fat`), no backup
-(`io`), FSInfo, and a sector of the FAT that goes bad after the mount.
+sector 0 (read from the backup when asked for by name, and never written), another
+system's (`not_fat`), no backup (`io`), FSInfo, and a sector of the FAT that goes bad
+after the mount.
 
 Not covered, and why: a torn directory or data sector (it has no copy: "Known hazards");
 FAT12's sector 0, and 4096-byte sectors under blocks of 512 (the same).

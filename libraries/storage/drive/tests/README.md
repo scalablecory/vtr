@@ -19,6 +19,8 @@ requests fail.
 
 Before the drive kept the list of what a failed flush had left in question, the same runs
 broke a rule at seed 884 on FAT (a file of 34 bytes was empty) and at seed 2,649 on exFAT.
+A card without its first block was repaired from its copy in these runs. Now it is given
+up, and its files are read by the copy.
 
 A disk whose flush lies, 1,500 seeds each, three files in each: what they were after a cut.
 

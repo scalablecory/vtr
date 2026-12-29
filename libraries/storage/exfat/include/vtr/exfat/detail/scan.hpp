@@ -21,19 +21,16 @@ task<result<void>> volume<D, CacheSectors>::read_system_entries() {
     slot_pos p;
     std::uint64_t m = 0;
     const step st = dir_step(c, p, m);
-    if (st == step::miss) {
-      if (auto r = co_await load(m, kind::alloc); !r)
-        co_return r;
-      continue;
-    }
     if (st == step::corrupt)
       co_return std::unexpected(error::corrupt);
-    if (st != step::ok)
+    if (st != step::ok && st != step::miss)
       break;
-    const std::byte* s = fast(p.lba, kind::dir, access::read);
+    const bool of_fat = st == step::miss;
+    const std::byte* s = of_fat ? nullptr : fast(p.lba, kind::dir, access::read);
     if (s == nullptr) {
       c.index = at;
-      const auto loaded = co_await load_or_pass(c, p.lba, kind::dir);
+      const auto loaded =
+          co_await load_or_pass(c, of_fat ? m : p.lba, of_fat ? kind::alloc : kind::dir);
       if (!loaded)
         co_return std::unexpected(loaded.error());
       passed_over = passed_over || !*loaded;
@@ -86,6 +83,10 @@ task<result<void>> volume<D, CacheSectors>::read_system_entries() {
     f->clusters = static_cast<std::uint32_t>(clusters_for(f->size));
     // A chain whose clusters are consecutive is used as such (the common layout).
     auto contiguous = co_await chain_is_run(f->first_cluster, f->clusters);
+    // To save files the table of letters is tried as one, since its checksum tells; of the bitmap,
+    // which has none, only the first cluster is known then.
+    if (!contiguous && contiguous.error() == error::io && pass_over_ != nullptr)
+      contiguous = f == &upf_;
     if (!contiguous)
       co_return std::unexpected(contiguous.error());
     f->contiguous = *contiguous;
