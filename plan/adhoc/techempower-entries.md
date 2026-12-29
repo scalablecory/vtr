@@ -45,24 +45,24 @@ connections. HTTP/1.1 through hyper-util's builder with `pipeline_flush` for eve
 **Newer than ours:** nothing. We have .NET 10, and Rust 1.96 on Windows and 1.101 on
 Linux.
 
-## What is different here, and what I propose
+## What is different here, and what we do
 
-| Theirs | Ours | Proposal |
+| Theirs | Ours | What we do |
 |---|---|---|
-| **A listener and runtime for each thread** (axum) | one listener. A direction noted for the suite, not confirmed as the owner's: "just a single TCP/QUIC port and not like running 4 completely isolated servers" | **A question for the lead.** It is one port and one process, but threads that share nothing. I propose to do as they do on Linux, named on the page, with the shop's mode beside it. Windows has no `SO_REUSEPORT`: there one thread accepts and hands connections to the runtimes |
-| **Npgsql 10 with multiplexing** | Npgsql 11, which has none | 10.0.0 for these rows. One project cannot have both versions, so ASP.NET Core gets a second program, not a mode. To be tried: whether each statement still has its own Sync, as `techempower.md` wants |
+| **A listener and runtime for each thread** (axum) | one listener, one runtime | both, by an option of the program, each measured; the page says what the threads of theirs share (the port, the process) and what not. Windows has no `SO_REUSEPORT` and gets the shared runtime alone |
+| **Npgsql 10 with multiplexing** | Npgsql 11, which has none | 10.0.0 for these rows. One project cannot have both versions, so ASP.NET Core gets a second program, not a mode. By its source (`NpgsqlCommand.cs` at v10.0.0) each command still ends with a Sync of its own; to be seen on the wire |
 | **Dapper**, a small ORM | "No server has an ORM" (`techempower.md`, 0285 item 2) | take it, and change that sentence: it is what their entry has. The page names it, for vtr and axum have none |
-| **20 round trips for `/queries`** (ASP.NET Core) | `techempower.md` allows 1, and 2 for `/updates` | keep ours, one batch with a Sync after each statement. A comment in Platform calls a batch "not permitted"; the rules allow pipelining, and axum's entry does it. Theirs would make ASP.NET Core wait 20 times where the others wait once |
+| **20 round trips for `/queries`** (ASP.NET Core) | `techempower.md` allows 1, and 2 for `/updates` | keep ours, one batch with a Sync after each statement (`EnableErrorBarriers`), named on the page. A comment in Platform calls a batch "not permitted"; the project's rule 7 permits pipelining, and "each query must be separated by a Sync message". axum's entry sends its reads together too |
 | **`update` without a lock on the rows** | `renew` locks them in order | keep ours: updates waited for each other here until PostgreSQL ended one |
 | **Minimal's `/updates`** answers other pairs than it writes: it sorts the ids and keeps the rows as they were | the answer is what is kept | keep ours |
 | **axum's `/updates`** may draw an id twice | all ids differ | keep ours |
-| **No `/cached-queries` in Minimal** | `MemoryCache`, misses read from `cachedworld` | keep ours, but filled at the start as in Platform |
+| **No `/cached-queries` in Minimal** | `MemoryCache`, misses read from `cachedworld` | `MemoryCache`, as Platform has it, filled at the start; misses still read, and a limit of its size, which Platform has not |
 | **quick_cache**, filled from `world`; a row that is missing is `null` | moka, misses read from `cachedworld` | quick_cache, filled at the start from `cachedworld`, misses still read |
 | **sqlx** for that test alone | tokio-postgres | keep ours: with a full cache no statement is sent |
 | **yarte** | askama | yarte, if its page passes ours. Its template engine is part of what they chose |
 | **RazorSlices** | a Razor component | RazorSlices 0.9.5 with their encoder |
 | **Older crates** | Tokio 1.55.1, axum 0.8.9, hyper 1.13.1, tokio-postgres 0.7.19 | keep ours. Their README names the most recent versions as a principle |
-| **`target-cpu=native`** | not set; vtr's build has it no more than ours | take it for this program. Then vtr's build for these rows gets the same, or the page names the difference |
+| **`target-cpu=native`** | not set; vtr's build has it no more than ours | take it for these rows, and vtr's build for them gets `-march=native`; .NET's compiler does so by itself. The shop stays without |
 | **No logging, `AllowSynchronousIO`, the three `DOTNET_*` variables** (ASP.NET Core); **`pipeline_flush` for every test** (axum) | warnings are logged, none of the others is set; `--pipeline-flush` for `/plaintext` alone | take them all, for these programs only |
 | **A failure ends in a panic** or 500 | 503 `busy` | keep ours: the contract's limits and failures hold for every row |
 | **`/queries/20`, `?q=20`** | `?queries=20`, `?count=100` | keep ours |
@@ -83,9 +83,17 @@ Linux.
 - The page names both entries with the revision above; that ASP.NET Core also has
   Platform there, which answers without routes; and what differs from the shop's mode.
 
-## What waits for the lead
+## Decided
 
-1. One runtime and listener for each thread in Tokio's rows.
-2. Dapper, against the sentence that no server has an ORM.
-3. `/queries` of ASP.NET Core stays one batch, though their entry waits for each row.
-4. `target-cpu=native`, which vtr's build would then need too, or a sentence on the page.
+By the lead, 2026-12-29; the table has the answers:
+
+1. **Both kinds of runtime for Tokio's rows.** The owner, 2026-12-29: "For the
+   Multithreaded servers: I want to make sure these are still just a single TCP/QUIC port
+   and not like running 4 completely isolated servers". That was said when vtr's was the
+   subject; whether it means the other two as well is not known.
+2. **Dapper**, and `techempower.md`'s sentence that no server has an ORM changes with it.
+3. **`/queries` of ASP.NET Core stays one batch**, as long as a Sync is behind each
+   statement.
+4. **`target-cpu=native`** for these rows, for vtr as well.
+
+The rest is built as the table says.
