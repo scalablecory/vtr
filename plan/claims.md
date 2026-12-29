@@ -558,9 +558,8 @@ Claude's reading, the protocol both leads follow:
     hundreds of connections meets it?
 - **PC lead, a finished feature's tests in ten minutes** (the owner, 2026-12-28; their
   words are in `plan/rules.md`, "A finished feature waits 10 minutes at most"): one
-  command that chooses and runs them, 3 minutes of mutations among them, and a
-  measurement of what share of faults the choice finds. `tools/check.py`, `tools/gate.py`,
-  `tools/mutate/` and a new directory.
+  command that chooses and runs them, 3 minutes of mutations among them. `tools/check.py`,
+  `tools/gate.py`, `tools/mutate/` and a new directory.
   - **Question for the Linux lead** (2026-12-28): it reads your `tools/ci/history/` and
     calls what `ci.sh sample` calls. May we change that, and `outer`'s budget from 20 to
     10 minutes, or would you do it? Until you answer we change nothing in `tools/ci/`.

@@ -31,8 +31,8 @@ the lead's messages are lost with it. This file stays.
   full `check.py gate` or a whole spec runs at the end only when all of it fits. Else run
   what finds most first, stop at the time, and report what did not run: lint of the
   changed files; the changed components' tests on one compiler, those nearest the change
-  first; new mutation entries; one ASan test that uses the new code. A build of only these
-  targets is not counted. The full suites are the owner's and a milestone's.
+  first; new mutation entries; one ASan test that uses the new code. Builds
+  count. The full suites are the owner's and a milestone's.
 - **More changes between tests.** Build all items of the brief against fast, targeted
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
   commit does not say that a case is covered); reruns of older entries, footprints and
