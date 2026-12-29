@@ -1,10 +1,10 @@
 {
  "vtr": {
-  "sources": "8140b342d46531daeeeb8ace5ddebccc2e30578d168354f4917969ba765e74a4",
+  "sources": "e8130f17a6a09f1399384be3b6fdd13e00a9ef3375a5cb2cb5597140b2f3472c",
   "settings": "one server at one address, with a thread for each processor it is given; each has its share of the connections to PostgreSQL, one to memcached and one password at a time; clang 20, its release build"
  },
  "tokio": {
-  "sources": "7d4a75298353f1924db2f33bd82774199757f8c58e6395fd34643cd66ced546d",
+  "sources": "45f5f1c7277628b9d8791fd8de6e65f03755d49530f45c51391196ed2d646d8d",
   "settings": "Tokio 1.55.1 with a worker thread for each processor it is given, or with --current-thread one thread for all; Axum 0.8.9, Hyper 1.13.1, rustls 0.23.49, tokio-postgres 0.7.19; statements that read share connections to PostgreSQL; those that write (orders, sign-ins and sign-outs) have one of their own while they run, out of as many as --lent says; at most 1000 connections to memcached; mimalloc; built with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
@@ -13,7 +13,7 @@
   }
  },
  "aspnet": {
-  "sources": "8c5cdf740fab10596bf06f63ca37f8f7068fa238049cc019be11ebe201e489aa",
+  "sources": "9a884f565fcb9e658ad682f466ee9dc252039bb035cdf819243e49621c35c9e2",
   "settings": "Kestrel and the thread pool with their own numbers of threads; Npgsql 11.0.0, which prepares up to 20 statements by itself; EnyimMemcachedCore 3.5.2 with at most 1000 connections; /fortunes is a Razor component, the platform's own way, which is slower than the package RazorSlices of TechEmpower's entry",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
