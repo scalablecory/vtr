@@ -133,6 +133,8 @@ the lead's messages are lost with it. This file stays.
   (not in a comment); after a refactoring with the same output to the byte, those whose
   lines changed. Fuzzing: 60 s, always with the target's name (without one, every target
   is built). Repeats: 5. Never `ci.sh standalone`. No second gate on an unchanged commit.
+  Entries and clang-tidy run with each piece, since three minutes at the end hold about 25
+  entries.
 - **`main` as a git ref means `origin/main`**, fetched first, here and in the brief: the
   local `main` of a worktree is stale. So `--since origin/main` too. Never move that ref.
 - **Never two builds of one preset at the same time**; different presets may run together.

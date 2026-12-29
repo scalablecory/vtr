@@ -2995,6 +2995,18 @@ Done:
   - [ ] Of two entries that are the same word for word, only the last gets the verdict of
     a run (`wanted` in `last_verdicts`, `tools/mutate/unproven.py`): the gate then says
     that the other never ran. `--check-spec` could refuse the second. (By reading.)
+- [ ] **N182.** One command for a finished feature's tests, ten minutes at most, three of
+  them mutations (the owner, 2026-12-28; `plan/rules.md`). Being designed under the claim
+  "a finished feature's tests in ten minutes"; first the share of faults that a choice
+  finds is measured.
+  - [ ] It tries more seeds of the twins that a batch touched, about 20 s: 600 seeds of
+    one twin found the only fault that needed a run at the end, where its own 20 had
+    passed on three compilers. (From the DNS over TLS self-review, 2026-12-28.)
+  - [ ] `check.py lint` without files, on a clean tree with commits ahead of main, lints
+    what the branch changed, or fails and names `--changed`. (The same self-review.)
+  - [ ] A chain of checks in one job stops when one of them is killed: after a gate that
+    the lead had stopped, the next one started. (From the damaged cards' self-review,
+    2026-12-28.)
 - [x] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
   prints the others shortest first, each with its price. Its first full runs took 228 s in
   four gates and found nothing; a line of what it had not run named the test that failed
