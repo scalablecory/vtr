@@ -276,14 +276,23 @@ for each core. For the owner: point it at any server and read the table.
       answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
       said, with what stopped it.
+  - [x] For HTTP/1.1 on Linux, one share or several: the listening program is found by its
+        socket, and its share is what it computed over the processors that its threads can
+        use (`load_share_test`, `load_program_test`).
+  - [ ] What the system computes for the server outside of its threads (0285 item 5), and
+        a container that may use less than its processors.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
-      time, or a delay of its own over a tenth of the times that it tells.
+      time, a delay of its own over a tenth of the times that it tells, or a wait for a
+      processor that another program had.
+- [x] With a rate all threads take from one line of due requests, so a request waits only
+      while no connection is free, and the number of threads changes no time.
 - [ ] Its judges, for HTTP/1.1: a server on plain sockets with a set delay
       (`load_program_test`), and a simulated network with exact times
       (`load_worker_test`), a server that stands still for a second among them, which the
       closed loop hides and the open one shows.
-  - [ ] `wrk` beside it on a quiet computer, within the spread of both. Tried on a busy
-        one (`benchmarks/suite/load/README.md`).
+  - [x] The law of a closed loop (connections = requests a second x time of each), and
+        `wrk` on a quiet computer: a reader's figures agree with both
+        (`benchmarks/suite/load/README.md`).
 - [ ] A result as a file, and `compare` for two of them.
 
 ### 2. The contract, the database and the first two servers

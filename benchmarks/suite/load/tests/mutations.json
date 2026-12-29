@@ -226,16 +226,16 @@
   "file": "benchmarks/suite/load/arrivals.hpp",
   "from": "            return each.load(std::memory_order_relaxed) < mine;",
   "to": "            return each.load(std::memory_order_relaxed) < mine && false;",
-  "test": "load_worker_test",
-  "filter": "wait only when each has one",
+  "test": "load_histogram_test",
+  "filter": "the thread with the freest connection",
   "why": "a request goes behind another one though another thread has a free connection"
  },
  {
   "file": "benchmarks/suite/load/arrivals.hpp",
   "from": "    if (mine != 0) {",
   "to": "    if (mine != 0 && false) {",
-  "test": "load_worker_test",
-  "filter": "wait only when each has one",
+  "test": "load_histogram_test",
+  "filter": "the thread with the freest connection",
   "why": "a thread without a free connection takes a request before it is due"
  },
  {

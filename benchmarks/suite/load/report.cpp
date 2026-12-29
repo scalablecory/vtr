@@ -178,7 +178,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   }
 
   std::vector<row> rows;
-  const auto rates = [&](std::string_view name, std::uint64_t tally::*in_time) {
+  const auto rates = [&](std::string_view name, std::uint64_t tally::* in_time) {
     std::vector<std::uint64_t> values;
     for (const tally& each : runs)
       values.push_back(a_second(what, each.*in_time));
@@ -254,8 +254,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
            percent(waited / (waited + computed)) +
            " of the time that they wanted one, and that is in the times above: stop other "
            "programs, or give the tool processors of its own with taskset.\n";
-  const double busy = computed /
-                      (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
+  const double busy = computed / (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
   if (busy > busy_share) {
     std::array<char, 128> text;
     std::snprintf(text.data(), text.size(),

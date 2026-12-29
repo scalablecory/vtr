@@ -125,12 +125,19 @@ TEST_CASE("load: one look at which the server fell behind does not end the searc
 }
 
 TEST_CASE("load: a share that jumps ends the search with the nearest rate") {
-  // Under 5,000 a second 20 %, over it 80 %.
-  const answer jumps =
-      search(0.5, 10'000, [](double rate, int) { return rate < 5000 ? 0.2 : 0.71; }, 1.0);
-  CHECK(jumps.end == state::unsettled);
-  CHECK_EQ(jumps.looks, load::share_search::most_looks);
-  CHECK(jumps.rate >= 5000);
+  // Under 5,000 a second one share, over it another.
+  const auto jumps = [](double most, double under, double over) {
+    const answer found =
+        search(0.5, most, [=](double rate, int) { return rate < 5000 ? under : over; }, 1.0);
+    CHECK(found.end == state::unsettled);
+    CHECK_EQ(found.looks, load::share_search::most_looks);
+    return found.rate;
+  };
+  // Whichever side the last look is on.
+  for (const double most : {7'000.0, 9'000.0, 10'000.0, 12'000.0, 15'000.0}) {
+    CHECK(jumps(most, 0.2, 0.71) >= 5000);
+    CHECK(jumps(most, 0.29, 0.8) < 5000);
+  }
 }
 
 TEST_CASE("load: the listening socket is the one that the kernel would choose") {

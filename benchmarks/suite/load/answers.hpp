@@ -164,7 +164,7 @@ private:
   std::string* kept_;
   vtr::http::response_parser parser_;
   vtr::http::chunked_decoder chunks_;
-  std::uint64_t left_ = 0; // bytes of the content still to come, when the head gave its length
+  std::uint64_t left_ = 0;   // bytes of the content still to come, when the head gave its length
   std::uint64_t length_ = 0; // bytes of the content so far
   std::size_t at_ = 0;       // of them, those that were as they should be
   std::uint16_t status_ = 0;

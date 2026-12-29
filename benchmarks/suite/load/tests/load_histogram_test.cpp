@@ -1,6 +1,7 @@
 // The histogram against a sorted list of the same times, the schedule against its rate, and the
 // reader of answers at every cut.
 #include "../answers.hpp"
+#include "../arrivals.hpp"
 #include "../histogram.hpp"
 #include "../schedule.hpp"
 
@@ -148,6 +149,49 @@ TEST_CASE("load: the same seed gives the same moments, and another seed others")
     alike += other.take().ns == at.ns ? 1 : 0;
   }
   CHECK(alike < 3);
+}
+
+TEST_CASE("load: a due request goes to the thread with the freest connection, and to one alone") {
+  using kind = load::arrivals::turn::kind;
+  const time::instant start{1'000'000};
+  const time::instant end = start + 1_s;
+  load::arrivals due(1000, 5, 2);
+  load::schedule same(1000, start, 5);
+  due.begin(start, end);
+  due.begin(start, end); // each thread says it
+
+  // An idle connection takes the next before its time.
+  due.best_place(0, 0);
+  due.best_place(1, 1);
+  const auto first = due.next(0, start);
+  CHECK(first.what == kind::take);
+  CHECK_EQ(first.when.ns, same.take().ns);
+  // One with a request under way does not.
+  const time::instant second = same.take();
+  const auto early = due.next(1, second - 1_us);
+  CHECK(early.what == kind::wait);
+  CHECK_EQ(early.when.ns, second.ns);
+  // At its time it leaves the request to the idle one for a moment, and takes it when nobody has
+  // a better place.
+  const auto left = due.next(1, second);
+  CHECK(left.what == kind::wait);
+  CHECK_EQ(left.when.ns, (second + load::arrivals::courtesy).ns);
+  due.best_place(0, load::arrivals::full);
+  const auto taken = due.next(1, second);
+  CHECK(taken.what == kind::take);
+  CHECK_EQ(taken.when.ns, second.ns);
+
+  // Those that nobody took are there once, up to the end.
+  std::size_t rest = 0;
+  while (const auto at = due.left_over()) {
+    CHECK_EQ(at->ns, same.take().ns);
+    CHECK(*at < end);
+    ++rest;
+  }
+  CHECK(rest > 800);
+  CHECK(same.next() >= end);
+  CHECK(due.over());
+  CHECK(due.next(1, end).what == kind::over);
 }
 
 TEST_CASE("load: the answers are the same wherever the bytes are cut") {

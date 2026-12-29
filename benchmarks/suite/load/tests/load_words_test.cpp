@@ -313,6 +313,7 @@ TEST_CASE("load: a rate that was not held, and what went wrong, stand under the 
   seen.failed_connects = 12;
   seen.other_status = 500;
   const std::string text = told(what, {seen});
+  CHECK(has(text, "due a second              1,000\nrequests a second           810\n"));
   CHECK(has(text, "The rate was not held: 1,000 requests were due a second, and 920 ended, so the "
                   "times grow with the length of the run.\n"));
   CHECK(has(text, "\n3 requests (0.03 %) got another status than the first answer had, as 500, "

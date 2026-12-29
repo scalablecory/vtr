@@ -386,9 +386,9 @@ private:
     std::size_t answered_ = 0; // on this connection
     std::vector<std::byte> room_;
     answer_reader reader_;
-    vtr::sync::event news_; // a request was given
-    instant write_done_{};  // the last write's end: before it none could go out
-    instant quiet_until_{}; // when the last answer came, or the connection was made
+    vtr::sync::event news_;         // a request was given
+    instant write_done_{};          // the last write's end: before it none could go out
+    instant quiet_until_{};         // when the last answer came, or the connection was made
     instant woke_ = instant::max(); // the first request after a long idle time went out; max():
                                     // there was none, or it is answered
     bool up_ = false;

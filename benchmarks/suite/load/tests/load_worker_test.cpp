@@ -19,7 +19,16 @@ using load::testing::served;
 
 namespace {
 
-using network = net::testing::made_up_network;
+// A network on which a new connection takes so long, beside what the road takes.
+struct network : net::testing::made_up_network {
+  using made_up_network::made_up_network;
+  time::duration connects_in{};
+
+  task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {}) {
+    (void)co_await loop().sleep_for(connects_in, stop);
+    co_return co_await made_up_network::connect(to, stop);
+  }
+};
 constexpr std::uint16_t port = 8080;
 
 const load::right_answer hello{.status = 200, .content = "hello"};
@@ -271,9 +280,13 @@ TEST_CASE("load: without a rate the time for a new connection is the request's t
   how.answer = [](std::uint64_t) {
     return std::string("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
   };
-  const load::tally told = run(what, how);
+  network net;
+  net.connects_in = 3_ms;
+  served seen;
+  const load::tally told = net::run(net, [&](network& on) { return measure(on, what, how, seen); });
   // One after another on one connection: the times fill the whole run.
   CHECK(told.right > 1000);
+  CHECK(ms(told.latency.within(500)) >= 4);
   CHECK(near(static_cast<double>(told.right) * ms(told.latency.within(500)), 10'000, 120));
 }
 

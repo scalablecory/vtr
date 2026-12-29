@@ -112,7 +112,7 @@ class Program(unittest.TestCase):
         # 2,500 a second are the whole of its one thread.
         with server(0, -1, 0, 400) as port:
             done = load(port, '--connections=16', '--server-cpu=25,75')
-        if 'Its threads stood in line' in done.stderr:
+        if 'threads stood in line' in done.stdout + done.stderr:
             self.skipTest('other programs have the processors, as the tool says')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn('The server is load_plain_serv (process ', done.stdout)
