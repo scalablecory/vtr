@@ -6,8 +6,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(load_deps network http http2 http3 qpack quic dns random arena executor sync async-io buffer coro
   time crypto tls tls-connect x509 net-system)
+set(load_scenarios scenario.cpp shop.cpp web_tests.cpp)
 if(NOT WIN32)
-  vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp system_linux.cpp
+  vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp ${load_scenarios}
+    system_linux.cpp
     server_process.cpp server_process_linux.cpp built_linux.cpp DEPS ${load_deps} uri)
   set_source_files_properties(built_linux.cpp PROPERTIES COMPILE_DEFINITIONS
     VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")
@@ -18,7 +20,7 @@ if(NOT WIN32)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
   foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test
-      load_built_test)
+      load_built_test load_scenario_program_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
       $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)
@@ -44,15 +46,20 @@ vtr_fuzz(NAME load_http3_wire_fuzz SOURCES fuzz/http3_wire_fuzz.cpp secure.cpp
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_wire_corpus)
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
-vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp options.cpp report.cpp secure.cpp
+vtr_test(NAME load_scenario_test SOURCES tests/load_scenario_test.cpp ${load_scenarios}
+  DEPS crypto)
+set(load_words options.cpp report.cpp secure.cpp ${load_scenarios})
+vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing)
+vtr_test(NAME load_mix_test SOURCES tests/load_mix_test.cpp ${load_words}
+  DEPS ${load_deps} uri network-testing pools)
 vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp
   DEPS ${load_deps} network-testing TIMEOUT 60)
-vtr_test(NAME load_http2_test SOURCES tests/load_http2_test.cpp options.cpp report.cpp secure.cpp
+vtr_test(NAME load_http2_test SOURCES tests/load_http2_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing)
-vtr_test(NAME load_http3_test SOURCES tests/load_http3_test.cpp options.cpp report.cpp secure.cpp
+vtr_test(NAME load_http3_test SOURCES tests/load_http3_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
-vtr_test(NAME load_http3_faults_test SOURCES tests/load_http3_faults_test.cpp options.cpp report.cpp
-  secure.cpp DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
-vtr_test(NAME load_secure_test SOURCES tests/load_secure_test.cpp options.cpp report.cpp secure.cpp
+vtr_test(NAME load_http3_faults_test SOURCES tests/load_http3_faults_test.cpp ${load_words}
+  DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
+vtr_test(NAME load_secure_test SOURCES tests/load_secure_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing pools)

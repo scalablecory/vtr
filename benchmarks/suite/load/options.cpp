@@ -154,11 +154,44 @@ std::expected<header, std::string> read_header(std::string_view text) {
   return header{std::string(name), std::string(value)};
 }
 
+std::string all_scenarios() {
+  std::string out;
+  for (const scenario_line& each : scenarios())
+    out += (out.empty() ? "" : ", ") + std::string(each.name);
+  return out;
+}
+
+// Whether what stands beside the scenario fits it; else the line that says why not.
+std::string unfit_scenario(const options& what, bool counted, bool from) {
+  if (what.mix.name.empty())
+    return counted || from ? "--count and --cold-from belong to a --scenario" : "";
+  const scenario_line* const line = find_scenario(what.mix.name);
+  if (line == nullptr)
+    return "there is no scenario " + quoted(what.mix.name) + ". There are " + all_scenarios();
+  if (counted && line->usual_count == 0)
+    return "--count is for queries, updates and cached-queries: " + what.mix.name +
+           " has no number of rows";
+  if (from && !line->uses_cold)
+    return "--cold-from is for the shop's scenarios whose requests carry a session: " +
+           what.mix.name + " has none";
+  if (what.to.path != "/")
+    return "a --scenario has pages of its own: give the server's address alone, without " +
+           quoted(what.to.path);
+  for (const header& each : what.to.headers)
+    if (vtr::http::iequal(each.name, "content-type") ||
+        (line->shop && vtr::http::iequal(each.name, "authorization")))
+      return "the scenario " + what.mix.name + " sends its own " + each.name +
+             ": leave that --header out";
+  return "";
+}
+
 } // namespace
 
 std::expected<options, std::string> read_options(std::span<const char* const> words) {
   options out;
   bool has_target = false;
+  bool counted = false;        // --count was there
+  bool from = false;           // --cold-from was there
   std::vector<header> headers; // of the target, which may come behind them
   std::string refused;
   // Puts the value of `read` in its place, or notes why there is none.
@@ -202,9 +235,10 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       continue;
     }
     constexpr std::string_view known[] = {
-        "--connections", "--at-once",   "--rate",  "--server-cpu", "--server-processors",
-        "--server-pid",  "--seconds",   "--runs",  "--warm-up",    "--threads",
-        "--trust",       "--addresses", "--header"};
+        "--connections", "--at-once",   "--rate",   "--server-cpu", "--server-processors",
+        "--server-pid",  "--seconds",   "--runs",   "--warm-up",    "--threads",
+        "--trust",       "--addresses", "--header", "--scenario",   "--count",
+        "--cold-from"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -216,16 +250,27 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     if (equals == std::string_view::npos) {
       if (i + 1 == words.size())
         return refusal(std::string(name) +
-                       (name == "--trust"    ? " needs a file or a fingerprint after it"
-                        : name == "--header" ? " needs a name, a colon and a value after it"
-                                             : " needs a number after it"));
+                       (name == "--trust"      ? " needs a file or a fingerprint after it"
+                        : name == "--header"   ? " needs a name, a colon and a value after it"
+                        : name == "--scenario" ? " needs a name after it, one of " + all_scenarios()
+                                               : std::string(" needs a number after it")));
       value = words[++i];
     }
     if (name == "--trust")
       out.trust = value;
     else if (name == "--header")
       keep(headers.emplace_back(), read_header(value));
-    else if (name == "--connections")
+    else if (name == "--scenario") {
+      if (value.empty())
+        return refusal("--scenario needs a name after it, one of " + all_scenarios());
+      out.mix.name = value;
+    } else if (name == "--count") {
+      counted = true;
+      keep(out.mix.count, count<std::uint32_t>(name, value, 1, 500));
+    } else if (name == "--cold-from") {
+      from = true;
+      keep(out.mix.cold_from, count<std::uint32_t>(name, value, 1, cold_sessions));
+    } else if (name == "--connections")
       keep(out.connections, count<std::size_t>(name, value, 1, 1'000'000));
     else if (name == "--addresses")
       keep(out.addresses, count<std::size_t>(name, value, 1, 250));
@@ -253,6 +298,8 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
   if (!has_target)
     return refusal("which server? Give its address, as in: load http://localhost:8080/");
   out.to.headers = std::move(headers);
+  if (std::string why = unfit_scenario(out, counted, from); !why.empty())
+    return refusal(std::move(why));
   if (!out.trust.empty() && !out.to.secure)
     return refusal("--trust is for an https:// address: there is no certificate with http://");
   if (out.speaks == protocol::http3 && !out.to.secure)
@@ -274,7 +321,11 @@ std::size_t threads_for(const options& what, std::size_t processors) noexcept {
   return std::min(wanted, what.connections);
 }
 
-std::string_view help_text() noexcept {
+std::string help_text() {
+  std::string names;
+  for (const scenario_line& each : scenarios())
+    names += "  " + std::string(each.name) + std::string(16 - each.name.size(), ' ') +
+             std::string(each.what) + "\n";
   return "load ADDRESS [options]: how many requests a second a web server answers, and how long "
          "they take\n"
          "\n"
@@ -311,13 +362,23 @@ std::string_view help_text() noexcept {
          "  --elsewhere      the server is on another computer, and you may load it\n"
          "  --built-elsewhere\n"
          "                   a server of the benchmark suite is measured though it was built from\n"
-         "                   other sources than those that are there now\n"
+         "                   other sources than those that are there now, or nobody knows from "
+         "which\n"
+         "  --scenario NAME  asks a server of the benchmark suite for what the scenario has,\n"
+         "                   instead of one page: a name of the list below\n"
+         "  --count N        rows that a request of queries, updates or cached-queries wants\n"
+         "  --cold-from N    the first of the shop's sessions that no run has used yet; a run\n"
+         "                   says at its end which one that is for the next (1)\n"
+         "\n"
+         "Scenarios:\n" +
+         names +
          "\n"
          "  load http://localhost:8080/\n"
          "  load https://localhost:8443/ --trust server.pem\n"
          "  load https://localhost:8443/ --trust server.pem --http2 --at-once 10\n"
          "  load http://localhost:8080/ --rate 10000\n"
-         "  load http://localhost:8080/ --server-cpu 25,50,75\n";
+         "  load http://localhost:8080/ --server-cpu 25,50,75\n"
+         "  load http://localhost:8080/ --scenario browse\n";
 }
 
 } // namespace load

@@ -77,6 +77,7 @@ struct http3_reply : stream_answer {
 // What the server does.
 struct http3_behaviour {
   std::function<http3_reply(std::uint64_t)> answer = [](std::uint64_t) { return http3_reply{}; };
+  std::function<http3_reply(const asked_for&)> reply{}; // as behaviour::reply
   std::uint64_t streams = 100; // that it takes at once on a connection, by its first word
   // As http2_behaviour's. With another code than NO_ERROR it says no GOAWAY, and ends it at once.
   std::uint64_t goes_after = 0;
@@ -302,7 +303,7 @@ private:
       return;
     if (++its.here == how_->drops_at)
       return one.close(vtr::http3::code(vtr::http3::error_code::no_error));
-    note(all);
+    const asked_for words = note(all);
     seen_->most_open = std::max(seen_->most_open, ++its.open);
     if (its.here == how_->goes_after) {
       if (how_->goes_with != vtr::http3::code(vtr::http3::error_code::no_error))
@@ -313,13 +314,20 @@ private:
       its.says[*its.control].first += bytes_text(std::span(bye).first(size));
       its.leaves = true;
     }
-    scope_->start(answers(one, its.life, stream, how_->answer(seen_->requests++)));
+    http3_reply what = how_->reply ? how_->reply(words) : how_->answer(seen_->requests);
+    ++seen_->requests;
+    scope_->start(answers(one, its.life, stream, std::move(what)));
   }
-  void note(std::string_view request) {
+  asked_for note(std::string_view request) {
+    asked_for out;
     vtr::http3::frame_reader frames;
     std::span<const std::byte> left = std::as_bytes(std::span(request));
     left = left.subspan(frames.next(left).used);
     const std::span<const std::byte> head = frames.next(left).bytes;
+    if (left = left.subspan(head.size()); !left.empty()) {
+      left = left.subspan(frames.next(left).used);
+      out.body = bytes_text(frames.next(left).bytes);
+    }
     std::vector<char> text(16'384);
     std::vector<vtr::qpack::field_line> lines(100);
     const auto got = vtr::qpack::decoder().decode(head, {text, lines, 16'384, {}});
@@ -331,10 +339,14 @@ private:
       else if (name == ":authority")
         seen_->authority = value;
       else if (name == ":path")
-        seen_->path = value;
-      else if (name != ":method")
+        seen_->path = out.path = value;
+      else if (name == ":method")
+        out.method = value;
+      else
         seen_->fields += std::string(name) + ": " + std::string(value) + "\n";
+      out.note(std::string(name), value);
     }
+    return out;
   }
   vtr::task<void> answers(vtr::quic::connection& one, std::uint64_t life, std::uint64_t stream,
                           http3_reply what) {

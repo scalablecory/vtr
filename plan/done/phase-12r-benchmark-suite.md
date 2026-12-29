@@ -62,6 +62,23 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
       never called ordinary.
 - [x] The summary of several shares has the processors, the share asked for beside the
       reached one, what is wrong with each row, and a row for one that was not reached.
+- Under "Closed loop and open loop (decision 0285 item 3), --connections, --at-once, --rate, --seconds, --warm-up, --runs; P50, P90, P99 and the maximum from a histogram of its own whose error is under 1 %; the largest and least of the runs":
+  - [x] By TLS it offers `TLS_AES_128_GCM_SHA256` and X25519 alone, since .NET cannot pin
+        them on the server's side everywhere; the report names them, and
+        `benchmarks/suite/contract.md` has the line (`load_https_test`, `tls::over`).
+    - [x] The same for QUIC, with HTTP/3 (`load_http3_program_test`).
+- Under "HTTP/3 over quic::connection with http3's frames and qpack":
+  - [x] What its first fresh reader found (2026-12-29): a stranger's datagram ended a
+        connection; the wait for a stream was in no time; the report blamed the wrong
+        side for a broken rule, for datagrams that the tool lost and for its own lack
+        of places; a random error number had a name (`load_http3_faults_test`). The
+        first three for HTTP/1.1 and HTTP/2 too, where they have them.
+  - [x] What its second reader found (2026-12-29): the tool's own delay was told with
+        `--rate` alone; one request that was refused 4,200 times counted as so many, and
+        went round without a pause; a server that refuses all, or answers against the
+        rules alone, was said to take no connection. The datagrams that the server's
+        sockets lost are told of its side, on Linux (`load_http3_faults_test`,
+        `load_http3_program_test`).
 
 ## 2. The contract, the database and the first two servers
 
@@ -91,6 +108,17 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
       whose clients go, a small pool or a hang of memcached, password hashes on the
       threads that answer, and threads of MsQuic on processors that the server was not
       given (`benchmarks/suite/processors.py`).
+- [x] A server that was not built from the sources that are there is refused (`built.py`):
+      a mutation run leaves one with a planted fault behind.
+  - [x] The load tool asks it too, once it has found the server's process, and refuses a
+        server that was built again since it started (`load_built_test`).
+- Under "The server on ASP.NET Core, for Windows and Linux":
+  - [x] On Windows: passes both parts of the conformance test over all five ways, HTTP/3
+        with the MsQuic that .NET brings (2026-12-29). A program in WSL does not reach
+        127.0.0.1 of Windows, so `beside.py` and `servers/beside/` carry the connections
+        over standard input and output, for answers and never for load. They hold the
+        server on the processors that it was given by a job object, which MsQuic's threads
+        leave otherwise.
 
 ## For the owner alone
 
@@ -138,3 +166,19 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
   | `libmsquic_2.6.0_amd64.deb`, as in Microsoft's package index | `f4f035c674bc36deb43714fdfc26619b7e3c9bad886d36793ecac215d474bcf9` |
   | the archive of curl 8.24.0, as in its release | `64033a145eede3af9bf5eb91fdd1d6422b53cbb8d00f1c17aadeed55b6e937fd` |
   | `curl` in it | `3536115b687c1518019c2b2af3365115999ac64829eca341982947ac5829544f` |
+
+## 7. Every core on Linux and Windows
+
+- Under "The function beside net::run, and what is below it in the table (decision 0289)":
+  - [x] The network says what the processor has for AES-GCM, `net.crypto_features()`: Linux,
+        Windows, `net::machine` with the cards of Hyper-V and of the desk; the made-up
+        network has none until the test says so (`net_linux_test`, `hyperv_board_test`).
+    - [x] `web::serve` with `web::https` asks it, with a line at the start where a network
+          has no answer (`web_server_system_test`).
+- Under "The network says what the processor has for AES-GCM, net.crypto_features":
+  - [x] `tls-connect`, for `web-client` and `dns-over-tls`, asks it for each connection,
+        and `connect_options::cpu` is gone. Of `web::client` by https (2026-12-29,
+        linux-clang, user space): a request for 300 bytes on a kept connection 386,400
+        instructions before and 31,400 after; one for 1 MiB 549 and 5.1 million; the
+        first with its handshake 12.9 and 11.6 million (`tls_connect_test`,
+        `web_client_made_up_test`, `dns_over_tls_test`).

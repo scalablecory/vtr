@@ -83,9 +83,9 @@ public:
   [[nodiscard]] bool whole() const noexcept {
     return begun_ && (!said_length_ || *said_length_ == length_);
   }
-  [[nodiscard]] verdict judge(const right_answer& right) const noexcept {
-    return check_.judge(right);
-  }
+  [[nodiscard]] verdict judge(const right_answer& right) const { return check_.judge(right); }
+  // The request that it is to, of a scenario.
+  void expects(const call& one) noexcept { check_.expects(one); }
   [[nodiscard]] std::uint16_t status() const noexcept { return check_.status(); }
 
 private:
