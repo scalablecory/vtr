@@ -301,8 +301,6 @@ private:
     } catch (...) {
       all.failed(std::current_exception());
     }
-    if (all.ending())
-      net.core().end_all(); // heard here at once
     all.finished(index);
   }
 

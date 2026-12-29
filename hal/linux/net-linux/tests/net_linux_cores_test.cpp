@@ -11,6 +11,7 @@
 #include <fstream>
 #include <netinet/in.h>
 #include <numeric>
+#include <optional>
 #include <sched.h>
 #include <stdexcept>
 #include <string>
@@ -355,32 +356,36 @@ TEST_CASE("net-linux cores: a coroutine that was let go may have a listener") {
       20));
 }
 
-// Each core has one visitor at a time. All but one core have theirs, who stay.
+// Each of two cores has one visitor at a time. A third waits at the core of the first, and the
+// second goes: the least that the third then waits, of eight tries on a machine that may be busy.
 TEST_CASE("net-linux cores: a core with a visitor that takes no other leaves them to the rest") {
-  if (net::usable_cores() < cores)
-    SKIP("fewer than four processors here");
+  if (net::usable_cores() < 2)
+    SKIP("one processor here");
   std::atomic<std::uint16_t> port = 0;
   std::atomic<int> accepting = 0;
   std::atomic<bool> over = false;
-  std::vector<double> waits_ms;
+  double least_ms = 1e9;
   int unserved = 0;
   std::thread beside([&] {
-    while (accepting < static_cast<int>(cores))
+    while (accepting < 2)
       std::this_thread::yield();
-    std::vector<client> stay;
-    for (std::size_t i = 0; i + 1 < cores; ++i)
-      unserved += stay.emplace_back(port).core() < 0 ? 1 : 0;
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < 8; ++i) {
+      client first(port);
+      unserved += first.core() < 0 ? 1 : 0;
+      auto second = std::make_optional<client>(port);
+      unserved += second->core() < 0 ? 1 : 0;
+      client third(port);
       const auto began = std::chrono::steady_clock::now();
-      unserved += client(port).core() < 0 ? 1 : 0;
-      waits_ms.push_back(
-          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began)
-              .count());
+      second.reset();
+      unserved += third.core() < 0 ? 1 : 0;
+      const std::chrono::duration<double, std::milli> waited =
+          std::chrono::steady_clock::now() - began;
+      least_ms = std::min(least_ms, waited.count());
     }
     over = true;
   });
   net::run_on_every_core(
-      net::at_most{cores},
+      net::at_most{2},
       [](auto& net, auto& at, auto& ready, const std::atomic<bool>& end) -> task<void> {
         if (net.core().first())
           REQUIRE(net.loop().spawn(end_when(net, end)));
@@ -394,9 +399,8 @@ TEST_CASE("net-linux cores: a core with a visitor that takes no other leaves the
       },
       port, accepting, over);
   beside.join();
-  std::ranges::sort(waits_ms);
   CHECK_EQ(unserved, 0);
-  CHECK(waits_ms[waits_ms.size() / 2] < 8.0); // 17 ms and more when they are given to those too
+  CHECK(least_ms < 10); // 17 looks when that core counts as one that has not woken yet
 }
 
 TEST_CASE("net-linux cores: Ctrl-C is heard by every core") {

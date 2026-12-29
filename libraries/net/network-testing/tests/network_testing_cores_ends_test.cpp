@@ -120,6 +120,30 @@ TEST_CASE("cores: a stream that counts does not become one that does not") {
   CHECK(!(std::is_convertible_v<counted*, made_up_network::stream_type*>));
 }
 
+TEST_CASE("cores: each that had one visitor at a time has the next one after he has gone") {
+  made_up_network machine;
+  made_up_cores on(machine, 2);
+  sync::guarded<std::string> who;
+  machine.after(10_ms, [&] { come(machine, 2); });
+  machine.after(200_ms, [&] { come(machine, 2); });
+  machine.after(400_ms, [&] { machine.press_ctrl_c(); });
+  on.run(
+      [](auto& net, auto& all) -> task<void> {
+        auto listener = net.listen(door_at);
+        const io::cancel_token stop = net.core().stop();
+        (void)net.loop().spawn([](auto& here) -> task<void> { (void)co_await here.ctrl_c(); }(net));
+        while (!stop.requested()) {
+          auto got = co_await listener.accept(stop);
+          if (!got)
+            continue;
+          all.with([&](std::string& it) { it += net.core().first() ? 'a' : 'b'; });
+          (void)co_await read_all(*got);
+        }
+      },
+      who);
+  CHECK_EQ(who.with([](const std::string& it) { return it; }), "abab");
+}
+
 TEST_CASE("cores: a limit ends with those who listened under it") {
   made_up_network machine;
   made_up_cores on(machine, 2);
