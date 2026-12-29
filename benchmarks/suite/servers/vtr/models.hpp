@@ -54,6 +54,12 @@ inline moment at(const timebase::utc_time& when) {
 struct login_request {
   std::string_view email, password;
   static constexpr auto json = json::members();
+
+  std::optional<web::problem> check() const {
+    if (email.contains('\0')) // which no text in PostgreSQL has
+      return web::problem{"an email has no such character", "/email"};
+    return std::nullopt;
+  }
 };
 struct login_answer {
   std::string_view token;

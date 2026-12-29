@@ -264,7 +264,14 @@ inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena& a
 template <class Q>
 bind_status bind_query(std::string_view query, alloc::arena& arena, Q& out) noexcept {
   using U = typename Q::value_type;
-  const auto found = uri::query_params(query).find(Q::name);
+  std::optional<uri::query_param> found;
+  for (const uri::query_param one : uri::query_params(query)) {
+    if (!uri::decodes_to(one.name, Q::name, uri::plus::space))
+      continue;
+    if (found.has_value())
+      return bad_input; // which of the two counts nobody can say
+    found = one;
+  }
   if (!found.has_value() || !found->has_value)
     return Q::required ? bad_input : bound;
   std::string_view text;

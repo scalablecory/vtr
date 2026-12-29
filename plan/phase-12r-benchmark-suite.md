@@ -459,8 +459,9 @@ for each core. For the owner: point it at any server and read the table.
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
 - [ ] One command measures the three servers and makes the page above.
-- [ ] vtr's server read by somebody who has not written it, with the same questions as the
-      other two: what was left slow, and what was made special for this test?
+- [x] vtr's server was read by somebody who has not written it: nothing on the wire is
+      left out, and what is slow is phase 16's item 13. `conformance.py` found neither a
+      server that remembers a right password nor one that keeps products; now it does.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.

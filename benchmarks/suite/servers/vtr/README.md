@@ -2,10 +2,11 @@
 
 The server that [the contract](../../contract.md) describes, on one core, over HTTP/1.1,
 plain and by TLS. It passes `conformance.py` in both ways, without its cases for HTTP/2
-and HTTP/3. Not done yet: a measurement, and a reading by somebody who has not written it.
+and HTTP/3. Given more than one processor it does not start, so that no comparison counts
+those that it leaves idle. Not done yet: a measurement.
 
 ```sh
-shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
+taskset -c 0 shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
      --listen-tls 127.0.0.1:8443 --certificate fullchain.pem --key privkey.pem
 ```
 
@@ -54,7 +55,7 @@ Each is a gap of a library, to be closed there.
 | A whole number with bounds in a path or a query (`whole`) | 14 | a check in each call | a type of its own too |
 | Each model says that it is JSON | 14 | 12, in one list | 16 |
 | Random bytes and the time: a call cannot ask for them, so `services` keeps both. The clock's type is the TLS library's, `tls::clock_ref` | 2, and an `if` and a `raise` at each draw | a static call | a static call |
-| A call that waits must take a `web::arena&`, though it needs no memory: `logout`, `my_orders` | 2 arguments | none | none |
+| A call that waits lies in the request's arena, and has to name a `web::arena&` for that, also where it does nothing else with it: `logout`, `my_orders` | 2 arguments | none, it lies on the heap | none, it lies on the heap |
 | `arena.copy` gives nothing when memory is out, so each use has an `if` and a `raise` | 3 places | no such thing | no such thing |
 | A token out of `Authorization: Bearer ...`, whose first word may have any case | 4 | 4 | 10 |
 | `co_return {.token = ...}` does not compile in a task: the type's name must stand there | a word at each | `new(...)` | the name too |

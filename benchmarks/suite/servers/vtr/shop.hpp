@@ -9,6 +9,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/serve.hpp>
 
@@ -28,14 +29,15 @@ struct options {
 template <class Network>
 task<void> serve(Network& net, services& with, post_office& others, const options& asked) {
   static constexpr answers says;
+  static constexpr web::times patience{.silence = time::seconds(120)}; // the contract's
   const auto counting = [&](io::cancel_token end) {
     return with.counting.answer(others, [&with] { return with.counted(); }, end);
   };
   const auto plain = [&](io::cancel_token end) {
-    return web::serve<api>(net, with, others, says, web::at{asked.listen}, end);
+    return web::serve<api>(net, with, others, says, web::at{asked.listen}, patience, end);
   };
   const auto secure = [&](io::cancel_token end) {
-    return web::serve<api>(net, with, others, says, web::at{asked.listen_tls},
+    return web::serve<api>(net, with, others, says, web::at{asked.listen_tls}, patience,
                            web::https{.credentials = web::from_files(asked.certificate, asked.key)},
                            end);
   };

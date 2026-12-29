@@ -130,11 +130,11 @@ struct query_default {
   }
 };
 
-// The query parameter `Name` (its first occurrence, the name compared as it decodes),
-// percent-decoded with '+' as a space and converted as a capture is. `value` is the
-// default (`Default`, or T{}) when the parameter is absent, has no '=', or does not
-// convert; `present` says whether it was there and converted. A text default is a string
-// literal: `web::query<"sort", std::string_view, "name">`.
+// The query parameter `Name` (the name compared as it decodes), percent-decoded with '+' as
+// a space and converted as a capture is. `value` is the default (`Default`, or T{}) when the
+// parameter is absent, has no '=', or does not convert; `present` says whether it was there
+// and converted. One sent twice answers 400 and the handler is not called, as with `field`. A
+// text default is a string literal: `web::query<"sort", std::string_view, "name">`.
 template <fixed_string Name, class T, query_default Default = query_default{}>
 struct query {
   static_assert(!Name.view().empty(), "web::query: a parameter has a name");
