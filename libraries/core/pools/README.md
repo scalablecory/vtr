@@ -110,11 +110,12 @@ No coroutines, no frames.
   find the mistake; it is no protection. A file compiled without `VTR_DEBUG_FILL` in a
   program that has it elsewhere only loses that diagnostic.
 - **An object pool is slow with 100,000 objects alive.** When any of them goes back, it
-  takes up to twice as long as `new` for objects of up to 200 bytes, and up to a quarter
-  longer for 1500. Half of that is the processor looking up addresses: the pool's memory
-  comes in pages of 4 KiB. A queue is slow too once it outgrows the cache: with 100,000
-  objects of 1500 bytes, the oldest going back, 24 ns against 18
-  ([USAGE.md](USAGE.md#lend-out-objects) has the numbers).
+  takes two to three times as long as `new` for objects of 20 bytes, and up to two fifths
+  longer for larger ones. About half of the time is the processor looking up addresses:
+  the pool's memory comes in pages of 4 KiB. `vtr::gheap` is the quickest there. A queue
+  is slow too once it outgrows the cache: with 100,000 objects of 1500 bytes, the oldest
+  going back, 23 to 34 ns against 17 ([USAGE.md](USAGE.md#lend-out-objects) has the
+  numbers).
 - **A second release after the slab went back.** A paged pool checks a release against
   the slab its lease names. A second release of a buffer whose slab was given back in
   between reads memory the pool no longer holds: it is detected only while the slab is
@@ -146,27 +147,31 @@ No coroutines, no frames.
 
 ## Benchmarks
 
-2026-12-25, Ryzen 9 5950X (32 hardware threads, WSL2, not pinned), linux-clang, the
-fastest of 5 runs under the machine lock, 1-minute load 0.96 to 1.11
+2026-12-28, Ryzen 9 5950X (32 hardware threads, WSL2, not pinned), linux-clang, the
+fastest of 5 runs under the machine lock, 1-minute load 0.95 to 0.98
 (`tools/bench/collect.py pools_bench`):
 
 | Benchmark | ns/op |
 |---|---|
-| acquire, fill 1460 B, prepend 54 B of headers, release | 13.7 |
-| acquire, move through 4 layers, release | 17.2 |
-| acquire and release, `fixed_buffer_pool` | 4.4 |
-| acquire and release, `paged_buffer_pool` (the current slab has room) | 4.7 |
-| `paged_buffer_pool` takes a slab and gives one back | 61.7 |
-| `object_pool` acquire and release (the current slab has room) | 5.7 |
-| try_acquire on an exhausted pool | 1.5 |
+| acquire, fill 1460 B, prepend 54 B of headers, release | 13.9 |
+| acquire, move through 4 layers, release | 18.9 |
+| acquire and release, `fixed_buffer_pool` | 3.6 |
+| acquire and release, `paged_buffer_pool` (the current slab has room) | 5.2 |
+| `paged_buffer_pool` takes a slab and gives one back | 66.7 |
+| `object_pool` acquire and release (the current slab has room) | 5.2 |
+| `object_pool`, any of 100,000 objects of 20 bytes goes back, another is made | 50.5 |
+| `new`, the same | 18.8 |
+| try_acquire on an exhausted pool | 1.9 |
 
-The rows of 6 ns and less are good to about 1 ns: another build of the same instructions,
-32 bytes further along in the program, measured 3.6, 5.3, 5.3 and 1.3 for them.
+The rows of 6 ns and less are good to about 1 ns: on other days the same benchmarks
+measured 4.4, 4.7, 5.7 and 1.3.
 
-With many objects alive, any of which goes back (objects of 20 bytes; 2026-12-28, the same
-machine pinned to one core, linux-clang, the median of 5 runs, not under the lock,
-1-minute load 6.8): with 1000 alive `object_pool` 9.0 ns and `new` 10.1; with 100,000,
-30.2 and 21.2. The usage guide has more, and `research/object-pool-order/` all of them.
+With 1000 objects of 20 bytes alive, any of which goes back, `object_pool` takes 9 to 14
+ns and `new` 9 to 10. The loop around the pool decides where in that range it is: this
+benchmark, which picks the next object with a multiplication, has 8.6 against 9.5, and
+`research/object-pool-order/op_fair.cpp`, which divides, 12 to 14 against 10. So the pool
+is about as quick as `new` there, and neither is reliably ahead. The usage guide has more
+sizes, and `research/object-pool-order/` all of them.
 
 Instructions per operation (2026-12-16, `tools/perf/insn.py`, callgrind, linux-clang; a
 count the load does not change):

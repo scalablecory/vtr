@@ -284,8 +284,14 @@ thread is done, and `receive` waits for ever.
 ## Let another thread do the work
 
 The other way round: you want one answer, and it takes long. `sync::workers` has threads
-of its own, and `co_await crew.run(work)` gives what `work` returned. Here four of them
-read your photos and find those that you have twice:
+of its own, and `co_await crew.run(work)` gives what `work` returned.
+
+Is your work long enough? The way to a thread and back takes about 20 microseconds (Ryzen
+9 5950X, Linux under WSL2). Work that is done in less than 20 to 50 is not worth a thread:
+call it where you are. Making a picture smaller is, and so is anything that may have to
+wait, such as a disk.
+
+Here four threads read your photos and find those that you have twice:
 
 <!-- example: examples/sync_twins.cpp#twins -->
 ```cpp

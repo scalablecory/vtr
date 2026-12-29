@@ -964,8 +964,10 @@ Each batch of 12l appends its components' items under its own heading below.
         would need a doorbell in the box (decision 0283, "Consequences").
   - [ ] A mailbox between two cores of an image, where there are no threads: `mailbox.hpp`
         is an `#error` there that names the rings.
-  - [ ] The mailbox's and the workers' numbers on a quiet machine: those in the README were
-        taken at a load of 6.6 (`sync_bench`).
+  - [x] The mailbox's and the workers' numbers on a quiet machine (2026-12-28,
+        `sync_bench`, load 0.99 to 1.26): 22.4 ns a value on one thread and 153.4 between
+        two, 19.4 µs for a `run` of nothing, 107.3 ns for a box made and gone. The guide
+        says how long work must be to be worth a thread.
   - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
         `mutex::lock(stop)` can be called off; a time limit goes around either (decision
         0252 item 16).
@@ -1140,8 +1142,11 @@ Each batch of 12l appends its components' items under its own heading below.
           buffer, the current one is full, and they change places). A buffer that comes
           back to a full pool is now the next one lent, wherever it lies, and no slab
           moves (2026-12-28). GCC 14, 20 bytes: 151.8 to 107.9 instructions a pair, 18.5
-          to 13.1 ns; with Clang 9.0 ns against 10.1 for `new` (`pools_bench` has both
-          cases now). An object that comes and goes costs what it did. Images: 226 bytes
+          to 13.1 ns. Quiet, 20 bytes: 8.6 ns against 9.5 for `new` in `pools_bench`, 12
+          to 14 against 10 in `op_fair.cpp`. The same pool code; `op_fair` finds the next
+          object with a division, and with that one line changed it has 9 to 10 too. So
+          about as quick as `new`, no more. An object that comes and goes costs what it
+          did. Images: 226 bytes
           in kvm-x86_64's hello_web, 232 in qemu-aarch64's. The alternative, one list for
           the whole pool, would not know when a slab is empty without a search.
     - [ ] With 100,000 alive about half of the time is address translation: in pages of 2
@@ -1149,10 +1154,10 @@ Each batch of 12l appends its components' items under its own heading below.
           `new` 28. The hosted page source (`hal/linux/allocators-hosted`) gives 4 KiB
           pages; `gheap` asks for huge ones itself. To settle there, not in `pools`: when
           a source that has given out many slabs may ask for huge pages.
-    - [ ] The queue of 100,000 objects of 1500 bytes: 24 ns against 18 for `new`
-          (2026-12-28, a busy machine). Neither guess holds: the pool misses the second
+    - [ ] The queue of 100,000 objects of 1500 bytes: 23 to 34 ns against 17 for `new`
+          (2026-12-28, quiet). Neither guess holds: the pool misses the second
           cache 1.73 times a pair and `new` 1.63, and huge pages gain about 1 ns.
-    - [ ] The guide's table once more on a quiet machine, all columns on one day.
+    - [x] The guide's table on a quiet machine, all columns on one day (2026-12-28).
   - [x] The times of `arena_bench` and `pools_bench` before and after decision 0251
         (`1a7571b73` against `c6da6d28b`; 2026-12-25, Ryzen 9 5950X, linux-clang, load
         0.93 to 1.11): no cost shown. The arena's inline calls and `rewind` are within

@@ -129,14 +129,15 @@ Is a pool the right place for your objects? The numbers are further down.
 - **Take an `object_pool`** when what comes back is lent again at once, where it is one
   and a half to five times as quick as `new`; when you want to know how many are alive; or
   when there is no standard heap, or no exception wanted when memory runs out.
-- **Take `new` or [`vtr::gheap`](../gheap/USAGE.md)** when very many are alive and any of
-  them may go next. With 100,000 alive the pool takes up to twice as long as `new` for
-  objects of up to 200 bytes, and up to a quarter longer for 1500. With 1000 alive it is
-  about as quick as `new`.
+- **Take [`vtr::gheap`](../gheap/USAGE.md)** when very many are alive and any of them may
+  go next. With 100,000 alive it took 19 to 36 ns for objects of up to 200 bytes, where
+  `new` took 19 to 55 and the pool 45 to 74. With 1000 alive the three are close for small
+  objects: the pool took 9 to 14 ns, depending on the program around it, and `new` 9 to
+  10. For 1500 bytes the pool was the quickest of the three there.
 - **For a queue,** where the oldest goes first, as packets do, the pool is as quick as
   `new` or quicker until the queue gets too large for the processor's cache. For 1500
   bytes that was between 20,000 and 30,000 waiting, and with 100,000 the pool took a third
-  longer than `new`. `gheap` was quicker than both up to 50,000.
+  longer than `new` to twice as long. `gheap` was quicker than both up to 50,000.
 - **Take a `std::vector`** when you make them all and drop them all, or go through them
   often: they lie side by side, and each costs only its own size.
 
@@ -179,17 +180,15 @@ in the air: 0
 
 To give one object back and take another took this many nanoseconds, for objects of 20
 bytes and of 1500 (Ryzen 9 5950X with 32 MiB of L3 cache, GCC 14 at `-O2`, a quiet
-machine, but for the pool's 13 and 14, which are [of a later
-day](../../../research/object-pool-order/results-2026-12-28.txt) and a busy one; [all the
-numbers](../../../research/object-pool-order/results-2026-12-24.txt)):
+machine; [all the numbers](../../../research/object-pool-order/results-2026-12-28.txt)):
 
 | Alive | Which one goes back | `object_pool` | `new`, glibc | [`vtr::gheap`](../gheap/USAGE.md) |
 |---|---|---|---|---|
-| 1 | the same | 6 and 5 | 10 and 26 | 11 and 12 |
-| 1000 | the oldest | 10 and 9 | 10 and 17 | 9 and 7 |
-| 1000 | any | 13 and 14 | 10 and 19 | 10 and 18 |
-| 100,000 | the oldest | 9 and 25 | 10 and 17 | 7 and 17 |
-| 100,000 | any | 57 and 115 | 29 and 92 | 20 and 59 |
+| 1 | the same | 5 and 5 | 9 and 26 | 10 and 10 |
+| 1000 | the oldest | 6 and 8 | 9 and 16 | 8 and 7 |
+| 1000 | any | 13 and 13 | 10 and 19 | 9 and 18 |
+| 100,000 | the oldest | 7 and 23 | 9 and 17 | 6 and 18 |
+| 100,000 | any | 46 and 110 | 27 and 87 | 19 and 53 |
 
 The pool grows as long as there is memory; to have at most ten rockets, look at `live()`.
 Each place is a multiple of 64 bytes, so small objects waste most of theirs, and a
@@ -280,8 +279,9 @@ somewhere.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Every packet in vtr's network stack lies in one of these buffers. The object pool is as
-quick as a heap or quicker, but not with very many objects alive.
+Every packet in vtr's network stack lies in one of these buffers. The object pool is much
+quicker than `new` when what comes back is lent again at once, and slower with very many
+objects alive.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

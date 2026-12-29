@@ -40,6 +40,76 @@ any order (small, huge): 20 B: pool before 70.4, 37.2; new 28.3, 28.1; gheap 20.
 behind a handle of 24 bytes 30.5, 29.6. 1500 B: pool before 133.3, 86.3; new 99.8, 55.2;
 gheap 58.0, 58.8.
 
+3. The pool with the guest on a quiet machine: op_fair.cpp, 15:53 to 15:54, nothing else
+running, 1-minute load 1.06 before and 1.02 after; ns, the lowest and the highest of three
+runs, each the best of 9 rounds of 1,000,000 pairs.
+
+GCC 14
+   20 B,      1 live, same       pool   5.2 to   5.4  new   9.3 to   9.5  gheap  10.0 to  12.7
+   20 B,   1000 live, in order   pool   6.4 to   6.5  new   9.3 to   9.4  gheap   8.1 to   9.6
+   20 B,   1000 live, scattered  pool  13.1 to  13.5  new   9.5 to   9.8  gheap   9.3 to  11.1
+   20 B, 100000 live, in order   pool   6.6 to   6.7  new   9.3 to   9.4  gheap   6.1 to   7.0
+   20 B, 100000 live, scattered  pool  45.6 to  48.0  new  26.6 to  26.7  gheap  18.8 to  20.8
+   64 B,      1 live, same       pool   5.2 to   5.5  new   9.5 to   9.9  gheap  10.1 to  11.8
+   64 B,   1000 live, in order   pool   6.5 to   6.8  new   9.3 to   9.7  gheap   8.1 to   8.6
+   64 B,   1000 live, scattered  pool  12.5 to  13.7  new   9.8 to  10.1  gheap   9.3 to   9.7
+   64 B, 100000 live, in order   pool   6.7 to   6.9  new   9.4 to   9.8  gheap   6.5 to   6.6
+   64 B, 100000 live, scattered  pool  45.0 to  47.8  new  42.6 to  43.3  gheap  19.9 to  21.7
+  200 B,      1 live, same       pool   5.1 to   5.3  new   9.5 to   9.5  gheap  10.1 to  11.2
+  200 B,   1000 live, in order   pool   6.9 to   7.2  new   9.5 to   9.6  gheap   6.3 to   6.6
+  200 B,   1000 live, scattered  pool  13.2 to  13.4  new   9.8 to   9.8  gheap   9.6 to   9.7
+  200 B, 100000 live, in order   pool   7.8 to   8.0  new   9.6 to   9.7  gheap   7.1 to   7.3
+  200 B, 100000 live, scattered  pool  68.6 to  74.0  new  53.4 to  54.8  gheap  32.3 to  33.0
+ 1500 B,      1 live, same       pool   5.1 to   5.3  new  26.1 to  26.3  gheap  10.1 to  11.3
+ 1500 B,   1000 live, in order   pool   7.8 to   8.3  new  16.4 to  17.2  gheap   6.8 to   7.9
+ 1500 B,   1000 live, scattered  pool  13.1 to  14.7  new  18.6 to  18.7  gheap  18.2 to  19.5
+ 1500 B, 100000 live, in order   pool  22.9 to  23.7  new  16.7 to  17.4  gheap  17.6 to  19.5
+ 1500 B, 100000 live, scattered  pool 109.6 to 111.2  new  87.0 to  89.3  gheap  52.7 to  53.8
+
+Clang 20
+   20 B,      1 live, same       pool   5.5 to   5.6  new   9.3 to   9.4  gheap  10.3 to  10.3
+   20 B,   1000 live, in order   pool   7.2 to   9.4  new   9.3 to   9.4  gheap   8.7 to   8.9
+   20 B,   1000 live, scattered  pool  12.4 to  12.9  new   9.6 to   9.8  gheap  10.8 to  11.3
+   20 B, 100000 live, in order   pool   7.8 to   8.3  new   9.4 to   9.4  gheap   6.3 to   6.3
+   20 B, 100000 live, scattered  pool  49.9 to  53.0  new  26.4 to  27.2  gheap  18.6 to  19.3
+   64 B,      1 live, same       pool   5.4 to   5.6  new   9.3 to   9.7  gheap  10.2 to  10.8
+   64 B,   1000 live, in order   pool   7.0 to   8.9  new   9.3 to   9.5  gheap   8.6 to   9.1
+   64 B,   1000 live, scattered  pool  13.1 to  13.4  new   9.7 to  10.1  gheap  10.6 to  11.1
+   64 B, 100000 live, in order   pool   7.7 to   8.2  new   9.5 to   9.8  gheap   6.4 to   7.4
+   64 B, 100000 live, scattered  pool  45.5 to  52.3  new  40.8 to  43.3  gheap  19.8 to  23.9
+  200 B,      1 live, same       pool   5.4 to   5.5  new   9.3 to   9.4  gheap  10.3 to  13.1
+  200 B,   1000 live, in order   pool   8.0 to   8.4  new   9.3 to   9.7  gheap   6.5 to   9.6
+  200 B,   1000 live, scattered  pool  11.9 to  13.6  new   9.8 to  10.2  gheap   9.6 to  12.0
+  200 B, 100000 live, in order   pool   9.1 to   9.3  new   9.4 to   9.8  gheap   7.2 to   7.3
+  200 B, 100000 live, scattered  pool  72.6 to  74.2  new  52.6 to  54.1  gheap  34.6 to  35.7
+ 1500 B,      1 live, same       pool   5.4 to   5.4  new  26.1 to  26.6  gheap  10.3 to  10.3
+ 1500 B,   1000 live, in order   pool   8.7 to   9.2  new  16.5 to  16.6  gheap   7.2 to   7.5
+ 1500 B,   1000 live, scattered  pool  13.8 to  14.4  new  18.2 to  18.9  gheap  18.7 to  19.5
+ 1500 B, 100000 live, in order   pool  27.8 to  33.9  new  16.8 to  17.4  gheap  19.0 to  21.6
+ 1500 B, 100000 live, scattered  pool 108.2 to 110.6  new  84.7 to  85.8  gheap  67.8 to  70.1
+
+pools_bench (Clang 20) in the same window: any of 1000 objects of 20 B, pool 8.6 and new
+9.5; any of 100,000, pool 50.5 and new 18.8.
+
+4. Why pools_bench has the pool ahead of new with 1000 alive, and op_fair behind. The pool's
+code is the same to the instruction in both. The loops around it differ in how they find the
+next object: op_fair divides by the number alive (`% live`), pools_bench knows it when it is
+compiled and multiplies. With that one line of op_fair changed to `% 1000u` (20 B, a busy
+machine, load up to 17, the best of three runs, ns):
+
+                    pool: % live   % 1000u      new: % live   % 1000u
+   GCC 14                   14.4       9.2             10.8      10.7
+   Clang 20                 13.4       9.6             10.8      10.7
+
+A third program, one loop for each case, says the same for Clang (pool 13.7 and 9.2, new
+10.4 and 10.4). For GCC it shows 0.4 to 0.8 ns, not 5: there the rest of the loop counts
+too. Whether the pool is new or was used in order before makes no difference. The number of
+instructions is the same with the division, so it is their order and what waits for what;
+which part of the processor that is was not looked into. new is not touched by it. So with
+1000 alive the pool takes 9 to 14 ns, by the program around it, and new about 10.
+
+Not explained: new with 100,000 alive takes 18.8 ns in pools_bench and 26 to 27 in op_fair.
+
 What follows:
 - With 1000 alive the moves of slabs between the lists were the cost: gone with the guest.
 - With 100,000 alive about half of the time is address translation. The pool's slabs come
