@@ -1,4 +1,7 @@
-# Phase 11d: Encrypted DNS in hello-web (M7)
+# Phase 11d: Encrypted DNS in hello-web
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 M7 (the owner, 2026-12-17; `plan/milestones.md`, "The milestones after M4"): EDNS(0),
 DNS over TLS, DNS over HTTPS and DNS over QUIC, used by hello-web's resolver (NTP server

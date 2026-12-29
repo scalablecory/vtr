@@ -1,5 +1,8 @@
 # Phase 13h: agent workability
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 The findings of the agent-workability review
 ([plan/reviews/2026-12-13-agent-workability/](reviews/2026-12-13-agent-workability/README.md),
 AW-1 to AW-44), as work items. The item ids are those of the review's backlog
@@ -445,6 +448,11 @@ test or a decision record. Builds are needed.
             sessions and fifty sub-agents have run on the new layout.
       - [ ] At M5.
 - [ ] E5: the review's scorecard repeated at M5.
+- From phase 13f, Carried from 13b:
+  - [ ] QEMU 11 in CI: the GitHub workflows (`ci.yml`, `scheduled.yml`) run once the
+        owner pushes them; verify their QEMU build and cache. The I²C controller check on
+        QEMU 11 comes with the BSC I²C driver below.
+        - [x] The I²C controller check: `kernel_bus_raspi3b_qemu`... (done: plan/done/phase-13f-peripheral-drivers.md)
 
 ## Overlap with `plan/upkeep.md`
 

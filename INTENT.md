@@ -188,6 +188,6 @@ The owner's answers of 2026-12-22, in full: `plan/adhoc/anti-monkeys-paw.md`. Ea
 directions: `plan/rules.md` (arenas, streaming, connection counts, real peers, the share
 of memory, a budget is the run's length), `plan/adhoc/gap-review.md` (one way to do I/O,
 best-in-class APIs), `plan/phase-13i-general-heap.md` (pools without a ceiling),
-`plan/done/phase-12g-showcase.md` (what is shown), `plan/phase-12h-showcase-performance.md`
+`plan/done/phase-12g-showcase.md` (what is shown), `plan/done/phase-12h-showcase-performance.md`
 (connection tables), `plan/phase-12d-application-libraries.md` (response fields) and
 decision 0040 (allocators).

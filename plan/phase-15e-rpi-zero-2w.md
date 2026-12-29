@@ -1,4 +1,7 @@
-# Phase 15e: Raspberry Pi Zero 2 W bring-up (M14)
+# Phase 15e: Raspberry Pi Zero 2 W bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on the Raspberry Pi Zero 2 W, by phase 15's method (its introduction:
 the bring-up image turns the subsystems on in order, the contract suites run on the

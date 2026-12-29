@@ -481,8 +481,9 @@ M5 ledgers, selection JSON, test lists and JUnit files live under
 `build/ci-state/scope-m5/`; full scope uses `build/ci-state/`. Selection JSON records
 the scope, actual selected test names and deferred invocations, without assigning
 passing outcomes to exclusions. Logs use the corresponding `scope-m5` subdirectory.
-Status reports currentness only for the named scope. M6's full diagnostic work remains
-open in `plan/phase-12h-showcase-performance.md`; selecting M5 does not complete it.
+Status reports currentness only for the named scope. The full diagnostic work remains open
+in `plan/phase-18-hello-web-edges.md` (the M6 above is the old number; it is in M9 now);
+selecting M5 does not complete it.
 
 ## Build targets of script tests
 

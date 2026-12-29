@@ -161,8 +161,21 @@ One policy each, so that components do not choose locally.
 ## The owner's standing directions
 
 Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repeated: the
-last line waits for M5, Claude declares milestones, open findings go into the next phase,
-hardware is brought up one target per milestone (M10 to M17).
+last line waits for a milestone, Claude declares milestones, open findings go into the
+next phase.
+
+- **Real hardware is a later milestone, and nothing waits for it** (the owner,
+  2026-12-28): "the real board will need to wait; I need to make sure you don't block the
+  project on M7 not being complete. real hardware should be moved to a later milestone."
+  Claude's reading: every real board, the Pi 3B's too, is in M14, near the end. No
+  milestone before it has a "reached when" with a board, an account, a machine that is not
+  there or an act of the owner. Such a thing stands in its phase's "The owner's part",
+  `PLAN.md` lists them all with what each unlocks, and an unanswered one leaves a row "not
+  measured".
+- **The performance loop first, then the Pi 3B, KVM and Hyper-V** (the owner, 2026-12-28;
+  their words are `plan/briefs/benchmarking-round.md`): M6 is the first performance loop.
+  Claude's reading: `PLAN.md`'s milestone table is the order; it replaces the one of
+  2026-12-17 below, and "before any hardware work" in the entries below still holds.
 
 - **Usage stays the best showcase** (the owner, 2026-12-23): "the usage examples would be
   kept up-to-date as code changes, too, always representing the best showcase of the
@@ -250,11 +263,11 @@ hardware is brought up one target per milestone (M10 to M17).
   the changes against fast targeted tests before the gates, mutations and footprints
   run once. Before a measuring loop (footprint, QEMU repeats), the worker reads the
   code or the disassembly, so that one build answers the question.
-- **M5 focus** (the owner, 2026-12-19): security-related diagnostics move to M6/12h
-  for another agent. Deliver M5 features and ordinary functional regression coverage;
-  preserve existing assertions and report carried failures accurately. Exception (the
-  owner, 2026-12-21): the intermittent host HTTPS handshake failures are M5 work again
-  (phase 12g, "M5 validation").
+- **M5 focus** (the owner, 2026-12-19): security-related diagnostics move to M6/12h for
+  another agent (since 2026-12-28 they are phase 18's, in M9). Deliver M5 features and
+  ordinary functional regression coverage; preserve existing assertions and report carried
+  failures accurately. Exception (the owner, 2026-12-21): the intermittent host HTTPS
+  handshake failures are M5 work again (phase 12g, "M5 validation").
 - **Individual execution holds** (the owner, 2026-12-19): defer the specific held task
   and continue independent M5 work without pausing the goal. A session determination
   is a dated execution record, not a technical finding or future agent instruction.
@@ -304,13 +317,14 @@ hardware is brought up one target per milestone (M10 to M17).
   the tree uses. A design that needs a compiler change is out of scope.
 - **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a
   heap fits; pools and arenas stay preferred where performance calls for them.
-- **The milestones after M4** (the owner, 2026-12-17; `plan/milestones.md`): M5 the
-  hello-web showcase (closed by its dashboard page), M5b the application framework (phase
-  12i; the owner, 2026-12-23), M6 its performance, M7 encrypted DNS in hello-web, M8 the
-  Raspberry Pi drivers on QEMU and models, M9 Hyper-V and Windows, M10 to M17 one per
-  hardware target, M18 the rest of the libraries, M19 the cloud images. A milestone takes
-  items from any phase; work it needs moves ahead with it. The rules below for hardware
-  and cloud bring-up still hold, with "M5" read as "the milestone before the bring-up".
+- **The milestones after M4** (the owner, 2026-12-17; `plan/milestones.md`; replaced from
+  M6 on by the entry of 2026-12-28 above): M5 the hello-web showcase (closed by its
+  dashboard page), M5b the application framework (phase 12i; the owner, 2026-12-23), M6
+  its performance, M7 encrypted DNS in hello-web, M8 the Raspberry Pi drivers on QEMU and
+  models, M9 Hyper-V and Windows, M10 to M17 one per hardware target, M18 the rest of the
+  libraries, M19 the cloud images. A milestone takes items from any phase; work it needs
+  moves ahead with it. The rules below for hardware and cloud bring-up still hold, with
+  "M5" read as "the milestone before the bring-up".
 - **Phases follow the milestones** (2026-12-17, at the owner's request to review the
   phases for cohesion): each open phase belongs to one milestone, which PLAN.md's
   milestone table names, so `tools/plan.py left --milestone MN` lists that milestone's

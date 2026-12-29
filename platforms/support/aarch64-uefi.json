@@ -16,9 +16,9 @@
    "note": "The emulator does not show weak memory ordering"},
   {"function": "Clock and timer interrupt (Arm generic timer)", "component": ["aarch64"]},
   {"function": "Interrupt controller (GICv2 and its MSI frame)", "component": ["aarch64"],
-   "plan": ["14: Open items of decision 0036"]},
-  {"function": "Interrupt controller (GICv3 with its ITS)", "plan": ["14: Open items of decision 0036"]},
-  {"function": "Machine description by ACPI, without a device tree", "plan": ["14: Open items of decision 0036"]},
+   "plan": ["28: Open items of decision 0036"]},
+  {"function": "Interrupt controller (GICv3 with its ITS)", "plan": ["28: Open items of decision 0036"]},
+  {"function": "Machine description by ACPI, without a device tree", "plan": ["28: Open items of decision 0036"]},
   {"function": "Random numbers", "component": ["aarch64"],
    "note": "The test checks that the source answers, not its bytes"},
   {"function": "Refusing memory that a device cannot reach", "component": ["aarch64"]},
@@ -34,7 +34,7 @@
   {"function": "Network (virtio-net)", "component": ["virtio", "barrier"]},
   {"function": "Disk (virtio-blk)", "component": ["virtio"]},
   {"function": "Disk (NVMe)", "component": ["nvme"]},
-  {"function": "Cloud network adapter (AWS ENA)", "plan": ["14: ENA (AWS)"]}
+  {"function": "Cloud network adapter (AWS ENA)", "plan": ["28: ENA (AWS)"]}
  ],
  "exercises": {
   "a64_boot_smoke_qemu": ["Start from UEFI, memory map"],

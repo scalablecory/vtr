@@ -1,4 +1,7 @@
-# Phase 15h: ZynqMP (ZCU102) bring-up (M18 until the owner places it)
+# Phase 15h: ZynqMP (ZCU102) bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on a Xilinx ZynqMP board (QEMU's `xlnx-zcu102`, where 13b's GIC-400 and
 Cadence GEM composition runs), by phase 15's method (its introduction). It writes no new
