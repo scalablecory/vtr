@@ -171,6 +171,21 @@ and the last round's hardware are not in what was read. The first item settles t
 - [ ] The rules on record: a research note with every rule quoted, the archive's revision
       and its checker of answers, and which entries run beside vtr. They are third-party
       programs for development only, so a decision record; installs wait for the owner.
+  - [x] The rules for the answers, read at the source on 2026-12-28, and what differs from
+        the project's own runs: `benchmarks/suite/techempower.md`, the second part of the
+        suite's contract.
+- [ ] The seven tests beside the shop on the benchmark suite's other two servers, checked
+      by its conformance test (`benchmarks/suite/techempower.py`) over each version of
+      HTTP.
+  - [x] ASP.NET Core, all seven: the page of `/fortunes` is a Razor component, the cache
+        of `/cached-queries` is .NET's `MemoryCache` with a limit of its size.
+  - [x] Tokio, five: `/plaintext`, `/json`, `/db`, `/queries` and `/updates`. For
+        `/plaintext` alone `--pipeline-flush` lets the answers of one connection leave
+        together, an option that hyper calls experimental; the page says so.
+  - [ ] Tokio's `/fortunes` and `/cached-queries`: they need a template library (askama)
+        and a cache library (moka), which wait for the owner's yes. Until then the
+        conformance test runs with `--without /cached-queries,/fortunes`, says so in its
+        result, and ends with 3.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in

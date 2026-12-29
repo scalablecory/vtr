@@ -27,9 +27,9 @@ pub struct Path<T>(T);
 
 #[derive(FromRequestParts)]
 #[from_request(via(axum::extract::Query), rejection(Failure))]
-pub struct Query<T>(T);
+pub struct Query<T>(pub T);
 
-type Answer<T> = Result<Json<T>, Failure>;
+pub type Answer<T> = Result<Json<T>, Failure>;
 
 pub async fn login(
     State(shop): State<AppState>,

@@ -91,10 +91,11 @@ def ask(way, shop, method, path, head, body):
 
 class Relay:
     """Between a server and one of its databases. What that sends while `held` is not 0 arrives that
-    many seconds later, so the time of a call tells how often it waited for an answer."""
+    many seconds later, so the time of a call tells how often it waited for an answer. `noted` is
+    all that the server sent."""
 
     def __init__(self, target):
-        self.target, self.held = target, 0
+        self.target, self.held, self.noted = target, 0, bytearray()
         self.listener = socket.create_server(('127.0.0.1', 0), backlog=1024)
         self.port = self.listener.getsockname()[1]
         self.start(self.accept)
@@ -120,10 +121,10 @@ class Relay:
                 self.start(self.take, line, answers)
                 self.start(self.answer, answers, server, line)
 
-    @staticmethod
-    def ask_on(server, line):
+    def ask_on(self, server, line):
         with contextlib.suppress(OSError):
             while piece := server.recv(65536):
+                self.noted += piece
                 line.sendall(piece)
         with contextlib.suppress(OSError):
             line.shutdown(socket.SHUT_RDWR)

@@ -10,6 +10,7 @@ mod passwords;
 mod serve;
 mod sessions;
 mod store;
+mod techempower;
 
 use std::{error::Error, net::SocketAddr, path::PathBuf};
 
@@ -55,6 +56,10 @@ struct Options {
     /// statements. A quarter when it is not said
     #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
     lent: Option<u16>,
+    /// The answers to pipelined requests of HTTP/1.1 leave together. hyper calls this
+    /// experimental, so it is for TechEmpower's /plaintext alone
+    #[arg(long)]
+    pipeline_flush: bool,
 }
 
 pub struct Shop {
@@ -76,6 +81,7 @@ fn router(shop: AppState) -> Router {
         .route("/orders", get(calls::orders).post(calls::place_order))
         .route("/orders/{id}", get(calls::order))
         .route("/counters", get(calls::counters))
+        .merge(techempower::router())
         .fallback(async || Failure::NotFound)
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
         .with_state(shop)
@@ -103,7 +109,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         cache: Cache::new(options.memcached)?,
         passwords: Passwords::new()?,
     }));
-    let server = serve::Server::new(router(shop));
+    let server = serve::Server::new(router(shop), options.pipeline_flush);
 
     server.http1(options.listen).await?;
     if let Some(address) = options.listen_h2c {
