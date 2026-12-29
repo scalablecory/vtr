@@ -1,5 +1,5 @@
-// A client that speaks HTTP/2 over TLS to the house of lamp_house.hpp: many requests at once on
-// one connection, and what came of each.
+// A client that speaks HTTP/2, over TLS or without it, to the house of lamp_house.hpp: many
+// requests at once on one connection, and what came of each.
 #pragma once
 
 #include "secure_caller.hpp"
@@ -35,20 +35,37 @@ struct answer {
   std::uint32_t order = 0; // when it was whole, counted from 1
 };
 
-// One connection, for as long as it lives. Throws: as tls::connect.
-class http2_caller {
-  using stream_type = io::legacy_stream<tls::secure_stream<made_up_network::stream_type>>;
+// How a caller reaches the server. Throws: as tls::connect.
+struct over_tls {
+  static constexpr std::string_view scheme = "https";
+  using stream_type = tls::secure_stream<made_up_network::stream_type>;
+  static task<stream_type> connect(made_up_network& net) {
+    static constexpr std::string_view versions[] = {"h2"};
+    const auto known = certificate_in(file_of(net));
+    co_return co_await tls::connect(
+        net, "localhost", 8080, {.exactly = std::span<const std::byte>(known), .alpn = versions});
+  }
+};
+struct without_tls {
+  static constexpr std::string_view scheme = "http";
+  using stream_type = made_up_network::stream_type;
+  static task<stream_type> connect(made_up_network& net) {
+    auto stream = co_await net.connect({here, 8080}, {});
+    co_return std::move(*stream);
+  }
+};
+
+// One connection, for as long as it lives.
+template <class Line>
+class http2_caller_over {
+  using stream_type = io::legacy_stream<typename Line::stream_type>;
   using client_type = http2::client<stream_type, exec::executor, http2::connection_storage<100>>;
 
 public:
-  explicit http2_caller(made_up_network& net) noexcept : net_(&net) {}
+  explicit http2_caller_over(made_up_network& net) noexcept : net_(&net) {}
 
   task<void> connect() {
-    static constexpr std::string_view versions[] = {"h2"};
-    const auto known = certificate_in(file_of(*net_));
-    stream_.emplace(
-        co_await tls::connect(*net_, "localhost", 8080,
-                              {.exactly = std::span<const std::byte>(known), .alpn = versions}));
+    stream_.emplace(co_await Line::connect(*net_));
     client_.emplace(*stream_, net_->loop(), buffers_, config_, stats_);
   }
   // Asks for all of them at once, and waits for the last answer.
@@ -60,7 +77,7 @@ public:
     std::deque<alloc::arena> arenas;
     for (std::size_t i = 0; i < all.size(); ++i) {
       requests[i] = {.method = all[i].method,
-                     .scheme = "https",
+                     .scheme = Line::scheme,
                      .authority = all[i].host,
                      .path = all[i].path,
                      .body = std::as_bytes(std::span(all[i].body))};
@@ -90,6 +107,8 @@ private:
   std::optional<stream_type> stream_;
   std::optional<client_type> client_;
 };
+using http2_caller = http2_caller_over<over_tls>;
+using clear_http2_caller = http2_caller_over<without_tls>;
 
 inline std::vector<wanted> times(std::size_t count, const wanted& one) {
   return std::vector<wanted>(count, one);

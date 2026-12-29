@@ -6,6 +6,10 @@
 // which versions it knows, and a browser that knows HTTP/2 gets it. It then sends all its
 // requests over one connection, many at once, where it opened six connections before.
 //
+// Without web::https, a client gets HTTP/2 when it begins with it, as a proxy or a tool can that
+// was told to (`curl --http2-prior-knowledge`). Browsers speak HTTP/2 over https alone, and get
+// HTTP/1.1 there.
+//
 // What is different for the program: one connection can have many requests under way, so
 // web::limits::requests is what bounds the handlers that run, and web::limits::connections no
 // longer does.

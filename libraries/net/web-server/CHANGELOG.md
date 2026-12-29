@@ -4,7 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `web::h2`: HTTP/2 beside HTTP/1.1 at the same port, over https. `web::limits::requests`
+- `web::h2`: HTTP/2 beside HTTP/1.1 at the same port, over https and, for clients that
+  begin with it, without. `web::limits::requests`
   counts each request of a connection, and a password lets in the request that has it.
   `limits::requests_per_connection` is told to the client; nothing bounds it by default
   but the 100 places of a connection.

@@ -36,8 +36,9 @@ Windows, on a network that a test makes up, and compiles for boards.
   `http://lamp.local:8080` and find the server in lists of web servers.
 - Every core of the computer, on Linux and Windows, when the program runs by
   `net::run_on_every_core`: one server to its clients and in its lines.
-- HTTP/2 beside HTTP/1.1 at the same port with one option, `web::h2`, over https: a
-  browser sends all its requests at once over one connection.
+- HTTP/2 beside HTTP/1.1 at the same port with one option, `web::h2`: over https a
+  browser sends all its requests at once over one connection. Without https, clients that
+  begin with HTTP/2, such as proxies, get it too.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `at`, `called`, `limits`, `times`, `tells`, `arenas_from`),
@@ -77,6 +78,8 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
 - `include/vtr/web/h2.hpp`: the option for HTTP/2.
 - `include/vtr/web/detail/many_requests.hpp`: a connection of HTTP/2: the handlers of each
   request, and the stream that the server's end cuts.
+- `include/vtr/web/detail/first_bytes.hpp`: without https, which version a connection
+  begins with.
 - `include/vtr/web/from_files.hpp`: a certificate that an authority signed, as files or as
   texts.
 - `include/vtr/web/detail/given_identity.hpp`, `src/given_identity.cpp`: reads such a
@@ -300,7 +303,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
 
 ## Not supported
 
-- HTTP/2 without https; HTTP/3; TLS 1.2.
+- HTTP/3; TLS 1.2.
+- Without https, `Upgrade: h2c`: such a request is answered in HTTP/1.1, as RFC 9113 3.1
+  wants. A client of HTTP/2 that is one connection too many gets its refusal in HTTP/1.1.
 - Over HTTP/2, more than 100 requests at once on one connection: the client is told so,
   and sends the next one when an answer has come.
 - Over HTTP/2, more than 16 KiB of fields in one request, whatever `limits::header_bytes`
@@ -346,6 +351,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   limit on requests within one connection, a client that is told a limit, a password for
   one request beside others without it, and the end with a slow page, one that is too
   slow, and an event stream.
+- `web_server_h2c_test` (7 cases): without https, HTTP/2's beginning whole and a byte at a
+  time, a request that begins like it, `Upgrade: h2c`, clients that say nothing or stop in
+  the middle of the beginning, and the end with these and with a slow page.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
   it, texts in place of files, other names, a chain that is missing, has a gap or another
   order, too early, soon over, and each pair of files

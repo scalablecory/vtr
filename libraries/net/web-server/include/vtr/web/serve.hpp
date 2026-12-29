@@ -367,7 +367,8 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
       typename with_versions<typename std::remove_cvref_t<decltype(security)>::secured_by,
                              Option...>::type;
   const auto names = names_in(options);
-  if constexpr (names.size() != 0 && std::same_as<security_type, in_the_clear>)
+  constexpr bool is_secured = !std::derived_from<security_type, in_the_clear>;
+  if constexpr (names.size() != 0 && !is_secured)
     check_names(names); // a certificate's names have more rules
   const auto& name = named_with(options);
   using name_type = typename std::remove_cvref_t<decltype(name)>::template name_on<Network>;
@@ -382,8 +383,7 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
     it.all().is_among = is_among;
   }
   // The certificate is for the names under .local too, as the last of them (detail/server.hpp).
-  if constexpr (!std::same_as<name_type, without_name> &&
-                !std::same_as<security_type, in_the_clear>) {
+  if constexpr (!std::same_as<name_type, without_name> && is_secured) {
     using local_type = typename name_type::certified;
     const local_type local(name.whole());
     std::array<std::string_view, names.size() + local_type::count> with_local;

@@ -24,8 +24,8 @@
 // with the same key.
 //
 // The port speaks https alone: TLS 1.3, and HTTP/1.1 in it, with web::h2 (vtr/web/h2.hpp) also
-// HTTP/2. Who asks it over plain HTTP, as a
-// browser does when `https://` is left out, is told so in a line.
+// HTTP/2. Who asks it over plain HTTP, as a browser does when `https://` is left out, is told so
+// in a line.
 //
 // It encrypts with the processor's instructions, which the network names (`crypto_features`, as
 // the networks of Linux and Windows have it). On one that has no such function it runs portable
@@ -170,19 +170,16 @@ class secure_line {
 public:
   using state_type = tls::stream_state<server_type, first_look<Below>>;
 
-  // `who` is an own_identity or a given_identity, which outlives it, as `protocols` does.
-  template <class Identity>
-  secure_line(crypto::hmac_drbg& chance, const Identity& who, crypto::cpu_features cpu,
-              Below below) noexcept
-      : secure_line(chance, who, cpu, std::move(below), secure_protocols) {}
-  template <class Identity>
+  // `who` is an own_identity or a given_identity, which outlives it, as `protocols` does: a list of
+  // what the client is offered, or nothing for HTTP/1.1 alone.
+  template <class Identity, class... Protocols>
   secure_line(crypto::hmac_drbg& chance, const Identity& who, crypto::cpu_features cpu, Below below,
-              std::span<const std::string_view> protocols) noexcept
+              const Protocols&... protocols) noexcept
       : server_({.random = chance,
                  .clock = tls::clock_ref(clock_),
                  .certificates = who.chain(),
                  .key = who.key(),
-                 .alpn = protocols,
+                 .alpn = offered(protocols...),
                  .cpu = cpu},
                 messages_),
         state_(server_, first_look<Below>(std::move(below), no_tls_),
@@ -199,6 +196,12 @@ public:
   }
 
 private:
+  static std::span<const std::string_view> offered() noexcept { return secure_protocols; }
+  static std::span<const std::string_view>
+  offered(const std::span<const std::string_view>& given) noexcept {
+    return given;
+  }
+
   [[no_unique_address]] no_time clock_;
   std::optional<Below> no_tls_;
   server_type server_;

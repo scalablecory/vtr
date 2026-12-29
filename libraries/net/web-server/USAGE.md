@@ -950,7 +950,7 @@ for everybody comes with it; accounts are yours to write, with a filter.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "HTTP/2 without https; HTTP/3; TLS 1.2." breaks 4: on a network that loses packets, one
+- "HTTP/3; TLS 1.2." breaks 4: on a network that loses packets, one
   that is lost holds up all answers of its connection.
 - "A certificate is read once" breaks 4: every new one, each 60 days or so, takes a
   restart. Wanted: the server looks at the files again by itself.

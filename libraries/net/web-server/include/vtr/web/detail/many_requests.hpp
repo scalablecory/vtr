@@ -19,6 +19,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/legacy.hpp>
+#include <vtr/web/detail/first_bytes.hpp>
 #include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/server.hpp>
 #include <vtr/web/detail/serving.hpp>
@@ -111,37 +112,12 @@ struct http2_front {
   unsigned most = no_limit;        // likewise: web::limits::requests
 };
 
-// An operation of the connection's stream, which `cut` cancels too. After `cut` none begins, each
-// fails: http2 looks again after one that was canceled, and a write whose token is requested
-// already may still go through, with the answer that a handler gives when it is told to stop.
-// `Make` begins the stream's own operation, with a lease and a token.
-template <class Make>
-class cut_operation {
-  using below = std::invoke_result_t<Make&, vtr::lease, io::cancel_token>;
-  using result = decltype(std::declval<below&>().await_resume());
-
+// The token of an operation that a second one ends too. It outlives the operation.
+class ends_too {
 public:
-  cut_operation(io::cancel_token cut, io::cancel_token given, vtr::lease bytes, Make make)
-      : either_(given), by_cut_(either_.source()) {
-    if (cut.register_callback(by_cut_, &ends_with_it::fire))
-      below_.emplace(begun{make, bytes, either_.token()});
-    else
-      unused_ = std::move(bytes);
-  }
-  cut_operation(const cut_operation&) = delete;
-  cut_operation& operator=(const cut_operation&) = delete;
+  explicit ends_too(io::cancel_token given) noexcept : either_(given), by_cut_(either_.source()) {}
 
-  bool await_ready() noexcept { return !below_ || below_->await_ready(); }
-  decltype(auto) await_suspend(std::coroutine_handle<> waiter) noexcept {
-    return below_->await_suspend(waiter);
-  }
-  result await_resume() {
-    if (!below_)
-      return {std::unexpected(io::error::connection_reset), std::move(unused_)};
-    return below_->await_resume();
-  }
-
-private:
+protected:
   struct ends_with_it : io::cancel_registration {
     explicit ends_with_it(io::cancel_source& source) noexcept : to(&source) {}
     ends_with_it(const ends_with_it&) = delete;
@@ -152,18 +128,24 @@ private:
     }
     io::cancel_source* to;
   };
-  // Becomes the operation in its place: it need not move.
-  struct begun {
-    Make& make;
-    vtr::lease& bytes;
-    io::cancel_token either;
-    operator below() { return make(std::move(bytes), either); }
-  };
-
   io::linked_cancel_source either_;
   ends_with_it by_cut_;
-  std::optional<below> below_; // none when it was cut before it began
-  vtr::lease unused_;          // then: the caller's
+};
+
+// An operation of the connection's stream, which `cut` cancels too. After `cut` none begins, each
+// fails: http2 looks again after one that was canceled, and a write whose token is requested
+// already may still go through, with the answer that a handler gives when it is told to stop.
+// `Make` begins the stream's own operation, with a lease and a token.
+template <class Make>
+class cut_operation : ends_too, public maybe_begun<Make> {
+public:
+  cut_operation(io::cancel_token cut, io::cancel_token given, vtr::lease bytes, Make make)
+      : ends_too(given) {
+    if (cut.register_callback(by_cut_, &ends_with_it::fire))
+      this->begin(make, std::move(bytes), either_.token());
+    else
+      this->is_done({std::unexpected(io::error::connection_reset), std::move(bytes)});
+  }
 };
 
 // The stream of a connection of HTTP/2 (`Below` in the form of io::legacy_stream), whose reads and
@@ -195,15 +177,19 @@ private:
 };
 
 // What a server with web::h2 has for its connections of HTTP/2. `Secured` is the end of the
-// option that secures them (vtr/web/https.hpp), which offers the client both versions.
+// option that secures them (vtr/web/https.hpp), which offers the client both versions, or
+// in_the_clear: then a connection's first bytes tell (first_bytes.hpp).
 template <class Secured>
 class speaks_many : public Secured {
-  static_assert(!std::same_as<Secured, in_the_clear>,
-                "web::h2: a client chooses HTTP/2 in the TLS handshake; add web::https{}");
-
 public:
   using Secured::Secured;
   static constexpr bool speaks_http2 = true;
+  template <class Stream>
+  using begun = begun_stream<Stream>;
+  template <class Stream>
+  static vtr::task<first_bytes> look_at_first(Stream& stream, exec::executor& loop, serving& all) {
+    return detail::look_at_first(stream, loop, all);
+  }
   template <class Router, class Tell, class Wrong, class Guard, bool OnMany>
   using front = http2_front<Router, Tell, Wrong, Guard, OnMany>;
 
@@ -222,14 +208,14 @@ public:
     return Secured::open(std::move(below), protocols);
   }
 
-  // Serves one connection to its end. Throws: out_of_space, bad_alloc.
+  // Serves one connection to its end. `Below` is in the form of io::legacy_stream. Throws:
+  // out_of_space, bad_alloc.
   template <class Below, class Front>
   vtr::task<void> serve_many(Below below, exec::executor& loop, Front& handler) {
     serving& all = *handler.all;
-    using handle = io::legacy_stream<Below>;
-    cut_stream<handle> stream(handle(std::move(below)), all.cut.token());
+    cut_stream<Below> stream(std::move(below), all.cut.token());
     const http2::server_config config = config_of(all);
-    http2::server_connection<cut_stream<handle>, exec::executor, Front> connection(
+    http2::server_connection<cut_stream<Below>, exec::executor, Front> connection(
         stream, loop, all.requests, all.answers, handler, config, stats_, *all.arenas);
     co_await connection.run(all.ending.token(), all.cut.token());
   }

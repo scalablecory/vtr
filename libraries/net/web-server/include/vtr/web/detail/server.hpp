@@ -246,7 +246,7 @@ class server {
   static constexpr bool has_address = std::same_as<Place, web::at>;
   using listener_type = io::legacy_listener<typename Network::listener_type>;
   using stream_type = typename listener_type::stream_type;
-  static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
+  static constexpr bool in_secret = !std::derived_from<Secured, in_the_clear>;
   static constexpr bool speaks_http2 = requires { Secured::speaks_http2; }; // web::h2
   static constexpr bool has_name = !std::same_as<Name, without_name>;
   static constexpr bool has_password = !std::same_as<Guard, open_to_all>;
@@ -647,6 +647,8 @@ private:
         if (started([&] {
               if constexpr (in_secret)
                 return to->serve_one_in_secret(std::move(accepted));
+              else if constexpr (speaks_http2)
+                return to->serve_one_of_two(std::move(accepted));
               else
                 return to->serve_one(std::move(accepted));
             }))
@@ -715,6 +717,36 @@ private:
     }
   }
 
+  // The same for a client that may speak HTTP/2, which its first bytes tell.
+  vtr::task<void> serve_one_of_two(stream_type&& accepted) {
+    {
+      visit of(all_);
+      const auto from = visitor_of(accepted);
+      stream_type stream(std::move(accepted));
+      try {
+        auto first = co_await Secured::look_at_first(stream, net_->loop(), all_);
+        using begun = typename Secured::template begun<stream_type>;
+        if (first.is_http2()) {
+          io::no_delay(stream);
+          co_await answer_many(begun(std::move(stream), std::move(first.bytes)), from);
+        } else if (first.is_http1()) {
+          watched_stream<begun> watched(begun(std::move(stream), std::move(first.bytes)), of);
+          if constexpr (on_many)
+            co_await answer_on_many(watched, of, from);
+          else
+            co_await answer(watched, of, from);
+          watched.close();
+        } else {
+          stream.close();
+        }
+      } catch (const vtr::out_of_space&) {
+        ++all_.stats.frame_refusals;
+      } catch (const std::bad_alloc&) {
+        ++all_.stats.frame_refusals;
+      }
+    }
+  }
+
   // The same over TLS. A client that shakes no hands has the time of a request's head for it.
   vtr::task<void> serve_one_in_secret(stream_type&& accepted) {
     {
@@ -731,7 +763,7 @@ private:
           const bool secure = co_await shake_hands(state);
           if constexpr (speaks_http2) {
             if (secure && state.connection().alpn() == "h2")
-              co_await answer_many(state.handle(), from);
+              co_await answer_many(io::legacy_stream(state.handle()), from);
           }
           if (secure && !(speaks_http2 && state.connection().alpn() == "h2")) {
             using handle = io::legacy_stream<decltype(state.handle())>;
