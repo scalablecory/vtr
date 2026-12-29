@@ -370,8 +370,8 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "  if (!address_validated || list(place::unvalidated).empty())",
-  "to": "  if (true || !address_validated)",
+  "from": "  return address_validated ? unproven_since(now - unproven_for) : nullptr;",
+  "to": "  return address_validated && false ? unproven_since(now - unproven_for) : nullptr;",
   "test": "quic_endpoint_test",
   "why": "a validated client takes the slot of an unvalidated handshake (P11Q-2)",
   "filter": "spoofed"
@@ -1003,7 +1003,11 @@
  {"file": "libraries/net/quic/src/connection.cpp", "from": "adds_in_order(f, s->rx);", "to": "adds_in_order(f, s->rx) || f.data.empty();", "test": "quic_shared_rings_test", "filter": "a CRYPTO ring is waited for", "why": "an empty STREAM frame is no progress of what was sent"},
  {"file": "libraries/net/quic/src/on_demand.cpp", "from": "    if (holder.armed())\n      mem_.pools->holders_.erase(holder);", "to": "    (void)0;", "test": "quic_shared_rings_test", "filter": "any number that hold nothing", "why": "who holds nothing is not looked at"},
  {"file": "libraries/net/quic/src/on_demand.cpp", "from": "    s.give_receive_ring();\n  count_rings(static_cast<int>(s.shared_rings()) - static_cast<int>(had));", "to": "    s.give_receive_ring();\n  (void)had;", "test": "quic_shared_rings_test", "filter": "any number that hold nothing", "why": "a ring that goes back is counted"},
- {"file": "libraries/net/quic/src/endpoint.cpp", "from": "    if (!list(place::unvalidated).empty()) {", "to": "    if (false) {", "test": "quic_endpoint_test", "filter": "with slots free and no memory", "why": "a proven client takes an unproven one's memory"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "end - cfg_.connection.handshake_timeout > latest)", "to": "end - cfg_.connection.handshake_timeout > latest && false)", "test": "quic_endpoint_test", "filter": "a round trip old", "why": "a young handshake is not ended for another client"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "end - cfg_.connection.handshake_timeout > latest)", "to": "end - cfg_.connection.handshake_timeout >= latest)", "test": "quic_endpoint_test", "filter": "oldest unproven", "why": "one that is just old enough gives its place"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  if (c == nullptr && info.address_validated && !list(place::unvalidated).empty()) {", "to": "  if (false) {", "test": "quic_endpoint_test", "filter": "a round trip old", "why": "who finds only young handshakes is not refused for good"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  if (c == nullptr && info.address_validated && !list(place::unvalidated).empty()) {", "to": "  if (c == nullptr && info.address_validated) {", "test": "quic_endpoint_test", "filter": "spoofed", "why": "a server full of proven connections refuses at once"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "    if (c != nullptr)\n      did = begin(*c, info, from, now);", "to": "    if (false)\n      did = begin(*c, info, from, now);", "test": "quic_endpoint_test", "filter": "with slots free and no memory", "why": "a proven client takes an unproven one's memory"},
  {"file": "libraries/net/quic/src/on_demand.cpp", "from": "cfg_.max_datagram_size);\n  count_rings(static_cast<int>(s.shared_rings()) - static_cast<int>(had));", "to": "cfg_.max_datagram_size);\n  (void)had;", "test": "quic_shared_rings_test", "filter": "larger rings of one that went deaf", "why": "a larger ring for a stream that had none is counted"},
  {"file": "libraries/net/quic/src/on_demand.cpp", "from": "    crypto_tx_.reset();\n    count_rings(-1);\n  }\n  if (closed) {", "to": "    crypto_tx_.reset();\n  }\n  if (closed) {", "test": "quic_shared_rings_test", "filter": "a session ticket that nobody", "why": "the ticket's ring that goes back with a close is counted"},
  {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  return memory ? begun::no_memory : begun::no;", "to": "  return memory || !memory ? begun::no_memory : begun::no;", "test": "quic_endpoint_test", "filter": "for want of anything but memory", "why": "nobody's handshake ends for one that memory does not help"},

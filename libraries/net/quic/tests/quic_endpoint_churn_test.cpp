@@ -38,6 +38,7 @@ enum class seen : std::uint8_t {
   into_free,         // a client gets a place that is free,
   into_closing,      // ... a closing connection's,
   into_unvalidated,  // ... or an unvalidated handshake's
+  put_off,           // no answer, while those handshakes are young
   refused,           // no place at all
   tls_refused,       // the TLS factory gives no session
   dropped,           // a late packet of a handshake that is over
@@ -73,7 +74,7 @@ public:
       slots_[i] = &servers_[i].conn;
     endpoint_config ec{.connection = settings(server_key_), .tls = {this, &world::session}};
     ec.retry_reserve = t.seed() % 3;
-    plain_ = {slots_, closed_, ec.retry_reserve};
+    plain_ = {slots_, closed_, ec.retry_reserve, since_};
     ep_.emplace(ec, std::span<connection* const>(slots_), closed_);
   }
 
@@ -152,6 +153,9 @@ private:
       pass(end - now_ - time::nanoseconds(static_cast<std::int64_t>(dice_.below(2))));
     } else if (dice_.chance(0.02)) {
       pass(time::seconds(static_cast<std::int64_t>(1 + dice_.below(40))));
+    } else if (dice_.chance(0.1)) { // about as long as an unproven handshake keeps its place
+      pass(endpoint::unproven_for + time::milliseconds(static_cast<std::int64_t>(dice_.below(5))) -
+           time::milliseconds(2));
     } else {
       pass(time::milliseconds(static_cast<std::int64_t>(1 + dice_.below(20))));
     }
@@ -397,6 +401,10 @@ private:
       t_.must(got.conn == nullptr && got.reply != 0, "who gets no place is told");
       tally_(tls_refuses_ ? seen::tls_refused : seen::refused);
       break;
+    case kind::put_off:
+      t_.must(got.conn == nullptr && got.reply == 0, "who is to come again gets no answer");
+      tally_(seen::put_off);
+      break;
     case kind::unknown:
       t_.must(got.conn == nullptr && got.reply < sent.size(),
               "nobody gets a datagram with nobody's ID");
@@ -422,6 +430,9 @@ private:
     header h;
     t_.must(parse_header(d, id_size, h) == header_status::ok && in.owns_cid(h.dcid),
             "a new connection has the ID that its client chose");
+    for (std::size_t j = 0; j < places; ++j)
+      if (slots_[j] == &in)
+        since_[j] = now_;
     t_.must(in.peer_address() == from, "a new connection knows its client's address");
     tally_(want.from == expectation::place::free      ? seen::into_free
            : want.from == expectation::place::closing ? seen::into_closing
@@ -456,6 +467,7 @@ private:
   std::array<side, clients> clients_;
   std::array<unsigned, (clients + 1) / 2> mapping_{};
   std::array<connection*, places> slots_{};
+  std::array<time::instant, places> since_{}; // when each was let in
   std::array<closed_connection, records> closed_{};
   plain_endpoint plain_;
   std::optional<endpoint> ep_;

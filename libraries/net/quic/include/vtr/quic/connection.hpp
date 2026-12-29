@@ -331,7 +331,7 @@ public:
   [[nodiscard]] std::size_t closing_datagram(std::span<std::byte> out, instant now) noexcept;
 
 private:
-  friend class endpoint;         // its seats
+  friend class endpoint;         // its seats, and since when its handshake goes on
   friend class connection_pools; // ring_deadline and give_way
 
   // Conventions of the private members below: a `bool` handler of peer input returns false

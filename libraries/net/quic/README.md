@@ -241,7 +241,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - **Slots under spoofed Initials.** A handshake holds its slot until
   `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), or the
   memory for one more handshake or TLS session, first Initials get a Retry and a validated
-  client takes the slot of an unvalidated handshake.
+  client takes the slot of an unvalidated handshake that is half a second old
+  (`endpoint::unproven_for`). A younger one may be an honest client's, whose second datagram
+  is on its way: then the validated client gets no answer (`endpoint_stats::put_off`) and
+  sends its Initial again about a second later.
   A flood of spoofed Initials therefore costs Retry packets (each smaller than its
   trigger), not slots; a flood of validated clients still fills them, also from one
   address: there is no limit for each.
@@ -289,7 +292,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 - `quic_connection_test` (42 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
-  error. `quic_endpoint_test` (23): routing, slots, stateless reset, Retry tokens,
+  error. `quic_endpoint_test` (24): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without

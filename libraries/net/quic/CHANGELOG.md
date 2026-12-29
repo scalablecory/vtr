@@ -18,6 +18,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `tls_factory` has no session for it or there is no memory for its handshake. One that
   has proved it takes the place of a handshake that has not. So a factory that refuses is
   asked twice for each client.
+- Fixed: a full server ended handshakes of honest clients that were a few milliseconds old,
+  taking them for forged ones: such a client thought that it was connected and got a
+  stateless reset. A handshake now keeps its place for `endpoint::unproven_for`; who has
+  proven its address meanwhile gets no answer and comes again (`endpoint_stats::put_off`).
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
 - Fixed: a client whose address or port changes under way (a phone, a NAT) could lose its
