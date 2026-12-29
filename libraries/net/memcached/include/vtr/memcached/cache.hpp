@@ -13,11 +13,11 @@
 //   (void)co_await prices.remove("price:" + lamp);
 //
 // So a program asks for a value, and puts one there only when there was none, with what it was
-// given for that. The server keeps that place for the one who was told first, for 10 seconds, and
-// a `remove` ends it. So what somebody read before a change is never put there after the removal
-// that followed the change, by whatever program, on whatever core, and however long its fill was on
-// its way. Whoever is told meanwhile that there is none has nothing to fill, and its `fill` does
-// nothing: one call is right for all.
+// given for that. The server keeps that place for the one who was told first, for 10 seconds or
+// until what `get` gave goes unused, and a `remove` ends it. So what somebody read before a change
+// is never put there after the removal that followed the change, by whatever program, on whatever
+// core, and however long its fill was on its way. Whoever is told meanwhile that there is none has
+// nothing to fill, and its `fill` does nothing: one call is right for all.
 //
 // It rests on two things. The program reads the truth after its `get`, not before. And whoever
 // changes the truth calls `remove` when the change is made, not before; when that is not confirmed
@@ -71,22 +71,28 @@ public:
   cache(const cache&) = delete;
   cache& operator=(const cache&) = delete;
 
-  // The value under a key, if the server has one and says so in time; else what fill() takes.
-  // Throws: invalid_argument (bad_key).
+  // The usual way to ask: the value under a key, if the server has one and says so in time; else
+  // what fill() takes, for what is found out now. When there is nothing to fill in, let it go: the
+  // server is told, and the next who asks can fill. Throws: invalid_argument (bad_key).
   [[nodiscard]] task<fillable> get(key_text key, io::cancel_token stop = {}) {
     return keeper_.get(detail::keeper::inside(keeper_), key, stop);
   }
-  // Likewise, for what is only read here, as a session by the number that a visitor sent. It
-  // reserves no place, so what strangers make up leaves nothing with the server. Throws:
-  // invalid_argument (bad_key).
+  // For what is known to the cache alone, as a session that no database has: where there is none,
+  // nobody could fill it in, so no place is made for that. What is read elsewhere behind a find
+  // must not be filled in: it may have changed, and been removed here, before the next get. For
+  // that ask with get in the first place. Throws: invalid_argument (bad_key).
   [[nodiscard]] task<found> find(key_text key, io::cancel_token stop = {}) {
     return keeper_.find(detail::keeper::inside(keeper_), key, stop);
   }
   // Puts a value where the get that gave `none` found none. True: the server has it. False is no
   // fault: it was somebody else's to fill, or was removed or filled meanwhile, or the server did
   // not say in time that it has it. A `keep_for` that is over, a value over
-  // cache_config::largest_value, or a `none` with a value in it: nothing is sent, and this is
-  // false. `none` can go at once.
+  // cache_config::largest_value, one more while large ones wait to be sent already, or a `none`
+  // with a value in it: it is not sent, and this is false. The right to fill is used up in any
+  // case, and `none` can go at once.
+  //
+  // Until it is there, all who ask have none, and find out by themselves: when a thousand ask at
+  // once for a price whose time is over, the database is asked a thousand times.
   [[nodiscard]] task<bool> fill(const fillable& none, value_view value, keep_time keep_for,
                                 io::cancel_token stop = {}) {
     return keeper_.fill(detail::keeper::inside(keeper_), detail::keeper::given_with(none), value,
@@ -97,7 +103,8 @@ public:
   [[nodiscard]] task<removal> remove(key_text key, io::cancel_token stop = {}) {
     return keeper_.remove(detail::keeper::inside(keeper_), key, stop);
   }
-  // Likewise, for what must be gone, as a session at a sign-out: behind this it is. Throws:
+  // Likewise, for what must be gone, as a session at a sign-out: behind this it is. It waits for
+  // the connection, too, when the server was away before. Throws:
   // connection_failure (not_confirmed) when the server did not say so: tell whom it concerns, or
   // try again later; invalid_argument (bad_key).
   [[nodiscard]] task<void> remove_surely(key_text key) {

@@ -101,7 +101,8 @@ and `vtr::net-system` for the network of the system you build for.
 `memcached::until_evicted`, which is until the server needs the room. When ten ask at once
 for what is not there, all ten find it out by themselves; the first one fills, and the
 `fill` of the others does nothing. So write it the same way for all. The server keeps the
-place for ten seconds: what takes longer to find out is not kept.
+place for ten seconds: what takes longer to find out is not kept. When there turns out to
+be nothing to fill in, do nothing: the next one who asks can fill.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -228,18 +229,55 @@ you may be signed in still: try again, or it ends by itself in 5 minutes
 The prime numbers did not care whether they were kept. A session has to be:
 
 - **A sign-out calls `remove_surely`**, which throws when the server has not confirmed it.
-  The session may be good still, and a page that said "signed out" would be wrong. Say so,
-  or keep the sessions in your database and here only a copy, with a short time. (`remove`
-  gives `memcached::removal::unsure` instead, for prices.)
+  The session may be good still, and a page that said "signed out" would be wrong. Say so.
+  (`remove` gives `memcached::removal::unsure` instead, for prices.)
 - **What a visitor sends goes through `good_key` first.** A cookie can hold anything, and
   a key with a blank in it throws: without the question a visitor could make your page
   fail.
-- **`find` instead of `get`** for what is only looked up. A `get` keeps a place for each
-  number that a stranger makes up.
+- **`find` instead of `get`,** since nobody else knows the sessions: there is nothing that
+  could be filled in.
 
 The other way round, a memcached that is started again has forgotten all sessions, and
-everybody signs in anew. If that is too much for your visitors, the database is the place
-for them.
+while it is away nobody is signed in. If that is too much for your visitors, keep the
+sessions in your database, and here only copies.
+
+## Keep the sessions in a database, and copies here
+
+Then ask with `get`, not with `find`, and only behind it the database:
+
+<!-- example: examples/accounts.cpp#who -->
+```cpp
+task<std::optional<std::string>> who_is(memcached::cache& copies, database& db, std::string id) {
+  const std::string key = "session:" + id;
+  if (!memcached::good_key(key)) // a visitor can send anything
+    co_return std::nullopt;
+  const auto copy = co_await copies.get(key); // first here
+  if (copy)
+    co_return std::string(copy.text());
+  const auto name = db.name_of(id); // and then there
+  if (name)
+    (void)co_await copies.fill(copy, *name, 5_min);
+  co_return name;
+}
+
+task<void> sign_out(memcached::cache& copies, database& db, std::string id) {
+  db.sessions.erase(id); // first there
+  const std::string key = "session:" + id;
+  if (memcached::good_key(key))
+    co_await copies.remove_surely(key); // throws when it may be good here still
+}
+```
+
+<!-- output: examples/accounts.out -->
+```text
+4f1c: Mia, and the database was asked 1x
+4f1c: Mia, and the database was asked 1x
+made-up: nobody, and the database was asked 2x
+signed out: nobody
+```
+
+The order counts. A session that was read from the database first, and then filled in,
+could have ended in between, and would be good again for five minutes.
 
 ## When it goes wrong
 

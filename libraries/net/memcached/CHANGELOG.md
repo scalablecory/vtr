@@ -13,5 +13,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   it.
 - Known hazards: "Nothing on the way is encrypted, and memcached asks nobody who they
   are", "A removal rests on its order", "After an outage old values can be there again",
-  "A `get` of what is not there leaves a place with the server", "Another program's plain
-  `set` ends the promise", "Texts look into their value".
+  "What was read behind a `find` must not be filled in", "With the cache alone, a server
+  that is away signs everybody out", "Another program's plain `set` ends the promise",
+  "Texts look into their value".

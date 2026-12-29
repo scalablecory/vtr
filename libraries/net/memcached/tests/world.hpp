@@ -69,9 +69,9 @@ inline std::vector<std::string> run(act part, const settings& how = {}) {
   return net.told();
 }
 
-// A value as the test's own text, or "none".
+// A value as the test's own text, or "none". One command, whatever is there.
 inline task<std::string> text_of(cache& from, std::string_view key, io::cancel_token stop = {}) {
-  const auto got = co_await from.get(key, stop);
+  const auto got = co_await from.find(key, stop);
   co_return got ? std::string(got.text()) : "none";
 }
 // Asks for it, and puts it there when there is none. Whether the server has it now.

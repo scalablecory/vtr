@@ -20,6 +20,8 @@ vtr_example(NAME sessions SOURCES examples/sessions.cpp examples/sessions.hpp ex
   OUTPUT examples/sessions.out DRIVER examples/sessions.py)
 vtr_example(NAME prices SOURCES examples/prices.cpp DEPS memcached network-testing
   OUTPUT examples/prices.out)
+vtr_example(NAME accounts SOURCES examples/accounts.cpp DEPS memcached network-testing
+  OUTPUT examples/accounts.out)
 vtr_example(NAME sessions_test SOURCES examples/sessions_test.cpp
   DEPS memcached network-testing random charconv OUTPUT examples/sessions_test.out)
 foreach(t primes_runs sessions_runs) # each starts a server of its own (tests/own_server.py)

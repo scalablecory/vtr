@@ -122,6 +122,12 @@ std::string_view write_head(const command& what, std::span<char, most_command> r
     out.add("md ");
     out.add(what.key);
     break;
+  case command::kind::give_back:
+    out.add("md ");
+    out.add(what.key);
+    out.add(" C");
+    out.add(what.token);
+    break;
   case command::kind::alive:
     break;
   }

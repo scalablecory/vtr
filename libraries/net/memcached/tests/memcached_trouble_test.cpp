@@ -155,7 +155,81 @@ TEST_CASE("memcached: a fill that cannot get away does not let others pile up be
     here.server.still = false;
     (void)co_await here.wait(1_s);
     CHECK(first); // that one had been sent
-    CHECK_EQ(here.server.log.size(), 301U);
+    // Behind the gets one fill, and each of the others gave its place back.
+    CHECK_EQ(here.server.log.size(), 300U + 1U + 299U);
+    CHECK_EQ(here.server.entries.size(), 1U);
+  });
+}
+
+TEST_CASE("memcached: large values that are all filled in one turn do not pile up") {
+  run([](place& here) -> task<void> {
+    const std::string value(1024 * 1024, 'v');
+    std::vector<memcached::fillable> places;
+    for (int i = 0; i < 200; ++i)
+      places.push_back(co_await here.kept.get(std::to_string(i)));
+    std::size_t kept = 0;
+    co_await exec::with_scope([&](exec::open_scope& scope) {
+      for (const memcached::fillable& each : places)
+        scope.start([](cache& to, const memcached::fillable& none, const std::string& with,
+                       std::size_t& count) -> task<void> {
+          const bool there = co_await to.fill(none, with, 1_min);
+          count += there ? 1 : 0;
+        }(here.kept, each, value, kept));
+    });
+    CHECK(kept >= 2);
+    CHECK(kept <= 4);
+    CHECK_EQ(here.kept.stats().unanswered, 200U - kept);
+    CHECK_EQ(here.server.entries.size(), kept);
+    CHECK_EQ(here.server.connections, 1U);
+  });
+}
+
+TEST_CASE("memcached: whoever leaves before the answer keeps no place from the others") {
+  run(
+      [](place& here) -> task<void> {
+        CHECK_EQ(co_await text_of(here.kept, "warm"), "none");
+        // Late: the server gives it the place when nobody waits any more.
+        here.server.takes = 130_ms;
+        CHECK(!co_await here.kept.get("late"));
+        here.server.takes = {};
+        (void)co_await here.wait(100_ms);
+        CHECK(co_await puts(here.kept, "late", "1", 1_min));
+        // Stopped on the way.
+        io::cancel_source stop;
+        const auto ask = [](place& at, io::cancel_token until) -> task<void> {
+          (void)co_await at.kept.get("stopped", until);
+        };
+        co_await vtr::when_all(ask(here, stop.token()), stop_after(here, 0_ms, stop));
+        (void)co_await here.wait(10_ms);
+        CHECK(co_await puts(here.kept, "stopped", "2", 1_min));
+        // The fill was refused, or not answered.
+        here.server.full = true;
+        CHECK(!co_await puts(here.kept, "refused", "3", 1_min));
+        here.server.full = false;
+        CHECK(co_await puts(here.kept, "refused", "3", 1_min));
+        CHECK_EQ(here.server.connections, 1U);
+      },
+      {.within = 100_ms});
+}
+
+TEST_CASE("memcached: the first sign-out behind an outage waits until the server answers") {
+  run([](place& here) -> task<void> {
+    CHECK(co_await puts(here.kept, "a", "1", until_evicted));
+    here.server.silent = true;
+    CHECK(co_await fails_surely(here.kept, "a"));
+    (void)co_await here.wait(3_s);
+    here.server.silent = false;
+    CHECK(!here.kept.stats().connected);
+    co_await here.kept.remove_surely("a"); // which opens the connection
+    CHECK(here.server.find("a") == nullptr);
+    CHECK_EQ(here.server.connections, 2U);
+    // While the server is away it costs one wait and no more.
+    here.server.silent = true;
+    CHECK(co_await fails_surely(here.kept, "a"));
+    (void)co_await here.wait(3_s);
+    const time::instant from = here.now();
+    CHECK(co_await fails_surely(here.kept, "a"));
+    CHECK(here.now() - from == 1_s);
   });
 }
 
@@ -186,7 +260,7 @@ TEST_CASE("memcached: a server that nobody can reach is asked once a second, and
     CHECK(away.stats().last_trouble == trouble::nobody_answers);
     CHECK_EQ(away.stats().opened, 0U);
     CHECK_EQ(away.stats().unanswered, 160U);
-    CHECK_EQ(away.stats().waited, 1U);
+    CHECK_EQ(away.stats().waited, 4U); // the sure removals, for the connection of their second
   });
   REQUIRE(told.size() == 1);
   CHECK(told[0].starts_with("memcached: ::1, port 1: nobody answers there."));
@@ -210,6 +284,30 @@ TEST_CASE("memcached: a machine that takes no notice is given up after five seco
   });
   REQUIRE(told.size() == 1);
   CHECK(told[0].contains("cache.example, port 11211: nobody answers there."));
+}
+
+TEST_CASE("memcached: a connection that was slow to open has its time from then on") {
+  using memcached::detail::line;
+  made_up_network net;
+  net::run(net, [](made_up_network& on) -> task<void> {
+    line* made = nullptr;
+    const memcached::detail::network_calls calls{.net = &made,
+                                                 .open = [](void* to, line& one) noexcept -> bool {
+                                                   *static_cast<line**>(to) = &one;
+                                                   return true;
+                                                 },
+                                                 .tell = nullptr};
+    memcached::detail::keeper kept(on.loop(), calls, {.address = "h", .within = 100_ms});
+    (void)co_await kept.find(memcached::detail::keeper::inside(kept), "a", {});
+    (void)co_await on.loop().sleep_for(4_s);
+    REQUIRE(made != nullptr);
+    made->opened();
+    (void)co_await on.loop().sleep_for(1099_ms); // the time of a call, and a second
+    CHECK(!made->closing());
+    (void)co_await on.loop().sleep_for(2_ms);
+    CHECK(made->closing());
+    made->ended();
+  });
 }
 
 TEST_CASE("memcached: a server that was started again is asked at once") {
@@ -327,7 +425,7 @@ TEST_CASE(
     CHECK(!co_await drops(here.kept, "a", stop.token()));
     CHECK(!co_await here.kept.fill(none, "of c", 1_min, stop.token()));
     CHECK_EQ(co_await text_of(here.kept, "a"), "of a");
-    CHECK_EQ(here.server.log.size(), 5U);
+    CHECK_EQ(here.server.log.size(), 6U); // with the place given back
     CHECK_EQ(here.server.connections, 1U);
   });
 }

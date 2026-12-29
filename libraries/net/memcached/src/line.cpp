@@ -7,6 +7,27 @@
 
 namespace vtr::memcached::detail {
 
+void open_place::take(open_place& from) noexcept {
+  key_ = from.key_;
+  token_ = from.token_;
+  lost_ = from.lost_;
+  on_ = std::exchange(from.on_, nullptr);
+  if (on_ != nullptr) {
+    intrusive_list<open_place>::insert(from, *this);
+    intrusive_list<open_place>::erase(from);
+  }
+}
+void open_place::used() noexcept {
+  if (std::exchange(on_, nullptr) != nullptr)
+    intrusive_list<open_place>::erase(*this);
+}
+void open_place::give_back() noexcept {
+  line* const to = on_;
+  used();
+  if (to != nullptr)
+    to->give_back(key_.text(), token_);
+}
+
 line* line::make(keeper& of) noexcept {
   void* const at = alloc::default_pool::allocate(sizeof(line));
   return at == nullptr ? nullptr : ::new (at) line(of);
@@ -27,6 +48,10 @@ void line::close(trouble why) noexcept {
   if (closing())
     return;
   loop_->disarm(watch_);
+  while (open_place* const each = places_.pop_front()) {
+    each->on_ = nullptr;
+    each->lost_ = true;
+  }
   for (; !owes_.empty(); owes_.pop_front())
     give(owes_[0], answer::kind::more);
   over_.request_cancel();
@@ -41,6 +66,8 @@ bool line::is_quiet() noexcept {
   return !owes_.empty() && owes_[0].since + within_ <= now && heard_ + within_ <= now;
 }
 bool line::is_stuck() const noexcept {
+  if (gathers_.all().size() > largest_value_ + 65536)
+    return true;
   return !going_.all().empty() && writes_ + within_ / 4 <= loop_->now();
 }
 
@@ -111,6 +138,11 @@ void line::leave(call& who) noexcept {
   who.on_ = nullptr;
 }
 
+void line::give_back(std::string_view key, std::uint64_t token) noexcept {
+  // Without memory the server ends the place by itself, after its seconds.
+  (void)send({.what = command::kind::give_back, .key = key, .token = token}, {}, nullptr);
+}
+
 // --- what came --------------------------------------------------------------------------------
 
 std::span<std::byte> line::room() noexcept {
@@ -160,6 +192,8 @@ bool line::fits(command::kind asked, answer::kind got) noexcept {
     return got == done || got == not_kept || got == not_found || got == refused;
   case command::kind::remove:
     return got == done || got == not_found || got == refused;
+  case command::kind::give_back:
+    return got == done || got == not_found || got == not_kept || got == refused;
   case command::kind::alive:
     return got == alive;
   }
@@ -188,13 +222,22 @@ bool line::take(const answer& got) noexcept {
       return false;
     if (got.what == value)
       first.who->value = held_bytes(in_.current(), got.value);
-    first.who->token = got.token;
+    if (got.what == place && first.who->place != nullptr) {
+      open_place& to = *first.who->place;
+      to.key_ = got.key;
+      to.token_ = got.token;
+      to.on_ = this;
+      places_.push_back(to);
+    }
   }
+  const bool nobodys = first.who == nullptr && got.what == place && good_key(got.key);
   give(first, got.what);
   owes_.pop_front();
   ++first_;
   if (late_ != 0)
     --late_;
+  if (nobodys)
+    give_back(got.key, got.token);
   return true;
 }
 

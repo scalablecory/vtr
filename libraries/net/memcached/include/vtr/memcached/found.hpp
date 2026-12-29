@@ -7,6 +7,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/memcached/detail/buffers.hpp>
 #include <vtr/memcached/entry.hpp>
@@ -15,14 +16,44 @@ namespace vtr::memcached {
 
 namespace detail {
 class keeper;
+class line;
 
-// Where a value may be put, from the get that found none until its fill. It is good on the
-// connection on which it was given: another server, or the same one started again, counts anew.
-struct open_place {
-  key_text key;
-  std::uint64_t token = 0;
-  const keeper* of = nullptr; // null: there is none to fill
-  std::uint64_t line = 0;     // the number of the connection
+// Where a value may be put, from the get that found none until its fill; or none. When it goes
+// before it was used, the server is told, and gives the place to the next who asks.
+//
+// It is good on the connection on which it was given: another server, or the same one started
+// again, counts its tokens anew. So that connection has a list of its places, and lets go of them
+// at its end, or its cache's: a place never leads to what is gone.
+class open_place : public list_hook {
+public:
+  open_place() noexcept = default;
+  open_place(open_place&& from) noexcept { take(from); }
+  open_place& operator=(open_place&& from) noexcept {
+    if (this != &from) {
+      give_back();
+      take(from);
+    }
+    return *this;
+  }
+  ~open_place() { give_back(); }
+
+  [[nodiscard]] line* on() const noexcept { return on_; } // null: there is nothing to fill
+  // There was, and its connection has ended.
+  [[nodiscard]] bool lost() const noexcept { return lost_; }
+  [[nodiscard]] std::string_view key() const noexcept { return key_.text(); }
+  [[nodiscard]] std::uint64_t token() const noexcept { return token_; }
+  // The server has nothing to be told of it any more.
+  void used() noexcept;
+
+private:
+  friend class line;
+  void take(open_place& from) noexcept;
+  void give_back() noexcept;
+
+  key_text key_;
+  std::uint64_t token_ = 0;
+  line* on_ = nullptr; // whose list this is in
+  bool lost_ = false;
 };
 } // namespace detail
 
@@ -61,15 +92,16 @@ private:
 };
 
 // What cache::get gives: a value, or none and then, for one of those who asked, the right to put
-// one there with cache::fill.
+// one there with cache::fill. When it goes unused, the next who asks has that right: so nothing is
+// to be done where there is nothing to fill in. It stays on the core of its cache.
 class fillable : public found {
 private:
   friend class detail::keeper;
   explicit fillable(detail::held_bytes value) noexcept : found(std::move(value)) {}
-  explicit fillable(const detail::open_place& place) noexcept
-      : found(detail::held_bytes()), place_(place) {}
+  explicit fillable(detail::open_place place) noexcept
+      : found(detail::held_bytes()), place_(std::move(place)) {}
 
-  detail::open_place place_;
+  mutable detail::open_place place_; // which the first fill takes out
 };
 
 } // namespace vtr::memcached

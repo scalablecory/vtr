@@ -4,9 +4,10 @@
 // A server that was not reached, stayed silent, or ended the connection before it answered a call
 // is away: for `rest` nothing is asked. The first call after that opens a connection and does not
 // wait for it, nor does any other, until the server has answered on it. So a server that is away
-// costs a wait only those who asked when it went. One that ended a connection on which it had
-// answered a call was started again, most often: it is asked at once, and calls wait for that
-// connection.
+// costs a wait only those who asked when it went; and those who have to know, as at a sign-out:
+// remove_surely waits for the connection that is being opened. One that ended a connection on which
+// it had answered a call was started again, most often: it is asked at once, and calls wait for
+// that connection.
 #pragma once
 
 #include <cstddef>
@@ -68,11 +69,12 @@ public:
   task<found> find(inside here, key_text key, io::cancel_token stop);
   task<bool> fill(inside here, open_place place, value_view value, keep_time keep_for,
                   io::cancel_token stop);
-  task<removal> remove(inside here, key_text key, io::cancel_token stop);
+  // `surely`: it waits for the connection that is being opened, also behind a time without one.
+  task<removal> remove(inside here, key_text key, io::cancel_token stop, bool surely = false);
   // Throws also: connection_failure (not_confirmed).
   task<void> remove_surely(inside here, key_text key);
-  // What a get gave the right to fill, or nothing.
-  static const open_place& given_with(const fillable& none) noexcept { return none.place_; }
+  // What a get gave the right to fill, or nothing; it is taken out.
+  static open_place given_with(const fillable& none) noexcept { return std::move(none.place_); }
 
   [[nodiscard]] cache_stats stats() const noexcept;
 
@@ -89,10 +91,12 @@ public:
 
 private:
   // Sends it, if there is a connection for it. False: there is none.
-  bool ask(const command& what, std::span<const std::byte> value, call& who) noexcept;
+  bool ask(const command& what, std::span<const std::byte> value, call& who,
+           bool surely = false) noexcept;
   answer::kind said(const call& who, io::cancel_token stop) noexcept;
-  // The connection that a call can go to, or null. Opens one when it is time.
-  line* now() noexcept;
+  // The connection that a call can go to, or null. Opens one when it is time. `waits`: the call
+  // would rather wait for a doubtful one than not be sent.
+  line* now(bool waits) noexcept;
   void open() noexcept;
   void tell(trouble why) noexcept;
 
@@ -102,9 +106,8 @@ private:
   time::duration within_;
   std::size_t largest_value_;
 
-  line* line_ = nullptr;    // not closed
-  std::uint64_t lines_ = 0; // so far: the number of line_
-  bool doubtful_ = false;   // the server was away: calls wait for no connection
+  line* line_ = nullptr;  // not closed
+  bool doubtful_ = false; // the server was away: calls wait for no connection
   time::instant away_until_ = time::instant::min();
   bool told_ = false; // the console knows that it was away, and not that it is back
   time::instant silent_until_ = time::instant::min(); // the console hears of no other time away

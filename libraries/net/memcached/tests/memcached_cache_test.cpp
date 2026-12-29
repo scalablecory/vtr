@@ -93,9 +93,11 @@ TEST_CASE("memcached: only who was told first that there is none fills") {
     CHECK_EQ(here.server.log.size(), before); // it had nothing to send
     CHECK(co_await here.kept.fill(first, "of the first", 1_min));
     CHECK_EQ(co_await text_of(here.kept, "lamp"), "of the first");
-    CHECK(!co_await here.kept.fill(first, "again", 1_min)); // the place is filled
+    const std::size_t filled = here.server.log.size();
+    CHECK(!co_await here.kept.fill(first, "again", 1_min)); // the right is used up
+    CHECK_EQ(here.server.log.size(), filled);
     CHECK_EQ(co_await text_of(here.kept, "lamp"), "of the first");
-    CHECK_EQ(here.kept.stats().overtaken, 1U);
+    CHECK_EQ(here.kept.stats().overtaken, 0U);
     CHECK_EQ(here.kept.stats().refused, 0U);
   });
 }
@@ -138,11 +140,74 @@ TEST_CASE("memcached: a removal ends the right to fill, also of who asked before
     CHECK(!co_await here.kept.fill(before, "old", 1_min));
     CHECK(here.server.entries.empty());
     // Nor does it take the place of one that asked behind the removal.
+    const auto another = co_await here.kept.get("lamp");
+    CHECK(co_await drops(here.kept, "lamp"));
     const auto behind = co_await here.kept.get("lamp");
-    CHECK(!co_await here.kept.fill(before, "old", 1_min));
+    CHECK(!co_await here.kept.fill(another, "old", 1_min));
     CHECK(co_await here.kept.fill(behind, "new", 1_min));
     CHECK_EQ(co_await text_of(here.kept, "lamp"), "new");
     CHECK_EQ(here.kept.stats().overtaken, 2U);
+  });
+}
+
+TEST_CASE("memcached: a place that goes unused is the next one's, and nothing else goes with it") {
+  run([](place& here) -> task<void> {
+    // Nothing to fill in, as when the database has none either, or threw.
+    {
+      const auto none = co_await here.kept.get("lamp");
+    }
+    CHECK(co_await puts(here.kept, "lamp", "red", 1_min));
+    CHECK_EQ(here.server.log[1], "md lamp C1 O2");
+    // Behind a removal the place, or the value, is another one's, and stays.
+    std::optional old(co_await here.kept.get("shade"));
+    CHECK(co_await drops(here.kept, "shade"));
+    const auto next = co_await here.kept.get("shade");
+    old.reset();
+    (void)co_await here.wait(1_ms);
+    CHECK(co_await here.kept.fill(next, "white", 1_min));
+    old.emplace(co_await here.kept.get("bulb"));
+    CHECK(co_await drops(here.kept, "bulb"));
+    CHECK(co_await puts(here.kept, "bulb", "warm", 1_min));
+    old.reset();
+    (void)co_await here.wait(1_ms);
+    CHECK_EQ(co_await text_of(here.kept, "bulb"), "warm");
+    CHECK_EQ(co_await text_of(here.kept, "shade"), "white");
+    CHECK_EQ(here.server.connections, 1U);
+    CHECK_EQ(here.kept.stats().unanswered, 0U);
+  });
+}
+
+TEST_CASE("memcached: a place moves with who has it, and is given back once") {
+  run([](place& here) -> task<void> {
+    std::vector<memcached::fillable> all;
+    for (int i = 0; i < 20; ++i) // which moves them, too
+      all.push_back(co_await here.kept.get(std::to_string(i)));
+    CHECK_EQ(here.server.log.size(), 20U);
+    all[0] = std::move(all[1]);
+    (void)co_await here.wait(1_ms);
+    CHECK_EQ(here.server.log.size(), 21U);
+    CHECK(here.server.log.back().starts_with("md 0 C1 "));
+    CHECK(co_await here.kept.fill(all[0], "of 1", 1_min));
+    CHECK(!co_await here.kept.fill(all[1], "of none", 1_min));
+    all.clear();
+    (void)co_await here.wait(1_ms);
+    CHECK_EQ(here.server.log.size(), 22U + 18U);
+    CHECK_EQ(here.server.entries.size(), 1U);
+  });
+}
+
+TEST_CASE("memcached: a place may outlive its cache, and is nothing to the next one there") {
+  run([](place& here) -> task<void> {
+    const std::string address = here.server.address();
+    std::optional<cache> other;
+    other.emplace(here.net, memcached::cache_config{.address = address});
+    const auto old = co_await other->get("lamp");
+    other.reset();
+    other.emplace(here.net, memcached::cache_config{.address = address}); // at the same address
+    CHECK_EQ(co_await text_of(*other, "warm"), "none");
+    CHECK(!co_await other->fill(old, "old", 1_min));
+    CHECK(here.server.find("lamp") == nullptr);
+    CHECK_EQ(other->stats().unanswered, 1U);
   });
 }
 
@@ -199,15 +264,15 @@ TEST_CASE("memcached: a value whose time is over, or that is too large, is not s
       [](place& here) -> task<void> {
         const std::string fits(1000, 'v');
         const std::string more(1001, 'v');
-        const auto none = co_await here.kept.get("a");
         for (const auto time : {time::duration::zero(), time::seconds(-1), time::duration::min()})
-          CHECK(!co_await here.kept.fill(none, fits, time));
+          CHECK(!co_await puts(here.kept, "a", fits, time));
         CHECK_EQ(here.kept.stats().refused, 0U);
-        CHECK(!co_await here.kept.fill(none, more, 10_s));
+        CHECK(!co_await puts(here.kept, "a", more, 10_s));
         CHECK_EQ(here.kept.stats().refused, 1U);
-        CHECK_EQ(here.server.log.size(), 1U);
-        CHECK(co_await here.kept.fill(none, fits, 10_s)); // the place is still there
+        CHECK(co_await puts(here.kept, "a", fits, 10_s)); // each place was given back
         CHECK_EQ(co_await text_of(here.kept, "a"), fits);
+        const auto fills = [](const std::string& line) { return line.starts_with("ms"); };
+        CHECK_EQ(std::ranges::count_if(here.server.log, fills), 1);
       },
       {.largest_value = 1000});
 }

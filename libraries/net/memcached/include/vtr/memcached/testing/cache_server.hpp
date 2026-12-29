@@ -212,6 +212,9 @@ private:
     const std::string& key = words[1];
     const kept* const there = place_of(key);
     if (words[0] == "md") {
+      const auto only = flag(words, 'C');
+      if (only && there != nullptr && there->token != *only)
+        return "EX" + echo_of(words, 0);
       const std::string says = (there == nullptr ? "NF" : "HD") + echo_of(words, 0);
       entries.erase(key);
       return says;

@@ -15,6 +15,7 @@ stack, and the made-up one of the tests.
 - `get` finds a value, or gives the right to put one there, which `fill` uses.
 - `remove` takes a value away for good: what somebody read before that is not filled in
   behind it, by whatever program and however late.
+- That right goes back by itself when it is not used, and is then the next one's.
 - `remove_surely` throws when a sign-out was not confirmed; `find` only looks.
 - All calls of a core share one connection, many on their way at once.
 - A limit in time for every call, and a token that stops it.
@@ -28,8 +29,8 @@ API: `vtr/memcached/cache.hpp` (`cache`), `vtr/memcached/found.hpp` (`found`,
 below it `vtr/memcached/wire.hpp`.
 
 Examples: `examples/primes.cpp` (an answer that is remembered), `examples/prices.cpp` (the
-truth changes), `examples/sessions.cpp` (who is signed in), `examples/sessions_test.cpp`
-(testing such a program).
+truth changes), `examples/sessions.cpp` (who is signed in), `examples/accounts.cpp` (the
+same with a database behind it), `examples/sessions_test.cpp` (testing such a program).
 
 Standards: memcached's `doc/protocol.txt`, version 1.6, "Meta Commands".
 
@@ -63,6 +64,8 @@ the key. The value stays until the call has been awaited; a `std::string` made o
 does not compile as one. What `get` and `find` give owns the block in which the value
 came, and may outlive the cache. What `get` gave to be filled can go as soon as `fill` was
 called, and is good at the cache that gave it: another one ends the program with a line.
+When it goes unused, a command tells the server, for which nobody waits; it stays on its
+cache's core, and is nothing any more once that connection has ended or the cache is gone.
 
 A call that is stopped, comes too late or is destroyed leaves its command on the
 connection, where the answer is read and dropped. Once an answer is late and nothing at
@@ -71,9 +74,9 @@ until the server says something. The connection ends a second after its first an
 late, and one that does not open after five.
 
 Each connection begins with a command of its own, whose answer shows that a memcached is
-there. Until a server that was away has given it, nobody waits. A server that hung up
-after it had answered a call is asked again at once, as one that was started again; any
-other is left alone for a second.
+there. Until a server that was away has given it, nobody waits but `remove_surely`. A
+server that hung up after it had answered a call is asked again at once, as one that was
+started again; any other is left alone for a second.
 
 A connection is read and written by a coroutine that the cache lets go
 (`vtr::start_detached`); a program starts nothing for it. It holds nothing of the cache's,
@@ -112,8 +115,9 @@ room, and the place of one to be filled for 10 seconds.
 
 How many calls wait at once is not limited here: each is a coroutine of the program's.
 What waits to be sent is a copy of what they gave. A `fill` is not taken while a write has
-been under way for a quarter of `within`, so of values there is never more than what was
-given in that time, and as much again on its way.
+been under way for a quarter of `within`, nor while more than `largest_value` and 64 KiB
+wait: so of values there are never more than two of the largest, and as much again on its
+way.
 
 All memory is the default pool's. A call takes one frame, 250 bytes of it the key; its
 command and value go into the connection's buffer, and a place of 24 bytes into its list.
@@ -132,8 +136,11 @@ the values found; so a small value that is kept keeps 16 KiB.
 - **After an outage old values can be there again.** A program that could not remove an
   entry while the server was away finds the old one when it is back, if it was not started
   anew. What must be true is kept in a database, and here a copy.
-- **A `get` of what is not there leaves a place with the server,** for 10 seconds. For
-  keys that strangers make up, such as the number of a session, use `find`.
+- **What was read behind a `find` must not be filled in.** With a `find`, the database,
+  and then a `get` and its `fill`, a session that ended meanwhile is good again. Where
+  there is something to fill in, ask with `get` first.
+- **With the cache alone, a server that is away signs everybody out.** So does one that is
+  started again. Sessions that must not end so are kept in a database, with copies here.
 - **Another program's plain `set` ends the promise.** What it writes behind a removal is
   found. All that write to these keys have to fill by token.
 - **Texts look into their value.** `std::string_view name = price.text()` is good while
@@ -146,17 +153,19 @@ the values found; so a small value that is kept keeps 16 KiB.
 - Several servers behind one cache: each needs a `cache` of its own, and the program says
   which key goes where.
 - To wait for the one who fills: all who ask meanwhile have a miss.
-- Counters, `append`, `touch`, flags and compression.
+- A longer time for what is there already: a session ends when its time is over, however
+  often its visitor comes, and is not prolonged by each visit.
+- Counters, `append`, flags and compression.
 - memcached before version 1.6, the binary protocol, UDP and Unix domain sockets.
 
 ## Verification
 
 - `memcached_wire_test` (11 cases): commands, and answers at every cut against a second,
   plain reader (`tests/plain_reader.hpp`).
-- `memcached_cache_test` (23 cases): the calls, who may fill, and what ends the program.
+- `memcached_cache_test` (26 cases): the calls, who may fill, and what ends the program.
 - `memcached_orders_test` (2 cases): every order in which programs ask, read, change,
   remove and fill, with the server standing still for each stretch of it.
-- `memcached_trouble_test` (24 cases): a server that is away, silent, slow, full, started
+- `memcached_trouble_test` (28 cases): a server that is away, silent, slow, full, started
   again or no memcached; late answers, and callers that leave.
 - `memcached_cores_test` (2 cases), `memcached_memory_test` (2 cases): a cache for each
   core; each allocation refused in turn.

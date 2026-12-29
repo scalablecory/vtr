@@ -128,8 +128,21 @@ task<std::string> places(memcached::cache& at) {
     co_return "the one who may could not fill";
   if (co_await at.fill(third, "again", 1_min))
     co_return "a place was filled twice";
-  const auto got = co_await at.get("p");
-  co_return got&& got.text() == "new" ? "good" : "something else is there";
+  // One that goes unused is the next one's, and takes nothing of another's away.
+  std::optional unused(co_await at.get("q"));
+  unused.reset();
+  if (const auto next = co_await at.get("q"); !co_await at.fill(next, "new", 1_min))
+    co_return "a place was not given back";
+  unused.emplace(co_await at.get("r"));
+  if (!co_await puts(at, "r", "new", 1_min))
+    co_return "a removed place could not be filled";
+  unused.reset();
+  for (const std::string_view key : {"p", "q", "r"}) {
+    const auto got = co_await at.get(key);
+    if (!got || got.text() != "new")
+      co_return "something else is there";
+  }
+  co_return "good";
 }
 
 // Returns when the program stands still, or is no more.

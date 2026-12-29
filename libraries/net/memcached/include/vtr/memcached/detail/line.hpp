@@ -11,8 +11,9 @@
 // What a line holds has these bounds. A call waits for `within`. Once the server owes an answer
 // for that long, and said nothing for that long, the line is quiet: the keeper sends nothing more
 // on it. When the first answer is late by `patience` as well, the line ends. A fill is not taken
-// while a write has been under way for a quarter of `within`. So of values there is never more
-// here than what callers gave in that time, and as much again on its way.
+// while a write has been under way for a quarter of `within`, nor while more waits than one of the
+// largest values. So of values there are never more here than two of the largest, and as much again
+// on its way.
 #pragma once
 
 #include <array>
@@ -21,10 +22,12 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/memcached/detail/buffers.hpp>
 #include <vtr/memcached/error.hpp>
+#include <vtr/memcached/found.hpp>
 #include <vtr/memcached/wire.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
@@ -64,8 +67,8 @@ public:
   auto wait(io::cancel_token stop) noexcept { return over_.wait(stop); }
   // What the server said; `more` when it said nothing in time.
   [[nodiscard]] answer::kind said() const noexcept { return said_; }
-  held_bytes value;        // of a get
-  std::uint64_t token = 0; // of a get: the place's
+  held_bytes value;            // of a get
+  open_place* place = nullptr; // where a get wants its place put, if it is given one
 
 private:
   friend class line;
@@ -117,13 +120,18 @@ public:
   [[nodiscard]] bool is_busy() const noexcept { return owes_.size() > (proven_ ? 0U : 1U); }
   // Whoever asks now would wait in vain, most likely.
   [[nodiscard]] bool is_quiet() noexcept;
-  // What is being written does not get away.
+  // It takes no value now: what is being written does not get away, or more waits already than one
+  // of the largest values.
   [[nodiscard]] bool is_stuck() const noexcept;
+  [[nodiscard]] const keeper* of() const noexcept { return of_; }
   // Puts a command behind the others; `value` belongs to a fill. `who` waits for the answer;
   // null: nobody does. False without memory: then nothing has changed.
   bool send(command what, std::span<const std::byte> value, call* who) noexcept;
   // Its caller goes.
   void leave(call& who) noexcept;
+  // The server is told that nobody fills this place, and nobody waits for its answer. It ends
+  // that place alone: another one under the same key, or a value, has another token.
+  void give_back(std::string_view key, std::uint64_t token) noexcept;
 
 private:
   // What the server owes.
@@ -161,9 +169,10 @@ private:
   time::instant writes_; // when the write that is under way began
   watch watch_;          // set while anything is owed: see look()
 
-  growing_ring<owed> owes_; // in the order in which the answers come
-  std::uint32_t first_ = 0; // the number of its first
-  std::size_t late_ = 0;    // of them, the first ones, for which nobody waits any more
+  intrusive_list<open_place> places_; // that were given on it, and are neither used nor given back
+  growing_ring<owed> owes_;           // in the order in which the answers come
+  std::uint32_t first_ = 0;           // the number of its first
+  std::size_t late_ = 0;              // of them, the first ones, for which nobody waits any more
   receive_buffer in_;
   std::uint64_t skips_ = 0; // bytes of a value that is too large
   std::size_t wants_ = 0;   // the size of the answer that has begun, when it is known

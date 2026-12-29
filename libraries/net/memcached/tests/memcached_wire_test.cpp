@@ -52,6 +52,7 @@ TEST_CASE("memcached: a command is one line with its key and its number") {
   CHECK_EQ(head_of({.what = get, .key = "a", .number = 7}), "mg a k v O7\r\n");
   CHECK_EQ(head_of({.what = get, .key = "a", .number = 7, .seconds = 10}), "mg a k v c N10 O7\r\n");
   CHECK_EQ(head_of({.what = remove, .key = "a", .number = 0xffff'ffff}), "md a O4294967295\r\n");
+  CHECK_EQ(head_of({.what = give_back, .key = "a", .number = 7, .token = 5}), "md a C5 O7\r\n");
   CHECK_EQ(head_of({.what = alive}), "mn\r\n");
   CHECK_EQ(
       head_of(
