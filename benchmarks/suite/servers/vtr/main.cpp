@@ -1,10 +1,11 @@
-// The shop of benchmarks/suite/contract.md on vtr, on one core:
+// The shop of benchmarks/suite/contract.md on vtr, on every core that it is started with:
 //   shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211
 #include <charconv>
+#include <optional>
 #include <print>
 #include <span>
 #include <string_view>
-#include <vtr/net/system_network.hpp>
+#include <vtr/net/system_cores.hpp>
 
 #include "shop.hpp"
 
@@ -15,7 +16,9 @@ constexpr std::string_view usage =
     "     [--connections COUNT]     to PostgreSQL at most (100)\n"
     "     [--listen-tls ADDRESS:PORT --certificate FILE --key FILE]     PEM files";
 
-bool read(shop::options& out, std::span<char* const> words) {
+// Nothing when the words are not of this usage.
+std::optional<shop::options> read(std::span<char* const> words) {
+  shop::options out;
   for (; words.size() >= 2; words = words.subspan(2)) {
     const std::string_view name = words[0], value = words[1];
     if (name == "--listen") {
@@ -34,25 +37,29 @@ bool read(shop::options& out, std::span<char* const> words) {
       const auto [end, wrong] =
           std::from_chars(value.data(), value.data() + value.size(), out.servers.connections);
       if (wrong != std::errc{} || end != value.data() + value.size())
-        return false;
+        return {};
     } else {
-      return false;
+      return {};
     }
   }
   const bool secure = !out.certificate.empty() && !out.key.empty();
-  return words.empty() && !out.listen.empty() && !out.servers.postgres.empty() &&
-         !out.servers.memcached.empty() && secure == !out.listen_tls.empty();
+  if (!words.empty() || out.listen.empty() || out.servers.postgres.empty() ||
+      out.servers.memcached.empty() || secure == out.listen_tls.empty())
+    return {};
+  return out;
 }
 
 } // namespace
 
 int main(int argc, char** argv) try {
-  shop::options asked;
-  if (!read(asked, std::span(argv, static_cast<std::size_t>(argc)).subspan(1))) {
+  const auto asked = read(std::span(argv, static_cast<std::size_t>(argc)).subspan(1));
+  if (!asked) {
     std::println(stderr, "{}", usage);
     return 2;
   }
-  vtr::net::run([&](auto& net) { return shop::serve(net, asked); });
+  shop::post_office others;
+  vtr::net::run_on_every_core([](auto& net, auto&... all) { return shop::serve(net, all...); },
+                              vtr::net::one_each<shop::services>(asked->servers), others, *asked);
 } catch (const vtr::failure& e) {
   std::println(stderr, "{}", e.what());
   return 1;

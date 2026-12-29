@@ -135,6 +135,14 @@ struct order {
 struct connection_counters {
   std::uint64_t open, behind, waited, waited_ns;
   static constexpr auto json = json::members();
+
+  connection_counters& operator+=(const connection_counters& more) {
+    open += more.open;
+    behind += more.behind;
+    waited += more.waited;
+    waited_ns += more.waited_ns;
+    return *this;
+  }
 };
 struct counters {
   connection_counters postgres, memcached;

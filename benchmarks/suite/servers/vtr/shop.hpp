@@ -1,4 +1,8 @@
-// The whole shop on a network: at one address, or at a second one by TLS too.
+// The whole shop, a program for every core: at one address, or at a second one by TLS too.
+//
+//   shop::post_office others;
+//   net::run_on_every_core([](auto& net, auto&... all) { return shop::serve(net, all...); },
+//                          net::one_each<shop::services>(asked.servers), others, asked);
 #pragma once
 
 #include <string_view>
@@ -20,25 +24,25 @@ struct options {
   places servers;
 };
 
-// Serves until `stop`, or until Ctrl-C.
+// Serves on this core until Ctrl-C. `with` is the core's own, `others` and `asked` are for all.
 template <class Network>
-task<void> serve(Network& net, const options& asked, io::cancel_token stop = {}) {
+task<void> serve(Network& net, services& with, post_office& others, const options& asked) {
   static constexpr answers says;
-  services with(net, asked.servers);
-  if (asked.listen_tls.empty()) {
-    co_await web::serve<api>(net, with, says, web::at{asked.listen}, stop);
-    co_return;
-  }
-  co_await exec::when_any(
-      stop,
-      [&](io::cancel_token end) {
-        return web::serve<api>(net, with, says, web::at{asked.listen}, end);
-      },
-      [&](io::cancel_token end) {
-        return web::serve<api>(
-            net, with, says, web::at{asked.listen_tls},
-            web::https{.credentials = web::from_files(asked.certificate, asked.key)}, end);
-      });
+  const auto counting = [&](io::cancel_token end) {
+    return with.counting.answer(others, [&with] { return with.counted(); }, end);
+  };
+  const auto plain = [&](io::cancel_token end) {
+    return web::serve<api>(net, with, others, says, web::at{asked.listen}, end);
+  };
+  const auto secure = [&](io::cancel_token end) {
+    return web::serve<api>(net, with, others, says, web::at{asked.listen_tls},
+                           web::https{.credentials = web::from_files(asked.certificate, asked.key)},
+                           end);
+  };
+  if (asked.listen_tls.empty())
+    co_await exec::when_any(counting, plain);
+  else
+    co_await exec::when_any(counting, plain, secure);
 }
 
 } // namespace shop

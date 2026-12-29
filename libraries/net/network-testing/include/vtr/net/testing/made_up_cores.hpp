@@ -85,6 +85,8 @@ public:
   }
   bool poll() noexcept { return machine_->poll(); }
   void wait(time::instant deadline) noexcept { machine_->wait(deadline); }
+  // For a sync::mailbox of the core, to which the others send.
+  friend sim::doorbell doorbell_for(made_up_core& net) { return doorbell_for(*net.machine_); }
 
 private:
   made_up_network* machine_;
