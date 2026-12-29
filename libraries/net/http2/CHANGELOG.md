@@ -4,6 +4,41 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: a connection that got no memory for a later frame ended while its handlers still
+  ran on what it held. They are stopped and awaited now, and the client's connection
+  closes at once. A streamed response whose end got no frame ended the program; it is a
+  503, or its stream is reset.
+- `server_config::head_timeout` (none by default): the time for the client's preface, a
+  field block to its last CONTINUATION, and each frame but DATA. New hazard: "No deadline
+  for a head unless one is configured".
+- The handlers of streams that a client has reset count to the limit on its streams until
+  they have ended. A client that resets streams and opens others at once waits for that,
+  100 ms at most, before it is refused: `connection::hold_new_streams` leaves the new ones
+  unread. New hazard: "Handlers that do not listen to their stop hold up their client".
+- Fix: a HEAD whose head got no memory was answered 503 with content.
+- For these four changes and the refusal bodies below, hello_web's functions have 3,201
+  bytes more on x86-64 and 3,149 on AArch64. It is the price of not ending the program
+  when memory is short, of a deadline for a head, and of new streams that wait for a
+  handler's end. On x86-64 the largest parts are that wait (`wait_room` and
+  `hold_for_room`, +903), `may_begin` (+810), the head's deadline in `read_more` (+527),
+  `connection::request_headers` (+281) and a stream's place (`new_ctx`, +249).
+- Usage guide: its server sets `head_timeout`.
+- A handler with `refusal_response` (`http::refusing_handler`) writes the body of the
+  server's own refusals over HTTP/2 too: 408, 413, 431, 500 and 503. For that and the
+  announced limit below hello_web has 256 bytes more on x86-64: a head that is refused for
+  its length is read as far as its method, for whose sake HEAD gets no body.
+- Usage guide unchanged: a router over `web/refusals.hpp` does it for a program.
+- `config::max_concurrent_streams` limits the streams of a connection below the places of
+  its storage, and is announced; `connection::stream_limit()` says what is.
+- Usage guide unchanged: its servers take as many requests as there are places.
+- A handler with a member type `for_one` has an object of that type for each request, made
+  in the stream's slot and gone with it (`http2::handler_for_each`). A handler without one
+  is served as before.
+- Usage guide unchanged: its handlers keep nothing for a single request.
+- `server_connection::run(ending, cut)`: at `ending` GOAWAY, no new stream, and the
+  streaming handlers stopped; the awaited ones go on until `cut`. `run(stop)` does what it
+  did.
+- Usage guide unchanged: its servers end with one signal, through `serve`.
 - HPACK's `find_static` compares the names of the right length, not all 61. What it finds
   is the same.
 - Usage guide unchanged: no call and no octet differs.

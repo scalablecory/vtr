@@ -64,28 +64,7 @@ profile of the same load.
 
 ## What stands on 2026-12-28
 
-Read in the source; nothing was built or run for it. "One" is a server on one core.
-
-| | HTTP/1.1 | HTTP/2 | HTTP/3 | Every core |
-|---|---|---|---|---|
-| Linux | one: `web::serve`, `web-host` | one: `web-host` | one: `web-host` | HTTP/1.1 alone, in `examples/multicore-http` on `http::serve`: one executor and one `SO_REUSEPORT` listener for each core. No framework, no TLS |
-| Windows | one: `web::serve` over `iocp` | no server; the layers pass their tests over `iocp` | no server; QUIC alone serves over `iocp` | nothing |
-| Hyper-V, no OS | one: `web::serve` on `hyperv-board`, and hello-web | one: hello-web | one: hello-web | nothing serves. The cores start there, each with its timer and doorbell (`hyperv_smp_demo`, four on the real host). `examples/multiqueue-http` serves on up to four cores, on virtio-net under QEMU |
-
-So one source file serves HTTP/1.1 on all three today, on one core, by `web::serve`. The
-largest gap is every core, and it is different work on each:
-
-| Where | What is missing | Whose files | The smallest honest way |
-|---|---|---|---|
-| all | a call that starts a program on each core | `network`, `net-linux`, `net-windows` (the PC's) | a function beside `net::run`, each core with its own network, table and clients |
-| Linux, TCP | `net-linux`'s `listen` does not pass `reuse_port` on | `net-linux` (the PC's); `uring` has it | pass it on |
-| Linux, UDP | `uring::udp_options` has no `reuse_port` | `uring` (the Linux lead's) | a question under the claim: one field, as TCP has it |
-| Windows, TCP | "a port belongs to one thread": an accepted socket joins its listener's port | `iocp` (the PC's) | the accepted socket is joined to the port of the core that it is handed to, in turn, over `mpsc_ring` and `iocp::doorbell` |
-| Windows, UDP | no two sockets on one port | `iocp` (the PC's) | `SIO_CPU_AFFINITY`. First an experiment: whether it divides loopback traffic at all is not known. Else one core receives and hands on |
-| Hyper-V | one adapter, one channel, one core; `net::machine` belongs to one core | `hyperv`, `hyperv-board`, `net-config` (the PC's) | first `multiqueue-http`'s way: the channel's core hands each frame to its owner. Then NetVSC's subchannels, one for each core, the host dividing the flows |
-| Hyper-V | at most 16 cores in an image (`VTR_MAX_CORES`), 8 processors and 4 GiB in the installed runner | `cmake/`, `tools/hyperv` | the first is a number; the second needs the owner |
-| all, HTTP/2 and HTTP/3 | `web::serve` has neither | `web-server` (the PC's), on `http2`, `http3`, `quic` as they are | two options, `web::h2` and `web::h3`, named as `web-host`'s |
-| HTTP/3 with many connections | `http3::server` looks through all connections in each turn; the QUIC endpoint no longer does (decision 0287) | `http3` | [phase 16](phase-16-performance-loop.md), item 1 |
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What is never claimed from one machine
 
@@ -222,7 +201,8 @@ In benchmarks/suite/load: a program in C++ over `net::network`, one thread and o
 for each core. For the owner: point it at any server and read the table.
 
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
-      item 12), in WSL and on Windows, each with a test:
+      item 12), in WSL and on Windows, each with a test
+      ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
   - [ ] started from a shell that is bound to some threads, nothing runs on others, and on
         Windows on no more than as many;
   - [ ] server, tool and databases are on threads of their own, and where they cannot be
@@ -455,13 +435,12 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 4. The shop on vtr, on one core
 
-*1 done: [in full](done/phase-12r-benchmark-suite.md).*
+*2 done: [in full](done/phase-12r-benchmark-suite.md).*
 
 - [ ] benchmarks/suite/servers/vtr, one source for Linux and Windows over HTTP/1.1,
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
-- [x] One command measures the three servers and makes the page above.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.
@@ -476,7 +455,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] One address of the machine and a port (`web::at`, `web_server_at_test`).
   - [x] How many statements wait behind others (`database_stats::behind`,
         `postgres_care_test`).
-  - [ ] Over HTTP/2 and HTTP/3 what the server refuses itself has no body.
+  - [x] Over HTTP/2 what the server refuses itself has a body (`http2_refusal_test`).
+    - [ ] Over HTTP/3 it has none.
   - [x] A server given by its address needs no resolver (`network_test`).
     - [ ] `tls-connect` (`reach`) and `web-client` (`reach_by_own_names`) still make one.
 
@@ -512,36 +492,30 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
   - [x] web::serve on it, with HTTP/1.1 and HTTPS, on Linux: (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] One server after another at the same port in one run, as a set-up page before
-          the real one: a core that comes back early joins the server that others still
-          have, or `serve` throws. Proposal: the n-th `serve` at an address on one core
-          belongs to the n-th on the others. One core's end as the end of all was built
-          without that and taken out (decision 0289 item 19).
+    - [ ] One server after another at the same port in one run ([the case and a
+          proposal](adhoc/phase-12r-details.md#one-server-after-another-at-one-port)).
     - [ ] The name of `web::found_as` goes with the core that has it when that core alone
           ends its server; a line says so. Another core could take it, and until then the
           page for a foreign name could lead to an address.
     - [ ] A port that is closed keeps its memory until the run ends, about 54 KiB for each
           time that all cores close and open it again (85 MiB after 1,500).
-    - [ ] What the reader did not reach: https under load on several cores,
-          `web::found_as` with real threads, memory that runs out while it serves, more
-          than 8 cores (`net_linux_cores_test` and `net_windows_cores_test` ran on 8 by
-          hand, 2026-12-29).
-    - [ ] Its numbers, in the quiet run. A first look on a busy machine (load average 10 to
-          17, linux-clang, a page that computes for some 40 us, the load tool on a fourth
-          thread): two cores answered 1.94 and 1.97 times as many requests as one. Three
-          had too little of the machine to say; a request cost 41 us of CPU time on one,
-          two and three.
-    - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
+    - [ ] [What was not tried](adhoc/phase-12r-details.md#not-tried-on-every-core): four
+          things on Linux, and four on Windows.
+    - [x] Its numbers on up to 4 processors, on a quiet machine: 3.91 times as many
+          answers on four, for a page that computes (`web-server`'s README).
+      - [ ] A page that costs its handler nothing was answered 2.44 times as often on two
+            processors as on one. More than twice is not explained. First suspects, for
+            the next quiet window: the warm-up, or a load tool on the server's first
+            processor.
+      - [ ] More than 4 processors (the owner's word), and Windows.
+    - [x] A thread is not bound to its processor: bound ones were as fast (decision 0289,
+          item 13 and the numbers in its Evidence).
   - [x] Windows: net::run_on_every_core there, with one accepting thread by the same code as on Linux... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] Not tried, for want of the machine: more than 64 processors, which Windows puts
-          into groups. `net::usable_cores` follows its documents there.
-    - [ ] Not tried: Ctrl-C while connections are dealt out, https while cores end or fail,
-          a job that allows some processor groups only.
     - [ ] Its numbers, in the quiet run: what a new connection costs the accepting thread.
           It calls Windows four times for each: the accept, two for what the socket has of
           its listener, and one that finds nobody.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
-- [ ] The quiet run, with the owner's word for more than 8 cores: the four questions that
+- [ ] The quiet run, with the owner's word for more than 8 cores: the three questions that
       decision 0289 lists as open. [Which processors, and how many
       minutes](adhoc/phase-12r-details.md#who-gets-which-processors).
 - [ ] While developing: the server on 2 threads, the tool and the databases on 1 each,
@@ -553,6 +527,14 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] `web::h2` and `web::h3` for `web::serve`, on every core, and the shop with both; the
       other two servers have both.
+  - [x] `web::h2`: over https, and without it for a client that begins with HTTP/2's own
+        words, on every core (decision 0289 items 23 to 26; `web_server_h2_test`).
+    - [ ] A quiet connection of HTTP/2 holds some 110 KiB, so 10,000 of them a gigabyte.
+          `http2`'s storage on demand is work that has begun elsewhere (phase 16, R1). It
+          opens the connection's loop: one function for its next deadline then.
+    - [ ] Its numbers, on a quiet machine, and of how many connections at once.
+  - [ ] `web::h3`: a socket for each core at one port.
+  - [ ] The shop with both.
 - [ ] The three versions on one page for each server.
 
 ### 9. The rest of the two clients

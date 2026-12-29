@@ -59,6 +59,13 @@
   writes in its working directory): one reached main's merge from `speed`
   (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
   under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
+- [ ] **H65.** For the benchmark suite: a lock for its databases; `built.py` prints the
+  lines that `judged.json` needs, or a commit check says when a server's sources and its
+  judgement have come apart; `servers/build.py aspnet` without Windows (the Linux lead
+  can't follow `plan/briefs/linux-baseline.md` otherwise); `suite.py` runs one server
+  twice, as its own control; `conformance.py --times N`, which counts passed, failed and
+  no verdict; the sweep's decision as a function, with a simulation of its errors. (12r
+  load tool and servers self-reviews, 2026-12-29.)
 - [ ] **H63.** `ab_headers.py REV PROGRAM.cpp`: a header library before and after a change, by
   its output, its object file, its compile time and its instructions. Five commands by hand
   for the theme engine's template. (From the 12o theme-studio-two self-review, 2026-12-24.)

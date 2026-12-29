@@ -23,7 +23,9 @@
 // Forgiven: a packet that ends the connection does not come again. When rings were short, a
 // frame before the one that broke the rule may have been skipped, so from there on only the
 // states and the reasons are compared, and that no ring is left. If that packet did lack a
-// ring, the skipped frame can have broken a rule too, and the reasons' codes may differ.
+// ring, the skipped frame can have broken a rule too, and the reasons' codes may differ. The
+// same when the skipped frame breaks it as it comes again: what stood behind it in the packet
+// (a RESET_STREAM) has counted then, and not in the other pair.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -317,6 +319,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         lean.packet(client, ++number, octets);
         if (target.statistics().no_memory != refused + 1)
           differs("no ring though all are free");
+        if (went_on && target.state() != conn_state::established)
+          ended[client] = skipped[client] = true;
         leave_few(client);
       }
       fixed.packet(client, number++, octets);

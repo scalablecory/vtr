@@ -98,35 +98,69 @@ struct serving {
   io::cancel_source gone;   // requested when the last connection has gone after `ending`
 };
 
-// One connection: whether a request is under way on it, from its first byte until its answer is
-// written. At the server's end one without a request is closed, and one with a request
-// answers it first.
-class visit : io::cancel_registration {
+// One request, from its first byte until its answer is written, or its place for the next one:
+// what of it the server counts. Whoever has it calls answered() at the end.
+class asking {
 public:
-  explicit visit(serving& all) noexcept;
-  ~visit();
+  explicit asking(serving& of) noexcept : all(&of) {}
+  asking(const asking&) = delete;
+  asking& operator=(const asking&) = delete;
 
   // Whether this request is served, and counts it then.
   const refusal* admit(const http::request_head& head) noexcept;
   // The same, before it is known how: counts nothing.
   [[nodiscard]] const refusal* refuses(const http::request_head& head) const noexcept;
-  // Its handler sends a stream, which has no end of its own: the server's end is the stream's.
+  // Its handler sends a stream, which has no end of its own.
   void streams() noexcept;
   // A part of a request has come.
   void begins() noexcept;
   void answered() noexcept;
 
-  // http's token for the connection: it cuts what is being sent.
-  io::linked_cancel_source hard;
   serving* all;
-  bool asked = false;    // a request is under way
+  bool asked = false; // a request is under way
+
+protected:
+  ~asking() = default;
+  bool counted_ = false; // in serving::running
+  bool streams_ = false; // in serving::streaming
+};
+
+// One connection of HTTP/1.1, which has one request at a time. At the server's end one without a
+// request is closed, and one with a request answers it first.
+class visit : io::cancel_registration, public asking {
+public:
+  explicit visit(serving& all) noexcept;
+  ~visit();
+
+  // As asking::streams: the server's end is the stream's, and so the connection's.
+  void streams() noexcept;
+
   bool closing = false;  // nothing more is written
   bool cut_idle = false; // the end came while no request was under way
+  // http's token for the connection: it cuts what is being sent.
+  io::linked_cancel_source hard;
 
 private:
   static void ends(io::cancel_registration* self) noexcept;
-  bool counted_ = false; // in serving::running
-  bool streams_ = false;
+};
+
+// What the handlers of a connection hold for the request that they serve: its `visit`. Where a
+// connection has many requests at once, the function that they call names it (`serves`), so that
+// the handlers have no parameter for it, and keep their names.
+template <class Hears>
+struct request_of {
+  using type = visit;
+};
+template <class Hears>
+  requires requires { typename Hears::serves; }
+struct request_of<Hears> {
+  using type = typename Hears::serves;
+};
+
+// Such a function, of a lambda.
+template <class Lambda>
+struct for_each_request : Lambda {
+  using serves = asking;
 };
 
 // A connection's reads: between two requests the server's end ends them too. `Make` returns the

@@ -27,6 +27,7 @@
 #include <vtr/io/gather.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/io/slot_awaiter.hpp>
+#include <vtr/io/waiting.hpp>
 #include <vtr/sim/backend.hpp>
 #include <vtr/sim/stream.hpp>
 #include <vtr/sim/world.hpp>
@@ -110,6 +111,9 @@ datagram_end* bind_datagram(datagram_network& n, io::ipv4_endpoint ep);
 io::ipv4_endpoint datagram_local(const datagram_end* e) noexcept;
 // Unbinds `e` and ends its pending receives with closed; null afterwards.
 void close_datagram(io_backend* b, datagram_end*& e) noexcept;
+// What waits at `e` (datagram_socket::receive_waiting); none when it is null or closed.
+std::size_t take_waiting(datagram_end* e,
+                         std::span<io::waiting_datagram<io::ipv4_endpoint>> into) noexcept;
 } // namespace detail
 
 // A simulated UDP socket: io::datagram_socket, its failures thrown (decision 0096). Sends
@@ -154,6 +158,10 @@ public:
   io::slot_awaiter<send_ops> send_to(vtr::lease buffer, io::ipv4_endpoint to,
                                      io::cancel_token token = {}) {
     return {*b_, std::move(buffer), {e_, to}, token};
+  }
+  // What has already come (io::waiting_datagram_socket).
+  std::size_t receive_waiting(std::span<io::waiting_datagram<endpoint_type>> into) noexcept {
+    return detail::take_waiting(e_, into);
   }
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept {
     return detail::datagram_local(e_);
@@ -276,6 +284,7 @@ public:
 
 static_assert(io::datagram_socket<datagram_socket>);
 static_assert(io::datagram_socket<legacy::datagram_socket>);
+static_assert(io::waiting_datagram_socket<datagram_socket>);
 static_assert(io::packet_device<packet_port>);
 static_assert(io::blocking_event_source<world>);
 

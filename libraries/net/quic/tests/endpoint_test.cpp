@@ -300,6 +300,7 @@ TEST_CASE("quic endpoint: a spoofed Initial cannot hold the only slot (Retry whe
   std::array<std::byte, 1500> reply{};
   const auto r = h.ep->receive(std::span(out.data(), d.size), addr(77, 1234), h.now, reply);
   REQUIRE(r.accepted);
+  h.now += endpoint::unproven_for;
   REQUIRE(h.start());
   const instant t0 = h.now;
   REQUIRE(h.run_until([&] { return h.client.handshake_confirmed(); }, time::seconds(5)));
@@ -379,6 +380,7 @@ TEST_CASE("quic endpoint: a validated client takes the slot of the oldest unprov
   const connection* const next = r.ep->receive(d, addr(12, 1), r.now, reply).conn;
   REQUIRE(oldest != nullptr);
   REQUIRE(next != nullptr);
+  r.now += endpoint::unproven_for;
   const auto took = come_with_token(r, third, addr(13, 1));
   REQUIRE(took.accepted);
   CHECK(took.conn == oldest);
@@ -386,6 +388,43 @@ TEST_CASE("quic endpoint: a validated client takes the slot of the oldest unprov
   REQUIRE(after.accepted);
   CHECK(after.conn == next);
   CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: a handshake a round trip old is not taken for a forged one, and who "
+          "wanted its slot comes again") {
+  for (const bool memory : {false, true}) { // what is short: slots, or memory for a handshake
+    rig r(false, 16, 0, memory ? 1 : 2);
+    std::array<std::byte, 1500> reply{};
+    client_side forged(21), honest(22), real(23);
+    auto d = memory ? honest.first(r.now) : forged.first(r.now);
+    REQUIRE(r.ep->receive(d, addr(11, 1), r.now, reply).accepted);
+    connection* its = memory ? &r.c1 : nullptr;
+    r.now += time::milliseconds(1);
+    if (!memory) {
+      d = honest.first(r.now);
+      its = r.ep->receive(d, addr(12, 1), r.now, reply).conn;
+      REQUIRE(its != nullptr);
+    }
+    // All are young at the last instant before the time is up.
+    r.now += endpoint::unproven_for - time::milliseconds(2);
+    const auto early = come_with_token(r, real, addr(13, 1));
+    CHECK(early.conn == nullptr);
+    CHECK_EQ(early.reply, 0u); // not a refusal, which would end its attempt
+    CHECK_EQ(r.ep->statistics().put_off, 1u);
+    CHECK_EQ(r.ep->statistics().refused, 0u);
+    CHECK_EQ(r.ep->statistics().evicted, 0u);
+    CHECK(its->state() == conn_state::handshaking);
+    // Its client sends the Initial again by itself, and by then the forged one is old enough.
+    r.now = real.c.next_timeout();
+    real.c.on_timeout(r.now);
+    const auto again = real.c.send(real.out, r.now);
+    REQUIRE(again.size != 0);
+    const auto took =
+        r.ep->receive(std::span(real.out).first(again.size), addr(13, 1), r.now, reply);
+    CHECK(took.accepted);
+    CHECK_EQ(r.ep->statistics().evicted, 1u);
+    CHECK(r.ep->consistent());
+  }
 }
 
 TEST_CASE("quic endpoint: with slots free and no memory for a handshake the same rule holds") {
@@ -401,6 +440,7 @@ TEST_CASE("quic endpoint: with slots free and no memory for a handshake the same
   REQUIRE(parse_header(std::span(reply).first(asked.reply), 0, h) == header_status::ok);
   CHECK(h.type == packet_type::retry);
   CHECK_EQ(r.ep->in_use(), 1u);
+  r.now += endpoint::unproven_for;
   const auto took = come_with_token(r, real, addr(13, 1));
   REQUIRE(took.accepted);
   CHECK(took.conn->address_validated());
@@ -486,6 +526,7 @@ TEST_CASE("quic endpoint: a handshake that has had a Handshake packet, though no
   CHECK(r.ep->consistent());
   d = forged.first(r.now);
   REQUIRE(r.ep->receive(d, addr(12, 1), r.now, reply).accepted);
+  r.now += endpoint::unproven_for;
   const auto took = come_with_token(r, third, addr(13, 1));
   REQUIRE(took.accepted);
   CHECK(took.conn == &r.c2);

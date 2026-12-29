@@ -401,6 +401,7 @@ TEST_CASE("h2 server_config and client_config: valid refuses what the loops cann
   CHECK(!server_with([](auto& c) { c.read_timeout = duration{}; }));
   CHECK(!server_with([](auto& c) { c.write_timeout = duration{}; }));
   CHECK(!server_with([](auto& c) { c.linger = seconds(-1); }));
+  CHECK(!server_with([](auto& c) { c.head_timeout = seconds(-1); }));
   CHECK(!server_with([](auto& c) { c.accept_backoff = duration{}; }));
   CHECK(!server_with([](auto& c) { c.max_request_buffers = 0; }));
   CHECK(server_with([](auto& c) { c.linger = duration{}; })); // close without draining

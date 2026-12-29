@@ -161,6 +161,106 @@ RIO stays the plan's later question; it changes a stream, not who gets it.
 
 ## 3. HTTP/3
 
+**The measure** (0289's Context has the owner's words of 2026-12-29; this is Claude's
+reading): one port, and nobody outside can tell which core answers, not even a client
+whose address changes. So the hop between cores below belongs to the first version, and
+does not come later.
+
+### What `web::h3` finds in `http3` and `quic` (read on 2026-12-29 at d701e87e1, no code yet)
+
+`web::serve<api>(net, it, web::https{}, web::h3{})`: HTTP/3 at the UDP port with the
+number of the TCP port, told to a browser by `Alt-Svc` in the answers of the other two
+versions. Without `web::https` it does not compile, for QUIC has TLS always.
+
+| `web::serve` needs | `http3` has | To do, and where |
+|---|---|---|
+| an object for each request (`for_one`) | one handler for all requests | `http3`: the same member type as in `http2`, the object in the request's record |
+| at `ending`: GOAWAY, event streams stop, others go on; at `cut`: they stop | `serve(ep, stop)`: GOAWAY, all go on until `drain_timeout`, then all are closed and stopped | `drain_timeout` is `times::last_answers`; missing is the streaming handlers' stop at once, else each end with an event stream open takes five seconds |
+| `answer_refusal` for its own refusals (413, 408, 431, 503) | a bare status | `http3`: `refusal_response`, as `http2` has it |
+| `limits::requests_per_connection` announced | `quic::config::max_streams_bidi`, with memory for each stream from the start | with `lean_connection_storage` a stream is a record, its ring comes when bytes do; the number that is announced is a limit nobody configured, and the guide names it |
+| `limits::connections` over TCP and QUIC together | the endpoint has a span of connections, fixed at its start | places that grow: an open question to the owner of `quic`. A client over the limit is refused with CONNECTION_REFUSED (RFC 9000 5.2.2), which is what a TCP client sees over https too: closed |
+| the certificate and the key of `web::https` | `quic::tls_server_session` takes the chain and the key | the same `own_identity` or `given_identity`; the chain has to fit in `handshake_memory()` |
+| a UDP socket at the port, on every core | `net.bind`-like calls for one socket | `SO_REUSEPORT` below |
+| the peer's address for the line on wrong passwords | `quic::connection` has it | a client may change it; the line takes the one at the request |
+
+| Who | What each sees when a part of it is missing |
+|---|---|
+| the UDP port is taken and the TCP port is not | the server does not start, and the line names UDP: a browser would be sent there by `Alt-Svc` |
+| UDP does not get through (a firewall) | browsers stay with HTTP/2; nothing to do |
+| a server restarts without `web::h3` | `Alt-Svc` lives in browsers for `ma` seconds: short (an hour), and the guide says it |
+
+### Who owns a connection
+
+The core whose socket got its first Initial, for its whole life. Nothing moves a
+connection. Its number is in each ID that the server gives out, so from the client's
+second flight on it does not matter what the system does with a datagram.
+
+| | Linux | Windows |
+|---|---|---|
+| the sockets | one for each core, `SO_REUSEPORT` | one for each processor of the machine, `SIO_CPU_AFFINITY`, dealt out to the cores: with 4 cores and 32 processors 8 each |
+| who gets a new client | the kernel's hash of both addresses and ports | the system's hash of the same, over all processors, not the one on which anybody runs (measured on loopback: 1,024 clients came as 256, 257, 256, 255) |
+| the same client again | the same socket, while no socket joins or leaves | the same |
+| a processor without a socket | cannot be | its share goes to the first socket (measured: 464 of 512 with sockets for 4 of 32). So there is one for each |
+| evenly? | as a hash is: see below | more evenly than chance, for clients of one machine whose ports follow each other (the same measurement). For others not known |
+| a core that joins or leaves | the kernel divides anew: clients in their first flight may change cores | the same, for the processors of that core |
+
+**How even is that?** Unlike TCP, no thread counts and gives a connection to the emptiest
+core. It would need a hop for each packet of nearly every connection. Worked out for a
+hash that is as good as chance, the fullest core over the mean (400 draws, their mean):
+
+| Connections | 2 cores | 4 | 8 | 16 |
+|---|---|---|---|---|
+| 64 | 1.1 | 1.3 | 1.5 | 2.0 |
+| 1,024 | 1.03 | 1.06 | 1.13 | 1.2 |
+| 10,000 | 1.01 | 1.02 | 1.04 | 1.07 |
+
+TCP on Linux measured the same: 1.75 to 2.0 and 1.25 on 16 cores. So with the benchmark's
+64 connections on 16 cores half of the machine is idle when the fullest core is full, if
+all clients ask equally much. On 2 cores it is a tenth.
+
+**The hard case** is another one: a new client whose core computes waits, while others
+sleep. 0289 took that away for TCP (one thread deals connections out); over HTTP/3 it
+stays, and 0289 names it as open.
+
+What others do (their sources and documents, read on 2026-12-29):
+
+| | Who gets a new connection | The same one when its address changes |
+|---|---|---|
+| MsQuic (Kestrel's) | the thread of the processor on which its packet came, so the system's hash. When that thread is overloaded the client is refused; to look for another is a TODO in its source | moves to the thread that gets the packets now, with new IDs |
+| nginx | the hash, with `reuseport`: a socket for each process | found only with `quic_bpf`, a filter in the kernel that reads the ID |
+| quinn (Tokio) | one socket and one task that reads it for all; each connection is a task that any thread may run | stays: nothing depends on the thread |
+
+So quinn is even and has one reader as its limit; the other two are as uneven as this.
+Kestrel's handlers run on .NET's pool, which spreads their work again. We have no pool
+behind it, so with few busy connections we lose more than Kestrel does.
+
+**What a person is told:** the README says "Over HTTP/3 the system chooses the core by a
+hash of the addresses. With thousands of connections that is even; with 64 on 16 cores the
+fullest has about twice its share, and the others wait for work." Beside it stand the
+numbers for UDP on both systems, from step 7.
+
+**What decides about a remedy:** each core counts the connections and the requests that it
+had over HTTP/3. At the end the server says the sum and the fullest core's in one line,
+when it had any on more than one core: "over HTTP/3: 64 connections on 4 cores, 22 of them
+on one; 130,211 requests, 44,118 of them on one". The suite reads that line and puts the
+fullest core beside each row of HTTP/3. If the rows show a loss, the remedy is the hop
+that is there already: a core that has more than its share, or computes, gives a first
+Initial on, and the owner's number in the ID does the rest. On Linux the owner can then
+open a socket that is connected to that client, and the kernel delivers without a hop, for
+a descriptor.
+
+**A client whose address or port changes**
+
+| When | Its next packets reach | What becomes of the connection |
+|---|---|---|
+| the hash gives the same core (1 of 4 with 4 cores) | the owner | goes on as on one core: PATH_CHALLENGE to the new address, then the switch (`paths.cpp`) |
+| the hash gives another core | that core, which reads the owner's number in the ID and copies the datagram over with the new address | the same: the owner sees the new address, challenges it and answers from its own socket, which has the same port. The client sees no difference. Each later packet from there takes the hop, an estimated few microseconds |
+| it changes back | the owner, without a hop | goes on |
+| it takes a new ID for the move, as 9.5 asks | as above: every ID names the owner | goes on |
+| before it has had a packet from us (its ID is still its own) | a core that knows nothing | an Initial begins a second connection there and the first ends by its handshake's timeout: the client's handshake goes on with whichever answers. 9 forbids clients that; a router can do it |
+| after a Retry | the core that the Retry's ID names, which alone can read the token | the token is for the old address, so it is dropped, and the client begins again: as on one core |
+| the server's own address changes, or the machine has several | the client's affair (`preferred_address` is not offered) | as on one core |
+
 ### Datagrams that reach a core without their connection
 
 **The problem.** Each core has a socket at the same port, and the system chooses the
@@ -177,22 +277,38 @@ with it.
    costs nothing new.
 2. A short header that ends in the reset token of a client at this address: that
    connection's (`reset_by`). Before step 3, since the ID of such a packet is random and
-   names another core by chance (15 of 256 with 16 cores).
-3. The ID is 8 bytes long and names another core, and it is no Initial without a token:
-   the datagram is copied to that core with the sender's address, and its bell rung. That
-   core treats it by steps 1, 2 and 4: one hop at most.
+   names another core by chance.
+3. The ID is 8 bytes long and names another core, whatever kind of packet it is: the
+   datagram is copied to that core with the sender's address, and its bell rung. That core
+   treats it by steps 1, 2 and 4: one hop at most. If that core's ring is closed (it has
+   not begun, or has left), an Initial goes on to step 4: a client that sends its first
+   packet again and again under one ID would else never connect. Anything else for a
+   closed ring is dropped. A ring that is full drops an Initial too.
 4. Otherwise as today: an Initial begins a connection here, and so on.
 
-**Why not Initials without a token.** A client draws its own first ID, which names another
-core by chance: 6% of all clients would have their connection there, and a hop for each
-packet for life. The price: a client whose port changes within its handshake is not found.
-9 forbids clients that; a router can do it, and then the client has to begin again.
+**No exception for Initials,** although a client draws its own first ID, which may name
+another core by chance: with 16 cores 15 of 65,536 clients, who then have their connection
+there and a hop for each packet. With an exception, a stranger who has seen a client's ID
+could begin a connection with it on another core. If the client later moved to that core's
+socket, step 1 would give its packets to the stranger's connection.
 
-**The name in the ID.** Byte 0 is the core's number XOR one byte of SipHash over the seven
-others, under a secret of the run. 5.1 forbids IDs that tell an observer that they belong
-together, so the number is never bare. A Retry's ID names its core too, since only that
-one can read the token. With one core the IDs stay random, and none of this is in the
-program.
+**The name in the ID.** Two bytes of the core's number and six random ones go through a
+permutation of all eight, under a secret of the run: four Feistel rounds over two halves
+of 32 bits, each with SipHash of the round and the other half. Who has a core's number
+gets it back the same way; an ID whose number is no core's names nobody. So:
+
+- 5.1 forbids IDs that tell an observer that they belong together: these look random.
+- A client that changes a bit of its own ID gets one that names a core by chance alone, 16
+  of 65,536 with 16 cores. (A number that is only masked could be flipped to its
+  neighbor's: the reader of this text found it.)
+- Two bytes and not one: any number of cores, and hardly an ID names one by chance. An ID
+  that a core has already is drawn again, as today.
+- It costs four SipHash for each ID that is made and for each datagram that is in nobody's
+  table here, and nothing for an ordinary one.
+
+A Retry's ID names its core too, since only that one can read the token. With one core the
+IDs stay random, and none of this is in the program. MsQuic has the number in two bytes
+too, in the clear (its `cid.h`).
 
 **The danger is the stateless reset** (10.3.2, 21.11). A core that does not know an ID
 must not answer with that ID's token while another core has the connection: a stranger who
@@ -200,54 +316,209 @@ repeats a client's packet from another port would end it. So:
 
 - A core sends a reset only for an ID that names itself or no core at all.
 - A datagram that found no room on its way is dropped and counted, never answered.
-- Each core has a static key of its own, so that a reset sent by the wrong core through a
-  fault has a token that the client does not know. The key is drawn at each start today;
-  one that outlives the program would have to be one for each core's number.
+- Each core has a static key of its own, for its Retry tokens and for resets of IDs that
+  name it. So a reset sent by the wrong core through a fault has a token that the client
+  does not know. The key is drawn at each start today; one that outlives the program would
+  have to be one for each core's number.
+- An ID that names nobody is answered with the token of one key for the whole run. With
+  the key of the core where it lands, one ID sent from many ports would show which ports
+  share a core.
+- The number of resets in 100 ms is one budget for all cores too, for the same reason: two
+  atomics, touched by nobody but who sends a reset.
 
 **Who can come, and what is lost**
 
 | What comes | Where it goes | What is lost |
 |---|---|---|
-| a new client's first flight in two datagrams (a post-quantum key alone is 1,184 bytes) | both to one core, as long as the system sends one address and port to one socket | nothing on Linux. Windows: see below |
-| the same while a core joins or leaves: Linux then divides anew | the halves may part | time: the client sends both again, now to one core. The lone half ends by `handshake_timeout` |
+| a new client's first flight in two datagrams (a post-quantum key alone is 1,184 bytes) | both to one core, as both systems send one address and port to one socket | nothing |
+| the same while a core joins or leaves: the system then divides anew | the halves may part | time: the client sends both again, now to one core. The lone half ends by `handshake_timeout` |
 | one for a core that has left | its ring is closed | nothing: its connections had ended. Dropped, counted |
+| a new client whose own ID names, by chance, a core that has not begun or has left | step 3: its connection begins where it is | nothing |
+| the stateless reset of a client that lost its state after it had moved | a core where nobody knows the token | the owner keeps the connection until its idle timeout. It is not copied to all cores: a stranger's short datagram would then cost each of them |
 | one for a core that computes | waits in the ring, as it would in the socket | nothing until the ring is full; then the newest, counted |
-| invented IDs, as many as the line carries | 15 of 256 name another core, with 16 | a copy and a ring of the bell for one in 17. Without the secret nobody can aim |
+| invented IDs, as many as the line carries | with 16 cores 15 of 65,536 name another core | a copy and a ring of the bell for those. Nobody can aim at a core, but for the one that his own connection is on |
 | a real client that repeats its own ID from many ports | to its connection's core | the ring of that core fills, and clients who moved to other sockets lose packets; the others do not |
 | a packet copied and sent on by a stranger | to its connection, by the ID | nothing new: 9.3.3 is the connection's affair |
 | another version, or no QUIC at all | steps 1 to 3 are not for it | nothing |
 
 **The way between.** Each core has one ring that all others write to: 256 datagrams of up
 to 1,500 bytes, copied, 384 KiB, made with `web::h3` on more than one core and never
-otherwise. A longer datagram is dropped: `limit_receive` has told clients the size. Nobody
-waits for room. The bell is the one that new connections ring. The answer leaves by the
-owner's own socket, which has the same port, so answers take no hop.
+otherwise. Clients are told the smaller of 1,500 and the pool's buffer size
+(`limit_receive`; the pools have 2,048 today): one that sends more would hang once it has
+moved. A longer datagram is dropped. Nobody waits for room. The bell is the one that new
+connections ring, and it is rung after the datagram is published. A writer that has a
+place and is stopped by the system before it publishes holds up what came behind it, as
+long as that lasts; nothing is lost by it but by a ring that fills. Each core counts what
+its ring had no room for. The answer leaves by the owner's own socket, which has the same
+port, so answers take no hop. Only the owner answers, and it counts the whole datagram for
+the limit of three times (8.1).
 
-**Sockets.** A core opens its socket when its server begins, and closes it when its last
-connection has ended. So no client waits at a socket of a core that never serves.
+**The ring empties into the driver's backlog** (`detail/backlog.hpp` on `quic-rings`,
+74619c03b), which `serve` fills from its socket already. So there is one place where
+datagrams wait long, and one order. Nothing goes by turns between two sources.
+
+- *When:* before each turn, which costs a look at one atomic when the ring is empty; and
+  at each look at the socket, first the socket and then the ring. What the two brought
+  within one look (100 µs) may stand in another order than it came. QUIC takes any order.
+- *Full:* at 8 MiB the ring is not emptied either. It fills, and the core that has a
+  datagram for it drops and counts. A stranger who fills the backlog delays everybody on
+  that core, those who moved there included, and nobody else.
+- *Its time:* each datagram carries the time at which the first core took it from its
+  socket. The backlog's head gets that field (8 bytes for each datagram that waits), since
+  a due timer is to wait for datagrams that came before it. All cores read one clock of
+  the system. A time that is later than the owner's own "now" counts as now.
+- *Passed on once:* the head also says that it was passed, so the owner passes it no
+  further.
+- *No frame:* passing on, emptying and ringing are plain functions over memory that is
+  there from the start. `serve` awaits what it awaits now, and the bell calls `end_wait`.
+  The test that refuses every block after the start runs with datagrams that are passed.
+- *It needs* a socket that hands out what waits (`io::waiting_datagram_socket`), which
+  Linux has and Windows does not yet: step 7 builds it there, with the sockets.
+
+**Sockets.** A core opens its socket when its server begins, so that no client waits at a
+socket of a core that never serves. At the stop it goes on, without connections of its
+own, until the last core has none: else what waits at its socket is lost, and its share
+goes to others (on Windows to the first socket). `serve` ends on all cores together.
 
 - **Linux:** `SO_REUSEPORT` on each, after one bind without it, so that a second program
-  at the port is refused. `uring::udp_options` gets the field; `uring` is the Linux
-  lead's. A filter in the kernel that chooses the socket by the ID was turned down: a
-  classic one cannot compute the keyed hash, and an extended one asks for rights that a
+  at the port is refused (measured). `uring::udp_options` gets the field; `uring` is the
+  Linux lead's. A filter in the kernel that chooses the socket by the ID was turned down:
+  a classic one cannot compute the keyed hash, and an extended one asks for rights that a
   program seldom has.
-- **Windows:** `SIO_CPU_AFFINITY` before the bind, a socket for each processor. Not known:
-  what it does on loopback, and who gets a processor's datagrams once its socket is
-  closed. If a client's datagrams follow the processor on which the client runs, they
-  change cores all the time and the halves of first flights part often.
+- **Windows:** `SIO_CPU_AFFINITY` before the bind, as MsQuic does it. The first core that
+  comes binds once without it and closes, so that a program which has the port is found.
+  One that comes later and uses the same call gets in, and Windows says nothing; another
+  vtr server is refused before that, at the TCP port of the same number. The driver
+  sees one socket, however many the core has (below).
+- **Not known, on both:** how a real network card divides (loopback alone was tried).
+  Nothing above rests on it but how even it is.
 
-**One experiment before the code, on Windows** (4 processors, 127.0.0.1): sockets with
-`SIO_CPU_AFFINITY` and a client whose thread moves between processors: which socket gets
-each datagram, and what follows when one closes. If they scatter, all cores share a table
-of fixed size, in which the first core to see a new client's ID writes its own number, and
-which Initials without a token ask. Without that need it is not built.
+**What several sockets on one core cost on Windows** (32 processors and 4 cores: 8 each).
+At each socket one receive waits, with a buffer of 1,500 bytes of its own. When it is
+complete it is the oldest datagram there; the rest is read without waiting, and the next
+receive begins. This is the design, to be measured at step 7:
+
+| | Cost |
+|---|---|
+| nothing comes | nothing wakes and nothing looks: a receive that waits takes no time. 32 handles and 48 KB of buffers for the machine, and what Windows keeps for a socket |
+| a datagram now and then | one wake and one call that begins the next receive, as with one socket; and a copy of the datagram out of the socket's own buffer |
+| one socket has everything | the driver's looks ask only the sockets that have given something since they were last found empty: that one. The seven others cost nothing. After the last datagram one call finds nothing |
+| all eight have something | each is asked in turn, 16 datagrams at a time, so that a loud one does not keep the others waiting. Each has the system's buffer for itself |
+| a socket that gets its first datagram while the driver works | is seen when `serve` next waits, after at most 16 datagrams of the backlog. Until then the system holds it |
+
+A program on all processors has one socket for each core.
+
+### Who waits for whom, between cores
+
+| Who | For whom | How long | Then |
+|---|---|---|---|
+| a core with a datagram for another | nobody | - | no room, or the other has left: dropped and counted, and the client sends again |
+| a datagram in the ring | the owner's loop | until its handlers suspend, as in its socket | into the backlog, behind what came before it |
+| an owner that sleeps | its bell | as for a new connection | the same order as in `dealing.hpp`: say that it sleeps, look once more, sleep |
+| a core that starts | the first one's key and certificate | as with https today: hears the stop | - |
+| a core that starts, no memory for its ring | nobody | - | the server throws `out_of_space`, as for its first buffers |
+| the last connection of a core at the stop | `drain_timeout` (`times::last_answers`) | 5 s | closed |
+| a core that has no connections any more, at the stop | the last core with one: its bell rings when the count of all reaches 0 | as the line above, and until a handler that listens to nothing has ended | it closes its socket, then its ring; what lies there is counted |
+
+### At the end: who is still there
+
+| Goes first | Still there | So |
+|---|---|---|
+| a core's endpoint | others copy into its ring | the ring is the server's (`net::together`), not the core's; it is marked closed before the endpoint goes |
+| a core whose `serve` throws | its clients, and others that copy into its ring | the ring closes on that way out too, by a destructor, and the core leaves the count, so that nobody waits for it. Its clients hear nothing more: their packets reach other cores, which drop them, and they give up after their own idle timeout. The throw stops the other cores as well |
+| the names' secret, the run's reset key and the budget | whoever has a ring | they lie beside the rings and live as long |
+| a core's network and bell | the same | the bells are the run's, as for connections |
+| the last core of the port | nobody | it frees the rings on its own thread |
+| the driver's receive | the socket | as today: the operation ends before `serve` returns |
+| a handler that listens to nothing | its connection is closed after `cut` | `http3::serve` waits for it, and the line "still waiting" says so, as over TCP |
+
+### What changes in which component
+
+What `net::run` alone gives stays the same to the byte: each piece is chosen by a type.
+
+| Component | What | Whose |
+|---|---|---|
+| `quic` | `core_names`: puts a core's number into an ID and reads it out; plain functions and a key. The config of an endpoint may have one: then IDs and Retry IDs are made with it, `outcome` has `other_core`, and no reset goes out for such an ID. It has the run's reset key and budget, and is asked whether a core's ring is open. A second `receive` for a datagram that was passed on, which passes nothing on | mine, all of `quic`, once `quic-rings` is merged (the lead) |
+| `quic` | places that grow: when no slot is free, the endpoint asks for one more (`endpoint_config::more`, null today) and takes the connection in with a new number. One that has been free for a while goes back | the same |
+| `quic` | `driver::serve` with a side entrance: it empties the ring into its backlog; who rings ends its wait. The backlog's head gets the time and "passed on". A template parameter whose default is nothing | the same, `adapter.hpp` |
+| `network` | `detail/passing.hpp`: the ring, many writers and one reader, its closed mark; the bell and the look before sleep in `on_core`; `bind_for_all(at)` on a core's network | mine |
+| `uring`, `net-linux` | `udp_options::reuse_port`, and the socket behind `bind_for_all` | mine; `uring` is ours while the Linux lead is away (the lead) |
+| `iocp`, `net-windows` | the option; the several sockets as one, with `receive_waiting` | mine |
+| `network-testing` | the made-up network divides one port by a hash that the test chooses, and can move a client | mine |
+| `http3` | an object for each request; the streaming handlers' stop at once; `refusal_response`; what HTTP/2's readers found, looked for here (half a head, a reset with a handler that goes on, an answer that nobody takes) | mine |
+| `web-server` | `web/h3.hpp`, an option beside `web::https`; `Alt-Svc` in the answers over TCP; one count of connections; each core's counts and the line at the end | mine |
+
+**`limits::connections` over TCP and QUIC.** TCP's count is the accepting thread's, QUIC's
+is each core's. With the limit set and `web::h3` there, each side first writes its own new
+number and then reads the other's. So the sum is never over the limit; for the last place
+a client on each side can be refused where one would have fitted. The counts are atomics
+that exist only then.
+
+**The user's program,** the first thing that is compiled:
+
+```cpp
+net::run_on_every_core(
+    [](auto& net, auto& home) {
+      return web::serve<lamp_api>(net, home, web::https{}, web::h2{}, web::h3{});
+    },
+    home);
+```
+
+"serving on https://127.0.0.1:8443/, on 8 cores" stays the one line. A browser comes over
+HTTP/2 first and goes to HTTP/3 when it has read `Alt-Svc`. It does so only with a
+certificate that it trusts. So the guide's first example says beside it that a browser may
+stay with HTTP/2 under the server's own certificate, and how to see HTTP/3 all the same,
+with a curl that is built for it (tried before it is written down):
+
+```sh
+curl --http3-only --insecure https://127.0.0.1:8443/porch       # the server's own one
+curl --http3-only --cacert authority.pem https://lamp.example/  # one from an authority
+```
+
+`--insecure` believes any certificate, so it is for one's own machine alone.
+
+**Order, each a commit with its tests:**
+
+1. `core_names` and the endpoint's rule, with the model below. No sockets, no threads.
+2. The ring, with its model of memory order, as `dealing.hpp` has one.
+3. The driver's side entrance, on the made-up network: a client that moves, on 4 cores in
+   one thread.
+4. `http3`: an object for each request, the stop, the refusals.
+5. Places that grow, and 10,000 quiet connections with what each holds. Until then a core
+   has a fixed number of places that nobody configured, so HTTP/3 is neither called done
+   nor measured with many connections before this.
+6. `web::h3` on one core, both systems.
+7. The sockets for each core, Linux and then Windows; `web::h3` on every core, with the
+   counts of each. A fresh reader before the documents.
 
 **Tests, each red without its line:** the rule as a plain function over what is known
 here, the kind of packet, the token and the name; a model with random clients whose ports
 change, on made-up cores, beside one endpoint that has them all, in which no live
-connection ends by a reset; a stranger's copy of a live packet on each core; a full ring;
-a core that leaves while datagrams are on their way; first flights in two datagrams while
-cores join; real sockets under ThreadSanitizer.
+connection ends by a reset and every stream arrives whole; a stranger's copy of a live
+packet on each core; a stranger's Initial with a client's ID on the core to which that
+client moves next; a full ring; a core that leaves while datagrams are on their way; first
+flights in two datagrams while cores join; real sockets under ThreadSanitizer, with a
+client that closes its socket and goes on from another port.
+
+What the reader's findings add, by step:
+
+- *1:* an ID with each of its 64 bits changed names a core as seldom as a random one (over
+  many IDs, on 2 and 256 cores), and each number from 0 to 65,535 comes back. One ID that
+  names nobody, sent to each core: the same token from all, and the budget is over for all
+  at once. An ID that names a core gets that core's token wherever it lands. An Initial
+  that names a core with a closed ring connects where it is, also when it is sent twice
+  and when that core begins in between; with a full ring it is dropped, and connects when
+  it comes again. A client that moved and lost its state: the owner ends at the idle
+  timeout, and no datagram is copied twice.
+- *2:* in the model a writer stops between its place and its publishing, while others
+  write and the reader sleeps and wakes: nothing is lost, nothing read twice, and the
+  reader is awake after the last publishing.
+- *3:* a datagram of exactly the announced size arrives after a move, with pools of 2,048
+  and of 1,400 bytes; one that is a byte longer is dropped and counted. A thousand clients
+  that have moved say goodbye at once, and no connection stays until its timeout; the
+  drops of each core are counted.
+- *7:* a core whose `serve` throws; a core without connections while another drains for
+  five seconds, whose clients' packets come to the first one's socket.
 
 **Open, for the quiet run and after it**
 
@@ -255,8 +526,9 @@ cores join; real sockets under ThreadSanitizer.
   microseconds.
 - A client that has moved takes the hop for the rest of its connection. On Linux its owner
   could open a socket connected to it, to which the kernel delivers.
-- A new connection on a core that is far fuller could be given to another, for a hop with
-  each packet: worth it for four connections with a hundred streams, not for thousands.
+- A new connection on a core that is far fuller, or computes, could be given to another,
+  for a hop with each packet: worth it for four connections with a hundred streams, not
+  for thousands. The line at the end and the suite's rows decide it.
 
 ## HTTP/2 and h2c (read on 2026-12-29, no code yet)
 
@@ -283,8 +555,26 @@ A request for whose stack there is no memory is answered 503, as `http2` does fo
 **The end needs two signals in `http2`, which has one.** `run(stop)` asks every handler to
 stop in the moment in which it sends GOAWAY. `web::serve` promises an open request five
 seconds (`times::last_answers`) first. So `run(ending, cut)`: at `ending` GOAWAY, no new
-stream, and the streaming handlers stop; at `cut` the others too. Callers with one signal
-give it as both, and nothing changes for them.
+stream, and the streaming handlers stop; at `cut` the others too. `run(stop)` stays as it
+is, to the byte: what the second signal costs is only in the other call.
+
+| Who, on an open connection | at `ending` | at `cut` |
+|---|---|---|
+| no request | GOAWAY, the PING's answer or `linger`, the close | is gone already |
+| a request still arriving, buffered or pulled | goes on arriving, its handler is called | its handler starts with its stop requested |
+| an awaited handler that runs | goes on, its answer is sent | its stop is requested; what it answers is sent |
+| a streaming handler | its stop is requested: what it writes from then on fails, and its stream is reset, as with one signal | has ended, unless it does not listen |
+| an answer that is on its way | goes on | goes on: `write_timeout`, `read_timeout` and `window_timeout` bound it, nothing else |
+| a request on its way here | REFUSED_STREAM until the last GOAWAY; after that the client knows it by the last number | the same |
+| a handler that listens to nothing | holds `run` | holds `run` |
+
+- The fifth line: `cut` does not end the connection. A client that opens its window a
+  little at a time could hold it for ever. HTTP/1.1's token for a connection
+  (`visit::hard`) ends reads and writes, and `web-server`'s stream does the same here.
+- "Streaming" holds a finite download too, if a streaming handler writes it. In
+  `web-server` only event streams are of that kind, and there HTTP/1.1 does the same.
+- `ending` is seen between two writes of the loop, not at once: a handler that always has
+  something to write may not keep the loop from looking.
 
 GOAWAY goes in two steps (RFC 9113 6.8), which `connection::shutdown` does already: first
 with the highest number there is and a PING, so that no request on its way is lost without
@@ -316,20 +606,23 @@ added up, not measured:
   and about 700 bytes for its place: some 9 KiB, and the handler's own frame. With a body
   also `receive_bytes` (16 KiB) and at most `body_bytes` (64 KiB), but for those the
   client sends the bytes. So 1.6 MB from one client can hold 1 GB here.
-- *To bring down later:* the 4 KiB for the answer are not needed before the handler
-  writes. `call_handler` takes them first and an awaited handler holds them while it
-  waits; a streaming handler takes them when it writes. What has to be settled for that:
-  now a request without a buffer is refused with 503 before the handler has done anything.
+- *To bring down later, not in this batch:* the 4 KiB for the answer are not needed before
+  the handler writes, and an awaited handler holds them while it waits. The early 503
+  stays (the lead): a handler that has done something and then cannot answer is worse. A
+  buffer taken at the first write is possible only where it can be shown that the handler
+  has nothing to undo by then.
 - *Why HTTP/1.1 did not have this:* there each waiting request costs the client a
   connection and us a descriptor, of which there are only so many.
 
 | How it keeps them open | What ends each | What bounds their number |
 |---|---|---|
 | it opens no window, so no answer can go | `times::sending`, 30 s | nothing |
+| it opens its window by a byte every 29 s (HTTP/1.1: reads so slowly) | nothing: the 30 s begin again with each piece that goes (phase 16, item 14) | nothing |
+| it sends a head slowly | `times::head`, 10 s, and with it the whole connection | one for a connection |
 | it never ends the body | `times::head` and `times::body`, 40 s | nothing |
 | the program's handler is slow, or an event stream | the handler alone | nothing |
 | it reads nothing at all | the server stops reading while it cannot write, and closes after 30 s | what fits in between |
-| it opens and resets | at once | 200 (`reset_budget`) |
+| it opens and resets | the stream at once, its handler when it sees its stop | 200 (`reset_budget`), one earned back for each answer; the handlers that still run count to the limit on requests |
 
 So no bound of the protocol stops it: the times end what is old, and not how much comes in
 30 seconds. Without a configured limit it goes on until there is no memory. Then the next

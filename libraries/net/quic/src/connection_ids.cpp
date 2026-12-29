@@ -345,6 +345,9 @@ std::size_t connection::choose_path_cid(std::size_t p, std::span<const std::byte
     ++stats_.cid_reused;
     return peer_cids_.size();
   }
+  // 5.1.1: an empty ID is the only one its peer can have, and goes on every path.
+  if (peer_initial_scid_.empty())
+    return peer_cids_.size();
   return take_peer_cid(p) ? paths_[p].peer_cid : peer_cids_.size() + 1;
 }
 
