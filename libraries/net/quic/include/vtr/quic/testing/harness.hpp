@@ -17,12 +17,18 @@
 #include <vtr/quic/connection.hpp>
 #include <vtr/quic/endpoint.hpp>
 #include <vtr/quic/testing/fake_tls.hpp>
+#include <vtr/quic/testing/pooled_storage.hpp>
 #include <vtr/random/entropy.hpp>
 
 namespace vtr::quic::testing {
 
-// Slots for the default config's 8 + 4 peer streams and a few of our own.
+// Slots for the default config's 8 + 4 peer streams and a few of our own. With
+// VTR_QUIC_TEST_ON_DEMAND the same with memory on demand: quic's tests run in both.
+#ifdef VTR_QUIC_TEST_ON_DEMAND
+using storage = pooled_connection_storage<16, 8192, 4096, 64>;
+#else
 using storage = connection_storage<16, 8192, 4096, 64>;
+#endif
 
 // The IPv4 address 10.0.0.`host` with `port`.
 inline path_address addr(std::uint8_t host, std::uint16_t port) {
@@ -91,7 +97,7 @@ public:
     ccfg->local_cid_length = opts.client_cid_length;
     scfg.emplace(config{.entropy = random::entropy_ref(ent), .static_key = key});
     slots[0] = &server;
-    endpoint_config ec{.connection = *scfg, .tls = {this, &harness::make_tls}};
+    endpoint_config ec{.connection = *scfg, .tls = factory()};
     ec.require_retry = opts.require_retry;
     ep.emplace(ec, std::span<connection* const>(slots));
   }
@@ -101,7 +107,7 @@ public:
   // Rebuilds the endpoint after a test changed scfg; `closed` is the endpoint's storage for
   // records of closed connections (it must outlive the endpoint).
   void reconfigure_server(bool require_retry = false, std::span<closed_connection> closed = {}) {
-    endpoint_config ec{.connection = *scfg, .tls = {this, &harness::make_tls}};
+    endpoint_config ec{.connection = *scfg, .tls = factory()};
     ec.require_retry = require_retry;
     ep.reset();
     ep.emplace(ec, std::span<connection* const>(slots), closed);
@@ -268,6 +274,7 @@ public:
   std::size_t client_datagrams = 0, server_datagrams = 0;
   std::size_t replies = 0;
   bool refuse_tls = false;
+  std::size_t sessions_done = 0; // sessions the endpoint said were done (memory on demand)
   // Another TLS than the doubles: the client's session, and the server's for each new
   // connection (the real TLS adapter's tests).
   tls_session* client_tls = nullptr;
@@ -295,51 +302,62 @@ private:
       h->stls = fake_tls(h->opts.server_tls);
     return &h->stls;
   }
-  int tls_made = 0;
-
-  std::uint8_t local_of(const path_address& to) const { return to == client_addr[1] ? 1 : 0; }
-
-  double uniform() { return std::uniform_real_distribution<double>(0, 1)(rng); }
-
-  void emit(dir d, std::span<const std::byte> data, const path_address& from, std::uint8_t local) {
-    std::vector<std::byte> v(data.begin(), data.end());
-    if (record)
-      log.emplace_back(d, v);
-    tap_local = local;
-    if (tap && !tap(d, v))
-      return;
-    const auto& l = opts.link;
-    if (l.loss > 0 && uniform() < l.loss)
-      return;
-    const int copies = l.duplicate > 0 && uniform() < l.duplicate ? 2 : 1;
-    for (int c = 0; c < copies; ++c) {
-      auto copy = v;
-      if (l.corrupt > 0 && uniform() < l.corrupt && !copy.empty())
-        copy[rng() % copy.size()] ^= static_cast<std::byte>(1u << (rng() % 8));
-      duration delay = l.latency;
-      if (l.reorder > 0 && uniform() < l.reorder)
-        delay = delay + time::microseconds(static_cast<std::int64_t>(rng() % 30000));
-      wire.push_back({std::move(copy), d, from, local, now + delay, seq++});
-    }
+  // With memory on demand the endpoint lets each session go when its part is done.
+  static void tls_done(void* ctx, std::size_t) noexcept {
+    ++static_cast<harness*>(ctx)->sessions_done;
   }
-
-  void deliver(in_flight& p) {
-    if (p.d == dir::to_server) {
-      std::array<std::byte, 1500> reply{};
-      const auto r = ep->receive(p.data, p.from, now, reply);
-      if (r.reply) {
-        ++replies;
-        tap_to = p.from;
-        emit(dir::to_client, std::span(reply.data(), r.reply), server_addr, p.local);
-        tap_to = server_addr;
-      }
-    } else {
-      client.receive(p.data, p.from, p.local, now);
-    }
+  tls_factory factory() noexcept {
+    return {this, &harness::make_tls, requires(Storage & s){s.handshakes;
   }
-
-  std::array<std::byte, 1500> buf{};
+  ? &harness::tls_done : nullptr
 };
+} // namespace vtr::quic::testing
+int tls_made = 0;
+
+std::uint8_t local_of(const path_address& to) const { return to == client_addr[1] ? 1 : 0; }
+
+double uniform() { return std::uniform_real_distribution<double>(0, 1)(rng); }
+
+void emit(dir d, std::span<const std::byte> data, const path_address& from, std::uint8_t local) {
+  std::vector<std::byte> v(data.begin(), data.end());
+  if (record)
+    log.emplace_back(d, v);
+  tap_local = local;
+  if (tap && !tap(d, v))
+    return;
+  const auto& l = opts.link;
+  if (l.loss > 0 && uniform() < l.loss)
+    return;
+  const int copies = l.duplicate > 0 && uniform() < l.duplicate ? 2 : 1;
+  for (int c = 0; c < copies; ++c) {
+    auto copy = v;
+    if (l.corrupt > 0 && uniform() < l.corrupt && !copy.empty())
+      copy[rng() % copy.size()] ^= static_cast<std::byte>(1u << (rng() % 8));
+    duration delay = l.latency;
+    if (l.reorder > 0 && uniform() < l.reorder)
+      delay = delay + time::microseconds(static_cast<std::int64_t>(rng() % 30000));
+    wire.push_back({std::move(copy), d, from, local, now + delay, seq++});
+  }
+}
+
+void deliver(in_flight& p) {
+  if (p.d == dir::to_server) {
+    std::array<std::byte, 1500> reply{};
+    const auto r = ep->receive(p.data, p.from, now, reply);
+    if (r.reply) {
+      ++replies;
+      tap_to = p.from;
+      emit(dir::to_client, std::span(reply.data(), r.reply), server_addr, p.local);
+      tap_to = server_addr;
+    }
+  } else {
+    client.receive(p.data, p.from, p.local, now);
+  }
+}
+
+std::array<std::byte, 1500> buf{};
+}
+;
 
 using harness = basic_harness<storage>;
 

@@ -125,6 +125,7 @@ void endpoint::state_changed(detail::seat& of) noexcept {
   free_ -= of.in == place::free;
   of.in = to;
   if (to == place::free) {
+    end_session(of);
     no_turn(of);
     ++free_;
     list(to).push_front(of);
@@ -133,7 +134,16 @@ void endpoint::state_changed(detail::seat& of) noexcept {
   }
 }
 
+void endpoint::end_session(detail::seat& of) noexcept {
+  if (!of.session)
+    return;
+  of.session = false;
+  of.of->tls_ = nullptr;
+  cfg_.tls.done(cfg_.tls.ctx, of.number);
+}
+
 void endpoint::leave(detail::seat& of) noexcept {
+  end_session(of);
   no_turn(of);
   place_list::erase(of);
   free_ -= of.in == place::free;
@@ -412,6 +422,8 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
   } else if (number != 0) {
     out.conn = slots_[number - 1];
     out.conn->receive(d, from, 0, now);
+    if (out.conn->session_over())
+      end_session(out.conn->seat_);
     ++stats_.routed;
     return out;
   }
@@ -482,6 +494,7 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
     if (c->state() != conn_state::idle)
       c->reset();
     tls_session* tls = cfg_.tls.make(cfg_.tls.ctx, c->seat_.number);
+    c->seat_.session = tls != nullptr && cfg_.tls.done != nullptr;
     if (!tls || !c->accept(cfg_.connection, *tls, info, from, now)) {
       c->reset();
       ++stats_.refused;

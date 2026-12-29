@@ -26,8 +26,27 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
     for (auto& p : spaces_[l].ring)
       p = detail::sent_packet{};
   }
+  if (mem_.keys != nullptr) {
+    for (std::size_t i = 0; i < 2; ++i) {
+      spaces_[i].read = &mem_.keys->read[i];
+      spaces_[i].write = &mem_.keys->write[i];
+    }
+  }
+  auto& last = spaces_[lvl(level::application)];
+  last.read = &app_read_;
+  last.write = &app_write_;
   for (auto& s : mem_.streams)
     s.clear();
+  if (mem_.rings != nullptr) {
+    VTR_ASSERT(mem_.handshakes != nullptr);
+    const std::uint32_t size = mem_.rings->buffer_size();
+    last.ctx.reset(nullptr, size);
+    last.crx.reset(nullptr, size);
+    for (auto& s : mem_.streams) {
+      s.tx.reset(nullptr, size);
+      s.rx.reset(nullptr, size);
+    }
+  }
 }
 
 void connection::reset() noexcept {
@@ -53,8 +72,10 @@ bool connection::start_common(const config& cfg, tls_session& tls, const path_ad
       cfg.max_datagram_size > 16384 || cfg.active_connection_id_limit < 2 ||
       cfg.active_connection_id_limit > max_peer_cids || cfg.ack_delay_exponent > 20 ||
       cfg.max_ack_delay >= time::milliseconds(1 << 14) || cfg.max_data > max_varint ||
-      cfg.handshake_timeout < duration::zero() ||
+      cfg.handshake_timeout < duration::zero() || cfg.ring_timeout < duration::zero() ||
       cfg.max_streams_bidi + cfg.max_streams_uni > mem_.streams.size() || mem_.streams.empty())
+    return false;
+  if (!take_handshake_memory() || spaces_[0].read == nullptr)
     return false;
   cfg_ = cfg;
   tls_ = &tls;
@@ -128,7 +149,7 @@ bool connection::connect(const config& cfg, tls_session& tls, const path_address
   peer_cids_[0] = peer_cid{};
   peer_cids_[0].live = peer_cids_[0].used = true;
   peer_cids_[0].cid = odcid_;
-  initial_keys(odcid_.bytes(), role_, spaces_[0].read, spaces_[0].write, cfg_.cpu);
+  initial_keys(odcid_.bytes(), role_, *spaces_[0].read, *spaces_[0].write, cfg_.cpu);
   if (!encode_local_parameters())
     return false;
   enter(conn_state::handshaking);
@@ -162,7 +183,7 @@ bool connection::accept(const config& cfg, tls_session& tls, const accept_info& 
   peer_cids_[0] = peer_cid{};
   peer_cids_[0].live = peer_cids_[0].used = true;
   peer_cids_[0].cid = peer_initial_scid_;
-  initial_keys(info.dcid, role_, spaces_[0].read, spaces_[0].write, cfg_.cpu);
+  initial_keys(info.dcid, role_, *spaces_[0].read, *spaces_[0].write, cfg_.cpu);
   if (!encode_local_parameters())
     return false;
   if (!name_first_id(true))
@@ -192,6 +213,14 @@ bool connection::sink::write_handshake(level l, std::span<const std::byte> data)
   auto& s = c_->spaces_[lvl(l)];
   if (s.discarded || s.ctx.room() < data.size())
     return false;
+  if (s.ctx.mem == nullptr && !data.empty()) { // the 1-RTT level, with rings on demand
+    c_->crypto_tx_ = c_->mem_.rings->try_acquire();
+    s.ctx.mem = c_->crypto_tx_.storage();
+    if (s.ctx.mem == nullptr) {
+      ++c_->stats_.no_memory;
+      return false;
+    }
+  }
   (void)s.ctx.write(data);
   return true;
 }
@@ -203,7 +232,7 @@ bool connection::sink::set_write_secret(level l, cipher_suite s,
   auto& sp = c_->spaces_[lvl(l)];
   if (sp.discarded)
     return false;
-  return sp.write.install(s, secret, c_->cfg_.cpu);
+  return sp.write->install(s, secret, c_->cfg_.cpu);
 }
 
 bool connection::sink::set_read_secret(level l, cipher_suite s,
@@ -211,10 +240,10 @@ bool connection::sink::set_read_secret(level l, cipher_suite s,
   if (l == level::initial)
     return false;
   auto& sp = c_->spaces_[lvl(l)];
-  if (sp.discarded || !sp.read.install(s, secret, c_->cfg_.cpu))
+  if (sp.discarded || !sp.read->install(s, secret, c_->cfg_.cpu))
     return false;
   if (l == level::application)
-    return sp.read.next(c_->next_read_);
+    return sp.read->next(c_->next_read_);
   return true;
 }
 
@@ -246,8 +275,7 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
   ++stats_.datagrams_received;
   stats_.bytes_received += d.size();
   if (state_ == conn_state::closing) {
-    // Answer with CONNECTION_CLOSE again, at most once per doubling of what arrives
-    // (10.2.1).
+    // Answer with CONNECTION_CLOSE again, at most once per doubling of what arrives (10.2.1).
     if (++close_responses_ >= close_trigger_) {
       close_pending_ = true;
       close_trigger_ *= 2;
@@ -346,6 +374,7 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
     close_.reset = true;
     enter_draining(now);
   }
+  settle_memory();
 }
 
 void connection::on_version_negotiation(const header& h) noexcept {
@@ -388,7 +417,7 @@ void connection::on_retry(std::span<const std::byte> pkt, const header& h) noexc
   std::copy(h.token.begin(), h.token.end(), retry_token_.begin());
   retry_token_len_ = h.token.size();
   auto& s = spaces_[0];
-  initial_keys(initial_dcid_.bytes(), role_, s.read, s.write, cfg_.cpu);
+  initial_keys(initial_dcid_.bytes(), role_, *s.read, *s.write, cfg_.cpu);
   // Everything sent in Initial packets goes again in new ones (the packet numbers go
   // on); it was not lost to congestion.
   for (std::size_t i = 0; i < s.count; ++i) {
@@ -424,13 +453,13 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
     ++stats_.wrong_cid;
     return false;
   }
-  if (s.discarded || !s.read.valid() ||
+  if (s.discarded || !s.read->valid() ||
       (l == level::application && role_ == role::server && !complete_)) {
     ++stats_.no_keys;
     return false;
   }
   // Header protection (RFC 9001 5.4).
-  const packet_key* k = &s.read;
+  const packet_key* k = s.read;
   const std::size_t pn_len = unprotect_header(*k, pkt, h.pn_offset);
   if (pn_len == 0 || h.pn_offset + pn_len + aead_tag_size > pkt.size()) {
     ++stats_.malformed;
@@ -446,8 +475,8 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
   if (l == level::application) {
     const bool kp = (first & 0x04) != 0;
     if (kp != read_phase_) {
-      if (prev_read_.valid() && pn < phase_first_pn_) {
-        k = &prev_read_;
+      if (prev_read_ != nullptr && pn < phase_first_pn_) {
+        k = prev_read_;
       } else {
         k = &next_read_;
         next_phase = true;
@@ -473,42 +502,60 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
     ++stats_.duplicates;
     return false;
   }
-  if (next_phase) {
-    if (write_phase_ == read_phase_ && peer_update_unconfirmed_) {
-      // A second update before we acknowledged the first (RFC 9001 6.2).
-      fail(transport_error::key_update_error);
-      return false;
-    }
-    prev_read_ = std::move(s.read);
-    s.read = std::move(next_read_);
-    (void)s.read.next(next_read_);
-    read_phase_ = !read_phase_;
-    phase_first_pn_ = pn;
-    prev_read_expiry_ = now + pto() * 3;
-    if (write_phase_ != read_phase_) {
-      // The peer started it: answer with ours (6.2).
-      packet_key nw;
-      (void)s.write.next(nw);
-      s.write = std::move(nw);
-      write_phase_ = read_phase_;
-      phase_start_pn_ = s.next_pn;
-      packets_in_phase_ = 0;
-      peer_update_unconfirmed_ = true;
-      peer_update_pn_ = pn;
-      update_unacked_ = true; // no update of ours until the peer acknowledges this phase (6.1)
-      ++stats_.key_updates;
-    }
+  bool taken = false;
+  if (!take_rings_for(l, plain, taken)) {
+    ring_refused(now); // as if it had been lost: nothing of it counts
+    return false;
   }
-  if (role_ == role::client && l == level::initial && !got_server_packet_) {
+  const bool processed = process_payload(l, plain, h, p, pn, next_phase, now);
+  if (taken)
+    give_idle_rings(); // for bytes that were there already
+  return processed;
+}
+
+bool connection::next_read_phase(std::uint64_t pn, instant now) noexcept {
+  if (write_phase_ == read_phase_ && peer_update_unconfirmed_) {
+    // A second update before we acknowledged the first (RFC 9001 6.2).
+    fail(transport_error::key_update_error);
+    return false;
+  }
+  keep_previous_key();
+  app_read_ = std::move(next_read_);
+  (void)app_read_.next(next_read_);
+  read_phase_ = !read_phase_;
+  phase_first_pn_ = pn;
+  prev_read_expiry_ = now + pto() * 3;
+  if (write_phase_ != read_phase_) {
+    // The peer started it: answer with ours (6.2).
+    packet_key nw;
+    (void)app_write_.next(nw);
+    app_write_ = std::move(nw);
+    write_phase_ = read_phase_;
+    phase_start_pn_ = spaces_[lvl(level::application)].next_pn;
+    packets_in_phase_ = 0;
+    peer_update_unconfirmed_ = true;
+    peer_update_pn_ = pn;
+    update_unacked_ = true; // no update of ours until the peer acknowledges this phase (6.1)
+    ++stats_.key_updates;
+  }
+  return true;
+}
+
+bool connection::process_payload(level at, std::span<const std::byte> payload, const header& h,
+                                 std::size_t path_index, std::uint64_t pn, bool next_phase,
+                                 instant now) noexcept {
+  if (next_phase && !next_read_phase(pn, now))
+    return false;
+  if (role_ == role::client && at == level::initial && !got_server_packet_) {
     got_server_packet_ = true;
     peer_initial_scid_ = connection_id(h.scid);
     peer_cids_[0].cid = peer_initial_scid_;
   }
-  if (role_ == role::client && l != level::initial)
+  if (role_ == role::client && at != level::initial)
     got_server_packet_ = true;
   bool eliciting = false, probing_only = true;
   dropped_fragment_ = false;
-  if (!process_frames(l, plain, p, h.dcid, eliciting, probing_only))
+  if (!process_frames(at, payload, path_index, h.dcid, eliciting, probing_only))
     return false;
   if (state_ == conn_state::draining || state_ == conn_state::closed)
     return true;
@@ -519,6 +566,7 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
     return true;
   }
   // Record it for acknowledgement.
+  space& s = spaces_[lvl(at)];
   s.floor =
       s.received.add_drop_lowest(pn, pn + 1) > s.floor ? s.received.ranges().front().lo : s.floor;
   const bool in_order = s.largest_received == none || pn == s.largest_received + 1;
@@ -528,12 +576,12 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
   }
   if (eliciting) {
     ++s.unacked_eliciting;
-    if (l != level::application || !in_order || s.unacked_eliciting >= 2)
+    if (at != level::application || !in_order || s.unacked_eliciting >= 2)
       s.ack_pending = true;
     else if (s.ack_deadline == instant::max())
       s.ack_deadline = now + cfg_.max_ack_delay;
   }
-  if (role_ == role::server && l == level::handshake) {
+  if (role_ == role::server && at == level::handshake) {
     // A Handshake packet proves the client's address (8.1), and ends Initial (4.9.1).
     if (!paths_[active_].validated) {
       paths_[active_].validated = true;
@@ -544,10 +592,10 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
   }
   restart_idle(now);
   idle_restart_on_send_ = true;
-  if (l == level::application) {
-    paths_[p].dcid = connection_id(h.dcid);
+  if (at == level::application) {
+    paths_[path_index].dcid = connection_id(h.dcid);
     if (!probing_only)
-      maybe_migrate(p, pn, h.dcid, now);
+      maybe_migrate(path_index, pn, h.dcid, now);
   }
   return true;
 }
@@ -661,6 +709,12 @@ bool connection::on_crypto(level l, const frame& f) noexcept {
   auto& s = spaces_[lvl(l)];
   if (l == level::initial && !f.data.empty() && f.offset + f.data.size() <= s.crx.read)
     speed_up_handshake();
+  if (tls_ == nullptr && !f.data.empty()) {
+    // A server's session went when its handshake was complete: nothing that a client may send
+    // in TLS comes after that (RFC 9001 4.4, 6).
+    fail(crypto_alert(alert_unexpected_message));
+    return false;
+  }
   const auto r = s.crx.insert(f.offset, f.data);
   if (r == detail::recv_buffer::insert_result::beyond) {
     fail(transport_error::crypto_buffer_exceeded, static_cast<std::uint64_t>(f.type));
@@ -675,7 +729,7 @@ bool connection::on_crypto(level l, const frame& f) noexcept {
   // RFC 9001 4.1.3: once TLS reads at a later level (its read keys are in), this level's
   // flow has ended; data past what TLS consumed (with a gap, which TLS never sees) is a
   // PROTOCOL_VIOLATION, not bytes to keep until the level goes (review P11T-10).
-  if (l != level::application && spaces_[lvl(l) + 1].read.valid() && s.crx.highest > s.crx.read) {
+  if (l != level::application && spaces_[lvl(l) + 1].read->valid() && s.crx.highest > s.crx.read) {
     fail(transport_error::protocol_violation, static_cast<std::uint64_t>(f.type));
     return false;
   }
@@ -688,7 +742,7 @@ void connection::speed_up_handshake() noexcept {
   bool resent = false;
   for (const level l : {level::initial, level::handshake}) {
     auto& s = spaces_[lvl(l)];
-    if (s.discarded || !s.write.valid())
+    if (s.discarded || !s.write->valid())
       continue;
     for (std::size_t i = 0; i < s.count; ++i) {
       const auto& rec = s.ring[(s.head + i) % s.ring.size()];
@@ -704,6 +758,8 @@ void connection::speed_up_handshake() noexcept {
 
 bool connection::deliver_crypto(level l) noexcept {
   auto& s = spaces_[lvl(l)];
+  if (tls_ == nullptr)
+    return true;
   while (s.crx.contiguous() > 0) {
     const auto piece = s.crx.peek();
     const auto st = tls_->provide(l, piece, sink_);
@@ -725,8 +781,7 @@ bool connection::after_tls() noexcept {
       fail(crypto_alert(alert_missing_extension)); // RFC 9001 8.2
       return false;
     }
-    if (!spaces_[lvl(level::application)].read.valid() ||
-        !spaces_[lvl(level::application)].write.valid()) {
+    if (!app_read_.valid() || !app_write_.valid()) {
       // A session that completes without the 1-RTT secrets is broken; nothing could be
       // sent once the Handshake keys go (review P11Q-3).
       fail(crypto_alert(alert_internal_error));
@@ -927,79 +982,6 @@ bool connection::migrate(std::uint8_t local) noexcept {
 // ---------------------------------------------------------------------------------------
 // Streams (received frames)
 
-detail::stream_slot* connection::find_stream(stream_id id) noexcept {
-  for (auto& s : mem_.streams)
-    if (s.used && s.id == id)
-      return &s;
-  return nullptr;
-}
-
-const detail::stream_slot* connection::find_stream(stream_id id) const noexcept {
-  for (const auto& s : mem_.streams)
-    if (s.used && s.id == id)
-      return &s;
-  return nullptr;
-}
-
-std::size_t connection::free_slots() const noexcept {
-  std::size_t n = 0;
-  for (const auto& s : mem_.streams)
-    n += !s.used;
-  return n;
-}
-
-detail::stream_slot* connection::new_slot(stream_id id) noexcept {
-  for (auto& s : mem_.streams) {
-    if (s.used)
-      continue;
-    s.clear();
-    s.used = true;
-    s.id = id;
-    s.rx_limit = s.rx.cap;
-    return &s;
-  }
-  return nullptr;
-}
-
-detail::stream_slot* connection::peer_stream(stream_id id, transport_error& err) noexcept {
-  err = transport_error::no_error;
-  const bool uni = is_uni(id);
-  const std::uint64_t index = stream_index(id);
-  if (is_local(id, role_)) {
-    const std::uint64_t opened = uni ? next_local_uni_ : next_local_bidi_;
-    if (index >= opened) {
-      err = transport_error::stream_state_error; // a stream we have not opened (19.8)
-      return nullptr;
-    }
-    return find_stream(id);
-  }
-  std::uint64_t& next = uni ? next_peer_uni_ : next_peer_bidi_;
-  const std::uint64_t limit = uni ? local_max_uni_ : local_max_bidi_;
-  if (index >= limit) {
-    err = transport_error::stream_limit_error; // 4.6
-    return nullptr;
-  }
-  if (index < next)
-    return find_stream(id); // null: closed, the frame is ignored
-  // Opening a stream opens the lower ones of its type (3.2).
-  detail::stream_slot* s = nullptr;
-  while (next <= index) {
-    const stream_id nid = (next << 2) | (id & 3);
-    s = new_slot(nid);
-    if (!s) {
-      err = transport_error::internal_error; // cannot happen: the limit counts slots
-      return nullptr;
-    }
-    s->rx_state = detail::recv_state::recv;
-    s->tx_state = uni ? detail::send_state::none : detail::send_state::ready;
-    s->tx_limit = uni ? 0 : peer_tp_.initial_max_stream_data_bidi_local;
-    s->ev_opened = true;
-    ++next;
-  }
-  owe_streams(uni);
-  return s;
-}
-
 bool connection::on_stream(const frame& f) noexcept {
   const std::uint64_t ft = f.wire_type; // 0x08 to 0x0f, as sent
   if (is_uni(f.stream) && is_local(f.stream, role_)) {
@@ -1104,6 +1086,7 @@ bool connection::on_reset_stream(const frame& f) noexcept {
   rx_consumed_ += f.value - s->rx.read;
   s->rx.read = f.value;
   s->rx.have.clear();
+  s->give_receive_ring();
   s->final_size = f.value;
   s->rx_state = detail::recv_state::reset_recvd;
   s->peer_code = f.error_code;

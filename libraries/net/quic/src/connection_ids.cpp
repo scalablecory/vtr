@@ -16,6 +16,14 @@ connection::~connection() {
   if (connection_user* const user = std::exchange(user_, nullptr))
     user->connection_gone();
   stand_up();
+  drop_previous_key();
+  give_handshake_memory();
+  if (mem_.keys != nullptr) {
+    for (packet_key& k : mem_.keys->read)
+      k.clear();
+    for (packet_key& k : mem_.keys->write)
+      k.clear();
+  }
 }
 
 void connection::sit_down(detail::seat_owner& in, std::uint32_t number) noexcept {

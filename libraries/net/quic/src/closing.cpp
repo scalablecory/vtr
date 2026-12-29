@@ -88,11 +88,14 @@ void connection::finish() noexcept {
   remove_names(); // no datagram is ours any more
   enter(conn_state::closed);
   for (auto& s : spaces_) {
-    s.read.clear();
-    s.write.clear();
+    if (s.read == nullptr)
+      continue; // gone before
+    s.read->clear();
+    s.write->clear();
   }
-  prev_read_.clear();
   next_read_.clear();
+  drop_previous_key();
+  settle_memory();
 }
 
 duration connection::idle_period() const noexcept {
@@ -114,14 +117,13 @@ void connection::restart_idle(instant now) noexcept { idle_deadline_ = now + idl
 std::uint64_t connection::confidentiality_limit() const noexcept {
   if (cfg_.confidentiality_limit)
     return cfg_.confidentiality_limit;
-  return limits_of(spaces_[2].write.suite()).confidentiality;
+  return limits_of(app_write_.suite()).confidentiality;
 }
 
 std::uint64_t connection::integrity_limit() const noexcept {
   if (cfg_.integrity_limit)
     return cfg_.integrity_limit;
-  return limits_of(spaces_[2].read.valid() ? spaces_[2].read.suite() : spaces_[1].read.suite())
-      .integrity;
+  return limits_of(app_read_.valid() ? app_read_.suite() : spaces_[1].read->suite()).integrity;
 }
 
 instant connection::next_timeout() const noexcept {
@@ -138,7 +140,7 @@ instant connection::next_timeout() const noexcept {
       continue;
     t = std::min({t, p.challenge_deadline, p.challenge_next});
   }
-  if (prev_read_.valid())
+  if (prev_read_ != nullptr)
     t = std::min(t, prev_read_expiry_);
   if (credit_since_ != instant::max())
     t = std::min(t, credit_since_ + longest_credit_wait);
@@ -208,10 +210,8 @@ void connection::on_timeout(instant now) noexcept {
       p.challenge_next = now + pto();
     }
   }
-  if (prev_read_.valid() && now >= prev_read_expiry_) {
-    prev_read_.clear();
-    prev_read_expiry_ = instant::max();
-  }
+  if (prev_read_ != nullptr && now >= prev_read_expiry_)
+    drop_previous_key();
   if (credit_since_ <= now - longest_credit_wait) {
     credit_since_ = instant::max(); // once: what is owed goes as soon as a packet may
     max_streams_bidi_pending_ |= streams_allowed(false) > local_max_bidi_;

@@ -48,7 +48,7 @@ struct connection::builder {
 
 bool connection::can_send_level(level l) const noexcept {
   const auto& s = spaces_[lvl(l)];
-  return !s.discarded && s.write.valid() && (l != level::application || complete_);
+  return !s.discarded && s.write->valid() && (l != level::application || complete_);
 }
 
 std::uint64_t connection::amp_budget(std::size_t p) const noexcept {
@@ -179,7 +179,7 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
   for (std::size_t i = 0; i < level_count; ++i) {
     const auto l = static_cast<level>(i);
     if (state_ == conn_state::closing) {
-      if (!spaces_[i].discarded && spaces_[i].write.valid())
+      if (!spaces_[i].discarded && spaces_[i].write->valid())
         ls[n++] = l;
     } else if (can_send_level(l) && wants(l, p, probe)) {
       ls[n++] = l;
@@ -246,7 +246,7 @@ std::size_t connection::build_packet(level l, std::span<std::byte> area, std::si
       return 0;
     }
   }
-  const packet_key& key = s.write;
+  const packet_key& key = *s.write;
   const bool long_header = l != level::application;
   const std::uint64_t pn = s.next_pn;
   const std::size_t pn_len = long_header ? 4 : packet_number_length(pn, s.largest_acked);
@@ -634,6 +634,7 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
     if (f.kind == frame_kind::crypto) {
       if (!sp.ctx.on_ack(f.offset, f.offset + f.len))
         ++stats_.range_overflows;
+      give_ticket_ring();
       continue;
     }
     if (f.kind == frame_kind::retire_connection_id) {
@@ -646,8 +647,8 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
     if (f.kind == frame_kind::stream) {
       if (f.len && !s->tx.on_ack(f.offset, f.offset + f.len))
         ++stats_.range_overflows;
-      if (f.fin)
-        s->fin_acked = true;
+      s->fin_acked |= f.fin;
+      s->give_send_ring();
       if (s->was_blocked && s->tx.room() > 0)
         s->ev_writable = true;
       if (s->fin && s->fin_acked && s->tx.base >= s->fin_at &&
@@ -895,7 +896,7 @@ void connection::on_loss_timer(instant now) noexcept {
   if (in_flight == 0) {
     // Anti-deadlock: a Handshake packet proves the address, a padded Initial earns credit.
     auto& h = spaces_[lvl(level::handshake)];
-    (h.write.valid() && !h.discarded ? h : spaces_[0]).probe = true;
+    (!h.discarded && h.write->valid() ? h : spaces_[0]).probe = true;
   } else {
     // The space whose PTO came first: send its oldest data again, or a PING.
     std::size_t ps = level_count;
@@ -945,20 +946,20 @@ void connection::discard(level l) noexcept {
   s.ack_pending = false;
   s.ack_deadline = instant::max();
   s.probe = false;
-  s.read.clear();
-  s.write.clear();
+  s.read->clear();
+  s.write->clear();
   pto_count_ = 0;
   set_loss_timer(now_);
 }
 
 bool connection::update_keys() noexcept {
   auto& s = spaces_[lvl(level::application)];
-  if (!confirmed_ || update_unacked_ || write_phase_ != read_phase_ || !s.write.valid())
+  if (!confirmed_ || update_unacked_ || write_phase_ != read_phase_ || !app_write_.valid())
     return false;
   packet_key nw;
-  if (!s.write.next(nw))
+  if (!app_write_.next(nw))
     return false;
-  s.write = std::move(nw);
+  app_write_ = std::move(nw);
   write_phase_ = !write_phase_;
   phase_start_pn_ = s.next_pn;
   packets_in_phase_ = 0;

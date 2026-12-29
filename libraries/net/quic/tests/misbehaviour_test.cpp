@@ -275,11 +275,11 @@ TEST_CASE("quic misbehaviour: a packet with no frames is PROTOCOL_VIOLATION") {
 
 TEST_CASE("quic misbehaviour: CRYPTO past the buffer is CRYPTO_BUFFER_EXCEEDED") {
   established<> e;
-  e.to_server(frames([](writer& w) {
+  e.to_client(frames([](writer& w) {
     const std::byte b[1] = {};
     write_crypto(w, 100'000, b);
   }));
-  CHECK(e.server_failed(transport_error::crypto_buffer_exceeded));
+  CHECK(e.client_failed(transport_error::crypto_buffer_exceeded));
 }
 
 TEST_CASE("quic misbehaviour: STREAM in an Initial packet is PROTOCOL_VIOLATION") {
@@ -594,6 +594,8 @@ TEST_CASE("quic exhaustion: a packet whose fragment did not fit the ranges is no
   // not acknowledged (the peer declares it lost and resends its frames). STREAM and CRYPTO.
   for (const bool crypto : {false, true}) {
     established<> e;
+    if (crypto && e.h.sessions_done != 0)
+      continue; // memory on demand: CRYPTO after the handshake is an error by itself
     const std::uint64_t first = e.pn;
     // Ten one-byte fragments with gaps, one per packet: the ninth and tenth need a ninth
     // and tenth range.

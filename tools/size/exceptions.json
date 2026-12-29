@@ -16,7 +16,7 @@
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
   "libraries/net/http/tests/http_test.cpp": 1637,
   "libraries/net/netstack/include/vtr/net/stack.hpp": 1318,
-  "libraries/net/quic/src/connection.cpp": 1283,
+  "libraries/net/quic/src/connection.cpp": 1266,
   "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1059,
   "libraries/security/tls/tests/peer_test.cpp": 2296
  },

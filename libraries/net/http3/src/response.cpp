@@ -21,8 +21,11 @@ bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
   if (q.empty()) {
     const auto w = quic_->write(
         id, bytes, fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
-    if (!w)
+    if (!w) {
+      if (w.error() == quic::stream_error::no_memory)
+        fail(error_code::internal_error); // these streams are the connection's own
       return false;
+    }
     bytes = bytes.subspan(*w);
     if (bytes.empty())
       return true;
@@ -33,35 +36,39 @@ bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
   return false;
 }
 
-std::size_t server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept {
+bool server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fin,
+                              std::uint64_t& out_taken) noexcept {
   if (q.empty())
-    return 0;
+    return true;
   const auto w = quic_->write(
       id, q.bytes(), fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
   if (!w)
-    return 0;
+    return w.error() != quic::stream_error::no_memory;
   q.consume(*w);
-  return *w;
+  out_taken += *w;
+  return true;
 }
 
-void server_connection::flush_out(stream_record& s) noexcept {
-  s.out_taken += flush(s.id, s.out, s.out_fin);
+bool server_connection::flush_out(stream_record& s) noexcept {
+  return flush(s.id, s.out, s.out_fin, s.out_taken);
 }
 
 void server_connection::flush_all() noexcept {
-  if (started_) {
-    flush(control_, control_out_, false);
-    flush(encoder_stream_, encoder_out_, false);
-    flush(decoder_stream_, decoder_out_, false);
-  }
+  // A stream with bytes queued here has a ring already: QUIC leaves it to a writer that waits.
+  std::uint64_t taken = 0;
+  bool ok = !started_ || (flush(control_, control_out_, false, taken) &&
+                          flush(encoder_stream_, encoder_out_, false, taken) &&
+                          flush(decoder_stream_, decoder_out_, false, taken));
   for (stream_record* s = streams_; s != nullptr;) {
     stream_record* next = s->next;
     if (!s->out.empty()) {
-      flush_out(*s);
+      ok = flush_out(*s) && ok;
       maybe_retire(*s);
     }
     s = next;
   }
+  if (!ok)
+    fail(error_code::internal_error); // never a queue that nobody flushes
 }
 
 // A request whose response is all with QUIC, whose input is read (or refused) and which
@@ -237,8 +244,7 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
     (void)s.out.append(body);
   s.out_fin = true;
   s.at = stream_record::phase::answered;
-  flush_out(s);
-  return true;
+  return flush_out(s);
 }
 
 bool server_connection::respond(quic::stream_id stream, std::uint16_t status,
@@ -277,8 +283,16 @@ bool server_connection::respond_head(quic::stream_id stream, std::uint16_t statu
   } else {
     s->at = stream_record::phase::responding;
   }
-  flush_out(*s);
-  return true;
+  return send_out(*s);
+}
+
+// The caller's response, as far as it goes now. Without memory to send it the stream is
+// reset: what waits has nobody to wake it later.
+bool server_connection::send_out(stream_record& s) noexcept {
+  if (flush_out(s))
+    return true;
+  stream_error(s, error_code::internal_error);
+  return false;
 }
 
 bool server_connection::respond_data(quic::stream_id stream, std::span<const std::byte> body,
@@ -303,8 +317,8 @@ bool server_connection::respond_data(quic::stream_id stream, std::span<const std
     s->at = stream_record::phase::answered;
   }
   if (!s->out.empty())
-    flush_out(*s);
-  else if (end)
+    return send_out(*s);
+  if (end)
     (void)quic_->write(s->id, {}, io::write_option::flush_and_shutdown_write);
   return true;
 }
@@ -320,8 +334,7 @@ bool server_connection::respond_trailers(quic::stream_id stream,
     return false;
   s->out_fin = true;
   s->at = stream_record::phase::answered;
-  flush_out(*s);
-  return true;
+  return send_out(*s);
 }
 
 std::size_t server_connection::pending_output(quic::stream_id stream) const noexcept {

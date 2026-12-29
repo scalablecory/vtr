@@ -63,8 +63,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   connection and a TLS 1.3 handshake.
 - `include/vtr/quic/tls_adapter.hpp`: `tls_client_session` and `tls_server_session`, the
   `tls` library's handshake in QUIC mode behind `tls_session`.
-- `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role, over
-  `connection_storage`), its `config`, `stats`, events and close information.
+- `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role), its `config`,
+  `stats`, events and close information.
+- `include/vtr/quic/connection_memory.hpp`: what a connection works in:
+  `connection_storage`, all of it from the start, or `lean_connection_storage`, whose
+  rings and handshake memory come from two pools as they are needed.
 - `include/vtr/quic/connection_user.hpp`: `connection_user`, what a protocol over QUIC
   keeps for a connection.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
@@ -89,13 +92,16 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   faults and a virtual clock (`settle` steps it without jumping to an idle timeout), and
   `transfer` for one-way stream transfers; used by these tests, the fuzz targets and
   `http3`'s.
+- `include/vtr/quic/testing/pooled_storage.hpp`: testing support (hosted): one
+  connection's storage with memory on demand, its pools beside it.
 - `include/vtr/quic/testing/packets.hpp`: testing support (hosted): `seal_packet`, a
   protected packet built by hand with any frames, for a misbehaving peer holding the keys.
 - `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
   double's keys into an established client or server (key updates included).
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), opening streams
   and the events.
-- `src/streams.cpp`: writing, reading and ending a stream.
+- `src/streams.cpp`: a stream's slot, writing, reading and ending a stream.
+- `src/on_demand.cpp`: the rings and the handshake's buffer from pools, and back.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
 - `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
   and the timers.
@@ -212,8 +218,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   loop of a connection when a datagram went to it or its timer is due. Who writes to
   another connection, or closes it, calls `wake(connection)`: without it the bytes wait
   for that connection's next datagram or timer.
-- **All slots are there from the start.** A server's memory is that of its slots, taken or
-  not, and their number is its limit.
+- **All slots are there from the start.** Their number is a server's limit, and their
+  memory is taken whether they are or not. With `connection_storage` that is all memory;
+  with `lean_connection_storage` the rings and the handshakes' buffers are not in it.
+- **Dry pools end connections.** With `lean_connection_storage` a packet that needs a ring
+  is dropped when there is none, and comes again; a connection to which that happens for
+  `config::ring_timeout` (10 s) is closed with INTERNAL_ERROR. A client's one byte on a
+  stream holds a whole ring until it is read, so a program that wants a limit sets one on
+  the pools (`alloc::limited`).
 - **Slots under spoofed Initials.** A handshake holds its slot until
   `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), first
   Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
@@ -268,6 +280,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
+- `quic_on_demand_test` (19): what a connection with memory on demand holds and until
+  when, and its pools without a buffer. Seven of these suites also run over such
+  connections (`quic_connection_on_demand_test` and the like).
 - One behaviour a case: `quic_streams_test` (29, stream and flow-control frames, when
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged),

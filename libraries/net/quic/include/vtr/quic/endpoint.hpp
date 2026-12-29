@@ -42,6 +42,10 @@ namespace vtr::quic {
 struct tls_factory {
   void* ctx;
   tls_session* (*make)(void* ctx, std::size_t slot) noexcept;
+  // Optional: the session made last for `slot` is used no more, once for each made: when its
+  // handshake is complete, or when the connection or the endpoint ends before. Never called
+  // from inside the session. Null: a session is to stay until the next make for its slot.
+  void (*done)(void* ctx, std::size_t slot) noexcept = nullptr;
 };
 
 struct endpoint_config {
@@ -195,6 +199,9 @@ private:
                    std::span<const std::byte> name) noexcept override;
   void state_changed(detail::seat& of) noexcept override;
   void leave(detail::seat& of) noexcept override;
+  // Tells the factory that the connection's session has done its part, once for each (if it
+  // wants to know); the connection forgets it.
+  void end_session(detail::seat& of) noexcept;
   // Neither ready nor timed: it has nothing left to do.
   void no_turn(detail::seat& of) noexcept;
   // Whether a turn of this connection has a use.

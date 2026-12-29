@@ -1,5 +1,6 @@
 // The QUIC connection (RFC 9000, 9001, 9002), sans-I/O, for either role, over caller
-// storage (decision 0063). No allocation; every limit is a storage size or a config value.
+// memory (decision 0063; connection_memory.hpp: all of it from the start, or most of it from
+// pools as it is needed). Every limit is a storage size or a config value.
 //
 // Input: receive(datagram, from, local, now) processes one UDP datagram (its coalesced
 // packets are decrypted in place, so the datagram's bytes are modified). on_timeout(now)
@@ -27,9 +28,9 @@
 #include <vtr/crypto/cpu_features.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/pools/buffer_pool.hpp>
-#include <vtr/quic/connection_user.hpp> // IWYU pragma: export
+#include <vtr/quic/connection_memory.hpp> // IWYU pragma: export
+#include <vtr/quic/connection_user.hpp>   // IWYU pragma: export
 #include <vtr/quic/detail/seat.hpp>
-#include <vtr/quic/detail/stream_slot.hpp> // IWYU pragma: export
 #include <vtr/quic/frame.hpp>
 #include <vtr/quic/packet.hpp>
 #include <vtr/quic/protection.hpp>
@@ -41,11 +42,10 @@
 
 namespace vtr::quic {
 
-inline constexpr std::size_t max_frames_per_packet = 10; // retransmittable frames recorded
-inline constexpr std::size_t max_local_cids = 8;         // IDs we issue that are live at once
-inline constexpr std::size_t max_peer_cids = 8;          // the peer's IDs we hold
-inline constexpr std::size_t max_pending_retires = 16;   // RETIRE_CONNECTION_ID owed
-inline constexpr std::size_t received_ranges = 16;       // packet number ranges per space
+inline constexpr std::size_t max_local_cids = 8;       // IDs we issue that are live at once
+inline constexpr std::size_t max_peer_cids = 8;        // the peer's IDs we hold
+inline constexpr std::size_t max_pending_retires = 16; // RETIRE_CONNECTION_ID owed
+inline constexpr std::size_t received_ranges = 16;     // packet number ranges per space
 // A server's early resends of its handshake flight per connection (RFC 9002 6.2.3's "for a
 // limited number of times"): a client that lost it repeats its Initial at each PTO.
 inline constexpr std::uint8_t max_handshake_speedups = 3;
@@ -98,9 +98,16 @@ struct config {
   // Larger send rings, lent to the streams that have sent a whole ring of the storage's size,
   // had it acknowledged and have more to send: a stream has at most its ring on its way in a
   // round trip. Its buffers' size is the largest ring. A stream gives its ring back when it
-  // ends; a dry pool leaves it the storage's. Null: every stream keeps that. Must outlive the
-  // connection's storage.
+  // ends, and one whose storage has no ring of its own (connection_memory::rings) whenever all
+  // of it is acknowledged; a dry pool leaves it the smaller one. Null: every stream keeps that.
+  // Must outlive the connection's storage.
   buffer_pool* send_rings = nullptr;
+  // With connection_memory::rings: a packet that is dropped for want of a ring this long after
+  // the first of an unbroken row of them closes the connection with INTERNAL_ERROR, which
+  // gives back what it holds. A packet that got its rings ends the row, and so does a pause as
+  // long as this. Zero: never closed for it (the idle timeout still counts, which a dropped
+  // packet does not restart).
+  duration ring_timeout = time::seconds(10);
 };
 
 struct stats {
@@ -121,6 +128,8 @@ struct stats {
   std::uint64_t evicted_records = 0, // sent-packet records evicted as lost (ring full)
       range_overflows = 0;           // a range set was full (a received fragment dropped and its
                                      // packet left unacknowledged, or an acknowledged range resent)
+  // With connection_memory::rings: packets dropped whole and writes refused for want of a ring.
+  std::uint64_t no_memory = 0;
   std::uint64_t persistent_congestions = 0; // RFC 9002 7.6: the window collapsed
   // ACKs that RFC 9002 5.1 takes an RTT sample from whose largest acknowledged was an
   // ACK-only packet no longer kept (more were sent after it than connection_memory's
@@ -177,108 +186,8 @@ enum class stream_error : std::uint8_t {
   reset,           // the stream was reset (by us or the peer)
   not_ready,       // the handshake is not complete
   connection_closed,
-};
-
-namespace detail {
-
-enum class frame_kind : std::uint8_t {
-  crypto,
-  stream,
-  reset_stream,
-  stop_sending,
-  max_data,
-  max_stream_data,
-  max_streams_bidi,
-  max_streams_uni,
-  data_blocked,
-  stream_data_blocked,
-  streams_blocked_bidi,
-  streams_blocked_uni,
-  new_connection_id,
-  retire_connection_id,
-  handshake_done,
-};
-
-struct sent_frame {
-  std::uint64_t id = 0;     // stream ID, or a sequence number
-  std::uint64_t offset = 0; // stream or CRYPTO offset
-  std::uint16_t len = 0;
-  frame_kind kind = frame_kind::crypto;
-  bool fin = false;
-};
-
-struct sent_packet {
-  std::uint64_t pn = 0;
-  instant time{};
-  std::uint32_t size = 0;
-  std::uint64_t ack_largest = ~std::uint64_t{0}; // the largest we acknowledged in it
-  bool live = false, ack_eliciting = false, in_flight = false;
-  std::uint8_t nframes = 0;
-  std::uint8_t path = 0;
-  std::array<sent_frame, max_frames_per_packet> frames{};
-};
-
-// An ACK-only packet's number and send time, kept so that an ACK naming it as its largest
-// gives an RTT sample (RFC 9002 5.1); it holds nothing to resend.
-struct ack_only_packet {
-  std::uint64_t pn = 0;
-  instant time{};
-};
-
-} // namespace detail
-
-// What a connection works in. connection_storage<> lays it out; a composition with other
-// needs can build one by hand.
-struct connection_memory {
-  std::span<detail::stream_slot> streams;
-  std::span<detail::sent_packet> sent[level_count];
-  // The newest ACK-only packets sent while an ack-eliciting one was in flight, per level
-  // (empty: none kept, and an ACK whose largest is ACK-only gives no RTT sample).
-  std::span<detail::ack_only_packet> ack_only[level_count];
-  std::span<std::byte> crypto_tx[level_count];
-  std::span<std::byte> crypto_rx[level_count];
-};
-
-// Streams: slots for streams of both sides at once (the peer's limits come out of the
-// same slots). StreamBuffer: each stream's send ring and receive ring (the receive ring
-// is the stream's flow-control window). CryptoBuffer: each level's CRYPTO rings (a
-// certificate chain must fit the Handshake level). SentPackets: sent-packet records of
-// the application space (Initial and Handshake get a quarter, at least 8), and as many
-// ACK-only packets' send times.
-template <std::size_t Streams = 16, std::size_t StreamBuffer = 16384,
-          std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128>
-struct connection_storage {
-  static_assert(Streams > 0 && StreamBuffer >= 64 && CryptoBuffer >= 1024 && SentPackets >= 8);
-  static_assert(StreamBuffer <= (1u << 30) && CryptoBuffer <= (1u << 30));
-  static constexpr std::size_t small_sent = SentPackets / 4 < 8 ? 8 : SentPackets / 4;
-
-  std::array<detail::stream_slot, Streams> streams{};
-  std::array<std::array<std::byte, StreamBuffer>, Streams> tx{}, rx{};
-  std::array<detail::sent_packet, small_sent> sent_initial{}, sent_handshake{};
-  std::array<detail::sent_packet, SentPackets> sent_app{};
-  std::array<detail::ack_only_packet, small_sent> ack_only_initial{}, ack_only_handshake{};
-  std::array<detail::ack_only_packet, SentPackets> ack_only_app{};
-  std::array<std::array<std::byte, CryptoBuffer>, level_count> ctx{}, crx{};
-
-  connection_memory memory() noexcept {
-    for (std::size_t i = 0; i < Streams; ++i) {
-      streams[i].tx.reset(tx[i].data(), StreamBuffer);
-      streams[i].rx.reset(rx[i].data(), StreamBuffer);
-    }
-    connection_memory m;
-    m.streams = streams;
-    m.sent[0] = sent_initial;
-    m.sent[1] = sent_handshake;
-    m.sent[2] = sent_app;
-    m.ack_only[0] = ack_only_initial;
-    m.ack_only[1] = ack_only_handshake;
-    m.ack_only[2] = ack_only_app;
-    for (std::size_t l = 0; l < level_count; ++l) {
-      m.crypto_tx[l] = ctx[l];
-      m.crypto_rx[l] = crx[l];
-    }
-    return m;
-  }
+  no_memory, // a write found no ring to keep its bytes in (connection_memory::rings); nothing
+             // was taken, and no event says when there is one again
 };
 
 // The stateless reset token of a connection ID (RFC 9000 10.3.2): HMAC-SHA256 under the
@@ -297,6 +206,7 @@ struct accept_info {
 
 class connection {
 public:
+  // What `mem` points at must outlive the connection, which wipes its keys there.
   explicit connection(const connection_memory& mem) noexcept;
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
@@ -343,7 +253,7 @@ public:
                                                                std::uint64_t code) noexcept;
   [[nodiscard]] std::expected<void, stream_error> stop_sending(stream_id id,
                                                                std::uint64_t code) noexcept;
-  // Bytes the stream can take now.
+  // Bytes the stream can take now. With rings on demand, if there is one for them.
   [[nodiscard]] std::size_t writable(stream_id id) const noexcept;
   // Whether the stream's sending part has nothing more to put in a packet: its FIN went into
   // one, all its data before it (Data Sent or Data Recvd, RFC 9000 3.1), or it was reset
@@ -520,7 +430,10 @@ private:
     // CRYPTO.
     detail::send_buffer ctx; // handshake bytes to send at this level
     detail::recv_buffer crx; // handshake bytes received, reassembled for the TLS session
-    packet_key read, write;
+    // Its keys: app_read_ and app_write_, or those of connection_memory::keys or of the
+    // handshake's buffer. Null once that buffer went back, and then `discarded`.
+    packet_key* read = nullptr;
+    packet_key* write = nullptr;
   };
 
   // Setup.
@@ -546,6 +459,11 @@ private:
   // For endpoint: its seat `number` is ours, whatever we have lived through before.
   void sit_down(detail::seat_owner& in, std::uint32_t number) noexcept;
   void stand_up() noexcept; // no endpoint has us any more
+  // Whether the TLS session has nothing left to do: a server's when its handshake is
+  // complete, anyone's when the connection is closed. The endpoint then lets it go.
+  [[nodiscard]] bool session_over() const noexcept {
+    return (role_ == role::server && complete_) || state_ == conn_state::closed;
+  }
   // The stateless reset token of `cid`, derived from the config's static key (10.3.2).
   void reset_token(std::span<const std::byte> cid,
                    std::span<std::byte, reset_token_size> out) const noexcept;
@@ -563,6 +481,34 @@ private:
   // acknowledgement. True when it was processed.
   bool process_packet(std::span<std::byte> pkt, const header& h, std::size_t path_index,
                       instant now) noexcept;
+  // The second half of process_packet, once `payload` is packet `pn`'s, seen for the first
+  // time and there is memory for all of it. `next_phase`: it came under the next read key.
+  bool process_payload(level at, std::span<const std::byte> payload, const header& h,
+                       std::size_t path_index, std::uint64_t pn, bool next_phase,
+                       instant now) noexcept;
+  // The next read key becomes the current one, with packet `pn` (RFC 9001 6). False when the
+  // peer may not have updated yet, which fails the connection.
+  bool next_read_phase(std::uint64_t pn, instant now) noexcept;
+
+  // Memory on demand (on_demand.cpp; connection_memory.hpp). Each does nothing without pools.
+  // The handshake's buffer, laid out for the first two levels. False when there is none.
+  bool take_handshake_memory() noexcept;
+  void give_handshake_memory() noexcept;
+  // A ring for each stream that `payload` has bytes for, before anything of it counts: false
+  // when one is missing, and then none was taken. `out_taken` when one was.
+  bool take_rings_for(level at, std::span<const std::byte> payload, bool& out_taken) noexcept;
+  bool take_ring_for(const frame& f, bool& out_taken) noexcept; // one of its STREAM frames
+  // Gives back the rings that hold no received bytes.
+  void give_idle_rings() noexcept;
+  // Gives back the ring of the 1-RTT CRYPTO we sent (session tickets) once all is acknowledged.
+  void give_ticket_ring() noexcept;
+  // Counts a packet dropped for want of a ring; the connection fails when they go on too long.
+  void ring_refused(instant now) noexcept;
+  // The read key of the phase before goes where late packets find it, or is wiped.
+  void keep_previous_key() noexcept;
+  void drop_previous_key() noexcept;
+  // After a datagram or a timer: gives back what the state has no more use for.
+  void settle_memory() noexcept;
   // Every frame of a plaintext payload; sets ack_eliciting, and probing_only when every
   // frame is a probing frame (9.1).
   bool process_frames(level l, std::span<const std::byte> payload, std::size_t path_index,
@@ -805,7 +751,10 @@ private:
   // Packet number spaces and keys.
   std::array<space, level_count> spaces_{};
   // Key update (RFC 9001 6): the 1-RTT read keys of the previous and the next phase.
-  packet_key prev_read_, next_read_;
+  packet_key app_read_, app_write_, next_read_;
+  // connection_memory's, or in prev_ring_ while there is one; null: none.
+  packet_key* prev_read_ = nullptr;
+  vtr::lease prev_ring_;
   bool read_phase_ = false, write_phase_ = false; // the key phase bits in use
   std::uint64_t phase_first_pn_ = 0;              // first PN received in the current read phase
   instant prev_read_expiry_ = instant::max();     // prev_read_ is dropped then (3 PTO)
@@ -821,6 +770,14 @@ private:
   // A STREAM or CRYPTO fragment of the packet being processed did not fit its range set:
   // the packet is not acknowledged, so the peer sends the bytes again.
   bool dropped_fragment_ = false;
+
+  // Memory on demand (on_demand.cpp); all empty without connection_memory::rings.
+  detail::handshake_block* block_ = nullptr; // at the start of handshake_
+  vtr::lease handshake_;                     // until both early levels are discarded
+  vtr::lease crypto_tx_, crypto_rx_;         // the 1-RTT CRYPTO rings, while bytes lie in them
+  // The unbroken row of packets dropped for want of a ring (config::ring_timeout): its first
+  // and its last; all-max: none.
+  instant refused_first_ = instant::max(), refused_last_{};
 
   // Recovery and congestion control.
   rtt_estimator rtt_{};

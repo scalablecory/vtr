@@ -15,30 +15,6 @@ using namespace quic_test;
 
 namespace {
 
-// The types of the packets in a datagram (short headers carry 8-byte IDs here).
-std::vector<packet_type> types(std::span<const std::byte> d) {
-  std::vector<packet_type> out;
-  std::size_t at = 0;
-  while (at < d.size()) {
-    header h;
-    if (parse_header(d.subspan(at), 8, h) != header_status::ok)
-      break;
-    out.push_back(h.type);
-    if (h.type != packet_type::initial && h.type != packet_type::handshake &&
-        h.type != packet_type::zero_rtt)
-      break;
-    at += h.length;
-  }
-  return out;
-}
-
-bool carries(std::span<const std::byte> d, packet_type t) {
-  for (const auto x : types(d))
-    if (x == t)
-      return true;
-  return false;
-}
-
 // A server mid-handshake: the client's first datagram went through, the rest of what it
 // sends is dropped (when the tap's rule says so), and the IDs each side chose.
 struct mid_handshake {

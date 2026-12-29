@@ -120,10 +120,15 @@ struct stream_slot {
   bool ev_opened = false, ev_readable = false, ev_writable = false, ev_reset = false,
        ev_stop = false;
   bool was_blocked = false; // a write found no room or credit: report writable later
-  // The ring from config::send_rings that `tx` works in, and the storage's, which waits
-  // meanwhile. Both empty while tx has the storage's.
+  bool large = false;       // `lent` is one of config::send_rings
+  // The ring from a pool that `tx` works in, and the storage's, which waits meanwhile. Both
+  // empty while tx has the storage's. A slot without rings of its own (rings on demand,
+  // connection_memory.hpp) never has an own_ring: with nothing lent, tx.mem is null and
+  // tx.cap the size of a ring to come. The same for rx and rx_ring. In a slot not in use,
+  // rx_ring waits for the stream `id`, which the packet being processed opens.
   vtr::lease lent;
   std::span<std::byte> own_ring;
+  vtr::lease rx_ring;
 
   // Takes a ring of `rings` if this one is what holds the stream back: a ring's worth was
   // acknowledged, and less than `packet` bytes wait to be sent.
@@ -132,6 +137,25 @@ struct stream_slot {
   void shrink() noexcept;
   // A fresh slot over the storage's rings.
   void clear() noexcept;
+
+  // The rest is for rings on demand, and does nothing in a slot with rings of its own.
+  // A ring for tx, or for rx, which has none: false when the pool is dry.
+  bool take_send_ring(buffer_pool& rings) noexcept;
+  bool take_receive_ring(buffer_pool& rings) noexcept;
+  // Gives tx's ring back when all of it is acknowledged (drop: whatever it holds). A writer
+  // that waits for room keeps it: it would need one again at once, and might not get it.
+  void give_send_ring() noexcept {
+    if (tx.base == tx.end && !was_blocked)
+      drop_send_ring();
+  }
+  void drop_send_ring() noexcept;
+  // Gives rx's back when it holds no byte.
+  void give_receive_ring() noexcept {
+    if (!rx_ring.empty() && rx.have.empty()) {
+      rx.mem = nullptr;
+      rx_ring.reset();
+    }
+  }
 };
 
 } // namespace detail
