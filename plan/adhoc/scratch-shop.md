@@ -60,6 +60,52 @@ ended on another, the sum of connections never over the number, counters from a 
 stands still. Races between cores do not show there, so the shop's real program goes
 through `conformance.py` on 8 processors and on 1, and a ThreadSanitizer build once.
 
+## TechEmpower's seven calls
+
+State: not built. `techempower.md` is the contract. The calls lie in a file of their own,
+`techempower.hpp`, and their routes stand beside the shop's in one table, without a token.
+
+| Call | On vtr today | What is missing |
+|---|---|---|
+| `/plaintext`, `/json` | a handler of one line each; `http` sends `Server: vtr` and `Date` | nothing |
+| `/db` | `database.one<world>` | nothing |
+| `/queries` | one `one<world>` for each id, all on their way at once, each answered by itself as the contract wants | `when_all` over a number that is known at run time (open in the phase file, `coro`). Without it a scope with a task for each row |
+| `/updates` | the same, then `renew` with two spans, as the shop's order does. Different ids: draw again what was drawn | the same |
+| `/fortunes` | `all<fortune>` into the arena, one row more, a sort by bytes | **a template that escapes.** `web::html` takes a finished text |
+| `/cached-queries` | nothing | **a cache in the program**, with a limit and a way to choose what goes. The contract forbids a map |
+
+**The template.** The text is a literal that the compiler reads, as a statement of
+`postgres` is, and `{name}` is a member of the row:
+
+```cpp
+constexpr web::markup<"<tr><td>{id}</td><td>{message}</td></tr>"> row;
+```
+
+It always escapes `& < > " '`; there is no way to say "do not". Where escaping does not
+help (in a tag's name, an attribute without quotes, `href`, `style`, `script`) a `{name}`
+does not compile. No loops and no conditions in the text: the program has those, and puts
+one piece after another into the arena. A home of its own in `web`, so that `hello_web`
+stays at +0. ASP.NET Core's shop has Razor here; Tokio's gets `askama`.
+
+**The cache.** A new library in `libraries/core`, since any program can use it: a bounded
+number of entries, each with a cost and perhaps an end, one owner, no lock. On every core
+its own, so 10,000 rows lie there 8 times (400 KB each, a guess); the others have one for all
+threads. A core that lacks a row asks PostgreSQL for it, so the first seconds have 8 times
+as many statements, which the warm-up covers. What goes is chosen by an algorithm to be
+settled by hit rates over drawn and recorded keys, not by taste. Who needs it beside this
+call: a page's parts that are dear to make, names that were looked up.
+
+**Order.** The first five calls and `when_all`; then the template with `/fortunes`; then
+the cache with `/cached-queries`. Until the last two are there, `/fortunes` and
+`/cached-queries` are 404, and no page compares vtr in them. Both are new public
+interfaces, so each has its page of wrong calls (`vtr-worker.md`, "A design for a user who
+is no expert") before its code. The main line of a comparison is `/db`, which needs
+neither.
+
+To look at on the way: 7 routes more in the one table (its compile time before and after),
+500 answers of one request in the arena, 16 requests at once on a connection for
+`/plaintext`.
+
 ## The first step
 
 One core, HTTP/1.1 plain (`--listen`) and by TLS (`--listen-tls`), then

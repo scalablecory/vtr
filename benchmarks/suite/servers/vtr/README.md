@@ -32,7 +32,10 @@ table of all calls is at the end of the file.
 | `shop.hpp`, `main.cpp` | the server at its one or two addresses, and the command line |
 
 `shop_test` is its twin: the whole server on a made-up network, with a made-up database
-and cache.
+and cache. Its cores take turns on one thread, so it does not show a race between them.
+For that the program was built with ThreadSanitizer (`-p linux-tsan`) and answered all
+calls at once on 8 processors, 48 clients for 40 s, and then `conformance.py`: no report.
+With a race planted in it, a counter that all cores wrote without a guard, there was one.
 
 ## Beside the other two
 
