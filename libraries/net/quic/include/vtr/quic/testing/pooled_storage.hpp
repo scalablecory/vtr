@@ -16,13 +16,14 @@
 namespace vtr::quic::testing {
 
 // connection_storage's numbers for a connection with its memory on demand, over two pools of
-// its own, which share a limit of `left` bytes.
+// its own, which share a limit of `Limit` bytes.
 template <std::size_t Streams = 16, std::size_t StreamBuffer = 16384,
-          std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128>
+          std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128,
+          std::size_t Limit = std::size_t{1} << 24>
 struct pooled_connection_storage {
   using limit = alloc::limited<alloc::pages>;
   using pool = paged_buffer_pool<alloc::allocator_ref<limit>>;
-  limit left{std::size_t{1} << 24};
+  limit left{Limit};
   pool rings{StreamBuffer, left};
   pool handshakes{static_cast<std::uint32_t>(handshake_memory(CryptoBuffer)), left};
   lean_connection_storage<Streams, SentPackets> records;

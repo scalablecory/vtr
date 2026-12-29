@@ -66,6 +66,9 @@ vtr_fuzz(NAME quic_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS quic
 # 1-RTT packets into an established connection, over the in-memory harness.
 vtr_fuzz(NAME quic_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS quic
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
+# The same packets and writes for memory on demand and for fixed storage.
+vtr_fuzz(NAME quic_on_demand_fuzz SOURCES fuzz/on_demand_fuzz.cpp DEPS quic
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/on_demand_corpus)
 vtr_benchmark(NAME quic_bench SOURCES benchmarks/quic_bench.cpp DEPS quic)
 # One datagram's cost by the number of connections a server holds (10 to 50,000; 2 GB).
 vtr_benchmark(NAME quic_many_bench SOURCES benchmarks/quic_many_bench.cpp DEPS quic)

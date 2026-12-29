@@ -36,7 +36,7 @@ parameters and defaults), `vtr/quic/recovery.hpp`, `vtr/quic/protection.hpp`
 (`packet_key`), and the codecs `vtr/quic/varint.hpp`, `packet.hpp`, `frame.hpp`,
 `transport_params.hpp`.
 
-Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`, and 1-RTT packets into an established connection by `quic_connection_fuzz`
+Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`, and 1-RTT packets into an established connection by `quic_connection_fuzz` and, with memory on demand, `quic_on_demand_fuzz`
 Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_no_quic_footprint`
 
 ## Files
@@ -98,6 +98,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   protected packet built by hand with any frames, for a misbehaving peer holding the keys.
 - `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
   double's keys into an established client or server (key updates included).
+- `fuzz/on_demand_fuzz.cpp`: `quic_on_demand_fuzz`, the same packets and writes for a
+  connection with 0 to 4 rings and for one with fixed storage, which must stay alike.
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), opening streams
   and the events.
 - `src/streams.cpp`: a stream's slot, writing, reading and ending a stream.
@@ -294,8 +296,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   aioquic in both directions (`quic_interop`), h3spec's QUIC group (`quic_h3spec`,
   decision 0220), the interop runner against quic-go and ngtcp2 (decision 0221).
-- Fuzz targets `quic_packet_fuzz` (22 seeds) and `quic_connection_fuzz` (6); matrices
-  `rfc9000.md`, `rfc9001.md`, `rfc9002.md`. The usage guide's examples run in ctest.
+- Fuzz targets `quic_packet_fuzz`, `quic_connection_fuzz` and `quic_on_demand_fuzz`;
+  matrices `rfc9000.md`, `rfc9001.md`, `rfc9002.md`. The usage guide's examples run in
+  ctest.
 - Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in
   `tests/mutations.json`. `partial: adversarial review not run`.
 

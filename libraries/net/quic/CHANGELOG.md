@@ -8,7 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   buffer pools (`connection_memory.hpp`): an idle connection holds no stream's ring and
   nothing of its handshake. `connection_storage` is as it was, and so is what goes on the
   wire. New for it: `config::ring_timeout`, `stats::no_memory`, `stream_error::no_memory`
-  and `handshake_memory()`; hazard "Dry pools end connections".
+  and `handshake_memory()`; hazard "Dry pools end connections". Such a connection keeps
+  nothing once it is `closed`: bytes that were not read by then are gone. The fuzz target
+  `quic_on_demand_fuzz` compares it with fixed storage.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
 - Changed: `connection_memory` and `connection_storage` are in `connection_memory.hpp`,

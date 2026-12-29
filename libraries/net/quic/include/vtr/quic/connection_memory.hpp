@@ -14,6 +14,8 @@
 //       polled, so what has begun to send does not lack one half-way.
 //     - `handshakes`: one buffer of handshake_memory() bytes from connect() or accept()
 //       until the handshake is confirmed.
+//   A connection whose state is `closed` holds nothing: bytes that were not read by then are
+//   gone, and read() gives none. (They can still be read while it is closing or draining.)
 //   A dry pool is answered at once: accept() and connect() are false; a write is
 //   `stream_error::no_memory`; a packet that brings bytes for which there is no ring is
 //   dropped whole, before any of its frames counts, so the peer sends it again

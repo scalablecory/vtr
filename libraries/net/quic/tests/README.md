@@ -241,6 +241,15 @@ acknowledge packet numbers the server never sent (correct, RFC 9000 13.1), so
 `quic_connection_fuzz` stops passing each side's own answers to the other; both sides'
 input paths are still reached.
 
+`quic_on_demand_fuzz` gives the same packets and writes to a pair whose memory comes on
+demand, with 0 to 4 rings a side, and to one with fixed storage; 4 hand-written seeds in
+`fuzz/on_demand_corpus`, among them two packets that crashed. What the first pair refuses
+for want of a ring is not given to the second; after each record both must be in the same
+state, with the same events, bytes read, bytes sent and bytes acknowledged. Left out: key
+updates (without a ring the key before is gone) and what is read once a connection is
+`closed` (its rings are gone). Neither side hears the other, so loss and recovery between
+two such connections are the suites', not this target's.
+
 ## Equivalent mutants
 
 The eviction's own requeue of the evicted record's frames (`slot_for_record`) is an
