@@ -522,12 +522,18 @@ for each core. For the owner: point it at any server and read the table.
         `web_server_descriptors_test`).
     - [x] A fresh reader for the hand-over between cores and for the server on it
           (2026-12-29). What it found is repaired: a request's arena in a `sync::guarded`
-          was a race; a program that ended its server ended one core's; a global object
-          was refused with a false reason; `web::tells` ran on two threads for two ports;
-          three mutants lived (`network_testing_cores_ends_test`, `web_server_cores_test`,
-          `web_server_together_test`, `network_testing_cores_refused_15` to `_18`).
-    - [ ] A second look at the end of a server on all cores, which that repair added
-          (`doors::end`), and a first one at filters and the first page (`router.hpp`).
+          was a race; a program that ended its server ended one core's in silence; a
+          global object was refused with a false reason; `web::tells` ran on two threads
+          for two ports; three mutants lived; a struct with bit-fields did not compile in
+          a guard (`web_server_cores_test`, `web_server_together_test`,
+          `network_testing_cores_refused_0`, `_15` to `_18`).
+    - [ ] One server after another at the same port in one run, as a set-up page before
+          the real one: a core that comes back early joins the server that others still
+          have, or `serve` throws. Proposal: the n-th `serve` at an address on one core
+          belongs to the n-th on the others. One core's end as the end of all was built
+          without that and taken out (decision 0289 item 19).
+    - [ ] A port that is closed keeps its memory until the run ends, about 54 KiB for each
+          time that all cores close and open it again (85 MiB after 1,500).
     - [ ] What the reader did not reach: https under load on several cores,
           `web::found_as` with real threads, memory that runs out while it serves, more
           than 4 cores.

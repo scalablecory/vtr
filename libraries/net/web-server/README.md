@@ -136,10 +136,9 @@ is that of all cores together, for connections and for requests. The first core 
 reads the key and the password, or finds that it cannot, and the others wait for it; one
 of them has the name of `web::found_as`. A line is told once for all: where they serve,
 with the number of cores; failed handlers, one a second; what is open at the end, summed.
-A core that is not ready after one second is not waited for, and the line says so. It ends
-as one too: a `serve` that is stopped on one core ends those of all cores at that port, as
-Ctrl-C does, and each returns. A core that calls `serve` there only afterwards has it
-return at once; after that a new round begins, so a program may serve again on every core.
+A core that is not ready after one second is not waited for, and the line says so. Ctrl-C
+and `net.core().end_all()` end it on all cores. A `serve` that is stopped otherwise ends
+on its own core alone; the others go on, and a line says so once.
 
 The program's objects are the cores' together, and handlers and filters run on several at
 once. So each is const, or made for threads (`sync::guarded`), or there is one for each
@@ -253,7 +252,12 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **On every core, some of what is shared is not seen.** A global variable that a handler
   names itself, a pointer inside a const object, a `mutable` member, what a type with
   `shared_by_threads` does not guard, and a request's arena in a guarded class with a
-  constructor or private members are used by several threads at once, and nobody is told.
+  constructor, a base class or private members are used by several threads at once, and
+  nobody is told.
+- **On every core, one server follows another only after the run.** A program that ends
+  its server and calls `serve` again at the same port joins the one that other cores still
+  have, with its key, its password and its `limits`, or throws `cores_error::not_alike`.
+  End all, and call `net::run_on_every_core` again.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
   alone, on Windows for the user, the system and administrators. At each start the server
   warns when others can read or change it, or own it, and says what helps: on Windows two
@@ -305,9 +309,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   stack, also while the program itself has the port of names.
 - `web_server_cores_test` (26 cases), whole servers on the cores of a made-up machine: who
   answers, each limit, each line, the key, the password, the name, a core that is late,
-  one that throws, one whose program ends the server, what is refused.
-  `web_server_together_test` (15 cases): the same counts and lines step by step.
-  `web_server_threads_test` (6 cases, Linux): with real threads.
+  one that throws, one whose program ends its server, what is refused.
+  `web_server_together_test` (17 cases): the same counts and lines step by step.
+  `web_server_threads_test` (5 cases, Linux): with real threads.
 - `web_server_refused_1` to `web_server_refused_16`: an object that no handler takes, one
   that each core made, a global one, a request's arena or body that all cores would keep,
   one that a handler or filter would change though it is const, an

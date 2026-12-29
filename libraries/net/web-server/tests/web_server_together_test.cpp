@@ -95,6 +95,25 @@ TEST_CASE("servers together: the end is told once, with the sum of all") {
                          "still waiting: 2 handlers go on after their requests were stopped"});
 }
 
+TEST_CASE("servers together: a line says once that one ended and that others go on") {
+  three it;
+  it.first.ends_alone();
+  it.first.ending(0, 0, false);
+  CHECK(it.said == lines{"the program ended its server on one core, and it goes on on 2 others: "
+                         "net.core().end_all() ends it on all"});
+  it.second.ends_alone();
+  it.second.ending(0, 0, false);
+  CHECK_EQ(it.said.size(), 1U);
+}
+
+TEST_CASE("servers together: no line says that the last one ended alone") {
+  three it;
+  it.first.ending(0, 0, false);
+  it.second.ending(0, 0, false);
+  it.third.ends_alone();
+  CHECK(it.said.empty());
+}
+
 TEST_CASE("servers together: who has left is not waited for, and in no sum") {
   three it;
   it.first.ending(5, 0, false);

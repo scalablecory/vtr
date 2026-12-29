@@ -70,7 +70,7 @@ What each test covers, the evidence behind the README's Verification.
   `cause_source` or none; a 401's `WWW-Authenticate` challenge named at compile time,
   including a result's alternative and one with no room for the field turned into a 500,
   and a runtime 401 without a declared challenge turned into a 500; a 507's reason on the
-  status line and as the body, and every standard status's reason body (31 cases).
+  status line and as the body, and every standard status's reason body (32 cases).
 - `web_filter_test`: what a filter passes reaches the handler; its refusal is the answer,
   before the handler's parameters are looked at, with no byte of the body read, and also
   for a handler that does not ask for what it passes; routes outside of the group, unknown

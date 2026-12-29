@@ -95,6 +95,7 @@ private:
     bool settled = false;    // they are, or a second has passed: the start has not failed
     step ending, waiting;
     bool by_key = false;
+    bool told_alone = false; // that one of them ended and others go on
     // As in `serving`, of all cores.
     time::instant quiet_until{};
     unsigned untold = 0;
@@ -148,6 +149,9 @@ public:
   bool tells_full(bool of_descriptors, time::instant now) noexcept;
   bool tells_name(time::instant now, time::duration between) noexcept;
 
+  // The program ends its server on this core, before `ending`. When others go on, a line says so,
+  // once.
+  void ends_alone() noexcept;
   // It lets nobody in any more, and has so many requests: the sum is told when all cores are there.
   void ending(unsigned running, unsigned arriving, bool by_key) noexcept;
   // The same when the time for the last answers is over.

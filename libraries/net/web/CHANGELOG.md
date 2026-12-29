@@ -8,8 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `net::run_on_every_core` refuses to give one to all.
   Usage guide unchanged: a program does not write it.
 - A router takes a state object that is const (`router<Table, const S>`), for handlers
-  with a `const S&` and const member functions; one that could change it does not compile,
-  and the message says so. `binds_state<Table, const S>` is that of `S`.
+  with a `const S&`, an `S` (a copy) and const member functions; one that could change it
+  does not compile, and the message says so. `binds_state<Table, const S>` is that of `S`,
+  or a copy's.
   Usage guide unchanged: its state objects are changed by their handlers.
 - Filters: `web::group<"/me", web::filter<who_asks>, ...>` runs a function before each
   route of the group, gives what it returns to the handlers that ask for it, and answers

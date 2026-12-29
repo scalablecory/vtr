@@ -124,6 +124,17 @@ bool core_of_server::tells_name(time::instant now, time::duration between) noexc
   });
 }
 
+void core_of_server::ends_alone() noexcept {
+  all_->state_.with([&](state& it) {
+    const unsigned others = it.here - it.ending.came - 1;
+    if (others == 0 || std::exchange(it.told_alone, true))
+      return;
+    line out;
+    out << "the program ended its server on one core, and it goes on on " << std::uint64_t{others}
+        << (others == 1 ? " other" : " others") << ": net.core().end_all() ends it on all";
+    hears(out.view());
+  });
+}
 void core_of_server::ending(unsigned running, unsigned arriving, bool by_key) noexcept {
   all_->state_.with([&](state& it) {
     ending_ = {.came = 1, .running = running, .arriving = arriving};

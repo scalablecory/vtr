@@ -852,17 +852,20 @@ private:
 };
 
 namespace detail {
+// A copy is made of an object that is given as const, and of no other (invoke.hpp, kind_of).
 template <class T, class Args>
 struct args_take : std::false_type {};
 template <class T, class... A>
 struct args_take<T, std::tuple<A...>>
-    : std::bool_constant<(
-          (std::is_lvalue_reference_v<A> && std::same_as<std::remove_cvref_t<A>, T>) || ...)> {};
+    : std::bool_constant<(((std::is_lvalue_reference_v<A> || std::is_const_v<T>) &&
+                           std::same_as<std::remove_cvref_t<A>, std::remove_const_t<T>>) ||
+                          ...)> {};
 template <class Table, class T, std::size_t... I>
 consteval bool any_route_takes(std::index_sequence<I...>) noexcept {
   using tb = table<Table>;
   return ((args_take<T, typename tb::template at<I>::traits::args>::value ||
-           std::same_as<std::remove_const_t<typename tb::template at<I>::traits::object>, T>) ||
+           std::same_as<std::remove_const_t<typename tb::template at<I>::traits::object>,
+                        std::remove_const_t<T>>) ||
           ...);
 }
 template <class T, class Guards>
@@ -870,19 +873,19 @@ inline constexpr bool guards_take = false;
 template <class T, class... Guards>
 inline constexpr bool guards_take<T, type_list<Guards...>> =
     ((args_take<T, typename Guards::traits::args>::value ||
-      std::same_as<std::remove_const_t<typename Guards::traits::object>, T>) ||
+      std::same_as<std::remove_const_t<typename Guards::traits::object>, std::remove_const_t<T>>) ||
      ...);
 } // namespace detail
 
 // Whether some route or filter of `Table` binds a state object of type `T` (a `T&` parameter,
 // or a member function of `T`): a composition builds and passes a state object only when its
 // table asks for it, so an application that never names it pays nothing for it. A `const T`
-// binds as `T` does; the router then refuses a handler or filter that could change it.
+// binds as `T` does, also to a parameter that is a copy (`T`); the router then refuses a handler
+// or filter that could change it.
 template <class Table, class T>
 inline constexpr bool binds_state =
-    detail::any_route_takes<Table, std::remove_const_t<T>>(
-        std::make_index_sequence<detail::table<Table>::count>{}) ||
-    detail::guards_take<std::remove_const_t<T>, typename detail::table<Table>::guards>;
+    detail::any_route_takes<Table, T>(std::make_index_sequence<detail::table<Table>::count>{}) ||
+    detail::guards_take<T, typename detail::table<Table>::guards>;
 
 namespace detail {
 template <class Args>

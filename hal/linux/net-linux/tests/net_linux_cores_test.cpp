@@ -233,29 +233,6 @@ TEST_CASE("net-linux cores: a stop while clients come ends, and none is left ope
   CHECK_EQ(silent.load(), 0);
 }
 
-TEST_CASE("net-linux cores: the end of all at a port wakes the listeners of cores that sleep") {
-  if (net::usable_cores() < cores)
-    SKIP("fewer than four processors here");
-  std::atomic<int> closed = 0;
-  net::run_on_every_core(
-      net::at_most{cores},
-      [](auto& net, std::atomic<int>& ended) -> task<void> {
-        auto listener = net.listen(any_port);
-        if (net.core().first()) {
-          (void)co_await net.loop().sleep_for(50_ms); // the others sleep by then
-          listener.end_all();
-          (void)co_await net.loop().sleep_for(time::seconds(2), net.core().stop());
-          net.core().end_all(); // for one that has not heard
-          co_return;
-        }
-        const auto got = co_await listener.accept(net.core().stop());
-        if (!got && got.error() == io::error::closed && ++ended == int{cores} - 1)
-          net.core().end_all();
-      },
-      closed);
-  CHECK_EQ(closed.load(), int{cores} - 1);
-}
-
 TEST_CASE("net-linux cores: what one core throws ends the others and is thrown by the call") {
   std::string thrown;
   std::atomic<int> stopped = 0;

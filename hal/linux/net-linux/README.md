@@ -156,9 +156,9 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - `net_linux_test` (7 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address; the processor's instructions for AES-GCM.
-- `net_linux_cores_test` (20 cases), with real threads: connections evenly on four cores,
-  thousands that come and go, a core that computes or has enough to do, the end of one
-  port on all, a program that throws, what outlives it, Ctrl-C, one core without a thread,
+- `net_linux_cores_test` (19 cases), with real threads: connections evenly on four cores,
+  thousands that come and go, a core that computes or has enough to do, a program that
+  throws, what outlives it, Ctrl-C, one core without a thread,
   the affinity, no thread to be had, descriptors that run out. `net_linux_threads_test` (1
   case): when the last thread cannot be started no program begins.
   `net_linux_cores_memory_test` (2 cases): memory refused at each step of the start, and

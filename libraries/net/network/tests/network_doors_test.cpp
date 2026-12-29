@@ -85,22 +85,6 @@ TEST_CASE(
   CHECK_EQ(quiet_system::told_port, 4000);
 }
 
-TEST_CASE("doors: a core that ends a port, and has not heard of its last ends, makes no new end") {
-  net::detail::doors<quiet_system> all(3);
-  auto& there = all.listen(0, {io::ipv6_address::any(), 80}, 0);
-  all.listen(1, {io::ipv6_address::any(), 80}, 0);
-  all.listen(2, {io::ipv6_address::any(), 80}, 0);
-  all.end(0, there);
-  CHECK(there.hears_end(1));
-  all.end(1, there);
-  all.end(2, there); // for the first of the two
-  CHECK(there.hears_end(0));
-  CHECK(!there.hears_end(0));
-  CHECK(!there.hears_end(1));
-  CHECK(there.hears_end(2));
-  CHECK(!there.hears_end(2));
-}
-
 namespace {
 // Whether this core has the port then; else it is in use.
 bool opens(net::detail::doors<quiet_system>& all, std::size_t core, std::uint16_t number) {

@@ -8,8 +8,8 @@
 //
 // Listeners at one address are one port, which all cores that accept there serve: each connection
 // goes to the core that has the fewest, and from one that computes to one that has time. While a
-// core listens and nobody accepts, who comes waits, as at one listener of a system. A listener's
-// end_all() closes the port on all cores. All other calls are the system's network's own.
+// core listens and nobody accepts, who comes waits, as at one listener of a system. All other calls
+// are the system's network's own.
 #pragma once
 
 #include <algorithm>
@@ -110,13 +110,7 @@ struct core_door {
   // Takes the next one for who waits here. One in each turn of the loop: what is taken stays with
   // this core, and what waits in the seat can still go to another.
   bool poll() noexcept {
-    if (woken || closed)
-      return false;
-    if (at->hears_end(index)) {
-      leave();
-      return true;
-    }
-    if (waiting.empty())
+    if (waiting.empty() || woken)
       return false;
     if (!given && !failure) { // else one that was woken for it ended before it ran
       typename shared::arrival thing;
@@ -317,15 +311,6 @@ public:
       alone_->close();
     if (door_ != nullptr)
       door_->leave();
-  }
-  // close(), of the listeners of all cores there: each of the others learns it at its accept, which
-  // gives `closed`. A core whose listener comes only afterwards learns it at its first accept. So
-  // a program that listens there again on every core, round by round, has each end once on each.
-  // Nothing when this one is closed.
-  void end_all() noexcept {
-    if (door_ != nullptr && !door_->closed)
-      door_->all->end(door_->index, *door_->at);
-    close();
   }
 
 private:

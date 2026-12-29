@@ -57,6 +57,9 @@ class buffer_pool {
 public:
   // Every buffer starts on this boundary (bytes); buffer sizes are rounded up to it.
   static constexpr std::size_t alignment = 64;
+  // A lease goes back without a lock: a program on every core gives no pool to all
+  // (vtr/net/every_core.hpp).
+  using for_one_core = void;
 
   // Bytes of memory needed for `count` buffers of `buffer_size` bytes (buffer_size is
   // rounded up to the alignment), including the state array.

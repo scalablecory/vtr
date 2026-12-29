@@ -32,7 +32,7 @@
 // port. So a server behind a proxy at another port is told its name.
 //
 // How it ends. At `stop`, or the first Ctrl-C where the network hears of it, nobody new is let in.
-// On every core one core's `stop` ends the server on all, and each core's `serve` returns. A
+// On every core, `stop` ends the server on its own core, and net.core().end_all() on all. A
 // connection without a request is closed at once, and one with a request, from its first byte on,
 // gets its answer and is closed then. An events stream has no end of its own and is ended. After
 // `web::times::last_answers` (5 s) what is still open is cut off, and each handler's stop token

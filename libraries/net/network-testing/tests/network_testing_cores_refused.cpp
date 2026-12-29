@@ -11,8 +11,11 @@
 #include <string_view>
 #include <tuple>
 #include <vector>
+#include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/exec/with_scope.hpp>
 #include <vtr/net/testing/made_up_cores.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sync/guarded.hpp>
 
 namespace {
@@ -44,6 +47,20 @@ struct found {
 struct view {
   shop& of;
 };
+struct switches { // no reference can be made to its members
+  unsigned porch : 1 = 0;
+  unsigned hall : 1 = 0;
+};
+// Of a core, and not for a struct in a guard.
+template <class T>
+struct one_part {
+  int count = 0;
+  T* of = nullptr;
+};
+template <class... T>
+constexpr bool all_found = (net::detail::belongs_to_one_core<sync::guarded<one_part<T>>,
+                                                             net::testing::made_up_core_network> &&
+                            ...);
 struct says_so { // with a stop token that only its own core uses
   io::cancel_token stop;
   using shared_by_threads = void;
@@ -57,6 +74,12 @@ int main() {
   net::testing::made_up_cores cores(machine, 2);
   int count = 0;
 #if VTR_CASE == 0
+  static_assert(
+      all_found<exec::open_scope, vtr::buffer_pool, vtr::paged_buffer_pool<>, alloc::page_supply,
+                io::linked_cancel_source, sync::wait_list, std::coroutine_handle<>>);
+  sync::guarded<switches> lamps;
+  const switches at_noon;
+  cores.run(program, lamps, at_noon);
   const std::string motto = "pay here";
   std::atomic<int> visitors{0};
   sync::guarded<shop> all(1);

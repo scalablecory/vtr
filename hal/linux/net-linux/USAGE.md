@@ -230,8 +230,6 @@ the program does, with the shop, in `exec::with_scope`.
 - `net.core().first()`: true on one of them, for what is to happen once.
 - `net.core().stop()` and `end_all()`: the stop of all cores. `net.ctrl_c()` stops all
   too, and so does a program that throws; the call then throws the same.
-- `door.end_all()`: closes one door on all cores, whose `accept` then gives `closed`, and
-  leaves the rest of the program alone.
 - `net::at_most{4}` before the program: four cores, or fewer where there are fewer.
 
 **What the compiler does not see.** It looks at the types that you give, not at what the
@@ -244,9 +242,9 @@ program reaches in another way. These compile, and go wrong now and then under l
   Give the rolls themselves.
 - A lambda as an argument that captures something by reference, `[&prices]`. Give
   `prices` itself.
-- Something of one core in a `guarded`, when a class of yours with a constructor or
-  private members holds it. In a plain struct and in a template it is seen. Copy what it
-  has, as a `std::string`.
+- Something of one core in a `guarded`, when a class of yours with a constructor, a base
+  class or private members holds it. In a plain struct and in a template it is seen. Copy
+  what it has, as a `std::string`.
 - A `mutable` member, such as a cache that a `const` function fills. Each core gets its
   own cache with `net::one_each`, or all share one in a `sync::guarded`.
 

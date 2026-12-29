@@ -7,13 +7,17 @@
 // as a request's arena does. Found are also a template over such a type, a pointer to one, an
 // array, and a struct with such a member, if it is one whose members the compiler finds
 // (vtr/members/members.hpp: no constructor, no base, nothing private). In another class the member
-// is not seen. Nor is a view into such an object: it is a std::string_view like others.
+// is not seen. Nor is a view into such an object: it is a std::string_view like others. A struct
+// with a nameless union does not compile, in the compiler's words: a name for the union helps.
+// An arena is refused also beside the memory that it is over, in one guard.
 #pragma once
 
 #include <array>
 #include <atomic>
 #include <concepts>
+#include <coroutine>
 #include <cstddef>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
@@ -26,6 +30,9 @@ namespace vtr::sync {
 template <class T>
 class guarded; // vtr/sync/guarded.hpp, which an image has not
 } // namespace vtr::sync
+namespace vtr::exec {
+class open_scope; // vtr/exec/with_scope.hpp
+} // namespace vtr::exec
 
 namespace vtr::net::detail {
 
@@ -34,13 +41,22 @@ template <class T>
 inline constexpr bool for_one_loop =
     std::same_as<T, io::cancel_token> || std::same_as<T, io::cancel_source> ||
     std::same_as<T, sync::event> || std::same_as<T, sync::mutex> ||
-    std::same_as<T, sync::semaphore> || std::same_as<T, vtr::lease>;
+    std::same_as<T, sync::semaphore> || std::same_as<T, sync::wait_list> ||
+    std::same_as<T, io::linked_cancel_source> || std::same_as<T, exec::open_scope> ||
+    std::same_as<T, vtr::lease>;
 template <class T, std::size_t N>
 inline constexpr bool for_one_loop<sync::channel<T, N>> = true;
+template <class Promise>
+inline constexpr bool for_one_loop<std::coroutine_handle<Promise>> = true;
 
 // `Depth`: so many structs in one another are looked into, for one may lead to itself.
 template <class T, class Network, int Depth>
 struct of_one_core;
+
+// The `I`th member's type. Of a const object: no other reference is made to a bit-field.
+template <class T, std::size_t I>
+using member_type = std::remove_cvref_t<decltype(std::get<I>(
+    members::tie_members<members::count_of<T>>(std::declval<const T&>())))>;
 
 template <class T, class Network, int Depth>
 consteval bool members_of_one_core() {
@@ -50,7 +66,7 @@ consteval bool members_of_one_core() {
     return false;
   } else {
     return []<std::size_t... I>(std::index_sequence<I...>) {
-      return (of_one_core<members::type_of<T, I>, Network, Depth - 1>::value || ...);
+      return (of_one_core<member_type<T, I>, Network, Depth - 1>::value || ...);
     }(std::make_index_sequence<members::count_of<T>>{});
   }
 }
