@@ -36,6 +36,16 @@ And later the same day, word for word:
 
 > note the 4 threads are just while you're developing it. it's not a hard limit for the tool.
 
+And on 2026-12-29, when a comparison of nearly three hours was about to start, and then
+about the order of the work:
+
+> Lets not waste time run ing a benchmark that well just rerun later. That is 2hr. You need to be testing that it works fully, not partially, before you start getting numbers. The plan has the other lead also getting numbers too.
+
+> Re evaluate your focus. [...] Get these benchmarks ready.
+
+Claude's reading: no measuring and no tuning until every server, protocol, system and
+scenario runs for a few seconds in one check. What the check shows missing is the work.
+
 The rest of this file is Claude's reading, by an agent and the PC lead, but where the
 owner is named.
 
