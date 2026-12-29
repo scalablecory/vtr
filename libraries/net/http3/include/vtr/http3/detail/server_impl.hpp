@@ -45,13 +45,15 @@ struct server<Socket, Timers, Handler, Frames>::session final : quic::connection
                                                                 list_hook {
   session(server& in, quic::connection& c, const config& cfg, const io::ipv6_endpoint& from,
           detail::address_shares::share* counted_in) noexcept
-      : self(&in), quic(&c), h3(c, *in.memory_, cfg), peer(from), share(counted_in) {
+      : connection_user(gone), self(&in), quic(&c), h3(c, *in.memory_, cfg), peer(from),
+        share(counted_in) {
     c.set_user(this);
   }
   // The connection was taken for another client, or destroyed.
-  void connection_gone() noexcept override {
-    quic = nullptr;
-    self->leave(*this);
+  static void gone(connection_user& user) noexcept {
+    auto& s = static_cast<session&>(user);
+    s.quic = nullptr;
+    s.self->leave(s);
   }
   // For http::peer_handler: the client's address (an IPv4 one mapped).
   [[nodiscard]] io::ipv6_endpoint peer_endpoint() const noexcept { return peer; }

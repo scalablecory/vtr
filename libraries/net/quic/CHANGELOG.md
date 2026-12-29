@@ -16,6 +16,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: `connection_user`, what a protocol over QUIC keeps for a connection
   (`connection::set_user`, `user`): found without a search, and told when the connection
   is made anew or destroyed. `endpoint::slot_of` and `in_use`.
+- Usage guide unchanged: `connection_user` is for a protocol library over QUIC, and
+  `http3` is the one that has it.
 - Added: for a driver of one's own, `endpoint::ready`, `ready_first`, `ready_all`,
   `next_turn`, `settle`, `any_ready` and `next_timeout`; for tests `consistent`.
 - Fixed: a client that the socket could not send to (no route, a refusal by ICMP) made the

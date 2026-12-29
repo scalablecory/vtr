@@ -336,7 +336,9 @@ namespace {
 
 struct counting_user final : connection_user {
   int told = 0;
-  void connection_gone() noexcept override { ++told; }
+  counting_user() noexcept
+      : connection_user(
+            [](connection_user& self) noexcept { ++static_cast<counting_user&>(self).told; }) {}
 };
 
 } // namespace
