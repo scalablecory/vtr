@@ -234,9 +234,10 @@ void connection::on_timeout(instant now) noexcept {
       }
     } else if (now >= pa.challenge_next) {
       // Another PATH_CHALLENGE, after twice the wait each time (9.4, RFC 9002 6.2.1) until
-      // something comes from there (receive).
+      // something comes from there (receive); one that could not be sent yet goes on waiting.
       pa.challenge_wait = pa.challenge_wait * 2;
-      pa.challenge_pending = true;
+      if (!pa.challenge_pending)
+        (void)owe_challenge(pa);
       pa.challenge_next = now + pa.challenge_wait;
     }
   }

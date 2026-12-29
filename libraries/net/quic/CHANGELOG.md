@@ -40,6 +40,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   could so end a client that only read, with NO_VIABLE_PATH. A connection holds three
   paths now; an unproven one gives way before a proven one, and the server goes back to
   the proven one that it left last (RFC 9000 9.3.2).
+- Fixed: a repeated PATH_CHALLENGE had the data of the first. Each has its own now (RFC 9000
+  8.2.1, 13.3), and an answer to any of the last four proves the address.
 - Fixed: a client's probe that repeated nothing but NEW_CONNECTION_ID, a probing frame, did
   not bring the server to the client's new address. A PING goes beside it.
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a

@@ -570,8 +570,10 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
       pa.response_pending = false;
       b.eliciting = true;
     }
-    if (pa.challenge_pending &&
-        b.put([&](writer& w) { write_path_frame(w, frame_type::path_challenge, pa.challenge); })) {
+    if (pa.challenge_pending && b.put([&](writer& w) {
+          write_path_frame(w, frame_type::path_challenge,
+                           pa.challenges[(pa.challenged - 1) % pa.challenges.size()]);
+        })) {
       pa.challenge_pending = false;
       b.eliciting = true;
     }

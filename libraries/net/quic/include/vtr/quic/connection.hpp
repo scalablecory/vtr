@@ -386,7 +386,11 @@ private:
     bool verified = false;              // path validation succeeded (8.2), or the handshake's path
     bool challenge_pending = false;     // a PATH_CHALLENGE is owed (sent by the next packet)
     bool challenge_outstanding = false; // one was sent and no matching response yet
-    std::array<std::byte, 8> challenge{};        // its data, from the entropy source
+    std::uint32_t challenged = 0;       // PATH_CHALLENGEs of this validation, all with other data
+    // The data of the last of them, from the entropy source (8.2.1): of number n at n modulo
+    // the size. An answer to any of these counts.
+    std::array<std::array<std::byte, 8>, 4> challenges{};
+    instant challenge_began{};                   // when the first of them was made
     instant challenge_deadline = instant::max(); // validation fails at this time
     instant challenge_next = instant::max();     // when to send another PATH_CHALLENGE
     duration challenge_wait{};                   // from the last one to that; doubles
@@ -658,7 +662,8 @@ private:
   void add_path(std::size_t p, const path_address& a, std::uint8_t local) noexcept;
   // A datagram of `bytes` that authenticated came on path `p`: it counts for the 3x limit
   // (8.1). While a challenge is unanswered there, somebody is, so the next one is due a PTO
-  // after the last.
+  // after the last, or a quarter of the validation's time so far: the last ones always go back
+  // over half of it, so that an answer which takes longer than the PTO finds its challenge.
   void heard_from(std::size_t p, std::size_t bytes) noexcept;
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
   // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated;
@@ -670,6 +675,9 @@ private:
   // Owes a PATH_CHALLENGE on path `p` with fresh random data and arms its deadline,
   // leaving `verified` as it is; on an entropy failure counts a path failure.
   void challenge(std::size_t p, instant now) noexcept;
+  // Draws the data of the next PATH_CHALLENGE on `pa` and owes it. False, and a path failure
+  // counted, when the entropy source fails.
+  bool owe_challenge(path& pa) noexcept;
 
   // Streams. Slots come from connection_memory::streams.
   detail::stream_slot* find_stream(stream_id id) noexcept;

@@ -43,7 +43,8 @@ void connection::heard_from(std::size_t p, std::size_t bytes) noexcept {
   pa.received += bytes;
   if (pa.challenge_outstanding) {
     const instant sent = pa.challenge_next - pa.challenge_wait;
-    pa.challenge_wait = std::min(pa.challenge_wait, pto());
+    pa.challenge_wait =
+        std::min(pa.challenge_wait, std::max(pto(), (now_ - pa.challenge_began) / 4));
     pa.challenge_next = sent + pa.challenge_wait;
   }
 }
@@ -53,13 +54,25 @@ void connection::start_validation(std::size_t p, instant now) noexcept {
   challenge(p, now);
 }
 
+bool connection::owe_challenge(path& pa) noexcept {
+  std::array<std::byte, 8> data{};
+  if (!cfg_.entropy.fill(data)) {
+    ++stats_.path_failures;
+    return false;
+  }
+  pa.challenges[pa.challenged++ % pa.challenges.size()] = data;
+  pa.challenge_pending = true;
+  return true;
+}
+
 void connection::challenge(std::size_t p, instant now) noexcept {
   auto& pa = paths_[p];
-  if (!cfg_.entropy.fill(pa.challenge)) {
-    ++stats_.path_failures;
-    return;
+  if (!pa.challenge_outstanding) {
+    pa.challenged = 0;
+    pa.challenge_began = now;
   }
-  pa.challenge_pending = true;
+  if (!owe_challenge(pa))
+    return;
   pa.challenge_outstanding = true;
   // 8.2.4: three times the larger of the PTO and the PTO with the initial RTT.
   const duration fresh = initial_rtt + std::max(initial_rtt * 2, granularity);
@@ -71,7 +84,11 @@ void connection::challenge(std::size_t p, instant now) noexcept {
 void connection::on_path_response(const frame& f, instant now) noexcept {
   for (std::size_t i = 0; i < paths_.size(); ++i) {
     auto& pa = paths_[i];
-    if (!pa.live || !pa.challenge_outstanding || pa.challenge != f.path_data)
+    if (!pa.live || !pa.challenge_outstanding)
+      continue;
+    const auto made =
+        std::span(pa.challenges).first(std::min<std::size_t>(pa.challenged, pa.challenges.size()));
+    if (std::find(made.begin(), made.end(), f.path_data) == made.end())
       continue;
     pa.challenge_outstanding = false;
     pa.challenge_pending = false;

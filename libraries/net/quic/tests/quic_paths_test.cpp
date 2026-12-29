@@ -22,6 +22,7 @@ struct seen {
   path_address to; // to_client: where the server sent it
   std::uint8_t local;
   bool challenge = false, response = false, probing_only = true;
+  std::array<std::byte, 8> data{}; // the challenge's
 };
 
 // Opens both directions' 1-RTT packets and records each datagram; `dark` loses those to
@@ -41,6 +42,8 @@ struct path_log {
       for (std::size_t i = before; i < s.packets.size(); ++i)
         for (const auto& f : s.packets[i].frames()) {
           x.challenge |= f.type == frame_type::path_challenge;
+          if (f.type == frame_type::path_challenge)
+            x.data = f.path_data;
           x.response |= f.type == frame_type::path_response;
           x.probing_only &= is_probing(f.type);
         }
@@ -636,6 +639,36 @@ TEST_CASE("quic paths: challenges to a new address come ever later while nothing
       CHECK(sent.size() >= 12);
     for (std::size_t i = 1; i < sent.size(); ++i)
       CHECK(sent[i] - sent[i - 1] > time::milliseconds(20)); // a PTO is over the round trip
+  }
+}
+
+TEST_CASE("quic paths: every PATH_CHALLENGE has data of its own, and an answer that takes longer "
+          "than the PTO still proves the address (8.2.1, 13.3)") {
+  for (const bool answered : {false, true}) {
+    established<> e;
+    auto& h = e.h;
+    path_log log(e);
+    const auto moved = addr(1, 40000);
+    if (!answered)
+      log.dark = moved;
+    const auto proven = h.server.statistics().paths_validated;
+    h.client_addr[0] = moved;
+    h.opts.link.latency = time::milliseconds(300); // many PTOs of the way so far
+    const instant began = h.now;
+    while (h.now - began < time::milliseconds(2800)) {
+      (void)h.client.write(0, hex("05"), io::write_option::flush);
+      pause(h, time::milliseconds(20));
+    }
+    REQUIRE(moved_to(h, moved));
+    std::vector<std::array<std::byte, 8>> data;
+    for (const auto& x : log.all)
+      if (x.challenge && x.to == moved)
+        data.push_back(x.data);
+    REQUIRE(data.size() >= 6); // more than the server remembers
+    for (std::size_t i = 0; i < data.size(); ++i)
+      for (std::size_t other = 0; other < i; ++other)
+        CHECK(data[i] != data[other]);
+    CHECK_EQ(h.server.statistics().paths_validated, proven + (answered ? 1 : 0));
   }
 }
 
