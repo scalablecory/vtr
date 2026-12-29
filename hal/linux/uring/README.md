@@ -74,6 +74,10 @@ selects it (the M1 TAP image keeps `tap_device`).
   `io::block_device`, and its read, write and flush operations.
 - `include/vtr/uring/doorbell.hpp`: `doorbell`, an eventfd any thread rings to wake the
   core that owns a ring.
+- `include/vtr/uring/hold_datagrams.hpp`, `src/hold_datagrams.cpp`: `hold_datagrams`, how
+  much a UDP socket holds while its program is busy, and the line for a person when the
+  system allows less. Linked by who calls it; its tests are `net-linux`'s
+  (`net_linux_descriptors_test`).
 - `src/ring.cpp`: ring setup and teardown, submission, reaping, cancellation, `wait`
   and errno mapping.
 - `src/net.cpp`: address conversion, the sockets' opening (both families), `connect` and

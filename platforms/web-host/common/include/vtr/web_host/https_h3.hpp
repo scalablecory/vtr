@@ -273,6 +273,11 @@ private:
   std::uint64_t slot_refusals_ = 0;              // serve runs whose slots the heap refused
 };
 
+// How many bytes of waiting datagrams a host on an operating system asks it to hold on the one
+// socket that serves every HTTP/3 connection. The systems' defaults hold about a hundred
+// datagrams, which is less than a thousand clients send at once.
+inline constexpr std::size_t h3_datagrams_held = 4 * 1024 * 1024;
+
 // What a host's HTTPS part holds for web::h3: the Alt-Svc sets for its HTTPS port, the
 // service, the UDP socket the part binds at that port (`Socket`), and the datagrams' pool,
 // which takes pages as the load asks (decision 0113 item 7).

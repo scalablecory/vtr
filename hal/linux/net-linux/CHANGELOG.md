@@ -54,6 +54,10 @@ limits.
 - `system_network::crypto_features`: the processor's instructions for AES-GCM, for who sets
   up TLS or QUIC. Without them these run portable code, some thirty times slower.
 Usage guide unchanged: a library that has TLS asks, and a program does not.
+- `system_network::hold_datagrams`: how much a UDP socket holds while the program is busy,
+  for a server with one socket for all its clients, with a line for the person when the
+  system allows less.
+Usage guide unchanged: a server of QUIC asks, and its programs have few datagrams.
 - Known hazards (README): What the cores share without saying so. A program that listens
   anew for ever grows.
 - Known hazard (README): Two networks in one program are two loops.

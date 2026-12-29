@@ -118,6 +118,25 @@ TEST_CASE("net windows: a burst of connects reaches a server of this computer th
   CHECK_EQ(net::run([](auto& net) { return net::testing::burst(net, 300); }), 300);
 }
 
+TEST_CASE("net windows: a server's socket holds as many datagrams as asked, and never fewer") {
+  constexpr int wanted = 4 * 1024 * 1024;
+  char room[240];
+  system_network net;
+  const auto socket = net.bind({loopback6, 0});
+  const auto held = [&socket] {
+    int now = 0;
+    int size = sizeof now;
+    REQUIRE(::getsockopt(socket.socket(), SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char*>(&now),
+                         &size) == 0);
+    return now;
+  };
+  const int before = held();
+  CHECK_EQ(system_network::hold_datagrams(socket, 1024, room), "");
+  CHECK_EQ(held(), before);
+  CHECK_EQ(system_network::hold_datagrams(socket, wanted, room), "");
+  CHECK_EQ(held(), wanted);
+}
+
 TEST_CASE("net windows: the unspecified address is this computer") {
   CHECK(net::run([](auto& net) { return net::testing::unspecified_is_here(net); }));
 }

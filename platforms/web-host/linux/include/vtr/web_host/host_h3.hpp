@@ -8,10 +8,12 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vtr/random/getrandom.hpp>
+#include <vtr/uring/hold_datagrams.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/web_host/host_https.hpp>
 #include <vtr/web_host/https_h3.hpp>
@@ -38,6 +40,12 @@ public:
       std::fprintf(stderr, "cannot bind UDP port %u\n", unsigned{port});
       return false;
     }
+    // Said once, at the start, and not when datagrams are already lost.
+    char room[240];
+    const std::string_view fewer =
+        uring::hold_datagrams(bound->fd(), web_host::h3_datagrams_held, room);
+    if (!fewer.empty())
+      std::fprintf(stderr, "HTTP/3: %.*s\n", static_cast<int>(fewer.size()), fewer.data());
     static random::getrandom_source entropy; // the DRBG reseeds from it
     static unix_clock wall;
     h3 option = *option_; // --h3-connections replaces the application's count
