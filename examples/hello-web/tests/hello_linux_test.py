@@ -6,7 +6,7 @@ serving its local clock on 127.0.0.1, ntp_peer.py) and dnsmasq on 127.0.0.1 nami
 pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
 
 0. --arena-page refuses a page size out of range (exit 2), and the runs below take pages of 8192
-   bytes; --h3-connections refuses a count outside 1 to 4096 (exit 2); the host raises
+   bytes; --h3-connections refuses a count outside 1 to 1000000 (exit 2); the host raises
    RLIMIT_NOFILE's soft limit to the hard one, and exits 2 when the limit cannot hold its connection
    limit (EMFILE never reaches accept);
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
@@ -619,10 +619,10 @@ def check_page_option(binary):
             return '--arena-page %s: exit %d, stderr %r; wanted 2 and the refusal' % (
                 bad, run.returncode, run.stderr[-300:])
     print('hello_linux: --arena-page refuses a size out of range')
-    for bad in ('0', '4097', '00001', 'x'):
+    for bad in ('0', '1000001', '00000001', 'x'):
         run = subprocess.run([binary, '--port', '8081', '--h3-connections', bad],
                              capture_output=True, text=True, timeout=10, check=False)
-        wanted = '--h3-connections: not a connection count (1 to 4096): %s\n' % bad
+        wanted = '--h3-connections: not a connection count (1 to 1000000): %s\n' % bad
         if run.returncode != 2 or run.stderr != wanted:
             return '--h3-connections %s: exit %d, stderr %r; wanted 2 and %r' % (
                 bad, run.returncode, run.stderr[-300:], wanted)

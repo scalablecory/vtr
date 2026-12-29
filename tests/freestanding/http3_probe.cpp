@@ -56,11 +56,19 @@ vtr::task<void> serve_one(socket_type& socket, vtr::exec::executor& ex, vtr::buf
   co_await server.serve(ep, stop);
 }
 
+// A connection with its memory on demand.
+void lay_out(vtr::quic::lean_connection_storage<4, 16>& storage, vtr::buffer_pool& rings,
+             vtr::buffer_pool& handshakes, vtr::quic::connection_memory& out) {
+  static_assert(vtr::quic::handshake_memory(1024) > 4096);
+  out = storage.memory(rings, handshakes);
+}
+
 } // namespace
 
-// The instantiations' addresses, so neither is discarded before it is compiled.
+// The instantiations' addresses, so none is discarded before it is compiled.
 extern "C" std::size_t vtr_freestanding_http3_probe() {
   const auto pulled = &serve_one<pulling_handler>;
   const auto streamed = &serve_one<streaming_handler>;
-  return reinterpret_cast<std::size_t>(pulled) ^ reinterpret_cast<std::size_t>(streamed);
+  return reinterpret_cast<std::size_t>(pulled) ^ reinterpret_cast<std::size_t>(streamed) ^
+         reinterpret_cast<std::size_t>(&lay_out);
 }

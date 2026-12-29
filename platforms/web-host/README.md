@@ -18,7 +18,7 @@ Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hel
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
-| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); `--dns-timeout-ms MS` (the resolvers' first-round wait, web::ntp's and the fetcher's, 10 to 60000; default dns::config's 2 s); `--h3-connections N` (web::h3's QUIC connections at once, 1 to 4096; default the option's); SIGINT and SIGTERM stop it; RLIMIT_NOFILE raised to its hard limit, and exit 2 when that cannot hold the connection limit, two listeners, each listener's multishot accept queue (the connection limit and one more) and 64 more; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
+| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); `--dns-timeout-ms MS` (the resolvers' first-round wait, web::ntp's and the fetcher's, 10 to 60000; default dns::config's 2 s); `--h3-connections N` (web::h3's QUIC connections at once, 1 to 1000000; default the option's); SIGINT and SIGTERM stop it; RLIMIT_NOFILE raised to its hard limit, and exit 2 when that cannot hold the connection limit, two listeners, each listener's multishot accept queue (the connection limit and one more) and 64 more; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
 | uefi | `uefi/include`, `uefi/src/host.cpp`, `uefi/src/virtio_nic.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), the NIC on PCI with MSI-X (virtio-net for `run`; a service set may name an Intel NIC), the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server. An image with more services than a route table runs them on the same machine (`run_services`, below) |
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
@@ -219,7 +219,7 @@ Where it is set:
   each connection's body pulled whole at http's `max_body` (an application whose router
   has a body route), four times over (`pulled_body_bytes`: a chunked body's span doubles
   and leaves its copies in the arena). "HTTP/3", printed only with web::h3, is its QUIC
-  connection slots (`h3_service::slot_bytes` each). Not counted, since no constant bounds
+  connections with every ring in use (`h3_service::slot_most` each). Not counted, since no constant bounds
   them: a handler's coroutine frames and what it allocates from the request's arena, and
   HTTP/3's datagram buffers and request streams.
 - Linux: the same option; the kernel owns the TCP tables. `hello_web_services_linux` (the
@@ -324,11 +324,16 @@ each, `h3_service::slot_bytes`, which counts `h3_closed_per_connection` records 
 connections per slot: a closing connection's slot then serves a new client while its
 record answers the old one) are one block taken from the request arenas' memory while it
 serves (the Linux host's `--h3-connections N` replaces the count): a refused block leaves
-HTTP/3 unserved and unannounced and counts `slot_refusals`. An answer longer than its
-stream's 8 KiB send ring goes on in one of 32 KiB (`h3_send_ring`) from a pool that holds
-none until then. Its datagrams come from a `paged_buffer_pool` of its own (listed for
-`/metrics` as `h3 datagrams`), its responses from the host's response pool, a dry one
-answered 503 at once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`,
+HTTP/3 unserved and unannounced and counts `slot_refusals`. A slot holds a connection's
+records only. Its handshake's buffers and TLS session (until the handshake is confirmed),
+an 8 KiB ring for each direction of a stream while bytes lie in it (`h3_ring`), and the 32
+KiB ring in which an answer longer than that goes on (`h3_send_ring`) come from pools that
+hold nothing at first, so an idle connection holds none of them. Without memory a
+handshake is refused, an answer reset, and a connection whose packets find no ring for 10
+s closed. A client past the slots is refused at once, but some try again by themselves:
+curl gives up after a minute. Its datagrams come from a `paged_buffer_pool` of its own
+(listed for `/metrics` as `h3 datagrams`), its responses from the host's response pool, a
+dry one answered 503 at once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`,
 `announced_handler`, through `http::fielded_handler`'s `always_fields`): TCP at the HTTPS
 port announces `h3=":PORT"; ma=86400`, the plain port every TLS alternative
 (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing; an
