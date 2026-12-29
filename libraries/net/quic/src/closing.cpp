@@ -15,7 +15,7 @@ void connection::fail(transport_error e, std::uint64_t frame_type) noexcept {
   close_ = close_info{};
   close_.code = static_cast<std::uint64_t>(e);
   close_.frame = frame_type;
-  state_ = conn_state::closing;
+  enter(conn_state::closing);
   close_pending_ = true;
   closed_event_ = true;
   close_deadline_ = now_ + pto() * 3;
@@ -30,7 +30,7 @@ void connection::close(std::uint64_t app_code, std::span<const std::byte> reason
   close_.code = app_code;
   close_reason_len_ = std::min(reason.size(), close_reason_.size());
   std::copy_n(reason.begin(), close_reason_len_, close_reason_.begin());
-  state_ = conn_state::closing;
+  enter(conn_state::closing);
   close_pending_ = true;
   closed_event_ = true;
   // The closing period starts at the driver's next turn (send or on_timeout), which brings
@@ -52,7 +52,7 @@ bool connection::ping() noexcept {
 }
 
 void connection::enter_draining(instant now) noexcept {
-  state_ = conn_state::draining;
+  enter(conn_state::draining);
   close_pending_ = false;
   closed_event_ = true;
   close_deadline_ = now + pto() * 3;
@@ -78,7 +78,8 @@ std::size_t connection::closing_datagram(std::span<std::byte> out, instant now) 
 }
 
 void connection::finish() noexcept {
-  state_ = conn_state::closed;
+  remove_names(); // no datagram is ours any more
+  enter(conn_state::closed);
   for (auto& s : spaces_) {
     s.read.clear();
     s.write.clear();

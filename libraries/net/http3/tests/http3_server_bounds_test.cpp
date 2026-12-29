@@ -535,3 +535,87 @@ TEST_CASE("http3 server: a handshake never completed does not count against its 
   CHECK_EQ(sc.stats.connections, 1u);
   real.stop.request_cancel();
 }
+
+namespace {
+
+// How many turns the server's connections have for one request, with `others` quiet beside it.
+template <class Handler>
+std::uint64_t turns_of_a_request(std::uint8_t others) {
+  Handler h{};
+  scenario<Handler, alloc::default_pool, 3> sc(h);
+  if constexpr (requires { h.ex; })
+    h.ex = &sc.fx.ex;
+  std::vector<std::unique_ptr<peer>> peers;
+  for (std::uint8_t i = 0; i <= others; ++i) {
+    peers.push_back(std::make_unique<peer>(sc.fx, at(2, static_cast<std::uint16_t>(50001 + i)),
+                                           static_cast<std::uint8_t>(11 + i)));
+    sc.fx.ex.spawn(dial(sc.fx, *peers.back()));
+    REQUIRE(sc.fx.run_until([&] { return peers.back()->app.requests[0].done; }));
+  }
+  settle(sc);
+  REQUIRE(sc.server.sessions() == others + 1u);
+  const std::uint64_t before = sc.dstats.turns;
+  auto& asked = peers.front()->app.requests;
+  asked.push_back(get("/again"));
+  poke(sc);
+  REQUIRE(sc.fx.run_until([&] { return asked.back().done; }));
+  settle(sc);
+  CHECK_EQ(asked.back().status, 200u);
+  return sc.dstats.turns - before;
+}
+
+} // namespace
+
+namespace {
+
+// A streaming handler that rests a second, and whose next head or piece the heap refuses. After
+// a head it goes on for ten seconds, after a piece it returns.
+struct refused_output {
+  bool piece = false;
+  exec::executor* ex = nullptr;
+  heap_gate* gate = nullptr;
+  bool went = true;
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head&, Body&, Out& out) {
+    if (piece)
+      (void)co_await out.write("the first");
+    co_await io::pause_until(*ex, ex->now() + time::seconds(1), out.stop());
+    gate->refuse_at = gate->takes;
+    gate->refusals = 1000;
+    if (piece) {
+      went = co_await out.write(std::string(4096, 'p'));
+      gate->refusals = 0;
+      co_return;
+    }
+    went = co_await out.flush();
+    gate->refusals = 0;
+    co_await io::pause_until(*ex, ex->now() + time::seconds(10), out.stop());
+  }
+};
+
+} // namespace
+
+TEST_CASE("http3 server: a head or a piece the heap refuses resets its stream at once") {
+  for (const bool piece : {false, true}) {
+    refused_output h{.piece = piece};
+    heap_gate g; // before the scenario: what it holds goes back to it at the scenario's end
+    scenario<refused_output> sc(h);
+    h.ex = &sc.fx.ex;
+    h.gate = &g;
+    gate(sc, g);
+    sc.app.close_when_done = false;
+    sc.app.requests.push_back(get("/"));
+    sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, time::seconds(2)));
+    CHECK(!h.went);
+    CHECK(g.refused != 0u);
+    CHECK(sc.app.requests[0].reset);
+    CHECK_EQ(sc.server.running(), piece ? 0u : 1u);
+  }
+}
+
+TEST_CASE("http3 server: a request gives turns to its own connection and to no other") {
+  CHECK_EQ(turns_of_a_request<buffered_handler>(2), turns_of_a_request<buffered_handler>(0));
+  CHECK_EQ(turns_of_a_request<awaited>(2), turns_of_a_request<awaited>(0));
+  CHECK_EQ(turns_of_a_request<big_streamer>(2), turns_of_a_request<big_streamer>(0));
+}

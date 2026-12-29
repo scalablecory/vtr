@@ -623,11 +623,12 @@ TEST_CASE("quic adapter: a send refused for want of space is dropped without a w
   CHECK_EQ(st.no_buffer, 1U);
   CHECK_EQ(s.receives, 1U);
   CHECK_EQ(st.socket_errors, 1U);
-  // A refused receive is a failure: its back-off (1 ms doubling to 1 s) bounds the turns.
+  // A refused receive is a failure: its back-off (1 ms doubling to 16 ms for want of room)
+  // bounds the turns.
   (void)settle(f, 100000, time::seconds(10));
   CHECK_EQ(st.no_buffer, s.sends);
   CHECK_EQ(st.socket_errors, s.receives);
-  CHECK(s.receives < 40);
+  CHECK(s.receives < 10'000 / 16 + 10);
   CHECK(f.shutdown());
 }
 
