@@ -8,14 +8,17 @@ set(load_deps network http http2 http3 qpack quic dns random arena executor sync
   time crypto tls tls-connect x509 net-system)
 if(NOT WIN32)
   vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp system_linux.cpp
-    server_process.cpp server_process_linux.cpp DEPS ${load_deps} uri)
+    server_process.cpp server_process_linux.cpp built_linux.cpp DEPS ${load_deps} uri)
+  set_source_files_properties(built_linux.cpp PROPERTIES COMPILE_DEFINITIONS
+    VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")
   vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
   vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process.cpp
     server_process_linux.cpp DEPS async-io time random)
   vtr_test(NAME load_system_test SOURCES tests/load_system_test.cpp system_linux.cpp DEPS time)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
-  foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test)
+  foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test
+      load_built_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
       $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)

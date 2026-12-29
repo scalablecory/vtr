@@ -88,9 +88,9 @@ std::string told(const load::options& what, std::vector<load::tally> runs, bool 
 } // namespace
 
 TEST_CASE("load: an address is read as a browser has it") {
-  const auto all =
-      typed({"HTTP://[::1]:8080/a/b?c=d", "--connections", "10", "--at-once=4", "--rate", "2500.5",
-             "--seconds", "7", "--warm-up", "0", "--runs", "1", "--threads", "2", "--elsewhere"});
+  const auto all = typed({"HTTP://[::1]:8080/a/b?c=d", "--connections", "10", "--at-once=4",
+                          "--rate", "2500.5", "--seconds", "7", "--warm-up", "0", "--runs", "1",
+                          "--threads", "2", "--elsewhere", "--built-elsewhere"});
   REQUIRE(all);
   CHECK_EQ(all->to.host, "::1");
   CHECK_EQ(all->to.port, 8080);
@@ -103,12 +103,14 @@ TEST_CASE("load: an address is read as a browser has it") {
   CHECK_EQ(all->runs, 1u);
   CHECK_EQ(all->threads, 2u);
   CHECK(all->elsewhere);
+  CHECK(all->built_elsewhere);
   const auto least = typed({"localhost"});
   REQUIRE(least);
   CHECK_EQ(least->to.port, 80);
   CHECK_EQ(least->to.request(), "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
   CHECK_EQ(least->rate, 0.0);
   CHECK(!least->elsewhere);
+  CHECK(!least->built_elsewhere);
   const auto short_form = typed({"localhost:8080"});
   REQUIRE(short_form);
   CHECK_EQ(short_form->to.host, "localhost");

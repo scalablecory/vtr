@@ -238,6 +238,13 @@ void server_process::call_it_by_its_processes() {
                              : " (" + std::to_string(all) + " processes)");
 }
 
+std::vector<int> server_process::numbers() const {
+  std::vector<int> out;
+  for (const auto& [number, line] : family_of(processes_))
+    out.push_back(number);
+  return out;
+}
+
 std::optional<server_times> server_process::until_now() const {
   const auto family = family_of(processes_);
   for (const int each : processes_)

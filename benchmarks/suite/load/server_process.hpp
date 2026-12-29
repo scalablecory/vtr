@@ -82,6 +82,9 @@ public:
   // Nothing when one of its processes has ended. Which children there are is looked up each time.
   [[nodiscard]] std::optional<server_times> until_now() const;
 
+  // The numbers of its processes and of their children, of now.
+  [[nodiscard]] std::vector<int> numbers() const;
+
   // On how many processors it may run, by its threads of now.
   [[nodiscard]] allowance processors() const;
 

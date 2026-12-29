@@ -402,7 +402,9 @@ for each core. For the owner: point it at any server and read the table.
 
 - [x] A server that was not built from the sources that are there is refused (`built.py`):
       a mutation run leaves one with a planted fault behind.
-  - [ ] The load tool and the baseline command ask it too, before they start a server.
+  - [x] The load tool asks it too, once it has found the server's process, and refuses a
+        server that was built again since it started (`load_built_test`).
+  - [ ] The baseline command asks it before it starts a server.
 - [ ] A server that is started on Windows for load runs in a job object with a limit on
       its processors, never under a mask alone: 40 threads of MsQuic left the mask.
 - [ ] Tokio's compiler is the nightly 1.96 on Windows and 1.101 on Linux: the page says

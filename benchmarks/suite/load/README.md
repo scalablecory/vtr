@@ -52,6 +52,7 @@ been told to take others alone refuses the connection.
 | `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
 | `--trust FILE` | for https: a `.pem` file with the server's own certificate, or with that of the authority that signed it; or the SHA-256 fingerprint of the server's certificate | the authorities that this system trusts |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
+| `--built-elsewhere` | a server of the benchmark suite is measured though it was built from other sources than those that are there now | refused |
 
 To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
 
@@ -203,6 +204,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `share.hpp`: the search for the rate at which the server uses a share of its processors.
 - `server_process.hpp`, `server_process.cpp`, `server_process_linux.cpp`: the program that
   listens on the port with its children, what they compute, and the datagrams it lost.
+- `built.hpp`, `built_linux.cpp`: whether a server of the suite is of the sources that are
+  there, by `benchmarks/suite/built.py`. It looks at the server when it has found its
+  process, so one of another user goes unchecked.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time, what a
   UDP socket holds and lost.
@@ -261,6 +265,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, a process apart, threads that choose other processors,
   and other programs on them.
+- `load_built_test`: a server of other sources, or built again since it started, is
+  refused.
 - Mutations: `tests/mutations.json`.
 
 **Many connections** (2026-12-28, `plain_server.cpp` with a delay of 2 ms, `--rate 5000`,

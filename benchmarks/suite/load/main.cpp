@@ -1,4 +1,5 @@
 // load ADDRESS [options]: how many requests a second a web server answers, and how long they take.
+#include "built.hpp"
 #include "http1.hpp"
 #include "http2.hpp"
 #include "http3.hpp"
@@ -575,6 +576,11 @@ int measure(const load::options& what) {
                                                                     ? load::port_kind::udp
                                                                     : load::port_kind::tcp)
                      : load::server_process::named(what.server_pid);
+  if (process && !what.built_elsewhere)
+    if (const std::string why = load::built_otherwise(process->numbers()); !why.empty()) {
+      complain(why + ". With --built-elsewhere it is measured all the same");
+      return 2;
+    }
   if (process) {
     const load::allowance its = process->processors();
     if (its.all != 0 && what.server_processors > its.all) {

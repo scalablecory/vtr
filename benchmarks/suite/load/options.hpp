@@ -31,9 +31,10 @@ struct options {
   std::uint32_t seconds = 10;
   std::uint32_t warm_up = 15; // seconds at least before the first run (warm_up.hpp); 0: none
   std::uint32_t runs = 3;
-  std::size_t threads = 0; // 0: threads_for() chooses
-  std::string trust;       // a file of certificates, or one's fingerprint; empty: the system's
-  bool elsewhere = false;  // the server may be on another computer
+  std::size_t threads = 0;      // 0: threads_for() chooses
+  std::string trust;            // a file of certificates, or one's fingerprint; empty: the system's
+  bool elsewhere = false;       // the server may be on another computer
+  bool built_elsewhere = false; // a server of the suite may be of other sources (built.hpp)
   bool help = false;
 };
 
