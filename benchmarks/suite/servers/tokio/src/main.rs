@@ -51,6 +51,10 @@ struct Options {
     /// The most connections to PostgreSQL
     #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u16).range(2..))]
     connections: u16,
+    /// How many of these are lent to one order at a time; the others are shared by all single
+    /// statements. A quarter when it is not said
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+    lent: Option<u16>,
 }
 
 pub struct Shop {
@@ -89,8 +93,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(unix)]
     rlimit::increase_nofile_limit(u64::MAX)?;
 
+    let lent = options.lent.unwrap_or((options.connections / 4).max(1));
+    let Some(shared @ 1..) = options.connections.checked_sub(lent) else {
+        return Err("--lent leaves no connection for the single statements".into());
+    };
+
     let shop: AppState = Box::leak(Box::new(Shop {
-        store: Store::new(options.postgres, options.connections.into()).await?,
+        store: Store::new(options.postgres, shared.into(), lent.into()).await?,
         cache: Cache::new(options.memcached)?,
         passwords: Passwords::new()?,
     }));

@@ -404,12 +404,13 @@ for each core. For the owner: point it at any server and read the table.
 - [x] The database (`database.py`, `data.sql`): schema and data from `contract.md`, a fresh
       copy for each run (0.15 s; the data are made once, in 5 s), both programs started and
       stopped by the suite, on loopback alone. They end when the suite is killed.
-- [x] The conformance test (`conformance.py`, 13 s): every call and every failure of the
-      contract against a running server, bodies compared byte for byte but for tokens, ids
-      and times; what another server put into memcached is good; memcached, then
-      PostgreSQL, stopped in the middle; the statements' texts and that each is prepared,
-      from PostgreSQL's log. The contract is frozen as version 1 since the first server
-      passed.
+- [x] The conformance test (`conformance.py`, one to two minutes over all five ways, and
+      twelve planted faults in `servers/mutations.json`, each found by one case): every
+      call and every failure of the contract against a running server, bodies compared
+      byte for byte but for tokens, ids and times; what another server put into memcached
+      is good; memcached, then PostgreSQL, stopped in the middle; the statements' texts
+      and that each is prepared, from PostgreSQL's log. The contract is frozen as version
+      1 since the first server passed.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
   - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
         with it, and HTTP/3 with MsQuic (2026-12-28), with the round trips to PostgreSQL that
@@ -428,13 +429,38 @@ for each core. For the owner: point it at any server and read the table.
       with any server, vtr's own included. It holds back what the databases answer, to
       count round trips and to let clients leave in the middle of a call. Without that
       curl HTTP/3 is told as not run.
-- [ ] Each of the two read once by somebody who has not written it, with the questions
-      "would an expert of this platform write it so, what did we leave slow, and what did
-      we make special?"
+- [x] Each of the two read once by somebody who has not written it (2026-12-28), with the
+      questions "would an expert of this platform write it so, what did we leave slow, and
+      what did we make special?" Both are what such a team writes; repaired, each with a
+      case of the conformance test where it can be seen from outside: the backlog, orders
+      whose clients go, a small pool or a hang of memcached, password hashes on the
+      threads that answer, and threads of MsQuic on processors that the server was not
+      given (`benchmarks/suite/processors.py`).
+  - [ ] The load tool's side of the last: whoever starts ASP.NET Core's server for a run
+        calls `processors.py` with its number once it listens and again after the first
+        requests over HTTP/3, and a thread outside ends the run.
 - [ ] The number of connections of each found ("How each server reaches its databases"),
       and the three counts of it on the page.
+  - [ ] For Tokio also `--lent`, for each mix: how many of its connections are for orders
+        alone. The usual quarter is a guess; with orders alone ASP.NET Core uses all 100.
+  - [ ] Whether Tokio's `sign_in` and `sign_out` are better on the lent connections: their
+        commits hold up the reads that share a connection with them.
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
+  - [ ] A call without a token beside `/me`: Enyim, the memcached client that most
+        programs on .NET use, starts five timers for each look-up and cancels none, and
+        the difference of the two shows what it costs. After one timeout it also leaves
+        memcached alone for some seconds, so that every token is asked of PostgreSQL.
+  - [ ] It says of ASP.NET Core: MsQuic's version on each system (2.6.0 on Linux; Windows
+        brings 2.5.12), and that MsQuic makes a worker for each processor of the machine
+        however few it was given; that the contract's characters in JSON turn off the fast
+        path of its serializer; that its Argon2id is libsodium's, with AVX-512 where the
+        processor has it, and Rust's has AVX2.
+  - [ ] It says of Tokio: one task receives for all connections of HTTP/3, as a usual
+        service has it, which is a limit on many cores; a logout sends memcached two
+        commands; and over HTTP/1.1 it closes a connection whose request body it has not
+        read, so that a client which still sends a large one may miss the answer 413. That
+        is hyper's way, and no scenario sends one.
 - [ ] The second mix, `browse-login`, with a login in every 1,000 requests: what a
       password hash of 20 ms does to the answers beside it.
 

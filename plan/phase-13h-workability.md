@@ -9,42 +9,20 @@ AW-1 to AW-44), as work items. The item ids are those of the review's backlog
 ([chapter 12](reviews/2026-12-13-agent-workability/12-recommendations.md)). Each item
 there names its findings and its size; the details are there, not repeated here.
 
-Added on 2026-12-13 at the owner's request ("update the plan to address all of its
-findings as the next items"). It is part of M18, the rest of the libraries
-(`plan/milestones.md`, "The milestones after M4"; until 2026-12-17 it shared M5's second
-lane with 13f). Item A5's open correctness questions on driver barriers and the ECM
-deadline moved to 13f (M8) on 2026-12-17, because they touch its drivers and come before
-the boards work; the `fat_test` finding stays here. Item E5's "at M5" meant the M5 of
-2026-12-13, everything but hardware and clouds, which is now M18's close.
+The owner asked for it on 2026-12-13 ("update the plan to address all of its findings as the
+next items"): every item, including the instruction restructure (C1, C2) and the header
+changes to preview libraries (D3 to D9), which the review had left for the owner to approve.
+"At M5" in items E2 and E5 meant everything but hardware and clouds, which is now the close
+of the milestone that `PLAN.md` gives this phase.
 
-## Approvals
+**Reached when** every item below is ticked or written `partial: <gap>` with the owner's
+acceptance, and the review's scorecard is repeated (E5) and better than at 730e3108.
 
-The owner's request schedules every item, including the instruction restructure
-(C1, C2) and the header changes to preview libraries (D3 to D9), which the review left
-for the owner to approve. Three things stay the owner's own (A4, settling the proposed
-decision records; E4, deleting merged branches and stale worktrees; C10's part on the
-owner's machine). They moved to phase 15's "The owner's items" (the old M6) at the owner's
-direction, 2026-12-13, and came back here on 2026-12-17, when each item that needs the
-owner went to its milestone's phase (`plan/rules.md`, "Phases follow the milestones").
+Most of this phase builds nothing: documents, comments, rule files, and Python checks over
+text. Such workers run beside each other on disjoint files; those that change code (group D)
+take the build slot in turn (`CLAUDE.md`, "Share the machine").
 
-- From phase 15, The owner's items:
-  - [ ] Approvals (from 13h's "Approvals"):
-        - [ ] A4: settle the `proposed` decision records: accept them in bulk, or name the
-              ones in doubt.
-        - [ ] E4: delete the merged branches and stale worktrees (deletion needs the
-              owner's go-ahead).
-        - [ ] C10's part on the owner's machine: memory files outside the repository.
-
-## How it fans out
-
-The machine allows two build-heavy agents at once (CLAUDE.md). Most of this phase builds
-nothing: documents, comments, rule files, and Python checks over text. Those agents are
-not build-heavy, so they run wide; each line below is one `vtr-worker`, and workers in
-the same wave own disjoint files. Agents that change code (group D) take the two build
-slots in turn. Every worker writes its self-review after merge
-(`plan/self-reviews/`).
-
-Each wave's workers branch from main after the previous wave's merges.
+## Items
 
 ### Wave 1: make what is written true (no build, wide)
 
@@ -309,15 +287,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [x] Finding: `exfat_fuzz` traps within 2... (done: plan/done/phase-13h-workability.md)
   - [x] Finding: an unrecognized critical... (done: plan/done/phase-13h-workability.md)
   - [x] Finding: exfat's mutation "a growing... (done: plan/done/phase-13h-workability.md)
-- From phase 15, The owner's items (from 13f's "QEMU 11 in CI"):
-  - [ ] The workflows run on GitHub (they need the owner's push).
-- From phase 15, The owner's items (from phase 10, "Fit the test tiers"):
-  - [ ] The GitHub workflows run: not pushed (pushing is the owner's), so neither
-        has run.
-- Overlap (the cohesion review, 2026-12-17): the two items above are one, and no longer
-  the owner's. Since 2026-12-15 the lead pushes `main` after each merge, so the
-  workflows run on every push; `ci` failed on each of the five latest runs (`gh run
-  list`, 2026-12-17). What is left is Claude's: make `ci` pass, then tick both.
+- [ ] The GitHub workflows (`ci.yml`, `scheduled.yml`) pass, their QEMU 11 build and its
+      cache included. They run on every push, since the lead pushes `main` after each merge;
+      `ci` failed on each of the five latest runs (`gh run list`, 2026-12-17).
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
@@ -425,7 +397,7 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
         `libraries/net/http3/include/vtr/http3/`), so a bug fixed in one stays in the
         other. After the lead's work in both settles, share what is the same.
 
-## Correctness questions (A5)
+### Correctness questions (A5)
 
 These go to the M5 path as review findings, by the standing rule. Each is closed with a
 test or a decision record. Builds are needed.
@@ -436,7 +408,7 @@ test or a decision record. Builds are needed.
       well: "chains and entries out of range never reach past the volume" reads past
       the checker's bitmap (`checker::marked`, `check.hpp`) during `repair`.
 
-## Measuring (E)
+### Measuring (E)
 
 - [ ] E1: the three scratch scans in `tools/` (with B9 and B12), plus document growth.
 - [ ] E2: four session numbers (calls before the first edit, searches, text read, tool
@@ -448,13 +420,20 @@ test or a decision record. Builds are needed.
             sessions and fifty sub-agents have run on the new layout.
       - [ ] At M5.
 - [ ] E5: the review's scorecard repeated at M5.
-- From phase 13f, Carried from 13b:
-  - [ ] QEMU 11 in CI: the GitHub workflows (`ci.yml`, `scheduled.yml`) run once the
-        owner pushes them; verify their QEMU build and cache. The I²C controller check on
-        QEMU 11 comes with the BSC I²C driver below.
-        - [x] The I²C controller check: `kernel_bus_raspi3b_qemu`... (done: plan/done/phase-13f-peripheral-drivers.md)
 
-## Overlap with `plan/upkeep.md`
+## The owner's part
+
+- From phase 15, The owner's items:
+  - [ ] Approvals (from 13h's "Approvals"):
+        - [ ] A4: settle the `proposed` decision records: accept them in bulk, or name the
+              ones in doubt.
+        - [ ] E4: delete the merged branches and stale worktrees (deletion needs the
+              owner's go-ahead).
+        - [ ] C10's part on the owner's machine: memory files outside the repository.
+
+## Notes
+
+### Overlap with `plan/upkeep.md`
 
 The upkeep list's navigability items (the `fat.hpp` and `exfat.hpp` splits, the
 remaining `## Files` sections) are carried by D3 and D17 here; `plan/upkeep.md` points
@@ -463,6 +442,3 @@ approval of the reorganization, change 2): the tool requests to `plan/tools.md`;
 ratchet backlogs (D7's other `header-bodies` headers and the `class stack` split among
 them) to `plan/upkeep.md`'s "Code structure", the slow and load-sensitive tests to its
 "Slow and load-sensitive tests", and E3 to its "Upkeep passes".
-
-Exit criteria: every item above ticked or written `partial: <gap>` with the owner's
-acceptance; the review's scorecard repeated (E5) and better than at 730e3108.

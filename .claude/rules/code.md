@@ -11,9 +11,9 @@ paths:
 The invariants in `CLAUDE.md` (dependency direction, pay-for-use, ownership, freestanding,
 failures are not timeouts, floating point) apply to every line here and are not repeated;
 nor are `plan/rules.md`'s ("What implemented means": every resource failure handled, drops
-counted; "Resource policies"; the owner's frame and pool directions), errors
-(`errors.md`), public headers (`headers.md`), tests (`tests.md`), drivers (`drivers.md`)
-or protocols (`protocols.md`).
+counted) and `plan/rules-memory.md`'s (resource policies; the owner's directions on
+frames, pools, arenas and limits), errors (`errors.md`), public headers (`headers.md`),
+tests (`tests.md`), drivers (`drivers.md`) or protocols (`protocols.md`).
 
 ## Correctness rules reviews keep catching
 

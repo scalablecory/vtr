@@ -7,11 +7,12 @@ Hardware bring-up on the Raspberry Pi Zero 2 W, by phase 15's method (its introd
 the bring-up image turns the subsystems on in order, the contract suites run on the
 board as the third backend, each README's "To verify on hardware" list is walked, and
 what the board shows is fixed in the model first, then the driver). It writes no new
-drivers or features: the code is 13b's, 13f's and 13k's (M8). It needs the owner's
-board. Split from phase 15 on 2026-12-17, one phase per hardware target; the items moved
-word for word, phase 15's every-board items became one item each per target, and its
-lists that named several boards were split by board, each line kept. It follows the 3B
-(15d), whose SoC family it shares.
+drivers or features: the code is phase [25](phase-25-pi-3b-emulated.md)'s and
+[26](phase-26-boards-emulated.md)'s. It needs the owner's board. It follows the 3B
+([15d](phase-15d-rpi-3b.md)), whose SoC family it shares.
+
+**Reached when** its bring-up image runs to its last step on the board and every item below
+is done.
 
 ## Items
 

@@ -111,6 +111,16 @@ class Databases:
         return self.run('psql', '-h', self.sockets, '-p', str(self.postgres), '-U', OWN, '-d',
                         database, '-v', 'ON_ERROR_STOP=1', '-XqAt', input=text)
 
+    @contextlib.contextmanager
+    def session(self):
+        """What it runs is one session, by lines in and out, and rolled back at the end."""
+        with subprocess.Popen(
+                [os.path.join(self.programs, 'psql'), '-h', self.sockets, '-p',
+                 str(self.postgres), '-U', OWN, '-d', NAME, '-XqAt'], text=True,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.environment(),
+                preexec_fn=ends_with_us(signal.SIGKILL)) as psql:
+            yield psql
+
     def start(self):
         os.makedirs(self.sockets, mode=0o700, exist_ok=True)
         os.chmod(self.sockets, 0o700)

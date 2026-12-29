@@ -6,13 +6,32 @@ namespace Shop;
 
 /// <summary>Checks a password against its PHC line, <c>$argon2id$v=19$m=..,t=..,p=..$salt$hash</c>.
 /// </summary>
-public static class Passwords
+public sealed class Passwords
 {
     /// <summary>For an email that nobody has: the usual cost, and a hash of no password.</summary>
-    public static readonly string Nobodys =
-        $"$argon2id$v=19$m=19456,t=2,p=1${Random(16)}${Random(32)}";
+    static readonly string Nobodys = $"$argon2id$v=19$m=19456,t=2,p=1${Random(16)}${Random(32)}";
 
-    public static bool Check(string password, string line)
+    /// <summary>As many at once as there are processors: more would be no faster, and each takes
+    /// 19 MiB.</summary>
+    readonly SemaphoreSlim turns = new(Environment.ProcessorCount);
+
+    /// <summary>Beside the threads that answer requests. Without a line it costs the same, so that
+    /// the time does not tell who has one.</summary>
+    public async Task<bool> Check(string password, string? line)
+    {
+        await turns.WaitAsync();
+        try
+        {
+            return await Task.Factory.StartNew(() => Matches(password, line ?? Nobodys),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+        finally
+        {
+            turns.Release();
+        }
+    }
+
+    static bool Matches(string password, string line)
     {
         if (line.Split('$') is not ["", "argon2id", "v=19", var cost, var salt, var hash] ||
             cost.Split(',') is not [['m', '=', .. var memory], ['t', '=', .. var passes],

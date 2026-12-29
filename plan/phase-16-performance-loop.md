@@ -182,11 +182,8 @@ and the last round's hardware are not in what was read. The first item settles t
 - [ ] The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
       `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
       `/cached-queries`.
-  - [ ] A client for a database, a library of its own: none is written or planned. Likely
-        PostgreSQL's protocol, whose rules on pipelining the tests spell out. A decision
-        record first, then the new-library gates, its parser fuzzed. It is by far the
-        largest part. The alternative is to close M6 with the two tests above and leave
-        this for M18's storage; the lead decides that when the record has its size.
+  - They use phase 12r's client for PostgreSQL. The tests spell out their rules on
+    pipelining.
   - [ ] What the application still needs from `web`: HTML from a template with its text
         escaped, a list that grows, a cache that evicts. Look for what is there first.
 - [ ] The numbers, by the `measure` skill: requests a second and latency for each test and
@@ -270,7 +267,7 @@ and the last round's hardware are not in what was read. The first item settles t
 
 ## The owner's part
 
-The lead asks for all of these at once; each says what it unlocks.
+The lead asks for the first three at once; each says what it unlocks.
 
 - [ ] The way from the Hyper-V machine to the database: a port and a firewall rule. Unlocks
       the rows of vtr on Hyper-V that use the database.
@@ -278,4 +275,8 @@ The lead asks for all of these at once; each says what it unlocks.
 - [ ] When the suite may have the whole PC. Unlocks numbers above 4 threads.
 - [ ] The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
       baseline and traces.
+
+      This and the next one wait: the owner, 2026-12-28, asked whether
+      that computer may get the installs: "don't worry about the linux lead right now."
+      Nobody asks again until the suite works on this PC.
 - [ ] Starting the Linux lead, when item 12's page is there.

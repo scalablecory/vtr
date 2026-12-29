@@ -94,7 +94,8 @@ class Resolve(unittest.TestCase):
 
     def test_an_unmerged_phase_file_is_refused(self):
         self.branch('a', 'plan/phase-03-late.md', '- [ ] Late work.', '- [x] Late work.')
-        self.branch('b', 'plan/phase-03-late.md', '- [ ] Late work.', '- [ ] Late work 2.')
+        self.branch('b', 'plan/phase-03-late.md', '- [ ] Late work.',
+                    '- [ ] Late work 2.\n- [ ] More.')
         self.git('merge', '-q', 'a', check=False)
         self.assertIn('plan/phase-03-late.md',
                       self.git('diff', '--name-only', '--diff-filter=U').stdout)

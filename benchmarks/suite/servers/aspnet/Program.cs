@@ -18,6 +18,8 @@ var postgres = Endpoint("postgres");
 var memcached = Endpoint("memcached");
 
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.WebHost.UseSockets(sockets => sockets.Backlog = 4096);
+builder.WebHost.UseQuic(quic => quic.Backlog = 4096);
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
     kestrel.Listen(Endpoint("listen"));
@@ -67,8 +69,20 @@ builder.Services.AddSingleton<Store>();
 
 builder.Services.AddSingleton<ITranscoder, TextTranscoder>();
 builder.Services.AddEnyimMemcached(options =>
-    options.AddServer(memcached.Address.ToString(), memcached.Port));
+{
+    options.AddServer(memcached.Address.ToString(), memcached.Port);
+    // Its defaults, 100 connections and 100 ms to wait for one, make a burst miss.
+    var patience = TimeSpan.FromSeconds(1);
+    options.SocketPool = new()
+    {
+        MaxPoolSize = 1000,
+        QueueTimeout = patience,
+        ConnectionTimeout = patience,
+        ReceiveTimeout = patience,
+    };
+});
 builder.Services.AddSingleton<Sessions>();
+builder.Services.AddSingleton<Passwords>();
 
 // AddAuthentication would add data protection for cookies, which the shop has none of, and that
 // writes a key into the user's home.

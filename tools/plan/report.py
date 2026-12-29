@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 import generated_block  # noqa: E402
 
 from . import items as P  # noqa: E402
+from . import shape  # noqa: E402
 
 TOOL = 'tools/plan.py'
 SHOWN = 3            # open items per phase in the generated section
@@ -86,25 +87,31 @@ def left(root, wanted=(), milestone=None, depth=1, ids=False):
 
 
 def section(root):
-    """The body of PLAN.md's generated "What's left" section."""
+    """The body of PLAN.md's generated "What's left" section: a line for each phase, and the
+    first open items of those in the milestone in work, the first one with work left."""
     rows = phases(root)
+    has_work = {pid for pid, _, its, _ in rows if any(it.has_open() for it in its)}
+    name, now = next(((m, set(pids)) for m, pids in P.milestones(root).items()
+                      if has_work & set(pids)), ('', set()))
     total = [0, 0, 0]
     body = []
-    for pid, rel, its, status in rows:
+    for pid, _, its, status in rows:
         c = P.counts(its)
         total = [a + b for a, b in zip(total, c)]
         note = drift(status, c)
-        shown = [it for it in its if it.has_open()]
-        more = ' (the first %d of %d below)' % (SHOWN, len(shown)) if len(shown) > SHOWN else ''
-        body.append('- [%s](%s): %s%s%s' % (pid, rel, count_text(c), more,
-                                             '; ' + note if note else ''))
+        body.append('- %s: %d + %d%s' % (pid, c[0], c[1], '; ' + note if note else ''))
+        shown = [it for it in its if it.has_open()] if pid in now else []
         for it in shown[:SHOWN]:
             body.append(item_line(it, '  ', P.one_line(it.text, SECTION_WIDTH),
                                   ('- (ticked) ', '- ')))
-    head = ('%d phase files open: %s. Each lists its first %d open items (a ticked one '
-            'has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.'
-            % (len(rows), count_text(total), SHOWN))
-    return '\n'.join([head, ''] + body)
+        if len(shown) > SHOWN:
+            body.append('  - and %d more' % (len(shown) - SHOWN))
+    head = '%d phase files open: %s. Below: open items + open sub-items.' % (
+        len(rows), count_text(total))
+    if name:
+        head += ' The first items are those of %s;' % name
+    return '\n'.join([head + ' `tools/plan.py left [PHASE...] [--depth 2]` lists them all.',
+                      ''] + body)
 
 
 def splice(text, body):
@@ -140,4 +147,4 @@ def check(root):
                             'write` and commit it with the ticks')
     except ValueError as e:
         problems.append(str(e))
-    return problems, notes
+    return problems + shape.check(root), notes
