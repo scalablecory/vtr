@@ -316,6 +316,10 @@ added up, not measured:
   and about 700 bytes for its place: some 9 KiB, and the handler's own frame. With a body
   also `receive_bytes` (16 KiB) and at most `body_bytes` (64 KiB), but for those the
   client sends the bytes. So 1.6 MB from one client can hold 1 GB here.
+- *To bring down later:* the 4 KiB for the answer are not needed before the handler
+  writes. `call_handler` takes them first and an awaited handler holds them while it
+  waits; a streaming handler takes them when it writes. What has to be settled for that:
+  now a request without a buffer is refused with 503 before the handler has done anything.
 - *Why HTTP/1.1 did not have this:* there each waiting request costs the client a
   connection and us a descriptor, of which there are only so many.
 
@@ -343,9 +347,10 @@ What a person can configure, and what a client over it sees:
 `requests` alone does not keep one client from taking all places from the others; the new
 one does, together with `connections`, and gives a sum that a person can work out: 1,000
 connections with 100 requests each are at most 900 MB before bodies and handlers. HTTP/1.1
-has one for each connection in any case. The guide says this beside
-`web::from_everywhere`, with an example, since a server for strangers is the one that
-needs it. A request over `requests` is refused before it gets its page and its buffer.
+has one for each connection in any case. The lead has accepted it (2026-12-29). The guide
+will say beside `web::from_everywhere`, with an example, that without it one client can
+use all memory, since a server for strangers is the one that needs it; no warning at the
+start. A request over `requests` is refused before it gets its page and its buffer.
 
 **h2c's first bytes.** With `web::h2` and without https, up to 24 bytes are read before it
 is known who serves; then the chosen server gets them first.
