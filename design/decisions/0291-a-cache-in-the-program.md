@@ -66,8 +66,10 @@ algorithm and invents none.
   compared is a count of removals for each part (item 4), so a removal of another key
   there can refuse a `fill`, too. That costs one more question to the database, and never
   a wrong answer.
-- **4. It has 64 parts,** by the key's hash, each a `sync::guarded` with a queue of its
-  own. The number is not a setting. The limit is common to all: `.entries = 10'000` is
+- **4. It has parts,** by the key's hash, each a `sync::guarded` with a queue of its own.
+  Their number is one constant inside, which no call shows. It is 1, 16 or 64: the
+  component's benchmark decides on a quiet machine, with the count that the parts share.
+  No hit reads without a lock. The limit is common to all: `.entries = 10'000` is
   10,000, wherever the keys fall. A count that all parts share is changed when an entry
   comes or goes, and not by a hit. When all are taken, the part that wants one gives up
   one of its own, or when it has none, the next part that has.
@@ -82,9 +84,11 @@ algorithm and invents none.
   no other interface, and its page says what a `remove` does not reach then.
 - **8. No memory:** `fill` says false. Several who miss one key at once each find out by
   themselves, for the reason in 0288.
-- **9. No value has an end.** What another program changes is found as it was until its
-  entry goes. The cache would need a clock for an end, which a type without a network does
-  not have. Who needs one takes memcached, or keeps the time in the value.
+- **9. One time for the whole cache,** given where it is made: `.at_most_for = 5_min`. An
+  entry that is older is a miss when it is asked for, and may be filled again. There is no
+  timer, and no end for each value. A cache made without it keeps no time in its entries
+  and reads no clock. What another program changes in the database is then found as it was
+  until its entry goes, and the guide says that where it shows how a cache is made.
 
 What a person writes wrongly, and what becomes of it:
 
@@ -95,7 +99,7 @@ What a person writes wrongly, and what becomes of it:
 | the limit left out, or 0 | does not compile; is refused when it is made |
 | `cache::store` given to all cores | does not compile; the message names `cache::shared` |
 | removed first, then the database written | another request can fill in the old value between the two. The guide writes first and removes then |
-| the price changed by another program | the old one until its entry goes: item 9, and the first hazard of the README |
+| the price changed by another program | the old one for `.at_most_for`; without it, until its entry goes: item 9, and the first hazard of the README |
 | `fill` without a `get` | does not compile |
 | `fill` forgotten | never a hit: `stats()` shows it |
 | the caches of two kinds of thing swapped | does not compile when their values differ |
@@ -112,9 +116,9 @@ limit of 10,000, and each row lies there once.
 when a pass over all keys came between; with 1,000 entries it was 887 to 999. When every
 entry was used since the hand last came by, the next one that comes walks past all of its
 part. Without parts that was 20 us for 10,000 entries, 0.2 ms for 100,000 and 3 ms for a
-million, once, after which the bits are clear. A part has a 64th of them: by these numbers
-some 0.05 ms for a million, under that part's guard alone. To be measured with the
-library.
+million, once, after which the bits are clear. One of 64 parts has a 64th of them: by
+these numbers some 0.05 ms for a million, under that part's guard alone. To be measured
+with the library.
 
 ## Evidence
 
@@ -140,9 +144,9 @@ P99 of about 2 ms on 8 cores. The likely cause, not looked at, is a thread that 
 processor to another program while it is in the guard, and holds up all others. With 64
 parts P99 was 0.27 ms in one run and 0.02 in the other. The median of 5.4 and 5.8 us
 instead of 1.4 and 1.3 is what one copy for all costs a request of a hundred look-ups,
-some 0.04 us each. On a quiet machine the difference between one guard and 64
-parts may vanish; that is measured before the parts are built, and if it does, the parts
-go. The count that the parts share (item 4) was not in the probe.
+some 0.04 us each. On a quiet machine the difference between one guard and 64 parts may
+vanish; if it does, their number is 1. The count that the parts share (item 4) was not in
+the probe.
 
 **Hit rates,** 2,500,000 draws of 100,000 keys by Zipf's law, behind 500,000 to fill:
 
