@@ -5,6 +5,7 @@
 // are in web_refused.cpp and web_filter_refused.cpp.
 #include <coroutine>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -165,6 +166,8 @@ struct client {
     }
     lent = {nullptr, nullptr, 0, 0, 0, true, body != nullptr ? &*stream : nullptr};
     arena.emplace(*source);
+    if (target_in_arena)
+      head.target = arena->copy(target).value(); // NOLINT(value-call): a test's memory
     rq.emplace(head, std::span<const std::byte>{}, &lent, *arena);
     out = pool.try_acquire(http::response::header_room);
     rs.emplace(out);
@@ -195,6 +198,7 @@ struct client {
   vtr::buffer_pool pool;
   std::unique_ptr<vtr::alloc::testing::test_memory> source;
   std::vector<http::field> fields;
+  bool target_in_arena = false; // as a server has it: the request's arena holds the head
   http::request_head head{};
   std::optional<http::body_stream> stream;
   vtr::http::detail::detach_state lent{};
@@ -416,7 +420,7 @@ struct counted {
 using first_value = counted<'a'>;
 using second_value = counted<'b'>;
 
-first_value outer(shop& s, std::uint32_t id) {
+web::result<first_value, web::forbidden_t> outer(shop& s, std::uint32_t id) {
   s.log += "outer " + std::to_string(id) + ' ';
   return first_value(s);
 }
@@ -477,6 +481,168 @@ TEST_CASE("web filter: after an inner one's refusal the outer one's value goes")
 
 namespace {
 
+// Three filters, of which the one that the query names refuses, each in words of its own.
+template <int K>
+struct step_value {
+  int step = K;
+};
+template <int K>
+web::result<step_value<K>, web::unauthorized_t<"Bearer">, web::forbidden_t, web::conflict_t>
+step(shop& s, const web::query<"stop", int>& stop) {
+  s.log += std::to_string(K);
+  if (stop.value == K) {
+    if constexpr (K == 1)
+      return web::unauthorized<"Bearer">();
+    else if constexpr (K == 2)
+      return web::forbidden();
+    else
+      return web::conflict();
+  }
+  return step_value<K>{};
+}
+std::string_view after_three(shop& s, const step_value<1>& a, const step_value<2>& b,
+                             const step_value<3>& c) {
+  s.log += "secret" + std::to_string(a.step + b.step + c.step);
+  return "secret\n";
+}
+struct three_api
+    : web::routes<web::group<"", web::filter<step<1>>, web::filter<step<2>>,
+                             web::group<"", web::filter<step<3>>, web::get<"/", after_three>>>> {};
+
+} // namespace
+
+TEST_CASE("web filter: whichever of three refuses, nothing after it runs or answers") {
+  shop s;
+  web::router<three_api, shop> app(s);
+  client c;
+  const answer& a = c.ask(app, "GET", "/");
+  CHECK_EQ(a.body, "secret\n");
+  CHECK_EQ(s.log, "123secret6");
+  struct {
+    std::string_view target, log, body;
+    std::uint16_t status;
+  } const refusals[] = {{"/?stop=1", "1", "Unauthorized\n", 401},
+                        {"/?stop=2", "12", "Forbidden\n", 403},
+                        {"/?stop=3", "123", "Conflict\n", 409}};
+  for (const auto& r : refusals) {
+    s.log.clear();
+    c.ask(app, "GET", r.target);
+    CHECK_EQ(a.status, r.status);
+    CHECK_EQ(a.body, r.body);
+    CHECK_EQ(s.log, r.log);
+  }
+}
+
+namespace {
+
+// A filter that hands on what another server said, whose status is 0 after a failed call.
+web::result<customer> forwards(shop& s) {
+  s.log += "asks ";
+  return web::status{0};
+}
+web::handler_task<web::result<customer>> forwards_later(shop& s, web::arena& arena) {
+  (void)arena;
+  s.log += "asks ";
+  co_return web::status{0};
+}
+struct forward_api
+    : web::routes<web::group<"/now", web::filter<forwards>, web::get<"", hello>>,
+                  web::group<"/later", web::filter<forwards_later>, web::get<"", hello>>> {};
+
+} // namespace
+
+TEST_CASE("web filter: a status of 0 is nobody's: 500, and the handler does not run") {
+  shop s;
+  web::router<forward_api, shop> app(s);
+  client c;
+  const answer& a = c.ask(app, "GET", "/now");
+  CHECK_EQ(a.status, 500);
+  c.ask(app, "GET", "/later");
+  CHECK_EQ(a.status, 500);
+  CHECK_EQ(s.log, "asks asks ");
+}
+
+namespace {
+
+// Takes memory, gives all of it back and writes over what it can get then.
+template <class T, T Value>
+web::result<T, web::forbidden_t> wipes(web::arena& arena) {
+  for (int round = 0; round < 2; ++round) {
+    for (const std::size_t bytes : {900, 3000}) {
+      void* const at = arena.allocate(bytes, 1);
+      if (at == nullptr)
+        return web::forbidden();
+      std::memset(at, 'x', bytes);
+    }
+    arena.release();
+  }
+  return Value;
+}
+struct mark_a {
+  int is = 0;
+};
+struct mark_b {
+  int is = 0;
+};
+struct in_arena {
+  std::string_view text;
+};
+web::result<in_arena, web::forbidden_t> writes(web::arena& arena) {
+  const auto text = arena.copy("written by the second filter");
+  if (!text)
+    return web::forbidden();
+  return in_arena{*text};
+}
+std::string_view reads_back(shop& s, const in_arena& found, const mark_a& a, const mark_b& b) {
+  s.log += std::string(found.text) + ' ' + std::to_string(a.is + b.is);
+  return "ok\n";
+}
+struct wiping_api
+    : web::routes<web::group<"", web::filter<wipes<mark_a, mark_a{3}>>, web::filter<writes>,
+                             web::filter<wipes<mark_b, mark_b{4}>>, web::get<"/", reads_back>>> {};
+
+} // namespace
+
+TEST_CASE("web filter: one that gives its arena back takes nobody else's memory with it") {
+  shop s;
+  web::router<wiping_api, shop> app(s);
+  client c;
+  c.target_in_arena = true;
+  const answer& a = c.ask(app, "GET", "/");
+  CHECK_EQ(a.status, 200);
+  CHECK_EQ(s.log, "written by the second filter 7");
+  CHECK_EQ(c.head.target, "/");
+}
+
+namespace {
+
+struct account {
+  int balance = 5;
+  [[nodiscard]] std::string_view show() const { return balance == 5 ? "five\n" : "changed\n"; }
+};
+web::result<account, web::forbidden_t> whose_account() { return account{}; }
+web::result<step_value<1>, web::forbidden_t> spends(account mine) {
+  mine.balance = 0;
+  return step_value<1>{mine.balance};
+}
+std::string_view spends_too(account mine) { return mine.balance-- == 5 ? "copy\n" : "changed\n"; }
+struct account_api
+    : web::routes<web::group<"", web::filter<whose_account>, web::filter<spends>,
+                             web::get<"/", &account::show>, web::get<"/mine", spends_too>>> {};
+
+} // namespace
+
+TEST_CASE("web filter: a copy of what it passed is the function's own") {
+  web::router<account_api> app;
+  client c;
+  const answer& a = c.ask(app, "GET", "/");
+  CHECK_EQ(a.body, "five\n");
+  c.ask(app, "GET", "/mine");
+  CHECK_EQ(a.body, "copy\n");
+}
+
+namespace {
+
 web::handler_task<web::result<second_value, web::forbidden_t>> waits(shop& s, const first_value& a,
                                                                      web::arena& arena) {
   (void)arena;
@@ -485,7 +651,7 @@ web::handler_task<web::result<second_value, web::forbidden_t>> waits(shop& s, co
   co_return a.of == &s ? web::result<second_value, web::forbidden_t>(second_value(s))
                        : web::forbidden();
 }
-first_value at_once(shop& s) { return first_value(s); }
+web::result<first_value, web::forbidden_t> at_once(shop& s) { return first_value(s); }
 web::handler_task<void> waits_too(shop& s, const second_value& b, web::arena& arena) {
   (void)arena;
   co_await s.wait;
@@ -539,7 +705,9 @@ struct seen_at {
   int when = 0;
   web::cause why{};
 };
-seen_at look(const clock_state& clock, web::cause why) { return {clock.now, why}; }
+web::result<seen_at, web::forbidden_t> look(const clock_state& clock, web::cause why) {
+  return seen_at{clock.now, why};
+}
 std::string_view tell(shop& s, const seen_at& at) {
   s.log += std::to_string(at.when) + ' ' + std::to_string(at.why.id);
   return "told\n";

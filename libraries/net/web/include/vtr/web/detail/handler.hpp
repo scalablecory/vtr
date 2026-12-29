@@ -128,12 +128,9 @@ struct event_route;
 template <class H>
 struct is_event_route : std::false_type {};
 template <auto Fn>
-struct is_event_route<event_route<Fn>> : std::true_type {};
-
-// A type a capture binds: an integer, bool, text, or a from_text type.
-template <class U>
-constexpr bool capture_type =
-    std::is_integral_v<U> || std::same_as<U, std::string_view> || from_text<U>;
+struct is_event_route<event_route<Fn>> : std::true_type {
+  using traits = handler_traits<std::remove_cvref_t<decltype(Fn)>>; // of what it streams with
+};
 
 // Whether parameter P binds a path capture. A non-const reference never does (the state,
 // the arena, the response), nor a query, nor a const reference to a class without

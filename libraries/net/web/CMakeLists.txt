@@ -157,13 +157,17 @@ if(VTR_COMPILE_TESTS)
     "a request's body ${web_filter_could_give}" "a field ${web_filter_could_give}"
     "a field ${web_filter_could_give}" "a field ${web_filter_could_give}"
     "not one that handlers bind already" "not one that handlers bind already"
-    "a field ${web_filter_could_give}" "it returns what it passes on" "it returns what it passes on"
-    "${web_filter_not_behind}" "${web_filter_not_behind}" "two filters of one route pass"
+    "web::query: it reads an integer" "web::required_query: it reads an integer"
     "it stands before the routes of its group" "it stands in a web::group"
     "takes all the captures" "before the body is read" "before the body is read"
-    "${web_filter_not_behind}" "takes neither the request" "takes neither the request"
-    "as const T&, what a web::filter of its group passes" "an events route is behind this filter")
-  foreach(n RANGE 22)
+    "takes neither the request" "takes neither the request" "an events route is behind this filter"
+    "it passes the type of a state object" "two filters of one route pass"
+    "${web_filter_not_behind}" "${web_filter_not_behind}" "${web_filter_not_behind}"
+    "${web_filter_not_behind}" "${web_filter_not_behind}" "${web_filter_not_behind}"
+    "in a form that could change it" "in a form that could change it"
+    "in a form that could change it" "in a form that could change it"
+    "is also a base of what a web::filter")
+  foreach(n RANGE 29)
     add_test(NAME web_filter_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${web_version_includes}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_filter_refused.cpp)
@@ -172,6 +176,21 @@ if(VTR_COMPILE_TESTS)
     if(NOT n EQUAL 0)
       list(GET web_filter_refused_expect ${n} expect)
       set_tests_properties(web_filter_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+    endif()
+  endforeach()
+  # A filter returns a web::result (or the task of one) whose value is somebody.
+  foreach(n RANGE 29)
+    add_test(NAME web_filter_nobody_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} ${web_version_includes}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_filter_nobody_refused.cpp)
+    set_tests_properties(web_filter_nobody_refused_${n} PROPERTIES LABELS "build-target:web_test"
+      TIMEOUT 60)
+    if(n GREATER 19)
+      set_tests_properties(web_filter_nobody_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "it returns a web::result with what it passes and its refusals")
+    elseif(n GREATER 0)
+      set_tests_properties(web_filter_nobody_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "what it passes can also mean nobody")
     endif()
   endforeach()
   # A coroutine handler without the arena that holds its frame, or taking a capture or a

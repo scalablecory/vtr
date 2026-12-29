@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -21,21 +22,57 @@
 
 namespace vtr::web::detail {
 
+// Whether parameters bind a web::arena&.
+template <class Args>
+struct binds_arena : std::false_type {};
+template <class... A>
+struct binds_arena<std::tuple<A...>> : std::bool_constant<(is_arena<A> || ...)> {};
+
+// The arena that filter `Guard` binds, one of its own: whatever it does with it, the
+// request's keeps the head, which the next step reads again. Nothing for a filter that takes
+// none. Its first block is a piece of the request's; more comes from the same memory.
+template <class Guard>
+struct filter_arena {
+  static constexpr bool used = binds_arena<typename Guard::traits::args>::value;
+  static constexpr std::size_t first_bytes = 1024; // a small coroutine's frame and some text
+  struct none {};
+  [[no_unique_address]] std::conditional_t<used, std::optional<alloc::arena>, none> own;
+
+  // `rq` as the filter's parameters bind it.
+  [[nodiscard]] http::request over(const http::request& rq) noexcept {
+    if constexpr (used) {
+      void* const room = rq.arena().allocate(first_bytes, alloc::arena::fast_align);
+      own.emplace(std::span(static_cast<std::byte*>(room), room == nullptr ? 0 : first_bytes),
+                  rq.arena().memory());
+      return rq.with_arena(*own);
+    } else {
+      return rq;
+    }
+  }
+};
+
 // What the filters of a route passed, in their order; the last is destroyed first, as it may
-// refer to an earlier one.
+// refer to an earlier one, and each before the arena that its text may lie in.
 template <class... Guards>
 struct passed {};
 template <class First, class... Rest>
 struct passed<First, Rest...> {
+  [[no_unique_address]] filter_arena<First> memory;
   std::optional<typename First::value> first;
   passed<Rest...> rest;
 
+  // Filter `K`'s part of this.
   template <std::size_t K>
-  [[nodiscard]] auto& at() noexcept {
+  [[nodiscard]] auto& part() noexcept {
     if constexpr (K == 0)
-      return first;
+      return *this;
     else
-      return rest.template at<K - 1>();
+      return rest.template part<K - 1>();
+  }
+  // What filter `K` passed, for those after it, none of which may change it.
+  template <std::size_t K>
+  [[nodiscard]] const auto& found() noexcept {
+    return *part<K>().first;
   }
 };
 
@@ -48,16 +85,11 @@ struct filter_call : awaited_response {
   template <class Heads, class R>
   void settle(http::response& rs, R r) {
     using value = typename passed_value<R>::type;
-    auto& to = *static_cast<std::optional<value>*>(slot);
-    if constexpr (is_result<R>::value) {
-      if (!r.has_value()) {
-        write_result<Heads>(rs, r.refusal());
-        return;
-      }
-      to.emplace(*std::move(r));
-    } else {
-      to.emplace(std::move(r));
+    if (!r.has_value()) {
+      write_result<Heads>(rs, r.refusal());
+      return;
     }
+    static_cast<std::optional<value>*>(slot)->emplace(*std::move(r));
     passed = true;
   }
 };
@@ -129,11 +161,13 @@ struct filter_step {
   bind_status one(const State& m, const http::request& rq, http::response& rs,
                   std::string_view query, S&... states) {
     using guard = std::tuple_element_t<K, std::tuple<Guards...>>;
-    call.slot = &found.template at<K>();
+    auto& mine = found.template part<K>();
+    call.slot = &mine.first;
+    const http::request seen = mine.memory.over(rq);
     no_reader* const none = nullptr;
     return [&]<std::size_t... B>(std::index_sequence<B...>) {
-      return invoke<placed_filter<Placed, guard>, Heads>(call, m, rq, rs, query, none, states...,
-                                                         *found.template at<B>()...);
+      return invoke<placed_filter<Placed, guard>, Heads>(call, m, seen, rs, query, none, states...,
+                                                         found.template found<B>()...);
     }(std::make_index_sequence<K>{});
   }
 };
@@ -150,7 +184,7 @@ struct last_step {
                   std::string_view query, Reader* reader, S&... states) {
     return [&]<std::size_t... B>(std::index_sequence<B...>) {
       return invoke<Placed, Heads>(out, m, rq, rs, query, reader, states...,
-                                   *found.template at<B>()...);
+                                   found.template found<B>()...);
     }(std::index_sequence_for<Guards...>{});
   }
   void record_route(std::uint16_t& out_current, std::uint16_t route) noexcept {

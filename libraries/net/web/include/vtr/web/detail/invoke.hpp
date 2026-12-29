@@ -83,6 +83,12 @@ consteval param_kind classify() noexcept {
                   "web: a handler names no HTTP version: it takes const http::request& and "
                   "http::response&, not a version's own type (http2::response, ...)");
     return param_kind::state;
+  } else if constexpr ((std::same_as<const U, State> || ...)) {
+    // What a filter passed, const among the states (behind.hpp): by const reference or as a
+    // copy (filters.hpp refuses the other forms).
+    static_assert(!(std::same_as<U, State> || ...),
+                  "web::filter: it passes the type of a state object: pass a type of its own");
+    return param_kind::state;
   } else if constexpr ((std::same_as<U, State> || ...) && std::is_lvalue_reference_v<A>) {
     static_assert(((std::same_as<U, State> ? 1 : 0) + ...) == 1,
                   "web::router: two state objects of one type");
@@ -95,17 +101,17 @@ consteval param_kind classify() noexcept {
                   "web: a handler parameter binds a state (S&), web::arena&, const "
                   "http::request&, http::response&, io::cancel_token, web::cause, a capture, "
                   "a web::query, a web::field, web::body_bytes or web::body_reader&, a body type "
-                  "(<vtr/web/json.hpp>), or, as const T&, what a web::filter of its group passes");
+                  "(<vtr/web/json.hpp>), or what a web::filter of its group passes");
     return param_kind::state;
   }
 }
 
-// The index of the state object of type U among S....
+// The index of the state object of type U among S..., or of what a filter passed (const).
 template <class U, class... S>
 consteval std::size_t state_index() noexcept {
-  static_assert(((std::same_as<U, S> ? 1 : 0) + ... + 0) == 1,
+  static_assert(((std::same_as<U, std::remove_const_t<S>> ? 1 : 0) + ... + 0) == 1,
                 "web::router: a member-function handler needs one state object of its class");
-  constexpr bool same[] = {std::same_as<U, S>..., false};
+  constexpr bool same[] = {std::same_as<U, std::remove_const_t<S>>..., false};
   std::size_t i = 0;
   while (!same[i])
     ++i;

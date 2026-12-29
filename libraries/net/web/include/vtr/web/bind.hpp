@@ -79,6 +79,14 @@ concept from_text = requires(std::string_view text) {
   { T::from_text(text) } noexcept -> std::same_as<std::optional<T>>;
 };
 
+namespace detail {
+// A type that a request's text gives a value of, in a path or a query: an integer, bool,
+// text, or a from_text type. What a web::filter passes is none (filters.hpp).
+template <class U>
+constexpr bool capture_type =
+    std::is_integral_v<U> || std::same_as<U, std::string_view> || from_text<U>;
+} // namespace detail
+
 // A handler parameter type read from the request body. An adapter component specializes
 // it for its types (`vtr::web-json`'s `<vtr/web/json.hpp>`) with `enabled` true and
 //   static std::uint16_t read(const http::request& rq, http::response& rs, T& out);
@@ -130,6 +138,9 @@ struct query_default {
 template <fixed_string Name, class T, query_default Default = query_default{}>
 struct query {
   static_assert(!Name.view().empty(), "web::query: a parameter has a name");
+  static_assert(detail::capture_type<T>,
+                "web::query: it reads an integer, a bool, a std::string_view, or a type with a "
+                "noexcept from_text that returns a std::optional of it");
   static_assert(Default.length == 0 || std::same_as<T, std::string_view>,
                 "web::query: a text default is for a std::string_view");
   static_assert(
@@ -165,6 +176,9 @@ struct query {
 template <fixed_string Name, class T>
 struct required_query {
   static_assert(!Name.view().empty(), "web::required_query: a parameter has a name");
+  static_assert(detail::capture_type<T>,
+                "web::required_query: it reads an integer, a bool, a std::string_view, or a type "
+                "with a noexcept from_text that returns a std::optional of it");
   static constexpr bool is_web_query = true;
   static constexpr bool required = true;
   static constexpr std::string_view name = Name.view();

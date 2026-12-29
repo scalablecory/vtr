@@ -27,12 +27,14 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
 - `web::field<"authorization">`, a header field by name: its value and whether it was
   there; one sent twice is 400.
 - Filters: `web::filter<who_asks>` at the head of a `web::group` runs before each route of
-  that group, binds what a handler does, and may be a coroutine. What it returns is given
-  to the handlers that ask for it (`const customer&`), or its refusal (a 401, say) is the
-  answer, and then no byte of the body has been read and no handler runs. It runs for
-  every route of the group, also for one whose handler does not take what it found. A
-  handler that asks for a `const customer&` outside of the group does not compile, nor
-  does a filter whose type a request's body, path, query or field could give as well.
+  that group, binds what a handler does, and may be a coroutine. It returns a
+  `web::result<customer, web::unauthorized_t<"Bearer">>`, say: the customer is given to
+  the handlers that ask for it (`const customer&`, or a copy), and a refusal is the
+  answer, after which no handler runs. It runs for every route of the group, also for one
+  whose handler does not take what it found. A handler that asks for a `const customer&`
+  outside of the group does not compile, nor does a filter that passes what can also mean
+  nobody (a `std::optional`, a pointer), or a type that a request's body, path, query or
+  field could give as well.
 - Coroutine handlers: a handler returning `web::handler_task<T>` awaits I/O before it
   answers; its frame lives in the request's arena (500 when it does not fit), and the
   response is buffered until it finishes. The router is then `http`'s awaited handler
@@ -321,7 +323,15 @@ What a filter passes lives until the handler's result has been written, in the f
 the task that runs the request (below); of several, the last goes first, since it may
 refer to an earlier one. A view in it follows the rule of a handler's text: of state, of
 the request or of the arena. When the connection ends while a filter or the handler waits,
-both its frame and what was passed go.
+both its frame and what was passed go. A filter's `web::arena&` is one of its own, over
+the request's memory, and goes with what the filter passes: a filter that calls
+`release()` gives back what it took itself, and never the request's head or what an
+earlier filter found.
+
+When a filter refuses, the router has read no byte of the body. In a table in which some
+route takes a body, none has been read at all but what came with the head. In any other
+table the server has read the whole body before it calls the router, as it does without a
+filter: a stranger's upload is taken up to `max_body` before the 401 goes out.
 
 A fetcher refers to its connector, timers and buffer pool, which outlive it. Each `get`
 takes two buffers from that pool (the client's request and response) and gives them back
@@ -386,7 +396,8 @@ in this component.
   frame under Clang and comes from coro's default pool under GCC.
 - A table with a filter has one more frame for a request whose route has a filter, reads a
   whole body or has a coroutine handler: it holds what the filters passed, and comes from
-  `vtr::task`'s allocation. The route is looked up again for each filter and for the
+  `vtr::task`'s allocation. A filter that takes a `web::arena&` starts with 1 KiB of the
+  request's arena. The route is looked up again for each filter and for the
   handler. A table without a filter has none of this.
 - A fetch: the connector's and the client's coroutines, awaited from the handler (elided
   into its frame under Clang: `platforms/web-host/README.md`); two pool buffers; the body's
@@ -470,9 +481,10 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection (23 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
   `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
-- Filters and `web::field` (19 cases of `web_filter_test`), and behind the servers of
+- Filters and `web::field` (23 cases of `web_filter_test`), and behind the servers of
   HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
-- Compile-time refusals: `web_refused_*`, `web_filter_refused_*`, `web_version_refused_*`,
+- Compile-time refusals: `web_refused_*`, `web_filter_refused_*`,
+  `web_filter_nobody_refused_*`, `web_version_refused_*`,
   `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference
   negotiator; footprint gates for what a table does not name.

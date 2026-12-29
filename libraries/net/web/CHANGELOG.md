@@ -9,7 +9,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   with its refusal otherwise. `web::field<"name">` binds a header field. A group's prefix
   may be empty. New hazards: "A filter is asked only once a route is found" and "A filter
   guards the routes in its group and no others".
-  Usage guide unchanged: an example with a filter comes with the refusals' own bodies.
+- Fixed: a `web::result` without declared outcomes that was given `web::status{0}` (what a
+  failed request to another server leaves behind) answered 200 with an empty value; it is
+  a 500.
+- `web::query` and `web::required_query` refuse a type whose `from_text` may throw, as a
+  capture does.
 
 - Fixed: a coroutine handler whose peer drops or half-closes is stopped even when its
   request has a body (whole or streamed), and a pipelined next request ends the watch

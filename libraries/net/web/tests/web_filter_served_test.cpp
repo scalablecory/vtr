@@ -87,7 +87,8 @@ who(app& a, web::field<"authorization"> given, web::arena& arena) {
     co_return web::unauthorized<"Bearer">();
   co_return visitor{id, kept(arena, "v" + std::to_string(id))};
 }
-web::handler_task<rights> may(app& a, const visitor& v, web::arena& arena) {
+web::handler_task<web::result<rights, web::forbidden_t>> may(app& a, const visitor& v,
+                                                             web::arena& arena) {
   (void)arena;
   (void)co_await a.ex->sleep_for(milliseconds(1 + v.id * 23 % 40));
   co_return rights{v.id * 100};
