@@ -246,8 +246,8 @@
  },
  {
   "file": "hal/windows/iocp/src/net.cpp",
-  "from": "o.reuse_address ? SO_REUSEADDR : SO_EXCLUSIVEADDRUSE",
-  "to": "o.reuse_address ? SO_EXCLUSIVEADDRUSE : SO_EXCLUSIVEADDRUSE",
+  "from": "reuse_address ? SO_REUSEADDR : SO_EXCLUSIVEADDRUSE",
+  "to": "reuse_address ? SO_EXCLUSIVEADDRUSE : SO_EXCLUSIVEADDRUSE",
   "test": "iocp_port_test",
   "filter": "iocp: UDP sockets share a port only when both ask for it",
   "preset": "windows-clang",
@@ -705,5 +705,8 @@
  {"file": "hal/windows/iocp/src/net.cpp", "from": "code == WSAEWOULDBLOCK ? nobody", "to": "code == WSAEINTR ? nobody", "test": "iocp_unattached_test", "filter": "with nobody there ends", "preset": "windows-clang", "why": "an empty queue is taken for a failure, after which the door pauses"},
  {"file": "hal/windows/iocp/src/net.cpp", "from": "  ::WSADATA data;\n  if (::WSAStartup(MAKEWORD(2, 2), &data) != 0)", "to": "  ::WSADATA data;\n  if (false && ::WSAStartup(MAKEWORD(2, 2), &data) != 0)", "test": "iocp_unattached_test", "filter": "outlives every port", "preset": "windows-clang", "why": "the door closes with the last core's network, with clients at it"},
  {"file": "hal/windows/iocp/src/doorbell.cpp", "from": "by(given != nullptr ? *given : own.emplace())", "to": "by(given == nullptr ? *given : own.emplace())", "test": "iocp_doorbell_test", "filter": "a ringer keeps the rings", "preset": "windows-clang", "why": "a core is rung by an event that it does not wait for"},
- {"file": "hal/windows/iocp/examples/iocp_first.cpp", "from": " || !order.contains(\"\\r\\n\\r\\n\")", "to": "", "test": "iocp_first_runs", "why": "half an order is taken for a whole one", "preset": "windows-clang"}
+ {"file": "hal/windows/iocp/examples/iocp_first.cpp", "from": " || !order.contains(\"\\r\\n\\r\\n\")", "to": "", "test": "iocp_first_runs", "why": "half an order is taken for a whole one", "preset": "windows-clang"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "  if (!processor)\n    return set_option(", "to": "  if (true || !processor)\n    return set_option(", "test": "iocp_processor_test", "filter": "iocp processor: UDP sockets share a port", "preset": "windows-clang", "why": "the option does nothing, and the socket for a second processor is refused"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "  USHORT which = *processor;", "to": "  USHORT which = static_cast<USHORT>(*processor & 3);", "test": "iocp_processor_test", "filter": "senders stay and spread", "preset": "windows-clang", "why": "all sockets name the first processors, and few of them have all the senders"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "  VTR_ASSERT(!reuse_address);", "to": "  VTR_ASSERT(true || !reuse_address);", "test": "iocp_processor_test", "filter": "cannot name a processor", "preset": "windows-clang", "why": "reuse_address is dropped without a word"}
 ]
