@@ -19,10 +19,12 @@ structure the invariants below protect: the core concepts, the layers, the build
   says what a tier has left at this tree.
 - What's left in the plan: `tools/plan.py left [PHASE...] [--milestone M5] [--depth 2]`.
 - M4 (2026-12-13) and M5 (2026-12-28) are declared. The last-line validation for both
-  passed at the tree that closed 12g; `tools/ci.sh status last-line` passes at the M5
-  tree, after the CI-tool fixes and two fuzz findings that run exposed. Next is M5b, the
-  application framework (phase 12i; the owner, 2026-12-23), then M5c (12l, 12m, 12n, 12o,
-  12q), then M6 to M19 as `plan/milestones.md` orders them (the owner, 2026-12-17).
+  passed at the tree that closed 12g, and every stage of `tools/ci.sh status last-line`
+  passed at the tree of 2026-12-28 that closed M5's last line (after the CI-tool fixes
+  and two fuzz findings that run exposed). The PC lead's queued merges landed after it;
+  the next last-line runs before M5b closes. Next is M5b, the application framework
+  (phase 12i; the owner, 2026-12-23), then M5c (12l, 12m, 12n, 12o, 12q), then M6 to M19
+  as `plan/milestones.md` orders them (the owner, 2026-12-17).
 - The owner's directions: Claude declares milestones; open review findings go back into
   the next phase's plan (2026-12-08). Physical hardware (phases 15 to 15h) is brought up
   one target per milestone (M10 to M17), each after the drivers it needs are done on QEMU
