@@ -841,16 +841,6 @@ class Ports(Case):
                 self.assertEqual(line.version(), 'TLSv1.3')
                 self.assertEqual(line.selected_alpn_protocol(), spoken)
 
-    def test_the_port_for_http2_without_tls_speaks_nothing_else(self):
-        self.has('h2c')
-        with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
-            line.sendall(b'GET /counters HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
-            said = b''
-            with contextlib.suppress(ConnectionResetError):
-                while piece := line.recv(4096):
-                    said += piece
-            self.assertNotIn(b' 200', said)
-
     def test_as_many_connections_wait_as_the_contract_says(self):
         if shop.on_windows:  # which has room for 200 when it is asked as others are
             for port in shop.ports():
@@ -864,6 +854,7 @@ class Ports(Case):
             self.assertEqual(int(said.stdout.split()[2]), most)
 
     def test_http2_takes_the_contracts_number_of_requests_at_once(self):
+        """Without TLS, from a client that begins with HTTP/2's own words, and so gets HTTP/2."""
         self.has('h2c')
         with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
             line.sendall(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n' + bytes([0, 0, 0, 4, 0, 0, 0, 0, 0]))

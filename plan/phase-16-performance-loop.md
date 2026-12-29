@@ -347,7 +347,10 @@ and the last round's hardware are not in what was read. The first item settles t
         the project's own runs: `benchmarks/suite/techempower.md`, the second part of the
         suite's contract.
 - [x] The seven tests beside the shop on the benchmark suite's other two servers, checked by its... (done: plan/done/phase-16-performance-loop.md)
-  - [ ] vtr's `/fortunes` and `/cached-queries`, by decisions 0290 and 0291.
+  - [x] vtr's `/fortunes` (decision 0290) and `/cached-queries`, whose cache is the
+        program's own (2026-12-29).
+    - [ ] The cache as a library, by decision 0291, after the baseline: the rules ask for
+          one that people of the platform use, and the other two servers have that.
 - [ ] These rows as the projects' own entries at TechEmpower have them ("ASP has
       implemented techempower so you should probably do exactly what they're doing for the
       best perf comparison", the owner, 2026-12-29). Claude's reading: a program or a mode

@@ -158,13 +158,14 @@ struct data {
                  out.rows.push_back({whole_number(id, 4), message});
                return out;
              });
-    knows.on("select id, randomnumber from world where id = $1",
-             {{"id", int4}, {"randomnumber", int4}}, [this](const auto& given) {
-               const std::int64_t id = given.whole(0);
-               if (id < 1 || id > 10000)
-                 return reply{};
-               return reply::of({{whole_number(id, 4), whole_number(number_of(id), 4)}});
-             });
+    for (const std::string_view table : {"world", "cachedworld"})
+      knows.on("select id, randomnumber from " + std::string(table) + " where id = $1",
+               {{"id", int4}, {"randomnumber", int4}}, [this](const auto& given) {
+                 const std::int64_t id = given.whole(0);
+                 if (id < 1 || id > 10000)
+                   return reply{};
+                 return reply::of({{whole_number(id, 4), whole_number(number_of(id), 4)}});
+               });
     knows.on("with locked as ( "
              "select id from world where id = any($1::int[]) order by id for no key update "
              ") update world w set randomnumber = n.number "
@@ -342,14 +343,16 @@ void with_shop(data& has, const a_day& day, const weather& in = {},
   const std::string cache = at.cache.address();
   const shop::options asked{.listen = "127.0.0.1:8080",
                             .listen_tls = {},
+                            .listen_h2c = {},
                             .certificate = {},
                             .key = {},
                             .servers = {.postgres = where, .memcached = cache, .connections = 4}};
   shop::post_office others;
+  shop::techempower::cached_worlds rows(shop::techempower::rows);
   net::testing::made_up_cores cores(net, in.cores);
   in.on_cores(cores);
   REQUIRE(net.loop().spawn(outside(at, day)));
-  cores.run(program, net::one_each<shop::services>(asked.servers), others, asked);
+  cores.run(program, net::one_each<shop::services>(asked.servers), others, rows, asked);
 }
 
 // --- the days --------------------------------------------------------------------------------
@@ -607,6 +610,26 @@ task<void> shows_the_fortunes(scene& at) {
   CHECK_EQ(co_await at.get("/fortunes"), before + added + behind);
 }
 
+task<void> remembers_the_rows(scene& at) {
+  std::size_t statements = 0;
+  for (int i = 0; i < 20; ++i) {
+    const auto some = rows_in(co_await at.get("/cached-queries?count=500"), at.kept);
+    REQUIRE(some.has_value()); // each with its own number, whether it was here or read
+    CHECK_EQ(some->size(), 500u);
+    statements += at.statements();
+  }
+  CHECK(statements > 6000); // of 10,000 draws some 6,320 differ, and one request may draw a row
+  CHECK(statements < 6800); // twice before it has it
+  at.device = 1;            // another core
+  const auto there = rows_in(co_await at.get("/cached-queries?count=500"), at.kept);
+  REQUIRE(there.has_value());
+  CHECK_EQ(there->size(), 500u);
+  CHECK(at.statements() < 300); // some 184, and 500 if it had rows of its own
+  const auto one = rows_in(co_await at.get("/cached-queries?queries=5"), at.kept);
+  REQUIRE(one.has_value());
+  CHECK_EQ(one->size(), 1u);
+}
+
 task<void> draws_from_all(scene& at) {
   std::vector<std::int64_t> ids;
   for (int i = 0; i < 10; ++i) {
@@ -740,9 +763,10 @@ task<void> goes_home_early(scene& at, std::optional<time::duration>& waited) {
 }
 
 // The first core is the shop, and the others have a box out of which they take nothing.
-const auto one_serves = [](auto& net, auto& with, auto& others, const auto& asked) -> task<void> {
+const auto one_serves = [](auto& net, auto& with, auto& others, auto& rows,
+                           const auto& asked) -> task<void> {
   if (net.core().first()) {
-    co_await shop::serve(net, with, others, asked);
+    co_await shop::serve(net, with, others, rows, asked);
     co_return;
   }
   shop::letter_box unread(net);
@@ -843,15 +867,15 @@ TEST_CASE("shop: a stop does not wait for a core that does not answer") {
 TEST_CASE("shop: an answer that comes too late is not taken for one to the next question") {
   data has;
   with_shop(has, hears_two_answers, {.cores = 2},
-            [](auto& net, auto& with, auto& others, const auto& asked) -> task<void> {
-              return net.core().first() ? shop::serve(net, with, others, asked)
+            [](auto& net, auto& with, auto& others, auto& rows, const auto& asked) -> task<void> {
+              return net.core().first() ? shop::serve(net, with, others, rows, asked)
                                         : answers_too_late(net, others);
             });
 }
 TEST_CASE("shop: two who ask one core for the counters at once each get a whole sum") {
   data has;
   with_shop(has, looks_on, {.cores = 2},
-            [](auto& net, auto& with, auto& others, const auto&) -> task<void> {
+            [](auto& net, auto& with, auto& others, auto&, const auto&) -> task<void> {
               return asks_and_asks(net, with, others);
             });
 }
@@ -890,6 +914,30 @@ TEST_CASE("shop: the tests of TechEmpower read and write as many rows as they ar
 TEST_CASE("shop: the rows of the tests are drawn from the whole table") {
   data has;
   with_shop(has, draws_from_all);
+}
+TEST_CASE("shop: a row that one core has read is found by all, and is read once") {
+  data has;
+  with_shop(has, remembers_the_rows, {.cores = 2});
+}
+TEST_CASE("shop: of the rows in memory the one that nobody asked for longest makes room") {
+  struct row {
+    std::int32_t id, number;
+  };
+  shop::techempower::recent_rows<row> rows(3);
+  const auto known = [&](std::vector<std::int32_t> ids) {
+    std::string out;
+    rows.look_up(
+        ids, [&](const row& it) { out += std::to_string(it.number) + " "; },
+        [&](std::int32_t id) { out += "no " + std::to_string(id) + " "; });
+    return out;
+  };
+  CHECK_EQ(known({1}), "no 1 ");
+  rows.keep(std::vector<row>{{1, 10}, {2, 20}, {3, 30}});
+  CHECK_EQ(known({1}), "10 ");
+  rows.keep(std::vector<row>{{4, 40}, {4, 41}});
+  CHECK_EQ(known({1, 2, 3, 4}), "10 no 2 30 40 ");
+  rows.keep(std::vector<row>{{5, 50}, {6, 60}});
+  CHECK_EQ(known({1, 3, 4, 5, 6}), "no 1 no 3 40 50 60 ");
 }
 TEST_CASE("shop: the page of fortunes is sorted and escaped, and read anew each time") {
   data has;

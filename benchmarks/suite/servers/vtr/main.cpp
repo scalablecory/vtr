@@ -16,7 +16,8 @@ namespace {
 constexpr std::string_view usage =
     "shop --listen ADDRESS:PORT --postgres ADDRESS:PORT --memcached ADDRESS:PORT\n"
     "     [--connections COUNT]     to PostgreSQL at most (100)\n"
-    "     [--listen-tls ADDRESS:PORT --certificate FILE --key FILE]     PEM files";
+    "     [--listen-tls ADDRESS:PORT --certificate FILE --key FILE]     PEM files\n"
+    "     [--listen-h2c ADDRESS:PORT]     HTTP/2 without TLS";
 
 // Nothing when the words are not of this usage. Each of the `cores` needs a connection.
 std::optional<shop::options> read(std::span<char* const> words, std::uint32_t cores) {
@@ -28,6 +29,8 @@ std::optional<shop::options> read(std::span<char* const> words, std::uint32_t co
       out.listen = value;
     } else if (name == "--listen-tls") {
       out.listen_tls = value;
+    } else if (name == "--listen-h2c") {
+      out.listen_h2c = value;
     } else if (name == "--certificate") {
       out.certificate = value;
     } else if (name == "--key") {
@@ -67,8 +70,10 @@ int main(int argc, char** argv) try {
     return 2;
   }
   shop::post_office others;
+  shop::techempower::cached_worlds rows(shop::techempower::rows);
   vtr::net::run_on_every_core([](auto& net, auto&... all) { return shop::serve(net, all...); },
-                              vtr::net::one_each<shop::services>(asked->servers), others, *asked);
+                              vtr::net::one_each<shop::services>(asked->servers), others, rows,
+                              *asked);
 } catch (const vtr::failure& e) {
   std::println(stderr, "{}", e.what());
   return 1;

@@ -23,6 +23,7 @@
 #include <vtr/web/page.hpp>
 #include <vtr/web/routes.hpp>
 
+#include "cached.hpp"
 #include "services.hpp"
 
 namespace shop::techempower {
@@ -96,6 +97,16 @@ inline task<void> renew(postgres::database& db, alloc::arena& arena,
       std::span<const std::int32_t>(ids), std::span<const std::int32_t>(numbers));
 }
 
+using cached_worlds = recent_rows<world>; // of `cachedworld`
+
+inline task<world> cached_world_of(postgres::database& db, std::int32_t id) {
+  const auto found =
+      co_await db.one<world>("select id, randomnumber from cachedworld where id = $1", id);
+  if (!found)
+    raise<state_conflict>(errc::not_found);
+  co_return *found;
+}
+
 inline std::string_view plaintext() { return "Hello, World!"; }
 inline greeting hello() { return {"Hello, World!"}; }
 
@@ -134,6 +145,29 @@ inline web::handler_task<worlds> update(services& with, queries wanted, web::are
   co_return found;
 }
 
+// Reads what the cache lacks, with a statement for each row.
+inline web::handler_task<worlds> cached(services& with, cached_worlds& kept,
+                                        web::query<"count", count> wanted, web::arena& arena) {
+  alloc::arena_std_vector<std::int32_t> ids(arena);
+  ids.reserve(static_cast<std::size_t>(wanted.value.value));
+  for (std::int32_t i = 0; i < wanted.value.value; ++i)
+    ids.push_back(drawn(with));
+
+  worlds all(arena);
+  all.reserve(ids.size());
+  alloc::arena_std_vector<task<world>> asked(arena);
+  asked.reserve(ids.size());
+  kept.look_up(
+      ids, [&](const world& row) { all.push_back(row); },
+      [&](std::int32_t id) { asked.push_back(cached_world_of(with.database, id)); });
+  if (!asked.empty()) {
+    const worlds read = co_await when_all(std::move(asked));
+    kept.keep(read);
+    all.insert(all.end(), read.begin(), read.end());
+  }
+  co_return all;
+}
+
 struct fortune {
   std::int32_t id;
   std::string_view message;
@@ -157,8 +191,9 @@ inline web::handler_task<web::page> fortunes(services& with, web::arena& arena,
   co_return out;
 }
 
-using tests = web::group<"", web::get<"/plaintext", plaintext>, web::get<"/json", hello>,
-                         web::get<"/db", one>, web::get<"/queries", several>,
-                         web::get<"/fortunes", fortunes>, web::get<"/updates", update>>;
+using tests =
+    web::group<"", web::get<"/plaintext", plaintext>, web::get<"/json", hello>,
+               web::get<"/db", one>, web::get<"/queries", several>, web::get<"/fortunes", fortunes>,
+               web::get<"/updates", update>, web::get<"/cached-queries", cached>>;
 
 } // namespace shop::techempower
