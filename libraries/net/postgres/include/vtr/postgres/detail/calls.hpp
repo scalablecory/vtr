@@ -130,12 +130,11 @@ auto pack(V... values) noexcept {
                   "postgres: a value has a type that no column takes: see vtr/postgres/value.hpp. "
                   "An unsigned number is converted to a std::int64_t, a std::string goes as a "
                   "std::string_view that looks at it, and a token is the last argument");
-    if constexpr (stoppable) {
-      const io::cancel_token stop = std::get<count>(all);
-      return packed<true, std::tuple_element_t<I, given>...>{{std::get<I>(std::move(all))...},
-                                                             stop};
-    } else
-      return packed<false, std::tuple_element_t<I, given>...>{{std::get<I>(std::move(all))...}, {}};
+    if constexpr (stoppable)
+      return packed<true, std::tuple_element_t<I, given>...>{{std::get<I>(all)...},
+                                                             std::get<count>(all)};
+    else
+      return packed<false, std::tuple_element_t<I, given>...>{{std::get<I>(all)...}, {}};
   }(std::make_index_sequence<count>{});
 }
 
