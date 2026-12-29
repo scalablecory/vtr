@@ -8,6 +8,10 @@
   - [ ] A C++ twin that counts them in one of several tests of one program is not found by
     this: only the test with the shortest name of that program is picked. (Tools batch 26,
     2026-12-28.)
+- [ ] **B63.** `check.py done` ends the children of a step that it stops: twice the tools'
+  own tests ran on after it had ended. It gives that step the time that it last took, or
+  says at the start that it will not fit (167 s for 1,577 tests, beside other work). (From
+  the self-review of the shop's two servers, 2026-12-29.)
 - [ ] **B60.** `check.py run EXAMPLE [-p PRESET]` builds one example and runs it: three
   workers wrote a script for it. (From the 12m storage series self-review, 2026-12-24.)
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
