@@ -23,15 +23,19 @@ struct thread_use {
 struct tally {
   histogram latency;  // of the right answers, and the waits of the unanswered
   histogram lateness; // of the tool: from when a request could go out until it did
-  // The requests that count (the top of worker.hpp): asked is the sum of the seven below it.
+  // The requests that count (the top of worker.hpp): asked is the sum of the eight below it.
   std::uint64_t asked = 0;
   std::uint64_t right = 0;
   std::uint64_t wrong_status = 0;
   std::uint64_t wrong_content = 0; // of another length than the right one's
   std::uint64_t changed = 0;       // of its status and length, with other bytes
-  std::uint64_t lost = 0;          // the connection failed, or what came was no answer
-  std::uint64_t cut_off = 0;       // the server ended it without a whole answer, and nothing else
-  std::uint64_t unanswered = 0;    // when the patience was over
+  std::uint64_t malformed = 0;  // the answer breaks the protocol's rules, or its head is too large
+  std::uint64_t lost = 0;       // the connection failed with it
+  std::uint64_t cut_off = 0;    // the server ended it without a whole answer, and nothing else
+  std::uint64_t unanswered = 0; // when the patience was over
+  // Of the unanswered: those that never went out, since the server took no more on the connection.
+  std::uint64_t never_sent = 0;
+  std::string_view reset_with; // the code of the last of `cut_off`, if one came; of static storage
   // The right answers that came in the measured time, whenever they were asked for.
   std::uint64_t done_in_time = 0;
   // With a rate: the requests that were due in the measured time, and those that ended in it,
@@ -42,11 +46,18 @@ struct tally {
   // connection of which the server had said that it ends, and on one that ended without a word.
   std::uint64_t sent_again = 0;
   std::uint64_t dropped = 0;
-  // Those that went out again since the server had ended their connection with an error; how many
-  // connections it ended so, and the last error's name.
+  // Times that the server refused a request alone, before it had begun with it: it went out again.
+  std::uint64_t refused = 0;
+  // Those that went out again since their connection had ended with an error. How many connections
+  // the server ended so, and how many this program, since the server had broken a rule; and the
+  // last error's name of each kind, of static storage.
   std::uint64_t thrown_back = 0;
   std::uint64_t broken_off = 0;
-  std::string_view broken_off_with; // of static storage
+  std::string_view broken_off_with;
+  std::uint64_t broke_rules = 0;
+  std::string_view broke_rule;
+  // Datagrams that came and that a socket of this program had no room for, in the whole run.
+  std::uint64_t datagrams_lost = 0;
   // The fewest requests that the server took at once on a connection, by its own word.
   std::size_t least_at_once = std::numeric_limits<std::size_t>::max();
   // Those that were the first on a connection after a long idle time, and how many of them went
@@ -74,18 +85,27 @@ struct tally {
     wrong_status += other.wrong_status;
     wrong_content += other.wrong_content;
     changed += other.changed;
+    malformed += other.malformed;
     lost += other.lost;
     cut_off += other.cut_off;
     unanswered += other.unanswered;
+    never_sent += other.never_sent;
+    if (!other.reset_with.empty())
+      reset_with = other.reset_with;
     done_in_time += other.done_in_time;
     due_in_time += other.due_in_time;
     ended_in_time += other.ended_in_time;
     sent_again += other.sent_again;
     dropped += other.dropped;
+    refused += other.refused;
     thrown_back += other.thrown_back;
     broken_off += other.broken_off;
     if (!other.broken_off_with.empty())
       broken_off_with = other.broken_off_with;
+    broke_rules += other.broke_rules;
+    if (!other.broke_rule.empty())
+      broke_rule = other.broke_rule;
+    datagrams_lost += other.datagrams_lost;
     least_at_once = std::min(least_at_once, other.least_at_once);
     idle_sent += other.idle_sent;
     idle_dropped += other.idle_dropped;
@@ -125,7 +145,8 @@ struct tally {
 
   // The requests that did not get the right answer, or not at once.
   [[nodiscard]] std::uint64_t went_wrong() const noexcept {
-    return wrong_status + wrong_content + changed + lost + cut_off + dropped + thrown_back;
+    return wrong_status + wrong_content + changed + malformed + lost + cut_off + dropped + refused +
+           thrown_back;
   }
 };
 

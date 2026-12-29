@@ -71,14 +71,19 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   two answers differ, the page changes by itself, and only the status of the others is
   checked. When most answers have the right status and length with other bytes, as those
   of a page with a clock, these two are checked, and the program says so.
+- **A time begins** when the request is due with `--rate`, and without it when its place
+  on the connection is free. One that waits until the server takes another stream has that
+  wait in its time, and one that never got a stream has a line.
 - **What went wrong** is under the table, a line for each kind, and counted on each run's
-  line: another status, another content, requests lost with their connection, requests of
-  HTTP/2 that the server ended without a whole answer while the connection went on, and
-  requests dropped, for which the server ended the connection without a word. A dropped
-  one is sent again. When the server said before that it ends the connection, a line says
-  that this is ordinary. When it ended a connection of HTTP/2 with an error, a line has
-  the error's name (`INTERNAL_ERROR`, `ENHANCE_YOUR_CALM`), and the requests that went out
-  again count as wrong.
+  line: another status, another content, an answer that breaks the protocol's rules,
+  requests lost with their connection, requests of HTTP/2 and HTTP/3 that the server ended
+  without a whole answer while the connection went on (with its last reason), and requests
+  dropped, for which the server ended the connection without a word. A dropped one is sent
+  again, and so is one that the server refused before it had begun with it. When the
+  server said before that it ends the connection, a line says that this is ordinary.
+- **When a connection ends with an error** a line says who ended it: the server
+  (`INTERNAL_ERROR`, `H3_EXCESSIVE_LOAD`), or this program, since the server broke the
+  rule that the line names. The requests that went out again count as wrong.
 - **A server of HTTP/2 that ends a connection** first says so (GOAWAY). New requests then
   go to a new connection at once, and the old one stays until its answers are there.
 - **After an idle time of 100 ms or longer** nobody can tell of one request whether the
@@ -94,7 +99,9 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
 - **A server that takes no connection** has a line with how often, and why the last time.
   A server of HTTP/3 without room says `CONNECTION_REFUSED`.
 - **With HTTP/3 lost datagrams cost time**, and no request. A server that reads too slowly
-  loses them on one computer too, since the system keeps only so many for it.
+  loses them on one computer too, since the system keeps only so many for it. Those that
+  this program lost so are counted, and the run is marked: the server can do more than its
+  numbers say.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
   one with another content, but not where the page changes by itself.
 - **A server of HTTP/2 says how many requests it takes at once** on a connection,
@@ -164,7 +171,7 @@ The server and the program share one computer, so they take processors from each
 result says nothing about a server that has a computer of its own.
 
 Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HTTP/1.1,
-`load_http2_fuzz` for HTTP/2 and `load_http3_fuzz` for HTTP/3.
+`load_http2_fuzz` for HTTP/2, `load_http3_fuzz` and `load_http3_wire_fuzz` for HTTP/3.
 
 ## Files
 
@@ -188,12 +195,16 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `server_process.hpp`, `server_process.cpp`, `server_process_linux.cpp`: the program that
   listens on the port with its children, and what they compute.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
-- `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time.
+- `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time, what a
+  UDP socket holds and lost.
 - `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
   made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
-  with a set delay. `running.py` starts the last two and the program.
+  with a set delay. `http3_runs.hpp` makes whole runs against the third, and `running.py`
+  starts the last two and the program.
 - `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`, `fuzz/http3_fuzz.cpp`: what a server
   says is judged the same in one piece and in three.
+- `fuzz/http3_wire_fuzz.cpp`: whatever a server of HTTP/3 says on which stream and in
+  which order, each request ends once, with what its own stream has.
 
 ## Verification
 
@@ -204,16 +215,20 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_http2_test` (30 cases): what a connection of HTTP/2 makes of frames written by
+- `load_http2_test` (32 cases): what a connection of HTTP/2 makes of frames written by
   hand, among them answers out of order, ended streams, a server that goes away, and more
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   also one that falls, with resets, and with ends, gentle and by an error; by TLS and
   without, and servers that do not speak it.
-- `load_http3_test` (18 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
+- `load_http3_test` (19 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
   slow answers, a stream limit, resets, ends with GOAWAY, with an error and without a
   word, lost datagrams, broken rules, a server without room, a quiet connection, the first
   look.
-- `load_words_test` (35 cases): what is typed, the first look, and every line of the
+- `load_http3_faults_test` (14 cases): whom the report names for a fault by HTTP/3: a
+  stranger's datagram, streams that the server gives late or never, a refused request, an
+  answer against the rules, a server started again, and this program's own limits.
+- `load_system_test` (1 case): what a full UDP socket loses is counted.
+- `load_words_test` (36 cases): what is typed, the first look, and every line of the
   report.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
   the server's CPU, a server without room, and the bound on its own work for a request

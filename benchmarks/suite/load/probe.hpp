@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
@@ -70,7 +71,9 @@ struct single_request {
     now = state::whole;
     status = its_status;
   }
-  void cut_off(std::size_t) noexcept { now = state::failed; }
+  void cut_off(std::size_t, std::string_view) noexcept { now = state::failed; }
+  void malformed(std::size_t) noexcept { now = state::failed; }
+  void refused(std::size_t) noexcept { now = state::failed; }
 };
 
 // What came to one request.
@@ -156,8 +159,9 @@ vtr::task<one_answer> ask_by_quic(Way& way, const target& page, right_answer& ri
   std::vector<std::byte> room(http3::room);
   while (!one.over() && !stop.requested()) {
     while (true) {
-      const outgoing next = wire.fill(one.now == state::waits ? 1 : 0,
-                                      [&one](std::size_t) -> auto& { return one.mark; });
+      const outgoing next = wire.fill(
+          one.now == state::waits ? 1 : 0, [&one](std::size_t) -> auto& { return one.mark; },
+          one.count());
       if (next.requests != 0)
         one.now = state::sent;
       if (next.bytes.empty())

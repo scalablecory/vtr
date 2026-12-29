@@ -330,6 +330,41 @@ TEST_CASE("load: a run's line says how many requests went wrong, in whatever way
   seen.lost = 4;
   seen.dropped = 50'000;
   CHECK(has(load::run_line(what, 1, seen), ", P99 1.00 ms; 51,234 went wrong\n"));
+  seen.malformed = 100'000;
+  seen.refused = 2'000'000;
+  CHECK(has(load::run_line(what, 1, seen), ", P99 1.00 ms; 2,151,234 went wrong\n"));
+}
+
+TEST_CASE("load: the report says who broke a rule, refused a request or lost a datagram") {
+  const load::options what = *typed({"localhost"});
+  load::tally seen = ten_seconds(1000, 1_ms);
+  seen.malformed = 100;
+  seen.cut_off = 200;
+  seen.reset_with = "H3_INTERNAL_ERROR";
+  seen.refused = 300;
+  seen.broke_rules = 1;
+  seen.broke_rule = "H3_FRAME_ERROR";
+  seen.unanswered = 500;
+  seen.never_sent = 400;
+  seen.datagrams_lost = 1538;
+  // The numbers of the first run go into the sum, and the words come from the last that has any.
+  const std::string text = told(what, {seen, ten_seconds(1000, 1_ms)});
+  CHECK(has(text, "\n100 requests (0.50 %) got an answer that breaks the rules of the protocol, or "
+                  "has a head over 16 KB, and do not count as done.\n"));
+  CHECK(has(text, "\nThe server's reason, the last time: H3_INTERNAL_ERROR.\n"));
+  CHECK(has(text, "\n300 requests (1.5 %) were refused by the server before it had begun with "
+                  "them. They were sent again,"));
+  CHECK(has(text, "\n1 connection was ended by this program, since the server broke a rule: "
+                  "H3_FRAME_ERROR.\n"));
+  CHECK(has(text, "\n400 requests (2.0 %) of these never got a stream: the server took no more at "
+                  "once on their connection.\n"));
+  CHECK(has(text, "\n1,538 datagrams of the server got lost in this program, which did not read "
+                  "them in time."));
+  const std::string fine = told(what, {ten_seconds(1000, 1_ms)});
+  CHECK(!has(fine, "rule"));
+  CHECK(!has(fine, "reason"));
+  CHECK(!has(fine, "datagram"));
+  CHECK(!has(fine, "stream"));
 }
 
 TEST_CASE("load: requests that were dropped have a line, and those sent again as usual another") {
@@ -662,6 +697,12 @@ TEST_CASE("load: each warning under a table has its words for the summary's row"
   bad = good;
   bad.unanswered = 7;
   CHECK(flaws(bad, fine) == words{"7 unanswered"});
+  bad = good;
+  bad.broke_rules = 1;
+  CHECK(flaws(bad, fine) == words{"the server broke a rule"});
+  bad = good;
+  bad.datagrams_lost = 1;
+  CHECK(flaws(bad, fine) == words{"the tool lost datagrams"});
   bad = good;
   bad.ended_in_time = 5000;
   CHECK(flaws(bad, fine) == words{"rate not held"});

@@ -107,7 +107,9 @@ public:
   void begin(quic_end& way) {
     way_ = &way;
     theirs_ = {};
-    greeted_ = broken_ = short_of_streams_ = owes_word_ = false;
+    greeted_ = short_of_streams_ = owes_word_ = false;
+    broke_ = {};
+    unsaid_.clear();
     const vtr::quic::transport_parameters& peer = way.connection->peer_parameters();
     most_ = peer.initial_max_streams_bidi;
     duration idle = vtr::time::seconds(30); // quic::config's, which this side has said
@@ -119,8 +121,9 @@ public:
 
   // As http1::fill, but for two things: it is one datagram, so there may be more; and requests can
   // be among those sent with no bytes here, when the network has as much on its way as it takes.
+  // `under_way` of them are sent and not ended before this.
   template <class MarkOf>
-  outgoing fill(std::size_t unsent, MarkOf&& mark_of) {
+  outgoing fill(std::size_t unsent, MarkOf&& mark_of, std::size_t under_way) {
     vtr::quic::connection& one = *way_->connection;
     const instant now = way_->loop->now();
     if (now >= one.next_timeout())
@@ -133,8 +136,9 @@ public:
     short_of_streams_ = false;
     for (; count < unsent && !over() && takes_more() && greet(); ++count) {
       const auto stream = one.open_stream(vtr::quic::stream_kind::bidi);
-      if (!stream) { // the server takes no more at once
-        short_of_streams_ = true;
+      if (!stream) { // the server takes no more at once, or this side has no place for one
+        forget_said();
+        short_of_streams_ = under_way + count + unsaid_.size() < way_->requests_held;
         break;
       }
       put(*stream, of_->request_, vtr::io::write_option::flush_and_shutdown_write);
@@ -160,22 +164,24 @@ public:
     one.receive(bytes, way_->from, 0, now);
     asks_at_ = now + asks_each_;
     vtr::quic::event what;
-    while (!broken_ && one.poll_event(what)) {
+    while (broke_.empty() && one.poll_event(what)) {
       using kind = vtr::quic::event_kind;
       const bool reset = what.kind == kind::stream_reset;
       if (!reset && what.kind != kind::readable)
         continue;
       if (vtr::quic::is_server_initiated(what.stream))
         hear_server(what.stream, reset, asked);
+      else if (reset)
+        hear_reset(what.stream, what.code, asked);
       else
-        hear_answer(what.stream, reset, asked);
+        hear_answer(what.stream, asked);
     }
     return bytes.size();
   }
 
   // The connection is of no more use.
   [[nodiscard]] bool over() const noexcept {
-    return broken_ || way_->connection->state() != vtr::quic::conn_state::established;
+    return !broke_.empty() || way_->connection->state() != vtr::quic::conn_state::established;
   }
   // As http1's. The streams that are open are answered though it takes no more (RFC 9114 5.2).
   [[nodiscard]] bool takes_more() const noexcept { return !theirs_.goaway(); }
@@ -192,6 +198,14 @@ public:
       return {};
     return why.app ? name_of_h3(why.code) : std::string_view(name_of_quic(why.code));
   }
+  // A rule of HTTP/3, or one of QUIC's that its connection has found broken. INTERNAL_ERROR would
+  // be this side's own.
+  [[nodiscard]] std::string_view broke() const noexcept {
+    const vtr::quic::close_info& why = way_->connection->close_reason();
+    if (!broke_.empty() || !why.local || why.app || why.idle || why.code <= 1)
+      return broke_;
+    return name_of_quic(why.code);
+  }
   // No stream ends so.
   template <class Asked>
   void closed(Asked&) noexcept {}
@@ -206,7 +220,7 @@ public:
 
   // As http1::fate_of.
   [[nodiscard]] fate fate_of(std::size_t, const mark& one, bool, bool any) const noexcept {
-    const bool by_error = !ended_with().empty();
+    const bool by_error = !ended_with().empty() || !broke().empty();
     if (one.refused)
       return by_error ? fate::thrown_back : fate::announced;
     if (one.answer.begun() || !any)
@@ -237,10 +251,24 @@ private:
     VTR_ASSERT(wrote && *wrote == bytes.size());
   }
 
-  // Ends the connection with an error of the server's.
+  // Ends the connection, since the server broke this rule.
   void refuse(http3_error why) noexcept {
-    broken_ = true;
+    broke_ = name_of_h3(vtr::http3::code(why));
     way_->connection->close(vtr::http3::code(why));
+  }
+  // The streams of ended requests whose places are free by now are no more in unsaid_.
+  void forget_said() {
+    std::erase_if(unsaid_, [this](std::uint64_t stream) {
+      return way_->connection->send_acknowledged(stream);
+    });
+  }
+  // A request has ended.
+  void note_unsaid(std::uint64_t stream) {
+    if (way_->connection->send_acknowledged(stream))
+      return;
+    if (unsaid_.size() >= way_->requests_held)
+      forget_said();
+    unsaid_.push_back(stream);
   }
 
   // Calls `take(bytes)` with all that has come on a stream, until one says false. True when the
@@ -273,44 +301,68 @@ private:
           one.refused = true;
   }
 
+  // Of its request among those that are sent; their count when there is none.
   template <class Asked>
-  void hear_answer(std::uint64_t stream, bool reset, Asked& asked) {
+  static std::size_t place_of(std::uint64_t stream, Asked& asked) {
     std::size_t place = 0;
     while (place < asked.count() && asked.mark_of(place).stream != stream)
       ++place;
-    owes_word_ = owes_word_ || reset;
-    if (place == asked.count() || reset) { // of a request that has ended: only its place is freed
-      (void)read_all(stream, [](std::span<const std::byte>) { return true; });
-      if (place != asked.count())
-        asked.cut_off(place);
+    return place;
+  }
+  void read_away(std::uint64_t stream) {
+    (void)read_all(stream, [](std::span<const std::byte>) { return true; });
+  }
+
+  template <class Asked>
+  void hear_reset(std::uint64_t stream, std::uint64_t code, Asked& asked) {
+    owes_word_ = true;
+    read_away(stream);
+    const std::size_t place = place_of(stream, asked);
+    if (place == asked.count())
       return;
-    }
+    note_unsaid(stream);
+    if (code == vtr::http3::code(http3_error::request_rejected) && // RFC 9114 4.1.1
+        !asked.mark_of(place).answer.begun())
+      asked.refused(place);
+    else
+      asked.cut_off(place, name_of_h3(code));
+  }
+
+  template <class Asked>
+  void hear_answer(std::uint64_t stream, Asked& asked) {
+    const std::size_t place = place_of(stream, asked);
+    if (place == asked.count()) // of a request that has ended: only its place is freed
+      return read_away(stream);
     http3_answer& answer = asked.mark_of(place).answer;
     http3_error wrong = http3_error::no_error;
     const bool ended = read_all(stream, [&](std::span<const std::byte> bytes) {
       wrong = answer.feed(bytes, *of_->right_, of_->kept_, of_->fields_);
       return wrong == http3_error::no_error && !answer.bad();
     });
-    if (wrong != http3_error::no_error)
-      return refuse(wrong);
-    if (answer.bad()) {
-      (void)way_->connection->stop_sending(stream,
-                                           vtr::http3::code(http3_error::request_cancelled));
-      asked.cut_off(place);
+    if (wrong == http3_error::no_error && ended && !answer.bad() && answer.in_frame())
+      wrong = http3_error::frame_error;
+    if (wrong != http3_error::no_error) {
+      refuse(wrong);
+      asked.malformed(place);
       return;
     }
-    if (!ended)
+    if (answer.bad())
+      (void)way_->connection->stop_sending(stream,
+                                           vtr::http3::code(http3_error::request_cancelled));
+    else if (!ended)
       return;
     owes_word_ = true;
-    if (answer.in_frame())
-      return refuse(http3_error::frame_error);
-    if (answer.whole())
+    note_unsaid(stream);
+    if (answer.whole() && !answer.bad())
       asked.ended(place, answer.judge(*of_->right_), answer.status());
+    else if (answer.begun() || answer.bad())
+      asked.malformed(place);
     else
-      asked.cut_off(place);
+      asked.cut_off(place, "");
   }
 
-  // RFC 9114 8.1, RFC 9204 6. Some servers end with the number 0, and mean nothing by it.
+  // RFC 9114 8.1, RFC 9204 6. Any other number is H3_NO_ERROR (RFC 9114 9): servers use some at
+  // random, and some end with 0.
   static std::string_view name_of_h3(std::uint64_t code) noexcept {
     constexpr std::array<std::string_view, 17> names = {"",
                                                         "H3_GENERAL_PROTOCOL_ERROR",
@@ -331,13 +383,11 @@ private:
                                                         "H3_VERSION_FALLBACK"};
     constexpr std::array<std::string_view, 3> qpack = {
         "QPACK_DECOMPRESSION_FAILED", "QPACK_ENCODER_STREAM_ERROR", "QPACK_DECODER_STREAM_ERROR"};
-    if (code == 0)
-      return {};
     if (code >= 0x100 && code < 0x100 + names.size())
       return names[code - 0x100];
     if (code >= 0x200 && code < 0x200 + qpack.size())
       return qpack[code - 0x200];
-    return "an error without a name";
+    return {};
   }
 
   common* of_;
@@ -348,7 +398,9 @@ private:
   duration asks_each_{};
   instant asks_at_{}; // when the server is to be asked for a sign, if none comes before
   bool greeted_ = false;
-  bool broken_ = false; // the server has broken a rule, and was told
+  std::string_view broke_;            // the rule of HTTP/3 that the server broke, and was told
+  std::vector<std::uint64_t> unsaid_; // ended requests that the server has not said it has: their
+                                      // streams have their places still, but for some of late
   bool short_of_streams_ = false;
   bool owes_word_ = false; // a stream has ended, and the server may not know yet that it has
 };

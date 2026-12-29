@@ -41,6 +41,7 @@
 #include <vtr/tls/connect.hpp>
 
 #include "secure.hpp"
+#include "system.hpp"
 
 namespace load {
 
@@ -53,6 +54,8 @@ struct quic_end {
   vtr::quic::connection* connection;
   vtr::exec::executor* loop;
   vtr::quic::path_address from; // whence the last datagram came
+  std::size_t requests_held; // that the connection has places for, with those that have ended and
+                             // that the server has not yet said it has
 };
 
 // The server's name for why it ends a connection (RFC 9000 20.1), a static string. Empty for 0,
@@ -123,12 +126,16 @@ public:
   [[nodiscard]] static constexpr std::uint64_t window(std::size_t at_once) noexcept {
     return places(at_once) * receive_ring;
   }
+  // A request's place is free again when the server has said that it has the request, which can be
+  // after its answer.
+  [[nodiscard]] static constexpr std::size_t requests(std::size_t at_once) noexcept {
+    return at_once + at_once / 2 + 1;
+  }
 
 private:
-  // This side's control stream, and requests: a place is free again when the server has said that
-  // it has the request, which can be after its answer.
+  // With this side's control stream.
   static constexpr std::size_t places(std::size_t at_once) noexcept {
-    return servers_streams + 1 + at_once + at_once / 2 + 1;
+    return servers_streams + 1 + requests(at_once);
   }
   static constexpr std::uint32_t receive_ring = 64 * 1024;
   // Bytes of the handshake at each level: the hello, the finish and nothing go out; the server's
@@ -162,8 +169,10 @@ struct quic_block {
              .alpn = http3_id,
              .request_tickets = false,
              .cpu = cpu_for_ciphers()}),
-        connection(memory.layout()),
-        end{.connection = &connection, .loop = &on, .from = vtr::quic::to_path(server)} {}
+        connection(memory.layout()), end{.connection = &connection,
+                                         .loop = &on,
+                                         .from = vtr::quic::to_path(server),
+                                         .requests_held = quic_memory::requests(at_once)} {}
 
   Socket socket;
   vtr::io::ipv6_endpoint to;
@@ -220,8 +229,7 @@ class quic_way {
       auto got = below_.await_resume();
       if (!got.status)
         return {std::unexpected(got.status.error()), std::move(got.buffer)};
-      if (got.status->source != of_->to)
-        of_->end.from = vtr::quic::to_path(got.status->source);
+      of_->end.from = vtr::quic::to_path(got.status->source); // anybody can send one in between
       return {got.status->size, std::move(got.buffer)};
     }
 
@@ -264,6 +272,15 @@ public:
     }
   }
   void close() noexcept { all_->socket.close(); }
+  // Datagrams that came to the socket when it was full, before close(). 0 where nobody tells it.
+  [[nodiscard]] std::uint64_t datagrams_lost() const noexcept {
+    if constexpr (requires { all_->socket.fd(); })
+      return dropped_by(all_->socket.fd());
+    else if constexpr (requires { all_->socket.datagrams_lost(); })
+      return all_->socket.datagrams_lost();
+    else
+      return 0;
+  }
 
 private:
   std::unique_ptr<block> all_;
@@ -309,6 +326,8 @@ public:
     auto all = std::make_unique<block>(net_->bind(own_side(to)), to, loop(), at_once_, request_,
                                        detail::trust(whom_->authorities, whom_->exactly), *chance_,
                                        vtr::tls::clock_ref(net_->wall_clock()), name_);
+    if constexpr (requires { all->socket.fd(); })
+      hold_more(all->socket.fd());
     vtr::quic::connection& one = all->connection;
     if (!one.connect(how, all->tls, vtr::quic::to_path(to), loop().now()))
       vtr::tls::detail::raise_error(vtr::tls::connect_error::no_random_numbers);

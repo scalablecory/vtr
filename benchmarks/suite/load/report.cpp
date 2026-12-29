@@ -82,9 +82,15 @@ void add_failures(std::string& out, const tally& all) {
   line(all.wrong_content,
        "got a content of another length than the first answer had, and do not count as done.");
   line(all.changed, "got another content than the first answer had, and do not count as done.");
+  line(all.malformed, "got an answer that breaks the rules of the protocol, or has a head over "
+                      "16 KB, and do not count as done.");
   line(all.lost, "got lost with their connection, and do not count as done.");
   line(all.cut_off, "were ended by the server without a whole answer, on a connection that went "
                     "on, and do not count as done.");
+  if (!all.reset_with.empty())
+    out += "The server's reason, the last time: " + std::string(all.reset_with) + ".\n";
+  line(all.refused, "were refused by the server before it had begun with them. They were sent "
+                    "again, and the time of all tries is in the times above.");
   line(all.dropped, "were dropped: the server ended the connection without a word and without an "
                     "answer. They were sent again, and the time of both tries is in the times "
                     "above.");
@@ -94,6 +100,11 @@ void add_failures(std::string& out, const tally& all) {
     out += with_commas(all.broken_off) +
            (all.broken_off == 1 ? " connection was" : " connections were") +
            " ended by the server with an error: " + std::string(all.broken_off_with) + ".\n";
+  if (all.broke_rules != 0)
+    out += with_commas(all.broke_rules) +
+           (all.broke_rules == 1 ? " connection was" : " connections were") +
+           " ended by this program, since the server broke a rule: " + std::string(all.broke_rule) +
+           ".\n";
   line(all.thrown_back, "were thrown back by that. They were sent again, and the time of both "
                         "tries is in the times above.");
   line(all.idle_dropped,
@@ -102,6 +113,13 @@ void add_failures(std::string& out, const tally& all) {
        "cannot tell.");
   line(all.unanswered, "had no answer 2 seconds after the end. The wait so far is in the times "
                        "above.");
+  line(all.never_sent, "of these never got a stream: the server took no more at once on their "
+                       "connection.");
+  if (all.datagrams_lost != 0)
+    out += with_commas(all.datagrams_lost) +
+           (all.datagrams_lost == 1 ? " datagram" : " datagrams") +
+           " of the server got lost in this program, which did not read them in time. The server "
+           "had to send them again, so it can do more than the numbers above say.\n";
   if (all.failed_connects != 0)
     out += with_commas(all.failed_connects) + (all.failed_connects == 1 ? " time" : " times") +
            " the server did not take a connection. Why, the last time: " +
@@ -270,6 +288,8 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back("not warmed up");
   if (in.all.broken_off != 0)
     out.push_back("connections ended with an error");
+  if (in.all.broke_rules != 0)
+    out.push_back("the server broke a rule");
   if (in.all.least_at_once < what.at_once)
     out.push_back("at most " + with_commas(in.all.least_at_once) + " at once on a connection");
   if (in.rate_not_held)
@@ -286,6 +306,8 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back("the tool was busy");
   if (in.tool_late)
     out.push_back("the tool was late");
+  if (in.all.datagrams_lost != 0)
+    out.push_back("the tool lost datagrams");
   return out;
 }
 

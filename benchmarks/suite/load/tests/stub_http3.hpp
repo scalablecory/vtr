@@ -68,8 +68,10 @@ inline std::string h3_answer(const std::string& status, const std::string& conte
 
 // One answer.
 struct http3_reply : stream_answer {
-  std::string raw;    // in place of its status and content: all that comes on its stream
-  bool empty = false; // nothing comes there but the end
+  std::string raw;         // in place of its status and content: all that comes on its stream
+  bool empty = false;      // nothing comes there but the end
+  bool stays_open = false; // all comes but the end
+  std::uint64_t reset_code = vtr::http3::code(vtr::http3::error_code::internal_error);
 };
 
 // What the server does.
@@ -85,9 +87,19 @@ struct http3_behaviour {
   std::string control = h3_frame(vtr::http3::frame_type::settings, "");
   std::vector<std::string> others{};
   vtr::time::duration idle = vtr::time::seconds(30); // it ends a connection on which nothing comes
-  std::uint64_t loses_each = 0; // of its datagrams, every so manieth is lost; 0: none
+  std::uint64_t loses_each = 0;  // of its datagrams, every so manieth is lost; 0: none
+  std::uint64_t misses_each = 0; // the same of those that come to it
   const vtr::tls::testing::identity* who = nullptr; // as behaviour::who, and needed
   std::size_t places = 6;                           // connections at a time
+  // It answers a request without reading it to its end, so that no other stream is granted for it;
+  // it reads it after `lets_go`, or never with none.
+  bool keeps_streams = false;
+  vtr::time::duration lets_go{};
+  // When somebody else sends a byte to the side that it has sent to last; none: never.
+  vtr::time::duration stranger_after{};
+  // When another one with the same key takes its place (http3_runs.hpp), which knows nothing of the
+  // connections that there were; none: never.
+  vtr::time::duration forgets_after{};
 };
 
 // What the server counted.
@@ -100,17 +112,35 @@ struct http3_served {
   std::string scheme, authority, path, fields; // of the last request; "name: value\n" for each
 };
 
-// The server's socket, which can lose what it sends.
+// The server's socket, which can lose what it sends and what comes.
 template <class Socket>
 struct lossy {
   using endpoint_type = vtr::io::ipv6_endpoint;
+  // What comes, but that a lost one has another last byte, so that QUIC throws it away.
+  template <class Below>
+  struct receive {
+    Below below;
+    lossy* of;
+    bool await_ready() { return below.await_ready(); }
+    auto await_suspend(std::coroutine_handle<> who) { return below.await_suspend(who); }
+    auto await_resume() {
+      auto got = below.await_resume();
+      const std::span<std::byte> bytes = got.buffer.bytes();
+      if (got.status && !bytes.empty() && of->misses_each != 0 && ++of->came % of->misses_each == 0)
+        bytes.back() ^= std::byte{1};
+      return got;
+    }
+  };
   Socket below;
-  std::uint64_t loses_each; // as http3_behaviour's
-  std::uint64_t sent = 0;
+  std::uint64_t loses_each, misses_each; // as http3_behaviour's
+  std::uint64_t sent = 0, came = 0;
+  vtr::io::ipv6_endpoint last_to{};
   auto receive_from(vtr::lease room, vtr::io::cancel_token stop) {
-    return below.receive_from(std::move(room), stop);
+    using below_type = decltype(below.receive_from(std::move(room), stop));
+    return receive<below_type>{below.receive_from(std::move(room), stop), this};
   }
   auto send_to(vtr::lease data, vtr::io::ipv6_endpoint to, vtr::io::cancel_token stop) {
+    last_to = to;
     if (loses_each != 0 && ++sent % loses_each == 0)
       to = {to.address(), 9}; // nobody is there
     return below.send_to(std::move(data), to, stop);
@@ -144,7 +174,7 @@ public:
   http3_server(Net& net, std::uint16_t port, const http3_behaviour& how, http3_served& seen)
       : net_(&net), how_(&how), seen_(&seen),
         socket_{net.bind(vtr::io::ipv6_endpoint(vtr::io::ipv6_address::loopback(), port)),
-                how.loses_each},
+                how.loses_each, how.misses_each},
         chance_(*vtr::crypto::hmac_drbg::instantiate(
             {.entropy = vtr::random::entropy_ref(net.entropy())})),
         credentials_{.random = chance_,
@@ -175,6 +205,8 @@ public:
                                              .max_streams_bidi = how_->streams},
                               .tls = {this, &http3_server::greet}},
                              slots_, closed_);
+    if (how_->stranger_after != vtr::time::duration{})
+      scope.start(stranger());
     co_await driver_.serve(door, *this, scope.token());
   }
 
@@ -229,7 +261,34 @@ private:
     return *stream;
   }
 
+  vtr::task<void> stranger() {
+    auto other = net_->bind(vtr::io::ipv6_endpoint(vtr::io::ipv6_address::loopback(), 7777));
+    const auto slept = co_await net_->loop().sleep_for(how_->stranger_after, scope_->token());
+    if (!slept)
+      co_return;
+    std::array<std::byte, 1> one{};
+    vtr::lease out = vtr::lease::borrow(one);
+    out.commit(1);
+    (void)co_await other.send_to(std::move(out), socket_.last_to, {});
+  }
+  vtr::task<void> let_go(vtr::quic::connection& one, std::uint64_t life, std::uint64_t stream) {
+    const auto slept = co_await net_->loop().sleep_for(how_->lets_go, scope_->token());
+    if (!slept || guests_[&one].life != life)
+      co_return;
+    std::array<std::byte, 2048> room;
+    bool ended = false;
+    (void)one.read(stream, room, ended);
+    driver_.wake(one);
+  }
+
   void hear(vtr::quic::connection& one, guest& its, std::uint64_t stream) {
+    if (how_->keeps_streams && !vtr::quic::is_uni(stream)) {
+      ++its.open;
+      scope_->start(answers(one, its.life, stream, how_->answer(seen_->requests++)));
+      if (how_->lets_go != vtr::time::duration{})
+        scope_->start(let_go(one, its.life, stream));
+      return;
+    }
     std::array<std::byte, 2048> room;
     for (bool ended = false; !ended;) {
       const auto got = one.read(stream, room, ended);
@@ -285,10 +344,11 @@ private:
       co_return;
     --its.open;
     if (what.reset)
-      (void)one.reset_stream(stream, vtr::http3::code(vtr::http3::error_code::internal_error));
+      (void)one.reset_stream(stream, what.reset_code);
     else
-      its.says[stream] = {
-          what.raw.empty() && !what.empty ? h3_answer(what.status, what.content) : what.raw, true};
+      its.says[stream] = {what.raw.empty() && !what.empty ? h3_answer(what.status, what.content)
+                                                          : what.raw,
+                          !what.stays_open};
     driver_.wake(one);
   }
 

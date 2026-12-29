@@ -18,6 +18,7 @@ if(NOT WIN32)
   vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
   vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process.cpp
     server_process_linux.cpp DEPS async-io time random)
+  vtr_test(NAME load_system_test SOURCES tests/load_system_test.cpp system_linux.cpp DEPS time)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
   foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test)
@@ -41,6 +42,9 @@ vtr_fuzz(NAME load_http2_fuzz SOURCES fuzz/http2_fuzz.cpp DEPS http http2 arena
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http2_corpus)
 vtr_fuzz(NAME load_http3_fuzz SOURCES fuzz/http3_fuzz.cpp DEPS http http3 qpack quic arena
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_corpus)
+vtr_fuzz(NAME load_http3_wire_fuzz SOURCES fuzz/http3_wire_fuzz.cpp secure.cpp
+  DEPS ${load_deps} network-testing
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_wire_corpus)
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
 vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp options.cpp report.cpp secure.cpp
@@ -51,5 +55,7 @@ vtr_test(NAME load_http2_test SOURCES tests/load_http2_test.cpp options.cpp repo
   DEPS ${load_deps} uri network-testing)
 vtr_test(NAME load_http3_test SOURCES tests/load_http3_test.cpp options.cpp report.cpp secure.cpp
   DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
+vtr_test(NAME load_http3_faults_test SOURCES tests/load_http3_faults_test.cpp options.cpp report.cpp
+  secure.cpp DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
 vtr_test(NAME load_secure_test SOURCES tests/load_secure_test.cpp options.cpp report.cpp secure.cpp
   DEPS ${load_deps} uri network-testing pools)

@@ -307,7 +307,12 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] With a token and 100 requests at once, 1 % of the shop's answers on Tokio take 1
           or 2 seconds, by HTTP/2 as by HTTP/3, and none do that the databases are not
           asked for (P99 7 to 14 ms). Not looked into: the shop, or the relays of
-          `conformance.py` through which it was run (2026-12-29).
+          `conformance.py` through which it was run (2026-12-29). `load
+          https://127.0.0.1:PORT/products/1 --trust=server.pem --header "Authorization:
+          Bearer <of customer 1>" --http2 --at-once=100 --connections=4`, on a busy
+          computer: 3,238 a second, P50 31.6 ms, P90 1.02 s, P99 2.07 s; with `--http3`
+          4,930 a second, P50 30.4 ms, P90 68.2 ms, P99 1.10 s; without a token, so
+          status 401, 192,491 and 123,001 a second, P99 8.91 ms by HTTP/2.
     - [ ] A script that repeats all of it.
   - [x] HTTP/2 over http2::connection in the client's role: (done: plan/done/phase-12r-benchmark-suite.md)
     - [x] The tool's instructions and processor time for a request by HTTP/3 have a bound:
@@ -320,8 +325,16 @@ for each core. For the owner: point it at any server and read the table.
         `benchmarks/suite/contract.md` has the line (`load_https_test`, `tls::over`).
     - [x] The same for QUIC, with HTTP/3 (`load_http3_program_test`).
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`: written and
-        tested (`load_http3_test`, `load_http3_program_test`, `load_http3_fuzz`), and no
-        fresh reader has seen it yet.
+        tested (`load_http3_test`, `load_http3_program_test`, `load_http3_fuzz`).
+    - [x] What its first fresh reader found (2026-12-29): a stranger's datagram ended a
+          connection; the wait for a stream was in no time; the report blamed the wrong
+          side for a broken rule, for datagrams that the tool lost and for its own lack
+          of places; a random error number had a name (`load_http3_faults_test`). The
+          first three for HTTP/1.1 and HTTP/2 too, where they have them.
+    - [ ] The tool makes one system call for each datagram: 15,285 instructions a request
+          at 100 at once, against 2,846 by HTTP/1.1 (the reader, 2026-12-29). Several in
+          one call (`sendmmsg` or GSO through the ring; `net::system_network`'s socket has
+          neither), and more than 10 frames in a packet where they fit.
     - [ ] A connection takes the tool about 95 KB, of which `quic::connection` is 27 KB
           and its TLS session 23 KB. To be measured again when QUIC takes its memory as it
           needs it.

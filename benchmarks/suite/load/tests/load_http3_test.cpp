@@ -1,17 +1,10 @@
 // HTTP/3: whole runs on virtual time over vtr's own QUIC, against a server whose every stream has a
 // known delay, and which breaks what a server can break.
-#include "../http3.hpp"
-#include "../options.hpp"
 #include "../probe.hpp"
-#include "../quic_way.hpp"
-#include "../report.hpp"
-#include "../secure.hpp"
-#include "../worker.hpp"
-#include "stub_http3.hpp"
+#include "http3_runs.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -25,84 +18,29 @@
 
 using namespace vtr;
 using namespace vtr::literals;
+using load::testing::ends_of;
 using load::testing::h3_answer;
 using load::testing::h3_frame;
 using load::testing::h3_section;
+using load::testing::has;
 using load::testing::http3_behaviour;
 using load::testing::http3_reply;
 using load::testing::http3_served;
-using network = net::testing::made_up_network;
+using load::testing::ms;
+using load::testing::near;
+using load::testing::network;
+using load::testing::speaks_h3;
+using load::testing::words_of;
 using h3 = http3::error_code;
 
 namespace {
 
-bool has(std::string_view text, std::string_view part) {
-  return text.find(part) != std::string_view::npos;
-}
+const std::string& settings = load::testing::h3_settings;
 
-const load::right_answer hello{.status = 200, .content = "hello"};
-constexpr std::uint16_t port = 8443;
-constexpr std::array<std::string_view, 1> speaks_h3{"h3"};
-const std::string settings = h3_frame(http3::frame_type::settings, "");
-
-load::part a_part() {
-  load::part what;
-  what.to = io::ipv6_endpoint(io::ipv6_address::loopback(), port);
-  what.page.secure = true;
-  what.page.host = "localhost";
-  what.page.authority = "localhost:8443";
-  what.right = &hello;
-  what.settles = 200_ms;
-  what.measured = 2_s;
-  return what;
-}
-
-task<time::instant> now_of(network& net) { co_return net.loop().now(); }
-
-task<load::tally> work_and_stop(network& net, load::part mine, const load::belief& whom,
-                                load::testing::http3_server<>& server, double rate,
-                                exec::open_scope& scope) {
-  scope.start(server.serve(scope));
-  load::arrivals due(rate > 0 ? rate : 1, 1, 1);
-  if (rate > 0)
-    mine.due = &due;
-  load::quic_network<network> safe(net, mine.page.host, whom, mine.at_once,
-                                   load::http3::common::request(mine.page).size());
-  load::worker<load::quic_network<network>, load::http3> work(safe, mine);
-  auto line = [&] { return now_of(net); };
-  load::tally told = co_await work.run(line);
-  (void)co_await net.loop().sleep_for(1_ms); // the goodbyes are on their way
-  scope.cancel();
-  co_return told;
-}
-task<load::tally> measure(network& net, const load::part& mine, const load::belief& whom,
-                          const http3_behaviour& how, http3_served& seen, double rate) {
-  load::testing::http3_server<> server(net, port, how, seen); // it outlives all that the scope runs
-  co_return co_await exec::with_scope(
-      [&](exec::open_scope& scope) { return work_and_stop(net, mine, whom, server, rate, scope); });
-}
-load::tally run(const load::part& mine, http3_behaviour how, http3_served& seen, double rate = 0) {
-  network net;
-  const tls::testing::test_credentials papers;
-  const auto who = papers.who(speaks_h3);
-  how.who = &who;
-  load::belief whom;
-  whom.exactly = tls::exact_certificate(who.chain.front());
-  return net::run(net, [&](network& on) { return measure(on, mine, whom, how, seen, rate); });
-}
-
-double ms(load::histogram::reading read) { return static_cast<double>(read.time.ns) / 1e6; }
-bool near(double value, double wanted, double within) { return std::abs(value - wanted) <= within; }
-std::uint64_t ends_of(const load::tally& seen) {
-  return seen.right + seen.wrong_status + seen.wrong_content + seen.changed + seen.lost +
-         seen.cut_off + seen.unanswered;
-}
-std::string words_of(const load::tally& told) {
-  const std::vector<const char*> typed{"https://localhost/", "--http3"};
-  const auto options = load::read_options(typed);
-  REQUIRE(options);
-  const std::vector<load::tally> runs{told};
-  return load::report(*options, 1, true, runs, {});
+load::part a_part() { return load::testing::http3_part(); }
+load::tally run(const load::part& mine, const http3_behaviour& how, http3_served& seen,
+                double rate = 0) {
+  return load::testing::run_http3(mine, how, seen, {.rate = rate});
 }
 
 } // namespace
@@ -181,6 +119,7 @@ TEST_CASE("load: streams of HTTP/3 that the server resets are counted apart, and
   CHECK_EQ(seen.connections, 1u);
   CHECK_EQ(told.lost, 0u);
   CHECK_EQ(told.right + told.cut_off, told.asked);
+  CHECK(has(words_of(told), "\nThe server's reason, the last time: H3_INTERNAL_ERROR.\n"));
   CHECK(near(static_cast<double>(told.cut_off) / static_cast<double>(told.asked), 0.1, 0.01));
 }
 
@@ -246,6 +185,28 @@ TEST_CASE("load: datagrams that get lost cost time and no request") {
   CHECK_EQ(told.right, told.asked);
   CHECK(near(ms(told.latency.within(500)), 1, 0.1));
   CHECK(ms(told.latency.within(990)) > 2); // those that came by a second try
+}
+
+TEST_CASE("load: a request that got lost goes out again as soon as QUIC allows it") {
+  // Two datagrams with two requests each. When the first is lost, the server's word that it has the
+  // second says so, and 1 ms after its sending (RFC 9002 6.1.2) it goes out again. When the second
+  // is lost, nothing says so for 25 ms. No answer comes meanwhile, which would wake this side.
+  load::part what = a_part();
+  what.at_once = 4;
+  what.page.headers.push_back({.name = "filler", .value = std::string(700, '~')});
+  http3_behaviour how;
+  how.misses_each = 19;
+  how.answer = [](std::uint64_t) {
+    http3_reply out;
+    out.takes = 20_ms;
+    return out;
+  };
+  http3_served seen;
+  const load::tally missed = run(what, how, seen);
+  CHECK_EQ(missed.right, missed.asked);
+  CHECK(near(ms(missed.latency.within(500)), 20, 0.2));
+  // The slowest are those that wait for the 25 ms, and these come before them.
+  CHECK(near(ms(missed.latency.within(970)), 21, 0.2));
 }
 
 TEST_CASE("load: what else may be in an answer of HTTP/3 changes nothing") {
@@ -320,9 +281,9 @@ TEST_CASE("load: a server that breaks the rules of HTTP/3 loses its connection, 
     CHECK_EQ(seen.last_code, http3::code(code));
     if (code == h3::no_error) {
       CHECK_EQ(seen.connections, 1u);
-      CHECK_EQ(told.cut_off, told.asked);
+      CHECK_EQ(raw.empty() ? told.cut_off : told.malformed, told.asked);
     } else {
-      CHECK_EQ(told.lost, told.asked);
+      CHECK_EQ(told.malformed, told.asked);
       CHECK(seen.connections < 30); // the pauses grow
     }
   }

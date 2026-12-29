@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 #include "tally.hpp"
 
@@ -24,5 +25,11 @@ struct most_connections {
 
 // The calling thread is woken as soon as its time has come, and not up to 50 us later.
 void wake_on_time() noexcept;
+
+// A UDP socket is to hold up to 4 MB of datagrams that nobody has read yet, or as much as the
+// system lets a program have.
+void hold_more(int socket) noexcept;
+// Datagrams that came to it when it was full, since it was opened.
+[[nodiscard]] std::uint64_t dropped_by(int socket) noexcept;
 
 } // namespace load

@@ -110,8 +110,8 @@ load::tally run(const load::part& what, const behaviour& how, pacing load = {}) 
 double ms(load::histogram::reading read) { return static_cast<double>(read.time.ns) / 1e6; }
 bool near(double value, double wanted, double within) { return std::abs(value - wanted) <= within; }
 std::uint64_t ends_of(const load::tally& seen) {
-  return seen.right + seen.wrong_status + seen.wrong_content + seen.changed + seen.lost +
-         seen.unanswered;
+  return seen.right + seen.wrong_status + seen.wrong_content + seen.changed + seen.malformed +
+         seen.lost + seen.unanswered;
 }
 
 // Stands still for a second in the middle of the measured time, which begins 2 s from now.
@@ -434,9 +434,10 @@ TEST_CASE("load: a connection that ends after some answers costs no request") {
   }
 }
 
-TEST_CASE("load: an answer that breaks off, and one that is no HTTP, are lost") {
+TEST_CASE("load: an answer that breaks off is lost, and one that is no HTTP is told as such") {
   for (const std::string_view bad :
        {"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhe", "HTTP/1.1 200 O", "what?\r\n\r\n"}) {
+    const bool by_us = bad.starts_with("what");
     load::part what = a_part();
     what.at_once = 2;
     behaviour how;
@@ -446,10 +447,17 @@ TEST_CASE("load: an answer that breaks off, and one that is no HTTP, are lost") 
     };
     served seen;
     const load::tally told = run(what, how, seen);
-    CHECK(told.lost > 500);
+    const std::uint64_t failed = by_us ? told.malformed : told.lost;
+    CHECK(failed > 500);
     // One for each connection of the measured time.
-    CHECK(near(static_cast<double>(told.lost), static_cast<double>(told.right) / 9, 5));
+    CHECK(near(static_cast<double>(failed), static_cast<double>(told.right) / 9, 5));
+    CHECK_EQ(told.lost + told.malformed, failed);
     CHECK_EQ(ends_of(told), told.asked);
+    // The one behind it goes out again, and what for is said by whoever ended the connection.
+    CHECK_EQ(told.broke_rules, by_us ? failed : 0);
+    CHECK_EQ(told.broke_rule, by_us ? "an answer that is no HTTP/1.1, or a head over 16 KB" : "");
+    CHECK_EQ(by_us ? told.dropped : told.thrown_back, 0u);
+    CHECK_EQ(by_us ? told.thrown_back : told.dropped, failed);
     CHECK_EQ(told.latency.count(), told.right);
   }
 }

@@ -1,12 +1,15 @@
 #include "system.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <ctime>
 
+#include <linux/sock_diag.h>
 #include <sched.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
 
 namespace load {
 
@@ -62,5 +65,18 @@ thread_use thread_until_now() {
 }
 
 void wake_on_time() noexcept { (void)::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL); }
+
+void hold_more(int socket) noexcept {
+  constexpr int bytes = 4 << 20;
+  (void)::setsockopt(socket, SOL_SOCKET, SO_RCVBUF, &bytes, sizeof bytes);
+}
+
+std::uint64_t dropped_by(int socket) noexcept {
+  std::array<std::uint32_t, SK_MEMINFO_VARS> counts{};
+  ::socklen_t size = sizeof counts;
+  if (::getsockopt(socket, SOL_SOCKET, SO_MEMINFO, counts.data(), &size) != 0)
+    return 0;
+  return counts[SK_MEMINFO_DROPS];
+}
 
 } // namespace load

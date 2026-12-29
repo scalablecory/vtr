@@ -120,6 +120,7 @@ public:
     out_.resize(std::max<std::size_t>(1024, connection_->headers_bound(of_->asks()) + 256));
     held_ = false;
     error_ = {};
+    broke_ = {};
     begun_ = 0;
   }
 
@@ -146,11 +147,19 @@ public:
   std::size_t feed(std::span<std::byte> bytes, bool full, Asked& asked) {
     std::size_t used = 0;
     while (!over()) { // what a server says after its end is not looked at
-      const auto got = connection_->receive(bytes.subspan(used), full && used == 0);
+      const std::span<const std::byte> before = bytes.subspan(used);
+      const auto got = connection_->receive(before, full && used == 0);
       used += got.consumed;
       held_ = got.control_due;
       if (got.ev.kind == vtr::http2::event_kind::none)
         break;
+      if (got.ev.kind == vtr::http2::event_kind::connection_error) {
+        broke_ = name_of(got.ev.code);
+        const std::size_t place = place_of(last_stream(before, got.consumed), asked);
+        if (place != asked.count())
+          asked.malformed(place);
+        break;
+      }
       take(got.ev, asked);
     }
     return used;
@@ -166,6 +175,7 @@ public:
   }
   [[nodiscard]] static bool gave_back(const mark& one) noexcept { return one.refused; }
   [[nodiscard]] std::string_view ended_with() const noexcept { return error_; }
+  [[nodiscard]] std::string_view broke() const noexcept { return broke_; }
   // The server ended the connection: no answer ends so.
   template <class Asked>
   void closed(Asked&) noexcept {}
@@ -179,7 +189,7 @@ public:
 
   // As http1::fate_of.
   [[nodiscard]] fate fate_of(std::size_t, const mark& one, bool, bool any) const noexcept {
-    const bool by_error = !error_.empty();
+    const bool by_error = !error_.empty() || !broke_.empty();
     if (one.refused)
       return by_error ? fate::thrown_back : fate::announced;
     if (one.begun || !any)
@@ -208,6 +218,34 @@ private:
     return number < names.size() ? names[number] : "an error without a name";
   }
 
+  // The stream of the frame at which receive() gave the connection up: the last of those that it
+  // used up, or the next one, which is too long for it. 0 when these bytes begin within a frame.
+  static std::uint32_t last_stream(std::span<const std::byte> bytes,
+                                   std::size_t consumed) noexcept {
+    std::uint32_t stream = 0;
+    std::size_t at = 0;
+    while (bytes.size() - at >= vtr::http2::frame_header_size) {
+      const auto head = vtr::http2::read_frame_header(bytes.data() + at);
+      if (head.length > common::settings().max_frame_size)
+        return head.stream;
+      if (at == consumed)
+        break;
+      stream = head.stream;
+      at += vtr::http2::frame_header_size + head.length;
+      if (at > consumed)
+        return 0;
+    }
+    return stream;
+  }
+  // Of its request among those that are sent; their count when there is none.
+  template <class Asked>
+  static std::size_t place_of(std::uint32_t stream, Asked& asked) {
+    std::size_t place = 0;
+    while (place < asked.count() && asked.mark_of(place).stream != stream)
+      ++place;
+    return place;
+  }
+
   template <class Asked>
   void take(const vtr::http2::event& what, Asked& asked) {
     using kind = vtr::http2::event_kind;
@@ -221,9 +259,7 @@ private:
           one.refused = true;
       return;
     }
-    std::size_t place = 0;
-    while (place < asked.count() && asked.mark_of(place).stream != what.stream)
-      ++place;
+    const std::size_t place = place_of(what.stream, asked);
     if (place == asked.count())
       return; // of a request that has ended, or of the connection
     mark& one = asked.mark_of(place);
@@ -233,7 +269,7 @@ private:
         return;
       if (what.too_large) {
         connection_->reset(what.stream, vtr::http2::error_code::cancel);
-        asked.cut_off(place);
+        asked.malformed(place);
         return;
       }
       if (!what.trailers)
@@ -246,8 +282,13 @@ private:
                     of_->kept_);
       break;
     case kind::reset:
+      if (what.code == vtr::http2::error_code::refused_stream && !one.begun) // RFC 9113 8.7
+        asked.refused(place);
+      else
+        asked.cut_off(place, name_of(what.code));
+      return;
     case kind::stream_error: // what came was no answer
-      asked.cut_off(place);
+      asked.malformed(place);
       return;
     default:
       return;
@@ -266,6 +307,7 @@ private:
   std::optional<vtr::http2::connection> connection_; // from begin() on
   bool held_ = false;                                // owed answers have to be written first
   std::string_view error_;  // the name of the one with which the server ends the connection
+  std::string_view broke_;  // and of the one with which this side does
   std::uint32_t begun_ = 0; // requests on this connection
 };
 using http2 = basic_http2<1U << 30>;

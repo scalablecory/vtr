@@ -12,10 +12,11 @@
 // not only those whose requests it had.
 //
 // A run is a time in which it settles, and then the measured time. A request counts when it had not
-// ended before the measured time and was due (in the closed loop: was sent) before that was over,
-// so a connection on which nothing comes since the run's start is seen. Each of those ends as
-// exactly one of: right, wrong, changed, lost, unanswered (tally.hpp). What the server gets done in
-// a second is counted by the moment of the answer.
+// ended before the measured time and was due before that was over, so a connection on which nothing
+// comes since the run's start is seen. In the closed loop a request is due when its place is free:
+// one that the server lets wait for a stream has that wait in its time. Each ends as exactly one of
+// the ways that tally.hpp counts. What the server gets done in a second is counted by the moment
+// of the answer.
 //
 // What the requests speak is the `Wire`: http1, http2 or http3 (the files of these names). Several
 // at once on a connection are a pipeline with the first and streams with the others. What is sent
@@ -167,7 +168,7 @@ private:
     } else {
       for (std::size_t i = 0; i < what_.at_once; ++i)
         for (link& each : links_)
-          each.give({.due = instant::max(), .could_go = loop_->now()});
+          give_next(each, loop_->now());
     }
     (void)co_await loop_->sleep_until(from_);
     counting_ = true; // from now on every request that ends counts
@@ -242,7 +243,6 @@ private:
 
   // A link has one request fewer.
   void ended(link& on, const request& one, end how, instant now) {
-    VTR_ASSERT(one.due != instant::max()); // it was sent, or waited for a connection
     if (in_measured(now)) {
       ++seen_.ended_in_time;
       if (how == end::right)
@@ -269,6 +269,9 @@ private:
         ++seen_.changed;
         seen_.changed_latency.add(now - one.due);
         break;
+      case end::malformed:
+        ++seen_.malformed;
+        break;
       case end::lost:
         ++seen_.lost;
         break;
@@ -285,8 +288,13 @@ private:
       say_best_place();
       place_freed_.set();
     } else if (now < end_) {
-      on.give({.due = instant::max(), .could_go = now});
+      give_next(on, now);
     }
+  }
+  // In the closed loop, on a place that is free since `now`.
+  void give_next(link& on, instant now) {
+    count_asked();
+    on.give({.due = now, .could_go = now});
   }
 
   [[nodiscard]] bool in_measured(instant when) const noexcept {
