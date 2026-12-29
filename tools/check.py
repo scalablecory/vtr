@@ -21,10 +21,10 @@
                                                      tools/lint/py_lint.py on changed .py files
   tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] [--slowest N]
                        [--again] [--yes] [-k] COMPONENT[,COMPONENT...]
-                                                     all new-library gates for each component
-                                                     (lint, deps and the link probe once); one
-                                                     that likely takes over 20 minutes needs
-                                                     --yes, or fewer components
+                                                     all new-library gates for each component;
+                                                     --yes when it likely takes over 20 minutes
+  tools/check.py done  [--plan]                      once, when a feature is finished: what its
+                                                     change needs, ten minutes (tools/done.py)
   tools/check.py gate  --price COMPONENT[,COMPONENT...]
                                                      what it would take, and nothing runs
   tools/check.py gate  --changed                     for an open batch: the gates of what the
@@ -2342,17 +2342,16 @@ def main():
                         "what its configure reads, changed since main's merge base")
     g.add_argument('--again', action='store_true',
                    help='run the tests of a component even when they passed on these same files')
-    g.add_argument('--yes', action='store_true',
-                   help='run also when the estimate is over the 20 minutes for the end of a batch')
+    g.add_argument('--yes', action='store_true', help='run also when it likely takes 20 minutes')
     g.add_argument('--price', action='store_true',
-                   help='say what the gate would take and which steps it would leave out, and run '
-                        'nothing')
+                   help='say what the gate would take and would leave out, and run nothing')
+    d = sub.add_parser('done', help='what a finished feature runs, once: ten minutes at most')
+    d.add_argument('--plan', action='store_true', help='print the choice and run nothing')
     pre = sub.add_parser('precheck', help='before a gate, in about a minute: what takes seconds '
                          'of what it checks, and the commands for the rest')
     pre.add_argument('component', nargs='?', help='directory name; several separated by commas')
     pre.add_argument('--tree', action='store_true', help='also, or alone without a component, what '
-                     'judges the whole tree: indexes, decisions, boards, the test cases that '
-                     'matrices quote')
+                     'judges the whole tree: indexes, decisions, boards, quoted test cases')
     wa = sub.add_parser('warm', help='build what a gate of these components needs, the presets '
                         'side by side')
     wa.add_argument('component', help='directory name; several separated by commas')
@@ -2394,7 +2393,7 @@ def main():
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')
     this = sys.modules[__name__]
-    if args.cmd in ('build', 'test', 'gate', 'precheck', 'warm') and not (
+    if args.cmd in ('build', 'test', 'gate', 'precheck', 'warm', 'done') and not (
             getattr(args, 'plan', False) or getattr(args, 'at', None)):
         from mutate import held
         why = held.refusal(ROOT)
@@ -2408,7 +2407,8 @@ def main():
             'includers': lambda a: reach.cmd_includers(a, this),
             'affected-tests': lambda a: reach.cmd_affected_tests(a, this),
             'precheck': gate.gate_checks.cmd_precheck, 'warm': gate.warm.cmd_warm,
-            'list': listing.cmd_list}[args.cmd](args)
+            'done': lambda a: __import__('done').cmd_done(a), 'list': listing.cmd_list}[
+                args.cmd](args)
 
 
 if __name__ == '__main__':
