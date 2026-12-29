@@ -288,7 +288,7 @@ TEST_CASE("servers together: a secret that cannot be made fails on every core") 
     return at_once(get(net, one, {}, times, got, true), get(net, one, {}, times, got));
   });
   CHECK(got == "!!");
-  CHECK_EQ(times, 1);
+  CHECK_EQ(times, 0); // the second, which could make one, did not try
 }
 
 TEST_CASE("servers together: when the core that makes a secret has gone, another one makes it") {
