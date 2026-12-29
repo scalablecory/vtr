@@ -1,5 +1,8 @@
 # Phase 13i: a general-purpose heap
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 A high-performance, multi-threaded, general-purpose heap (working name `vtr::gheap`,
 `libraries/core/gheap/`), designed in
 [research/general-purpose-allocator.md](../research/general-purpose-allocator.md).

@@ -1,4 +1,7 @@
-# Phase 12k: Speed, from the whole-repository review (M6)
+# Phase 12k: Speed, from the whole-repository review
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 **Accepted in M6 on 2026-12-23** (the owner; "The owner's answers" at the end). Proposed
 the same day. The owner's words that
@@ -553,6 +556,388 @@ instead, and 12k runs one worker.
 
 - [ ] 13. Close: an adversarial review in a fresh session, READMEs and CHANGELOGs, and
       item 1's image measurements repeated beside the first ones.
+
+### The I/O path (from phase 12h)
+
+- [ ] `net::stack::poll` constructs an `intrusive_list` on every call: about 5% of
+  `m1_sim_week`'s time under ASan (`perf`, 2026-12-21; the sim-week self-review).
+  Measure it on linux-clang before changing it.
+- From phase 11b, After the verdict:
+  - [ ] io_uring provided buffer rings and multishot receive (GAP-26):
+    - `IORING_REGISTER_PBUF_RING` over the pool's memory, with headroom;
+    - single-shot `IOSQE_BUFFER_SELECT` first, then multishot with a bounded queue that
+      re-arms on `ENOBUFS`;
+    - abandoned receives return their buffer;
+    - exhaustion suspends rather than spinning;
+    - leases are released on the owning core (checked in debug builds).
+
+    With it, GAP-27's companion items:
+    - multishot accept (1);
+    - registered buffers for zero-copy sends and `block_file` (2);
+    - one enter instead of two when a loop pass both submits and waits (4);
+    - a registered ring descriptor (6).
+  - [ ] Later, below the items above, each measured first:
+    - direct descriptors and `IORING_OP_CLOSE` (GAP-27 item 5);
+    - slot payloads per operation kind (item 8).
+
+    Not recommended by the review, and not planned: SQPOLL and `MSG_RING` wakeups.
+- From phase 11 (2026-12-17):
+  - [ ] UDP segmentation and receive offload (`UDP_SEGMENT`, `UDP_GRO`) and multishot
+        `recvmsg` in `uring::udp_socket`, measured with QUIC (GAP-27 item 3).
+- From phase 11, "Gather writes in the stream contract" (ticked; its body in
+  `plan/done/phase-11-http2-http3.md`):
+  - [ ] TLS (phase 10) frames a gather into records without joining it first: its
+        stream adapter does not exist yet.
+  - [ ] The server's head (and buffered prefix) with a borrowed body still goes as its
+        own send before the body's gather: putting it in the gather needs the gather
+        table without a second response buffer while the prefix is held (M3 review
+        M3N-11).
+- From phase 11b, uring::tcp_stream on the contract with a buffer ring, then the http server on it (the owner, 2026-12-22):
+  - [ ] Through the adapter a request costs more than on `tcp_stream`: 6,700.2 against
+        6,246.2 instructions (+7.3%, `insn.py`, client included), 13,462 to 13,778
+        against 12,937 to 13,038 ns; system calls are equal (2 `io_uring_enter`, 4 SQEs a
+        request) and an idle connection still holds its 16 KiB buffer, plus 208 bytes.
+  - [ ] Incremental buffer rings (`IOU_PBUF_RING_INC`, the adjacent refill: the installed
+        kernel header lacks the flag) and multishot receive are not used.
+    - [x] Reject completed off-main adjacent source adoption (decision 0119 item 6).
+          Source1e559745 and matched benchmark653752e8 remain on
+          `codex/m5-adjacent`; the
+          [self-review](self-reviews/2026-12-20-11b-adjacent-receive.md) records
+          passing selected ownership/reader/HTTP proofs, full gates and unchanged
+          unselected allocated sizes. Tiny instructions rose 3.59% versus adapter;
+          ring calls did not fall. Per-fd groups add a mapped page and initial/warm
+          root retention. These results do not waive the acceptance criteria.
+    - [x] Reject adoption with the experiment's remaining boundaries (decision 0119):
+          shared-group ordering/progress and universal kernel/source support are
+          unproved, as are exhaustive state-heap/mmap/unregister fault injection,
+          adjacent record-endpoint coverage, actual HTTP coroutine-frame allocation
+          and universal copy totals. Existing carry/append record tests and reader
+          counter subsets do not establish those claims. Decision 0119 rejects this
+          mechanism without claiming those missing proofs.
+- From phase 11b, buffer_ring takes its buffers from the pool on demand (the owner, 2026-12-22):
+  - [ ] Through the adapter a request costs 23 instructions more with the growth:
+        6,723.2 against 6,700.2 (+0.3%, `insn.py`; wall time within noise), the
+        top-up check in `take()` and the counts.
+  - [ ] Past the kernel's 32,768 slots a ring cannot grow; a second buffer group
+        (receives switched to it) would lift that, and is not built.
+- From phase 11b, L2. uring and the simulation backend grow their operation tables (the owner, 2026-12-22):
+  - [ ] A buffer group holds at most `buffer_ring::max_ids` (65535) buffers out at once;
+        past it a receive ends `no_buffer_space`. A second group would lift it; no test
+        reaches it (its guard keeps an `expect: survives` entry).
+  - [ ] The CQ size from `init`'s `operations` has no test that tells it from a smaller
+        one: past it the kernel keeps completions (NODROP), so only speed differs.
+- From phase 11b, A uring descriptor's operations are listed per descriptor, not found by a table scan (from the M5 host HTTPS self-review) (the owner, 2026-12-22):
+  - [ ] The cancel walk stays one cancel per listed operation by key;
+        `IORING_ASYNC_CANCEL_FD | ALL` was not adopted (the list makes the walk bounded
+        by the descriptor's own operations already).
+- From phase 11b, The prototype (the owner, 2026-12-22):
+  - [ ] Parts counting in `buffer_pool` and `lease::split_front`, benchmarked against
+        `basic_slice` and `std::shared_ptr`.
+    - [x] Reject tested constructor/raw API migration at the verdict (decision 0119).
+      The completed `codex/m5-parts` experiment remains off main:
+      ordinary pools need opt-in, and ring/arena-growth sources lack retaining
+      operations. See the
+      [counted-parts self-review](self-reviews/2026-12-20-m5-counted-parts.md).
+    - [x] Reject the tested representation for failed strict unselected-cost criteria
+      (decision 0119): versus runtime 71d4405d, KVM adds 16 data/24 unwind/24 relocation bytes;
+      AArch64 adds 2048 text/16 data/24 relocation bytes; ordinary object ownership adds
+      4 instructions. The unchanged ordinary local pair rises 93.1→150.1 instructions
+      versus pre-query prototype fd1fab7d. These are off-main experiment observations,
+      not regressions claimed against current main or criteria waived by smaller text.
+    - [x] PRV-03 ownership-table documentation is inapplicable without table adoption
+          (decision 0119 item 7). Current-main HTTP detach prose independently corrected:
+          head storage is in the request arena; body retention does not retain the head.
+- From phase 11b, The contract as accepted, across the simulator, uring and the native stack (GAP-28, GAP-30; decision 0119) (the owner, 2026-12-22):
+  - [ ] Design and implement independent mutable receive parts across required sources,
+    preserving strict zero inactive cost for plain leases. Reject only the tested
+    representation; immutable local_slice and borrowed WRITE spans do not satisfy it.
+    No new ownership/control representation is selected or proved by this verdict.
+- From phase 11b, The stream concept, io::reader, io::send_ring, and adapters to and from byte_stream in async-io, beside byte_stream (the owner, 2026-12-22):
+  - [ ] The default carry `io::reader` window is at most one source buffer:
+        `need()` and `until()` refuse more
+        with `invalid_argument`. The direction that arenas grow beyond their buffer
+        through the heap is not built into the reader.
+    - [x] A caller-supplied bounded append window (2026-12-19), compatible with
+      main's token/outcome contract. It retains storage across consume/take, joins
+      held remainders without an extra read, and bounds need/until by supplied
+      capacity. `async_io_test` passes 76 cases on GCC, Clang and ASan; simulation's
+      existing reader caller passes 20 cases on GCC and Clang. The async-io gate
+      passes all steps, including its five freestanding link probes. Closing
+      mutations: 87 built, 46 clean baseline oracles, 84 killed and three existing
+      expected survivors; all four new append mutants killed, none invalid.
+      No production image instantiates the reader; no opt-in image footprint claim.
+      No runtime members were added to the default carry reader.
+      - [ ] Optional direct `read_into` and automatic arena growth remain open;
+        caller-supplied bounded storage does not implement either.
+- From phase 11b, A native TCP read whose bytes went straight into the lease also takes those that reached the receive ring before it resumed, up to the lease's room (read_awaiter::await_resume, which IPv6 streams share) (the owner, 2026-12-22):
+  - [ ] What that saves is not measured: the reads and window updates per response,
+    and bulk receive, before and after.
+- From phase 11b, IPv6 on the hosted sockets (the owner, 2026-12-22):
+  - [ ] Multicast group joins and the hop limit on `udp6_socket` (the IPv4 socket's
+        `multicast_group` and `set_ttl`): no Linux composition needs them until a Linux
+        mDNS or DHCPv6 part.
+  - [ ] IPv6 socket and stream sources for a resolver (`udp6_socket_source`,
+        `tcp6_stream_source`), and a scope id for link-local peers.
+- From the whole-repository review (placed by the lead, 2026-12-23):
+  - [x] Closed without the change (the lead, 2026-12-23, on the PC's numbers below): the
+    executor reads the clock on every pass (WR-C10, S), and skipping the read only helps
+    a program with no timer armed, which hello-web never is; the alternative, keeping it
+    for a timer-free program, waits for one to exist. `fire_timers`
+    (`libraries/io/executor/include/vtr/exec/executor.hpp`) calls `now()` before it
+    looks at the timer heap. Skip the read when the heap is empty. The read is dearer on
+    Windows (13g's item on the Windows clock).
+    - [x] Built, measured and taken out (2026-12-23): it buys nothing in hello-web. An
+      idle pass with no timer armed goes from 46.1 to 12.1 instructions, one with a timer
+      from 50.1 to 52.1 (`insn.py`, linux-clang), and in hello-web's twin 3 of 387,351
+      passes had none armed (the NTP client's next poll is always one). It also adds 16
+      bytes to each image. On x86-64 the clock is one `rdtsc` and a scaling, which KVM
+      does not intercept, so no exit is saved (from the code, not measured). A program
+      with no timers at all would gain; close this, or keep it for one.
+  - [ ] The chargen bulk sender divides for each octet (WR-H12, S): `(line + column) %
+    95` in `fill` (`platforms/web-host/common/include/vtr/web_host/bulk.hpp`). Before
+    the next bulk measurement, give the sender a number of its own and write it a line
+    at a time, so that the sender is not what the measurement measures.
+  - [ ] The packet device takes one frame at a time (WR-I5, M): `try_transmit(lease)`
+    only (`libraries/io/async-io/include/vtr/io/concepts.hpp`). One notification for a
+    burst is 12k's item 4, driver part, with no new interface; header and payload in
+    separate buffers is the larger design left here, decided by a measurement of
+    hello-web's large answers.
+- From phase 11, The QUIC interop runner (decision 0221):
+  - [ ] Dropped by name, over a minute here against both peers: handshakeloss (quic-go
+        33.4 to 73.4 s, ngtcp2 59.5 to 69.1 s) and handshakecorruption (quic-go 46.9 to
+        86.1 s, ngtcp2 121.4 s and more). Claude's reading: they come back when a run
+        of each stays under the minute.
+- From phase 11b, Multishot accept (IORING_ACCEPT_MULTISHOT):
+  - [ ] No benchmark numbers for `multishot_listener` itself (the 20% per connection in
+        the uring README is the earlier probe's). Suggested: a `uring_bench` case of N
+        connect/accept/close rounds, plain `tcp_listener` against `multishot_listener`,
+        in a measurement window.
+
+### HTTP and routing (from phase 12h)
+
+- From phase 11, HTTP/1.1 pipelining and the shared send path:
+  - [ ] **Benchmark.** `http_pipeline_bench` (sequential; pipelined with one and with
+        eight coroutines; sends per request checked) and `http_bench` (server sends per
+        eight pipelined responses) landed (their numbers moved to 13k, 2026-12-14); open:
+        - [ ] contention, mixed streaming, bytes copied, executor hops and latency
+              percentiles are not yet benchmarked; a single-buffer configuration needs a
+              build option the client does not have (it always has two).
+
+        Sequential, single-buffer pipelined and double-buffer pipelined
+        configurations, measured at low load, under contention, and with mixed streaming:
+        - requests per second;
+        - sends per request;
+        - bytes copied;
+        - suspensions and executor hops;
+        - latency percentiles.
+
+        Numbers go in the `http` README. The note's "up to 2×" overlap is a bound to test,
+        not a claim.
+- From phase 11 (2026-12-17):
+  - [ ] Verification that single-protocol builds carry none of the other protocols.
+    - [x] HTTP/1.1 and HTTP/2: `http2_only_footprint`... (done: plan/done/phase-11-http2-http3.md)
+    - [ ] HTTP/3 and QUIC, when they exist. QUIC's half: `http_hello_no_quic_footprint` and
+          `http2_hello_no_quic_footprint`; check-deps forbids `http` and `http2` from
+          depending on `quic`.
+- From phase 12d (2026-12-17):
+  - [x] `web`'s routing as fast as hand-written dispatch (the owner, 2026-12-16): the
+        generated router takes 1.035 (Clang 20) and 1.026 (GCC 14) of the instructions of a
+        hand-written dispatcher of the same 14 routes with the same duties (README
+        "Benchmarks"; it took 1.07 and 1.08, and 1.25 against the bare twin), and an
+        `accepts` group rates the Accept field once per request; hello_web's images shrank.
+    - [x] The analysis: `plan/reviews/2026-12-16-web-routing-perf.md`, where the time goes
+          per request (callgrind, both compilers) and the changes ranked, each prototyped
+          in a scratch copy and measured; the items measured and not proposed are WRP-7.
+          Given the router's duties, the twin is already 1.03 (Clang) and 1.09 (GCC) of the
+          router in instructions; WRP-1 to 5 together take the router from 931 to 689
+          instructions a request (Clang) and 927 to 715 (GCC).
+      - [ ] Not measured (WRP-8):
+        - [x] hello_web's kvm-x86_64 and qemu-aarch64 images: with WRP-1 to 4, -655 B
+              (`.text` -752) and -396 B against main (`footprint.py diff --symbols`);
+              hello_minimal, which routes with no predicate, unchanged on both;
+        - [x] the query pass: `web_bench`'s `/search` requests (a `query_is` taking and
+              refusing), 1,180 and 929 instructions generated against 1,084 and 848 for the
+              twin with duties (Clang; GCC 1,126 / 888 against 1,061 / 869);
+        - [x] the Host predicate: `/admin` with a Host taking and refusing, 980 and 667
+              against 872 and 571 (Clang; GCC 912 / 651 against 807 / 579);
+        - [x] wall time on a quiet machine: Clang, under the lock at load 0.97 to 1.00
+              (2026-12-16), generated 107.8 ns a request against 98.9 for the twin with
+              duties (1.09) and 84.6 bare (1.27), in the README.
+          - [ ] GCC's wall time: linux-gcc is a debug preset, and the README's GCC
+                instruction counts come from a one-file `-O2` build that has no target;
+                an optimized GCC `web_bench` is needed first.
+    - [x] The changes the owner picks from it, with `web_bench` instruction numbers.
+          Picked (the owner, 2026-12-16): WRP-1 to WRP-4 and WRP-6, the goal being
+          compile-time routing that comes close to hand-written routing. Done when, against
+          WRP-6's twin with the same duties, the router is within a few percent of its
+          instructions on both compilers and hello_web's images do not grow.
+      - [x] WRP-1: an Accept value rates a negotiated group's types in one pass, once per
+            request (`match_accepts`; `match_accept` its one-type case, the error page's two
+            types one call, tchar a bit table). Instructions per request: Clang 1,064 to 922
+            (the twin with duties 994 to 853), GCC 1,032 to 934 (955 to 855); the Accept
+            requests 2,728 to 1,866 and 5,316 to 3,231 (Clang). hello_web -264 B on
+            kvm-x86_64 and -116 on qemu-aarch64; hello_minimal unchanged. Equal to main's
+            `match_accept` on two million random values (a scratch run), and to the
+            reference on 20,000 in `web_accept_reference_test`.
+      - [x] WRP-2: the router compares field names, a Content-Type's media type and a Host
+            against its constants a word at a time (`equals_lower`: the constant's words and
+            letter mask built while compiling; the predicates already refuse a capital in a
+            constant, and `lower_text` makes one a compile error). Instructions per request:
+            Clang 922 to 873 (the twin, given the same compare, 853 to 801), GCC 934 to 881
+            (855 to 803); a JSON POST 717 (Clang). With WRP-1, hello_web -400 B on
+            kvm-x86_64 and -228 on qemu-aarch64 against main; hello_minimal unchanged.
+      - [x] WRP-3: the matcher's and binder's fold lambdas are inlined where called
+            (`VTR_WEB_FOLD`, always_inline). Instructions per request: Clang 873 to 845, GCC
+            881 to 841 (the twin unchanged, 801 / 803). `compile_time.py` at 200 routes,
+            before and after (load 2 to 4): GCC 12.5 to 12.2 s, `.text` 104,884 to 98,338
+            B; Clang 14.5 to 13.7 s, 91,974 to 89,586 B. hello_web against main with WRP-1
+            and 2: -655 B on kvm-x86_64, -396 on qemu-aarch64; hello_minimal unchanged.
+      - [x] WRP-4: the prepared heads list the handlers' statuses first (`head_code_set`),
+            so `use_text_head` finds a 200 first. Instructions per request: Clang 845 to
+            829, GCC 841 to 824 (the twin 801 / 803: 1.035 and 1.026); `GET /` 423 against
+            387 (Clang). hello_web and hello_minimal unchanged by it on both images.
+        - [x] The order is guarded: `web_heads_test`'s "a plain table lists its handlers'
+              200 before the router's refusals" checks the first prepared head (a
+              constexpr value checked at run time, so the mutant builds), and the
+              reordering mutant is killed (`libraries/net/web/tests/mutations.json`).
+        - [ ] The forced-inline folds are guarded by nothing a behaviour test sees (an
+              instruction-count ratchet, `plan/tools.md`, would).
+      - [ ] WRP-5: a single-pass Accept scanner on top of `match_accepts`: -11 / -14 a
+            request, +555 / +198 bytes; for Accept-heavy tables only. Not picked (the owner,
+            2026-12-16): left open, to be reconsidered if a table where Accept negotiation
+            is the common path shows it in a measurement.
+      - [x] WRP-6: `web_bench` has a second hand-written twin with the router's duties (the
+            501, the '%' scan, a counter per refusal checked against the router's, a
+            prepared head for every status), and routes and requests for a `query_is`, a
+            `host` and a repeated Accept field (14 routes, 38 requests). Instructions per
+            request: Clang 1,064 against 994 (1.07; the bare twin 859, 1.24), GCC 1,032
+            against 955 (1.08; bare 824, 1.25).
+- From phase 12d, the routing core (L), after 13h's caller-specified arenas:
+  - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
+    `web_bench`: 1.25 times its time on both compilers (provisional, load 9), 1.16
+    times its instructions, and 1.9 (Clang) to 2.8 (GCC) times its code. The README
+    says where it goes: the generic field pass with repeat tracking, split-Accept
+    reading, the '%' scan, `Allow` built in the arena (a quarter of the gap), the
+    counters, one function per node. Next, in this order (the router self-review):
+    `Allow` strings for each trie leaf's method set as constants (about a quarter of
+    the instruction gap, and no arena on a 405), a `switch` on field-name length with
+    repeats tracked only for Accept, then one `take` per handler signature (the most
+    bytes, but it may add an indirect call: measure it last); or give the twin the
+    same duties and compare again. Instruction counts by callgrind give ratios a busy
+    machine cannot spoil.
+    - [x] `Allow` strings for each trie leaf's method set as constants
+          (`detail/allow.hpp`); a table where one path can reach two leaves still builds
+          their union in the arena. Callgrind: Clang 953 to 928 instructions per request
+          (1.25 to 1.22 times the twin's), GCC 967 to 944; hello_minimal on kvm-x86_64
+          415 bytes smaller (`write_allow` no longer linked).
+    - [x] Its wall time on a quiet machine (`web_bench`, both dispatchers, before and
+          after), for the README's provisional table. Measured by the lead in a quiet
+          window (load 0.96): generated 121.8 to 117.8 ns per request, hand-written 92.6
+          to 91.1 (ratio 1.32 to 1.29); the README's Benchmarks.
+    - Overlap (the cohesion review, 2026-12-17): "`web`'s routing as fast as
+      hand-written dispatch" above took the router to 1.035 (Clang) and 1.026 (GCC) of
+      the twin with the same duties, which this item's "give the twin the same duties
+      and compare again" names as its alternative. What is left here is the gap to the
+      bare twin and the code-size ratio; settle that, then tick this item or reword it.
+- From phase 12d, web: the high-level framework (routing, middleware, service lifecycle):
+  - [ ] Responses use prepared heads (the owner, 2026-12-15; decisions 0028 and 0048). Today
+        neither `web` nor the web-host sets a prepared set, so every head is built per
+        request (status digits by a `% 10` loop, the reason phrase looked up, `Server` and
+        `Content-Type` written field by field), on HTTP/1.1 and HTTP/2 alike. The route
+        table is a type and each handler's result type lists every outcome, so the heads
+        are known at compile time:
+    - [x] per (handler, outcome), a `constexpr` `http::prepare_response` image (status
+          line, `Content-Type`, `Server` when the name is a constant, the host's always
+          fields) and its `http2::prepare_response` HPACK image, one shared image per
+          distinct (status, content type, fields) across the table: the router prepares
+          one text head (status line and the default `Content-Type`) per status its
+          routes declare (`web/detail/heads.hpp`), lists them as `prepared_heads`, and
+          HTTP/2 sends a listed head as its HPACK image (`http2::head_pairs`);
+          `web_heads_test`, `web_serve_test`, `web_h2_test`, `http_heads_test`,
+          `http2_heads_test`.
+      - [ ] `Server` and the host's always fields stay run-time fields: the server name
+            is a run-time config string and always_fields a run-time view; a head with
+            them needs the name as a type (a host template parameter).
+      - [ ] a body type's own `Content-Type` (web-json's `application/json`, a
+            `body_writer` specialization) and a handler that binds the response get no
+            prepared head: their heads would come from the body type (web-json is
+            another worker's component).
+      - [ ] hello_minimal grows by 677 bytes on kvm-x86_64 (`.rodata` +448: six
+            HTTP/1.1 images; `.data` +144: the head table; `.text` +96 net:
+            `use_text_head`), which the brief asked not to happen: a program without
+            HTTP/2 still pays for the HTTP/1.1 images it now sends. Smaller: drop the
+            refusal heads, or keep the images and not the table.
+    - [x] at run time only what varies: `Date` (formatted once a second and shared),
+          `Content-Length` (through `charconv`), per-request fields such as
+          `Retry-After`, and the body; the built-in refusals (400, 404, 405 with `Allow`
+          for the path's routes, 406, 415, 501) prepared the same way: the router's
+          400, 404, 405, 413, 415, 500 and 501, each predicate's failure status (406
+          for `accepts`) and its OPTIONS 200 use their heads; `Allow` and `Retry-After`
+          stay added fields; http's run-time head now writes `Content-Type` before
+          `Server`, so a prepared head is the same bytes.
+      - [ ] `Date` is still formatted per response (`http::date_field`), not once a
+            second and shared.
+    - [ ] evidence: `http_bench`/`web` benchmark requests per second and bytes written
+          per head before and after, on a quiet machine; `footprint.py diff --symbols` on
+          hello_web and hello_web_https (the read-only images against the head-building
+          code removed); the twin and curl tests unchanged byte for byte on the wire;
+      - [x] `footprint.py diff --symbols --base main` on kvm-x86_64: hello_web (which is
+            the HTTPS and HTTP/2 image) +2951 bytes (`.rodata` +3168: ten HTTP/1.1 and
+            ten HPACK images and the pair table; `.text` +1408: the router's `invoke`
+            inlined twice, +842, and HTTP/2's lookup in `write_head`, +329), no
+            head-building code removed (the run-time path stays for the heads not
+            prepared); hello_minimal +677 (the gap above). The twin (60 cases) and
+            `hello_web_linux` pass unchanged; the HTTP/1.1 wire order of `Server` and
+            `Content-Type` changed (`Content-Type` first), which neither checks.
+      - [x] prepared heads: http_bench before/after on a quiet machine, under the lock
+            (`http_bench` "minimal GET, keep-alive, prepared head" against "minimal GET,
+            keep-alive"; the lock did not grant at load about 11 while two workers
+            built, and the run was stopped). Measured by the lead in a quiet window (load
+            0.97 to 1.34, `collect.py --ab`, Clang 20): minimal GET keep-alive 471.9 ns
+            before the change and 474.9 after with a run-time head, 445.5 with the
+            prepared head (6.2% less per request); the other rows within 2%. In the http
+            README's Benchmarks.
+    - [x] after HTTPS and HTTP/2 are in hello.cpp (12g (f)), since it changes the same
+          server paths.
+- From phase 11b, A parse library (libraries/core/parse: kernel helpers, the seam iterator, run_segments, check_splits) with the HTTP/1.1 request head as a kernel (http::request_parser, beside head_parser; no coroutine kernel, as the owner decided) (the owner, 2026-12-22):
+  - [ ] Split at every offset, the kernel takes more instructions than `head_parser`
+        split the same way: 6,039.7 against 5,828.8 a head (+3.6%, `insn.py`, the mean
+        over the 457 offsets of `http_bench`'s 456-byte head), though 4.0% less time
+        (672.5 against 700.6 ns); whole it is 5,620.3 against 5,713.3 (-1.6%), 574.8
+        against 634.2 ns.
+  - [x] A kernel of any lookahead reads an input the same at every cut (`parse_cuts_test`,
+        `parse_seam_fuzz`). With more than two bytes it panicked at some cuts, found while
+        its guide was written. No kernel in the tree could reach that: `http`'s waits only
+        at a CR or a version, and takes no span from there (5.0 million runs over 32,767
+        short heads, every two cuts near the end and one byte at a time, before and after
+        the fix). Instructions on the pointer path are unchanged (`insn.py`, Clang 20).
+- From phase 11, Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept):
+  - [ ] QPACK images, with HTTP/3.
+- From phase 11, HTTP/3 with QPACK:
+  - [ ] QPACK images with HTTP/3 (the prepared-header item above).
+
+### Benchmarks carried from 13k (from phase 12h)
+
+- From phase 13k, Benchmark numbers for the phase 9 paths, on a quiet machine:
+  - [ ] `tcp_bench`'s segment rows are 12 to 23% slower than the quiet run of
+        2026-12-10 (747 against 605 ns end to end) while its congestion-control rows
+        are unchanged: find what grew on the segment path.
+  - [ ] `try_push_with` (`vtr/sync/rings.hpp`) has no benchmark case: `sync_bench`
+        times push and drain, not it.
+- From phase 13k, The parse regression recovered:
+  - [ ] The round trips are still 5 to 29% slower than before both arenas (a
+        minimal GET 3,352 instructions against 2,748, 477 ns against 383): the
+        request's arena acquired, the head copied into it and the arena given back,
+        238 instructions at d5389ca0, and 295 more from the commits after it (the
+        handler boundary, awaited and pulling handlers, prepared heads). Find which
+        of the later commits cost what, and recover what a request that uses none of
+        them pays.
+- From phase 12i, From the whole-repository review (placed by the lead, 2026-12-23):
+  - [ ] JSON strings are read by the octet and keys one by one (WR-A3, S): `read_string`
+        (`libraries/formats/json/include/vtr/json/detail/reader_impl.hpp`) tests each
+        octet four times. Phase 12k left it out because these files change here first.
+  - [ ] Live events are written in pieces, one awaited write a piece (WR-N14, S). Phase 12k
+        left it out because this phase changes the file.
 
 ## Findings that other phases already have
 

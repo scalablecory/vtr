@@ -1,5 +1,8 @@
 # Phase 13d: Contour audio, from the ad-hoc branch to a measured product
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 From the ad-hoc branch `research/smartvektor-patents` (merged 2026-12-12, f7be1444;
 plan document [`plan/adhoc/smartvektor-patents.md`](adhoc/smartvektor-patents.md), its
 close-out and self-review beside it). Placed by Claude under the delegation, 2026-12-12.
@@ -155,7 +158,6 @@ The order is the close-out's ("Limitations and recommended order of further work
   - [ ] Find a visitor's level as fast as before: a 60 s file takes 0.43 s, against 0.22 s
         without the movement. Not tried: the song cut into pieces for more workers.
   - [x] `moving` is measured (`contour_bench`; the README's Benchmarks, 2026-12-26).
-  - [ ] The owner hears the library's own version on the website's page.
   - [x] In `contour-windows`: `contour movement hits`, `rings`, `still` or a number, with
         the room that the setting needs, and no turn of a knob brings a tone over full
         scale. In the test machine it is heard as computed, kept over restarts, turned
@@ -165,7 +167,6 @@ The order is the close-out's ("Limitations and recommended order of further work
               The README has the rest.
         - [ ] Still costs 1.3 µs (14 %) at 48 kHz over the effect without the knob, and
               5.1 µs (13 %) at 192 kHz.
-        - [ ] Nobody has heard it through Windows.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live
       transitions against the acceptance experiments of
       `research/projects/smartvektor/beyond-patents.md`. Playback-specific
@@ -212,7 +213,6 @@ The order is the close-out's ("Limitations and recommended order of further work
                 "Evidence").
           - [ ] In that hour 11 of 330 pieces of ten seconds were up to 3.6 dB off. A busy
                 host can do that; an hour on a quiet one would show it.
-    - [ ] The owner has not heard the library's own yellow, orange and red.
     - [ ] The phase and a gain that follows the level were never measured on the unit; the
           next item has it.
   - [ ] Measure the owner's own ZOs. The owner (2026-12-25): "i still have my ZO devices
@@ -423,7 +423,6 @@ the owner.
                   trusted.
       - [x] The limiter: none of ours. Windows takes away what is over full scale, and a
             steady tone stays clean (decision 0254 item 10).
-      - [ ] How Windows' limiter treats music with loud bass, by listening.
 - [x] Tests that need no installed driver: `testing::engine`, which loads the DLL
       and calls it as the audio engine does (formats asked and refused, lock, blocks of
       every size, silence, settings changed between blocks, unlock, release in any order),
@@ -453,9 +452,6 @@ the owner.
 - [ ] What is left before the owner could install it on their own PC, in this order
       (Claude's list, 2026-12-26). A "round" is one run of the test machine, 75 minutes
       without the hour of sound.
-      - [ ] **1. What they listen on.** One question. Bluetooth is refused today, and an
-            HDMI output is not tried. Everything below is for a sound card or a USB
-            device.
       - [ ] **2. A look at their PC that changes nothing:** `contour status` there, which
             only reads. It says whether their card can have it, and beside which effects
             of its maker. A minute, and their word, since no program of ours has run
@@ -476,10 +472,6 @@ the owner.
       - [ ] **6. How soft it gets.** The voices are 8.6 dB softer at the start and up to
             19.5 dB with everything turned up. Whoever installs it hears that first. See
             the next item.
-      - [ ] **7. The first installation on a real card,** with the owner beside it:
-            install, listen, restart, remove, look. All sound stops for some seconds,
-            twice. Half an hour of theirs. A real card, sleep, and a screen that takes its
-            sound along cannot be tried anywhere else.
       - [ ] Not needed for that: a window with knobs (a program of its own), a signature
             by Microsoft (only for giving it to others), protected films, which are tried
             there in a minute.
@@ -515,8 +507,6 @@ the owner.
         steady level too. Against the gain and the enhancer alone, which have no such
         stage, the effect took 1.3 µs more before it and 1.3 with it at 48 kHz, and 5.1
         and 5.5 of 40 at 192 kHz (two windows, a day apart).
-      - [ ] The owner listens to the loud level through Windows' own limiter, or its words
-        `steady` and `loud` change.
       - [ ] The tighter room for the movement, 16.2 and 17.3 dB at `orange` (decision 0264
         item 8): waits for the owner. The other places of the knobs are to be measured.
 
@@ -543,3 +533,22 @@ at a candidate with its measurements ready. They are M18's, like the rest of thi
         - default changes, made on the artifacts and the owner's preference;
         - the first EQ profile's sound choice;
         - F2 and F4: the owner's listening before the two-control default is frozen.
+- From phase 13d, A cooler bass boost, without texture (the owner, the same day: "how to make an even cooller bass boost?"):
+  - [ ] The owner hears the library's own version on the website's page.
+- From phase 13d, In contour-windows:
+  - [ ] Nobody has heard it through Windows.
+- From phase 13d, Contour is as strong as the ZO in the library, contour_wav and contour-windows (decision 0260):
+  - [ ] The owner has not heard the library's own yellow, orange and red.
+- From phase 13d, The knobs: bass, treble and hold in decibels, kept in the CAPX property store, so that they last over a restart, and turned while music plays without a click, by the chain's own ramps:
+  - [ ] How Windows' limiter treats music with loud bass, by listening.
+- From phase 13d, What is left before the owner could install it on their own PC, in this order (Claude's list, 2026-12-26):
+  - [ ] **1. What they listen on.** One question. Bluetooth is refused today, and an
+        HDMI output is not tried. Everything below is for a sound card or a USB
+        device.
+  - [ ] **7. The first installation on a real card,** with the owner beside it:
+        install, listen, restart, remove, look. All sound stops for some seconds,
+        twice. Half an hour of theirs. A real card, sleep, and a screen that takes its
+        sound along cannot be tried anywhere else.
+- From phase 13d, That the effect learns how much room the music really needs:
+  - [ ] The owner listens to the loud level through Windows' own limiter, or its words
+    `steady` and `loud` change.

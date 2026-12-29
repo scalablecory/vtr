@@ -221,11 +221,11 @@ class Databases:
             self.lock.close()
             self.lock = None
 
-    def for_a_server(self):
+    def for_a_server(self, postgres=None, memcached=None):
         """How each server of the shop is told where they are (contract.md, "How a server
-        starts")."""
-        return ['--postgres', '127.0.0.1:%d' % self.postgres,
-                '--memcached', '127.0.0.1:%d' % self.memcached]
+        starts"). The arguments are other ports, of relays in front of them."""
+        return ['--postgres', '127.0.0.1:%d' % (postgres or self.postgres),
+                '--memcached', '127.0.0.1:%d' % (memcached or self.memcached)]
 
 
 def main():

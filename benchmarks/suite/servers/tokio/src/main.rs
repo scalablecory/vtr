@@ -1,0 +1,112 @@
+//! The shop of benchmarks/suite/contract.md on Tokio: axum on hyper, tokio-postgres,
+//! memcache-async, rustls, and quinn with h3.
+
+mod cache;
+mod calls;
+mod error;
+mod http3;
+mod models;
+mod passwords;
+mod serve;
+mod sessions;
+mod store;
+
+use std::{error::Error, net::SocketAddr, path::PathBuf};
+
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    routing::{get, post},
+};
+use clap::Parser;
+
+use crate::{cache::Cache, error::Failure, passwords::Passwords, store::Store};
+
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+const LARGEST_BODY: usize = 16 * 1024;
+
+#[derive(Parser)]
+struct Options {
+    /// HTTP/1.1
+    #[arg(long)]
+    listen: SocketAddr,
+    /// HTTP/2 without TLS, from clients that know that it is there
+    #[arg(long)]
+    listen_h2c: Option<SocketAddr>,
+    /// HTTP/1.1 and HTTP/2 by TLS, and HTTP/3 at the UDP port of the same number
+    #[arg(long, requires_all = ["certificate", "key"])]
+    listen_tls: Option<SocketAddr>,
+    /// PEM
+    #[arg(long)]
+    certificate: Option<PathBuf>,
+    /// PEM
+    #[arg(long)]
+    key: Option<PathBuf>,
+    #[arg(long)]
+    postgres: SocketAddr,
+    #[arg(long)]
+    memcached: SocketAddr,
+    /// The most connections to PostgreSQL
+    #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u16).range(2..))]
+    connections: u16,
+}
+
+pub struct Shop {
+    store: Store,
+    cache: Cache,
+    passwords: Passwords,
+}
+
+/// It lives as long as the program, so no request counts references to it.
+pub type AppState = &'static Shop;
+
+fn router(shop: AppState) -> Router {
+    Router::new()
+        .route("/login", post(calls::login))
+        .route("/logout", post(calls::logout))
+        .route("/me", get(calls::me))
+        .route("/products", get(calls::products))
+        .route("/products/{id}", get(calls::product))
+        .route("/orders", get(calls::orders).post(calls::place_order))
+        .route("/orders/{id}", get(calls::order))
+        .route("/counters", get(calls::counters))
+        .fallback(async || Failure::NotFound)
+        .layer(DefaultBodyLimit::max(LARGEST_BODY))
+        .with_state(shop)
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .init();
+    let options = Options::parse();
+
+    // Each connection is a file, and the usual limit of 1,024 is meant for programs that use
+    // select().
+    #[cfg(unix)]
+    rlimit::increase_nofile_limit(u64::MAX)?;
+
+    let shop: AppState = Box::leak(Box::new(Shop {
+        store: Store::new(options.postgres, options.connections.into()).await?,
+        cache: Cache::new(options.memcached)?,
+        passwords: Passwords::new()?,
+    }));
+    let server = serve::Server::new(router(shop));
+
+    server.http1(options.listen).await?;
+    if let Some(address) = options.listen_h2c {
+        server.h2c(address).await?;
+    }
+    if let (Some(address), Some(certificate), Some(key)) =
+        (options.listen_tls, options.certificate, options.key)
+    {
+        server.tls(address, &certificate, &key).await?;
+    }
+
+    serve::told_to_stop().await?;
+    server.stop().await;
+    Ok(())
+}

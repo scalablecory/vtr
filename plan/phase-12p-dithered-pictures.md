@@ -1,4 +1,7 @@
-# Phase 12p: Dithered pictures (M18)
+# Phase 12p: Dithered pictures
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Added on 2026-12-24 at the owner's request, for research and a plan only ("I don't want
 you to start making this"):

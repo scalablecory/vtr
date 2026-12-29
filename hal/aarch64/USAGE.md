@@ -140,7 +140,7 @@ line is the data, and x30, among the registers, is where the jump came from.
 The same file is for QEMU's `virt`, the Raspberry Pis 3, Zero 2 W and 4 and the ZCU102,
 since it reads from the board's device tree what is there. For a Raspberry Pi 3 it is
 `kernel8.img` on the SD card; [the check sheet for the first run on a real
-one](../../plan/phase-13k-hardware-ready.md) has the other files, `config.txt` and the
+one](../../plan/phase-15d-rpi-3b.md) has the other files, `config.txt` and the
 wires of the serial port, all of it untried.
 
 ### If your board has no platform yet

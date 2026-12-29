@@ -13,11 +13,11 @@ See [its bring-up on hardware](../../plan/phase-15c-esp32.md), [what the levels 
 
 | Function | Level | Component | Evidence | Left to do |
 |---|---|---|---|---|
-| Start and CPU (RV32IMC, no atomics) | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 22. ESP32 |
-| Clock and timer (SYSTIMER) | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 22. ESP32 |
-| Interrupt matrix | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 22. ESP32 |
-| Serial console | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 22. ESP32 |
-| GPIO pins | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 22. ESP32 |
+| Start and CPU (RV32IMC, no atomics) | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 22. ESP32 |
+| Clock and timer (SYSTIMER) | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 22. ESP32 |
+| Interrupt matrix | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 22. ESP32 |
+| Serial console | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 22. ESP32 |
+| GPIO pins | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 22. ESP32 |
 | Wi-Fi and Bluetooth | **unstarted** | - | In no plan item | - |
 | Flash storage | **unstarted** | - | In no plan item | - |
 

@@ -1,5 +1,8 @@
 # Phase 12f: proxies and connection factories
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 Added on 2026-12-14 by the owner: HTTP proxies and SOCKS proxies that implement streams,
 and one connection factory concept, so that a direct TCP connect and a connect through a
 SOCKS proxy (which itself connects to the proxy with the TCP factory) are used through
