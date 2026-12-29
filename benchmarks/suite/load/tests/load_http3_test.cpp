@@ -277,28 +277,54 @@ TEST_CASE("load: what else may be in an answer of HTTP/3 changes nothing") {
 TEST_CASE("load: a server that breaks the rules of HTTP/3 loses its connection, and is no answer") {
   const std::string data = h3_frame(http3::frame_type::data, "hello");
   const std::string head = h3_frame(http3::frame_type::headers, h3_section({{":status", "200"}}));
-  const std::array<std::string, 4> bad{
-      data,                                                             // content before a head
-      h3_frame(http3::frame_type::settings, "") + head,                 // of the control stream
-      h3_frame(http3::frame_type::headers, h3_section({{"a", "b"}})),   // no status
-      h3_frame(http3::frame_type::headers, std::string("\xff\xff", 2)), // no field section
+  const auto fields = [](const load::testing::h3_fields& all) {
+    return h3_frame(http3::frame_type::headers, h3_section(all));
   };
-  for (const std::string& each : bad) {
+  struct wrong {
+    std::string raw;
+    h3 told; // no_error: the stream alone is given up
+  };
+  const std::vector<wrong> bad{
+      {data, h3::frame_unexpected},            // content before a head
+      {settings + head, h3::frame_unexpected}, // of the control stream
+      {head + data + fields({{"a", "b"}}) + data, h3::frame_unexpected},
+      {head + h3_frame(http3::frame_type::push_promise, "\x01"), h3::id_error},
+      {h3_frame(http3::frame_type::headers, std::string("\xff\xff", 2)),
+       h3::qpack_decompression_failed},
+      {head + data.substr(0, 4), h3::frame_error}, // cut off in a frame
+      {fields({{"a", "b"}}), h3::no_error},        // no status
+      {fields({{":status", "200"}, {":status", "200"}}) + data, h3::no_error},
+      // "A: b", by hand: the encoder makes every name lower case (RFC 9204 4.5.6).
+      {h3_frame(http3::frame_type::headers, std::string("\0\0\xd9\x21\x41\x01\x62", 7)) + data,
+       h3::no_error},
+      {fields({{":status", "200"}, {"content-length", "4"}}) + data, h3::no_error},
+      {fields({{":status", "200"}, {"long", std::string(17'000, 'x')}}) + data, h3::no_error},
+      {"", h3::no_error},
+  };
+  for (const auto& [raw, code] : bad) {
     http3_behaviour how;
     how.answer = [&](std::uint64_t) {
       http3_reply out;
-      out.raw = each;
+      out.raw = raw;
+      out.empty = raw.empty();
       return out;
     };
     load::part what = a_part();
     what.settles = {};
-    what.measured = 1_s;
+    what.measured = 300_ms;
     http3_served seen;
     const load::tally told = run(what, how, seen);
     CHECK_EQ(told.right, 0u);
     CHECK(told.asked > 0);
     CHECK_EQ(ends_of(told), told.asked);
-    CHECK(seen.connections < 1100); // no spin
+    CHECK_EQ(seen.last_code, http3::code(code));
+    if (code == h3::no_error) {
+      CHECK_EQ(seen.connections, 1u);
+      CHECK_EQ(told.cut_off, told.asked);
+    } else {
+      CHECK_EQ(told.lost, told.asked);
+      CHECK(seen.connections < 30); // the pauses grow
+    }
   }
 }
 
@@ -309,7 +335,7 @@ TEST_CASE("load: a control stream of HTTP/3 that begins wrongly, or ends, ends t
     how.others = std::move(others);
     load::part what = a_part();
     what.settles = {};
-    what.measured = 1_s;
+    what.measured = 300_ms;
     http3_served seen;
     const load::tally told = run(what, how, seen);
     CHECK_EQ(ends_of(told), told.asked);
@@ -323,6 +349,48 @@ TEST_CASE("load: a control stream of HTTP/3 that begins wrongly, or ends, ends t
            http3::code(h3::stream_creation_error));
   // A push, which nobody asked for.
   CHECK_EQ(code_after(settings, {std::string("\x01\x00", 2)}), http3::code(h3::id_error));
+
+  const std::string control = std::string(1, '\0') + settings;
+  load::http3_server_streams theirs;
+  CHECK(theirs.feed(3, std::as_bytes(std::span(control))) == h3::no_error);
+  CHECK(theirs.feed(7, std::as_bytes(std::span("\x21", 1))) == h3::no_error);
+  CHECK(theirs.ended(7) == h3::no_error);
+  CHECK(theirs.ended(3) == h3::closed_critical_stream);
+}
+
+TEST_CASE("load: a head of HTTP/3 that comes in several datagrams is read as one") {
+  http3_behaviour how;
+  how.answer = [](std::uint64_t) {
+    http3_reply out;
+    out.raw = h3_frame(http3::frame_type::headers,
+                       h3_section({{":status", "200"}, {"long", std::string(5'000, 'x')}})) +
+              h3_frame(http3::frame_type::data, "hello");
+    return out;
+  };
+  http3_served seen;
+  const load::tally told = run(a_part(), how, seen);
+  CHECK(told.asked > 100);
+  CHECK_EQ(told.right, told.asked);
+}
+
+TEST_CASE("load: a connection of HTTP/3 goes on after more content than its first window has") {
+  const load::right_answer page{.status = 200, .content = std::string(300'000, 'z')};
+  load::part what = a_part();
+  what.right = &page;
+  what.at_once = 3;
+  http3_behaviour how;
+  how.answer = [&](std::uint64_t) {
+    http3_reply out;
+    out.content = page.content;
+    return out;
+  };
+  http3_served seen;
+  what.settles = {};
+  what.measured = 200_ms;
+  const load::tally told = run(what, how, seen);
+  CHECK_EQ(seen.connections, 1u);
+  CHECK(told.right > 10); // 3 MB: the window for the whole connection is under 1 MB
+  CHECK_EQ(told.right, told.asked);
 }
 
 TEST_CASE("load: a server without room for a connection is told by its own word, and none waits") {

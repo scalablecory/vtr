@@ -67,7 +67,8 @@ inline std::string h3_answer(const std::string& status, const std::string& conte
 
 // One answer.
 struct http3_reply : stream_answer {
-  std::string raw; // in place of its status and content: all that comes on its stream
+  std::string raw;    // in place of its status and content: all that comes on its stream
+  bool empty = false; // nothing comes there but the end
 };
 
 // What the server does.
@@ -279,7 +280,8 @@ private:
     if (what.reset)
       (void)one.reset_stream(stream, vtr::http3::code(vtr::http3::error_code::internal_error));
     else
-      its.says[stream] = {what.raw.empty() ? h3_answer(what.status, what.content) : what.raw, true};
+      its.says[stream] = {
+          what.raw.empty() && !what.empty ? h3_answer(what.status, what.content) : what.raw, true};
     driver_.wake(one);
   }
 

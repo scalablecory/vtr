@@ -1,7 +1,8 @@
 # load: how many requests a second a web server answers, and how long they take
 
-One program that puts a load on any server of HTTP/1.1 or HTTP/2 and measures it (phase
-12r, decision 0285). It is a part of the benchmark suite and works without the rest of it.
+One program that puts a load on any server of HTTP/1.1, HTTP/2 or HTTP/3 and measures it
+(phase 12r, decision 0285). It is a part of the benchmark suite and works without the rest
+of it.
 
 ```sh
 tools/check.py build -p linux-clang load
@@ -23,10 +24,12 @@ runs on Linux.
 | HTTP/1.1 by TLS 1.3 | an `https://` address |
 | HTTP/2 by TLS 1.3 | an `https://` address and `--http2` |
 | HTTP/2 without TLS (h2c) | an `http://` address and `--http2`; the server has to expect HTTP/2 there from the first byte |
+| HTTP/3 (QUIC) | an `https://` address and `--http3` |
 
 The report names the protocol. The program never takes another one than you asked for: a
-server that does not speak it is told as that. Beside the tests, the first three have run
-against ASP.NET Core, and both forms of HTTP/2 against a server on Tokio.
+server that does not speak it is told as that. Beside the tests, all but h2c have run
+against ASP.NET Core, both forms of HTTP/2 against a server on Tokio, and HTTP/3 against
+vtr's own server.
 
 By TLS the program offers one cipher and one key exchange, `TLS_AES_128_GCM_SHA256` and
 X25519, so that every server has the same work; the report names them. A server that has
@@ -36,8 +39,8 @@ been told to take others alone refuses the connection.
 |---|---|---|
 | `--connections N` | connections to the server | 64 |
 | `--addresses N` | the connections go to N addresses in turn, 127.0.0.1 and those after it, on each of which the server listens | 1 |
-| `--http2` | the requests go by HTTP/2 | HTTP/1.1 |
-| `--at-once N` | requests under way on each connection: streams of HTTP/2, at most 100, or a pipeline with HTTP/1.1, whose answers come in order | 1 |
+| `--http2`, `--http3` | the requests go by HTTP/2, or by HTTP/3 | HTTP/1.1 |
+| `--at-once N` | requests under way on each connection: streams of HTTP/2 or HTTP/3, at most 100, or a pipeline with HTTP/1.1, whose answers come in order | 1 |
 | `--rate N` | requests a second | as many as are answered |
 | `--server-cpu N` | the rate at which the server uses N percent of its processors; `25,50,75` for each | not looked for |
 | `--server-processors N` | the server was given N processors: a share is of these | those that it may run on |
@@ -88,6 +91,10 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   when that is what you want to know.
 - **Connections that never had an answer** while others did have a line: the server takes
   no more at a time, and `--connections` with the number in the line would do.
+- **A server that takes no connection** has a line with how often, and why the last time.
+  A server of HTTP/3 without room says `CONNECTION_REFUSED`.
+- **With HTTP/3 lost datagrams cost time**, and no request. A server that reads too slowly
+  loses them on one computer too, since the system keeps only so many for it.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
   one with another content, but not where the page changes by itself.
 - **A server of HTTP/2 says how many requests it takes at once** on a connection,
@@ -156,8 +163,8 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
 The server and the program share one computer, so they take processors from each other. A
 result says nothing about a server that has a computer of its own.
 
-Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HTTP/1.1 and
-`load_http2_fuzz` for HTTP/2.
+Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HTTP/1.1,
+`load_http2_fuzz` for HTTP/2 and `load_http3_fuzz` for HTTP/3.
 
 ## Files
 
@@ -168,8 +175,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `worker.hpp`: one thread's run, over a plain or a secure network and by either protocol.
 - `link.hpp`: one of its connections, made anew when it ends, and the requests on it.
 - `target.hpp`: the page that is asked for, and by which protocol.
-- `http1.hpp`, `http2.hpp`: what one connection says and hears; the first one describes
-  the interface of both.
+- `http1.hpp`, `http2.hpp`, `http3.hpp`: what one connection says and hears; the first one
+  describes the interface of all.
+- `http3_reader.hpp`: what a server says on the streams of HTTP/3.
+- `quic_way.hpp`: connections by QUIC, each with a socket of its own.
 - `answers.hpp`: judges an answer, and reads those of HTTP/1.1.
 - `schedule.hpp`: the moments of a set rate.
 - `arrivals.hpp`: the line of due requests from which all threads take.
@@ -180,11 +189,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   listens on the port with its children, and what they compute.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time.
-- `tests/`: `stub_server.hpp` and `stub_http2.hpp` are servers on a made-up network and
-  `plain_server.cpp` one on the system's sockets, all with a set delay. `running.py`
-  starts the last one and the program.
-- `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`: what a server says is judged the same in
-  one piece and in three.
+- `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
+  made-up network and `plain_server.cpp` one on the system's sockets, all with a set
+  delay. `running.py` starts the last one and the program.
+- `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`, `fuzz/http3_fuzz.cpp`: what a server
+  says is judged the same in one piece and in three.
 
 ## Verification
 
@@ -200,9 +209,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   also one that falls, with resets, and with ends, gentle and by an error; by TLS and
   without, and servers that do not speak it.
-- `load_http3_test` (16 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
-  slow answers, a stream limit, resets, ends with GOAWAY, with an error and without a word,
-  lost datagrams, broken rules, a server without room, a quiet connection, the first look.
+- `load_http3_test` (18 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
+  slow answers, a stream limit, resets, ends with GOAWAY, with an error and without a
+  word, lost datagrams, broken rules, a server without room, a quiet connection, the first
+  look.
 - `load_words_test` (35 cases): what is typed, the first look, and every line of the
   report.
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,

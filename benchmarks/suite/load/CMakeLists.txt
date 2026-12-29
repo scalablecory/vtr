@@ -26,6 +26,8 @@ vtr_fuzz(NAME load_answers_fuzz SOURCES fuzz/answers_fuzz.cpp DEPS http arena
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME load_http2_fuzz SOURCES fuzz/http2_fuzz.cpp DEPS http http2 arena
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http2_corpus)
+vtr_fuzz(NAME load_http3_fuzz SOURCES fuzz/http3_fuzz.cpp DEPS http http3 qpack quic arena
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_corpus)
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
 vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp options.cpp report.cpp secure.cpp
