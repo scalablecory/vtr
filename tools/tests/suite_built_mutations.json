@@ -1,0 +1,8 @@
+[
+ {"file": "benchmarks/suite/built.py", "from": "    if noted['sources'] == sources(noted['server'], servers):", "to": "    if noted['sources'] or sources(noted['server'], servers):", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_built.py", "why": "a server with a planted fault is taken for the server"},
+ {"file": "benchmarks/suite/built.py", "from": "        return 'nothing says from which sources %s was built' % program", "to": "        return None", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_built.py", "why": "a program that nobody knows is taken"},
+ {"file": "benchmarks/suite/built.py", "from": "    files = [os.path.join(servers, 'build.py')]", "to": "    files = []", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_built.py", "why": "a build with other options passes for the same"},
+ {"file": "benchmarks/suite/built.py", "from": "        whole.update(b'%s\\0%d\\0' % (os.path.relpath(name, servers).encode(), len(content)))\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_built.py", "why": "a renamed or empty new file is not seen"},
+ {"file": "benchmarks/suite/built.py", "from": "    for name in (program + '.sources', program):", "to": "    for name in (program,):", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_built.py", "why": "the note of an older build stays when a build fails"},
+ {"file": "benchmarks/suite/conformance.py", "from": "    if not unknown and (why := built.why_not(command[0])):", "to": "    if unknown and (why := built.why_not(command[0])):", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_built.py", "why": "conformance.py tests a server that was left behind"}
+]

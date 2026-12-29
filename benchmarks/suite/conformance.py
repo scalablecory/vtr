@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Whether a server of the shop does what contract.md says. One that does not is not measured.
 
-  conformance.py [--part shop|techempower] [--over WAY,..] [--only TEXT] SERVER [ARG...]
+  conformance.py [--part shop|techempower] [--over WAY,..] [--only TEXT]
+                 [--built-elsewhere] SERVER [ARG...]
 
 Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
 names, asks every call, and stops all three. What an answer has to be comes from the database, by
@@ -10,11 +11,18 @@ has two parts, the shop and TechEmpower's tests (techempower.md), and --part ask
 --without /cached-queries,/fortunes, or one of them, is for a server that does not have them yet:
 the result says so, and the exit status is 3.
 
+A program that servers/build.py made from other sources than those that are there now is refused
+(built.py), and so is one of which nothing is known. --built-elsewhere takes a server that another
+tool builds, as vtr's own; whether it is of this tree is then for that tool to know.
+
 It does so over each version of HTTP, with fresh data for each: http1, https (HTTP/1.1 by TLS), h2c
 (HTTP/2 without), h2 and h3. --over names fewer, --only the cases with TEXT in their name. What does
 not depend on the version, as what the server does when a database is away, is asked over http1
 alone. The client is curl (asking.py); a version that it does not speak is told as not run, and the
-exit status is then 3 and not 0.
+exit status is then 3 and not 0. It is 3 too when a case was skipped.
+
+A SERVER that ends in .exe is one for Windows and runs there (beside.py). What Windows does not show
+is skipped.
 """
 import base64
 import concurrent.futures
@@ -38,6 +46,8 @@ import time
 import unittest
 
 import asking
+import beside
+import built
 import database
 import processors
 import techempower
@@ -54,6 +64,7 @@ class Shop:
         # The statements as they arrive, with their names. No measured run logs them.
         self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|'})
         self.command, self.way = command, way
+        self.on_windows = command[0].endswith('.exe')
         self.server = None
         self.relay = asking.Relay(self.data.postgres)
         self.cache_relay = asking.Relay(self.data.memcached)
@@ -72,30 +83,48 @@ class Shop:
             ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
              '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
              '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
+        ports = (self.port, self.clear_port, self.safe_port)
         with open(path, 'wb') as log:
-            self.server = subprocess.Popen(
-                [*self.command, '--listen', '127.0.0.1:%d' % self.port,
-                 *self.data.for_a_server(self.relay.port, self.cache_relay.port),
-                 '--connections', '20',
-                 '--listen-h2c', '127.0.0.1:%d' % self.clear_port,
-                 '--listen-tls', '127.0.0.1:%d' % self.safe_port,
-                 '--certificate', self.certificate, '--key', key],
-                stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                env={**os.environ, 'HOME': self.home},
-                preexec_fn=database.ends_with_us(signal.SIGKILL))
+            if self.on_windows:
+                http, clear, safe = '{http}', '{clear}', '{safe}'
+                files = beside.path(self.certificate), beside.path(key)
+            else:
+                http, clear, safe = ('127.0.0.1:%d' % port for port in ports)
+                files = self.certificate, key
+            command = [*self.command, '--listen', http,
+                       *self.data.for_a_server(self.relay.port, self.cache_relay.port),
+                       '--connections', '20', '--listen-h2c', clear, '--listen-tls', safe,
+                       '--certificate', files[0], '--key', files[1]]
+            if self.on_windows:
+                self.server = beside.Server(command, ports, log)
+            else:
+                self.server = subprocess.Popen(
+                    command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                    env={**os.environ, 'HOME': self.home},
+                    preexec_fn=database.ends_with_us(signal.SIGKILL))
         for _ in range(600):
             if self.server.poll() is not None:
                 break
             if self.listens():
-                processors.keep(self.server.pid, os.sched_getaffinity(0))
+                if not self.on_windows:
+                    processors.keep(self.server.pid, os.sched_getaffinity(0))
                 return
             time.sleep(0.05)
-        raise database.Missing('the server did not start, or does not listen at all of its ports;'
-                               ' its output is in %s' % path)
+        with open(path, encoding='utf-8', errors='replace') as f:
+            said = f.read().strip().splitlines()[-1:]
+        who = [] if self.on_windows else [
+            line for line in subprocess.run(['ss', '-Hanptu'], capture_output=True, text=True,
+                                            check=False).stdout.splitlines()
+            if any(':%d ' % port in line for port in ports)]
+        raise database.Missing('\n  '.join([
+            'the server did not start, or does not listen at all of its ports %s; its output is in'
+            ' %s, and ends:' % (ports, path), *said, 'at these ports are:', *who]))
 
     def listens(self):
         """At every port: they do not open at one moment, and MsQuic has started its threads when
         the last one is there, the UDP port. A server without HTTP/3 is asked over the others."""
+        if self.on_windows:
+            return self.server.http3 or (self.server.http3 is False and self.way != 'h3')
         with contextlib.suppress(OSError):
             for port in (self.port, self.safe_port, self.clear_port):
                 socket.create_connection(('127.0.0.1', port), 1).close()
@@ -110,12 +139,16 @@ class Shop:
         return False
 
     def computed(self):
-        """The processor time of the server so far, in ticks of 10 ms (proc(5), utime, stime)."""
+        """What the server computed so far, for a comparison: ticks of 10 ms (proc(5), utime and
+        stime), or cycles on Windows."""
+        if self.on_windows:
+            return self.server.computed()
         with open('/proc/%d/stat' % self.server.pid, encoding='ascii') as f:
             return sum(map(int, f.read().rpartition(')')[2].split()[11:13]))
 
     def stop(self):
-        if self.server is not None and self.server.poll() is None:
+        # One on Windows has a program beside it, which ends here too.
+        if self.server is not None and (self.on_windows or self.server.poll() is None):
             self.server.kill()
             self.server.wait()
         self.relay.close()
@@ -240,19 +273,19 @@ class Accounts(Case):
         self.assertNotEqual(self.login(20)[0], token)
 
     def test_a_wrong_password_and_an_unknown_email_cost_and_say_the_same(self):
-        def ticks(address, password, times=10):
+        def cost(address, password, times=10):
             """What the server computed for it, which other programs do not make longer."""
             start = shop.computed()
             for _ in range(times):
                 self.refused(401, 'wrong_email_or_password', 'POST', '/login',
                              body={'email': address, 'password': password})
             return shop.computed() - start
-        ticks('nobody@shop.test', 'password-1')  # the first may load what it needs
-        wrong = ticks('customer1@shop.test', 'password-2')
-        nobody = ticks('nobody@shop.test', 'password-1')
+        cost('nobody@shop.test', 'password-1')  # the first may load what it needs
+        wrong = cost('customer1@shop.test', 'password-2')
+        nobody = cost('nobody@shop.test', 'password-1')
         self.assertGreater(nobody, wrong / 2)
         self.assertGreater(wrong, nobody / 2)
-        ticks('CUSTOMER1@shop.test', 'password-1', times=1)
+        cost('CUSTOMER1@shop.test', 'password-1', times=1)
 
     def test_login_refuses_what_is_not_its_json(self):
         for body in (b'', b'{', b'[]', b'null', b'"a"', b'{}', b'{"email":"customer1@shop.test"}',
@@ -601,7 +634,7 @@ class Database(Case):
     def test_password_hashes_hold_up_no_other_call(self):
         def password(customer):
             return written({'email': 'customer%d@shop.test' % customer, 'password': 'wrong'})
-        others = 0
+        others, begun = 0, time.monotonic()
         with (contextlib.closing(http.client.HTTPConnection(
                 '127.0.0.1', shop.port, timeout=asking.SECONDS)) as other,
               self.asking_many(range(100), b'POST', b'/login', password) as lines):
@@ -610,8 +643,10 @@ class Database(Case):
                 with other.getresponse() as answer:
                     self.assertEqual((answer.status, answer.read()[:1]), (404, b'{'))
                 others += 1
-            print(others, 'other calls', end=' ... ')
-            self.assertGreater(others, 100)
+            # A hash computes for about 20 ms, so a call that waits for one takes longer.
+            took = 1000 * (time.monotonic() - begun) / others
+            print('%.1f ms for each of %d other calls' % (took, others), end=' ... ')
+            self.assertLess(took, 15)
             for line in lines:
                 line.settimeout(asking.SECONDS)
                 self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
@@ -722,6 +757,10 @@ class Ports(Case):
             self.assertNotIn(b' 200', said)
 
     def test_as_many_connections_wait_as_the_contract_says(self):
+        if shop.on_windows:  # which has room for 200 when it is asked as others are
+            for port in (shop.port, shop.safe_port, shop.clear_port):
+                self.assertEqual(shop.server.waiting(port), 1000)
+            return
         with open('/proc/sys/net/core/somaxconn', encoding='ascii') as f:
             most = min(4096, int(f.read()))
         for port in (shop.port, shop.safe_port, shop.clear_port):
@@ -761,9 +800,14 @@ class Afterwards(Case):
 
     def test_no_thread_leaves_the_processors_of_the_server(self):
         self.assertEqual(shop.ask('GET', '/me', token_of(1)).status, 200)
-        self.assertEqual(processors.strays(shop.server.pid, os.sched_getaffinity(0)), [])
+        if shop.on_windows:
+            self.assertEqual(shop.server.strays(), 0)
+        else:
+            self.assertEqual(processors.strays(shop.server.pid, os.sched_getaffinity(0)), [])
 
     def test_nothing_was_written_into_the_home_of_its_user(self):
+        if shop.on_windows:
+            self.skipTest('Windows gives a program no home of its own by a variable')
         self.assertEqual(os.listdir(shop.home), [])
 
 
@@ -879,7 +923,7 @@ PARTS = ('shop', 'techempower')
 
 
 def passes(way, command, parts, only):
-    """Whether all cases over it do, and there is one."""
+    """Whether all cases over it do, and how many were skipped."""
     global shop
     once = way == 'http1'
     kinds = []
@@ -901,15 +945,20 @@ def passes(way, command, parts, only):
     shop = Shop(command, way)
     try:
         shop.start()
-        return unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases).wasSuccessful()
+        ran = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases)
+        return ran.wasSuccessful(), len(ran.skipped)
     finally:
         shop.stop()
 
 
 def main():
     ways, parts, only, command = list(asking.WAYS), PARTS, '', sys.argv[1:]
-    without = techempower.Asking.without
-    while len(command) > 1 and command[0] in ('--over', '--part', '--only', '--without'):
+    without, unknown = techempower.Asking.without, False
+    while len(command) > 1 and command[0] in ('--over', '--part', '--only', '--without',
+                                              '--built-elsewhere'):
+        if command[0] == '--built-elsewhere':
+            unknown, command = True, command[1:]
+            continue
         if command[0] == '--over':
             ways = command[1].split(',')
         elif command[0] == '--part':
@@ -924,6 +973,9 @@ def main():
             or not set(without) <= {'/cached-queries', '/fortunes'}):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    if not unknown and (why := built.why_not(command[0])):
+        print('conformance:', why, file=sys.stderr)
+        return 1
     techempower.Asking.without = without
     passed = 'passed' if not without else 'passed WITHOUT ' + ', '.join(without)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
@@ -934,7 +986,10 @@ def main():
                 results[way] = 'NOT RUN: %s does not speak it' % (asking.curl() or 'no curl, which')
                 continue
             print('== over', way, flush=True)
-            results[way] = passed if passes(way, command, parts, only) else 'FAILED'
+            does, skipped = passes(way, command, parts, only)
+            results[way] = passed + ', but for %d skipped' % skipped * bool(skipped)
+            if not does:
+                results[way] = 'FAILED'
     except database.Missing as why:
         print('conformance:', why, file=sys.stderr)
         return 1
