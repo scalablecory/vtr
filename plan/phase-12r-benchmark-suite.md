@@ -286,6 +286,10 @@ for each core. For the owner: point it at any server and read the table.
       processor that another program had.
 - [x] With a rate all threads take from one line of due requests, so a request waits only
       while no connection is free, and the number of threads changes no time.
+  - [ ] A connection that is just being made again counts as a free one, so a request can
+        wait for it while another connection is open and idle.
+  - [ ] `load_program_test` takes 23 s, and 34 s on a busy computer, of the 60 s that it
+        has: split it.
 - [ ] Its judges, for HTTP/1.1: a server on plain sockets with a set delay
       (`load_program_test`), and a simulated network with exact times
       (`load_worker_test`), a server that stands still for a second among them, which the
@@ -297,13 +301,22 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 2. The contract, the database and the first two servers
 
-- [ ] The database: schema and data from `contract.md`, a fresh copy for each run, both
-      programs started and stopped by the suite, on loopback alone.
-- [ ] The conformance test: every call and every failure of the contract against a running
-      server, bodies compared byte for byte but for tokens, ids and times; a token from
-      one server is good at another; memcached stopped in the middle. The contract is then
-      frozen as version 1.
+- [x] The database (`database.py`, `data.sql`): schema and data from `contract.md`, a fresh
+      copy for each run (0.15 s; the data are made once, in 5 s), both programs started and
+      stopped by the suite, on loopback alone. They end when the suite is killed.
+- [x] The conformance test (`conformance.py`, 13 s): every call and every failure of the
+      contract against a running server, bodies compared byte for byte but for tokens, ids
+      and times; what another server put into memcached is good; memcached, then
+      PostgreSQL, stopped in the middle; the statements' texts and that each is prepared,
+      from PostgreSQL's log. The contract is frozen as version 1 since the first server
+      passed.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
+  - [x] On Linux: passes the conformance test (2026-12-28). `servers/build.py` builds it with
+        the SDK of Windows, so WSL needs no SDK.
+  - [ ] On Windows: built, not run. A program in WSL does not reach 127.0.0.1 of Windows, so
+        the conformance test needs a way there.
+  - [ ] Its counters have no number of open connections, nor of requests that waited for a
+        connection to memcached: neither client tells it.
 - [ ] The server on Tokio, for Windows and Linux.
 - [ ] Each of the two read once by somebody who has not written it, with the questions
       "would an expert of this platform write it so, what did we leave slow, and what did
@@ -408,11 +421,11 @@ for each core. For the owner: point it at any server and read the table.
 
   | What | Download | Where | For |
   |---|---|---|---|
-  | PostgreSQL 16.16, memcached 1.6.24, `libevent` | 17.5 MB, 50 MB unpacked (Ubuntu's packages, taken apart into the folder; not tried yet) | WSL | from batch 2 on |
+  | PostgreSQL 16.16, memcached 1.6.24, `libevent` | 17.5 MB, 50 MB unpacked (Ubuntu's packages, taken apart into the folder) | WSL | from batch 2 on |
   | Rust 1.101 for Linux: compiler, cargo, standard library | 127 MB | WSL | Tokio on Linux |
   | the same version for Windows, beside the nightly that is there | not looked up | the user's `.rustup` | Tokio on Windows; the nightly 1.96 may do |
   | crates and packages of decision 0285 item 2 | not known before the first build | the folder; on Windows the user's caches | Tokio, ASP.NET Core |
-  | .NET for Linux | none of its own: the Windows SDK can publish for Linux, and fetches the runtime as a package (not tried). Else the SDK, 240 MB | WSL | ASP.NET Core on Linux |
+  | .NET for Linux | none of its own: the Windows SDK publishes for Linux, and fetched the runtime as a package | the user's NuGet folder on Windows | ASP.NET Core on Linux |
   | MsQuic 2.6.0 for Linux | 2.8 MB, from Microsoft's packages | WSL | ASP.NET Core's HTTP/3 on Linux, batch 8 |
 
   What is there since 2026-12-28, pinned by its SHA-256. PostgreSQL ran on a Unix socket

@@ -4,9 +4,8 @@ What the servers of the benchmark suite (decision 0285, phase 12r) all do, exact
 that three people who never talk write the same thing. A small online shop: people look at
 products, order some, and look at their orders.
 
-Status: a draft. Its schema and each of its statements have run once on PostgreSQL 16.16,
-with a few rows. It is frozen as version 1 when the first server passes the conformance
-test. After that a change is a new version, and results of two versions are not compared.
+Version 1, since the first server passed the conformance test (`conformance.py`). A change
+is a new version, and results of two versions are not compared.
 
 ## The eight calls
 
@@ -27,6 +26,12 @@ Calls 2 to 8 need `Authorization: Bearer <token>`.
   when fewer than 20 came.
 - An order has 1 to 10 lines, each product at most once, each quantity 1 to 100. Its lines
   are answered in the order of their product ids.
+- An id is a whole number from 1 to 2^53 - 1, a category one from 1 to 2^31 - 1, and
+  `after` one from 0 to 2^53 - 1. A category that no product has is an empty page.
+- A request's body comes with `Content-Type: application/json`. A member of it that the
+  table does not name is ignored, and a number in quotes is not a number.
+- The token is looked at before the rest of the request: without a good one a call answers
+  401, whatever else is wrong.
 
 ## Failures
 
@@ -39,12 +44,18 @@ The body is `{"error":"<word>"}`.
 | 401 | `wrong_email_or_password` | call 1; an email that nobody has costs the same password hash |
 | 404 | `not_found` | no such product, no such order, an order of somebody else, no such path |
 | 409 | `not_available` | a product of the order does not exist or has too little stock; nothing is changed |
+| 413 | `too_large` | a body over the limit below |
 | 503 | `busy` | the server could not do it now, the database being away among the reasons |
+
+What a server says to a known path with another method, or to a body without its type, is
+the platform's own.
 
 ## Bytes
 
 - JSON in UTF-8, members in the order above, no spaces or line breaks. So the bodies of
-  all servers are the same bytes, but for tokens, new ids and times.
+  all servers are the same bytes, but for tokens, new ids and times. Of the characters in
+  the data only `"` and `\` are escaped; `é`, `漆`, `&` and `<` are sent as they are.
+  Control characters are escaped, each in one of JSON's ways.
 - Money is a whole number of cents. Ids are positive and below 2^53. Times are UTC to the
   second: `2026-12-28T17:47:27Z`.
 - `Content-Type: application/json`; `; charset=utf-8` behind it is allowed. `Date` is
@@ -194,18 +205,26 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
 - `open`: connections now. `behind`: requests to it, since the start, that were sent on a
   connection which still owed an answer. `waited`: those that had to wait for a
   connection first.
+- A number that a platform's client does not tell is `null`, and the result page says so.
 - `busy_ns`: for each processor of a server without an operating system, the time that it
   was not idle; empty for the others, whose system is asked instead.
 
+## How a server starts
+
+`SERVER --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211
+--connections 100`, the last being the most that it opens to PostgreSQL. User, password
+and database are `shop`. It uses the processors that it was started with, and ends at
+SIGTERM or Ctrl-C.
+
 ## The data at the start
 
-Made by the database from formulas, so that it is the same everywhere without a large
-file:
+Made by the database from the formulas in `data.sql`, so that it is the same everywhere
+without a large file; `database.py` runs them:
 
 - 10,000 products in 20 categories, with descriptions of 400 characters and 1,000,000,000
   of each in stock, but product 10,000, which has none (for the 409);
-- 10,000 customers, `customer<n>@shop.test`, whose password is `password-<n mod 100>`. The
-  100 password lines are kept beside the schema, since only a program can make them;
+- 10,000 customers, `customer<n>@shop.test`, whose password is `password-<n mod 10>`. The
+  10 password lines stand in `data.sql`, since only a program can make them;
 - 50,000 orders of 3 lines, 5 for each customer;
 - one session for each customer, whose token is the base64url of
   `SHA-256("bench-session-<n>")`, so that a load needs no 10,000 logins first. The warm-up
