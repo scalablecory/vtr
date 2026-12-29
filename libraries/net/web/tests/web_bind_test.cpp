@@ -100,6 +100,8 @@ web::result<std::string_view> any_status(std::uint32_t id) {
     return web::status{503};
   if (id == 401)
     return web::status{401};
+  if (id == 2)
+    return web::status{0}; // what a failed request to another server leaves behind
   return "fine"sv;
 }
 web::status created() { return web::created(); }
@@ -386,6 +388,9 @@ TEST_CASE("web: a result answers its value or its declared status") {
   CHECK_EQ(f.send(a.handler, "GET", "/find/2").status, 404);
   CHECK_EQ(f.send(a.handler, "GET", "/any/1").body, "fine"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/any/0").status, 503);
+  const auto none = f.send(a.handler, "GET", "/any/2");
+  CHECK_EQ(none.status, 500);
+  CHECK_EQ(none.body, "Internal Server Error\n"sv);
   static_assert(std::is_constructible_v<web::result<int, web::not_found_t>, web::not_found_t>);
   static_assert(!std::is_constructible_v<web::result<int, web::not_found_t>, web::conflict_t>);
   static_assert(!std::is_constructible_v<web::result<int, web::not_found_t>, web::status>);

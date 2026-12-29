@@ -62,10 +62,12 @@ using head = route<"HEAD", Path, Handler, Preds...>;
 template <fixed_string Path, auto Handler, route_option... Preds>
 using options = route<"OPTIONS", Path, Handler, Preds...>;
 
-// Routes and groups under a prefix ("/todos": no trailing '/').
+// Routes and groups under a prefix ("/todos": no trailing '/'), or under none (""), after
+// the filters that run before them (filters.hpp).
 template <fixed_string Prefix, class... Items>
 struct group {
-  static_assert(Prefix.view().starts_with('/') && !Prefix.view().ends_with('/'),
+  static_assert(Prefix.view().empty() ||
+                    (Prefix.view().starts_with('/') && !Prefix.view().ends_with('/')),
                 "web::group: a prefix starts with '/' and does not end with one");
   static constexpr std::string_view prefix = Prefix.view();
   static constexpr auto prefix_text = Prefix;

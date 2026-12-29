@@ -199,6 +199,26 @@ void use_text_head(http::response& rs, std::span<const http::prepared_view> head
     }
 }
 
+std::uint16_t find_field(const http::request_head& head, std::string_view name,
+                         std::string_view& out_value, bool& out_present) noexcept {
+  for (const http::field& each : head.all_fields()) {
+    if (each.name.size() != name.size())
+      continue;
+    bool same = true;
+    for (std::size_t i = 0; same && i < name.size(); ++i) {
+      const char c = each.name[i];
+      same = (c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c) == name[i];
+    }
+    if (!same)
+      continue;
+    if (out_present)
+      return 400;
+    out_value = each.value;
+    out_present = true;
+  }
+  return 0;
+}
+
 bool standard_method(std::string_view method) noexcept {
   static constexpr std::string_view known[] = {"GET",     "HEAD",    "POST",  "PUT",  "DELETE",
                                                "CONNECT", "OPTIONS", "TRACE", "PATCH"};

@@ -53,8 +53,8 @@ if(VTR_COMPILE_TESTS)
     "needs memory that outlives the call" "take a std::map" "unknown. (Member = )?void ?[*]"
     "a member that is a text, a list or a map" "two values with one name"
     "one value under two names" "the values are of one enumeration"
-    "an enumeration needs its names")
-  foreach(n RANGE 18)
+    "an enumeration needs its names" "the member is no std::optional")
+  foreach(n RANGE 19)
     add_test(NAME json_fields_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${VTR_ROOT}/libraries/formats/json/include
       -I${VTR_ROOT}/libraries/core/core/include -I${VTR_ROOT}/libraries/core/charconv/include

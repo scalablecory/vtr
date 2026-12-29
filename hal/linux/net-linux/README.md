@@ -165,9 +165,11 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
   (`network_testing_cores_test`).
 - `net_linux_start_test` (2 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left.
-- `net_linux_descriptors_test` (5 cases), in child processes: the limit that the first
+- `net_linux_descriptors_test` (8 cases), in child processes: the limit that the first
   listener raises, and no later one, also where that is refused; the length of the queue;
-  what `why_full` says of each limit (the system's **by injection only**).
+  what `why_full` says of each limit (the system's **by injection only**); how much a UDP
+  socket holds, what is said where the system allows less, and that one keeps what it
+  holds above that limit (**by injection only**: a stand-in for `setsockopt`).
 - `net_linux_without_ipv6_test` (9 cases), in child processes: the contract suite where
   the kernel refuses IPv6 sockets (a filter stands for it) and where IPv6 is switched off;
   what an IPv6 address fails with; `ntp::ask` there.

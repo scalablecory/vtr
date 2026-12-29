@@ -20,12 +20,15 @@ its callers'. [USAGE.md](USAGE.md) shows it in use.
 - String literals with the H bit above a prefix fixed at compile time (7 in HPACK; 7, 5
   or 3 in QPACK), coded when Huffman is no longer, optionally lowercased on the way out;
   the bits above H are the caller's, ORed in after.
+- `name_index`: a static table's entries by the length of their names, made at compile
+  time, so that a lookup compares the few names that can match.
 
 API: `vtr/field_coding/writer.hpp` (`writer`, `string_options`, `read_integer`,
 `read_text`, `text_error`, `describe`), and what it is over:
 `vtr/field_coding/integer.hpp` (`encode_integer`, `decode_integer`, `integer_size`),
 `vtr/field_coding/huffman.hpp` (`huffman_encode`, `huffman_decode`, `encode_string`,
-`read_string`, `decode_string`).
+`read_string`, `decode_string`); and for a table, `vtr/field_coding/name_index.hpp`
+(`name_index`, `index_names`, `longest_name`).
 
 ```cpp
 std::byte room[64];
@@ -58,6 +61,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc7541.md`, `rfc9204.m
   `read_string`, `decode_string`).
 - `include/vtr/field_coding/writer.hpp`: `writer`, `string_options`, `read_integer`,
   `read_text`, `text_error`, `describe`.
+- `include/vtr/field_coding/name_index.hpp`: `name_index`, `index_names`, `longest_name`.
 - `src/huffman.cpp`: the Huffman decoder: a 512-byte table for the codes of up to 8 bits,
   a search by length for the rest.
 
@@ -118,6 +122,8 @@ coroutines.
   compiling; every size of span, one octet short included; no hole after a miss; panics;
   `read_text` on texts that are whole, broken and too long; and `read_integer` at both
   widths, cut, too large and past the end.
+- `name_index`: `qpack_test` and `http2_hpack_test`, over their static tables, against a
+  walk over the table.
 - `field_coding_huffman_fuzz`: Huffman decoding agrees with the bit-by-bit decoder (inputs
   of up to 256 octets) and re-encodes to the same octets, integers at both widths
   re-encode to what they decode, the wider width reads what the narrower does, and

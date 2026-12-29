@@ -22,8 +22,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   before is made anew once, with its key, and browsers ask once more; names in
   `web::called` have about half the room beside it.
 - `/` leads to the first page of a table that has nothing there (302): the first GET
-  without a parameter, a predicate and a stream. The server's lines have that page's
-  address.
+  without a parameter, a predicate, a stream and a `web::filter` before it. The server's
+  lines have that page's address.
+- Fixed: a table with a `web::filter` did not compile with `web::serve`.
 - A line says which port is taken, or not allowed, before `serve` throws.
 - Known hazard (README): Two servers that ask for one name can swap it.
 - `web::password`: only who has the server's password gets in. The server makes it, keeps

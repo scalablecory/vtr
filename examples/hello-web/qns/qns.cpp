@@ -32,6 +32,7 @@
 #include <vtr/http/parser.hpp>
 #include <vtr/http/server_config.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/uring/hold_datagrams.hpp>
 #include <vtr/uring/legacy.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/web_host/arena_pages.hpp>
@@ -182,6 +183,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "cannot bind UDP port %u\n", unsigned{tls.port});
     return 1;
   }
+  char room[240];
+  const std::string_view fewer =
+      uring::hold_datagrams(socket->fd(), web_host::h3_datagrams_held, room);
+  if (!fewer.empty())
+    std::fprintf(stderr, "%.*s\n", static_cast<int>(fewer.size()), fewer.data());
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
   static service_type service(material.credentials(), random::entropy_ref(material.entropy),

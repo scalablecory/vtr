@@ -91,6 +91,12 @@ struct limited {
   static constexpr auto json = vtr::json::members(vtr::json::at_most(3, &limited::count));
 };
 [[maybe_unused]] const auto got = vtr::json::read<limited>("{}");
+#elif VTR_CASE == 19
+struct never_empty {
+  int count = 0;
+  static constexpr auto json = vtr::json::members(vtr::json::null_when_empty(&never_empty::count));
+};
+[[maybe_unused]] constexpr auto description = vtr::json::description_of<never_empty>();
 #elif VTR_CASE >= 15
 enum class level { debug, info };
 #if VTR_CASE == 15

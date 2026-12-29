@@ -137,7 +137,7 @@ of them has the name of `web::found_as`. A line is told once for all: where they
 with the number of cores; failed handlers, one a second; what is open at the end, summed.
 A core that is not ready after one second is not waited for, and the line says so.
 
-The program's objects are the cores' together, and a handler runs on several of them at
+The program's objects are the cores' together, and handlers and filters run on several at
 once. So each is const, or made for threads (`sync::guarded`), or there is one for each
 core (`net::one_each`). One that the program makes itself on each core would show each
 client the core's own: it does not compile, and where a `net::one_each` is beside it, it
@@ -275,8 +275,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   or memory for a while, and what its user is told.
 - `web_server_descriptors_test` (2 cases, Linux): 100 clients of a process with 64
   descriptors, on one core and on three.
-- `web_server_front_page_test` (7 cases): what `/` answers for tables with and without a
-  front page, a page, groups, parameters, streams.
+- `web_server_front_page_test` (8 cases): what `/` answers for tables with and without a
+  front page, a page, groups, filters, parameters, streams.
 - `web_server_end_test` (12 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, by both ways at once, and by a
   Ctrl-C as soon as the server says that it serves.
@@ -295,14 +295,14 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_cores_test` (22 cases), whole servers on the cores of a made-up machine: who
+- `web_server_cores_test` (23 cases), whole servers on the cores of a made-up machine: who
   answers, each limit, each line, the key, the password, the name, a core that is late,
   one that throws, what is refused. `web_server_together_test` (13 cases): the same counts
-  and lines step by step. `web_server_threads_test` (3 cases, Linux): with real threads.
-- `web_server_refused_1` to `web_server_refused_12`: an object that no handler takes, one
-  that each core made or that a handler would change though it is const, an option that is
-  there twice, a name for a server that others cannot reach, and a password that goes over
-  http unsaid do not compile. Mutations: `tests/mutations.json`.
+  and lines step by step. `web_server_threads_test` (4 cases, Linux): with real threads.
+- `web_server_refused_1` to `web_server_refused_13`: an object that no handler takes, one
+  that each core made or that a handler or filter would change though it is const, an
+  option that is there twice, a name for a server that others cannot reach, and a password
+  that goes over http unsaid do not compile. Mutations: `tests/mutations.json`.
 - `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on, and so for a stranger, for the page's form and
   for a name; no page for a buffer or for a secure connection; no memory to begin.

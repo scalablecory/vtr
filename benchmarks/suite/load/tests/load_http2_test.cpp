@@ -78,8 +78,13 @@ struct talk {
                    " " + std::to_string(status));
     sent.erase(sent.begin() + static_cast<std::ptrdiff_t>(i));
   }
-  void cut_off(std::size_t i) {
-    told.push_back(std::to_string(sent[i].stream) + " cut off");
+  void cut_off(std::size_t i, std::string_view code) {
+    ended_so(i, code.empty() ? "cut off" : "cut off by " + std::string(code));
+  }
+  void malformed(std::size_t i) { ended_so(i, "malformed"); }
+  void refused(std::size_t i) { ended_so(i, "refused"); }
+  void ended_so(std::size_t i, const std::string& how) {
+    told.push_back(std::to_string(sent[i].stream) + " " + how);
     sent.erase(sent.begin() + static_cast<std::ptrdiff_t>(i));
   }
 
@@ -195,10 +200,57 @@ TEST_CASE("load: a stream of HTTP/2 that the server ends is cut off, and the oth
   // No head can have a field with a capital letter: this side ends the stream then (8.1.1).
   (void)one.hears(frame(headers, end_headers | end_stream, 3,
                         status_200 + std::string("\0\1", 2) + "A" + "\1" + "b"));
-  CHECK(one.told == words{"1 cut off", "3 cut off"});
+  CHECK(one.told == words{"1 cut off by INTERNAL_ERROR", "3 malformed"});
   CHECK(!one.wire.over());
   (void)one.hears(frame(headers, end_headers, 5, status_200) + frame(data, end_stream, 5, "hello"));
   CHECK_EQ(one.told.back(), "5 right 200");
+}
+
+TEST_CASE("load: a request that a server of HTTP/2 refuses alone, before it begins, is told so") {
+  const std::string refused_stream("\0\0\0\7", 4);
+  talk one;
+  one.greeted();
+  (void)one.says(3);
+  (void)one.hears(frame(reset, 0, 1, refused_stream));
+  // After its head has come the server has begun with it, whatever it says.
+  (void)one.hears(frame(headers, end_headers, 3, status_200) + frame(reset, 0, 3, refused_stream));
+  CHECK(one.told == words{"1 refused", "3 cut off by REFUSED_STREAM"});
+  CHECK(!one.wire.over());
+}
+
+TEST_CASE("load: the answer by which a server of HTTP/2 breaks a rule of the connection is known") {
+  const std::string five = frame(headers, end_headers, 5, status_200);
+  const std::string answer = five + frame(data, end_stream, 5, "hello");
+  // A head that cannot be read (RFC 7541 6.1: there is no place 0), as the last of what came, in
+  // the middle of it, and one whose frame is larger than this side takes.
+  const std::string bad = frame(headers, end_headers | end_stream, 3, "\x80");
+  std::string large = frame(headers, end_headers, 3, "");
+  large[1] = '\x40';
+  large[2] = '\1';
+  struct wrong {
+    std::string says;
+    words told;
+    std::string_view rule;
+  };
+  const std::vector<wrong> all{
+      {bad, {"3 malformed"}, "COMPRESSION_ERROR"},
+      {answer + bad + five, {"5 right 200", "3 malformed"}, "COMPRESSION_ERROR"},
+      {five + large, {"3 malformed"}, "FRAME_SIZE_ERROR"},
+      {large, {"3 malformed"}, "FRAME_SIZE_ERROR"},
+      // Of no request: a WINDOW_UPDATE by nothing.
+      {frame(8, 0, 0, std::string(4, '\0')), {}, "PROTOCOL_ERROR"},
+  };
+  for (const auto& [says, told, rule] : all) {
+    talk one;
+    one.greeted();
+    (void)one.says(3);
+    (void)one.hears(says);
+    CHECK(one.told == told);
+    CHECK_EQ(one.wire.broke(), rule);
+    CHECK_EQ(one.wire.ended_with(), "");
+    CHECK(one.wire.over());
+    CHECK(one.wire.fate_of(0, one.sent[0], false, true) == load::fate::thrown_back);
+  }
 }
 
 TEST_CASE("load: an answer of HTTP/2 that is not what its head says is no answer") {
@@ -217,7 +269,7 @@ TEST_CASE("load: an answer of HTTP/2 that is not what its head says is no answer
                   frame(reset, 0, 5, no_error));
   (void)one.hears(frame(headers, end_headers, 7, status_200 + length('5')) +
                   frame(data, end_stream, 7, "hello") + frame(reset, 0, 7, no_error));
-  CHECK(one.told == words{"1 cut off", "3 cut off", "5 cut off", "7 right 200"});
+  CHECK(one.told == words{"1 malformed", "3 malformed", "5 cut off", "7 right 200"});
   CHECK(!one.wire.over());
 }
 
@@ -297,11 +349,11 @@ TEST_CASE("load: a head of HTTP/2 larger than the room for one ends its stream a
   const std::string field = std::string("\x40\1a\x7f\xb9\x16", 6) + std::string(3000, 'v');
   static_assert(7 * 3000 > load::answer_reader::head_room);
   (void)one.hears(frame(headers, end_headers, 1, status_200 + field + std::string(6, '\xbe')));
-  CHECK(one.told == words{"1 cut off"});
+  CHECK(one.told == words{"1 malformed"});
   CHECK(!one.wire.over());
   CHECK(has(one.says(0), frame(reset, 0, 1, std::string("\0\0\0\x8", 4))));
   (void)one.hears(frame(headers, end_headers, 3, status_200) + frame(data, end_stream, 3, "hello"));
-  CHECK(one.told == words{"1 cut off", "3 right 200"});
+  CHECK(one.told == words{"1 malformed", "3 right 200"});
 
   // One that is too large as it comes cannot be read, and with it no later one: it is the end.
   talk other;
@@ -310,9 +362,8 @@ TEST_CASE("load: a head of HTTP/2 larger than the room for one ends its stream a
   const std::string part = std::string("\0\1a\x7f\xc1\x3d", 6) + std::string(8000, 'v');
   (void)other.hears(frame(headers, 0, 1, status_200 + part) + frame(continuation, 0, 1, part) +
                     frame(continuation, end_headers, 1, part));
-  CHECK(other.told.empty());
+  CHECK(other.told == words{"1 malformed"});
   CHECK(other.wire.over());
-  CHECK(other.wire.fate_of(0, other.sent[0], false, false) == load::fate::lost);
 }
 
 TEST_CASE("load: a connection of HTTP/2 goes on after more content than its first window has") {
@@ -388,8 +439,8 @@ load::tally run(const load::part& mine, const http2_behaviour& how, http2_served
 double ms(load::histogram::reading read) { return static_cast<double>(read.time.ns) / 1e6; }
 bool near(double value, double wanted, double within) { return std::abs(value - wanted) <= within; }
 std::uint64_t ends_of(const load::tally& seen) {
-  return seen.right + seen.wrong_status + seen.wrong_content + seen.changed + seen.lost +
-         seen.cut_off + seen.unanswered;
+  return seen.right + seen.wrong_status + seen.wrong_content + seen.changed + seen.malformed +
+         seen.lost + seen.cut_off + seen.unanswered;
 }
 
 } // namespace
@@ -779,5 +830,5 @@ TEST_CASE("load: the report says by what the requests went, and HTTP/3 has no fo
   };
   CHECK(has(refusal("--h2c"), "--http2 with an http:// address"));
   CHECK(has(refusal("--h3c"), "there is no HTTP/3 without TLS"));
-  CHECK(has(refusal("--http3"), "does not speak HTTP/3 yet"));
+  CHECK(has(refusal("--http3"), "--http3 is for an https:// address"));
 }

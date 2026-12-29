@@ -5,7 +5,8 @@ What each test checks; the README's Verification is the summary.
 ## Unit and twin tests
 
 - `http2_hpack_test`: RFC 7541 Appendix C.1 to C.6, each example decoded and encoded byte
-  for byte (the integers and Huffman alone are `field_coding_test`'s); table eviction,
+  for byte (the integers and Huffman alone are `field_coding_test`'s); a static lookup
+  against a walk over the table, for every name, near name and value; table eviction,
   compaction and the self-evicting name of 4.4; a growing table's storage taken as entries
   need it, bounded by its size, given back, and refused; an entry that does not fit the
   decode buffer inserted from a heap block, and that block refused; an entry without name

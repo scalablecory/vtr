@@ -24,15 +24,15 @@ vtr_example(NAME web_json_check SOURCES examples/web_json_check.cpp examples/hou
 # A body parameter on a GET route, or two on one handler, does not compile; case 0 does.
 if(VTR_COMPILE_TESTS)
   set(web_json_refused_includes "")
-  foreach(d net/web-json net/web formats/json net/http net/uri net/dns core/core core/allocators
-          core/arena core/coro core/time core/pools core/buffer core/throw-trace io/async-io core/charconv)
+  foreach(d net/web-json net/web formats/json core/members net/http net/uri net/dns core/core
+          core/allocators core/arena core/coro core/time core/pools core/buffer core/throw-trace io/async-io core/charconv)
     list(APPEND web_json_refused_includes -I${VTR_ROOT}/libraries/${d}/include)
   endforeach()
   set(web_json_refused_expect "compiles" "for a POST, PUT or PATCH route"
     "reads the request body into one parameter" "check\\(\\) has to be const"
-    "is a coroutine, whose answer needs an" "check\\(\\) has to be const, take nothing"
-    "give the body one that asks it")
-  foreach(n RANGE 6)
+    "is a coroutine, whose answer" "check\\(\\) has to be const, take nothing"
+    "give the body one that asks it" "is a coroutine, whose answer")
+  foreach(n RANGE 7)
     add_test(NAME web_json_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${web_json_refused_includes}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_json_refused.cpp)

@@ -314,6 +314,36 @@ TEST_CASE("tls connect: a program that names one cipher and one key exchange off
            "hello\n");
 }
 
+namespace {
+// A cipher that notes what it is told of the processor, and does its work without that.
+struct curious_cipher : tls::aes_128_gcm_sha256 {
+  static inline int told_both = 0, told_less = 0;
+  static aead make(std::span<const std::byte, aead::key_size> key,
+                   crypto::cpu_features cpu) noexcept {
+    ++(cpu.aes && cpu.clmul ? told_both : told_less);
+    return aead(key, {});
+  }
+};
+} // namespace
+
+TEST_CASE("tls connect: the ciphers hear what the processor has") {
+  using curious = tls::provider<tls::suite_list<curious_cipher>, tls::group_list<tls::x25519>,
+                                tls::default_schemes>;
+  const auto greeted = [](crypto::cpu_features cpu) {
+    meeting one;
+    return one.run([&](auto& net, auto&, std::uint16_t port) {
+      auto options = one.theirs.options();
+      options.cpu = cpu;
+      return greet_over<curious>(net, port, options);
+    });
+  };
+  CHECK_EQ(greeted({.aes = true, .clmul = true}), "hello\n");
+  CHECK_EQ(curious_cipher::told_less, 0);
+  CHECK_EQ(std::exchange(curious_cipher::told_both, 0), 4); // of the handshake and after it
+  CHECK_EQ(greeted({}), "hello\n");
+  CHECK_EQ(curious_cipher::told_both, 0);
+}
+
 TEST_CASE("tls connect: a certificate out of its dates") {
   const auto at = [](std::uint64_t ms) {
     meeting one;

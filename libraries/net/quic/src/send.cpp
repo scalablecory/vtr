@@ -9,6 +9,8 @@ namespace vtr::quic {
 namespace {
 constexpr std::size_t lvl(level l) noexcept { return static_cast<std::size_t>(l); }
 constexpr std::uint64_t none = ~std::uint64_t{0};
+// How long credit for streams waits for a packet that the peer acknowledges anyway.
+constexpr duration credit_rides_after = time::seconds(1);
 } // namespace
 
 struct connection::builder {
@@ -486,6 +488,42 @@ void connection::add_stream_frames(builder& b) noexcept {
   rr_ = (rr_ + 1) % n;
 }
 
+std::uint64_t connection::streams_allowed(bool uni) const noexcept {
+  return uni ? peer_closed_uni_ + cfg_.max_streams_uni : peer_closed_bidi_ + cfg_.max_streams_bidi;
+}
+
+void connection::owe_streams(bool uni) noexcept {
+  const std::uint64_t told = uni ? local_max_uni_ : local_max_bidi_;
+  const std::uint64_t left = told - (uni ? next_peer_uni_ : next_peer_bidi_);
+  if (streams_allowed(uni) > told &&
+      (left < (uni ? cfg_.max_streams_uni : cfg_.max_streams_bidi) - left ||
+       (uni ? peer_blocked_uni_ : peer_blocked_bidi_)))
+    (uni ? max_streams_uni_pending_ : max_streams_bidi_pending_) = true;
+}
+
+// The peer may have opened streams that it has sent nothing on yet, so its word counts.
+void connection::on_streams_blocked(const frame& f) noexcept {
+  const bool uni = f.type == frame_type::streams_blocked_uni;
+  if (f.value < (uni ? local_max_uni_ : local_max_bidi_))
+    return; // it crossed the MAX_STREAMS that ends it
+  (uni ? peer_blocked_uni_ : peer_blocked_bidi_) = true;
+  owe_streams(uni);
+}
+
+void connection::add_max_streams(builder& b, bool uni) noexcept {
+  const std::uint64_t limit = streams_allowed(uni);
+  if (b.full() || !b.put([&](writer& w) {
+        write_max_streams(w, uni ? stream_kind::uni : stream_kind::bidi, limit);
+      }))
+    return;
+  b.note(uni ? detail::frame_kind::max_streams_uni : detail::frame_kind::max_streams_bidi);
+  (uni ? local_max_uni_ : local_max_bidi_) = limit;
+  (uni ? max_streams_uni_pending_ : max_streams_bidi_pending_) = false;
+  (uni ? peer_blocked_uni_ : peer_blocked_bidi_) = false;
+  if (streams_allowed(!uni) == (uni ? local_max_bidi_ : local_max_uni_))
+    credit_since_ = instant::max();
+}
+
 void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noexcept {
   auto& s = spaces_[lvl(l)];
   if (state_ == conn_state::closing) {
@@ -537,16 +575,10 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
       b.note(frame_kind::data_blocked, 0, data_blocked_at_);
       data_blocked_pending_ = false;
     }
-    if (max_streams_bidi_pending_ && !b.full() &&
-        b.put([&](writer& w) { write_max_streams(w, stream_kind::bidi, local_max_bidi_); })) {
-      b.note(frame_kind::max_streams_bidi);
-      max_streams_bidi_pending_ = false;
-    }
-    if (max_streams_uni_pending_ && !b.full() &&
-        b.put([&](writer& w) { write_max_streams(w, stream_kind::uni, local_max_uni_); })) {
-      b.note(frame_kind::max_streams_uni);
-      max_streams_uni_pending_ = false;
-    }
+    if (max_streams_bidi_pending_)
+      add_max_streams(b, false);
+    if (max_streams_uni_pending_)
+      add_max_streams(b, true);
     if (streams_blocked_bidi_pending_ && !b.full() &&
         b.put([&](writer& w) { write_streams_blocked(w, stream_kind::bidi, peer_max_bidi_); })) {
       b.note(frame_kind::streams_blocked_bidi);
@@ -575,8 +607,17 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
     }
   }
   (void)add_crypto(b, l);
-  if (l == level::application)
+  if (l == level::application) {
     add_stream_frames(b);
+    // The peer acknowledges this packet anyway, so credit that is not urgent goes with it. Once
+    // it has waited, it goes with an ACK alone too, which costs the peer an acknowledgement.
+    if (b.eliciting || credit_since_ <= now_ - credit_rides_after) {
+      if (streams_allowed(false) > local_max_bidi_)
+        add_max_streams(b, false);
+      if (streams_allowed(true) > local_max_uni_)
+        add_max_streams(b, true);
+    }
+  }
   if (s.probe && !b.eliciting &&
       b.put([](writer& w) { w.u8(static_cast<std::uint8_t>(frame_type::ping)); }))
     b.eliciting = true;

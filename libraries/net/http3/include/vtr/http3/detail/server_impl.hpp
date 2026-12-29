@@ -106,6 +106,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Handler, c
 struct server<Socket, Timers, Handler, Frames>::turn {
   server* self;
   void operator()(quic::connection& c) noexcept { self->on_turn(c); }
+  void no_turn() noexcept { self->end_if_drained(); }
 };
 
 // The same, for serve with a watch: the watch reads the connection after its turn.
@@ -118,6 +119,7 @@ struct server<Socket, Timers, Handler, Frames>::watched_turn {
     self->on_turn(c);
     watch->turned(static_cast<const quic::connection&>(c));
   }
+  void no_turn() noexcept { self->end_if_drained(); }
   // After the turn's packets went to the socket (quic::driver::serve's `sent`), for a watch
   // that reads what they carried (quic::connection::send_ended).
   void sent(quic::connection& c) noexcept
@@ -329,9 +331,17 @@ void server<Socket, Timers, Handler, Frames>::end_drained(quic::connection& c) n
   if (open(c) && timers_->now() >= drain_until_) {
     ++stats_->drain_closes;
     c.close(code(error_code::no_error)); // its closing period starts at the next send
-  } else if (ep_->in_use() == 0) {
-    drive_.request_cancel();
+  } else {
+    end_if_drained();
   }
+}
+
+// While draining, once every slot has ended, the driver stops. Also asked without a turn: the
+// last connection's slot may go in its closing period to a client that is then refused.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::end_if_drained() noexcept {
+  if (draining_ && ep_->in_use() == 0) [[unlikely]]
+    drive_.request_cancel();
 }
 
 // Adds what `s`'s connection answered or reset itself since the last call to

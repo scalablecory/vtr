@@ -210,6 +210,38 @@ TEST_CASE("hpack RFC 7541 C.3 to C.6: requests and responses decoded and encoded
   check_encodes(c6, 256, true);
 }
 
+TEST_CASE("hpack static table: a lookup finds the first entries that a walk over the table does") {
+  std::vector<std::string> names{"", "x", std::string(33, 'a'), std::string(300, 'a')};
+  std::vector<std::string> values{"no such value"};
+  for (const hpack::static_entry& e : hpack::static_table) {
+    std::string upper(e.name), other(e.name);
+    for (char& c : upper)
+      c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c;
+    other.back() = '_';
+    names.insert(names.end(), {std::string(e.name), upper, other, std::string(e.name) + "x"});
+    values.emplace_back(e.value);
+  }
+  std::size_t full = 0, by_name = 0, neither = 0;
+  for (const std::string& name : names)
+    for (const std::string& value : values) {
+      hpack::table_match want; // by looking at every entry
+      for (std::uint32_t i = hpack::static_count; i-- > 0;)
+        if (vtr::field_coding::equal_lower(hpack::static_table[i].name, name)) {
+          want.name = i + 1;
+          want.full = hpack::static_table[i].value == value ? i + 1 : want.full;
+        }
+      const hpack::table_match found = hpack::find_static(name, value);
+      if (found.full != want.full || found.name != want.name)
+        CHECK_EQ(name + ": " + value, "");
+      full += found.full != 0;
+      by_name += found.full == 0 && found.name != 0;
+      neither += found.name == 0;
+    }
+  CHECK(full >= 2 * hpack::static_count);
+  CHECK(by_name > 1000u);
+  CHECK(neither > 1000u);
+}
+
 TEST_CASE("hpack names are lowercased by the encoder and compared lowercased") {
   table_with_storage<4096> tab;
   hpack::encoder e(&tab.t);

@@ -35,8 +35,19 @@ enum class param_kind : std::uint8_t {
   body,
   body_bytes,
   body_reader,
-  cause
+  cause,
+  field
 };
+
+// A parameter whose value is made while binding, and kept until the handler is called.
+constexpr bool is_kept(param_kind kind) noexcept {
+  return kind == param_kind::capture || kind == param_kind::query || kind == param_kind::body ||
+         kind == param_kind::body_bytes || kind == param_kind::field;
+}
+
+// Whether `Placed` is a filter of a route (behind.hpp), whose value goes on to the handler.
+template <class Placed>
+concept filter_call_of = requires { Placed::is_filter; };
 
 template <class A, class... State>
 consteval param_kind classify() noexcept {
@@ -47,6 +58,8 @@ consteval param_kind classify() noexcept {
     return param_kind::capture;
   else if constexpr (web_query<U> && !mutable_ref)
     return param_kind::query;
+  else if constexpr (web_field<U> && !mutable_ref)
+    return param_kind::field;
   else if constexpr (std::same_as<U, alloc::arena> && mutable_ref)
     return param_kind::arena;
   else if constexpr (std::same_as<A, const http::request&>)
@@ -70,9 +83,14 @@ consteval param_kind classify() noexcept {
                   "web: a handler names no HTTP version: it takes const http::request& and "
                   "http::response&, not a version's own type (http2::response, ...)");
     return param_kind::state;
-  } else if constexpr ((std::same_as<U, std::remove_const_t<State>> || ...) &&
-                       std::is_lvalue_reference_v<A>) {
+  } else if constexpr ((std::same_as<const U, State> || ...)) {
+    // What a filter passed, const among the states (behind.hpp), or a state object given as
+    // const: by const reference or as a copy (filters.hpp and state_index refuse the others).
     static_assert(((std::same_as<U, std::remove_const_t<State>> ? 1 : 0) + ...) == 1,
+                  "web::filter: it passes the type of a state object: pass a type of its own");
+    return param_kind::state;
+  } else if constexpr ((std::same_as<U, State> || ...) && std::is_lvalue_reference_v<A>) {
+    static_assert(((std::same_as<U, State> ? 1 : 0) + ...) == 1,
                   "web::router: two state objects of one type");
     return param_kind::state;
   } else if constexpr (body_parameter<U>::enabled &&
@@ -82,14 +100,14 @@ consteval param_kind classify() noexcept {
     static_assert(sizeof(A) == 0,
                   "web: a handler parameter binds a state (S&), web::arena&, const "
                   "http::request&, http::response&, io::cancel_token, web::cause, a capture, "
-                  "a web::query, web::body_bytes or web::body_reader&, or a body type "
-                  "(<vtr/web/json.hpp>)");
+                  "a web::query, a web::field, web::body_bytes or web::body_reader&, a body type "
+                  "(<vtr/web/json.hpp>), or what a web::filter of its group passes");
     return param_kind::state;
   }
 }
 
 // The index among S... of the state object for a handler that takes an O& (or is a member function
-// called on an O). An object given as const is for a const O alone.
+// called on an O), or of what a filter passed (const). A const object is for a const O alone.
 template <class O, class... S>
 consteval std::size_t state_index() noexcept {
   using U = std::remove_const_t<O>;
@@ -104,9 +122,11 @@ consteval std::size_t state_index() noexcept {
     ++i;
   return i;
 }
-// The same for a handler's parameter A, a reference.
+// The same for a handler's parameter A: a reference, or a copy, which changes nothing.
 template <class A, class... S>
-inline constexpr std::size_t state_for = state_index<std::remove_reference_t<A>, S...>();
+inline constexpr std::size_t state_for =
+    state_index<std::conditional_t<std::is_reference_v<A>, std::remove_reference_t<A>, const A>,
+                S...>();
 
 // A web::cause parameter's value: the router's cause_source state's, or none without one.
 template <class... S>
@@ -435,6 +455,20 @@ body_reader& reader_of(Reader* reader) noexcept {
   return *reader;
 }
 
+template <web_field Field>
+bind_status bind_field(const http::request_head& head, Field& out) noexcept {
+  return find_field(head, Field::name, out.value, out.present);
+}
+
+// What takes a coroutine's result once it is there: a filter's own, or the route's.
+template <class Placed, class T, class Heads>
+consteval awaited_response::finish_fn finish_of() noexcept {
+  if constexpr (filter_call_of<Placed>)
+    return Placed::template finish<T, Heads>;
+  else
+    return &finish_route<T, Heads>;
+}
+
 // The compile-time facts and rules of a route's handler parameters: each parameter's kind
 // (classify), whether binding decodes into the arena or reads a body parameter, and the
 // rules on body parameters and a coroutine handler's frame (which keeps its captures,
@@ -482,9 +516,7 @@ struct route_binding {
   template <std::size_t... J>
   static consteval bool refs_by_value(std::index_sequence<J...>) noexcept {
     return ((!std::is_reference_v<std::tuple_element_t<J, ArgT>> ||
-             kinds.at[J] == param_kind::body_reader ||
-             (kinds.at[J] != param_kind::capture && kinds.at[J] != param_kind::query &&
-              kinds.at[J] != param_kind::body && kinds.at[J] != param_kind::body_bytes)) &&
+             kinds.at[J] == param_kind::body_reader || !is_kept(kinds.at[J])) &&
             ...);
   }
   static consteval bool valid_references() noexcept {
@@ -528,12 +560,9 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     alloc::arena& request_arena = rq.arena();
     // The request the handler binds: `rq`, or a coroutine's over the arena kept for it.
     const http::request* handler_rq = &rq;
-    // The converted captures and queries and the body read; the other parameters bind by
-    // reference.
-    std::tuple<
-        std::conditional_t<kinds[J] == param_kind::capture || kinds[J] == param_kind::query ||
-                               kinds[J] == param_kind::body || kinds[J] == param_kind::body_bytes,
-                           std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
+    // What is made while binding (is_kept); the other parameters bind by reference.
+    std::tuple<std::conditional_t<is_kept(kinds[J]),
+                                  std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
         values{};
     const alloc::arena::position before =
         coroutine || (decodes && marks) ? request_arena.mark() : alloc::arena::position{};
@@ -559,6 +588,8 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
                    st = body_parameter<U>::read(rq, rs, std::get<J>(values));
                  } else if constexpr (kinds[J] == param_kind::body_bytes) {
                    std::get<J>(values) = body_bytes{rq.body};
+                 } else if constexpr (kinds[J] == param_kind::field) {
+                   st = bind_field(rq.head, std::get<J>(values));
                  }
                }(),
                st == bound) &&
@@ -572,8 +603,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     auto arg = [&]<std::size_t K>() -> decltype(auto) {
       using A = std::tuple_element_t<K, arg_t>;
       using U = std::remove_cvref_t<A>;
-      if constexpr (kinds[K] == param_kind::capture || kinds[K] == param_kind::query ||
-                    kinds[K] == param_kind::body || kinds[K] == param_kind::body_bytes)
+      if constexpr (is_kept(kinds[K]))
         return static_cast<const U&>(std::get<K>(values));
       else if constexpr (kinds[K] == param_kind::body_reader)
         return reader_of(reader);
@@ -628,7 +658,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
         if (!task.valid()) // the arena could not hold the frame: the handler never ran
           return undo();
         auto frame = task.release();
-        started.hold(frame, frame.promise(), &finish_route<typename R::value_type, heads>, rs,
+        started.hold(frame, frame.promise(), finish_of<Placed, typename R::value_type, heads>(), rs,
                      keep);
         return bound;
       };
@@ -647,6 +677,8 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
         R task = call();
         return finish(std::move(task));
       }
+    } else if constexpr (filter_call_of<Placed>) {
+      started.template settle<heads, Placed::handler>(rs, call());
     } else if constexpr (std::is_void_v<R>) {
       call();
     } else {

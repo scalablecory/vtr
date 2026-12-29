@@ -15,8 +15,9 @@
 //
 // The front page. Who types the address and nothing behind it asks for "/". A table that takes no
 // GET or HEAD there is served with one more route, which leads to its first page (302): the first
-// GET without a parameter, a predicate and a stream, "/porch" here. The line above has the address
-// of that page. With a "/" of its own, a "/{name...}", or no such page, a table is served as it is.
+// GET without a parameter, a predicate, a stream and a web::filter before it, "/porch" here. The
+// line above has the address of that page. With a "/" of its own, a "/{name...}", or no such page,
+// a table is served as it is.
 //
 // Who reaches it. Only programs on this machine, unless `web::from_everywhere` is given (a
 // machine without an operating system has no others, so there it is everybody at once). And
@@ -59,10 +60,11 @@
 //
 // On every core. With net::run_on_every_core in the place of net::run (decision 0289, items 16 to
 // 18) each core makes the same call, and together they are one server: one line, one certificate,
-// one password, one name, and web::limits that count for all. The state objects are then the
-// cores' together, and stand behind the program in that call: a sync::guarded<house>, a const
-// object, or a net::one_each<shop>, of which each core has its own. One that the program makes
-// itself is refused, by the compiler where it can see it and else at the start.
+// one password, one name, and web::limits that count for all. The state objects of handlers and
+// filters are then the cores' together, and stand behind the program in that call: a
+// sync::guarded<house>, a const object, or a net::one_each<shop>, of which each core has its own.
+// One that the program makes itself is refused, by the compiler where it can see it and else at
+// the start.
 //
 // The next step down: http::serve (vtr/http/server.hpp) with a web::router, where the listener,
 // the buffers and the limits are the program's.

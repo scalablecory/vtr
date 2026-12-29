@@ -8,6 +8,13 @@
 
 namespace vtr::quic {
 
+namespace {
+// How long credit for streams waits at most before it gets a packet of its own. The peer may be
+// blocked by streams that it has sent nothing on, and be silent; RFC 9000 4.6 forbids to wait
+// for its STREAMS_BLOCKED. A client that asks more often than this costs no packet for it.
+constexpr duration longest_credit_wait = time::seconds(10);
+} // namespace
+
 void connection::fail(transport_error e, std::uint64_t frame_type) noexcept {
   if (state_ == conn_state::closing || state_ == conn_state::draining ||
       state_ == conn_state::closed || state_ == conn_state::idle)
@@ -133,6 +140,8 @@ instant connection::next_timeout() const noexcept {
   }
   if (prev_read_.valid())
     t = std::min(t, prev_read_expiry_);
+  if (credit_since_ != instant::max())
+    t = std::min(t, credit_since_ + longest_credit_wait);
   return t;
 }
 
@@ -202,6 +211,11 @@ void connection::on_timeout(instant now) noexcept {
   if (prev_read_.valid() && now >= prev_read_expiry_) {
     prev_read_.clear();
     prev_read_expiry_ = instant::max();
+  }
+  if (credit_since_ <= now - longest_credit_wait) {
+    credit_since_ = instant::max(); // once: what is owed goes as soon as a packet may
+    max_streams_bidi_pending_ |= streams_allowed(false) > local_max_bidi_;
+    max_streams_uni_pending_ |= streams_allowed(true) > local_max_uni_;
   }
   if (now >= loss_timer_)
     on_loss_timer(now);

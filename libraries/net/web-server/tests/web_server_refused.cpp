@@ -17,6 +17,12 @@ task<void> news(web::event_writer&, const house&);
 struct api : web::routes<web::get<"/porch", porch>, web::events<"/news", news>> {};
 void light(house&);
 struct changing_api : web::routes<web::put<"/porch", light>> {};
+struct guest {
+  int number = 0;
+};
+web::result<guest, web::forbidden_t> lets_in(house&);
+struct filtered_api : web::routes<web::group<"", web::filter<lets_in>, web::get<"/porch", porch>>> {
+};
 
 // On every core, with an object that all have, and with one that each core makes.
 void on_all(net::testing::made_up_cores& cores, const house& home);
@@ -32,6 +38,8 @@ void on_all(net::testing::made_up_cores& cores, const house& home) {
       home);
 #elif VTR_CASE == 12
   cores.run([](auto& net, auto& given) { return web::serve<changing_api>(net, given); }, home);
+#elif VTR_CASE == 13
+  cores.run([](auto& net, auto& given) { return web::serve<filtered_api>(net, given); }, home);
 #else
   (void)cores, (void)home;
 #endif

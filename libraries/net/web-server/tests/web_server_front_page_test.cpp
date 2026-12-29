@@ -36,6 +36,21 @@ std::string front_with() {
 struct lights : web::routes<web::put<"/on", turn_on>, web::get<"/lights", text>> {};
 struct house_api : web::routes<lights, web::get<"/heating", text>> {};
 
+struct guest {
+  int number = 0;
+};
+web::result<guest, web::forbidden_t> nobody() { return web::forbidden(); }
+web::result<guest, web::forbidden_t> anybody() { return guest{1}; }
+// A page in 20 groups without a prefix.
+template <int Depth>
+struct deep {
+  using type = web::group<"", typename deep<Depth - 1>::type>;
+};
+template <>
+struct deep<0> {
+  using type = web::get<"/porch", text>;
+};
+
 } // namespace
 
 TEST_CASE("web server front page: the address alone leads to the first page of the table") {
@@ -102,6 +117,20 @@ TEST_CASE("web server front page: it is found in groups and in tables of tables"
            "302 /porch");
   CHECK(front_with<web::group<"/{name}", web::get<"/porch", named>>>().starts_with("404"));
   CHECK_EQ((front_with<web::get<"/{name}", named>, web::get<"/porch", text>>()), "302 /porch");
+}
+
+TEST_CASE("web server front page: a page behind a filter is not the one, and / may have a filter") {
+  using bills = web::group<"/me", web::filter<nobody>, web::get<"/bills", text>,
+                           web::group<"/more", web::get<"/old", text>>>;
+  CHECK_EQ((front_with<bills, web::get<"/porch", text>>()), "302 /porch");
+  CHECK(front_with<bills>().starts_with("404"));
+  CHECK(front_with<web::group<"", web::filter<nobody>, web::get<"/", text>>,
+                   web::get<"/porch", text>>()
+            .starts_with("403"));
+  CHECK_EQ((front_with<web::group<"", web::filter<anybody>, web::get<"/", text>>,
+                       web::get<"/porch", text>>()),
+           "200 a page");
+  CHECK_EQ((front_with<deep<20>::type>()), "302 /porch");
 }
 
 TEST_CASE("web server front page: the lines have its address, unless it is long") {

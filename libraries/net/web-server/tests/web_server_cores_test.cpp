@@ -456,11 +456,18 @@ std::string_view visit(counted& it) {
   return "welcome";
 }
 struct counted_api : web::routes<web::get<"/", visit>> {};
+// The same object, of a filter alone.
+struct visitor {
+  int number = 0;
+};
+web::result<visitor, web::forbidden_t> lets_in(counted& it) { return visitor{++it.visitors}; }
+std::string_view welcome() { return "welcome"; }
+struct filtered_api : web::routes<web::group<"", web::filter<lets_in>, web::get<"/", welcome>>> {};
 // Each core makes the object itself, though its type is one that all could share.
-template <class Network>
+template <class Api, class Network>
 task<void> makes_its_own(Network& net, const web::port& at) {
   counted mine;
-  co_await web::serve<counted_api>(net, mine, at);
+  co_await web::serve<Api>(net, mine, at);
 }
 std::string why_not(world& at, std::size_t cores, auto program, auto&&... with) {
   made_up_cores on(at.net, cores);
@@ -478,13 +485,24 @@ TEST_CASE("web server cores: an object that each core has made is refused at the
   for (const std::size_t cores : {1U, 3U}) { // it does not depend on the machine
     world at;
     const std::string why = why_not(
-        at, cores, [](auto& net, auto& port) { return makes_its_own(net, port); }, web::port{});
+        at, cores, [](auto& net, auto& port) { return makes_its_own<counted_api>(net, port); },
+        web::port{});
     CHECK(has(why, "each core has made an object for itself"));
     REQUIRE(at.net.told().size() == 1);
     CHECK(has(at.net.told()[0], "counted"));
     CHECK(has(at.net.told()[0], "sync::guarded"));
     CHECK(has(at.net.told()[0], "net::one_each"));
   }
+}
+
+TEST_CASE("web server cores: so is one that only a filter takes") {
+  world at;
+  const std::string why = why_not(
+      at, 2, [](auto& net, auto& port) { return makes_its_own<filtered_api>(net, port); },
+      web::port{});
+  CHECK(has(why, "each core has made an object for itself"));
+  REQUIRE(at.net.told().size() == 1);
+  CHECK(has(at.net.told()[0], "counted"));
 }
 
 TEST_CASE("web server cores: so is an arena memory that each core has made") {

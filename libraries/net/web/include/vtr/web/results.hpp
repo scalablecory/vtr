@@ -201,8 +201,9 @@ struct no_choice {};
 // A value of T (200) or a status: one of `Errors...` (status_of, unauthorized_t or
 // unavailable_t types) when it declares any, so that an undeclared outcome does not
 // compile, or any status when it declares none. A 401 is an unauthorized_t<Challenge>,
-// named at compile time; status_of<401> does not compile. A discriminant and a T, no heap
-// and no variant; T is default-constructible.
+// named at compile time; status_of<401> does not compile. Only a T makes one that has a
+// value: a status of 0, which a failed request to another server leaves behind, is a 500. A
+// discriminant and a T, no heap and no variant; T is default-constructible.
 template <class T, class... Errors>
 class result {
   static_assert((detail::is_outcome<Errors> && ...),
@@ -219,7 +220,7 @@ public:
   constexpr result(status_of<C>) noexcept : code_(C) {} // NOLINT(google-explicit-constructor)
   constexpr result(status outcome) noexcept             // NOLINT(google-explicit-constructor)
     requires(sizeof...(Errors) == 0)
-      : code_(outcome.code) {}
+      : code_(outcome.code == 0 ? 500 : outcome.code) {}
   constexpr result(unavailable_t outcome) noexcept // NOLINT(google-explicit-constructor)
     requires retries
       : code_(unavailable_t::code), retry_(outcome.retry_after_s) {}
@@ -233,8 +234,18 @@ public:
   // Whether it holds a T (status 200).
   [[nodiscard]] constexpr bool has_value() const noexcept { return code_ == 0; }
   // The T; only when has_value().
-  [[nodiscard]] constexpr const T& operator*() const noexcept { return value_; }
+  [[nodiscard]] constexpr const T& operator*() const& noexcept { return value_; }
+  [[nodiscard]] constexpr T&& operator*() && noexcept { return std::move(value_); }
   [[nodiscard]] constexpr const T* operator->() const noexcept { return &value_; }
+  // What it holds in place of a T, for a caller that answers with that alone (a web::filter's
+  // result, whose T is never written); only without has_value().
+  [[nodiscard]] constexpr result<std::string_view, Errors...> refusal() const noexcept {
+    result<std::string_view, Errors...> out{std::string_view{}};
+    out.code_ = code_;
+    out.retry_ = retry_;
+    out.which_ = which_;
+    return out;
+  }
   // The status: 200 with a T.
   [[nodiscard]] constexpr std::uint16_t code() const noexcept { return code_ == 0 ? 200 : code_; }
   // The unavailable_t it holds, when it declares one and holds it.
@@ -258,8 +269,10 @@ public:
   }
 
 private:
+  template <class, class...>
+  friend class result; // refusal()
   T value_{};
-  std::uint16_t code_ = 0; // 0: the T
+  std::uint16_t code_ = 0; // 0: the T, set by no constructor from a status
   // An unavailable_t's seconds; only a result that declares one has it.
   [[no_unique_address]] std::conditional_t<retries, std::uint32_t, detail::no_retry> retry_{};
   // Which declared unauthorized_t it holds; only a result with more than one has it.

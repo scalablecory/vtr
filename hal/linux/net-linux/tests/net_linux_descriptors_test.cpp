@@ -1,10 +1,13 @@
 // How many connections a listener's process can have: its limit of descriptors, which the first
 // listener raises, the queue of those that nobody has accepted, and what is said when there are no
-// more. In a child process each, for a limit is the process's.
+// more. In a child process each, for a limit is the process's. And how many datagrams wait on a
+// UDP socket.
 #include "poor_system.hpp"
 
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
+#include <limits>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <string>
@@ -110,6 +113,95 @@ TEST_CASE("net linux: why there is no descriptor names the limit and what raises
            "this program may have 64");
   CHECK_EQ(said_in_child([] { say_why(io::error::no_buffer_space); }),
            "the system has no memory for another one");
+}
+
+namespace {
+// What the system lets a socket hold (net.core.rmem_max), which this test leaves as it is.
+unsigned most_held() {
+  unsigned most = 0;
+  std::FILE* const setting = std::fopen("/proc/sys/net/core/rmem_max", "r");
+  REQUIRE(setting != nullptr);
+  CHECK_EQ(std::fscanf(setting, "%u", &most), 1);
+  std::fclose(setting);
+  return most;
+}
+// The buffer of `socket` in the kernel's count, which is the double of what was asked.
+unsigned buffer_of(const system_network::socket_type& socket) {
+  int held = 0;
+  ::socklen_t size = sizeof held;
+  REQUIRE(::getsockopt(socket.fd(), SOL_SOCKET, SO_RCVBUF, &held, &size) == 0);
+  return static_cast<unsigned>(held);
+}
+// The stand-in's net.core.rmem_max, and how many requests for a buffer it has cut to that.
+int allowed = std::numeric_limits<int>::max();
+int cuts = 0;
+} // namespace
+
+// The C library's, for this whole program, with a limit of the test's own.
+extern "C" int setsockopt(int fd, int level, int name, const void* value,
+                          ::socklen_t size) noexcept {
+  int asked = 0;
+  if (level == SOL_SOCKET && name == SO_RCVBUF && size == sizeof asked) {
+    std::memcpy(&asked, value, sizeof asked);
+    if (asked > allowed) {
+      asked = allowed;
+      ++cuts;
+      value = &asked;
+    }
+  }
+  return static_cast<int>(::syscall(SYS_setsockopt, fd, level, name, value, size));
+}
+
+TEST_CASE("net linux: a server's socket holds as many datagrams as asked, and never fewer") {
+  char room[240];
+  system_network net;
+  const auto socket = net.bind(loopback);
+  const unsigned before = buffer_of(socket);
+  const unsigned most = most_held();
+  CHECK_EQ(system_network::hold_datagrams(socket, 1024, room), "");
+  CHECK_EQ(buffer_of(socket), before);
+  CHECK_EQ(system_network::hold_datagrams(socket, most, room), "");
+  CHECK_EQ(buffer_of(socket), 2 * most);
+}
+
+TEST_CASE("net linux: a socket that holds more than the system allows to ask for keeps it") {
+  // As where net.core.rmem_default is above rmem_max. Only the machine's root may set those, so
+  // the stand-in for setsockopt below cuts a request where such a kernel would.
+  char room[240];
+  system_network net;
+  const auto socket = net.bind(loopback);
+  const unsigned before = buffer_of(socket);
+  allowed = static_cast<int>(before / 4); // half of what it holds
+  cuts = 0;
+  const std::string told(system_network::hold_datagrams(socket, 2 * before, room));
+  CHECK_EQ(cuts, 1); // it was tried, and the stand-in is what the library calls
+  CHECK_EQ(buffer_of(socket), before);
+  const std::string start = "while this program is busy, the system holds " +
+                            std::to_string(before / 2 / 1024) + " KiB of";
+  CHECK_EQ(told.substr(0, start.size()), start);
+  // A limit above what it holds, and below what is asked: as much as there is.
+  allowed = static_cast<int>(before);
+  CHECK(!system_network::hold_datagrams(socket, 2 * before, room).empty());
+  CHECK_EQ(buffer_of(socket), 2 * before);
+  allowed = std::numeric_limits<int>::max();
+}
+
+TEST_CASE("net linux: a system that holds fewer datagrams says so, with the setting") {
+  char room[240];
+  system_network net;
+  const auto socket = net.bind(loopback);
+  const unsigned most = most_held();
+  const unsigned wanted = most + 1024 * 1024;
+  const std::string told =
+      "while this program is busy, the system holds " + std::to_string(most / 1024) +
+      " KiB of the UDP datagrams that come and loses the rest; the program asked for " +
+      std::to_string(wanted / 1024) +
+      " KiB, which sysctl net.core.rmem_max=" + std::to_string(wanted) + " allows";
+  CHECK_EQ(system_network::hold_datagrams(socket, wanted, room), told);
+  CHECK_EQ(buffer_of(socket), 2 * most); // as many as it may, all the same
+  char little[10];
+  CHECK_EQ(system_network::hold_datagrams(socket, wanted, little), "while thi");
+  CHECK_EQ(system_network::hold_datagrams(socket, wanted, {}), "");
 }
 
 TEST_CASE("net linux: why there is no descriptor is cut where the room is short") {

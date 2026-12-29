@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: `name_index`, a static table's entries by the length of their names, for HPACK's
+  and QPACK's lookups.
+- Usage guide unchanged: the index is for the two libraries that have a static table.
 - `writer`, `read_integer` and `read_text`, in `vtr/field_coding/writer.hpp` (decision
   0255): integers and texts written one after another into a span that nothing leaves, and
   read one after another; `describe` for both kinds of error. The calls below them are as

@@ -71,6 +71,20 @@ What each test covers, the evidence behind the README's Verification.
   including a result's alternative and one with no room for the field turned into a 500,
   and a runtime 401 without a declared challenge turned into a 500; a 507's reason on the
   status line and as the body, and every standard status's reason body (30 cases).
+- `web_filter_test`: what a filter passes reaches the handler; its refusal is the answer,
+  before the handler's parameters are looked at, with no byte of the body read, and also
+  for a handler that does not ask for what it passes; routes outside of the group, unknown
+  paths and other methods run none; two filters, in two groups or one, and three, of which
+  each refuses in its turn; a status of 0 that a filter hands on; a filter that gives its
+  arena back; copies of what was passed; filters and handlers that wait, throw, find no
+  memory or lose their connection, and when each passed value goes; the body limit, the
+  cause and `Vary` behind a filter; `web::field` in any letter case, absent, and sent
+  twice; a handler that drops the request's memory, a status that refuses nobody, and
+  state objects that are const (26 cases).
+- `web_filter_served_test`: filters behind each version's server, 16 to 24 requests in
+  them at once, each answer with the finding of its own request (a finding shared between
+  requests fails all three); over HTTP/1.1, 18 forms of a target, OPTIONS, a predicate, a
+  refused body that is itself a request, and `Expect: 100-continue` (7 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
   chunked; copied at every growth, under four times its size), 413 when the arena's memory
@@ -156,6 +170,21 @@ What each test covers, the evidence behind the README's Verification.
   conflict kind and pattern error fails with its diagnostic, as do two `json_limit`s on
   one route and one on a route that binds no whole body; the removed bare
   `web::unauthorized()` form, an empty challenge, and `web::status_of<401>` each fail.
+- `web_filter_refused_0` to `web_filter_refused_32`: groups with filters that keep every
+  rule compile. A filter fails that passes what a body, a path, a query or a field could
+  give a handler; that stands behind a route or in no group; that takes some of the
+  captures, the body, the request or the response; that passes what another one of the
+  route passes, or the type of a state object. So does a handler, an earlier filter, a
+  member function of the passed type or an events route's function that takes what no
+  filter before it passes; whatever takes it in a form that could change it; a body read
+  into a base of it; a query whose type has a `from_text` that may throw; a filter that is
+  a member function, before the one that passes its object; one that declares an outcome
+  under 400; and an events route in such a group, also in a group further in.
+- `web_filter_nobody_refused_0` to `web_filter_nobody_refused_29`: a filter whose
+  `web::result` holds a struct of the program compiles. One fails that passes what can
+  also mean nobody (an optional, a pointer of each kind, a bool, an expected, an error
+  code, an iterator, a list, a variant, a pair, a task, another result, a problem, a
+  status or an outcome), alone or in a result, or a struct without any refusal.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
   (decision 0108 item 13), so a handler naming a version's own request or response type
   (`http2::response&`) fails with its diagnostic.

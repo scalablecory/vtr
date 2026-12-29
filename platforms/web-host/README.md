@@ -339,8 +339,10 @@ announces `h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`,
 `serve_announcing_h2`); one with neither announces nothing, so a client is never sent to a
 version it does not serve. Each host specializes `h3_side_of` in its `host_h3.hpp`: the
 simulated host's binds the stack's UDP and seeds from the environment, Linux's binds an
-io_uring socket (`--https-port`) and prints `serving on h3://...`, UEFI's is a static over
-the image's entropy that panics when the port cannot be bound.
+io_uring socket (`--https-port`), asks the kernel to hold 4 MiB of datagrams on it while
+the server is busy, prints a line with the setting (`net.core.rmem_max`) when the kernel
+holds less, and `serving on h3://...`, UEFI's is a static over the image's entropy that
+panics when the port cannot be bound.
 
 ### The event log
 

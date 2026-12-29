@@ -358,6 +358,7 @@ private:
   [[nodiscard]] static bool open(const quic::connection& c) noexcept;
   [[nodiscard]] time::instant drain(session& s) noexcept;
   void end_drained(quic::connection& c) noexcept;
+  void end_if_drained() noexcept;
   void wake_writers(session& s) noexcept;
   void wake_reader(session& s, quic::stream_id id) noexcept;
   // Requests: started, answered (detail/server_impl.hpp).

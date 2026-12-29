@@ -31,6 +31,7 @@ namespace {
 struct seen {
   std::set<std::thread::id> threads;
   int asked = 0;
+  unsigned keys = 0; // the sum of those that the filter found
 };
 using all_seen = sync::guarded<seen>;
 std::string_view hello(all_seen& all) {
@@ -42,9 +43,36 @@ std::string_view hello(all_seen& all) {
 }
 struct api : web::routes<web::get<"/", hello>> {};
 
+// Behind two filters: one is a member of an object that nobody changes, one changes what all have.
+struct guest {
+  unsigned key = 0;
+};
+struct door {
+  unsigned first_key = 0;
+  web::result<guest, web::forbidden_t> who(web::required_query<"key", unsigned> key) const {
+    if (key.value < first_key)
+      return web::forbidden();
+    return guest{key.value};
+  }
+};
+struct counted_in {
+  unsigned key = 0;
+};
+web::result<counted_in, web::forbidden_t> counts(all_seen& all, const guest& who) {
+  all.with([&](seen& it) { it.keys += who.key; });
+  return counted_in{who.key};
+}
+std::string_view enter(all_seen& all, const guest& who, const counted_in& counted) {
+  return who.key == counted.key ? hello(all) : "somebody else's";
+}
+struct door_api
+    : web::routes<
+          web::group<"", web::filter<&door::who>, web::filter<counts>, web::get<"/", enter>>> {};
+
 // What the server's threads and the clients' have in common.
 struct meeting {
-  std::string address; // written before `serves`
+  std::string address;    // written before `serves`
+  unsigned first_key = 0; // with one, each visit has the next as its ?key=
   std::vector<std::string> told;
   std::atomic<bool> serves = false;
   std::atomic<bool> enough = false;
@@ -91,6 +119,13 @@ task<void> serve_until_enough(net::core_network& net, all_seen& all, meeting& at
                                     web::times{.last_answers = 100_ms}, option...),
                     stop_when_enough(net, at, stop));
 }
+task<void> serve_behind(net::core_network& net, all_seen& all, const door& in, meeting& at) {
+  io::cancel_source stop;
+  const auto hears = [&at](std::string_view line) noexcept { at.hears(line); };
+  co_await when_all(web::serve<door_api>(net, all, in, web::port{0}, web::tells{hears},
+                                         stop.token(), web::times{.last_answers = 100_ms}),
+                    stop_when_enough(net, at, stop));
+}
 
 task<void> ask(system_network& net, const std::string& address, std::string_view certificate,
                int times) {
@@ -111,9 +146,13 @@ void visit(meeting& at, int clients, int visits, auto&& certificate) {
     return;
   const std::string known = certificate();
   for (int i = 0; i < clients; ++i)
-    threads.emplace_back([&] {
-      for (int k = 0; k < visits; ++k)
-        net::run([&](auto& net) { return ask(net, at.address, known, 5); });
+    threads.emplace_back([&, i] {
+      for (int k = 0; k < visits; ++k) {
+        std::string address = at.address;
+        if (at.first_key != 0)
+          address += "?key=" + std::to_string(at.first_key + static_cast<unsigned>(i * visits + k));
+        net::run([&](auto& net) { return ask(net, address, known, 5); });
+      }
     });
   threads.clear();
   at.enough = true;
@@ -148,6 +187,29 @@ TEST_CASE("web server threads: every core answers, and no request is lost") {
   });
   REQUIRE(at.told.size() == 1);
   CHECK(at.told[0].ends_with(", on 3 cores"));
+}
+
+TEST_CASE("web server threads: filters run on every core, with one object for all or a const one") {
+  if (net::usable_cores() < cores)
+    SKIP("fewer than three processors here");
+  all_seen all;
+  meeting at;
+  at.first_key = 100;
+  const door in{100};
+  std::jthread clients([&] { visit(at, 3, 20, [] { return std::string(); }); });
+  const lets_go at_last(at);
+  net::run_on_every_core(
+      net::at_most{cores},
+      [](auto& net, auto& seen, auto& behind, auto& where) {
+        return serve_behind(net, seen, behind, where);
+      },
+      all, in, at);
+  clients.join();
+  all.with([](const seen& it) {
+    CHECK_EQ(it.asked, 3 * 20 * 5);
+    CHECK_EQ(it.keys, 5U * (60 * 100 + 59 * 60 / 2)); // 100 to 159, five times each
+    CHECK_EQ(it.threads.size(), cores);
+  });
 }
 
 TEST_CASE("web server threads: over https they make one key, which every core has") {

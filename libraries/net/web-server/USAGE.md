@@ -93,8 +93,9 @@ Link `vtr::web-server` and `vtr::net-system`, the network of the system you buil
 
 **A front page.** Whoever types the address and nothing behind it asks for `/`. This table
 has nothing there, so the server leads the browser to its first page: the first GET that
-needs no more than its address, here `/porch`, which is also the address in the server's
-line. Give the table a `web::get<"/", ...>` when you have something better to show.
+needs no more than its address and has no `web::filter` before it, here `/porch`, which is
+also the address in the server's line. Give the table a `web::get<"/", ...>` when you have
+something better to show.
 
 **The port is taken?** The line before the error says which one. The server does not move
 to another by itself: people have its address in a bookmark, and a firewall has its port.

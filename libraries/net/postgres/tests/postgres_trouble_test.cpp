@@ -460,6 +460,33 @@ TEST_CASE("postgres: a server that has room again is used in full at once") {
       {.connections = 8, .places = 0});
 }
 
+TEST_CASE(
+    "postgres: a second after a refusal the server is asked again, beside a busy connection") {
+  run(
+      [](place& here) -> task<void> {
+        outcome slow, refused;
+        const auto second = [](place& at, outcome& out) -> task<void> {
+          (void)co_await at.wait(100_ms);
+          co_await note(out, at.shop.one<std::int64_t>(count_products));
+        };
+        const auto later = [](place& at, outcome& busy) -> task<void> {
+          (void)co_await at.wait(500_ms);
+          CHECK_EQ(at.server.refused, 1u);
+          at.server.places = 100;
+          (void)co_await at.wait(1_s);
+          const auto begin = at.net.loop().now();
+          (void)co_await at.shop.one<std::int64_t>(count_products);
+          CHECK(at.net.loop().now() - begin < 1_s);
+          CHECK(!busy.over);
+        };
+        co_await vtr::when_all(note(slow, here.shop.one<product>(slow_read, std::int64_t{20})),
+                               second(here, refused), later(here, slow));
+        CHECK(slow.over && !slow.failure);
+        CHECK(refused.over && !refused.failure); // behind the slow one
+      },
+      {.connections = 4, .places = 1});
+}
+
 TEST_CASE("postgres: a transaction does not wait behind a slow statement") {
   run([](place& here) -> task<void> {
     outcome slow, other;

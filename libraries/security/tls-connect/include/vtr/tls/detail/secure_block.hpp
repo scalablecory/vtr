@@ -20,6 +20,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/crypto/bytes.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/exec/executor.hpp>
@@ -187,14 +188,15 @@ public:
   // `name` is a host name or an address, of at most x509's longest.
   secure_block(exec::executor& loop, crypto::hmac_drbg chance, clock_ref clock,
                const remembering_authenticator& checks, Stream below, std::string_view name,
-               std::span<const std::string_view> alpn) noexcept
+               std::span<const std::string_view> alpn, crypto::cpu_features cpu) noexcept
       : loop_(&loop), chance_(std::move(chance)), checks_(checks),
         client_({.random = chance_,
                  .clock = clock,
                  .authenticator = checks_,
                  .server_name = keep(name),
                  .alpn = alpn,
-                 .request_tickets = false},
+                 .request_tickets = false,
+                 .cpu = cpu},
                 messages_),
         state_(client_, std::move(below), {.in = in_, .out = out_, .plain = plain_}) {}
 
@@ -331,10 +333,10 @@ private:
 
 // Throws: connect_error (bad_name, no_random_numbers, no_memory).
 template <tls_provider Provider, io::converted_stream Stream, random::entropy_source Entropy>
-block_owner<Stream, Provider> make_block(exec::executor& loop, Entropy& entropy, clock_ref clock,
-                                         const remembering_authenticator& checks, Stream below,
-                                         std::string_view name,
-                                         std::span<const std::string_view> alpn) {
+block_owner<Stream, Provider>
+make_block(exec::executor& loop, Entropy& entropy, clock_ref clock,
+           const remembering_authenticator& checks, Stream below, std::string_view name,
+           std::span<const std::string_view> alpn, crypto::cpu_features cpu) {
   using block = secure_block<Stream, Provider>;
   // The pages come in powers of two.
   static_assert(sizeof(block) <= 65536, "a secure connection no longer fits 64 KiB");
@@ -347,8 +349,8 @@ block_owner<Stream, Provider> make_block(exec::executor& loop, Entropy& entropy,
   void* const room = alloc::pages::allocate(sizeof(block), alignof(block));
   if (room == nullptr)
     raise_error(connect_error::no_memory);
-  auto* const made =
-      ::new (room) block(loop, std::move(*chance), clock, checks, std::move(below), name, alpn);
+  auto* const made = ::new (room)
+      block(loop, std::move(*chance), clock, checks, std::move(below), name, alpn, cpu);
   try {
     made->prepare_the_end();
   } catch (...) {
