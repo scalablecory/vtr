@@ -62,7 +62,7 @@ struct known_server {
 };
 
 // Throws: invalid_argument (server_list_error).
-inline known_server checked(const tls_server& given) {
+inline known_server checked_server(const tls_server& given) {
   known_server out;
   io::ipv6_address where;
   if (const auto four = io::parse_ipv4(given.address))
@@ -96,7 +96,7 @@ public:
       raise<invalid_argument>(server_list_error::how_many);
     bool by_authority = false;
     for (const tls_server& each : given) {
-      const known_server now = checked(each);
+      const known_server now = checked_server(each);
       for (const known_server& other : servers())
         if (other.at == now.at)
           raise<invalid_argument>(server_list_error::twice);
