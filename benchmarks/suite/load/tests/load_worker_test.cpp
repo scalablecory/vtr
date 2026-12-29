@@ -685,6 +685,29 @@ TEST_CASE("load: a run that is watched tells each answer and its time, and can b
   CHECK(beats.answers.load() - before <= 4);
 }
 
+TEST_CASE("load: the connections stay until the server has been looked at, and not for ever") {
+  load::part what = a_part();
+  what.settles = {};
+  behaviour how;
+  how.takes = 20_ms;
+  std::atomic<bool> looked{true};
+  what.looked = &looked;
+  const auto lasts = [&] {
+    network net({.seed = 1});
+    served seen;
+    return net::run(net, [&](network& on) -> task<time::duration> {
+      const load::tally told = co_await measure(on, what, how, seen);
+      CHECK_EQ(told.asked, told.right);
+      co_return on.loop().now() - time::instant{};
+    });
+  };
+  const time::duration at_once = lasts();
+  looked.store(false);
+  const time::duration longer = lasts() - at_once; // the last answers took 20 ms of the patience
+  CHECK(longer > what.patience - 50_ms);
+  CHECK(longer <= what.patience);
+}
+
 TEST_CASE("load: a content that ends with the connection is whole at its end") {
   load::part what = a_part();
   behaviour how;

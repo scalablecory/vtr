@@ -108,11 +108,13 @@ struct bench {
   mutable std::uint64_t left_open = 0;
 };
 
-// What the threads of a long run tell while they work, and what ends it before its time.
+// What the threads of a long run tell while they work, what ends it before its time, and in every
+// run whether the server has been looked at, so that the connections may end.
 struct signals {
   explicit signals(std::size_t threads) : pulses(threads) {}
   std::vector<load::pulse> pulses;
   std::atomic<bool> enough{false};
+  std::atomic<bool> looked{false};
 
   // The answers so far, and their times together.
   [[nodiscard]] std::pair<std::uint64_t, std::int64_t> sum() const noexcept {
@@ -307,6 +309,7 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
     parts[i].settles = time::seconds(settles);
     parts[i].measured = time::seconds(what.seconds);
     parts[i].pieces = pieces;
+    parts[i].looked = &threads.looked;
     if (pieces != 0) {
       parts[i].beats = &threads.pulses[i];
       parts[i].enough = &threads.enough;
@@ -315,6 +318,7 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
   outcome all;
   all.seen = together(what, on, parts, [&](std::int64_t start) {
     watch(what, on, start + time::seconds(settles).ns, threads, all);
+    threads.looked.store(true);
   });
   if (!all.broken_off.empty())
     throw std::runtime_error(all.broken_off);

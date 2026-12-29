@@ -85,6 +85,9 @@ struct part {
   // run before its time, without a tally. They outlive the worker.
   pulse* beats = nullptr;
   const std::atomic<bool>* enough = nullptr;
+  // Set when that thread has looked at the server for the last time: until then, and for no longer
+  // than `patience`, the connections stay open, or it would see a server without them.
+  const std::atomic<bool>* looked = nullptr;
 };
 
 // What a worker needs of a network, plain, secure (secure.hpp) or of QUIC (quic_way.hpp): its
@@ -197,6 +200,8 @@ private:
     while (!all_ended() && loop_->now() < end_ + what_.patience)
       (void)co_await loop_->sleep_for(tick);
     stopped_ = loop_->now();
+    while (what_.looked != nullptr && !what_.looked->load() && loop_->now() < end_ + what_.patience)
+      (void)co_await loop_->sleep_for(tick);
     scope.cancel();
   }
   [[nodiscard]] thread_use until_now() const {
