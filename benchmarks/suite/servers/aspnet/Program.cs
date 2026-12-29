@@ -1,11 +1,16 @@
 // The shop of benchmarks/suite/contract.md on ASP.NET Core: minimal APIs on Kestrel, Npgsql,
 // EnyimMemcachedCore and NSec.
 using System.Net;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Encodings.Web;
 using Enyim.Caching.Memcached;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Npgsql;
 using Shop;
+using BadHttpRequestException = Microsoft.AspNetCore.Http.BadHttpRequestException;
 
 var builder = WebApplication.CreateBuilder(args);
 var settings = builder.Configuration;
@@ -16,6 +21,19 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
     kestrel.Listen(Endpoint("listen"));
+    if (settings["listen-h2c"] is not null)
+        kestrel.Listen(Endpoint("listen-h2c"), listen => listen.Protocols = HttpProtocols.Http2);
+    if (settings["listen-tls"] is not null)
+        kestrel.Listen(Endpoint("listen-tls"), listen =>
+        {
+            listen.Protocols = HttpProtocols.Http1AndHttp2AndHttp3; // HTTP/3 needs MsQuic
+            listen.UseHttps(new HttpsConnectionAdapterOptions
+            {
+                ServerCertificate = X509Certificate2.CreateFromPemFile(
+                    File("certificate"), File("key")),
+                SslProtocols = SslProtocols.Tls13,
+            });
+        });
     kestrel.Limits.MaxRequestBodySize = 16 * 1024;
 });
 
@@ -91,3 +109,5 @@ app.Run();
 
 IPEndPoint Endpoint(string name) => IPEndPoint.Parse(
     settings[name] ?? throw new ArgumentException($"--{name} ADDRESS:PORT is missing"));
+string File(string name) =>
+    settings[name] ?? throw new ArgumentException($"--{name} FILE is missing");

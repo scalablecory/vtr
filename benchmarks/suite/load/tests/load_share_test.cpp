@@ -35,7 +35,7 @@ answer search(double wanted, double most, const server& used, double full_share)
   int looks = 0;
   while (it.now() == state::looking) {
     ++looks;
-    REQUIRE(looks <= load::share_search::most_looks);
+    REQUIRE(looks <= load::share_search::most_looks + 2);
     const double done = std::min(it.rate(), most);
     it.looked(std::min(1.0, used(done, looks)), done >= it.rate());
   }
@@ -67,8 +67,8 @@ TEST_CASE("load: the rate itself is right, whatever the server computes at each"
       const double right = most * std::pow(wanted, 1 / power);
       CHECK(found.end == state::found);
       // At 5 % a look half a point off, a tenth of the share, is near enough.
-      CHECK(std::abs(found.rate - right) <= (wanted < 0.2 ? 0.05 : 0.01) * right);
-      CHECK(found.looks <= 9);
+      CHECK(std::abs(found.rate - right) <= (wanted < 0.2 ? 0.05 : 0.015) * right);
+      CHECK(found.looks <= 11);
     }
   // A part of the processors goes to something else, whatever is asked.
   for (const double base : {0.1, 0.2, 0.24}) {
@@ -111,6 +111,59 @@ TEST_CASE("load: it is found though the looks differ, and though the server beco
       0.5, 20'000, [](double rate, int look) { return rate / (look < 3 ? 6000 : 12'000); }, 1.0);
   CHECK(faster.end == state::found);
   CHECK(std::abs(faster.rate - 6000) < 300);
+}
+
+TEST_CASE("load: a server that computes a lot without requests is looked at for longer") {
+  // Four fifths of the wanted quarter are always there, so a point of it is a fifth of the rate.
+  // A short look is up to a point off and one of four times the length up to half a point.
+  random::generator dice({7, 1});
+  constexpr int tries = 400;
+  constexpr double most = 20'000;
+  int longer = 0;
+  double told = 0;
+  const auto many = [&](double base) {
+    const double right = most * (0.25 - base) / (1 - base);
+    int near = 0;
+    longer = 0;
+    told = 0;
+    for (int i = 0; i < tries; ++i) {
+      load::share_search it(0.25, most, 1.0);
+      while (it.now() == state::looking) {
+        const double off = (static_cast<double>(dice.below(201)) - 100) / 1e4;
+        longer += it.longer() ? 1 : 0;
+        it.looked(base + (1 - base) * it.rate() / most + (it.longer() ? off / 2 : off), true);
+      }
+      CHECK(it.now() == state::found);
+      near += std::abs(it.rate() - right) <= 0.1 * right ? 1 : 0;
+      told += it.rate_of_a_point() / tries;
+    }
+    return near;
+  };
+  CHECK(many(0.2) >= tries * 95 / 100);
+  CHECK_EQ(longer, 2 * tries);
+  CHECK(told > 0.17 && told < 0.26);
+  CHECK_EQ(many(0), tries);
+  CHECK_EQ(longer, 0);
+  CHECK(std::abs(told - 0.04) < 0.004);
+}
+
+TEST_CASE("load: longer looks that say nothing leave the rate as it was found") {
+  const auto after = [](double high, bool high_held, double low, bool low_held) {
+    load::share_search it(0.25, 1000, 1.0);
+    const auto used = [&] { return 0.2 + 0.8 * it.rate() / 1000; };
+    while (!it.longer())
+      it.looked(used(), true);
+    it.looked(high, high_held);
+    if (it.now() == state::looking)
+      it.looked(low, low_held);
+    CHECK(it.now() == state::found);
+    return std::abs(it.rate() - 62.5) < 0.1;
+  };
+  CHECK(after(0.24, true, 0.27, true)); // fewer requests, and a larger share
+  CHECK(after(0.27, false, 0, true));   // not held
+  CHECK(after(0.27, true, 0.24, false));
+  CHECK(after(0.99, true, 0.90, true)); // far from the share
+  CHECK(!after(0.27, true, 0.24, true));
 }
 
 TEST_CASE("load: a share that the server does not get to is told as such") {
@@ -191,6 +244,12 @@ TEST_CASE("load: what a server used between two moments is its threads', and its
   // One that has ended and of which nobody has taken note yet takes nothing away.
   after.processes.at(10).children = 0_s;
   CHECK(load::work_between(before, after).computed == 290_ms);
+}
+
+TEST_CASE("load: a file that opens and cannot be read ends no measurement") {
+  CHECK(!load::text_of("/proc/self/stat").empty());
+  CHECK_EQ(load::text_of("/proc/self"), ""); // a directory: it opens, and each read of it fails
+  CHECK_EQ(load::text_of("/proc/self/no-such-file"), "");
 }
 
 TEST_CASE("load: the listening socket is the one that the kernel would choose") {

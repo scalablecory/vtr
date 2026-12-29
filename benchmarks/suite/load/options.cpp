@@ -5,6 +5,8 @@
 #include <cmath>
 #include <optional>
 #include <system_error>
+#include <utility>
+#include <vtr/http/parser.hpp>
 #include <vtr/uri/uri.hpp>
 
 namespace load {
@@ -34,16 +36,16 @@ std::expected<target, std::string> read_target(std::string_view typed) {
   std::string scheme(parts->scheme);
   std::transform(scheme.begin(), scheme.end(), scheme.begin(),
                  [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
-  if (scheme == "https")
-    return refusal("https is not there yet: this tool speaks http://");
-  if (scheme != "http")
-    return refusal(quoted(typed) + " does not begin with http://");
+  if (scheme != "http" && scheme != "https")
+    return refusal(quoted(typed) + " does not begin with http:// or https://");
   const auto at = vtr::uri::parse_authority(parts->authority);
   if (!at || at->host.empty())
     return refusal(quoted(typed) + " names no server");
   if (at->has_userinfo)
     return refusal("a name or password in the address is not sent: leave it out");
   target to;
+  to.secure = scheme == "https";
+  to.port = to.secure ? 443 : 80;
   to.host = at->host;
   if (to.host.front() == '[')
     to.host = to.host.substr(1, to.host.size() - 2);
@@ -116,15 +118,48 @@ std::expected<std::vector<int>, std::string> read_processes(std::string_view tex
                  quoted(text));
 }
 
-} // namespace
-
-std::string target::request() const {
-  return "GET " + path + " HTTP/1.1\r\nHost: " + authority + "\r\n\r\n";
+// "Authorization: Bearer abc". A refusal does not repeat the value, which may be a secret.
+std::expected<header, std::string> read_header(std::string_view text) {
+  const std::size_t colon = text.find(':');
+  if (colon == std::string_view::npos || colon == 0)
+    return refusal("--header takes a name, a colon and a value in one pair of quotes, as in "
+                   "--header \"Authorization: Bearer abc\"");
+  const std::string_view name = text.substr(0, colon);
+  std::string_view value = text.substr(colon + 1);
+  const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+  while (!value.empty() && blank(value.front()))
+    value.remove_prefix(1);
+  while (!value.empty() && blank(value.back()))
+    value.remove_suffix(1);
+  if (!std::all_of(name.begin(), name.end(), vtr::http::is_tchar))
+    return refusal(quoted(name) + " is no name of a header");
+  if (value.empty())
+    return refusal("--header " + quoted(name) +
+                   " has no value. The whole goes in one pair of quotes, as in --header \"" +
+                   std::string(name) + ": abc\"");
+  if (std::any_of(value.begin(), value.end(), [](char c) {
+        return (static_cast<unsigned char>(c) < ' ' && c != '\t') || c == '\x7f';
+      }))
+    return refusal("the value of --header " + quoted(name) + " has a line break or the like in it");
+  if (vtr::http::iequal(name, "host"))
+    return refusal("--header has no Host: it is that of the address");
+  // They say where a request ends, or what becomes of its connection.
+  constexpr std::string_view own[] = {
+      "connection", "content-length",   "expect", "http2-settings",
+      "keep-alive", "proxy-connection", "te",     "transfer-encoding",
+      "trailer",    "upgrade"};
+  for (const std::string_view one : own)
+    if (vtr::http::iequal(name, one))
+      return refusal(quoted(name) + " is this program's own to say, not for --header");
+  return header{std::string(name), std::string(value)};
 }
+
+} // namespace
 
 std::expected<options, std::string> read_options(std::span<const char* const> words) {
   options out;
   bool has_target = false;
+  std::vector<header> headers; // of the target, which may come behind them
   std::string refused;
   // Puts the value of `read` in its place, or notes why there is none.
   const auto keep = [&refused](auto& place, auto read) {
@@ -143,6 +178,17 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       out.elsewhere = true;
       continue;
     }
+    if (name == "--http2") {
+      out.speaks = protocol::http2;
+      continue;
+    }
+    if (name == "--h2c")
+      return refusal("h2c is HTTP/2 without TLS: --http2 with an http:// address");
+    if (name == "--h3c")
+      return refusal("there is no HTTP/3 without TLS: QUIC, on which it runs, has TLS built in, "
+                     "and no standard leaves it out");
+    if (name == "--http3")
+      return refusal("this program does not speak HTTP/3 yet: it has HTTP/1.1, and --http2");
     if (!name.starts_with("--")) {
       if (has_target)
         return refusal("one address at a time: " + quoted(name) + " is a second");
@@ -151,8 +197,9 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       continue;
     }
     constexpr std::string_view known[] = {
-        "--connections", "--at-once", "--rate", "--server-cpu", "--server-processors",
-        "--server-pid",  "--seconds", "--runs", "--warm-up",    "--threads"};
+        "--connections", "--at-once",   "--rate",  "--server-cpu", "--server-processors",
+        "--server-pid",  "--seconds",   "--runs",  "--warm-up",    "--threads",
+        "--trust",       "--addresses", "--header"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -163,11 +210,20 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       return refusal("there is no " + std::string(name) + ". --help says what there is");
     if (equals == std::string_view::npos) {
       if (i + 1 == words.size())
-        return refusal(std::string(name) + " needs a number after it");
+        return refusal(std::string(name) +
+                       (name == "--trust"    ? " needs a file or a fingerprint after it"
+                        : name == "--header" ? " needs a name, a colon and a value after it"
+                                             : " needs a number after it"));
       value = words[++i];
     }
-    if (name == "--connections")
+    if (name == "--trust")
+      out.trust = value;
+    else if (name == "--header")
+      keep(headers.emplace_back(), read_header(value));
+    else if (name == "--connections")
       keep(out.connections, count<std::size_t>(name, value, 1, 1'000'000));
+    else if (name == "--addresses")
+      keep(out.addresses, count<std::size_t>(name, value, 1, 250));
     else if (name == "--at-once")
       keep(out.at_once, count<std::size_t>(name, value, 1, 10'000));
     else if (name == "--rate")
@@ -191,6 +247,9 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     return refusal(refused);
   if (!has_target)
     return refusal("which server? Give its address, as in: load http://localhost:8080/");
+  out.to.headers = std::move(headers);
+  if (!out.trust.empty() && !out.to.secure)
+    return refusal("--trust is for an https:// address: there is no certificate with http://");
   if (out.rate > 0 && !out.server_cpu.empty())
     return refusal("--server-cpu finds the rate itself: leave --rate out, or --server-cpu");
   return out;
@@ -207,8 +266,13 @@ std::string_view help_text() noexcept {
          "they take\n"
          "\n"
          "  --connections N  connections to the server (64)\n"
+         "  --addresses N    for tens of thousands of them: N addresses, from 127.0.0.1 on, on\n"
+         "                   each of which the server listens (1)\n"
+         "  --http2          the requests go by HTTP/2; with http:// that is h2c, which the "
+         "server\n"
+         "                   has to expect there. Without it they go by HTTP/1.1\n"
          "  --at-once N      requests under way on each connection (1); HTTP/1.1 answers them\n"
-         "                   one after another\n"
+         "                   one after another, HTTP/2 each as soon as it can\n"
          "  --rate N         requests a second. Without it the server gets the next request as\n"
          "                   soon as it has answered one: as much as it can do\n"
          "  --server-cpu N   finds the rate at which the server uses N percent of its processors,\n"
@@ -222,9 +286,17 @@ std::string_view help_text() noexcept {
          "  --warm-up N      seconds before that, not measured (2)\n"
          "  --runs N         runs, whose median is told, and the lowest and highest (3)\n"
          "  --threads N      threads that make the load (a quarter of the processors)\n"
+         "  --header \"NAME: VALUE\"\n"
+         "                   goes with each request, as \"Authorization: Bearer abc\" for a page\n"
+         "                   behind a sign-in; may be given several times\n"
+         "  --trust FILE     for https: the server's own certificate, or that of the authority\n"
+         "                   that signed it, as a .pem file; or the certificate's SHA-256\n"
+         "                   fingerprint. Without it, the authorities that this system trusts\n"
          "  --elsewhere      the server is on another computer, and you may load it\n"
          "\n"
          "  load http://localhost:8080/\n"
+         "  load https://localhost:8443/ --trust server.pem\n"
+         "  load https://localhost:8443/ --trust server.pem --http2 --at-once 10\n"
          "  load http://localhost:8080/ --rate 10000\n"
          "  load http://localhost:8080/ --server-cpu 25,50,75\n";
 }

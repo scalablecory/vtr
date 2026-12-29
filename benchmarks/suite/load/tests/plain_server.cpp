@@ -7,8 +7,9 @@
 // answers. With a stop it does nothing for STOP_FOR_MS, once, that long after its first request
 // (never when STOP_AFTER_MS is negative). With WORK_US it computes for that long for each request.
 // FORM is "threads" for seven more threads that do nothing, "child" for a process that takes the
-// connections and hands each to a child, which answers, and "apart" for one that hands them to a
-// process that is no child of it. It ends when its input is closed.
+// connections and hands each to a child, which answers, "apart" for one that hands them to a
+// process that is no child of it, and "two" for one that listens on 127.0.0.2 as well. It ends when
+// its input is closed.
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -151,6 +152,15 @@ int main(int argc, char** argv) {
       ::listen(door, 4096) != 0 ||
       ::getsockname(door, reinterpret_cast<::sockaddr*>(&at), &size) != 0)
     fail("listen");
+  int second_door = -1;
+  if (form == "two") {
+    second_door = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK + 1);
+    if (second_door < 0 ||
+        ::bind(second_door, reinterpret_cast<::sockaddr*>(&at), sizeof at) != 0 ||
+        ::listen(second_door, 4096) != 0)
+      fail("listen on 127.0.0.2");
+  }
   const bool splits = form == "child" || form == "apart";
   if (splits)
     door = split(door, form == "apart");
@@ -169,6 +179,8 @@ int main(int argc, char** argv) {
       fail("epoll_ctl");
   };
   watch(door);
+  if (second_door >= 0)
+    watch(second_door);
   watch(STDIN_FILENO);
 
   std::unordered_map<int, connection> guests;
@@ -212,9 +224,9 @@ int main(int argc, char** argv) {
     now = now_ns();
     for (int i = 0; i < count; ++i) {
       const int fd = events[i].data.fd;
-      if (fd == door) {
+      if (fd == door || fd == second_door) {
         const int guest =
-            splits ? handed(door) : ::accept4(door, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+            splits ? handed(door) : ::accept4(fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if (guest < 0)
           continue;
         const int on = 1;

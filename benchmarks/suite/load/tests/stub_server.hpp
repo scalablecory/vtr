@@ -17,6 +17,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/tls/testing/secure_peer.hpp>
 
 namespace load::testing {
 
@@ -45,6 +46,8 @@ struct behaviour {
   vtr::time::duration ends_after{};
   // It takes later connections, and does nothing with them; 0: it serves all.
   std::uint64_t serves_only = 0;
+  // Who it says it is, with TLS; none: it speaks plain HTTP. It outlives the server.
+  const vtr::tls::testing::identity* who = nullptr;
 };
 
 // What the server counted.
@@ -53,11 +56,13 @@ struct served {
   std::uint64_t requests = 0;
   std::size_t most_waiting = 0;  // requests that lay on one connection at a time
   std::uint64_t most_on_one = 0; // requests that one connection brought in all
+  std::uint64_t handshakes = 0;  // those of TLS that came to their end
+  std::string spoken;            // what the last of them agreed on (ALPN)
 };
 
-inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
-                                 vtr::net::testing::made_up_stream guest, const behaviour& how,
-                                 served& seen, vtr::io::cancel_token stop) {
+template <class Stream>
+vtr::task<void> answer_all(vtr::net::testing::made_up_network& net, Stream& guest,
+                           const behaviour& how, served& seen, vtr::io::cancel_token stop) {
   auto& loop = net.loop();
   std::vector<std::byte> room(4096);
   std::string heard;
@@ -109,6 +114,31 @@ inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
   }
 }
 
+using guest_stream = vtr::net::testing::made_up_stream;
+
+inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net, guest_stream guest,
+                                 const behaviour& how, served& seen, vtr::io::cancel_token stop) {
+  co_await answer_all(net, guest, how, seen, stop);
+}
+inline vtr::task<void> serve_secure(vtr::net::testing::made_up_network& net, guest_stream guest,
+                                    const behaviour& how, served& seen,
+                                    vtr::io::cancel_token stop) {
+  vtr::tls::testing::secure_peer<guest_stream> peer(net, std::move(guest), *how.who);
+  const bool safe = co_await peer.greet(stop);
+  if (safe) {
+    ++seen.handshakes;
+    seen.spoken = peer.alpn();
+    try {
+      co_await answer_all(net, peer.stream(), how, seen, stop);
+      if (!stop.requested())
+        co_await peer.finish();
+    } catch (const vtr::failure&) { // the guest has gone
+      (void)0;
+    }
+  }
+  co_await peer.quiet();
+}
+
 inline vtr::task<void> serve_all(vtr::net::testing::made_up_network& net, std::uint16_t port,
                                  const behaviour& how, served& seen, vtr::exec::open_scope& scope) {
   auto door = net.listen(vtr::io::ipv6_endpoint(vtr::io::ipv6_address::loopback(), port));
@@ -121,7 +151,8 @@ inline vtr::task<void> serve_all(vtr::net::testing::made_up_network& net, std::u
       left_alone.push_back(std::move(*guest));
       continue;
     }
-    scope.start(serve_one(net, std::move(*guest), how, seen, scope.token()));
+    scope.start(how.who != nullptr ? serve_secure(net, std::move(*guest), how, seen, scope.token())
+                                   : serve_one(net, std::move(*guest), how, seen, scope.token()));
   }
 }
 

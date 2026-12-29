@@ -1,5 +1,8 @@
 # Phase 12j: Compile-time formats on faster number writers
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 Added on 2026-12-23. The owner's words that day: "Have a background agent review the
 repo at C:\dev\simd-charconv. I had another agent (codex) develop it. i'm interested in
 bringing its code into this repo. Create a phase doc for integrating it". Then, told what
@@ -293,7 +296,9 @@ Each item is one worker's batch. Item 2 can be dropped without stopping item 3.
     server response, `web`'s error page, `log`'s text form, `core`'s printf and
     the UEFI runtime. `core` is below `charconv` and keeps its own.
 
-## What the review of simd-charconv found
+## Notes
+
+### What the review of simd-charconv found
 
 Version 0.8, not under git. It only writes numbers: JSON and Content-Length reading gain
 nothing.
@@ -324,7 +329,7 @@ result files and `third_party/`.
 **Not checked:** AVX-512, MSVC and `windows-clang`, Cortex-M, its full suite under GCC,
 and quiet-machine times.
 
-## Risks
+### Risks
 
 - **Size returns** as specs and types are added. Each new one needs a named caller and
   passes the budgets.
@@ -335,7 +340,7 @@ and quiet-machine times.
 - **12i moves the time page** to `platforms/web-host/` (its item 6). Item 4 comes after
   that, or both edit one file.
 
-## Questions for the owner
+### Questions for the owner
 
 1. **Is this the formatter you meant**, with version one's short list of types and specs?
    Recommended: yes, growing only when a caller needs more.

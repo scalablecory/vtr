@@ -1,17 +1,19 @@
-# Phase 15d: Raspberry Pi 3B bring-up (M13)
+# Phase 15d: Raspberry Pi 3B bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on the Raspberry Pi 3B, by phase 15's method (its introduction: the
 bring-up image turns the subsystems on in order, the contract suites run on the board as
 the third backend, each README's "To verify on hardware" list is walked, and what the
 board shows is fixed in the model first, then the driver). It writes no new drivers or
-features: the code is 13b's, 13f's and 13k's (M8). It needs the owner's board. Split
-from phase 15 on 2026-12-17, one phase per hardware target; the items moved word for
-word, phase 15's every-board items became one item each per target, and its lists that
-named several boards were split by board, each line kept.
+features: the code is phase [25](phase-25-pi-3b-emulated.md)'s. It needs the owner's board.
 
-The Raspberry Pi boards go by dependency depth: 3B (M13), then Zero 2 W (M14), 4B (M15)
-and 5 (M16). The 3B is the first Arm board, so the checks any Arm board can answer are
-here.
+The Raspberry Pi boards go by dependency depth: 3B, then Zero 2 W, 4B and 5. The 3B is the
+first Arm board, so the checks any Arm board can answer are here.
+
+**Reached when** its bring-up image runs to its last step on the board and every item below
+is done.
 
 ## Items
 
@@ -49,13 +51,6 @@ here.
       tests and benchmarks, which so far ran only under qemu-user (M3 review M3N-12).
 - [ ] SD on real cards. (Split from phase 15's "SPI NOR flash on a real part (13f's
       driver), and SD on real cards"; SPI NOR is 15b's.)
-  - [ ] The card's controller needs its clock's rate from the firmware. In the trees that
-        a Pi boots with, it is behind the clock manager, whose rates no tree says:
-        `clock_rate` answers nothing there, and `start_sd` in `examples/web-app/rpi.cpp`
-        serves without the card and says why. The mailbox knows
-        (`bcm2835::clock_id::emmc`). For the mini UART
-        `platforms/aarch64-kernel/src/board.cpp` takes 250 MHz where the tree says
-        nothing: right for a Pi 3 at its default, wrong for a Pi 4 (500 MHz).
 - [ ] Wi-Fi and Bluetooth on the 3B: 13k items 19 and 20, on its chip revision.
 - [ ] Multimedia on the 3B (optional, last): 13k item 21's drivers.
 - From phase 15, Raspberry Pi:
@@ -66,6 +61,118 @@ here.
       (`hal/aarch64/src/vectors.cpp`). QEMU does not show the time; measure the entry on
       the 3B, the first Arm board, and save the vector registers only where a handler
       can use them if the cost shows.
+- From phase 25, Raspberry Pi (from phase 13k):
+  - [ ] A check sheet for a Pi 3B: what the drivers show only on a model or on QEMU, and how
+        to see it on the board. Nobody has followed it yet, and no image has booted on a
+        board; item 9 and phase 15d are that work. The files and settings of the first list
+        are from memory of Raspberry Pi's documentation, not tried.
+
+    Its whole text: [plan/adhoc/rpi-3b-check-sheet.md](adhoc/rpi-3b-check-sheet.md).
+    - [ ] An SD write. The demo writes only to a card of its test pattern
+          (`sd_pattern_image` in `tools/test-runner/qemu_run.py`), which cannot boot the
+          board, and there is one slot. It needs an image that waits for a key before it
+          looks for the card, so that the cards can be exchanged.
+    - [ ] A full-speed device with bulk traffic behind the hub (a USB 1.1 network
+          adapter): the images with a CDC-ECM driver have no split transactions.
+    - [ ] A low-speed device behind a full-speed hub (PRE): the Pi 3B's own hub is high
+          speed and always first, so this is for a Zero 2 W.
+- From phase 25, SDHOST, the BCM2835's other SD controller, by programmed I/O (hal/bcm2835's sdhost.hpp, decision 0080):
+  - [ ] Untested: SDHOST on a board. Its README's "To verify on hardware" has the
+        list, a full FIFO first.
+  - [ ] What only a board settles (the README's "To verify on hardware"): what an empty
+        slot reports, and whether BUSY_IRPT comes for a CMD12 after a write whose card is
+        no longer busy.
+- From phase 13f, SDMA and ADMA2 in hal/sdhci:
+  - [ ] On a board: "Known hazards" in `hal/sdhci/README.md` has what to verify, and
+        the processor time of a request by DMA against programmed I/O is not measured.
+- From phase 25, SD speed modes above default speed (CMD6 switch, high speed; UHS where a model can stand for the signalling), and an sdhci-pci composition on q35 or virt:
+  - [ ] High speed on a board: whether the Pi 3B's block wants High Speed Enable
+        (`hal/sdhci/README.md`, "Known hazards").
+- From phase 20, any-drive (guide):
+  - [ ] No real card, slot or stick was tried.
+- From phase 20, fat (guide): write a text at the end of a file, or replace a file safely, in one line each, on a volume that needs nothing but its card:
+  - [ ] A drive was not run on a real card or a stick.
+- From phase 25, On a Raspberry Pi 1 to 3 the DWC2 waits for its writes to memory before a transfer counts as done:
+  - [ ] Not seen on a board: QEMU ignores these bits. Phase 15's first Pi runs the USB
+        demos with it.
+- From phase 25, lan95xx (guide):
+  - [ ] To check in the manual, or on a real Pi: MAC_CR.RCVOWN in half duplex (is it
+        wanted set, so that the chip does not hear itself?), LED_GPIO_CFG (never
+        written: do the socket's lamps work?), and HW_CFG.RXDOFF, which the driver
+        expects to be 0 after a reset.
+- From phase 25, The board, the card slot and the USB port, on a simulated Pi and on QEMU's (raspberry_pi_board_test, raspberry_pi_card_slot_test, raspberry_pi_usb_port_test, kernel_guides_desk_qemu):
+  - [ ] Nothing of it has run on a real Pi: the interrupts, the firmware's answers and
+        split transactions for a slow keyboard behind the 3B's own hub (QEMU's hub is
+        full speed, and makes none).
+- From phase 18, Hardware and console (from phase 12h):
+  - [ ] On AArch64 the paced console's wait on a stalled UART is shown by the
+        PL011 model only (`arm_test`'s `put_some` case): QEMU's PL011 blocks
+        the CPU's thread in its write (hw/char/pl011.c), so no QEMU run can
+        show it; phase 15's hardware can.
+- From phase 13f, A console whose peer stops reading does not stop the image, on the PL011, the Cadence UART, the BCM2835 mini UART, the CMSDK UART and the NS16550:
+  - [ ] Untested: the wait on a PL011 or a mini UART that takes nothing. QEMU's models
+        hold the CPU in the write, so only a board can show it (a PL011 with CTS flow
+        control held off, a clock switched off).
+- From phase 25, DWC2 split transactions, control, bulk and interrupt:
+  - [ ] Only the register model has run them: QEMU's DWC2 ignores HCSPLT and its hub is
+        full speed. To verify on hardware (phase 15, a Pi 3B): a keyboard and a
+        full-speed network adapter behind the LAN9514's hub; which halt reasons the
+        core gives for each step; that it takes a status IN of a whole packet; the
+        `late` and `abandoned` counts under load; a low-speed device behind a
+        full-speed hub on the root port (PRE). The steps are 13k's check sheet.
+- From phase 13f, Mass storage as an io::block_device over any controller (decision 0232):
+  - [ ] A real stick. The check sheet in 13k has the row
+        (`kernel_usb_storage_demo`).
+- From phase 25, cprman.hpp (decision 0092):
+  - [ ] The watchdog's tick, and whether a stop clears its count, checked on
+        silicon (phase 15).
+  - [ ] `rng::read()` right after `init()` may end at its bound while the block
+        discards its first samples; `random::hardware_source` tries again. How
+        long the warm-up takes has no source (Linux writes the same count and
+        waits without a bound): on a board, measure the time from `init()` until
+        the status register shows a word, and set `rng_max_polls` from it.
+- From phase 25, dma.hpp (decision 0094):
+  - [ ] The model's readings (DEBUG.LITE on channels 7 to 14,
+        WAITING_FOR_OUTSTANDING_WRITES on a pause, the interrupt of an engine
+        error, and what decision 0215 lists) checked on silicon (phase 15).
+- From phase 25, BSC I²C, SPI0 and AUX SPI (decision 0094, hal/bcm2835):
+  - [ ] A transfer that is waited for by its interrupt, on silicon (phase 15):
+        QEMU ends each one inside the register access that starts it, so SPI0's
+        interrupts are never turned on there, and it has no AUX SPI.
+  - [ ] The models' readings of the manual (decision 0094: DLEN counting a byte
+        at load, a NACK dropping a queued START, DONE write-1-to-clear, the
+        chip selects' half-clock lead and lag; decision 0215: TXW with a
+        segment's bytes all queued, the time left to queue a repeated START)
+        checked on silicon (phase 15).
+  - [ ] Two suspicions of the review that only a board settles (decision 0215,
+        "To verify on hardware"): C = CLEAR without I2CEN after an error may
+        leave a START queued (Linux writes the same; no source shows a better
+        order), and a START written as the STOP ends may show DONE without TA,
+        which reads as `fault` (no source; the model's STOP takes no time).
+- From phase 25, PCM/I²S (decision 0216):
+  - [ ] The model's readings (the FIFO's depth, clearing the error flags while
+        the block runs, TXSYNC and RXSYNC) checked on silicon (phase 15).
+- From phase 25, PWM (decision 0216):
+  - [ ] When RNG and DAT take effect, a stopped channel's level with POLA set,
+        and the spacing of writes checked on silicon (phase 15).
+- From phase 25, 5. PL011 DMA through the BCM DMA engine (decision 0215):
+  - [ ] The PL011's requests as the engine takes them (one word each, on UART0's DREQ
+        12 and 14) checked on silicon (phase 15).
+- From phase 25, A program with keyboards or scanners alone needs one object:
+  - [ ] No real scanner has been used with it.
+- From phase 25, A device in any socket, directly or behind hubs, comes to the program by itself (usb::sockets), and a stick in any of them is one block device (usb::stick), over xhci and dwc2 alike (usb_sockets_test, xhci_sockets_test, dwc2_sockets_test):
+  - [ ] No real hub, keyboard or stick has been used with them. On QEMU
+        `usb::sockets` runs with a keyboard and a stick behind a hub
+        (`kernel_guides_desk_qemu`, `kernel_guides_note_qemu`). No hub of USB 3 was
+        tried but the model's.
+- From phase 25, watchdog_start takes a duration, never fires before it, and pi::watchdog has it without an address (decision 0273, raspberry_pi_watchdog_test):
+  - [ ] QEMU's Pi starts again at once when it is started, so no image has tried it.
+- From phase 25, pi::network_socket network(usb, board, time, buffers), in raspberry-pi, is the card, the path and the keeper in one:
+  - [ ] No chip has run it. On QEMU's Pi it drives a CDC-ECM adapter
+        (`kernel_guides_library_qemu`), which says nothing about `lan95xx`.
+- From phase 25, A device's program in a screenful (decision 0273):
+  - [ ] It has run in QEMU and on models only. The record lists what a real Pi has
+        to answer.
 
 ## The owner's part
 
@@ -73,6 +180,3 @@ Items that need the owner, moved here from phase 15's "The owner's items" on
 2026-12-17. As with the hardware, only the part that needs the owner moved.
 
 - From phase 15, The owner's items:
-  - [ ] Wi-Fi peer (13k item 19): the owner loads `mac80211_hwsim radios=0` once (root),
-        and to keep it, a modules-load.d entry with `options mac80211_hwsim radios=0`.
-        Then the hostapd peer test, which skips until then, runs and passes.

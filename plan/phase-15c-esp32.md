@@ -1,12 +1,17 @@
-# Phase 15c: ESP32 bring-up (M12)
+# Phase 15c: ESP32 bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on the ESP32 (the ESP32-C3 first, 13k item 22's port), by phase 15's
 method (its introduction: the bring-up image turns the subsystems on in order, the
 contract suites run on the part as the third backend, each README's "To verify on
 hardware" list is walked, and what the part shows is fixed in the model first, then the
-driver). It writes no new drivers or features: the code is 13k's (M8). It needs the
-owner's hardware. Split from phase 15 on 2026-12-17, one phase per hardware target; the
-items moved word for word, and the every-board items became one item each per target.
+driver). It writes no new drivers or features: the code is phase
+[26](phase-26-boards-emulated.md)'s. It needs the owner's hardware.
+
+**Reached when** its bring-up image runs to its last step on the part and every item below
+is done.
 
 ## Items
 

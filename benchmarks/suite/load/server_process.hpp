@@ -39,6 +39,10 @@ struct server_work {
 // Children that began and ended in between are in it once their parent has taken note.
 [[nodiscard]] server_work work_between(const server_times& before, const server_times& after);
 
+// What a file of the system's says; empty when it cannot be read, which a process of anybody's
+// brings about that ends after its file was opened.
+[[nodiscard]] std::string text_of(const std::string& path);
+
 // All processes that listen at the address (a server may have several, one for each processor),
 // or those that the user names. Their children belong to them: a server can listen in one process
 // and work in others.

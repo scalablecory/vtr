@@ -43,6 +43,10 @@ the lead's messages are lost with it. This file stays.
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
+- **Format and dependent tests ride with each item:** `check.py lint --fix
+  --format-only FILE...` on the files changed before their commit, and the tests of each
+  component that consumes a header you changed on linux-gcc and linux-clang; the end's
+  `done` selects by change and does not stand in for either.
 - **Before the end, with the item that asks for it,** not after the last: the footprint
   diff of `hello_web` and of an image that links the change; for a web page
   `check_site.py`; the composition twins and the image tests of a library that behaves
@@ -626,7 +630,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   isolated emitter. Cover each supported data form there (for example IPv4 and IPv6);
   checking collector arguments alone does not prove that its output is retained.
 - When you change a library's behaviour, also rerun the composition twins and host tests
-  that observe it.
+  that observe it; a stream, lease or completion contract a wrapper sees also runs every
+  dependent component's whole test set (`check.py list --users NAME`), not only the
+  tests the brief converted.
+- An http connection change that adds a coroutine or changes the body or peer-watch
+  frames runs `http_frames` and `http_frames_awaited` on linux-gcc and linux-clang, and
+  `hello_web_memory` on linux-clang, whose connection-frame counts are
+  compiler-specific.
 - A small old defect in a file you touch (an overlong line, an unclosed file, a stale
   comment) is fixed in its own commit, or in yours when it shares a hunk, named in the
   message. When the brief asks you to keep the change confined, it wins: leave the defect
@@ -659,8 +669,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
   add one.
 - The first time you cite a decision record in a new place, extend its Governs line in
-  the same commit. A record starts as `proposed`, subject to `plan/rules.md` item 6's
-  `auto-accepted` and active-goal delegation provisions. Number it as the brief reserves,
+  the same commit. A record starts as `proposed`, or as `auto-accepted` where
+  `plan/rules.md` item 6 says so. Number it as the brief reserves,
   else take one with `tools/decisions.py reserve`, never a free number from the directory,
   and check it against origin's `plan/claims.md` before your report; say the number in
   your report (the lead renumbers at merge).
@@ -774,7 +784,7 @@ with that file's labels, never from memory; one whose run has not ended is not w
 - what you copied or adapted from another component, with both paths;
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`);
 - the decision records you added, with their numbers;
-- the upkeep items (`plan/upkeep.md`, `plan/tools.md`, phase 13h's D items) your work
+- the upkeep items (`plan/upkeep.md`, `plan/tools/`, phase 13h's D items) your work
   completes;
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);

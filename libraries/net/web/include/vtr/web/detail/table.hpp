@@ -149,7 +149,7 @@ struct placed<route<M, P, H, Preds...>, Full> {
   static_assert(!parsed.rest || captures::entries.at[captures::count - 1].text_view,
                 "web: a catch-all binds a std::string_view");
   // The most bytes the route's body parameter reads (no_body_limit without a json_limit; at
-  // most one per route, routes.hpp), only on a route whose handler binds a body.
+  // most one per route, routes.hpp), only on a route whose handler binds the whole body.
   static constexpr std::size_t body_limit = [] {
     std::size_t out = no_body_limit;
     ((out = body_limit_of<Preds>() < out ? body_limit_of<Preds>() : out), ...);
@@ -157,8 +157,8 @@ struct placed<route<M, P, H, Preds...>, Full> {
   }();
   static_assert((std::size_t{0} + ... + std::size_t{body_limit_option<Preds>}) <= 1,
                 "web::route: at most one json_limit");
-  static_assert(body_limit == no_body_limit || reads_body<typename traits::args>::value,
-                "web::json_limit: the route's handler binds no body");
+  static_assert(body_limit == no_body_limit || expects_whole_body<typename traits::args>::value,
+                "web::json_limit: the route's handler binds no whole body");
   static constexpr bool distinct_predicates = [] {
     for (std::uint8_t i = 0; i < info.npreds; ++i)
       for (std::uint8_t j = i + 1; j < info.npreds; ++j)

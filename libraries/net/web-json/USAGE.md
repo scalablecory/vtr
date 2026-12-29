@@ -108,7 +108,7 @@ PUT /rooms/0 {"name": "kitchen", "wanted": 95}
 PUT /rooms/0 (the same as text/plain)
   415 Unsupported Media Type
 PUT /rooms/0 (a body of 535 bytes)
-  413 Client Error
+  413 Content Too Large
 ```
 
 Link `vtr::web-json`, and for this server on Linux `vtr::uring`, `vtr::executor` and
@@ -343,7 +343,7 @@ in pieces, such as `/rooms?from=100`, with a parameter
 | 422 | your `web::unprocessable()` | text |
 | 500 | your function or `check()` threw; the answer found too few buffers, or holds an infinite number, a NaN, or text that is not UTF-8 | none |
 | 503 | all connections are taken, no buffer is left to begin an answer, or the heap has no room for the body's strings and vectors, or for what your `check()` takes of it; or your `web::unavailable(seconds)` | none for the first, else text |
-| 507 | your `web::insufficient_storage()` | text, `Server Error` |
+| 507 | your `web::insufficient_storage()` | text, `Insufficient Storage` |
 
 HTTP itself adds a few, such as 408 for a body that comes too slowly and 431 for a head
 over about 8 KB. So a client looks at the status and the `Content-Type` before it reads a
@@ -385,7 +385,7 @@ int main() {
   for (int i = 1; i < 8; ++i)
     (void)ask(app, "POST", "/rooms", R"({"name":"cell","wanted":12})");
   expect(ask(app, "POST", "/rooms", R"({"name":"one too many","wanted":12})"), 507,
-         "Server Error\n");
+         "Insufficient Storage\n");
   expect(ask(app, "PUT", "/rooms/3", R"({"name":"cell","wanted":95})"), 422,
          R"({"title":"Unprocessable Content","status":422,"detail":"between 5 and 30",)"
          R"("pointer":"/wanted"})");

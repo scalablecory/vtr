@@ -6,7 +6,8 @@
 - Date: 2026-12-17
 - Phase: 12g
 - Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
-  `libraries/net/http3/`, `showcases/hello-web.md`, `tests/hello-minimal/`
+  `libraries/net/http3/`, `showcases/hello-web.md`, `tests/hello-minimal/`,
+  `examples/collector/`
 
 ## Context
 
@@ -127,6 +128,9 @@ dashboard on top of them. Constraints from the tree:
 ## Amendments
 
 - **A1. `/metrics`, the host view, and how the page grows (item 8 settled, 2026-12-17).**
+  Amended by decision 0286: the metrics hook, `server_metrics` and its `fill_*` functions
+  are replaced by state objects and host parts reporting `metrics_name` and `metrics()`;
+  see A7.
   - *The host view.* `web::host_view` (`<vtr/web/host_view.hpp>`, web-host's common
     headers) is what a handler takes by reference to read what the host keeps: two hooks,
     each a function and its context, `stability(out)` and `metrics(out)`, false with `out`
@@ -305,6 +309,18 @@ dashboard on top of them. Constraints from the tree:
   report's worst case gains `HTTP/3 N KiB`: `web::h3::connections` slots of
   `h3_service::slot_bytes` each. HTTP/3's datagram buffers and request streams are not
   counted, as no limit of the report bounds them.
+
+- **A7. Metrics through the set's parts and state objects (decision 0286).** Decision
+  0286 item 3 replaces A1's closed metrics list: a state object given to `run` and a host
+  part each report their own object in `/metrics` through an optional `metrics_name` and
+  `metrics()` found by shape, from a described type; the set builds the document from
+  them beside the host counters, so an application adds its own objects, and the host's
+  own parts report the stack and pool gauges the same way. `server_metrics` and its
+  `fill_*` functions go, and the metrics hook of `web::host_view` is no longer how a
+  part reports; `web::metrics{}` stays the option that serves `/metrics` and its host
+  counters, and `web::metrics_json` stays in `web`. The application's own routes do not
+  add `/metrics`; the framework serves it from the option and the set. The collector's
+  `readings` and `sweeper` are the first such objects (`examples/collector/README.md`).
 
 ## Consequences
 

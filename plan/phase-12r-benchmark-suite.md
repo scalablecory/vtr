@@ -250,13 +250,15 @@ contract. Tokio's is a second look at the same. Their page tries the tool, the c
 and the search for a share of the CPU before vtr's clients rest on them.
 
 **The order** (proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and
-HTTP/3): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The numbers stay as they are, since other
-texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in this order,
-before its result file, `compare` and its Windows build. In batch 2 ASP.NET Core and Tokio
-have all of them from the start, where their platform does. vtr's HTTP/2 and HTTP/3
-(batch 8) come before the profiles (batch 6), and with them batch 7, which changes the
-same files. The alternative was profiles first: they would help to make HTTP/1.1 faster
-while the suite could not yet compare what most people's browsers speak.
+HTTP/3, and accepted by the lead that day): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The
+lead's condition: Hyper-V on every core (10) is one of the owner's three platforms by
+name, so each page has its row, as "not measured", until it is. The numbers stay as they
+are, since other texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in
+this order, before its result file, `compare` and its Windows build. In batch 2 ASP.NET
+Core and Tokio have all of them from the start, where their platform does. vtr's HTTP/2
+and HTTP/3 (batch 8) come before the profiles (batch 6), and with them batch 7, which
+changes the same files. The alternative was profiles first: they would help to make
+HTTP/1.1 faster while the suite could not yet compare what most people's browsers speak.
 
 ### 1. The load tool
 
@@ -280,21 +282,46 @@ for each core. For the owner: point it at any server and read the table.
         Linux alone.
   - [ ] The shop's mix of calls. An order is never sent behind another request, nor
         another behind it (RFC 9112 9.3.2); the page says so when `--at-once` is over 1.
-  - [ ] HTTPS for HTTP/1.1. The report names the protocol that was spoken, here and for
-        the two below, and never takes another one in silence.
-  - [ ] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
-        batches and cannot start a request at a set moment. By TLS alone. `--at-once` is
-        the number of streams, as for HTTP/3.
+  - [x] HTTPS for HTTP/1.1, by TLS 1.3 (`load_secure_test`, and `load_https_test` against
+        OpenSSL). The server's certificate is checked: by the system's authorities, or by
+        what `--trust` names, and a refusal says what to type. The report names the
+        protocol, and how many handshakes fell into the measured time.
+  - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
+        vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
+        The report names the protocol that was spoken, for the two below too, and never
+        takes another one in silence.
+    - [x] HTTP/1.1 by TLS 1.3, by hand (2026-12-28): `load` with 64 and 10,000 connections
+          against Kestrel, whose TLS is OpenSSL; no request lost or wrong. Kestrel speaks
+          TLS with `--listen-tls` (`benchmarks/suite/contract.md`, `conformance.py`).
+    - [x] HTTP/2 by TLS 1.3, by hand (2026-12-28): a page of the shop that needs a
+          session, with 1 and 10 streams on each of 64 connections, no request lost or
+          wrong; and 101 streams refused, since Kestrel takes 100.
+    - [x] h2c and HTTP/2 by TLS against the shop on Tokio, by hand (2026-12-28), the same
+          check: no request lost or wrong.
+    - [ ] h2c against ASP.NET Core's server, once it has the port of `--listen-h2c`.
+    - [ ] HTTP/3.
+    - [ ] A script that repeats all of it.
+  - [x] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
+        batches and cannot start a request at a set moment. By TLS, and without it with
+        prior knowledge (h2c); `--h3c` says that there is no such thing. `--at-once` is
+        the number of streams (`load_http2_test`, `load_http2_fuzz`).
+    - [ ] A connection of HTTP/2 has 2^30 requests in it (its stream numbers end). After
+          them the tool has to make a new one: now its requests would hang, and be told as
+          unanswered. At 10,000 a second on one connection that is 30 hours.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
-  - [ ] 10,000 connections and more, with no work for a request or a moment that grows
-        with their number, and with a known memory for each; for servers that hold tens of
-        thousands (`plan/rules.md`, "Between embedded and general purpose"). Read, not
-        measured: a request takes and gives back its connection in a constant time; all
-        connections are gone through at the start, at the two edges of the measured time,
-        and every tick after its end; each has 16 KiB to read into, its coroutines and its
-        requests beside that. One address of the server gives about 28,000 ports: more
-        connections need several addresses, as 127.0.0.2.
+  - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands
+        (`plan/rules.md`, "Between embedded and general purpose"). Measured with 10,000,
+        and with 40,000 on two addresses (`--addresses`): the times of 64, and about 3 KB
+        each (`benchmarks/suite/load/README.md`, `load_program_test`). All are gone
+        through before the first request is due and after the last, at no time between.
+    - [x] The same with https: 10,000 connections to Kestrel at 2,000 requests a second,
+          225 MB, so about 20 KB each (measured by hand, 2026-12-28).
+    - [x] The same with HTTP/2: 10,000 connections to the shop on Tokio at 2,000 requests
+          a second, 292 MB by TLS and 106 MB without (by hand, 2026-12-28). The tool's own
+          part of the times was large (P99 4.6 ms without TLS), on a computer that other
+          programs used as well.
+    - [ ] The same with HTTP/3.
 - [x] Every answer's status, length and content is checked against the first answer. Wrong
       answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
@@ -303,13 +330,18 @@ for each core. For the owner: point it at any server and read the table.
         socket, and its share is what it and its children computed over the processors
         that it was given: those that it may run on, or `--server-processors`
         (`load_share_test`, `load_server_cpu_test`).
-  - [x] A share that a server does not reach by its own design is a result ("full at 25 %
-        of 4 processors"). A full thread in a server that is not full is told, and a share
-        too small for so many requests is refused (`--server-pid` names the right
-        process).
-  - [x] The rate is the one of the share, not the first that is near: within 1 % for
+  - [x] A share that a server does not reach by its own design is a result ("full at 24.9
+        % of 4 processors"). The busiest thread's share is in every table, and a share too
+        small for so many requests is refused (`--server-pid` names the right process).
+  - [x] The rate is the one of the share, not the first that is near: within 1.5 % for
         shares from 25 % on, for made-up servers whose share grows with the rate's 0.4th
         to 3rd power, and with a part that never ends (`load_share_test`).
+  - [x] A server that computes a fifth of its time without requests: at 25 %, with looks
+        up to a point off, 19 of 20 searches end within a tenth of the true rate. It is
+        looked at for longer, and the report says how much of the rate a point is
+        (`load_share_test`).
+  - [ ] No test sees that such a look takes four times as long: the search says so
+        (`share_search::longer`, tested), and `rate_for` in `main.cpp` does it, untested.
   - [ ] Work in another process that is only a part of all goes unnoticed: a share is
         refused only under a microsecond for each request.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
@@ -354,13 +386,23 @@ for each core. For the owner: point it at any server and read the table.
       from PostgreSQL's log. The contract is frozen as version 1 since the first server
       passed.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
-  - [x] On Linux: passes the conformance test (2026-12-28). `servers/build.py` builds it with
-        the SDK of Windows, so WSL needs no SDK.
+  - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
+        with it, and HTTP/3 with MsQuic (2026-12-28), with the round trips to PostgreSQL that
+        the contract allows. `servers/build.py` builds it with the SDK of Windows, so WSL
+        needs no SDK.
   - [ ] On Windows: built, not run. A program in WSL does not reach 127.0.0.1 of Windows, so
         the conformance test needs a way there.
   - [ ] Its counters have no number of open connections, nor of requests that waited for a
         connection to memcached: neither client tells it.
 - [ ] The server on Tokio, for Windows and Linux.
+  - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
+        with it, and HTTP/3 (2026-12-28), with the round trips to PostgreSQL that the
+        contract allows.
+  - [ ] On Windows: not built.
+- [x] The conformance test over each version of HTTP, by a private curl that shares no code
+      with any server, vtr's own included. It holds back what the databases answer, to
+      count round trips and to let clients leave in the middle of a call. Without that
+      curl HTTP/3 is told as not run.
 - [ ] Each of the two read once by somebody who has not written it, with the questions
       "would an expert of this platform write it so, what did we leave slow, and what did
       we make special?"
@@ -464,6 +506,11 @@ for each core. For the owner: point it at any server and read the table.
 - [x] MsQuic (the owner, 2026-12-28): "you may download MsQuic". Claude's reading: the
       table's row, from Microsoft's own package server, unpacked into the same folder
       without root or a new package source, and for ASP.NET Core's server alone.
+- [x] A curl with HTTP/3 (the owner, 2026-12-28): "download and install a private build of
+      curl with h3?", "or just build it". It is 8.24.0 from the releases of
+      `github.com/stunnel/static-curl` (`linux-x86_64-glibc`), one static file with
+      ngtcp2 1.26.0, nghttp3 1.19.0 and nghttp2 1.71.0, at `curl-8.24.0/curl` of the
+      folder; `VTR_BENCH_CURL` names another. The system's curl is as it was.
 
   | What | Download | Where | For |
   |---|---|---|---|
@@ -488,6 +535,9 @@ for each core. For the owner: point it at any server and read the table.
   | `libevent-2.1-7t64_2.1.12-stable-9ubuntu2.3_amd64.deb` | `8f358cc7ed3386eafe4a6be830d4b1552e35951466791c41e182d14850d9ff77` |
   | `rustup-init` for x86_64 Linux | `dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13` |
   | `channel-rust-1.101.0.toml`, which has the sums of Rust's parts | `b750ac42a1da37e4f7cb272b27926dccfd7832a5c502ec5706a4bb9c6e1f441f` |
+  | `libmsquic_2.6.0_amd64.deb`, as in Microsoft's package index | `f4f035c674bc36deb43714fdfc26619b7e3c9bad886d36793ecac215d474bcf9` |
+  | the archive of curl 8.24.0, as in its release | `64033a145eede3af9bf5eb91fdd1d6422b53cbb8d00f1c17aadeed55b6e937fd` |
+  | `curl` in it | `3536115b687c1518019c2b2af3365115999ac64829eca341982947ac5829544f` |
 
 - [ ] Whether there is a second computer for the tool and the database. Without one,
       nothing can be said about a server that has a whole machine.

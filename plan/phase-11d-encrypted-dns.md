@@ -1,15 +1,14 @@
-# Phase 11d: Encrypted DNS in hello-web (M7)
+# Phase 11d: Encrypted DNS in hello-web
 
-M7 (the owner, 2026-12-17; `plan/milestones.md`, "The milestones after M4"): EDNS(0),
-DNS over TLS, DNS over HTTPS and DNS over QUIC, used by hello-web's resolver (NTP server
-names among them) and shown on its dashboard. Split from phase 11 on 2026-12-17, when
-the phases were aligned with the milestones: the protocol items moved here word for
-word; the integration item is new.
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
-It follows M5 and M6. DNS over TLS runs on `tls`'s client stream, DNS over HTTPS on
-phase 11's HTTP/2 client, and DNS over QUIC on phase 11's `quic`; all three are M5's.
+EDNS(0), DNS over TLS, DNS over HTTPS and DNS over QUIC, used by hello-web's resolver (NTP
+server names among them) and shown on its dashboard (the owner, 2026-12-17). DNS over TLS
+runs on `tls`'s client stream, DNS over HTTPS on the HTTP/2 client, and DNS over QUIC on
+`quic`; all three are there.
 
-Exit criteria: hello-web resolves its NTP servers over each encrypted transport on
+**Reached when** hello-web resolves its NTP servers over each encrypted transport on
 every host it builds for, its dashboard shows it, and each protocol library meets
 `plan/rules.md` ("What implemented means").
 

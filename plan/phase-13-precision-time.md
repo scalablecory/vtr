@@ -1,4 +1,7 @@
-# Phase 13: Precision time: the network time protocols (M18)
+# Phase 13: Precision time: the network time protocols
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Goal: an NTP implementation that serves and disciplines time to the limits of the hardware,
 built on the SNTP client and server from phase 7.
@@ -8,12 +11,17 @@ statistics). Everything portable runs against simulated oscillators, PPS sources
 receivers with fixed seeds; hardware drivers for PPS capture and timestamping sit behind the
 HAL (phase 7) and are verified on real boards in phase 15.
 
-Since 2026-12-17, when the phases were aligned with the milestones, this phase holds the
-network time protocols (the full client's gaps, interleaved mode, NTPv5, NTS, PTP), which
-are M18's. The items the GPSDO HAT needs (PPS input, the GNSS receiver protocols, the
-disciplining twin, the stability statistics' open items) moved to 13e (M17), and the
-precision time on real boards with them. The stability statistics hello-web's dashboard
-shows (M5) have landed.
+Here are the network time protocols: the full client's gaps, interleaved mode, NTPv5, NTS and
+PTP. What the GPSDO HAT needs (PPS input, the GNSS receiver protocols, the disciplining twin,
+the stability statistics' open items) is in [13e](phase-13e-gpsdo-hat.md).
+
+**Reached when** a simulated host disciplined to a simulated PPS holds the time error and
+ADEV bounds its decision record sets; NTPv4 interleaved and NTPv5 interoperate with chrony
+(where it supports them) in the namespace lab; and these are decided: the disciplining loop,
+the oscillator selection policy, and the timestamp sources (software, driver, NIC hardware)
+with their HAL interface.
+
+## Items
 
 - [x] A full NTP client: several sources at once, converging as well as chrony or better... (done: plan/done/phase-13-precision-time.md)
       - [ ] Kernel receive timestamps (SO_TIMESTAMPNS or the io_uring equivalent) in the
@@ -175,10 +183,3 @@ shows (M5) have landed.
       both compilers, FMA and AArch64). 1,486 instructions to 14.5; NTP's full client
       24,052 to 8,384 a reply; hello_web 1,016 bytes smaller on kvm-x86_64, 860 on
       qemu-aarch64. No time was measured.
-
-Decisions to close: disciplining loop; oscillator selection policy; timestamp sources
-(software, driver, NIC hardware) and their HAL interface.
-
-Exit criteria: a simulated host disciplined to a simulated PPS holds the time error and
-ADEV bounds its decision record sets; NTPv4 interleaved and NTPv5 interoperate with chrony
-(where it supports them) in the namespace lab.

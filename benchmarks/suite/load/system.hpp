@@ -10,9 +10,13 @@ namespace load {
 // The processors that this process may use.
 [[nodiscard]] std::size_t processors() noexcept;
 
-// Lets this process have as many files open as it may, and says how many connections to one
-// server it can then hold: the smaller of what the files and the ports allow.
-[[nodiscard]] std::size_t most_connections() noexcept;
+// How many connections this process can hold.
+struct most_connections {
+  std::size_t files = 0; // to all servers together: each is an open file
+  std::size_t ports = 0; // to one address and port of a server: each has a port here
+};
+// Lets this process have as many files open as it may, and says what it can then hold.
+[[nodiscard]] most_connections make_room() noexcept;
 
 // What the calling thread has used since it began. The time in line is 0 where the system does not
 // tell it.

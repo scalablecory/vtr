@@ -112,7 +112,11 @@ design choice in it skips this.
   quotes the item's whole "Done when" beside them, so the worker sees what else it covers.
   A brief never asks the worker for `ci.sh outer`, `status outer` or a full gate
   (`vtr-worker.md` forbids running them): the end is `check.py done`, and the brief names
-  only what runs before it, while the work is built. A brief that cites a plan id another
+  only what runs before it, while the work is built: format of changed files per commit,
+  the dependent components' tests on both compilers for a changed stream or lease
+  contract or a header in a shared include namespace, and for http connection coroutines
+  `http_frames`, `http_frames_awaited` and linux-clang's `hello_web_memory`. A brief
+  that cites a plan id another
   branch may be filing says "merge main before writing the plan entry". A brief that lets
   a dev tool take a new optional dependency says whether the tool still runs without it. A
   brief with a budget says which of scope, checks and speed are fixed and which are open,
@@ -449,8 +453,8 @@ finding was resolved.
    - a rule for one kind of file: `.claude/rules/<kind>.md`;
    - how workers work: `.claude/agents/vtr-worker.md`;
    - how the lead briefs or merges: this skill (section 1 or 2);
-   - a tool or script: `plan/tools.md`, an entry "From the <slug> self-review (<date>)"
-     beside the others, each tool one bullet with what it fixes;
+   - a tool or script: its bucket's file in `plan/tools/` (`plan/tools.md` lists them), an
+     entry "From the <slug> self-review (<date>)", each tool one item with what it fixes;
    - a defect or gap in code: the owning phase's item, as an unticked sub-item;
    - a test that fails only under load: `plan/upkeep.md`'s "Slow and load-sensitive
      tests", with both times;

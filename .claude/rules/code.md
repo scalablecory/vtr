@@ -11,9 +11,9 @@ paths:
 The invariants in `CLAUDE.md` (dependency direction, pay-for-use, ownership, freestanding,
 failures are not timeouts, floating point) apply to every line here and are not repeated;
 nor are `plan/rules.md`'s ("What implemented means": every resource failure handled, drops
-counted; "Resource policies"; the owner's frame and pool directions), errors
-(`errors.md`), public headers (`headers.md`), tests (`tests.md`), drivers (`drivers.md`)
-or protocols (`protocols.md`).
+counted) and `plan/rules-memory.md`'s (resource policies; the owner's directions on
+frames, pools, arenas and limits), errors (`errors.md`), public headers (`headers.md`),
+tests (`tests.md`), drivers (`drivers.md`) or protocols (`protocols.md`).
 
 ## Correctness rules reviews keep catching
 
@@ -108,6 +108,10 @@ Advice, but for the bullets that name their check.
 - A diff that moves, restarts or removes a limit says what the old one also ended.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).
+- A change to a stream, lease or completion contract that a wrapper observes (how a read
+  hands its buffer back, when a read is begun) runs every dependent component's whole
+  test set that wraps or includes the interface (`tools/check.py list --users NAME`),
+  not only the tests the batch converted.
 
 ## Comments
 

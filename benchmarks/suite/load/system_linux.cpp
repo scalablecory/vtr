@@ -19,7 +19,7 @@ std::size_t processors() noexcept {
   return static_cast<std::size_t>(std::max(1, CPU_COUNT(&mine)));
 }
 
-std::size_t most_connections() noexcept {
+most_connections make_room() noexcept {
   constexpr std::size_t for_the_rest = 256; // each thread's ring, the standard streams
   std::size_t files = 1024;
   ::rlimit limit{};
@@ -43,7 +43,7 @@ std::size_t most_connections() noexcept {
     }
     std::fclose(range);
   }
-  return std::min<std::size_t>(files > for_the_rest ? files - for_the_rest : 1, last - first + 1);
+  return {files > for_the_rest ? files - for_the_rest : 1, last - first + 1};
 }
 
 thread_use thread_until_now() {

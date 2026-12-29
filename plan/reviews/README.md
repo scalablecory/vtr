@@ -28,7 +28,7 @@ phase 13h by backlog item).
 |---|---|---|---|---|
 | [2026-12-09-coro-alloc.md](2026-12-09-coro-alloc.md) | The allocator family and coroutine frame allocation | 2026-12-09 | 14 (CA-) | 0 |
 | [2026-12-09-m3-arch.md](2026-12-09-m3-arch.md) | M3: the second architecture and the constrained profile | 2026-12-09 | 11 (M3A-) | 0 |
-| [2026-12-09-m3-net.md](2026-12-09-m3-net.md) | M3: networking and I/O in phase 8 | 2026-12-09 | 13 (M3N-) | 2: M3N-11 (phase 12h); M3N-12 (phase 15d) |
+| [2026-12-09-m3-net.md](2026-12-09-m3-net.md) | M3: networking and I/O in phase 8 | 2026-12-09 | 13 (M3N-) | 2: M3N-11 (phase 12k); M3N-12 (phase 15d) |
 | [2026-12-09-m3-time.md](2026-12-09-m3-time.md) | M3: time and numerics | 2026-12-09 | 18 (M3T-) | 0 |
 | [2026-12-09-ntp-math.md](2026-12-09-ntp-math.md) | The `ntp-math` libraries (fmath, wide, linalg, timebase, estimation, robust, servo, stability, clocksim, gpsdo) | 2026-12-09 | 16 (NM-) | 0 |
 | [2026-12-09-s4-s6.md](2026-12-09-s4-s6.md) | Code and agent sessions S4 to S6: NTP, floating point, the test harness, CI and gate tooling, navigability, plan documents | 2026-12-09 | 59 (C-, S-, R-, P-) | 22: C-G1 to 3, 8 to 10, 12; C-I3; C-O6; C-PF1; C-R1 to 3; C-T1 to 5; P-1 to 4 (not cited) |
@@ -38,17 +38,17 @@ phase 13h by backlog item).
 | [2026-12-11-audio-model.md](2026-12-11-audio-model.md) | The software-only audio model | 2026-12-11 | 2 (AM-) | 0 |
 | [2026-12-11-conditioning-boundaries.md](2026-12-11-conditioning-boundaries.md) | The conditioning search boundary | 2026-12-11 | 3 (CB-) | 0 |
 | [2026-12-11-eq-profile.md](2026-12-11-eq-profile.md) | The first EQ profile design | 2026-12-11 | 4 (EQ-) | 4: EQ-01 to 04 (phase 13d) |
-| [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 31: GAP-31 (phase 11c); GAP-5, 35 to 37 (phase 11d); GAP-3, 4, 16 (phase 11e); GAP-6, 7, 18, 19 (phase 12b); GAP-11 to 15, 27 (phase 12c); GAP-9, 10 (phase 12d); GAP-26, 28, 30 (phase 12h); GAP-1, 2 (phase 13); GAP-17, 21 to 23, 25 (phase 13c); GAP-20 (phase 14) |
+| [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 31: GAP-31 (phase 11c); GAP-5, 35 to 37 (phase 11d); GAP-3, 4, 16 (phase 11e); GAP-6, 7, 18, 19 (phase 12b); GAP-11 to 15, 27 (phase 12c); GAP-9, 10 (phase 12d); GAP-26, 28, 30 (phase 12k); GAP-1, 2 (phase 13); GAP-17, 21 to 23, 25 (phase 13c); GAP-20 (phase 13g) |
 | [2026-12-11-navigability.md](2026-12-11-navigability.md) | How well an agent finds its way in the code base (7 findings numbered 1 to 7; open: 1, the remaining splits, phase 13h D3 and D7; 4 and 5, `## Files` in phase 13h D17 and the short opening in `plan/upkeep.md`) | 2026-12-11 | unnumbered | not counted |
 | [2026-12-11-p10-crypto-x509.md](2026-12-11-p10-crypto-x509.md) | Phase 10: crypto and x509 | 2026-12-11 | 14 (P10C-) | 0 |
 | [2026-12-11-p10-tls.md](2026-12-11-p10-tls.md) | Phase 10: TLS 1.3, `tls-stream` and HTTPS | 2026-12-11 | 6 (P10T-) | 1: P10T-5 (phase 12b) |
 | [2026-12-11-p12-storage.md](2026-12-11-p12-storage.md) | Phase 12: block, virtio-blk, nvme, partition, fat, exfat | 2026-12-11 | 23 (P12S-) | 0 |
 | [2026-12-11-p13-time.md](2026-12-11-p13-time.md) | Phase 13: precision time | 2026-12-11 | 15 (P13T-) | 0 |
-| [2026-12-11-p13b-devices.md](2026-12-11-p13b-devices.md) | Phase 13b: devices and boards | 2026-12-11 | 14 (P13B-) | 7: P13B-9 (phase 13f); P13B-3, 5, 8 (phase 15d); P13B-7 (phase 15f); P13B-2 (phase 15g); P13B-6 (phase 15h) |
-| [2026-12-11-p9-apps.md](2026-12-11-p9-apps.md) | Phase 9: DNS, mDNS, DHCP, HTTP | 2026-12-11 | 19 (P9A-) | 1: P9A-16 (phase 12c) |
+| [2026-12-11-p13b-devices.md](2026-12-11-p13b-devices.md) | Phase 13b: devices and boards | 2026-12-11 | 14 (P13B-) | 7: P13B-3, 5, 8 (phase 15d); P13B-7 (phase 15f); P13B-2 (phase 15g); P13B-6 (phase 15h); P13B-9 (phase 25) |
+| [2026-12-11-p9-apps.md](2026-12-11-p9-apps.md) | Phase 9: DNS, mDNS, DHCP, HTTP | 2026-12-11 | 19 (P9A-) | 0 |
 | [2026-12-11-p9-devices.md](2026-12-11-p9-devices.md) | Phase 9: virtio-net and flow steering | 2026-12-11 | 13 (P9D-) | 0 |
-| [2026-12-11-p9-ipv6.md](2026-12-11-p9-ipv6.md) | Phase 9: IPv6 | 2026-12-11 | 20 (P9V6-) | 1: P9V6-16 (phase 12c) |
-| [2026-12-11-p9-rules.md](2026-12-11-p9-rules.md) | Phase 9: the architectural rules across the phase | 2026-12-11 | 18 (P9R-) | 2: P9R-3, 10 (phase 12c) |
+| [2026-12-11-p9-ipv6.md](2026-12-11-p9-ipv6.md) | Phase 9: IPv6 | 2026-12-11 | 20 (P9V6-) | 0 |
+| [2026-12-11-p9-rules.md](2026-12-11-p9-rules.md) | Phase 9: the architectural rules across the phase | 2026-12-11 | 18 (P9R-) | 0 |
 | [2026-12-11-p9-tcp.md](2026-12-11-p9-tcp.md) | Phase 9: TCP | 2026-12-11 | 12 (P9T-) | 0 |
 | [2026-12-11-section-refactor.md](2026-12-11-section-refactor.md) | Section extraction and transitions in the audio model | 2026-12-11 | 3 (RF-) | 1: RF-03 (not cited) |
 | [2026-12-11-wav-composition.md](2026-12-11-wav-composition.md) | WAV and file-audio composition | 2026-12-11 | unnumbered | not counted |
@@ -64,36 +64,36 @@ phase 13h by backlog item).
 | [2026-12-12-m4-web-app-https.md](2026-12-12-m4-web-app-https.md) | M4: the web app over HTTP and HTTPS at once (repros: `.patch` beside it) | 2026-12-12 | 11 (M4R-) | 0 |
 | [2026-12-12-p11-quic.md](2026-12-12-p11-quic.md) | Phase 11: the QUIC transport | 2026-12-12 | 12 (P11Q-) | 0 |
 | [2026-12-12-p11-tls-quic-h2.md](2026-12-12-p11-tls-quic-h2.md) | Phase 11: TLS's QUIC mode, QUIC's TLS adapter, HTTPS over HTTP/2 | 2026-12-12 | 20 (P11T-) | 0 |
-| [2026-12-12-p13b-gem-phy.md](2026-12-12-p13b-gem-phy.md) | Phase 13b: Cadence GEM, MDIO and the PHY, the zcu102's entropy | 2026-12-12 | 18 (P13BG-) | 3: P13BG-12 (phase 13f); P13BG-2 (phase 14); P13BG-7 (phase 15g) |
-| [2026-12-12-p13b-sd-lan95xx.md](2026-12-12-p13b-sd-lan95xx.md) | Phase 13b: SD card driver, SDHCI, LAN95xx, the HID keyboard, the Pi twins (repros: `.patch` and `-mutations.json` beside it) | 2026-12-12 | 19 (P13BS-) | 3: P13BS-5 (phase 13b (done)); P13BS-13 (phase 13f); P13BS-7 (phase 15d) |
+| [2026-12-12-p13b-gem-phy.md](2026-12-12-p13b-gem-phy.md) | Phase 13b: Cadence GEM, MDIO and the PHY, the zcu102's entropy | 2026-12-12 | 18 (P13BG-) | 3: P13BG-7 (phase 15g); P13BG-12 (phase 25); P13BG-2 (phase 28) |
+| [2026-12-12-p13b-sd-lan95xx.md](2026-12-12-p13b-sd-lan95xx.md) | Phase 13b: SD card driver, SDHCI, LAN95xx, the HID keyboard, the Pi twins (repros: `.patch` and `-mutations.json` beside it) | 2026-12-12 | 19 (P13BS-) | 3: P13BS-5 (phase 13b (done)); P13BS-7 (phase 15d); P13BS-13 (phase 25) |
 | [2026-12-12-p13b-usb-rpi.md](2026-12-12-p13b-usb-rpi.md) | Phase 13b: the USB host stack, DWC2 and the Raspberry Pi compositions | 2026-12-12 | 16 (P13BU-) | 1: P13BU-11 (phase 15d) |
 | [2026-12-13-agent-workability/](2026-12-13-agent-workability/README.md) | What keeps the code base workable for agents and what is degrading: organization, comments, separation of concerns, anti-patterns, documents, past sessions, rules and skills; its findings are placed in phase 13h by backlog item, not by id | 2026-12-13 | 44 (AW-) | not counted |
 | [2026-12-14-phase-closures.md](2026-12-14-phase-closures.md) | Which phases close now under the 2026-12-14 closing rule, and where each leftover item goes | 2026-12-14 | unnumbered | not counted |
 | [2026-12-14-plan-reorganization.md](2026-12-14-plan-reorganization.md) | A showcase phase first, 13h's standing work out of the phases, the 13f/13k/15 boundary, 12e's design document, 12b's misfits, and the ordering that serves the owner's priority | 2026-12-14 | unnumbered | not counted |
 | [2026-12-14-uri.md](2026-12-14-uri.md) | Phase 12d: `libraries/net/uri` and the router's decoding through it | 2026-12-14 | 9 (URI-) | 0 |
-| [2026-12-14-web.md](2026-12-14-web.md) | Phase 12d: `libraries/net/web` (router, coroutine handlers, fetch) and its seams with `http` and `uri` | 2026-12-14 | 8 (WEB-) | 1: WEB-4 (phase 12i) |
+| [2026-12-14-web.md](2026-12-14-web.md) | Phase 12d: `libraries/net/web` (router, coroutine handlers, fetch) and its seams with `http` and `uri` | 2026-12-14 | 8 (WEB-) | 0 |
 | [2026-12-15-charconv.md](2026-12-15-charconv.md) | Phase 12d: `libraries/core/charconv` and the callers moved onto it | 2026-12-15 | 6 (CCV-) | 0 |
 | [2026-12-15-json.md](2026-12-15-json.md) | Phase 12d: the `json` library (reader, writer, number conversions, pointers) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 7 (JSR-) | 0 |
-| [2026-12-15-log.md](2026-12-15-log.md) | Phase 12g: `libraries/core/log` and `hal/linux/log-linux`, and how the web hosts drain them (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 7 (LOG-) | 1: LOG-3 (phase 12h) |
+| [2026-12-15-log.md](2026-12-15-log.md) | Phase 12g: `libraries/core/log` and `hal/linux/log-linux`, and how the web hosts drain them (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 7 (LOG-) | 1: LOG-3 (phase 18) |
 | [2026-12-15-ntp.md](2026-12-15-ntp.md) | Phase 12g: `ntp::pool`, `ntp/snapshot.hpp` and the association events, `web::wall_clock`, `web::time_status_page` and the hosts' `ntp_service` (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 9 (NTPR-) | 0 |
 | [2026-12-15-text-grid.md](2026-12-15-text-grid.md) | Phase 12g: `libraries/media/text-grid`, the GOP framebuffer and the display sink | 2026-12-15 | 7 (TG-) | 0 |
 | [2026-12-15-throw-trace-linux.md](2026-12-15-throw-trace-linux.md) | Phase 13j: `hal/linux/throw-trace-linux`, throw-trace's capture on Linux by interposition | 2026-12-15 | 2 (TTL-) | 0 |
 | [2026-12-15-web-json.md](2026-12-15-web-json.md) | Phase 12g: `libraries/net/web-json` and `json`'s typed binding (fields, bounded, read, write) (repros: `.patch` and `-mutations.json` beside it) | 2026-12-15 | 6 (WJR-) | 0 |
-| [2026-12-16-web-routing-perf.md](2026-12-16-web-routing-perf.md) | Phase 12d: `web`'s routing as fast as hand-written dispatch: where the time goes per request, and the changes ranked | 2026-12-16 | 8 (WRP-) | 3: WRP-5, 8 (phase 12h); WRP-3 (tools) |
-| [2026-12-17-arena.md](2026-12-17-arena.md) | Phase 12g: `libraries/core/arena` (`alloc::arena`, `arena_memory`, the spare page) and the request-arena hand-off in `http`, `http2` and `web` (repros: `.patch` and `-mutations.json` beside it) | 2026-12-17 | 10 (ARR-) | 1: ARR-9 (phase 12h) |
+| [2026-12-16-web-routing-perf.md](2026-12-16-web-routing-perf.md) | Phase 12d: `web`'s routing as fast as hand-written dispatch: where the time goes per request, and the changes ranked | 2026-12-16 | 8 (WRP-) | 3: WRP-5, 8 (phase 12k); WRP-3 (tools/h-perf) |
+| [2026-12-17-arena.md](2026-12-17-arena.md) | Phase 12g: `libraries/core/arena` (`alloc::arena`, `arena_memory`, the spare page) and the request-arena hand-off in `http`, `http2` and `web` (repros: `.patch` and `-mutations.json` beside it) | 2026-12-17 | 10 (ARR-) | 1: ARR-9 (phase 17) |
 | [2026-12-20-m5-prototype-read-inventory.md](2026-12-20-m5-prototype-read-inventory.md) | Supporting read inventory for the M5 prototype review | 2026-12-20 | unnumbered | not counted |
 | [2026-12-20-m5-prototype.md](2026-12-20-m5-prototype.md) | M5 I/O prototype functional correctness | 2026-12-20 | 4 (PRV-) | 0 |
 | [2026-12-20-vtune-profile.md](2026-12-20-vtune-profile.md) | Ad-hoc VTune profiling wrapper | 2026-12-20 | 3 (VTP-) | 0 |
 | [2026-12-23-bcm2835-dma-buses-gpio.md](2026-12-23-bcm2835-dma-buses-gpio.md) | `hal/bcm2835`: the DMA engine, PL011 over DMA, BSC, SPI0, AUX SPI, GPIO | 2026-12-23 | 8 (BDG-) | 0 |
 | [2026-12-23-bcm2835-sd-firmware-audio-clocks.md](2026-12-23-bcm2835-sd-firmware-audio-clocks.md) | `hal/bcm2835`: SDHOST, the mailbox and firmware calls, the framebuffer, PCM, PWM, clocks, watchdog, RNG, thermal sensor, timers, interrupts, mini UART | 2026-12-23 | 11 (BSF-) | 0 |
 | [2026-12-23-sdio-xhci-pcie.md](2026-12-23-sdio-xhci-pcie.md) | the SDIO bus and `sdio_slot`, xHCI's tables as pages, PCIe enumeration | 2026-12-23 | 12 (SXP-) | 0 |
-| [2026-12-23-whole-repo/](2026-12-23-whole-repo/README.md) | The whole repository, read for performance and design; every file, nothing run | 2026-12-23 | 78 (WR-) | 55: WR-A4 (phase 12f); WR-C2; WR-H12; WR-I5; WR-S6 (phase 12h); WR-A3; WR-H10; WR-N14 (phase 12i); WR-T6 (phase 12j); WR-C1; WR-H1, 5; WR-I2; WR-N3, 5, 6, 8, 9; WR-S2, 3; WR-T1, 5 (phase 12k); WR-A10 (phase 13d); WR-H15; WR-I6; WR-N15 (phase 13h); WR-C3 (phase 13i); WR-A6 (phase 13k); WR-H8 (phase 14); WR-S8 (phase 15b); WR-H7 (phase 15d); WR-H9 (phase 15f); WR-C9; WR-T3, 11 (upkeep); WR-A1, 5, 7; WR-C4, 5, 8; WR-H3, 11; WR-I1, 3, 4; WR-N2, 4, 7, 10, 12; WR-S7; WR-T2, 4, 10 (not cited) |
+| [2026-12-23-whole-repo/](2026-12-23-whole-repo/README.md) | The whole repository, read for performance and design; every file, nothing run | 2026-12-23 | 78 (WR-) | 55: WR-A4 (phase 12f); WR-H10 (phase 12i); WR-T6 (phase 12j); WR-A3; WR-C1; WR-H1, 5, 12; WR-I2, 5; WR-N3, 5, 6, 8, 9, 14; WR-S2, 3; WR-T1, 5 (phase 12k); WR-A10 (phase 13d); WR-H9 (phase 13f); WR-A6 (phase 13g); WR-H15; WR-I6; WR-N15 (phase 13h); WR-C3 (phase 13i); WR-H7 (phase 15d); WR-C2 (phase 17); WR-S6 (phase 18); WR-S8 (phase 26); WR-H8 (phase 28); WR-C9; WR-T3, 11 (upkeep); WR-A1, 5, 7; WR-C4, 5, 8; WR-H3, 11; WR-I1, 3, 4; WR-N2, 4, 7, 10, 12; WR-S7; WR-T2, 4, 10 (not cited) |
 | [2026-12-25-audio-effect-windows.md](2026-12-25-audio-effect-windows.md) | `audio-effect`, `audio-effect-windows` and Contour's DLL | 2026-12-25 | 16 (AEW-) | 0 |
 | [2026-12-26-field-coding-qpack-http3.md](2026-12-26-field-coding-qpack-http3.md) | `libraries/net/field-coding`, `libraries/net/qpack` and `libraries/net/http3`: prefix integers and Huffman, QPACK's table, encoder and decoder, the HTTP/3 server connection and server | 2026-12-26 | 8 (FQ3-) | 0 |
 | [2026-12-26-http2.md](2026-12-26-http2.md) | `libraries/net/http2`: HPACK, the connection core, the server and client adapters | 2026-12-26 | 7 (H2R-) | 0 |
 | [2026-12-26-tls-stream-out-of-memory.md](2026-12-26-tls-stream-out-of-memory.md) | `libraries/security/tls-stream`: a stream whose sender gets no | 2026-12-26 | 1 (TSM-) | 1: TSM-1 (phase 12m) |
 | [2026-12-27-ipv6-endpoint-zone.md](2026-12-27-ipv6-endpoint-zone.md) | `io::ipv6_endpoint` and link-local IPv6 addresses | 2026-12-27 | 1 (EPZ-) | 1: EPZ-01 (phase 12m) |
-| [2026-12-27-quic-bad-link.md](2026-12-27-quic-bad-link.md) | `quic` and `http3` over a link that loses packets | 2026-12-27 | 1 (QBL-) | 1: QBL-01 (phase 12m) |
+| [2026-12-27-quic-bad-link.md](2026-12-27-quic-bad-link.md) | `quic` and `http3` over a link that loses packets | 2026-12-27 | 1 (QBL-) | 1: QBL-01 (phase 30) |
 | [2026-12-28-tls-for-dns.md](2026-12-28-tls-for-dns.md) | `tls` and `tls-connect` under DNS over TLS | 2026-12-28 | 2 (TFD-) | 2: TFD-1, 2 (phase 11d) |
 | [2026-12-28-uring-doorbell-end.md](2026-12-28-uring-doorbell-end.md) | `uring::doorbell`: its end while a wait is pending | 2026-12-28 | 1 (UDB-) | 1: UDB-1 (not cited) |
 <!-- end generated -->

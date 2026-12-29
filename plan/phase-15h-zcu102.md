@@ -1,12 +1,15 @@
-# Phase 15h: ZynqMP (ZCU102) bring-up (M18 until the owner places it)
+# Phase 15h: ZynqMP (ZCU102) bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on a Xilinx ZynqMP board (QEMU's `xlnx-zcu102`, where 13b's GIC-400 and
 Cadence GEM composition runs), by phase 15's method (its introduction). It writes no new
-drivers or features. Split from phase 15 on 2026-12-17, one phase per hardware target:
-phase 15's lists named the ZynqMP beside the Pi boards, but no milestone of M10 to M17
-names it, so by the owner's rule ("work no milestone names belongs to M18", 2026-12-17) it
-is M18's until the owner says whether a ZynqMP board is a target at all. The lines moved
-word for word from phase 15's lists, split by board.
+drivers or features. The owner has not said whether a ZynqMP board is a target at all; until
+then nothing here is begun.
+
+**Reached when** its bring-up image runs to its last step on the board and every item below
+is done, or the owner says that the board is no target.
 
 ## Items
 

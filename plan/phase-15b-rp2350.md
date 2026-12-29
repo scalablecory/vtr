@@ -1,12 +1,17 @@
-# Phase 15b: RP2350 bring-up (M11)
+# Phase 15b: RP2350 bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on the RP2350, both core types, by phase 15's method (its
 introduction: the bring-up image turns the subsystems on in order, the contract suites
 run on the part as the third backend, each README's "To verify on hardware" list is
 walked, and what the part shows is fixed in the model first, then the driver). It writes
-no new drivers or features: the code is 13f's and 13k's (M8). It needs the owner's
-hardware. Split from phase 15 on 2026-12-17, one phase per hardware target; the items
-moved word for word, and the every-board items became one item each per target.
+no new drivers or features: the code is phase [26](phase-26-boards-emulated.md)'s and
+[13f](phase-13f-peripheral-drivers.md)'s. It needs the owner's hardware.
+
+**Reached when** its bring-up image runs to its last step on the part and every item below
+is done.
 
 ## Items
 
@@ -28,7 +33,3 @@ moved word for word, and the every-board items became one item each per target.
   - [ ] A Si5340 that loses its power and gets it back: that its sticky SYSINCAL flag is
         up afterwards, which decision 0243's item 11 takes from the reference manual. On
         the GPSDO HAT (phase 13e), or any board with the chip.
-- [ ] ChaCha20 runs one block at a time (WR-S8, M; from the whole-repository review,
-      placed by the lead 2026-12-23). Phase 12k left it out: it matters on boards without
-      AES, and the RP2350 is the first of them. Several blocks in parallel, with the
-      RP2350's numbers before and after.

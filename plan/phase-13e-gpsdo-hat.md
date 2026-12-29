@@ -1,10 +1,11 @@
-# Phase 13e: The GPSDO HAT, from the ad-hoc branch to a working board (M17)
+# Phase 13e: The GPSDO HAT: board design, firmware and twin
 
-From the owner's ad-hoc branch `gpsdo-hat` (paused and merged incomplete, 2026-12-12,
-03e39a1a; plan document [`plan/adhoc/gpsdo-hat.md`](adhoc/gpsdo-hat.md), whose "Resume
-here" section has the detail and the commands). Placed by Claude under the delegation,
-2026-12-12. Item ids (R, D, B, L, F, U) are the branch's, so its log and commits still
-read.
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
+From the owner's ad-hoc branch `gpsdo-hat`: [`plan/adhoc/gpsdo-hat.md`](adhoc/gpsdo-hat.md),
+"Resume here", has the detail and the commands. Item ids (R, D, B, L, F, U) are the
+branch's, so its log and commits still read.
 
 The HAT: a Raspberry Pi 3B, 4B or 5 HAT with a Quectel LC99T, a steered CTI OSC5A2B02
 OCXO, a TCXO and an RP2350 running vtr with AS6500 time-to-digital converters. It has
@@ -12,21 +13,20 @@ three tiers of output (GNSS raw, steered OCXO, ensemble) and cross-timestamps to
 Pi's clock. Hardware profile: `design/hardware/gpsdo-hat.md`. Decisions 0086 (the
 architecture) and 0087 (KiCad and Freerouting), both proposed.
 
-What landed: the libraries `nmea`, `hatproto` and `serial-bus`, and extensions to
+What is there: the libraries `nmea`, `hatproto` and `serial-bus`, and extensions to
 `gpsdo` (capture, the N-clock ensemble), `servo` (the two-DAC actuator) and `clocksim`
-(the HAT twin). It also brought the drivers `hal/ti`, `hal/sciosense`, `hal/skyworks`
-and `hal/rp2350`, the composition `platforms/rp2350-gpsdo-hat` with its twin, and the
-generated KiCad project in `hardware/gpsdo-hat/` (schematic done; placement done;
-routing not done).
+(the HAT twin); the drivers `hal/ti`, `hal/sciosense`, `hal/skyworks` and `hal/rp2350`; the
+composition `platforms/rp2350-gpsdo-hat` with its twin; and the generated KiCad project in
+`hardware/gpsdo-hat/` (schematic done; placement done; routing not done). What needs the
+built board is [phase 27](phase-27-gpsdo-hat-bench.md).
 
-This phase is M17, the GPSDO HAT (`plan/milestones.md`, "The milestones after M4"):
-since 2026-12-17 it holds the HAT's board and firmware, the precision-time items of
-phase 13 the HAT needs, and the HAT's bring-up on the bench, which moved from phase 15
-(the last two sections). Only that last section needs a built board; sending
-fabrication files out needs the owner's go-ahead. The gpsdo, servo and clocksim work
-here also serves phase 13's protocols.
+**Reached when** the board's files are ready to be sent out, reviewed and with 0 violations;
+the firmware and its update pass in the twin and on register models; and each component has
+had its review. Sending the files out needs the owner's go-ahead.
 
-## Carried first
+## Items
+
+### Carried first
 
 - [ ] Merge `ghat-outputs` (L6; last commit b95a21ac; worktree
       `~/.worktrees/vtr/ghat-outputs`). Gate `rp2350-gpsdo-hat`, `gpsdo` and `clocksim`
@@ -58,14 +58,14 @@ here also serves phase 13's protocols.
 - [ ] A `linux-fuzz` campaign for `hatproto`; only its seeds have run.
 - [x] The merged worktrees removed... (done: plan/done/phase-13e-gpsdo-hat.md)
 
-## Research and design
+### Research and design
 
 - [ ] R9. Floorplan on the 65 x 56 mm outline: what fits, which connectors are SMA, the
       OCXO's height. It is written into the profile but not checked.
 - [ ] D-4. The Pi side: a PTP hardware clock driver or a daemon feeding chrony. Decide
       first, from R2's findings.
 
-## Bill of materials and board
+### Bill of materials and board
 
 - [ ] B2. The complete BOM: manufacturer part numbers, datasheets, reasons, second
       sources, availability, prices and the total. It says where salvage OCXO units come
@@ -98,7 +98,7 @@ here also serves phase 13's protocols.
       5.1 kohm CC pull-downs and the BOOTSEL button. The D12 power path must never
       back-feed the Pi's 5 V, per the HAT specification's back-powering rule.
 
-## Libraries and firmware (the `new-library` gates and `plan/rules.md` apply)
+### Libraries and firmware (the `new-library` gates and `plan/rules.md` apply)
 
 Each of these landed and passed its gate. Each is partial until its adversarial review
 and quiet-machine benchmark (above); the extra gaps are listed.
@@ -136,13 +136,8 @@ and quiet-machine benchmark (above); the extra gaps are listed.
 - [ ] F5. The image on QEMU: the board-independent part on `qemu-cortex-m`, with the
       peripherals replaced by register models.
 
-## Updating the firmware
+### Updating the firmware
 
-- [ ] U2. The LC99T upgrade protocol. Quectel's guide (V1.6) needs an account, and its
-      tools are Windows programs. The board offers a transparent UART path instead
-      (D11). Open: framing, recovery after a failed upgrade, and which settings must be
-      written back. The owner fetches the guide and the firmware files; neither is
-      committed.
 - [ ] U4. A/B update with trial boot and self-test confirmation, and an image header
       checked before the switch. Tested in the twin and on register models: power lost
       at every step, a corrupt image, a failed self-test.
@@ -152,12 +147,10 @@ and quiet-machine benchmark (above); the extra gaps are listed.
       over SWD, update the LC99T). It refuses an image for the wrong board.
 - [ ] U9. A UF2 file beside the A/B slot image. A vtr USB device stack is not in v1.
 
-## The precision time the HAT needs (from phase 13)
+### The precision time the HAT needs (from phase 13)
 
-Moved from phase 13 on 2026-12-17, when the phases were aligned with the milestones:
-M17 is the HAT "with phase 13's precision time before it", and these are the items of
-phase 13 the HAT and its Pi side use (PPS, GNSS, the disciplining twin, the stability
-statistics). Phase 13 keeps the network time protocols (M18).
+What the HAT and its Pi side use: PPS, GNSS, the disciplining twin, the stability
+statistics. Phase 13 keeps the network time protocols.
 
 - From phase 13 (2026-12-17):
   - [ ] PPS input: capture of pulse edges with their timestamps (RFC 2783 semantics), pulse
@@ -179,27 +172,13 @@ statistics). Phase 13 keeps the network time protocols (M18).
   - [ ] A full `gate gpsdo`, `gate servo` and `gate estimation` rerun after the last
         commits.
 
-## Bring-up on the bench (from phase 15)
+## The owner's part
 
-Moved from phase 15 on 2026-12-17, one phase per hardware target: the HAT's own
-bring-up. It follows phase 15's method (its introduction), and needs the owner's
-go-ahead to send the files out and a Raspberry Pi to host the board (the Pi phases come
-first, M13 to M16). The bench questions moved to phase 15's GPSDO HAT item on
-2026-12-14 and came back with it.
+What waits for the owner, and holds up nothing.
 
-- From phase 15, Microcontrollers:
-  - [ ] The GPSDO HAT (phase 13e): order the board (sending the files needs the owner's
-        go-ahead), populate it, and bring up its firmware. Answer the datasheet questions
-        in its components' READMEs: AS6500, Si534x, the PIO timing, the LC99T's qErr sign
-        and pulse, and the salvage OCXO's output and control range. Measure its stability
-        against the twin's predictions.
-        - From 13e's "For phase 15 (the bench)" (moved 2026-12-14): The datasheet
-          questions in each component's README (AS6500, Si534x, the RP2350's PIO
-          timing, the LC99T's qErr sign and pulse) stay open until the bench or the
-          vendors answer. So do the OCXO's output type and control range on real
-          salvage units.
-- From phase 15, Precision time:
-  - [ ] Precision time on real boards (phases 13 and 13k item 6):
-        - PPS from a GNSS receiver over GPIO, and NIC timestamps;
-        - real oscillators (crystal, TCXO, OCXO) measured and disciplined;
-        - NMEA and UBX from a real receiver.
+- From phase 13e, Updating the firmware:
+  - [ ] U2. The LC99T upgrade protocol. Quectel's guide (V1.6) needs an account, and its
+        tools are Windows programs. The board offers a transparent UART path instead
+        (D11). Open: framing, recovery after a failed upgrade, and which settings must be
+        written back. The owner fetches the guide and the firmware files; neither is
+        committed.

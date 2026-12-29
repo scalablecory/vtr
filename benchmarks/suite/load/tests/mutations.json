@@ -33,16 +33,16 @@
  },
  {
   "file": "benchmarks/suite/load/answers.hpp",
-  "from": "        std::memcmp(part.data(), right.data() + at_, part.size()) != 0)",
-  "to": "        (std::memcmp(part.data(), right.data() + at_, part.size()) != 0 && false))",
+  "from": "        std::memcmp(part.data(), right.content.data() + at_, part.size()) != 0)",
+  "to": "        (std::memcmp(part.data(), right.content.data() + at_, part.size()) != 0 && false))",
   "test": "load_worker_test",
   "filter": "a wrong byte",
   "why": "an answer of the right length with other bytes counts as done"
  },
  {
   "file": "benchmarks/suite/load/answers.hpp",
-  "from": "    if (length_ != right_->content.size())",
-  "to": "    if (length_ > right_->content.size())",
+  "from": "    if (length_ != right.content.size())",
+  "to": "    if (length_ > right.content.size())",
   "test": "load_worker_test",
   "filter": "a wrong length",
   "why": "an answer that is only the beginning of the right one counts as done"
@@ -73,8 +73,8 @@
  },
  {
   "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      each.begin_counting();",
-  "to": "      (void)each;",
+  "from": "    seen_.asked += under_way_;",
+  "to": "    seen_.asked += 0;",
   "test": "load_worker_test",
   "filter": "never answers",
   "why": "requests that hang since the warm-up are not seen"
@@ -96,9 +96,9 @@
   "why": "wrong answers count into requests a second"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      if (sent_ != 0 && (mid_answer_ || answered_ == 0))",
-  "to": "      if (sent_ != 0)",
+  "file": "benchmarks/suite/load/http1.hpp",
+  "from": "    if (place == 0 && (left || !any ||",
+  "to": "    if (place == 0 && (true || left || !any ||",
   "test": "load_worker_test",
   "filter": "ends after some answers costs no request",
   "why": "a request behind the last answer of a connection counts as lost"
@@ -200,8 +200,8 @@
  },
  {
   "file": "benchmarks/suite/load/tally.hpp",
-  "from": "    return wrong_status + wrong_content + changed + lost + dropped;",
-  "to": "    return wrong_status + wrong_content + changed + lost;",
+  "from": "    return wrong_status + wrong_content + changed + lost + cut_off + dropped;",
+  "to": "    return wrong_status + wrong_content + changed + lost + cut_off;",
   "test": "load_words_test",
   "filter": "how many requests went wrong",
   "why": "a run in which requests were dropped looks like a good one"
@@ -288,7 +288,7 @@
  },
  {
   "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      if (asked_ && !heard_)",
+  "from": "      if ((asked_ || sent_ != 0) && !heard_)",
   "to": "      if (!heard_)",
   "test": "load_worker_test",
   "filter": "never get an answer while others do",
@@ -337,8 +337,8 @@
  },
  {
   "file": "benchmarks/suite/load/share.hpp",
-  "from": "    if (std::min(off, other_off) <= near && std::max(off, other_off) <= 3 * near) {\n      state_ = state::found;\n      rate_ = between(here, *other, wanted_);",
-  "to": "    if (is_near && other_off > 0) {\n      state_ = state::found;",
+  "from": "    if (std::min(off, other_off) <= near && std::max(off, other_off) <= 3 * near) {\n      found_ = {",
+  "to": "    if (is_near && other_off > 0) {\n      state_ = state::found;\n      return;\n      found_ = {",
   "test": "load_share_test",
   "filter": "the rate itself is right",
   "why": "the first look that is near enough ends the search: over the share, and at a rate too high by a third for a server that computes without requests"
@@ -400,8 +400,8 @@
  },
  {
   "file": "benchmarks/suite/load/report.cpp",
-  "from": "    out.one_thread_full = server.busiest > full_thread && out.share < full_server;",
-  "to": "    out.one_thread_full = server.busiest > full_thread * 2 && out.share < full_server;",
+  "from": "    out.one_thread_full = out.busiest > full_thread && out.share < full_server;",
+  "to": "    out.one_thread_full = out.busiest > full_thread * 2 && out.share < full_server;",
   "test": "load_words_test",
   "filter": "a full thread in a server that is not full",
   "why": "a server whose one working thread is full is said to wait for something else"
@@ -468,5 +468,361 @@
   "test": "load_words_test",
   "filter": "no more than have a connection",
   "why": "a thread is started that has no connection"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.hpp",
+  "from": "    exactly = {};\n    return true;",
+  "to": "    return false;",
+  "test": "load_secure_test",
+  "filter": "a server is believed by",
+  "why": "an authority's file is taken for the server's own certificate alone"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.hpp",
+  "from": "  options.alpn = speaks == protocol::http2 ? http2_id : http1_id;",
+  "to": "  if (false)\n    options.alpn = speaks == protocol::http2 ? http2_id : http1_id;",
+  "test": "load_secure_test",
+  "filter": "a server is believed by",
+  "why": "the server is not told that HTTP/1.1 is wanted, and may choose another"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.cpp",
+  "from": "  out.exactly = vtr::tls::exact_certificate(read->encoded().front());",
+  "to": "  (void)0;",
+  "test": "load_secure_test",
+  "filter": "right under whatever name",
+  "why": "the server's own certificate counts only for the names in it"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "    if (what.to.secure && whom.empty())",
+  "to": "    if (what.to.secure && whom.empty() && false)",
+  "test": "load_secure_test",
+  "filter": "the system's authorities count",
+  "why": "no server with a public certificate is taken"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "  if (why.is(connect_error::expired) || why.is(connect_error::not_yet_valid))",
+  "to": "  if (why.is(connect_error::not_yet_valid))",
+  "test": "load_secure_test",
+  "filter": "the system's authorities count",
+  "why": "the person is told to type what does not help"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (way && of_->in_measured(of_->loop_->now()))",
+  "to": "      if (way)",
+  "test": "load_secure_test",
+  "filter": "and its handshakes too",
+  "why": "the first connections are told as new ones"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  add_new_connections(out, all, what.to.secure);",
+  "to": "  add_new_connections(out, all, false);",
+  "test": "load_secure_test",
+  "filter": "the report names TLS",
+  "why": "the handshakes are not told"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "  to.port = to.secure ? 443 : 80;",
+  "to": "  to.port = 80;",
+  "test": "load_secure_test",
+  "filter": "https is port 443",
+  "why": "an https address without a port goes to the wrong one"
+ },
+ {
+  "file": "benchmarks/suite/load/main.cpp",
+  "from": "  return mine.page.secure ? one_secure_part<Wire>(net, mine, whom, line)",
+  "to": "  return mine.page.secure && mine.connections == 0\n             ? one_secure_part<Wire>(net, mine, whom, line)",
+  "test": "load_https_test",
+  "why": "the load goes out without TLS, though the first look had it"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "      if (steepness_ > steep)",
+  "to": "      if (steepness_ > steep && false)",
+  "test": "load_share_test",
+  "filter": "computes a lot without requests",
+  "why": "a server that is always busy gets a rate off by a third, from short looks"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (!held || here.share >= longer_look_->share)",
+  "to": "    if (!held)",
+  "test": "load_share_test",
+  "filter": "longer looks that say nothing",
+  "why": "two looks that contradict each other move the rate"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (!held || here.share >= longer_look_->share)",
+  "to": "    if (here.share >= longer_look_->share)",
+  "test": "load_share_test",
+  "filter": "longer looks that say nothing",
+  "why": "a look at which the server fell behind moves the rate"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (by_these < 0.4 * rate_ || by_these > 1.6 * rate_)",
+  "to": "    if (by_these > 1.6 * rate_)",
+  "test": "load_share_test",
+  "filter": "longer looks that say nothing",
+  "why": "two looks far from the share give a rate below zero"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process_linux.cpp",
+  "from": "  std::array<char, 4096> part;",
+  "to": "  if (in)\n    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};\n  std::array<char, 4096> part;",
+  "test": "load_share_test",
+  "filter": "opens and cannot be read",
+  "why": "any process that ends while its file is read ends the measurement with an exception"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (most.busiest > full_thread && most.share <= full_server)",
+  "to": "  if (most.busiest > full_thread * 2 && most.share <= full_server)",
+  "test": "load_words_test",
+  "filter": "a full thread is named before",
+  "why": "a full server is told to stop other programs"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  const bool just = share * 100 + 0.05 >= wanted;",
+  "to": "  const bool just = share * 100 > wanted;",
+  "test": "load_words_test",
+  "filter": "just reaches the share",
+  "why": "25 % is more than it can use: it is full at 25 %"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (rate_of_a_point <= 0.1)",
+  "to": "  if (rate_of_a_point <= 1)",
+  "test": "load_words_test",
+  "filter": "changes a lot is told",
+  "why": "nobody reads that a rate is exact to a fifth only"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (in.all.idle_dropped != 0)\n    out.push_back(",
+  "to": "  if (in.all.idle_dropped > 100)\n    out.push_back(",
+  "test": "load_words_test",
+  "filter": "perhaps dropped",
+  "why": "the summary has no mark for requests that were perhaps dropped"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "         (seen.idle_dropped != 0 ? ",
+  "to": "         (seen.idle_dropped > 100 ? ",
+  "test": "load_words_test",
+  "filter": "perhaps dropped",
+  "why": "the run's line has no mark for requests that were perhaps dropped"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "    if (!server.busiest.empty())\n      parts(",
+  "to": "    if (out.empty())\n      parts(",
+  "test": "load_words_test",
+  "filter": "a full thread in a server that is not full",
+  "why": "a thread that is nearly full is not in the table"
+ },
+ {
+  "file": "benchmarks/suite/load/main.cpp",
+  "from": "    if (its != 0 && what.server_processors > its) {",
+  "to": "    if (its != 0 && what.server_processors > its + 9) {",
+  "test": "load_server_cpu_test",
+  "why": "shares are told of processors that the server does not have"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if ((asked_ || sent_ != 0) && !heard_)",
+  "to": "      if (asked_ && !heard_)",
+  "test": "load_worker_test",
+  "filter": "never answers",
+  "why": "connections that hang since the warm-up are not told"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (full && room_.size() < answer_reader::head_room) {",
+  "to": "      if (full && room_.size() < 4096) {",
+  "test": "load_worker_test",
+  "filter": "fill the room to read into",
+  "why": "a head larger than the room of a new connection never ends"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "        std::memcpy(larger.data(), in.bytes().data(), left);",
+  "to": "        std::memcpy(larger.data(), in.bytes().data(), left * 0);",
+  "test": "load_worker_test",
+  "filter": "fill the room to read into",
+  "why": "the start of a head is gone when its room grows"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "        if (of_->counting_)\n          ++kind;",
+  "to": "        ++kind;",
+  "test": "load_worker_test",
+  "filter": "ends after some answers",
+  "why": "requests that went out again in the warm-up are told"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      links_.emplace_back(*this, (what_.thread + i) % what_.addresses);",
+  "to": "      links_.emplace_back(*this, i / what_.connections % what_.addresses);",
+  "test": "load_program_test",
+  "why": "all connections go to one address, whose ports run out"
+ },
+ {
+  "file": "benchmarks/suite/load/main.cpp",
+  "from": "      what.addresses < least) {",
+  "to": "      what.addresses + 100 < least) {",
+  "test": "load_program_test",
+  "why": "more connections than there are ports fail without a word on why"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "  out.to.headers = std::move(headers);",
+  "to": "  out.to.headers = std::vector<header>(headers.begin(), headers.begin() + 1 - 1);",
+  "test": "load_words_test",
+  "filter": "a header goes with each request",
+  "why": "--header is taken and not sent"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "        return (static_cast<unsigned char>(c) < ' ' && c != '\\t') || c == '\\x7f';",
+  "to": "        return c == '\\r' || c == '\\x7f';",
+  "test": "load_words_test",
+  "filter": "a header goes with each request",
+  "why": "a line feed in a value begins another header"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "  if (vtr::http::iequal(name, \"host\"))",
+  "to": "  if (name == \"host\")",
+  "test": "load_words_test",
+  "filter": "a header goes with each request",
+  "why": "a request has two Host fields"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (status == 401)",
+  "to": "  if (status == 403)",
+  "test": "load_words_test",
+  "filter": "a header goes with each request",
+  "why": "a page behind a sign-in is measured as a refusal, without the way out"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "    while (place < asked.count() && asked.mark_of(place).stream != what.stream)",
+  "to": "    while (place < asked.count() && asked.mark_of(place).stream != what.stream && false)",
+  "test": "load_http2_test",
+  "filter": "judged by its own stream",
+  "why": "answers count for the requests in the order of sending"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "    while (!over()) {",
+  "to": "    while (!connection_->failed()) {",
+  "test": "load_http2_test",
+  "filter": "refused every request of a connection",
+  "why": "a refused request counts as cut off, or goes out again, by where a read ends"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "      if (what.interim)",
+  "to": "      if (what.interim && false)",
+  "test": "load_http2_test",
+  "filter": "what else may be in an answer",
+  "why": "103 Early Hints is taken for the answer's beginning, so a dropped request counts as lost"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "      if (!what.trailers)",
+  "to": "      if (true || !what.trailers)",
+  "test": "load_http2_test",
+  "filter": "what else may be in an answer",
+  "why": "fields behind the content begin the answer anew"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "      if (what.too_large) {",
+  "to": "      if (what.too_large && false) {",
+  "test": "load_http2_test",
+  "filter": "larger than the room for one",
+  "why": "an answer whose head could not be read counts by its content"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "one.stream > what.last_stream)",
+  "to": "one.stream >= what.last_stream)",
+  "test": "load_http2_test",
+  "filter": "will not do goes out again",
+  "why": "the last request that the server does is sent twice"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "    return one.begun || !any ? fate::lost : fate::dropped;",
+  "to": "    return !any ? fate::lost : fate::dropped;",
+  "test": "load_http2_test",
+  "filter": "will not do goes out again",
+  "why": "half an answer is no loss"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "      connection_->consume(what.stream, what.data.size());",
+  "to": "      (void)0;",
+  "test": "load_http2_test",
+  "filter": "more content than its first window",
+  "why": "a connection stands still after 2 GB"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "      held_ = got.control_due;",
+  "to": "      held_ = got.control_due && false;",
+  "test": "load_http2_test",
+  "filter": "many questions of the server",
+  "why": "the rest of what was read waits for the server to say more"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "page.secure ? \"https\" : \"http\"",
+  "to": "page.secure ? \"https\" : \"https\"",
+  "test": "load_http2_test",
+  "filter": "without TLS sends the page's address",
+  "why": "a server without TLS is told that it has it, and may refuse"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "    if (what.at_once > came.most_at_once)",
+  "to": "    if (what.at_once > came.most_at_once && false)",
+  "test": "load_http2_test",
+  "filter": "is refused with its number",
+  "why": "more at once than the server takes wait in the tool, and are told as the server's time"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "(what.to.secure ? \"\" :",
+  "to": "(what.to.secure || true ? \"\" :",
+  "test": "load_http2_test",
+  "filter": "is told, with the way out",
+  "why": "whoever forgets --http2 at a port of HTTP/2 alone is not told what to type"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.hpp",
+  "from": "  return speaks == protocol::http1 || safe.alpn() == http2_id[0];",
+  "to": "  return speaks == protocol::http1 || safe.alpn() == http2_id[0] || true;",
+  "test": "load_http2_test",
+  "filter": "spoken when the server chooses it",
+  "why": "HTTP/2 is spoken to a server that did not choose it"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "    if (!in.server_in_line)",
+  "to": "    if (!in.server_in_line || true)",
+  "test": "load_words_test",
+  "filter": "a server that is not full without a rate",
+  "why": "a server that other programs crowd out is said to wait for its database"
  }
 ]

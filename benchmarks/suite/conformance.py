@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Whether a server of the shop does what contract.md says. One that does not is not measured.
 
-  conformance.py SERVER [ARG...]     # e.g. .../publish/shop/release_linux-x64/shop
+  conformance.py [--over WAY,..] [--only TEXT] SERVER [ARG...]
 
 Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
-names, asks every call over HTTP, and stops all three. What an answer has to be comes from the
-database, by queries of this file's own. What the server sent to PostgreSQL is read from its log.
+names, asks every call, and stops all three. What an answer has to be comes from the database, by
+queries of this file's own. What the server sent to PostgreSQL is read from its log.
+
+It does so over each version of HTTP, with fresh data for each: http1, https (HTTP/1.1 by TLS), h2c
+(HTTP/2 without), h2 and h3. --over names fewer, --only the cases with TEXT in their name. What does
+not depend on the version, as what the server does when a database is away, is asked over http1
+alone. The client is curl (asking.py); a version that it does not speak is told as not run, and the
+exit status is then 3 and not 0.
 """
 import base64
 import concurrent.futures
@@ -13,64 +19,86 @@ import contextlib
 import datetime
 import email.utils
 import hashlib
-import http.client
 import json
 import os
 import re
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import time
 import unittest
 
+import asking
 import database
 
 LARGEST = 2**53 - 1
-SECONDS = 20  # for one answer, when a neighbor of the server is away too
 
 shop = None  # the running Shop
 
 
-class Answer:
-    def __init__(self, reply):
-        self.status, self.head, self.body = reply.status, reply.headers, reply.read()
-
-    def json(self):
-        return json.loads(self.body)
-
-
 class Shop:
-    """The three programs."""
+    """The three programs, with a relay before each database. `way` is one of asking.WAYS."""
 
-    def __init__(self, command):
+    def __init__(self, command, way='http1'):
         # The statements as they arrive, with their names. No measured run logs them.
         self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|'})
-        self.command = command
+        self.command, self.way = command, way
         self.server = None
-        self.port = database.free_port()
+        self.relay = asking.Relay(self.data.postgres)
+        self.cache_relay = asking.Relay(self.data.memcached)
+        self.port, self.safe_port = database.free_port(), database.free_port()
+        self.clear_port = database.free_port()
+        self.certificate = os.path.join(self.data.sockets, 'server.pem')
 
     def start(self):
         self.data.start()
         path = os.path.join(self.data.sockets, 'server.log')
+        key = os.path.join(self.data.sockets, 'server.key')
+        subprocess.run(
+            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+             '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
+             '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
         with open(path, 'wb') as log:
             self.server = subprocess.Popen(
-                [*self.command, '--listen', '127.0.0.1:%d' % self.port, *self.data.for_a_server(),
-                 '--connections', '20'], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                [*self.command, '--listen', '127.0.0.1:%d' % self.port,
+                 *self.data.for_a_server(self.relay.port, self.cache_relay.port),
+                 '--connections', '20',
+                 '--listen-h2c', '127.0.0.1:%d' % self.clear_port,
+                 '--listen-tls', '127.0.0.1:%d' % self.safe_port,
+                 '--certificate', self.certificate, '--key', key],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 preexec_fn=database.ends_with_us(signal.SIGKILL))
         for _ in range(600):
             if self.server.poll() is not None:
                 break
-            with contextlib.suppress(OSError):
-                socket.create_connection(('127.0.0.1', self.port), 1).close()
+            if self.listens():
                 return
             time.sleep(0.05)
-        raise database.Missing('the server did not start; its output is in %s' % path)
+        raise database.Missing('the server did not start, or does not listen at all of its ports;'
+                               ' its output is in %s' % path)
+
+    def listens(self):
+        """At every port that will be asked: they do not open at one moment."""
+        with contextlib.suppress(OSError):
+            for port in (self.port, self.safe_port, self.clear_port):
+                socket.create_connection(('127.0.0.1', port), 1).close()
+            if self.way != 'h3':
+                return True
+            with socket.socket(type=socket.SOCK_DGRAM) as probe:
+                try:
+                    probe.bind(('127.0.0.1', self.safe_port))
+                except OSError:
+                    return True  # the server has it
+        return False
 
     def stop(self):
         if self.server is not None and self.server.poll() is None:
             self.server.kill()
             self.server.wait()
+        self.relay.close()
+        self.cache_relay.close()
         self.data.stop()
 
     def ask(self, method, path, token=None, body=None, head=None):
@@ -82,12 +110,7 @@ class Shop:
             head.setdefault('Content-Type', 'application/json')
             if not isinstance(body, bytes):
                 body = json.dumps(body).encode()
-        line = http.client.HTTPConnection('127.0.0.1', self.port, timeout=SECONDS)
-        try:
-            line.request(method, path, body, head)
-            return Answer(line.getresponse())
-        finally:
-            line.close()
+        return asking.ask(self.way, self, method, path, head, body)
 
     def rows(self, query):
         """The rows of a query, each a dict in the order of its columns."""
@@ -163,6 +186,14 @@ class Case(unittest.TestCase):
             if word == 'not_signed_in':
                 self.assertEqual(answer.head['WWW-Authenticate'], 'Bearer')
 
+    def until(self, seconds, holds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if holds():
+                return
+            time.sleep(0.2)
+        self.fail('not in %d seconds' % seconds)
+
     def login(self, customer):
         answer = shop.ask('POST', '/login', body={'email': 'customer%d@shop.test' % customer,
                                                   'password': 'password-%d' % (customer % 10)})
@@ -202,6 +233,7 @@ class Accounts(Case):
     def test_login_refuses_what_is_not_its_json(self):
         for body in (b'', b'{', b'[]', b'null', b'"a"', b'{}', b'{"email":"customer1@shop.test"}',
                      b'{"password":"password-1"}', b'{"email":1,"password":"password-1"}',
+                     b'["customer1@shop.test","password-1"]',
                      b'{"email":null,"password":"password-1"}',
                      b'{"Email":"customer1@shop.test","password":"password-1"}',
                      b'{"email":"customer1@shop.test","password":"password-1"} x',
@@ -233,9 +265,11 @@ class Accounts(Case):
                 self.refused(401, 'not_signed_in', method, path, body=body,
                              head={} if value is None else {'Authorization': value})
 
-    def test_other_paths_are_not_found(self):
+    def test_other_paths_are_not_found_with_or_without_a_token(self):
+        good = token_of(3)
         for path in ('/', '/nothing', '/me/x', '/orders/1/lines'):
-            self.refused(404, 'not_found', 'GET', path, token_of(3))
+            for token in (good, None, good[1:]):
+                self.refused(404, 'not_found', 'GET', path, token)
 
 
 class Cache(Case):
@@ -392,6 +426,7 @@ class Orders(Case):
     def test_orders_refuse_what_is_not_their_json(self):
         good = {'product_id': 5, 'quantity': 1}
         bad = [{}, {'lines': None}, {'lines': []}, {'lines': good}, {'lines': [None]},
+               {'lines': [[1, 1]]}, [[good]],
                {'lines': [good, good]}, {'lines': [5]},
                {'lines': [{'product_id': n, 'quantity': 1} for n in range(1, 12)]}]
         for member, values in (('product_id', (0, -1, LARGEST + 1, 10**30, 1.5, '5', None)),
@@ -429,6 +464,7 @@ class Database(Case):
         named = {name: plain(text) for block in blocks[1:] for name, text in re.findall(
             r'^-- (lock|take|place|\w+(?= \(call)).*\n((?:(?!--|commit;).*\n)+)', block, re.M)}
         self.assertEqual(len(named), 11)
+        names = {text: name for name, text in named.items()}
         log = os.path.join(shop.data.sockets, 'postgres.log')
         begun = os.path.getsize(log)
         token, _ = self.login(70)
@@ -441,17 +477,18 @@ class Database(Case):
         with open(log, encoding='utf-8') as f:
             f.seek(begun)
             text = f.read()
-        sent = re.findall(r'^[^|\n]+\|LOG:  (execute [^:]+|statement): ((?:.*\n)(?:\t.*\n)*)', text,
-                          re.M)
-        seen = set()
-        for how, sql in sent:
-            sql = plain(sql)
-            if re.match(r'(begin|commit|rollback)\b', sql, re.I):
-                continue
-            self.assertIn(sql, named.values())
-            self.assertRegex(how, r'execute (?!<unnamed>)')
-            seen.add(sql)
-        self.assertEqual({name for name in named if named[name] not in seen}, set())
+        by_session = {}
+        for session, how, sql in asking.statements(text):
+            ends = re.match(r'(begin|commit)\b', sql, re.I)
+            if not ends:
+                self.assertIn(sql, names)
+                self.assertRegex(how, r'execute (?!<unnamed>)')
+            by_session.setdefault(session, []).append(ends[1].lower() if ends else names[sql])
+        seen = [' '.join(some) for some in by_session.values()]
+        self.assertEqual(set(named) - set(' '.join(seen).split()), set())
+        # Two orders were placed, and nothing else is a transaction.
+        for words in ('begin lock take place commit', 'lock', 'begin'):
+            self.assertEqual(sum(some.count(words) for some in seen), 2, seen)
 
     def place_one(self):
         return shop.ask('POST', '/orders', token_of(70),
@@ -463,7 +500,62 @@ class Database(Case):
         value = counters.json()
         self.assertEqual(list(value), ['postgres', 'memcached', 'busy_ns'])
         for client in ('postgres', 'memcached'):
-            self.assertEqual(list(value[client]), ['open', 'behind', 'waited'])
+            self.assertEqual(list(value[client]), ['open', 'behind', 'waited', 'waited_ns'])
+        self.assertIsInstance(value['postgres']['waited_ns'], int)
+
+    def test_no_call_waits_for_postgresql_more_often_than_it_has_to(self):
+        for _ in range(30):  # each connection has its statements prepared
+            self.assertEqual(self.place_one(), 201)
+            for path in ('/products?category=1', '/products/1', '/orders', '/orders/70'):
+                self.assertEqual(shop.ask('GET', path, token_of(70)).status, 200)
+            token, _ = self.login(71)
+        line = {'lines': [{'product_id': 5, 'quantity': 1}]}
+        password = {'email': 'customer71@shop.test', 'password': 'password-1'}
+        calls = ((3, 0, 'GET', '/me', token), (4, 1, 'GET', '/products?category=1', token),
+                 (5, 1, 'GET', '/products/1', token), (6, 2, 'POST', '/orders', token, line),
+                 (7, 1, 'GET', '/orders', token), (8, 1, 'GET', '/orders/71', token),
+                 (2, 1, 'POST', '/logout', token), (1, 2, 'POST', '/login', None, password),
+                 ('3, not in memcached', 1, 'GET', '/me', cold_token_of(71)))
+        held = 0.4  # much more than a call takes otherwise, the password's hash included
+        print('\n  round trips to PostgreSQL:')
+        with shop.relay.holding(held):
+            for call, most, *request in calls:
+                with self.subTest(call=call):
+                    start = time.monotonic()
+                    answer = shop.ask(*request)
+                    trips = int((time.monotonic() - start) / held)
+                    self.assertLess(answer.status, 300)
+                    print('    call %s: %d' % (call, trips))
+                    self.assertLessEqual(trips, most)
+
+    def test_a_client_that_goes_leaves_nothing_behind(self):
+        """No transaction that holds its locks, and no answer that the next request reads."""
+        def leave(customer, method, path, body=b''):
+            with socket.create_connection(('127.0.0.1', shop.port), 5) as line:
+                line.sendall(b'%s %s HTTP/1.1\r\nHost: shop\r\nAuthorization: Bearer %s\r\n'
+                             b'Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s'
+                             % (method, path, token_of(customer).encode(), len(body), body))
+                time.sleep(0.02 * (customer % 8))
+
+        def left_and_sold():
+            (row,) = shop.rows('select stock, (select sum(quantity) from order_lines where'
+                               ' product_id = 401) as sold from products where id = 401')
+            return row['stock'] + (row['sold'] or 0)
+        order, before = b'{"lines":[{"product_id":401,"quantity":1}]}', left_and_sold()
+        for relay in (shop.relay, shop.cache_relay):
+            with relay.holding(0.05), concurrent.futures.ThreadPoolExecutor(8) as pool:
+                gone = [pool.submit(leave, customer, *request) for customer in range(500, 564)
+                        for request in ((b'POST', b'/orders', order), (b'GET', b'/me'))]
+            for one in gone:
+                one.result()
+        for customer in range(600, 640):
+            answer = shop.ask('GET', '/me', token_of(customer))
+            self.assertEqual((answer.status, answer.json()['id']), (200, customer))
+        self.assertEqual(shop.ask('POST', '/orders', token_of(600), order).status, 201)
+        self.until(5, lambda: shop.rows(
+            "select 1 from pg_stat_activity where usename = 'shop'"
+            " and state like 'idle in transaction%'") == [])
+        self.assertEqual(left_and_sold(), before)
 
     def test_no_more_connections_than_it_was_told(self):
         with concurrent.futures.ThreadPoolExecutor(40) as pool:
@@ -474,16 +566,43 @@ class Database(Case):
         self.assertLessEqual(row['n'], 20)
 
 
+class Ports(Case):
+    """What each of them speaks, beside what the calls over it show."""
+
+    def hello(self, *protocols, most=ssl.TLSVersion.TLSv1_3):
+        """A connection on which the client speaks these, and trusts this server alone."""
+        ways = ssl.create_default_context(cafile=shop.certificate)
+        ways.maximum_version = most
+        ways.set_alpn_protocols(protocols)
+        plain = socket.create_connection(('127.0.0.1', shop.safe_port), asking.SECONDS)
+        try:
+            return ways.wrap_socket(plain, server_hostname='127.0.0.1')
+        except OSError:
+            plain.close()
+            raise
+
+    def test_tls_speaks_what_the_client_asks_for(self):
+        for *asked, spoken in (('http/1.1', 'http/1.1'), ('h2', 'h2'), ('h2', 'http/1.1', 'h2')):
+            with self.subTest(asked=asked), self.hello(*asked) as line:
+                self.assertEqual(line.version(), 'TLSv1.3')
+                self.assertEqual(line.selected_alpn_protocol(), spoken)
+
+    def test_the_port_for_http2_without_tls_speaks_nothing_else(self):
+        with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
+            line.sendall(b'GET /counters HTTP/1.1\r\nHost: shop\r\nConnection: close\r\n\r\n')
+            said = b''
+            with contextlib.suppress(ConnectionResetError):
+                while piece := line.recv(4096):
+                    said += piece
+            self.assertNotIn(b' 200', said)
+
+    def test_no_older_tls(self):
+        with self.assertRaises(ssl.SSLError):
+            self.hello('http/1.1', most=ssl.TLSVersion.TLSv1_2).close()
+
+
 class Neighbors(Case):
     """Last, by name and by main()'s order: they stop the two databases."""
-
-    def until(self, seconds, holds):
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if holds():
-                return
-            time.sleep(0.2)
-        self.fail('not in %d seconds' % seconds)
 
     def test_1_without_memcached_all_goes_on(self):
         token = token_of(80)
@@ -522,26 +641,52 @@ class Neighbors(Case):
         shop.server.wait(30)
 
 
-def main():
+def passes(way, command, only):
+    """Whether all cases over it do, and there is one."""
     global shop
-    if len(sys.argv) < 2 or sys.argv[1].startswith('-'):
+    kinds = (Accounts, Cache, Products, Orders)
+    if way == 'http1':
+        kinds += (Database, Ports, Neighbors)
+    cases = unittest.TestSuite(
+        case for kind in kinds for case in unittest.defaultTestLoader.loadTestsFromTestCase(kind)
+        if only in case.id())
+    if not cases.countTestCases():
+        raise database.Missing('no case over %s has "%s" in its name' % (way, only))
+    shop = Shop(command, way)
+    try:
+        shop.start()
+        return unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases).wasSuccessful()
+    finally:
+        shop.stop()
+
+
+def main():
+    ways, only, command = list(asking.WAYS), '', sys.argv[1:]
+    while len(command) > 1 and command[0] in ('--over', '--only'):
+        if command[0] == '--over':
+            ways = command[1].split(',')
+        else:
+            only = command[1]
+        command = command[2:]
+    if not command or command[0].startswith('-') or not set(ways) <= set(asking.WAYS):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-    cases = unittest.TestSuite(
-        unittest.defaultTestLoader.loadTestsFromTestCase(kind)
-        for kind in (Accounts, Cache, Products, Orders, Database, Neighbors))
+    results = {}
     try:
-        shop = Shop(sys.argv[1:])
-        try:
-            shop.start()
-            result = unittest.TextTestRunner(verbosity=2).run(cases)
-        finally:
-            shop.stop()
+        for way in ways:
+            if not asking.can(way):
+                results[way] = 'NOT RUN: %s does not speak it' % (asking.curl() or 'no curl, which')
+                continue
+            print('== over', way, flush=True)
+            results[way] = 'passed' if passes(way, command, only) else 'FAILED'
     except database.Missing as why:
         print('conformance:', why, file=sys.stderr)
         return 1
-    return 0 if result.wasSuccessful() else 1
+    print('\n'.join('%-5s %s' % one for one in results.items()))
+    if 'FAILED' in results.values():
+        return 1
+    return 0 if set(results.values()) == {'passed'} else 3
 
 
 if __name__ == '__main__':

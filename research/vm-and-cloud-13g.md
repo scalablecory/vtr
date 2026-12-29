@@ -4,7 +4,7 @@ Groundwork for the two sections of [phase 13g](../plan/phase-13g-virtual-machine
 moved there on 2026-12-13, "Hyper-V, ahead of the real host" and "Clouds, ahead of the real
 instances", and for the bring-up in [phase 14](../plan/phase-14-clouds.md). Each part gives
 the sources ranked by authority, what a model must reproduce, a draft "To verify on
-hardware/instance" list in the form [phase 13k](../plan/phase-13k-hardware-ready.md)'s
+hardware/instance" list in the form [phase 13k](../plan/done/phase-13k-hardware-ready.md)'s
 method asks for, the risks and an order. It is a starting point, not a decision: the
 worker reads the cited sections before relying on a fact, and the decision record settles
 what this note leaves open.

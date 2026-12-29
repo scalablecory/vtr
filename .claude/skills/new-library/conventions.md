@@ -10,7 +10,7 @@ other variants; don't copy one from a neighbour because it is nearby.
 | Configuration | A `<thing>_config` struct, copied into the object. A constructor that borrows instead says "must outlive" in its comment. |
 | Configuration validation | `[[nodiscard]] bool valid() const noexcept` (or a free `valid(const X&)`) beside every public `*config` struct, saying which values it refuses, and tested; the constructor or `start()` refuses an invalid one (it throws `invalid_argument`, decision 0096). No silent clamping. Checked by `check_release.py` (`config-valid`). |
 | Statistics | Owned by the object, a `<thing>_stats` struct read by `stats() const`. Each counter's comment says what increments it. |
-| Exhaustion and "a timer could not be armed" | Policy, not style: `plan/rules.md`. Arming a timer cannot fail (decision 0093). |
+| Exhaustion and "a timer could not be armed" | Policy, not style: `plan/rules-memory.md`. Arming a timer cannot fail (decision 0093). |
 | Register access in drivers | Typed registers and fields (`.claude/rules/drivers.md`); a register with mixed access lists its fields. |
 | Device model | `tests/<dev>_model.hpp`, type `<dev>_model`, options `<dev>_model::options`. Its header lists what is modelled, the fault switches and the independent check (QEMU, a datasheet table). |
 | Test fixture type | `fixture`. |

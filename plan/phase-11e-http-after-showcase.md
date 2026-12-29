@@ -1,14 +1,14 @@
-# Phase 11e: Pooled connections, WebSockets and the rest of HTTP (M18)
+# Phase 11e: Pooled connections, WebSockets and the rest of HTTP
 
-Split from phase 11 on 2026-12-17, when the phases were aligned with the milestones:
-the HTTP and QUIC work hello-web (M5) does not need. It is part of M18, the rest of the
-libraries (`plan/milestones.md`, "The milestones after M4"). The items moved here word
-for word.
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
-Order: the pool is written on phase 12f's connection-factory concept, so 12f comes
-first (`PLAN.md`, "Ordering"). Phase 11's HTTP/3 and phase 11b's verdict are M5's, so
-the pool is written once, on the stream contract that stands. WebSockets'
-permessage-deflate follows 12d's `compress`.
+The HTTP and QUIC work that hello-web does not need.
+
+**Reached when** every item below is done, or closed by the lead with its reason.
+
+Order: the pool is written on phase 12f's connection-factory concept, so 12f comes first.
+WebSockets' permessage-deflate follows 12d's `compress`.
 
 ## Items
 

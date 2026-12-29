@@ -323,13 +323,14 @@ request: a head too large (431), the server's memory gone (503), and its timeout
 ([`http`'s table](../http/USAGE.md#when-it-goes-wrong)).
 
 A handler answers its own outcomes with `web::result<T, Errors...>`, whose errors are the
-status tags `bad_request_t`, `unauthorized_t`, `forbidden_t`, `not_found_t`,
-`conflict_t`, `unprocessable_t`, `unavailable_t` and `insufficient_storage_t`, one or
-several (`web::result<T, web::not_found_t, web::conflict_t>`): `list` above can say 503
-(`web::unavailable(1)`, with `Retry-After: 1`) and nothing else, because its type names
-only that one. Statuses whose reason `http` does not know go out as `HTTP/1.1 409 Status`
-(401, 403, 406, 409, 410, 415, 422, 429 and 507 among them, the router's own 406 and 415
-too; a client reads the number).
+status tags `bad_request_t`, `forbidden_t`, `not_found_t`, `conflict_t`,
+`unprocessable_t`, `unavailable_t` and `insufficient_storage_t`, a 401 that names its
+challenge (`web::unauthorized_t<"Bearer">`, returned as `web::unauthorized<"Bearer">()`),
+one or several (`web::result<T, web::not_found_t, web::conflict_t>`): `list` above can
+say 503 (`web::unavailable(1)`, with `Retry-After: 1`) and nothing else, because its type
+names only that one. A 401 carries the challenge as `WWW-Authenticate` (RFC 9110
+15.5.2), and a runtime 401 with no declared challenge is answered 500 Internal Server
+Error; every standard status the framework answers has its standard reason phrase.
 
 What a handler throws is a bare 500, unless the state you pass holds an error handler. One
 comes with the library (`errors.hpp`): a page that says what was thrown, where, and what
@@ -463,10 +464,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   events route looks for changes ten times a second, because the router has no way for
   state to wake its streams. Wanted: `co_await home.changed.wait(events.stop())`, a change
   that wakes every listener.
-- "The reason phrase of a status that `http` does not name" breaks 2: the server knows the
-  reason of 22 statuses, and 406, 409, 415, 422 and 507, which the router or a result type
-  can answer, are not among them; they go out as `HTTP/1.1 507 Status`. Wanted: the reason
-  of every status RFC 9110 defines.
 - "A coroutine handler that streams its response" breaks 4: is not supported; only an
   events route streams. Wanted: a route that writes a large answer in pieces, as `http`'s
   streaming handler does.

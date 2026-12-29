@@ -170,8 +170,8 @@ concept owning_list =
       list.begin();
     };
 
-// Answers 413 with its reason phrase (written here: the router's own table has none, so a
-// program without this adapter carries no such phrase).
+// Answers 413 with its reason phrase (written here so the adapter does not depend on the
+// router's response writing for it).
 void write_too_large(http::response& rs) noexcept;
 
 // Answers 500 with no body: no buffer was left for the JSON result, or it held a NaN, an

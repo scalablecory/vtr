@@ -1,6 +1,6 @@
 # Phase 13k's Raspberry Pi 4B and 5 items: sources, register subsets, QEMU and risks
 
-A brief per Raspberry Pi item of [phase 13k](../plan/phase-13k-hardware-ready.md) (items 1,
+A brief per Raspberry Pi item of [phase 13k](../plan/done/phase-13k-hardware-ready.md) (items 1,
 8 to 18 and 23), in the shape of [drivers-13f.md](drivers-13f.md), so that each worker
 starts with its sources ranked, the register or protocol subset, what its model must
 reproduce, what QEMU gives it, and a draft of its "To verify on hardware" list. Each

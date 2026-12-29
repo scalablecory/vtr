@@ -1,20 +1,23 @@
 # Phase 12d: Application libraries
 
-Split from phase 12 (the owner, 2026-12-13). Since 2026-12-17, when the phases were
-aligned with the milestones, it is part of M18, the rest of the libraries
-(`plan/milestones.md`, "The milestones after M4"): what hello-web (M5) takes from it,
-server-sent events and the UEFI host's lease-resolver test, moved to 12g, and its
-routing-speed, prepared-head and frame-cost items moved to 12h (M6). `web`'s routing, up
-to and including coroutine handlers, had priority (the owner, 2026-12-13) and has
-landed. `web`'s static files are the first application that uses phase 12's storage.
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
-The application framework's B3 order (`plan/adhoc/app-host-proposal.md`, "B3"; the
-owner placed A1, B1, B2, A2 and A3 in phase 12i, M5b, on 2026-12-23): static files with
+The libraries an application takes besides the protocols: `compress`, `json`, `charconv`,
+`log` and what `web` still lacks. `web`'s static files are the first application that uses
+the storage libraries.
+
+**Reached when** every item below is done, or closed by the lead with its reason.
+
+The order of what follows the framework's own phase, 12i
+(`plan/adhoc/app-host-proposal.md`, "B3"): static files with
 conditional and range requests, on 12i's streamed responses; compression, as a property
 of a route or group; multipart uploads, on `web::body_reader`; more than one core, a set
 per core, with a design for shared state first; WebSockets (11e), authenticated by 12i's
 filters; OpenAPI from the route types; ACME and OpenTelemetry (12b) as 12i's services;
 sessions and cross-origin rules as filters; HTTP caching last.
+
+## Items
 
 - [ ] `compress`: inflate first (a client must accept what servers send), deflate
       after, Zstandard later. It is streaming, bounded and freestanding, fuzzed, and
@@ -204,8 +207,10 @@ sessions and cross-origin rules as filters; HTTP caching last.
     - [x] WEB-2: a catch-all binds a... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-3: `basic_fetcher` reports... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-4: a peer that drops does not stop the coroutine handler it started; each... (done: plan/done/phase-12d-application-libraries.md)
-      - [ ] A request with a body is not watched (a failed read gives the buffer that
-            holds the body back to its pool); its handler still runs to its own end.
+      - [x] The peer watch covers a request with a body too: its handler stops when its
+            peer drops or half-closes during the upload, after the body or while a
+            streamed body is read, and a pipelined next request ends the watch without
+            stopping it (phase 12i, B1; decision 0102 item 8 amended).
     - [x] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser... (done: plan/done/phase-12d-application-libraries.md)
       - [ ] The fuzz table has no coroutine route: the coroutine path is reached by
             `web_coro_test`, `web_arena_test` and `web_serve_test` only.

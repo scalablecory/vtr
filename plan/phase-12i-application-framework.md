@@ -1,55 +1,85 @@
-# Phase 12i: The application framework (M5b)
+# Phase 12i: The application framework
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Added on 2026-12-23 from `plan/adhoc/app-host-proposal.md`, which the owner asked for
 that day ("the proposal should turn the framework from a toy into something properly
-usable"). The owner placed it (2026-12-23) by choosing "All right after M5" among four
-options: B1 and A1 in M6 with the rest after M7 (the proposal's recommendation), the same
-as a milestone named M7b, everything in M18, or everything as one milestone after M5,
-before M6's performance work, which then measures the final shape. This phase is that
-milestone, M5b.
+usable"). It comes after the performance loop and the virtual machines, as M9 (the owner's
+request of 2026-12-28; until then it was the milestone right after M5, M5b).
 
 The design, the reasons and the alternatives are in the proposal; each item below names
-its section. Claude's reading: nothing here touches the web hosts until M5 is declared
-(the proposal's "Placement", since M5 has open items there); the Windows host's sub-items
-that need no web host are in phase 13g and may start before.
+its section. The state in which the last session left it is in
+[the handover](briefs/linux-lead-handover.md).
 
 **Reached when** the collector (item 1) builds from one source as a Linux process, a UEFI
-image and a twin, and as a Windows program once 13g's Windows web host exists; its tests
+image and a twin, and as a Windows program once phase 22's Windows web host exists; its tests
 cover each need B1 and B2 claim, each with a failure case; it includes no host header and
 has no `#if` for a host; and a person or a fresh session follows the guide (item 8) from
 an empty directory to a running service with authentication and a background job, using
 only the documentation, with what stopped them fixed (the proposal, "How it would be
 accepted").
 
-## Items, in the proposal's order ("Order")
+## Items
 
-- [ ] 1. The collector's source, in examples/collector/, written first as a specification,
-      as its author would want to write it ("The second application"): readings POSTed
-      as JSON and in batches larger than memory, tokens with user and operator roles, a
-      list by device and time range, a streamed export, a live feed for authorized users,
-      a background job that drops old readings and forwards summaries by HTTPS POST, its
+In the proposal's order ("Order").
+
+- [x] 1. The collector's source, in examples/collector/, written as a specification, as
+      its author would want to write it ("The second application"): readings POSTed as
+      JSON and in batches larger than memory, tokens with user and operator roles, a list
+      by device and time range, a streamed export, a live feed for authorized users, a
+      background job that drops old readings and forwards summaries by HTTPS POST, its
       own `/metrics` counters and log lines, and its settings read at start. It keeps its
-      readings in memory: storage that survives a restart is 12e's (M18).
-  - [ ] The owner's answer to the proposal's question 2 ("What do you picture people
-        building with this?"): the collector is Claude's guess at a typical service; a
-        real one named by the owner replaces it, and one with no web server brings
-        `app::run` into scope.
-- [ ] 2. A decision record amending decisions 0104 (host options), 0108 (items 8 to 12,
+      readings in memory: storage that survives a restart is 12e's (M18). The
+      specification is `examples/collector/README.md`, with the source in
+      `examples/collector/collector.cpp`; neither is in a build.
+- [x] 2. A decision record amending decisions 0104 (host options), 0108 (items 8 to 12,
       the NTP clock), 0116 (amendment A1, the host view and metrics) and 0117 (which
       events routes are allowed), for A1 to A3 and B1's second item. It also settles the
       rule for a failing service: the proposal's is that a service whose `run` throws is
-      logged and stops the program, unless it catches the failure itself.
+      logged and stops the program, unless it catches the failure itself. Landed as
+      decision 0286 (`design/decisions/0286-a-framework-for-applications.md`), proposed
+      until the owner accepts it; each of the four records carries the amending entry.
 - [ ] 3. B1, what is wrong ("B1: fix what is wrong"), each with a test that fails today:
-  - [ ] One rule for bodies: a handler gets a body only through a parameter that asks for
+  - [x] One rule for bodies: a handler gets a body only through a parameter that asks for
         one (a described type, `web::body_bytes`, `web::body_reader&`), so what it sees
         never depends on another route; adding a JSON route no longer empties the body
-        another handler reads. A route without a body parameter costs what it does today.
+        another handler reads. Landed: `web::body_bytes` and `web::body_reader&` in
+        `vtr/web/request_body.hpp`; the request a handler binds has an empty body in every
+        table.
+    - [ ] Its cost on a route without a body parameter:
+          `tools/footprint/footprint.py diff --symbols hello_web,hello_minimal -p
+          kvm-x86_64 --base 51cbf6582` measured hello_web `.text` +4608, `.rodata` +2464,
+          symbols +4512 (2,046,267 -> 2,050,779 bytes; 3201 -> 3208 names) and
+          hello_minimal `.text` +704, `.rodata` +2416, symbols +690 (787,597 -> 788,287).
+          hello_web's largest changes are `watch_peer` +2553, `body_reader::read` +2160,
+          old `watch_peer` -1874, `pause_watch` +1086 and router dispatch +1040 / -1027;
+          hello_minimal's growth is `reason_phrase` +412 and `reason_of` +310. The diff
+          covers the whole batch (watch and body features, reason phrases), not the body
+          rule alone; the body rule's share is not separated and is not zero. Measuring
+          that share wants a diff at the commit that introduced the rule, before the
+          watch and 401 changes stacked on the same images.
+          `qemu-aarch64` was not measured. The two `hello_inlined_linux` entries in
+          `examples/hello-web/tests/mutations.json` (`invoke.hpp`'s `apart` and
+          `call_apart`) are expected survivors under linux-clang after the larger
+          dispatch.
   - [ ] Events routes can refuse, as an ordinary response from a filter before the head;
         decision 0117's early head stays; events routes gain captures.
-  - [ ] A valid 401: `web::unauthorized<"Bearer">` names its challenge, the bare form
-        goes, and the status line uses the standard reason for every status the framework
-        answers.
-  - [ ] The peer watch covers requests with a body (WEB-4's open part).
+  - [x] A valid 401: `web::unauthorized<"Bearer">` names its challenge at compile time,
+        the bare forms are gone, and every standard status the framework answers has its
+        standard reason on the status line and as a body. Landed: `web::unauthorized_t`
+        carries the challenge and answers `WWW-Authenticate`; `web::status_of<401>` and
+        `web::unauthorized()` are refused; `http::reason_phrase` and `respond.cpp` span
+        the standard statuses.
+  - [x] The peer watch covers requests with a body (WEB-4's open part): a request's
+        handler stops when its peer drops or half-closes during the upload, after the body
+        or while a streamed body is read, and a pipelined next request ends the watch
+        without stopping it; chunked bodies included. Landed: `watch_peer` reads into the
+        buffer's spare room without taking the body away, the body reader pauses it around
+        its own reads, and `respond_awaited`, `start_watch` and
+        `body_reader::buffered_state` share the buffer; a failed read leaves the buffer
+        and body intact (decision 0102 item 8 amended). Tests: `http_awaited_test`,
+        `http_mixed_test`, `http_pulled_test`, `web_serve_test`.
   - [ ] The README describes fallbacks as they are, and a fallback no longer hides a 405.
 - [ ] 4. A1, one composition class with the application in it ("A1: one composition
       class"): one template replaces `bundle`, `option_services` and `run_with`, over a
@@ -143,7 +173,7 @@ its order is recorded in 12d.
           that decision record for an HTTP/2 server peer (nghttp2's `nghttpd`), then the
           handle API as a batch of its own.
 
-## The router's trie over the path's characters (the owner, 2026-12-25)
+### The router's trie over the path's characters (the owner, 2026-12-25)
 
 - [x] "ask a sub-agent to look at optimizing the trie implementation. i think it should
       treat it more as a string than a URL that it needs to split by path. i want it to be
@@ -172,13 +202,10 @@ its order is recorded in 12d.
   - [ ] `web_match_tables_test` checks for each escaped path that it is answered as its
         decoded form is, which needs no reference (the matcher's self-review).
 
-## From the whole-repository review (placed by the lead, 2026-12-23)
+### From the whole-repository review (placed by the lead, 2026-12-23)
 
 Each waits until the items above have settled the file it changes.
 
-- [ ] JSON strings are read by the octet and keys one by one (WR-A3, S): `read_string`
-      (`libraries/formats/json/include/vtr/json/detail/reader_impl.hpp`) tests each
-      octet four times. Phase 12k left it out because these files change here first.
 - [x] Body routes are matched twice (WR-N13, S): documented at
       `libraries/net/web/include/vtr/web/router.hpp`, line 399 at the review. Closed
       without the change (the PC's lead, 2026-12-25): with decision 0259's matcher the
@@ -186,9 +213,17 @@ Each waits until the items above have settled the file it changes.
       274 with GCC before), and keeping what it found would put that in the coroutine's
       frame for every body route. What would change this: a match that is only a route's
       number and its captures.
-- [ ] Live events are written in pieces, one awaited write a piece (WR-N14, S). Phase 12k
-      left it out because this phase changes the file.
 - [ ] The host wiring is written once per host, and the Linux host runs on one thread
       (WR-H10, M; not checked line by line). Items 4 and 7 redraw the hosts; after them,
       read the hosts again for what is still repeated and whether the Linux host needs
       more than one thread.
+
+## The owner's part
+
+What waits for the owner, and holds up nothing.
+
+- From phase 12i, 1. The collector's source, in examples/collector/, written as a specification, as its author would want to write it ("The second application"):
+  - [ ] The owner's answer to the proposal's question 2 ("What do you picture people
+        building with this?"): the collector is Claude's guess at a typical service; a
+        real one named by the owner replaces it, and one with no web server brings
+        `app::run` into scope.

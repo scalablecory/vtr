@@ -66,9 +66,9 @@ struct no_pages {
 };
 
 // Asks once while memory is short, and once more when it is not. The client may get the whole
-// answer, a 503, a 500 when it was the handler that got no memory, or a connection that is
-// closed before an answer. Never silence. `whole` is the start of the whole answer, and `then`
-// what is asked once more.
+// answer, a 503, a 413 when a pulling body route's body did not fit the arena, a 500 when it
+// was the handler that got no memory, or a connection that is closed before an answer. Never
+// silence. `whole` is the start of the whole answer, and `then` what is asked once more.
 template <class Shortage>
 task<void> ask(made_up_network& net, std::string request, Shortage& shortage, seen& all,
                std::string_view whole = "HTTP/1.1 200", std::string then = get("/porch")) {
@@ -85,7 +85,7 @@ task<void> ask(made_up_network& net, std::string request, Shortage& shortage, se
         got = co_await one.hear(5_s);
       shortage.end();
       const std::string status = got.substr(0, 12);
-      if (status == "HTTP/1.1 503")
+      if (status == "HTTP/1.1 503" || status == "HTTP/1.1 413")
         ++all.refused;
       else if (status == "HTTP/1.1 500")
         ++all.failed;
@@ -113,9 +113,7 @@ std::vector<std::string> requests() {
           "PUT /note HTTP/1.1\r\nHost: localhost\r\nContent-Length: 40000\r\n\r\n" +
               std::string(40000, 'n')};
 }
-std::string_view note(const http::request& asked) {
-  return asked.body.size() == 40000 ? "noted" : "(cut)";
-}
+std::string_view note(web::body_bytes body) { return body.size() == 40000 ? "noted" : "(cut)"; }
 struct noting_api : web::routes<web::get<"/porch", porch>, web::get<"/think", think>,
                                 web::events<"/news", news>, web::put<"/note", note>> {};
 

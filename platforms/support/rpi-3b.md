@@ -23,7 +23,7 @@ See [the board's README](../../platforms/rpi-3b/README.md), [its bring-up on har
 | Serial console (mini UART) | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_mini_uart_raspi3b_qemu` | - |
 | Serial by DMA (PL011) | **modeled** | [`arm`](../../hal/arm/README.md), [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_pl011_dma_test` | [15d](../../plan/phase-15d-rpi-3b.md): Verify what emulation could not show |
 | Board detection and firmware calls | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu`, `kernel_validate_raspi3b_qemu` | - |
-| Raw one-time memory (OTP) | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 23. The BCM2837's raw OTP registers |
+| Raw one-time memory (OTP) | **unstarted** | - | - | [25](../../plan/phase-25-pi-3b-emulated.md): 23. The BCM2837's raw OTP registers |
 | Random numbers | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bcm_raspi3b_qemu`. The test checks that the source answers, not its bytes | - |
 | Reset and power-off | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_poweroff_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`. The tests cannot tell the one from the other | - |
 | Temperature sensor | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu` | - |
@@ -48,9 +48,9 @@ See [the board's README](../../platforms/rpi-3b/README.md), [its bring-up on har
 | USB network adapter (CDC-ECM) | **emulated** | [`usb`](../../libraries/platform/usb/README.md) | `kernel_usb_raspi3b_qemu`, `m1_rpi_3b`, `m1_rpi_3b_shipped` | - |
 | Ethernet (LAN9514) | **modeled** | [`lan95xx`](../../hal/lan95xx/README.md) | `lan95xx_test`, `m1_sim_rpi_3b_lan`, `m1_sim_rpi_3b_lan_usb_loss`. Its image `web_app_rpi_3b_lan` has not been booted anywhere | [15d](../../plan/phase-15d-rpi-3b.md): 3B: rpi-3b with the LAN9514 |
 | SDIO bus (to the Wi-Fi chip) | **modeled** | [`sdhci`](../../hal/sdhci/README.md), [`sdio`](../../libraries/storage/sdio/README.md) | `sdhci_sdio_test` | - |
-| Wi-Fi | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 19. Wi-Fi |
-| Bluetooth | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 20. Bluetooth |
-| Camera, HDMI layers and video codecs | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 21. Multimedia |
+| Wi-Fi | **unstarted** | - | - | [25](../../plan/phase-25-pi-3b-emulated.md): 19. Wi-Fi |
+| Bluetooth | **unstarted** | - | - | [25](../../plan/phase-25-pi-3b-emulated.md): 20. Bluetooth |
+| Camera, HDMI layers and video codecs | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 21. Multimedia |
 | PCI Express | **not needed** | - | the BCM2837 has none | - |
 | Clock chip (RTC) | **not needed** | - | the board has none | - |
 | Cadence UART and Ethernet | **not needed** | [`cadence`](../../hal/cadence/README.md) | the platform library links the driver for the ZCU102; this board has no such block | - |

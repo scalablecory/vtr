@@ -1,11 +1,17 @@
 # Phase 12f: proxies and connection factories
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 Added on 2026-12-14 by the owner: HTTP proxies and SOCKS proxies that implement streams,
 and one connection factory concept, so that a direct TCP connect and a connect through a
 SOCKS proxy (which itself connects to the proxy with the TCP factory) are used through
-the same interface. The `http` client is then updated to take a factory. It is part of
-M18, the rest of the libraries (`plan/milestones.md`, "The milestones after M4"), and
-comes before 11e's connection pool, which is written on its factory concept.
+the same interface. The `http` client is then updated to take a factory. It comes before
+11e's connection pool, which is written on its factory concept.
+
+**Reached when** a direct connect, SOCKS5 and HTTP CONNECT are one factory concept that
+`http`'s client and `web`'s fetcher take, each tested against a server of its own, and the
+review has nothing open.
 
 ## Where it starts
 
