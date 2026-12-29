@@ -7,6 +7,12 @@
 // A command has a place in the list of what is owed from send() until its answer, or the line's
 // end. The call that waits for it lies in its caller's frame, and leaves the place when it goes:
 // the answer is read there and dropped, so nobody else can get it.
+//
+// What a line holds has these bounds. A call waits for `within`. Once the server owes an answer
+// for that long, and said nothing for that long, the line is quiet: the keeper sends nothing more
+// on it. When the first answer is late by `patience` as well, the line ends. A fill is not taken
+// while a write has been under way for a quarter of `within`. So of values there is never more
+// here than what callers gave in that time, and as much again on its way.
 #pragma once
 
 #include <array>
@@ -19,7 +25,6 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/memcached/detail/buffers.hpp>
 #include <vtr/memcached/error.hpp>
-#include <vtr/memcached/found.hpp>
 #include <vtr/memcached/wire.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
@@ -28,6 +33,12 @@ namespace vtr::memcached::detail {
 
 class keeper;
 class line;
+
+// How much longer than a caller a line waits for an answer. A server that stood still for less
+// goes on where it was, on the same connection.
+inline constexpr time::duration patience = time::seconds(1);
+// How long a connection may take to open: a lost packet costs a second, a slow name server more.
+inline constexpr time::duration most_opening = time::seconds(5);
 
 // Where the server is.
 struct place {
@@ -43,7 +54,8 @@ std::optional<place> place_of(std::string_view address) noexcept;
 // Somebody who waits for an answer. When it goes before that, the line hears of it.
 class call {
 public:
-  explicit call(exec::executor& loop) noexcept : over_(loop) {}
+  // `key` stays while this waits.
+  call(exec::executor& loop, std::string_view key) noexcept : key_(key), over_(loop) {}
   call(const call&) = delete;
   call& operator=(const call&) = delete;
   inline ~call();
@@ -52,10 +64,12 @@ public:
   auto wait(io::cancel_token stop) noexcept { return over_.wait(stop); }
   // What the server said; `more` when it said nothing in time.
   [[nodiscard]] answer::kind said() const noexcept { return said_; }
-  std::optional<found> value; // of a get
+  held_bytes value;        // of a get
+  std::uint64_t token = 0; // of a get: the place's
 
 private:
   friend class line;
+  std::string_view key_;
   sync::event over_;
   line* on_ = nullptr; // while it waits
   std::uint32_t number_ = 0;
@@ -101,8 +115,12 @@ public:
   [[nodiscard]] bool is_open() const noexcept { return open_; }
   // It owes the answer to a call, whether somebody waits for that or not.
   [[nodiscard]] bool is_busy() const noexcept { return owes_.size() > (proven_ ? 0U : 1U); }
-  // Puts a command behind the others; `value` belongs to a set. `who` waits for the answer; null:
-  // nobody does. False without memory: then nothing has changed.
+  // Whoever asks now would wait in vain, most likely.
+  [[nodiscard]] bool is_quiet() noexcept;
+  // What is being written does not get away.
+  [[nodiscard]] bool is_stuck() const noexcept;
+  // Puts a command behind the others; `value` belongs to a fill. `who` waits for the answer;
+  // null: nobody does. False without memory: then nothing has changed.
   bool send(command what, std::span<const std::byte> value, call* who) noexcept;
   // Its caller goes.
   void leave(call& who) noexcept;
@@ -135,10 +153,13 @@ private:
   place where_;
   time::duration within_;
   std::size_t largest_value_;
-  bool open_ = false; // there is a stream
-  bool proven_ = false;
-  time::instant heard_; // when something came last; at first when the line was made
-  watch watch_;         // set while anything is owed: see look()
+  bool open_ = false;    // there is a stream
+  time::instant start_;  // when it was made, and from open_ on when it was opened
+  bool proven_ = false;  // it said that it is alive
+  bool useful_ = false;  // it answered a call
+  time::instant heard_;  // when something came last; at first when the line was made
+  time::instant writes_; // when the write that is under way began
+  watch watch_;          // set while anything is owed: see look()
 
   growing_ring<owed> owes_; // in the order in which the answers come
   std::uint32_t first_ = 0; // the number of its first

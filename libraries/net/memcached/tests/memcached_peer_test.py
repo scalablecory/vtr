@@ -43,13 +43,16 @@ def expect(told, *good):
 def talk(server, program):
     expect(program.ask('values'), 'good')
     expect(program.ask('crowd'), 'good')
-    expect(program.ask('set lamp blue'), 'yes')
+    expect(program.ask('places'), 'good')
+    expect(program.ask('late %d 200' % server.process.pid), 'good')
+    expect(program.ask('put lamp blue'), 'yes')
     expect(program.ask('get lamp'), 'blue')
 
     server.pause()
     expect(program.ask('get lamp'), 'none')
-    expect(program.ask('trouble'), 'the server says nothing')
     expect(program.ask('hurry'), 'good')  # a hundred calls that take less than one wait
+    expect(program.ask('trouble'), 'the server says nothing')
+    expect(program.ask('hurry'), 'good')
     server.go_on()
     expect(program.ask('until lamp'), 'blue')
     assert program.console == [
@@ -62,7 +65,7 @@ def talk(server, program):
     expect(program.ask('hurry'), 'good')
     # Small enough for a value to be too large, and for the memory to be full, which it says.
     server.start('-I', '32k', '-o', 'slab_chunk_max=16', '-m', '2', '-M')
-    expect(program.ask('until-set lamp red'), 'yes')
+    expect(program.ask('until-put lamp red'), 'yes')
     expect(program.ask('get lamp'), 'red')
     expect(program.ask('large lamp 40000'), 'no')
     expect(program.ask('get lamp'), 'none')

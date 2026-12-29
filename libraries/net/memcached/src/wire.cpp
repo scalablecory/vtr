@@ -16,7 +16,7 @@ public:
     std::ranges::copy(text, room_.data() + size_);
     size_ += text.size();
   }
-  void add(std::uint32_t number) noexcept {
+  void add(std::uint64_t number) noexcept {
     size_ += charconv::format_integer(number, room_.subspan(size_));
   }
   [[nodiscard]] std::string_view line() const noexcept { return {room_.data(), size_}; }
@@ -39,28 +39,52 @@ struct code {
   answer::kind what;
 };
 constexpr code codes[] = {
-    {"HD", answer::kind::done},      {"EN", answer::kind::missing},
-    {"NF", answer::kind::not_found}, {"NS", answer::kind::not_kept},
-    {"EX", answer::kind::not_kept},  {"MN", answer::kind::alive},
-    {"VA", answer::kind::value},     {"SERVER_ERROR", answer::kind::refused},
+    {"HD", answer::kind::done},       {"EN", answer::kind::missing},
+    {"NF", answer::kind::not_found},  {"NS", answer::kind::not_kept},
+    {"EX", answer::kind::not_kept},   {"MN", answer::kind::alive},
+    {"VA", answer::kind::value},      {"SERVER_ERROR", answer::kind::refused},
+    {"ERROR", answer::kind::crowded}, // with the words below alone
 };
+constexpr std::string_view crowded_words = "Too many open connections";
 
 constexpr answer broken{.what = answer::kind::broken};
 
-// The number among an answer's flags. The others belong to what this never asks for, or to what
-// another program did with the entry. False: that is no number, or a second one.
-bool number_in(std::string_view flags, std::optional<std::uint32_t>& out) noexcept {
-  while (!flags.empty()) {
-    const std::string_view flag = next_word(flags);
-    if (!flag.starts_with('O'))
-      continue;
-    const auto number = charconv::to_integer<std::uint32_t>(flag.substr(1));
-    if (!number || out)
-      return false;
-    out = *number;
+// What the flags of an answer say. Those that this does not know belong to what it never asks
+// for, or to what another program did with the entry.
+struct flags {
+  std::optional<std::uint32_t> number;
+  std::optional<std::uint64_t> token;
+  std::string_view key;
+  bool to_be_filled = false; // by whom this is answered
+  bool being_filled = false; // by somebody else
+
+  // False: one of them makes no sense, or comes twice.
+  bool read(std::string_view words) noexcept {
+    while (!words.empty()) {
+      const std::string_view word = next_word(words);
+      const std::string_view rest = word.substr(std::min<std::size_t>(word.size(), 1));
+      if (word.starts_with('O') && !number_from(rest, number))
+        return false;
+      if (word.starts_with('c') && !number_from(rest, token))
+        return false;
+      if (word.starts_with('k') && !std::exchange(key, rest).empty())
+        return false;
+      to_be_filled |= word == "W";
+      being_filled |= word == "Z";
+    }
+    return true;
   }
-  return true;
-}
+
+private:
+  template <class T>
+  static bool number_from(std::string_view digits, std::optional<T>& out) noexcept {
+    const auto value = charconv::to_integer<T>(digits);
+    if (!value || out)
+      return false;
+    out = *value;
+    return true;
+  }
+};
 
 } // namespace
 
@@ -71,20 +95,27 @@ std::string_view write_head(const command& what, std::span<char, most_command> r
     return out.line();
   }
   VTR_ASSERT(good_key(what.key));
+  const std::uint32_t seconds = std::min(what.seconds, most_seconds);
   switch (what.what) {
   case command::kind::get:
     out.add("mg ");
     out.add(what.key);
-    out.add(" v");
+    out.add(" k v");
+    if (seconds != 0) {
+      out.add(" c N");
+      out.add(seconds);
+    }
     break;
-  case command::kind::set:
+  case command::kind::fill:
     out.add("ms ");
     out.add(what.key);
     out.add(" ");
     out.add(what.value_size);
-    if (what.seconds != 0) {
+    out.add(" C");
+    out.add(what.token);
+    if (seconds != 0) {
       out.add(" T");
-      out.add(std::min(what.seconds, most_seconds));
+      out.add(seconds);
     }
     break;
   case command::kind::remove:
@@ -115,15 +146,20 @@ answer read_answer(std::span<const std::byte> bytes, std::size_t most_value) noe
   answer out{.what = found->what, .size = end + 1};
   if (out.what == answer::kind::refused) // the server's own words follow
     return out;
+  if (out.what == answer::kind::crowded)
+    return line == crowded_words ? out : broken;
   std::uint32_t length = 0;
   if (out.what == answer::kind::value) {
     const auto told = charconv::to_integer<std::uint32_t>(next_word(line));
-    if (!told)
+    if (!told || *told > most_server_value)
       return broken;
     length = *told;
   }
-  if (!number_in(line, out.number))
+  flags said;
+  if (!said.read(line))
     return broken;
+  out.number = said.number;
+  out.key = said.key;
   if (out.what != answer::kind::value)
     return out;
   out.size += std::uint64_t{length} + 2;
@@ -135,7 +171,15 @@ answer read_answer(std::span<const std::byte> bytes, std::size_t most_value) noe
     return {.what = answer::kind::more, .size = out.size};
   if (text[end + 1 + length] != '\r' || text[end + 2 + length] != '\n')
     return broken;
-  out.value = bytes.subspan(end + 1, length);
+  // An entry that waits for its value is an empty one with one of these.
+  if (length == 0 && said.to_be_filled && said.token) {
+    out.what = answer::kind::place;
+    out.token = *said.token;
+  } else if (length == 0 && (said.to_be_filled || said.being_filled)) {
+    out.what = answer::kind::missing;
+  } else {
+    out.value = bytes.subspan(end + 1, length);
+  }
   return out;
 }
 

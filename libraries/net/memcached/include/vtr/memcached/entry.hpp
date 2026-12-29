@@ -1,5 +1,5 @@
-// What a program gives to a cache, and what it is told of it: a key, a value, the time for which it
-// is good, and whether the server has done what was asked.
+// What a program gives to a cache, and what it is told of a removal: a key, a value, the time for
+// which it is good, and whether what was there is gone.
 #pragma once
 
 #include <algorithm>
@@ -19,6 +19,7 @@ namespace vtr::memcached {
 // A key, copied from any text: "session:" + id made on the spot is good, whenever the call runs.
 class key_text {
 public:
+  constexpr key_text() noexcept = default; // empty
   template <std::convertible_to<std::string_view> Text>
   constexpr key_text(const Text& text) noexcept {
     const std::string_view from = text;
@@ -64,7 +65,7 @@ inline constexpr until_evicted_t until_evicted{};
 
 // How long a value is good. Said for each: there is no usual one. The server counts in seconds, so
 // a part of one is a whole one, and it may be gone up to a second too early. 30 days are the most,
-// and a longer time is that. No time, or less, keeps nothing: what was there is removed.
+// and a longer time is that. No time, or less, keeps nothing.
 class keep_time {
 public:
   constexpr keep_time(time::duration time) noexcept : time_(time) {}
@@ -75,16 +76,9 @@ private:
   std::optional<time::duration> time_; // none: until evicted
 };
 
-// What `set` keeps. Each member is named, so that key and value are not taken for each other.
-struct entry {
-  key_text key;
-  value_view value;
-  keep_time keep_for;
-};
-
-// Whether what `set` or `remove` asked for is so. Unsure: the server did not say so, and what was
-// there before may be there still, and be found. For a value that can be had again that is nothing
-// to act on: `(void)co_await prices.set(...)`. For a sign-out it is: the session may go on.
-enum class [[nodiscard]] change : std::uint8_t { done, unsure };
+// What became of a removal. Gone: nothing is there now, and nothing that anybody knew before
+// comes back. Unsure: the server did not say so, and the old value may be found until its time is
+// over.
+enum class [[nodiscard]] removal : std::uint8_t { gone, unsure };
 
 } // namespace vtr::memcached

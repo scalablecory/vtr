@@ -2,36 +2,46 @@
 //
 //   memcached::cache prices(net, {.address = "127.0.0.1:11211"});
 //
-//   if (const auto kept = co_await prices.get("price:" + lamp))
-//     use(kept->text());
-//   else
-//     ... // ask who knows, and then:
-//   (void)co_await prices.set({.key = "price:" + lamp, .value = line, .keep_for = 5_min});
+//   auto price = co_await prices.get("price:" + lamp);
+//   if (!price) {
+//     const std::string text = ...; // ask who knows
+//     (void)co_await prices.fill(price, text, 5_min);
+//   }
 //
-//   if (co_await sessions.remove("session:" + id) == memcached::change::unsure)
-//     ... // the session may be there still: say so to whom it belongs
+// and where the price changes, first there, and then here:
 //
-// A cache may lose anything at any time, so nothing that goes wrong with the server is a failure
-// of the program. A server that is away, slow or full has nothing: `get` gives none, and `set` and
-// `remove` give `unsure`. The program's console is told of a server that is away, and stats()
-// counts.
+//   (void)co_await prices.remove("price:" + lamp);
 //
-// Unsure means that what was there before may be there still, and be found later. Whoever cannot
-// have that keeps the truth elsewhere and here a copy, or a version in the value, or a short
-// `keep_for`. A call that gave `unsure` can also still be done a little later.
+// So a program asks for a value, and puts one there only when there was none, with what it was
+// given for that. The server keeps that place for the one who was told first, for 10 seconds, and
+// a `remove` ends it. So what somebody read before a change is never put there after the removal
+// that followed the change, by whatever program, on whatever core, and however long its fill was on
+// its way. Whoever is told meanwhile that there is none has nothing to fill, and its `fill` does
+// nothing: one call is right for all.
+//
+// It rests on two things. The program reads the truth after its `get`, not before. And whoever
+// changes the truth calls `remove` when the change is made, not before; when that is not confirmed
+// (removal::unsure), the old value may be found until its time is over. What must be gone, a
+// session at a sign-out, is removed with remove_surely, which throws when it is not.
+//
+// A cache may lose anything at any time, so nothing else that goes wrong with the server is a
+// failure of the program. A server that is away, slow or full has nothing, and keeps nothing. The
+// program's console is told of a server that is away, and stats() counts.
 //
 // Keys and values are bytes. A key has 1 to 250 of them, without blanks and control characters;
-// any other throws invalid_argument (bad_key), and memcached::good_key() says it before. A call
-// has its own copy of the key. The value stays until the call has been awaited.
+// any other throws invalid_argument (bad_key), and memcached::good_key() says it before: ask it for
+// what a stranger sent. A call has its own copy of the key. A value stays until the fill has been
+// awaited.
 //
-// Time. A call takes one second at most (cache_config::within). With a token as its last argument
-// it can be stopped before, and is then as one that nobody answered. When the server went away,
-// those calls that ask it at that moment wait that long; from then on it is asked again once a
-// second, and nobody waits for that.
+// Time. A call takes 100 ms at most (cache_config::within). With a token as its last argument it
+// can be stopped before, and is then as one that nobody answered. Once the server has owed an
+// answer for that long and said nothing, no call waits until it says something: who asks ten times
+// one after the other waits once for a server that stands still. A second later its connection is
+// ended, and another one is tried every second or two, for which nobody waits.
 //
 // All calls of a core share one connection, on which many are on their way at once, each answered
 // by itself. The first call opens it. A cache belongs to one core. It ends before its network and
-// after all calls to it, or the program ends with a line that says so.
+// after all calls to it, begun or not, or the program ends with a line that says so.
 //
 // A program starts nothing for it: the coroutine that reads and writes there runs by itself
 // (vtr::start_detached), and ends when the server hangs up or the cache goes, without waiting for
@@ -39,7 +49,6 @@
 // tasks that ask it.
 #pragma once
 
-#include <optional>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/memcached/config.hpp> // IWYU pragma: export
@@ -62,21 +71,37 @@ public:
   cache(const cache&) = delete;
   cache& operator=(const cache&) = delete;
 
-  // The value under a key, if the server has one and says so in time. Throws: invalid_argument
-  // (bad_key).
-  [[nodiscard]] task<std::optional<found>> get(key_text key, io::cancel_token stop = {}) {
-    return keeper_.get(key, stop);
+  // The value under a key, if the server has one and says so in time; else what fill() takes.
+  // Throws: invalid_argument (bad_key).
+  [[nodiscard]] task<fillable> get(key_text key, io::cancel_token stop = {}) {
+    return keeper_.get(detail::keeper::inside(keeper_), key, stop);
   }
-  // Puts a value under a key, in the place of one that is there. Done: the server has it, or for a
-  // `keep_for` that is over, has none. A value over cache_config::largest_value is not sent: what
-  // was there is removed, and this is `unsure`. Throws: invalid_argument (bad_key).
-  [[nodiscard]] task<change> set(entry what, io::cancel_token stop = {}) {
-    return keeper_.set(what, stop);
-  }
-  // Done: the server has nothing under this key now, and may have had nothing before. Throws:
+  // Likewise, for what is only read here, as a session by the number that a visitor sent. It
+  // reserves no place, so what strangers make up leaves nothing with the server. Throws:
   // invalid_argument (bad_key).
-  [[nodiscard]] task<change> remove(key_text key, io::cancel_token stop = {}) {
-    return keeper_.remove(key, stop);
+  [[nodiscard]] task<found> find(key_text key, io::cancel_token stop = {}) {
+    return keeper_.find(detail::keeper::inside(keeper_), key, stop);
+  }
+  // Puts a value where the get that gave `none` found none. True: the server has it. False is no
+  // fault: it was somebody else's to fill, or was removed or filled meanwhile, or the server did
+  // not say in time that it has it. A `keep_for` that is over, a value over
+  // cache_config::largest_value, or a `none` with a value in it: nothing is sent, and this is
+  // false. `none` can go at once.
+  [[nodiscard]] task<bool> fill(const fillable& none, value_view value, keep_time keep_for,
+                                io::cancel_token stop = {}) {
+    return keeper_.fill(detail::keeper::inside(keeper_), detail::keeper::given_with(none), value,
+                        keep_for, stop);
+  }
+  // Takes away what is under a key; there may be nothing. For what may be found for a while when
+  // the server does not answer, until its time is over. Throws: invalid_argument (bad_key).
+  [[nodiscard]] task<removal> remove(key_text key, io::cancel_token stop = {}) {
+    return keeper_.remove(detail::keeper::inside(keeper_), key, stop);
+  }
+  // Likewise, for what must be gone, as a session at a sign-out: behind this it is. Throws:
+  // connection_failure (not_confirmed) when the server did not say so: tell whom it concerns, or
+  // try again later; invalid_argument (bad_key).
+  [[nodiscard]] task<void> remove_surely(key_text key) {
+    return keeper_.remove_surely(detail::keeper::inside(keeper_), key);
   }
 
   [[nodiscard]] cache_stats stats() const noexcept { return keeper_.stats(); }

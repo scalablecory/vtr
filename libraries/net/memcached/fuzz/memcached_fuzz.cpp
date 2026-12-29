@@ -29,6 +29,7 @@ answer read(std::span<const std::byte> bytes, std::size_t most) {
   const plain::reading want =
       plain::read({reinterpret_cast<const char*>(bytes.data()), bytes.size()}, most);
   check(got.what == want.what && got.size == want.size && got.number == want.number);
+  check(got.key == want.key && got.token == want.token);
   check(std::ranges::equal(got.value, std::as_bytes(std::span(want.value))));
   return got;
 }

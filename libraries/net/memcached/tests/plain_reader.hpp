@@ -19,18 +19,23 @@ struct reading {
   std::uint64_t size = 0;
   std::optional<std::uint32_t> number = {};
   std::string value = {};
+  std::uint64_t token = 0; // of a place
+  std::string key = {};
 };
 
-inline std::optional<std::uint32_t> number_of(const std::string& text) {
+// A number up to `most`, whose digits are compared as text.
+inline std::optional<std::uint64_t> number_of(const std::string& text, std::uint64_t most) {
   if (text.empty() || text.find_first_not_of("0123456789") != std::string::npos)
     return std::nullopt;
   const std::string digits =
       text.substr(text.find_first_not_of('0') == std::string::npos ? text.size() - 1
                                                                    : text.find_first_not_of('0'));
-  if (digits.size() > 10 || std::stoull(digits) > 0xffff'ffff)
+  const std::string last = std::to_string(most);
+  if (digits.size() > last.size() || (digits.size() == last.size() && digits > last))
     return std::nullopt;
-  return static_cast<std::uint32_t>(std::stoull(digits));
+  return std::stoull(digits);
 }
+inline constexpr std::uint64_t most_number = 0xffff'ffff;
 
 inline std::vector<std::string> words_of(const std::string& line) {
   std::vector<std::string> out;
@@ -58,19 +63,40 @@ inline reading read(const std::string& text, std::size_t most_value) {
     out.what = refused;
     return out;
   }
-  const bool has_value = words[0] == "VA";
-  std::uint32_t length = 0;
-  if (has_value) {
-    if (words.size() < 2 || !number_of(words[1]))
-      return {};
-    length = *number_of(words[1]);
+  if (line == "ERROR Too many open connections") {
+    out.what = crowded;
+    return out;
   }
-  for (std::size_t i = has_value ? 2 : 1; i < words.size(); ++i) {
-    if (words[i].empty() || words[i][0] != 'O')
-      continue;
-    if (out.number || !number_of(words[i].substr(1)))
+  const bool has_value = words[0] == "VA";
+  std::uint64_t length = 0;
+  if (has_value) {
+    const auto told = words.size() < 2 ? std::nullopt : number_of(words[1], std::uint64_t{1} << 30);
+    if (!told)
       return {};
-    out.number = number_of(words[i].substr(1));
+    length = *told;
+  }
+  std::optional<std::uint64_t> token;
+  bool first = false, later = false;
+  for (std::size_t i = has_value ? 2 : 1; i < words.size(); ++i) {
+    const std::string& word = words[i];
+    first = first || word == "W";
+    later = later || word == "Z";
+    if (word.starts_with('k')) {
+      if (!out.key.empty())
+        return {};
+      out.key = word.substr(1);
+    }
+    if (word.starts_with('O')) {
+      const auto number = number_of(word.substr(1), most_number);
+      if (out.number || !number)
+        return {};
+      out.number = static_cast<std::uint32_t>(*number);
+    }
+    if (word.starts_with('c')) {
+      if (token || !number_of(word.substr(1), UINT64_MAX))
+        return {};
+      token = number_of(word.substr(1), UINT64_MAX);
+    }
   }
   if (words[0] == "HD")
     out.what = done;
@@ -86,7 +112,7 @@ inline reading read(const std::string& text, std::size_t most_value) {
     return {};
   if (!has_value)
     return out;
-  out.size += std::uint64_t{length} + 2;
+  out.size += length + 2;
   if (length > most_value) {
     out.what = too_large;
     return out;
@@ -97,6 +123,10 @@ inline reading read(const std::string& text, std::size_t most_value) {
     return {};
   out.what = value;
   out.value = text.substr(end + 1, length);
+  if (length == 0 && (first || later))
+    out.what = first && token ? place : missing;
+  if (out.what == place)
+    out.token = *token;
   return out;
 }
 

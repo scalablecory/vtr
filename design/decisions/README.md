@@ -228,7 +228,8 @@ record needs only its file; the record holds the full status.
 | [0285](0285-a-benchmark-suite-and-its-other-programs.md) | A benchmark suite: one application on three platforms, and the load on it | proposed |
 | [0286](0286-a-framework-for-applications.md) | From hello-web to a framework for applications | proposed |
 | [0287](0287-a-quic-server-of-many-connections.md) | A QUIC server of many connections | proposed |
+| [0288](0288-a-cache-is-filled-by-token.md) | A cache is filled by token | proposed |
 | [0289](0289-a-program-on-every-core.md) | A program on every core: one thread accepts, and gives to the core that has the fewest | proposed |
 
-Proposed, waiting on the owner (10): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0285](0285-a-benchmark-suite-and-its-other-programs.md), [0286](0286-a-framework-for-applications.md), [0287](0287-a-quic-server-of-many-connections.md), [0289](0289-a-program-on-every-core.md).
+Proposed, waiting on the owner (11): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0285](0285-a-benchmark-suite-and-its-other-programs.md), [0286](0286-a-framework-for-applications.md), [0287](0287-a-quic-server-of-many-connections.md), [0288](0288-a-cache-is-filled-by-token.md), [0289](0289-a-program-on-every-core.md).
 <!-- end generated -->

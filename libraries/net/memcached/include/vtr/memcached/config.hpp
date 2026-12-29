@@ -13,9 +13,11 @@ namespace vtr::memcached {
 struct cache_config {
   // "host" or "host:port", copied; an IPv6 address stands in [ ]. Without a port 11211.
   std::string_view address = {};
-  // What a call takes at most. A cache that is slower than the database is of no use, so this is
-  // short.
-  time::duration within = time::seconds(1);
+  // What a call takes at most; then it is a miss. A memcached answers in less than a millisecond,
+  // and the database that is asked instead in some, so more than this is waited for in vain. A
+  // page that asks it ten times, one after the other, loses ten times this to a slow server, and
+  // once to one that has stopped (cache.hpp). A server on another continent needs more.
+  time::duration within = time::milliseconds(100);
   // The most bytes of a value. As the server's own usual limit, which its option -I changes.
   std::size_t largest_value = 1024 * 1024;
 
@@ -30,10 +32,11 @@ struct cache_config {
 struct cache_stats {
   bool connected = false;   // now, and the server has answered on this connection
   std::uint64_t opened = 0; // connections on which it did
-  // Calls: get, set and remove. Of them:
+  // Calls that had something to ask. Of them:
   std::uint64_t calls = 0;
   std::uint64_t unanswered = 0; // the server was away or late
   std::uint64_t refused = 0;    // it said no, or a value was over largest_value
+  std::uint64_t overtaken = 0;  // fills of what was removed or filled meanwhile: nothing is wrong
   std::uint64_t behind = 0;     // sent while the connection still owed the answer to another one
   std::uint64_t waited = 0;     // for the connection to open
   time::duration waited_for{};  // the time of all of these together

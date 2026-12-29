@@ -17,6 +17,8 @@ const char* describe(trouble what) noexcept {
     return "the server says nothing";
   case trouble::hung_up:
     return "the server hung up";
+  case trouble::crowded:
+    return "the server takes no more connections (memcached's option -c says how many)";
   case trouble::not_understood:
     return "what answers is no memcached of version 1.6 or later";
   case trouble::no_memory:
@@ -46,18 +48,6 @@ std::uint32_t seconds_of(time::duration time) noexcept {
 }
 
 } // namespace
-
-// Counts a call for as long as its frame is there.
-class keeper::inside {
-public:
-  explicit inside(keeper& in) noexcept : count_(&in.inside_) { ++*count_; }
-  inside(const inside&) = delete;
-  inside& operator=(const inside&) = delete;
-  ~inside() { --*count_; }
-
-private:
-  std::size_t* count_;
-};
 
 std::optional<place> place_of(std::string_view address) noexcept {
   place out;
@@ -103,8 +93,8 @@ keeper::keeper(exec::executor& loop, const network_calls& net, const cache_confi
 }
 keeper::~keeper() {
   if (inside_ != 0)
-    panic("memcached: a call still waits for an answer while its cache is destroyed: the cache has "
-          "to outlive the tasks that use it");
+    panic("memcached: a call to it is still there, begun or not, while a cache is destroyed: the "
+          "cache has to outlive the tasks that use it");
   if (line_ != nullptr)
     line_->close(trouble::none);
 }
@@ -114,7 +104,7 @@ keeper::~keeper() {
 line* keeper::now() noexcept {
   if (line_ == nullptr && loop_->now() >= away_until_)
     open();
-  if (line_ == nullptr || (doubtful_ && !line_->proven()))
+  if (line_ == nullptr || (doubtful_ && !line_->proven()) || line_->is_quiet())
     return nullptr;
   return line_;
 }
@@ -122,6 +112,7 @@ void keeper::open() noexcept {
   line* const one = line::make(*this);
   if (one == nullptr)
     return gone(false, trouble::no_memory);
+  ++lines_;
   line_ = one; // until gone(), which can come before net_.open returns
   if (one->send({.what = command::kind::alive}, {}, nullptr) && net_.open(net_.net, *one))
     return;
@@ -134,12 +125,12 @@ void keeper::answered() noexcept {
   if (std::exchange(told_, false) && net_.tell != nullptr)
     net_.tell(net_.net, "memcached: the server answers again");
 }
-void keeper::gone(bool was_proven, trouble why) noexcept {
+void keeper::gone(bool was_useful, trouble why) noexcept {
   line_ = nullptr;
   if (why == trouble::none)
     return;
   counts_.last_trouble = why;
-  if (was_proven && why == trouble::hung_up)
+  if (was_useful && why == trouble::hung_up)
     return;
   doubtful_ = true;
   away_until_ = loop_->now() + rest;
@@ -187,54 +178,78 @@ answer::kind keeper::said(const call& who, io::cancel_token stop) noexcept {
   const answer::kind out = who.said();
   if (out == answer::kind::more)
     counts_.unanswered += stop.requested() ? 0 : 1; // its caller's end is not the server's
-  else if (out == answer::kind::refused || out == answer::kind::too_large ||
-           out == answer::kind::not_kept)
+  else if (out == answer::kind::refused || out == answer::kind::too_large)
     ++counts_.refused;
   return out;
 }
 
-task<std::optional<found>> keeper::get(key_text key, io::cancel_token stop) {
-  const inside here(*this);
-  const command what{.what = command::kind::get, .key = good(key)};
-  call me(*loop_);
+task<fillable> keeper::get(inside, key_text key, io::cancel_token stop) {
+  call me(*loop_, good(key));
+  const command what{.what = command::kind::get, .key = key.text(), .seconds = place_seconds};
   if (stop.requested() || !ask(what, {}, me))
-    co_return std::nullopt;
+    co_return fillable(held_bytes());
+  const std::uint64_t on = lines_;
   (void)co_await me.wait(stop);
-  (void)said(me, stop);
-  co_return std::move(me.value);
+  if (said(me, stop) == answer::kind::place)
+    co_return fillable(open_place{.key = key, .token = me.token, .of = this, .line = on});
+  co_return fillable(std::move(me.value));
 }
-task<change> keeper::remove(key_text key, io::cancel_token stop) {
-  const inside here(*this);
-  const command what{.what = command::kind::remove, .key = good(key)};
-  call me(*loop_);
-  if (stop.requested() || !ask(what, {}, me))
-    co_return change::unsure;
+task<found> keeper::find(inside, key_text key, io::cancel_token stop) {
+  call me(*loop_, good(key));
+  if (!stop.requested() && ask({.what = command::kind::get, .key = key.text()}, {}, me)) {
+    (void)co_await me.wait(stop);
+    (void)said(me, stop);
+  }
+  co_return found(std::move(me.value));
+}
+task<bool> keeper::fill(inside, open_place at, value_view value, keep_time keep_for,
+                        io::cancel_token stop) {
+  if (at.of == nullptr)
+    co_return false;
+  if (at.of != this)
+    panic("memcached: a fill for what the get of another cache did not find");
+  const std::span<const std::byte> bytes = value.bytes();
+  const std::optional<time::duration> time = keep_for.time();
+  if (stop.requested() || (time && *time <= time::duration::zero()))
+    co_return false;
+  if (bytes.size() > largest_value_) {
+    ++counts_.calls;
+    ++counts_.refused;
+    co_return false;
+  }
+  // The place is one of the server that gave it, as it was then: another counts its own tokens.
+  if (line_ == nullptr || lines_ != at.line || line_->is_stuck()) {
+    ++counts_.calls;
+    ++counts_.unanswered;
+    co_return false;
+  }
+  call me(*loop_, at.key.text());
+  const command what{.what = command::kind::fill,
+                     .key = at.key.text(),
+                     .token = at.token,
+                     .value_size = static_cast<std::uint32_t>(bytes.size()),
+                     .seconds = time ? seconds_of(*time) : 0};
+  if (!ask(what, bytes, me))
+    co_return false;
+  (void)co_await me.wait(stop);
+  const answer::kind got = said(me, stop);
+  if (got == answer::kind::not_found || got == answer::kind::not_kept)
+    ++counts_.overtaken;
+  co_return got == answer::kind::done;
+}
+task<removal> keeper::remove(inside, key_text key, io::cancel_token stop) {
+  call me(*loop_, good(key));
+  if (stop.requested() || !ask({.what = command::kind::remove, .key = key.text()}, {}, me))
+    co_return removal::unsure;
   (void)co_await me.wait(stop);
   const answer::kind got = said(me, stop);
   const bool gone = got == answer::kind::done || got == answer::kind::not_found;
-  co_return gone ? change::done : change::unsure;
+  co_return gone ? removal::gone : removal::unsure;
 }
-task<change> keeper::set(entry put, io::cancel_token stop) {
-  const inside here(*this);
-  const std::span<const std::byte> value = put.value.bytes();
-  const std::optional<time::duration> keep_for = put.keep_for.time();
-  // What is not to be kept must not leave the value before it there.
-  const bool fits = value.size() <= largest_value_;
-  const bool over = keep_for && *keep_for <= time::duration::zero();
-  command what{.what = command::kind::remove, .key = good(put.key)};
-  if (fits && !over) {
-    what.what = command::kind::set;
-    what.value_size = static_cast<std::uint32_t>(value.size());
-    what.seconds = keep_for ? seconds_of(*keep_for) : 0;
-  }
-  call me(*loop_);
-  if (stop.requested() || !ask(what, value, me))
-    co_return change::unsure;
-  (void)co_await me.wait(stop);
-  const answer::kind got = said(me, stop);
-  counts_.refused += fits ? 0 : 1;
-  const bool so = fits && (got == answer::kind::done || got == answer::kind::not_found);
-  co_return so ? change::done : change::unsure;
+task<void> keeper::remove_surely(inside here, key_text key) {
+  const removal is = co_await remove(std::move(here), key, {});
+  if (is != removal::gone)
+    raise<connection_failure>(error::not_confirmed);
 }
 
 cache_stats keeper::stats() const noexcept {

@@ -13,7 +13,7 @@ line* line::make(keeper& of) noexcept {
 }
 line::line(keeper& of) noexcept
     : bell(of.loop()), of_(&of), loop_(&of.loop()), where_(of.where()), within_(of.within()),
-      largest_value_(of.largest_value()), heard_(loop_->now()) {
+      largest_value_(of.largest_value()), start_(loop_->now()), heard_(start_), writes_(start_) {
   watch_.of = this;
   watch_.on_fire = &time_came;
 }
@@ -31,23 +31,31 @@ void line::close(trouble why) noexcept {
     give(owes_[0], answer::kind::more);
   over_.request_cancel();
   bell.set();
-  std::exchange(of_, nullptr)->gone(proven_, why);
+  std::exchange(of_, nullptr)->gone(useful_, why);
 }
 
 // --- what is asked ----------------------------------------------------------------------------
+
+bool line::is_quiet() noexcept {
+  const time::instant now = loop_->now();
+  return !owes_.empty() && owes_[0].since + within_ <= now && heard_ + within_ <= now;
+}
+bool line::is_stuck() const noexcept {
+  return !going_.all().empty() && writes_ + within_ / 4 <= loop_->now();
+}
 
 bool line::send(command what, std::span<const std::byte> value, call* who) noexcept {
   what.number = first_ + static_cast<std::uint32_t>(owes_.size());
   std::array<char, most_command> room;
   const std::string_view head = write_head(what, room);
-  const bool sets = what.what == command::kind::set;
-  const std::size_t size = head.size() + (sets ? value.size() + 2 : 0);
+  const bool fills = what.what == command::kind::fill;
+  const std::size_t size = head.size() + (fills ? value.size() + 2 : 0);
   const auto out = gathers_.more(size);
   const time::instant now = loop_->now();
   if (out.empty() || !owes_.push_back({who, now, what.what}))
     return false;
   std::ranges::copy(std::as_bytes(std::span(head)), out.data());
-  if (sets) {
+  if (fills) {
     std::ranges::copy(value, out.data() + head.size());
     out[size - 2] = std::byte{'\r'};
     out[size - 1] = std::byte{'\n'};
@@ -57,15 +65,18 @@ bool line::send(command what, std::span<const std::byte> value, call* who) noexc
     who->on_ = this;
     who->number_ = what.number;
   }
-  if (!watch_.armed())
-    loop_->arm(watch_, now + within_);
   bell.set();
+  if (late_ + 1 == owes_.size()) { // the first that somebody waits for: its time is the next
+    loop_->disarm(watch_);
+    look();
+  }
   return true;
 }
 std::span<std::byte> line::to_send() noexcept {
   if (closing())
     return {};
   going_.swap(gathers_);
+  writes_ = loop_->now();
   return going_.all();
 }
 
@@ -79,6 +90,9 @@ void line::opened() noexcept {
   for (std::size_t i = 0; i < owes_.size(); ++i)
     count_wait(owes_[i]);
   open_ = true;
+  start_ = loop_->now();
+  loop_->disarm(watch_);
+  look(); // the end of the line is another one now
 }
 
 void line::give(owed& to, answer::kind said) noexcept {
@@ -126,7 +140,8 @@ bool line::came(std::size_t bytes) noexcept {
       return true;
     }
     if (!take(got)) {
-      close(trouble::not_understood);
+      const bool full = got.what == answer::kind::crowded && !proven_;
+      close(full ? trouble::crowded : trouble::not_understood);
       return false;
     }
     if (got.what == answer::kind::too_large)
@@ -140,9 +155,9 @@ bool line::fits(command::kind asked, answer::kind got) noexcept {
   using enum answer::kind;
   switch (asked) {
   case command::kind::get:
-    return got == value || got == too_large || got == missing || got == refused;
-  case command::kind::set:
-    return got == done || got == not_kept || got == refused;
+    return got == value || got == too_large || got == place || got == missing || got == refused;
+  case command::kind::fill:
+    return got == done || got == not_kept || got == not_found || got == refused;
   case command::kind::remove:
     return got == done || got == not_found || got == refused;
   case command::kind::alive:
@@ -156,16 +171,25 @@ bool line::take(const answer& got) noexcept {
   if (owes_.empty() || !fits(owes_[0].what, got.what))
     return false;
   using enum answer::kind;
-  const bool numbered = got.what != missing && got.what != alive && got.what != refused;
-  if (numbered && got.number != first_)
+  // Some versions say EN without a number, and these two never have one.
+  const bool may_lack = got.what == missing || got.what == alive || got.what == refused;
+  if (got.number ? *got.number != first_ : !may_lack)
     return false;
   owed& first = owes_[0];
   if (got.what == alive) {
     proven_ = true;
     of_->answered();
+  } else {
+    useful_ = true;
   }
-  if (got.what == value && first.who != nullptr)
-    first.who->value = found(in_.current(), got.value);
+  if (first.who != nullptr && first.what == command::kind::get) {
+    const bool has_key = got.what != missing && got.what != refused;
+    if ((has_key || !got.key.empty()) && got.key != first.who->key_)
+      return false;
+    if (got.what == value)
+      first.who->value = held_bytes(in_.current(), got.value);
+    first.who->token = got.token;
+  }
   give(first, got.what);
   owes_.pop_front();
   ++first_;
@@ -179,24 +203,20 @@ bool line::take(const answer& got) noexcept {
 void line::time_came(exec::timer* self) noexcept { static_cast<watch*>(self)->of->look(); }
 
 // The time of the oldest was over, or could be. All have the same, so those that are late are the
-// first ones, `late_` of them known already. The line ends when the server has said nothing for as
-// long as a call waits, and when the first is late by as much again: a server that says a little
-// from time to time would let the list grow for ever.
+// first ones, `late_` of them known already. The line ends by the age of the first alone: a server
+// that says a little from time to time would let the list grow for ever.
 void line::look() noexcept {
   if (owes_.empty())
     return;
   const time::instant now = loop_->now();
-  const time::instant first_late = owes_[0].since + within_;
-  if (first_late <= now && (heard_ + within_ <= now || first_late + within_ <= now))
-    return close(trouble::silent);
+  const time::instant end =
+      open_ ? std::max(owes_[0].since, start_) + within_ + patience : start_ + most_opening;
+  if (end <= now)
+    return close(open_ ? trouble::silent : trouble::nobody_answers);
   while (late_ < owes_.size() && owes_[late_].since + within_ <= now)
     give(owes_[late_++], answer::kind::more);
-  time::instant next = time::instant::max();
-  if (late_ < owes_.size())
-    next = owes_[late_].since + within_;
-  if (late_ != 0)
-    next = std::min({next, heard_ + within_, first_late + within_});
-  loop_->arm(watch_, next);
+  const bool waits = late_ < owes_.size();
+  loop_->arm(watch_, waits ? std::min(end, owes_[late_].since + within_) : end);
 }
 
 } // namespace vtr::memcached::detail

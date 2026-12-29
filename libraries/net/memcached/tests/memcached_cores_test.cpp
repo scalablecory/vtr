@@ -21,23 +21,26 @@ using count = sync::guarded<int>;
 
 task<void> ask(shop& mine, count& found) {
   const auto got = co_await mine.kept.get("lamp");
-  if (got && got->text() == "blue")
+  if (got && got.text() == "blue")
     found.with([](int& all) { ++all; });
 }
 // The first core has the server beside it, until all have asked.
-task<void> each_core(auto& net, shop& mine, count& found, count& ready) {
-  co_await exec::with_scope([&](exec::open_scope& scope) -> task<void> {
-    if (net.core().first())
-      scope.start(the_server->serve(scope));
-    co_await exec::with_scope([&](exec::open_scope& calls) {
-      for (int i = 0; i < 5; ++i)
-        calls.start(ask(mine, found));
-    });
-    ready.with([](int& all) { ++all; });
-    while (ready.with([](int& all) { return all; }) < static_cast<int>(most_cores))
-      (void)co_await net.loop().sleep_for(1_ms);
-    scope.cancel();
+task<void> asks(auto& net, shop& mine, count& found, count& ready, exec::open_scope& scope) {
+  if (net.core().first())
+    scope.start(the_server->serve(scope));
+  co_await exec::with_scope([&](exec::open_scope& calls) {
+    for (int i = 0; i < 5; ++i)
+      calls.start(ask(mine, found));
   });
+  (void)co_await net.loop().sleep_for(2_s); // a connection without an answer has ended by then
+  ready.with([](int& all) { ++all; });
+  while (ready.with([](int& all) { return all; }) < static_cast<int>(most_cores))
+    (void)co_await net.loop().sleep_for(1_ms);
+  scope.cancel();
+}
+task<void> each_core(auto& net, shop& mine, count& found, count& ready) {
+  co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return asks(net, mine, found, ready, scope); });
 }
 
 struct outcome {

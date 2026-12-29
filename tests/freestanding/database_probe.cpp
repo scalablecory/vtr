@@ -37,10 +37,12 @@ task<std::size_t> buy(board& net, alloc::arena& notes, io::cancel_token stop) {
 task<std::size_t> remember(board& net, io::cancel_token stop) {
   memcached::cache kept(net, {.address = "cache.example"});
   const auto old = co_await kept.get("lamp", stop);
-  const memcached::change now = co_await kept.set(
-      {.key = "lamp", .value = old ? old->text() : "blue", .keep_for = memcached::until_evicted});
-  const memcached::change gone = co_await kept.remove("lamp");
-  co_return (now == gone ? 1 : 0) + static_cast<std::size_t>(kept.stats().opened);
+  const bool filled = co_await kept.fill(old, "blue", memcached::until_evicted);
+  const auto now = co_await kept.find("lamp");
+  const memcached::removal is = co_await kept.remove("lamp");
+  co_await kept.remove_surely("lamp");
+  co_return (filled == static_cast<bool>(now) ? 1U : 0U) +
+      (is == memcached::removal::gone ? 1U : 0U) + static_cast<std::size_t>(kept.stats().opened);
 }
 
 } // namespace network_freestanding

@@ -72,16 +72,18 @@ inline std::vector<std::string> run(act part, const settings& how = {}) {
 // A value as the test's own text, or "none".
 inline task<std::string> text_of(cache& from, std::string_view key, io::cancel_token stop = {}) {
   const auto got = co_await from.get(key, stop);
-  co_return got ? std::string(got->text()) : "none";
+  co_return got ? std::string(got.text()) : "none";
 }
-// Whether it was done.
-inline task<bool> puts(cache& to, memcached::entry what, io::cancel_token stop = {}) {
-  const memcached::change is = co_await to.set(what, stop);
-  co_return is == memcached::change::done;
+// Asks for it, and puts it there when there is none. Whether the server has it now.
+inline task<bool> puts(cache& to, memcached::key_text key, memcached::value_view value,
+                       memcached::keep_time keep_for, io::cancel_token stop = {}) {
+  const auto none = co_await to.get(key, stop);
+  co_return co_await to.fill(none, value, keep_for, stop);
 }
+// Whether it is gone for sure.
 inline task<bool> drops(cache& from, memcached::key_text key, io::cancel_token stop = {}) {
-  const memcached::change is = co_await from.remove(key, stop);
-  co_return is == memcached::change::done;
+  const memcached::removal is = co_await from.remove(key, stop);
+  co_return is == memcached::removal::gone;
 }
 // For calls that run beside others.
 inline task<void> note(std::string& out, cache& from, std::string_view key,

@@ -44,6 +44,33 @@ struct block {
   }
 };
 
+// Bytes in a block, and a share of it; or none, which is not the same as no bytes. A moved-from
+// one has none.
+class held_bytes {
+public:
+  held_bytes() noexcept = default;
+  // `bytes` lie in `in`.
+  held_bytes(block& in, std::span<const std::byte> bytes) noexcept
+      : in_(in.share()), bytes_(bytes) {}
+  held_bytes(held_bytes&& from) noexcept
+      : in_(std::exchange(from.in_, nullptr)), bytes_(std::exchange(from.bytes_, {})) {}
+  held_bytes& operator=(held_bytes&& from) noexcept {
+    std::swap(in_, from.in_);
+    std::swap(bytes_, from.bytes_);
+    return *this;
+  }
+  ~held_bytes() {
+    if (in_ != nullptr)
+      in_->let_go();
+  }
+  [[nodiscard]] bool is_there() const noexcept { return in_ != nullptr; }
+  [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return bytes_; }
+
+private:
+  block* in_ = nullptr;
+  std::span<const std::byte> bytes_;
+};
+
 // What a connection reads into. What is there and not taken lies in one piece.
 class receive_buffer {
 public:
