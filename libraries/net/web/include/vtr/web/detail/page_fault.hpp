@@ -17,11 +17,13 @@ enum class page_fault : std::uint8_t {
   name,
   half_reference,
   // The HTML:
+  open_reference,
   less_than,
   tag,
+  no_space,
   comment_end,
   comment_in_script,
-  script_in_drawing,
+  open_in_script,
   tag_in_text,
   ends_inside,
   // Where a value stands:
@@ -30,6 +32,9 @@ enum class page_fault : std::uint8_t {
   comment,
   script,
   script_attribute,
+  order,
+  meta,
+  drawing,
   address,
   address_text,
   dots,
@@ -45,13 +50,14 @@ enum class page_fault : std::uint8_t {
   type,
 };
 
-// In each sentence a '@' stands for what the program wrote there.
+// In each sentence a '@' stands for what the program wrote there, and a '~' for the same without
+// its braces.
 constexpr std::string_view explain(page_fault why) noexcept {
   switch (why) {
   case page_fault::none:
     break;
   case page_fault::too_long:
-    return "a piece has 64 KB at most; give it to add in two";
+    return "a piece has 32 KB at most; give it to add in two";
   case page_fault::brace:
     return "a brace that belongs to the text is written twice: {{ and }}";
   case page_fault::name:
@@ -59,18 +65,26 @@ constexpr std::string_view explain(page_fault why) noexcept {
            "script's) is written twice: {{ and }}";
   case page_fault::half_reference:
     return "the & before `@` would begin a character's name; write &amp;";
+  case page_fault::open_reference:
+    return "the piece ends with `@`, which would begin a character's name with what the next "
+           "piece writes: write &amp;, or the ; behind the name";
   case page_fault::less_than:
     return "a < that begins no tag is written &lt;";
   case page_fault::tag:
     return "a browser would not read this tag as it stands, from `@` on: is a quote or a > "
            "missing?";
+  case page_fault::no_space:
+    return "`@` stands right behind the quote that ends a value: a space is missing there, or "
+           "the quote at an earlier value's end. A quote that belongs to the value is written "
+           "&#39; or &quot;";
   case page_fault::comment_end:
     return "a comment begins with <!-- and a space, and ends with -->";
   case page_fault::comment_in_script:
     return "a <!-- in a script changes where the script ends";
-  case page_fault::script_in_drawing:
-    return "a browser reads tags in a script or a style that is in an <svg> or a <math>, so a "
-           "< there does not mean itself: put it in front of the drawing";
+  case page_fault::open_in_script:
+    return "in a drawing (<svg>) a browser reads this script or style as tags, and what begins "
+           "here is not closed in it: a quote in a tag, a <!-- or a <![CDATA[. Write the < in "
+           "another way, \\x3c in a script's text, or put it into a file of its own";
   case page_fault::tag_in_text:
     return "a title or a textarea holds text alone; a < in it is written &lt;";
   case page_fault::ends_inside:
@@ -82,19 +96,35 @@ constexpr std::string_view explain(page_fault why) noexcept {
   case page_fault::no_quotes:
     return "`@` needs quotes around it: a value without them ends at its first space";
   case page_fault::comment:
-    return "`@` stands in a comment, which nobody sees";
+    return "`@` stands in a comment, where no value is put: leave it out, or write {{~}} when "
+           "the braces are the comment's own";
   case page_fault::script:
-    return "`@` stands in a script, a style or a frame, where no text is safe. Give it to a tag "
-           "as data-value=\"@\", which the script reads";
+    return "`@` stands in a script, a style or a frame. When the braces belong to it, write "
+           "them twice: {{~}}. A value of yours is not safe there: give it to a tag as "
+           "data-value=\"@\", which a script reads";
   case page_fault::script_attribute:
     return "`@` stands in an attribute that is a script or a style (on..., style, srcset, "
-           "srcdoc), where no text is safe. Give it to data-value=\"@\", or choose a class";
+           "srcdoc), where no text is safe. Give it to data-value=\"@\", or choose a class. "
+           "Braces of the script's own are written twice: {{~}}";
+  case page_fault::order:
+    return "`@` stands in an attribute whose words a browser obeys (rel, target, type, method, "
+           "sandbox and their like): write the word itself, in one piece for each case";
+  case page_fault::meta:
+    return "a value stands in `@`, which a browser may obey. Beside a value the name is "
+           "description, author, keywords, theme-color, og:... or twitter:...; for any other "
+           "write the content itself";
+  case page_fault::drawing:
+    return "`@` could be the address of another site's drawing. In fill, stroke and the colors "
+           "of a drawing it is a color; there, and in mask, filter, clip-path, cursor and "
+           "marker, it may be a name on this page: url(#@)";
   case page_fault::address:
     return "`@` could choose the site, or be a script. What is put into an address stands "
-           "behind a / of its path, its ? or its #: href=\"/items/@\"";
+           "behind a / of its path, its ? or its #, as in href=\"/items/@\", or behind mailto: "
+           "or tel:";
   case page_fault::address_text:
     return "an address with a value in it has no space, no \\, no unfinished %.. and no & "
-           "before its ?, for which a browser reads something else: `@`";
+           "before its ?, for which a browser reads something else (nor / or # behind mailto: "
+           "and tel:): `@`";
   case page_fault::dots:
     return "`@` stands with other values or dots alone between two / of an address, and could "
            "be the .. that leads elsewhere. One value for each, or a letter beside it";
@@ -144,9 +174,12 @@ constexpr page_message message_of(page_fault why, std::string_view html, std::si
                                   std::size_t size, std::string_view names = {}) noexcept {
   page_message out;
   out.add("web::page: ");
+  const std::string_view here = html.substr(at, size < 60 ? size : 60);
   for (const char c : explain(why)) {
     if (c == '@')
-      out.add(html.substr(at, size < 60 ? size : 60));
+      out.add(here);
+    else if (c == '~')
+      out.add(here.size() > 2 ? here.substr(1, here.size() - 2) : here);
     else
       out.add({&c, 1});
   }

@@ -7,6 +7,8 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/detail/page_values.hpp>
 
+#include "web_page_attributes.hpp"
+
 namespace web = vtr::web;
 using web::detail::page_fault;
 using web::detail::page_place;
@@ -40,6 +42,15 @@ std::string places() {
       break;
     case page_place::whole_segment:
       out += 's';
+      break;
+    case page_place::mailbox:
+      out += 'm';
+      break;
+    case page_place::phone:
+      out += 'n';
+      break;
+    case page_place::paint:
+      out += 'p';
       break;
     }
   return out;
@@ -77,7 +88,7 @@ TEST_CASE("web: a name in the quotes of an attribute is found, whatever stands a
   CHECK_EQ(places<"<p title = \n\"{a}\"\tid\n=\n'{b}'>">(), "aa");
   CHECK_EQ(places<"<p title=\"a>b<c '{a}\">{b}">(), "at");
   CHECK_EQ(places<"<input value=x/y value2='{a}'/>{b}">(), "at");
-  CHECK_EQ(places<"<input disabled title=\"{a}\"class='{b}'/title='{c}'>">(), "aaa");
+  CHECK_EQ(places<"<input disabled title=\"{a}\" class='{b}'/title='{c}'>">(), "aaa");
   CHECK_EQ(places<"<script src=\"/a/{a}\" data-of=\"{b}\">if (a < b) go();</script>{c}">(), "sdt");
   CHECK_EQ(places<"<style media=\"{a}\">p {{ color: red }}</style>{b}">(), "at");
 }
@@ -95,6 +106,23 @@ TEST_CASE("web: a name in an address stands behind its path's '/', its '?' or it
   CHECK_EQ(places<"<object data='/{a}'></object><q cite='/{b}'><use xlink:href='#{c}'>">(), "ssw");
 }
 
+TEST_CASE("web: a mailbox stands behind mailto:, and a number to call behind tel:") {
+  CHECK_EQ(places<"<a href=\"mailto:{a}?subject={b}\"><a href='MailTo:{c}@shop.example'>">(),
+           "mwm");
+  CHECK_EQ(places<"<a href=\"tel:{a}\"><a href='tel:+49-{b}'>">(), "nn");
+  // An empty value would leave tel://, behind which a browser reads a site.
+  CHECK(fault<"<a href=\"tel:{a}//\">">() == page_fault::address_text);
+  CHECK(fault<"<a href=\"mailto:{a}//x\">">() == page_fault::address_text);
+  CHECK(fault<"<a href=\"mailto:{a}#x\">">() == page_fault::address_text);
+  CHECK(fault<"<a href=\"tel:{a}#x\">">() == page_fault::address_text);
+  CHECK(fault<"<a href=\"tel:{a}?x\">">() == page_fault::address_text);
+  CHECK(fault<"<a href=\"mailto:{a}?body=/x#\">">() == page_fault::none);
+  CHECK(fault<"<a href=\"mailto:{a}&subject=x\">">() == page_fault::address_text);
+  CHECK(fault<"<a href=\"mailto:%{a}\">">() == page_fault::address_text);
+  CHECK(fault<"<a href=\"sms:{a}\">">() == page_fault::address);
+  CHECK(fault<"<a href=\"/tel:{a}\">">() == page_fault::none);
+}
+
 TEST_CASE("web: a value cannot be the whole address, nor choose its scheme or its site") {
   CHECK(fault<"<a href=\"{a}\">">() == page_fault::address);
   CHECK(fault<"<a href=\"x{a}\">">() == page_fault::address);
@@ -110,7 +138,6 @@ TEST_CASE("web: a value cannot be the whole address, nor choose its scheme or it
   CHECK(fault<"<a href=\"javascript:f('/{a}')\">">() == page_fault::address);
   CHECK(fault<"<a href=\"JavaScript:f(1)?{a}\">">() == page_fault::address);
   CHECK(fault<"<a href=\"data:text/html,{a}\">">() == page_fault::address);
-  CHECK(fault<"<a href=\"mailto:{a}\">">() == page_fault::address);
   CHECK(fault<"<a href=\"httpss://a/{a}\">">() == page_fault::address);
   CHECK(fault<"<a href=\"averylongscheme:/{a}\">">() == page_fault::address);
   CHECK_EQ(at_fault<"<a href=\"{url}\">x</a>">(), "{url}");
@@ -144,17 +171,90 @@ TEST_CASE("web: what stands between two '/' cannot become the folder above") {
 
 TEST_CASE("web: an attribute that is there or is not has one value, and it goes with it") {
   CHECK_EQ(places<"<input checked=\"{a}\"><option SELECTED='{b}'>{c}">(), "bbt");
-  CHECK_EQ(written<"<input  checked=\"{a}\" id=x>">(), "<input checked=\"\" id=x>");
-  CHECK_EQ(written<"<input id='x'hidden=\"{a}\"/>">(), "<input id='x' hidden=\"\"/>");
+  CHECK_EQ(written<"<input  checked=\"{a}\" id=x>">(), "<input  checked=\"\" id=x>");
+  CHECK_EQ(written<"<input id=x/ HIDDEN = '{a}'/>">(), "<input id=x/ HIDDEN=\"\"/>");
   CHECK_EQ(written<"<input id=a&b hidden=\"{a}\">">(), "<input id=a&b hidden=\"\">");
   constexpr const auto& two = page_read<"<input checked=\"{a}\"\n disabled='{b}'>">;
-  CHECK_EQ(std::string_view(two.text + two.parts[0].from, two.parts[0].size), "<input");
-  CHECK_EQ(two.parts[1].size, 0);
+  // The space before one stays when it is not there, or its neighbors would grow together.
+  CHECK_EQ(std::string_view(two.text + two.parts[0].from, two.parts[0].size), "<input ");
+  CHECK_EQ(std::string_view(two.text + two.parts[1].from, two.parts[1].size), "\n ");
   CHECK_EQ(std::string_view(two.text + two.parts[2].from, two.parts[2].size), ">");
   CHECK(fault<"<input checked=\"x{a}\">">() == page_fault::boolean_part);
   CHECK(fault<"<input checked=\"{a}x\">">() == page_fault::boolean_part);
   CHECK(fault<"<input checked=\"{a}{b}\">">() == page_fault::boolean_part);
   CHECK_EQ(places<"<p data-on=\"{a}\" aria-hidden='{b}' data-x='a {c}'>">(), "ddd");
+}
+
+TEST_CASE("web: a space stands behind the quote that ends a value") {
+  CHECK(fault<"<input checked=\"{a}\"title=\"{b}\">">() == page_fault::no_space);
+  CHECK(fault<"<input title=\"{a}\"checked=\"{b}\">">() == page_fault::no_space);
+  CHECK(fault<"<a href='/{a}'id=x>">() == page_fault::no_space);
+  CHECK(fault<"<a href='/{a}''>">() == page_fault::no_space);
+  CHECK_EQ(at_fault<"<img alt='{name}'s photo' src=\"/p\">">(), "s");
+  CHECK_EQ(at_fault<"<b id='x'data-x='{a}'>">(), "data-x");
+  CHECK_EQ(places<"<b id='{a}'\n><b id='{b}'><b id='{c}'/title='{d}'/>">(), "aaaa");
+}
+
+TEST_CASE("web: each attribute of the HTML standard is one of a known kind") {
+  std::size_t names = 0;
+  web_test::each_attribute([&](web::detail::page_attribute is, std::string_view name) {
+    ++names;
+    const std::string_view of_another_kind =
+        web::detail::attribute_of(name) == is ? std::string_view() : name;
+    CHECK_EQ(of_another_kind, "");
+    std::string loud(name);
+    for (char& c : loud)
+      if (c >= 'a' && c <= 'z')
+        c = static_cast<char>(c - ('a' - 'A'));
+    CHECK(web::detail::attribute_of(loud) == is);
+  });
+  // The index has 146; xlink:href, attributionsrc, two events and the 13 of drawings are added.
+  CHECK_EQ(names, std::size_t{146 + 17});
+  CHECK(web::detail::attribute_of("data-x") == web::detail::page_attribute::truth);
+  CHECK(web::detail::attribute_of("aria-label") == web::detail::page_attribute::truth);
+  CHECK(web::detail::attribute_of("a-name-of-a-program's-own-that-is-long") ==
+        web::detail::page_attribute::words);
+}
+
+TEST_CASE("web: a word that a browser obeys is the program's own") {
+  CHECK(fault<"<a target=\"{a}\" href=\"/x\">">() == page_fault::order);
+  CHECK(fault<"<a rel='x {a}' href=\"/x\">">() == page_fault::order);
+  CHECK(fault<"<iframe sandbox=\"allow-{a}\"></iframe>">() == page_fault::order);
+  CHECK(fault<"<script nonce=\"{a}\"></script>">() == page_fault::order);
+  CHECK(fault<"<input TYPE=\"{a}\">">() == page_fault::order);
+  CHECK(fault<"<meta http-equiv=\"{a}\">">() == page_fault::order);
+  CHECK_EQ(written<"<a rel=\"a {{b}}\">">(), "<a rel=\"a {b}\">");
+}
+
+TEST_CASE("web: a meta takes a value when others read it, and none that a browser obeys") {
+  CHECK_EQ(places<"<meta name=\"description\" content=\"{a}\">">(), "a");
+  CHECK_EQ(places<"<meta content='{a}' NAME=Theme-Color><meta name=og:title content='{b}'>">(),
+           "aa");
+  CHECK_EQ(places<"<meta property=\"og:url\" content=\"{a}\">">(), "a");
+  CHECK_EQ(places<"<meta itemprop=\"price\" content=\"{a}\">">(), "a");
+  CHECK_EQ(places<"<meta name=viewport content='width=device-width'>{a}">(), "t");
+  CHECK(fault<"<meta name=\"referrer\" content=\"{a}\">">() == page_fault::meta);
+  CHECK(fault<"<meta content=\"{a}\" name=\"Referrer\">">() == page_fault::meta);
+  CHECK(fault<"<meta name=referrer name=description content=\"{a}\">">() == page_fault::meta);
+  CHECK(fault<"<meta name content=\"{a}\">">() == page_fault::meta);
+  CHECK(fault<"<meta name=\"{a}\" content=\"no-referrer\">">() == page_fault::meta);
+  CHECK(fault<"<meta name=\"viewport\" content=\"{a}\">">() == page_fault::meta);
+  CHECK(fault<"<meta name=\"descriptions\" content=\"{a}\">">() == page_fault::meta);
+}
+
+TEST_CASE("web: in a drawing's attributes a value is a color, or a name on the page") {
+  CHECK_EQ(places<"<rect fill=\"{a}\" stroke='#{b}'/><stop STOP-COLOR=\"rgb({c}, 0, {d})\"/>">(),
+           "pppp");
+  CHECK_EQ(places<"<rect fill=\"url(#{a})\" mask=\"url( '#x{b}')\" fill='url(#a) {c}'/>">(), "ppp");
+  CHECK(fault<"<rect mask=\"{a}\"/>">() == page_fault::drawing);
+  CHECK(fault<"<rect marker-end=\"url({a})\"/>">() == page_fault::drawing);
+  CHECK(fault<"<rect mask=\"url(#a) {a}\"/>">() == page_fault::drawing);
+  CHECK(fault<"<rect fill=\"url({a})\"/>">() == page_fault::drawing);
+  CHECK(fault<"<rect fill=\"url(/x#{a})\"/>">() == page_fault::drawing);
+  CHECK(fault<"<rect fill=\"url&#40;{a})\"/>">() == page_fault::drawing);
+  CHECK(fault<"<rect fill=\"{a}({b})\"/>">() == page_fault::drawing);
+  CHECK(fault<"<rect fill=\"myrgb({a})\"/>">() == page_fault::drawing);
+  CHECK(fault<"<rect mask=\"{a b}\"/>">() == page_fault::name);
 }
 
 TEST_CASE("web: a name where no text is safe is refused, with what it stands in") {
@@ -187,7 +287,6 @@ TEST_CASE("web: a tag whose attributes a browser obeys takes no value") {
   CHECK(fault<"<meta content=\"0;url={a}\" HTTP-EQUIV=refresh>">() == page_fault::commands);
   CHECK(fault<"<set attributeName=\"href\" to=\"{a}\">">() == page_fault::commands);
   CHECK(fault<"<Animate attributeName=\"href\" values=\"{a}\">">() == page_fault::commands);
-  CHECK_EQ(places<"<meta name=\"description\" content=\"{a}\">">(), "a");
   CHECK_EQ(places<"<p>{a}</p><meta http-equiv=\"refresh\" content=\"5\">{b}">(), "tt");
 }
 
@@ -217,6 +316,12 @@ TEST_CASE("web: an & that the first letters of a value would go on with is refus
   CHECK(fault<"<p title=\"AT&T{a}\">">() == page_fault::half_reference);
   CHECK(fault<"<a href=\"?a=b&{a}=c\">">() == page_fault::half_reference);
   CHECK_EQ(places<"a &amp;{a} & {b} {c}<a href=\"?a=b&c={d}&amp;{e}\">">(), "tttww");
+  // The next piece would go on with it as well.
+  CHECK(fault<"<p>Fish &">() == page_fault::open_reference);
+  CHECK(fault<"{a} &amp">() == page_fault::open_reference);
+  CHECK_EQ(at_fault<"{{a}} b &#38">(), "&#38");
+  CHECK(fault<"<p>Fish & ">() == page_fault::none);
+  CHECK(fault<"<p title='&'>">() == page_fault::none);
 }
 
 TEST_CASE("web: HTML that a browser would mend is refused") {
@@ -225,23 +330,40 @@ TEST_CASE("web: HTML that a browser would mend is refused") {
   CHECK(fault<"</>">() == page_fault::less_than);
   CHECK(fault<"<?php ?>">() == page_fault::less_than);
   CHECK(fault<"<![CDATA[x]]>">() == page_fault::less_than);
-  CHECK(fault<"<a href=\"/x>text</a><b title=\"y\">">() == page_fault::tag);
+  CHECK(fault<"<a href=\"/x>text</a><b title=\"y\">">() == page_fault::no_space);
   CHECK(fault<"<p<b>">() == page_fault::tag);
   CHECK(fault<"<p ='x'>">() == page_fault::tag);
   CHECK(fault<"<p title=>">() == page_fault::tag);
-  CHECK(fault<"<p title='x'y'>">() == page_fault::tag);
+  CHECK(fault<"<p title='x' y'>">() == page_fault::tag);
   CHECK(fault<"</p x>">() == page_fault::tag);
   CHECK(fault<"<plaintext>x">() == page_fault::tag);
   CHECK(fault<"<!-->x-->">() == page_fault::comment_end);
   CHECK(fault<"<!--->x-->">() == page_fault::comment_end);
   CHECK(fault<"<!-- x --!> y -->">() == page_fault::comment_end);
   CHECK(fault<"<script>let a = \"<!--<script>\";</script>">() == page_fault::comment_in_script);
-  CHECK(fault<"<svg><script> <a title=\"</script><p title=\"{a}\">">() ==
-        page_fault::script_in_drawing);
-  CHECK(fault<"<MATH><style>a<b</style></MATH>">() == page_fault::script_in_drawing);
-  CHECK(fault<"<svg><style>p {{ x: y }}</style></svg><script>a<b</script>">() == page_fault::none);
   CHECK(fault<"<title><b>x</b></title>">() == page_fault::tag_in_text);
   CHECK(fault<"<textarea></title></textarea>">() == page_fault::tag_in_text);
+}
+
+TEST_CASE("web: a script or a style ends at the same place when it is read as tags") {
+  constexpr auto open = page_fault::open_in_script;
+  CHECK(fault<"<style>/*<a title=\"*/</style><p title=\"{t}\">z</p>">() == open);
+  CHECK(fault<"<script>x(\"<a title = '</script>">() == open);
+  CHECK(fault<"<script>'</a title=\"'</script>">() == open);
+  CHECK(fault<"<iframe><a b c=x d='</iframe>">() == open);
+  CHECK(fault<"<style><!-- p {{ }}</style>">() == open);
+  CHECK(fault<"<style><![CDATA[ > </style>">() == open);
+  CHECK(fault<"<style><![CDATA[ > <a b=\" ]]></style>">() == open);
+  CHECK_EQ(at_fault<"<style><b><!-- --><a b=\"</style>">(), "<a b=\"");
+  // What the end tag closes in both, and what is closed before it.
+  CHECK(fault<"<script>for (i = 0; i <n; ++i) s = \"it's\";</script>">() == page_fault::none);
+  CHECK(fault<"<script>x = '<a title=\"y\" b=\\'z\\'>'; if (a <b && c= </script>">() ==
+        page_fault::none);
+  CHECK(fault<"<script>a<b;'\"=\"c ='</script>">() == page_fault::none);
+  CHECK(fault<"<style><!-- a > b --></style><style><!--></style>">() == page_fault::none);
+  CHECK(fault<"<style><!--x--!></style><style><?x \" <!y ' </ z</style>">() == page_fault::none);
+  CHECK(fault<"<style><![CDATA[ p {{ a: b }} ]]></style>">() == page_fault::none);
+  CHECK(fault<"<style>a < b <3 \"</style>">() == page_fault::none);
 }
 
 TEST_CASE("web: a noscript ends at the same place with scripts and without them") {
@@ -253,6 +375,21 @@ TEST_CASE("web: a noscript ends at the same place with scripts and without them"
   CHECK(fault<"<noscript>{a}">() == page_fault::ends_inside);
   CHECK(fault<"<noscript><style></noscript>">() == page_fault::ends_inside);
   CHECK_EQ(at_fault<"<p><noscript><noscript></noscript></noscript>">(), "<noscript>");
+}
+
+namespace {
+// Of `Size` spaces, read as the compiler reads one.
+template <std::size_t Size>
+page_fault fault_of_spaces() {
+  web::fixed_string<Size + 1> html;
+  for (std::size_t i = 0; i < Size; ++i)
+    html.text[i] = ' ';
+  return web::detail::page_reader<Size + 1>::read(html).fault;
+}
+} // namespace
+TEST_CASE("web: a piece of more than 32 KB is refused") {
+  CHECK(fault_of_spaces<32768>() == page_fault::none);
+  CHECK(fault_of_spaces<32769>() == page_fault::too_long);
 }
 
 TEST_CASE("web: a piece ends between tags") {
@@ -287,8 +424,13 @@ TEST_CASE("web: what the compiler says names the place, and shows what stands ar
   constexpr auto said = web::detail::message_of(page_fault::address, html, html.find('{'), 5, "");
   CHECK_EQ(std::string_view(said.data(), said.size()),
            "web::page: `{url}` could choose the site, or be a script. What is put into an address "
-           "stands behind a / of its path, its ? or its #: href=\"/items/{url}\". In: "
+           "stands behind a / of its path, its ? or its #, as in href=\"/items/{url}\", or behind "
+           "mailto: or tel:. In: "
            "... class=\"row\"><p>of the shop</p><a href=\"{url}\">x</a>");
+  // The braces of a script's own, as they are to be written.
+  constexpr std::string_view script = "<script>f() {return}</script>";
+  constexpr auto twice = web::detail::message_of(page_fault::script, script, 12, 8, "");
+  CHECK(std::string_view(twice.data(), twice.size()).contains("write them twice: {{return}}. "));
   for (int i = 1; i <= static_cast<int>(page_fault::type); ++i)
     CHECK(web::detail::explain(static_cast<page_fault>(i)).size() > 30);
 }

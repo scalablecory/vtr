@@ -114,11 +114,30 @@ What the build added or did otherwise, and why:
   made. An empty `href` was the other choice, and is worse: it leads to the page that the
   visitor is on, so nothing seems to happen, and the literal part of the address would be
   gone too. A program that can have such names leaves the link out by a piece of its own.
-- **Items 3 and 4, more names.** The addresses are all attributes that HTML's index gives
-  as a URL and those of older pages and of SVG; the boolean ones are the index's.
-- **An address** may be relative, `http:`, `https:`, or `mailto:` behind its `?`. With a
-  value in it, it has no space, no `\`, no unfinished `%`, and no `&` before its `?`: a
-  browser reads such an address otherwise than it stands.
+- **Items 3 and 4, every attribute has a kind** (`detail/page_words.hpp`). HTML's index
+  was read name by name, 146 attributes on 2026-12-29, and a test holds the same table, so
+  that one which is not named was not forgotten. Besides the addresses, the booleans and
+  the scripts there are orders: what a frame, a script or a form may do and to whom it
+  tells what (`sandbox`, `allow`, `integrity`, `nonce`, `rel`, `target`, `type`, `method`
+  and their like). A stranger's word there is no text but a permission, so a value does
+  not compile. Nor does it in the `content` of a `<meta>`, unless its name is one that
+  others read (`description`, `og:title`) and no browser obeys. The price: a page cannot
+  give its scripts a `nonce` made for each answer.
+- **In a drawing** `fill`, `stroke`, `stop-color`, `flood-color` and `lighting-color` take
+  a color. They would take `url(https://...)` too, and the browser asks that site, so a
+  value whose `(` does not belong to a color is written as `none`. `mask`, `clip-path`,
+  `filter`, `cursor` and `marker...` take a value only as a name on the page, in
+  `url(#{name})`.
+- **An address** may be relative, `http:`, `https:`, `tel:{phone}` or `mailto:{email}`.
+  One mailbox and one number: `a@b,c@d`, `a@b?bcc=...` and the control codes of a phone
+  (`*#06#`) are left out, and the link does nothing. With a value in it, an address has no
+  space, no `\`, no unfinished `%`, and no `&` before its `?`: a browser reads such an
+  address otherwise than it stands.
+- **Item 4, the space before it stays.** An attribute that is not there leaves the space
+  that stood before it, or `value=x checked="{done}"/>` would become `value=x/>`. For the
+  same reason a space, a `/` or the tag's end follows each value in quotes, or the piece
+  does not compile.
+- **A carriage return** is written as `&#13;`, or a browser reads it as a line feed.
 - **Item 6, more.** A `<title>` and a `<textarea>` begin and end in one piece. HTML that a
   browser would mend does not compile. A tag with `http-equiv`, or an SVG animation, takes
   no value: a browser takes orders from it.
@@ -127,12 +146,21 @@ What the build added or did otherwise, and why:
   is in a `<noscript>` for text and ends it at the first `</noscript`; one that runs none
   reads tags there. So a value may stand in it, as between tags, and a piece where the two
   would find different ends does not compile. A `<script>` or `<style>` in an `<svg>` or a
-  `<math>` is read as tags, so there it holds no `<`. The reader knows only the `<svg>` of
-  the same piece.
+  `<math>` is read as tags, and the `<svg>` may stand in an earlier piece. So wherever a
+  script or a style stands, what looks like a tag, a comment or a `<![CDATA[` in it is
+  closed before it ends, and it ends at the same place in both readings.
+- **A piece that ends in `&` or `&amp`** does not compile: the next one would go on with
+  it.
 - **Fractions** do not compile; the program chooses the places (`charconv::fixed`).
 - **A page that is not returned** is taken out of the response, so a handler can begin one
   and still answer 404. `finish()` ends one where nothing is returned, as in an error
-  handler.
+  handler. A page that begins while another is being made, as in
+  `if (!found) return missing(answer);`, takes the response over from its start, and the
+  first writes nothing more. A panic there, as it was at first, would have come only when
+  something was not found. The response counts who began its body
+  (`http::response::begin_body`), in the room that its buffer keeps for the head: a
+  member of the response, even one that made it no larger, cost programs without pages 30
+  bytes of code.
 
 What a person writes wrongly, and what becomes of it:
 

@@ -33,6 +33,10 @@ public:
     // an '&' is the usual thing.
     if (byte <= 0x20 || c == '\\' || (c == '&' && at_ != place::query && at_ != place::fragment))
       odd_ = true;
+    // Behind an empty value, "//" would begin a site; and a number has no other part.
+    if ((is_mailbox() && (c == '/' || c == '#')) ||
+        (is_phone() && (c == '/' || c == '#' || c == '?')))
+      odd_ = true;
     const bool dot = c == '.' || dot_escape(c);
     if (at_ == place::path || at_ == place::slash) {
       if (c != '/' && c != '?' && c != '#') {
@@ -46,8 +50,11 @@ public:
   // Whether a word may stand here.
   [[nodiscard]] constexpr bool takes_a_word() const noexcept {
     return at_ == place::slash || at_ == place::path || at_ == place::query ||
-           at_ == place::fragment;
+           at_ == place::fragment || is_mailbox() || is_phone();
   }
+  // Whether that word is whom a letter goes to, or a number to call.
+  [[nodiscard]] constexpr bool is_mailbox() const noexcept { return at_ == place::mail; }
+  [[nodiscard]] constexpr bool is_phone() const noexcept { return at_ == place::phone; }
   // A word stands here: the piece's value `part`, at [from, to) in it.
   constexpr void word(std::size_t part, std::size_t from, std::size_t to) noexcept {
     if (escape_ != 0) // it would end the program's own %..
@@ -94,7 +101,8 @@ private:
     path,
     query,
     fragment,
-    mail,   // mailto:, before its '?'
+    mail,   // behind mailto:, before its '?'
+    phone,  // behind tel:
     closed, // no word may follow: another scheme, or no site after "//"
   };
 
@@ -126,6 +134,7 @@ private:
       return c == '?' ? place::query : place::mail;
     case place::query:
       return c == '#' ? place::fragment : place::query;
+    case place::phone:
     case place::fragment:
     case place::closed:
       break;
@@ -142,7 +151,10 @@ private:
     const std::string_view name{name_, name_size_ < sizeof name_ ? name_size_ : sizeof name_};
     if (name_size_ == name.size() && (name == "http" || name == "https"))
       return place::behind_colon;
-    return name_size_ == name.size() && name == "mailto" ? place::mail : place::closed;
+    return name_size_ != name.size() ? place::closed
+           : name == "mailto"        ? place::mail
+           : name == "tel"           ? place::phone
+                                     : place::closed;
   }
   // Whether `c` belongs to a `%2e`, which is a dot to a browser. `%2` alone is none.
   constexpr bool dot_escape(char c) noexcept {

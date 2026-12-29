@@ -243,6 +243,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   is put in escaped by its place (decision 0290); `src/page.cpp`: what it writes.
 - `include/vtr/web/detail/page_piece.hpp`: reads a piece while compiling: the place of
   each name in it, and what is refused.
+- `include/vtr/web/detail/page_words.hpp`: the tags and attributes of HTML, and what a
+  value in each may do.
+- `include/vtr/web/detail/page_closed.hpp`: whether a script or a style in a piece ends at
+  the same place when a browser reads it as tags.
 - `include/vtr/web/detail/page_address.hpp`: the same for an address in a piece.
 - `include/vtr/web/detail/page_fault.hpp`: what is refused, and the compiler's sentences.
 - `include/vtr/web/detail/page_values.hpp`: the members of a struct that a piece names.
@@ -424,6 +428,9 @@ in this component.
 - A fetch: the connector's and the client's coroutines, awaited from the handler (elided
   into its frame under Clang: `platforms/web-host/README.md`); two pool buffers; the body's
   `max_body` bytes in the arena (default 4096).
+- A page's piece has 32 KB at most, a compile error above. The compiler reads it in 0.8 s;
+  one made mostly of long addresses can meet Clang's own limit for constants
+  (`-fconstexpr-steps`) from about 10 KB on, and is then given in two.
 - Compile time grows with the table: 6 to 8 s for 200 routes ("Benchmarks").
 
 ## Known hazards
@@ -473,9 +480,9 @@ in this component.
 - A page (`page.hpp`) escapes for the browser, not for the page's scripts: a script that
   puts an attribute's text into `innerHTML`, or a library that runs attributes of its own
   as programs, takes a stranger's text for more than text.
-- A page has the response that it is written into to itself: a second page, or a body
-  written before it, panics. One that a handler does not return is taken out again, and so
-  is all that the handler wrote beside it.
+- A page has the response that it is written into to itself: it drops what stands there
+  when it begins, another page too, which then writes nothing more. One that a handler
+  does not return is taken out again, and so is all that the handler wrote beside it.
 
 ## Not supported
 
@@ -486,7 +493,8 @@ in this component.
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
 - HTML from a stranger in a page (a comment with bold words), a link to an address that a
-  stranger typed, and values in a page's scripts and styles.
+  stranger typed, and values in a page's scripts and styles; nor a `nonce` for a script,
+  which a content security policy may ask for.
 - A refusal's body as a page (`refusals.hpp`): it is written before there is a page.
 - Something that runs after a group's handlers.
 - A filter that redirects, to a page to sign in on say: it refuses with a 4xx or 5xx.
@@ -517,9 +525,10 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `web_refusals_test`, and `web-server`'s `web_server_refusals_test`).
 - Filters and `web::field` (26 cases of `web_filter_test`), and behind the servers of
   HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
-- Pages: how a piece is read (16 cases of `web_page_pieces_test`), what is written for a
-  value and what becomes of a page (12 cases of `web_page_test`), and in a real browser
-  4,000 pieces drawn at random, each with a hostile value (`web_page_browser_test`).
+- Pages: how a piece is read (24 cases of `web_page_pieces_test`), what is written for a
+  value and what becomes of a page (16 cases of `web_page_test`), and in a real browser
+  each attribute of HTML and 4,000 pages drawn at random, all with hostile values
+  (`web_page_browser_test`).
 - Compile-time refusals: `web_refused_*`, `web_page_refused_*`, `web_filter_refused_*`,
   `web_filter_nobody_refused_*`, `web_version_refused_*`,
   `web_coro_refused_*`.

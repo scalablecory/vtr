@@ -11,7 +11,9 @@
 #include <string_view>
 #include <utility>
 #include <vtr/web/detail/page_address.hpp>
+#include <vtr/web/detail/page_closed.hpp>
 #include <vtr/web/detail/page_fault.hpp>
+#include <vtr/web/detail/page_words.hpp>
 #include <vtr/web/detail/pattern.hpp>
 
 namespace vtr::web::detail {
@@ -24,75 +26,21 @@ enum class page_place : std::uint8_t {
   boolean,       // the whole value of an attribute that is there or is not
   word,          // in an address: a part of a segment, of the query or of the fragment
   whole_segment, // in an address: all that stands between two '/'
-};
-
-// What an attribute's value is to a browser.
-enum class page_attribute : std::uint8_t {
-  words,
-  truth,
-  boolean,
-  address,
-  script, // or a style, several addresses, a page of its own: no text is safe in it
+  mailbox,       // behind mailto:
+  phone,         // behind tel:
+  paint,         // in an attribute of a drawing: a color, or a name in url(#...)
 };
 
 constexpr bool is_page_space(char c) noexcept {
   return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r';
 }
-constexpr char page_lower(char c) noexcept {
-  return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
-}
 constexpr bool is_page_letter(char c) noexcept {
   return page_lower(c) >= 'a' && page_lower(c) <= 'z';
-}
-// Whether `text` begins with `word`, which is in small letters, in letters of either size.
-constexpr bool begins_with_word(std::string_view text, std::string_view word) noexcept {
-  if (text.size() < word.size())
-    return false;
-  for (std::size_t i = 0; i < word.size(); ++i)
-    if (page_lower(text[i]) != word[i])
-      return false;
-  return true;
-}
-constexpr bool is_word(std::string_view text, std::string_view word) noexcept {
-  return text.size() == word.size() && begins_with_word(text, word);
-}
-template <std::size_t N>
-constexpr bool is_one_of(std::string_view text, const std::string_view (&words)[N]) noexcept {
-  for (const std::string_view word : words)
-    if (is_word(text, word))
-      return true;
-  return false;
-}
-
-constexpr page_attribute attribute_of(std::string_view name) noexcept {
-  // HTML's index of attributes gives these as "Boolean attribute", and `hidden` is as good as one.
-  constexpr std::string_view booleans[] = {
-      "allowfullscreen", "async",    "autofocus", "autoplay",   "checked",
-      "controls",        "default",  "defer",     "disabled",   "formnovalidate",
-      "hidden",          "inert",    "ismap",     "itemscope",  "loop",
-      "multiple",        "muted",    "nomodule",  "novalidate", "open",
-      "playsinline",     "readonly", "required",  "reversed",   "selected"};
-  // The index gives these as a URL, or older pages and SVG have them as one.
-  constexpr std::string_view addresses[] = {
-      "action",   "archive",  "background", "cite",       "classid", "codebase",
-      "data",     "dynsrc",   "formaction", "href",       "icon",    "itemid",
-      "itemtype", "longdesc", "lowsrc",     "manifest",   "ping",    "poster",
-      "profile",  "src",      "usemap",     "xlink:href", "xml:base"};
-  constexpr std::string_view scripts[] = {"imagesrcset", "srcdoc", "srcset", "style"};
-  if (begins_with_word(name, "on") || is_one_of(name, scripts))
-    return page_attribute::script;
-  if (is_one_of(name, addresses))
-    return page_attribute::address;
-  if (is_one_of(name, booleans))
-    return page_attribute::boolean;
-  if (begins_with_word(name, "aria-") || begins_with_word(name, "data-"))
-    return page_attribute::truth;
-  return page_attribute::words;
 }
 
 // What a piece is written as: `text`, cut at each value. The literal before value i is
 // parts[i]'s, and what is left behind the last value is parts[count]'s. A boolean's
-// ` checked=""` stands between its part's literal and the next one's.
+// `checked=""` stands between its part's literal and the next one's.
 template <std::size_t N>
 struct page_piece {
   struct part {
@@ -114,9 +62,9 @@ class page_reader {
 public:
   static constexpr page_piece<N> read(const fixed_string<N>& html) noexcept {
     page_reader all(html.view());
-    if (N > 0xffff)
+    if (N > 0x8000 + 1) // Clang gives up a little above it, and does not say why
       (void)all.fail(page_fault::too_long, 0, 0);
-    else if (all.content({}))
+    else if (all.content({}) && all.ends_whole())
       all.end_literal();
     return all.out_;
   }
@@ -144,6 +92,17 @@ private:
   constexpr void keep(std::size_t many = 1) noexcept {
     for (; many != 0 && !ended(); --many)
       write(in_[at_++]);
+  }
+  // Up to the next `stop`, brace, or the end. Without a call for each character: Clang gives a
+  // constant a million steps, which have to do for a page with its style sheet in it.
+  constexpr void keep_to(char stop) noexcept {
+    const char* const from = in_.data();
+    const std::size_t end = in_.size();
+    std::size_t at = at_, to = out_.size;
+    while (at != end && from[at] != stop && from[at] != '{' && from[at] != '}')
+      out_.text[to++] = from[at++];
+    at_ = at;
+    out_.size = to;
   }
   constexpr void keep_spaces() noexcept {
     while (is_page_space(next()))
@@ -190,17 +149,26 @@ private:
         return false;
     return true;
   }
+  // Where a `&` and what could be a character's name begin that the literal ends with, npos when
+  // it does not: what follows, here or in the next piece, would become a part of the name.
+  [[nodiscard]] constexpr std::size_t open_reference() const noexcept {
+    std::size_t back = out_.size;
+    while (back > literal_ && (is_page_letter(out_.text[back - 1]) ||
+                               is_digit(out_.text[back - 1]) || out_.text[back - 1] == '#'))
+      --back;
+    return back > literal_ && out_.text[back - 1] == '&' ? back - 1 : std::string_view::npos;
+  }
+  constexpr bool ends_whole() noexcept {
+    const std::size_t open = open_reference();
+    return open == std::string_view::npos ||
+           fail(page_fault::open_reference, in_.size() - (out_.size - open), in_.size());
+  }
   // At the '{' of a value: takes its name, and ends the literal before it.
   constexpr bool value(page_place place) noexcept {
     const std::string_view name = name_here();
     if (!is_name(name))
       return fail(page_fault::name, at_, end_of_value());
-    // `&` and letters before a value would make one character of them and its first letters.
-    std::size_t back = out_.size;
-    while (back > literal_ && (is_page_letter(out_.text[back - 1]) ||
-                               is_digit(out_.text[back - 1]) || out_.text[back - 1] == '#'))
-      --back;
-    if (place != page_place::boolean && back > literal_ && out_.text[back - 1] == '&')
+    if (place != page_place::boolean && open_reference() != std::string_view::npos)
       return fail(page_fault::half_reference, at_, end_of_value());
     end_literal();
     auto& part = out_.parts[out_.count++];
@@ -215,7 +183,7 @@ private:
   // Text and tags to the end of the piece; or, of the element `inside` (a title, a textarea),
   // text to its end tag.
   constexpr bool content(std::string_view inside) noexcept {
-    while (!ended()) {
+    for (keep_to('<'); !ended(); keep_to('<')) {
       // SVG's title may hold tags, and HTML's shows them: refused, both read it alike.
       if (next() == '<' && !inside.empty())
         return at_end_tag(inside) ? end_tag() : fail(page_fault::tag_in_text, at_, at_ + 1);
@@ -224,16 +192,12 @@ private:
     }
     return inside.empty() || fail_at_end();
   }
-  // A character of the text, a value, or a tag with what belongs to it.
+  // At a '<' or a brace: a tag with what belongs to it, or a value.
   constexpr bool text_or_tag() noexcept {
     if (next() == '<')
       return markup();
-    bool doubled = true;
-    if (!at_brace())
-      keep();
-    else if (!brace(doubled))
-      return false;
-    return doubled || value(page_place::text);
+    bool doubled = false;
+    return brace(doubled) && (doubled || value(page_place::text));
   }
   // Behind a <noscript>. A browser that runs scripts takes all to the first `</noscript` for
   // text, and one that does not for HTML: both have to come to its end at the same place.
@@ -242,7 +206,7 @@ private:
     while (!ended() && !(next() == '<' && at_end_tag("noscript")))
       ++at_;
     const std::size_t end = std::exchange(at_, to);
-    while (at_ < end)
+    for (keep_to('<'); at_ < end; keep_to('<'))
       if (!text_or_tag())
         return false;
     if (ended())
@@ -250,19 +214,17 @@ private:
     return at_ == end ? end_tag() : fail(page_fault::tag, from, to);
   }
   // To the end tag of a script, or of another element whose content is no text.
-  constexpr bool closed_content(std::string_view name) noexcept {
-    while (!ended()) {
+  constexpr bool closed_content(std::string_view name, bool is_script) noexcept {
+    const std::size_t from = at_;
+    for (keep_to('<'); !ended(); keep_to('<')) {
       if (at_brace()) {
         if (!no_value(page_fault::script))
           return false;
-      } else if (next() != '<') {
-        keep();
       } else if (at_end_tag(name)) {
-        return end_tag();
-      } else if (rest().starts_with("<!--") && is_word(name, "script")) {
+        const std::size_t open = open_at_end(in_, from, at_);
+        return open == at_ ? end_tag() : fail(page_fault::open_in_script, open, at_);
+      } else if (is_script && rest().starts_with("<!--")) {
         return fail(page_fault::comment_in_script, at_, at_ + 4);
-      } else if (drawing_) { // where a browser reads tags in it
-        return fail(page_fault::script_in_drawing, at_, at_ + 1);
       } else {
         keep();
       }
@@ -299,12 +261,12 @@ private:
     keep(4);
     if (next() == '>' || rest().starts_with("->"))
       return fail(page_fault::comment_end, at_, at_ + 1);
-    while (!ended()) {
-      if (next() == '-' && rest().starts_with("-->")) {
+    for (keep_to('-'); !ended(); keep_to('-')) {
+      if (rest().starts_with("-->")) {
         keep(3);
         return true;
       }
-      if (next() == '-' && rest().starts_with("--!>"))
+      if (rest().starts_with("--!>"))
         return fail(page_fault::comment_end, at_, at_ + 4);
       if (!at_brace())
         keep();
@@ -319,11 +281,14 @@ private:
     return end_of_tag();
   }
   constexpr bool end_tag() noexcept {
-    if (at_end_tag("svg") || at_end_tag("math"))
-      drawing_ = false;
     keep(2);
-    while (is_page_letter(next()) || is_digit(next()) || next() == '-' || next() == ':')
+    std::string_view name;
+    if (!tag_name(name, false))
+      return false;
+    if (next() == '>') {
       keep();
+      return true;
+    }
     keep_spaces();
     return end_of_tag();
   }
@@ -340,18 +305,22 @@ private:
 
   // A name in a tag, to one of `ends`.
   constexpr bool tag_name(std::string_view& name, bool of_attribute) noexcept {
-    const std::size_t from = at_;
-    while (!ended() && !is_page_space(next()) && next() != '/' && next() != '>') {
-      if (of_attribute && next() == '=' && at_ != from)
-        break;
-      if (at_brace())
-        return fail(page_fault::in_tag, at_, end_of_value());
-      if (next() == '=' || next() == '<' || next() == '"' || next() == '\'')
-        return fail(page_fault::tag, at_, at_ + 1);
-      keep();
-    }
-    name = in_.substr(from, at_ - from);
-    return true;
+    const std::size_t from = at_, end = in_.size();
+    const char* const text = in_.data();
+    std::size_t at = at_, to = out_.size;
+    while (at != end && static_cast<unsigned char>(text[at]) > ' ' && text[at] != '/' &&
+           text[at] != '>' && text[at] != '=' && text[at] != '<' && text[at] != '"' &&
+           text[at] != '\'' && text[at] != '{' && text[at] != '}')
+      out_.text[to++] = text[at++];
+    at_ = at;
+    out_.size = to;
+    name = in_.substr(from, at - from);
+    const char c = next();
+    if (at == end || is_page_space(c) || c == '/' || c == '>' ||
+        (of_attribute && c == '=' && at != from))
+      return true;
+    return at_brace() ? fail(page_fault::in_tag, at, end_of_value())
+                      : fail(page_fault::tag, at, at + 1);
   }
   constexpr bool tag() noexcept {
     keep();
@@ -359,47 +328,65 @@ private:
     std::string_view name;
     if (!tag_name(name, false))
       return false;
+    const page_tag is = page_tags.find(name, page_tag::any);
     const std::size_t before = out_.count;
-    bool commands = false; // it has http-equiv, whose content a browser obeys
-    for (;;) {
-      const std::size_t cut = out_.size;
+    told said;
+    while (next() != '>') {
       while (is_page_space(next()) || next() == '/')
         keep();
       if (ended())
         return fail_at_end();
       if (next() == '>')
         break;
-      if (!attribute(cut, commands))
+      if (!attribute(is, said))
         return false;
     }
     keep();
-    // An SVG animation sets an attribute of its parent, which may be an address.
-    constexpr std::string_view animations[] = {"animate", "animatemotion", "animatetransform",
-                                               "set"};
-    if (out_.count != before && (commands || is_one_of(name, animations)))
+    if (out_.count != before && (said.http_equiv || is == page_tag::animation))
       return fail(page_fault::commands, from, from + name.size());
-    // A browser drops the line end that comes first in these: one of ours is there for it.
-    constexpr std::string_view drops_a_line[] = {"listing", "pre", "textarea"};
-    if (next() == '{' && next(1) != '{' && is_one_of(name, drops_a_line))
-      write('\n');
-    drawing_ = drawing_ || is_word(name, "svg") || is_word(name, "math");
-    if (is_word(name, "title") || is_word(name, "textarea"))
+    if (out_.count != before && said.named && !is_told_to_others(said.name))
+      return fail(page_fault::meta, from - 1, at_);
+    return behind_tag(is, name, from);
+  }
+  // Behind the '>' of a tag, whose name is at `from`.
+  constexpr bool behind_tag(page_tag is, std::string_view name, std::size_t from) noexcept {
+    if ((is == page_tag::drops_line || is == page_tag::text_after_line) && next() == '{' &&
+        next(1) != '{')
+      write('\n'); // for the browser to drop, and not the value's own
+    switch (is) {
+    case page_tag::text_only:
+    case page_tag::text_after_line:
       return content(name);
-    if (is_word(name, "plaintext")) // which no tag ends
+    case page_tag::endless:
       return fail(page_fault::tag, from, from + name.size());
-    if (is_word(name, "noscript"))
+    case page_tag::noscript:
       return noscript(from - 1);
-    constexpr std::string_view closed[] = {"iframe", "noembed", "noframes",
-                                           "script", "style",   "xmp"};
-    return !is_one_of(name, closed) || closed_content(name);
+    case page_tag::closed:
+    case page_tag::script:
+      return closed_content(name, is == page_tag::script);
+    default:
+      return true;
+    }
   }
 
-  // At an attribute's name. `cut` is where the text ends without it and the space before it.
-  constexpr bool attribute(std::size_t cut, bool& commands) noexcept {
+  // What a tag has said that changes what its other attributes mean.
+  struct told {
+    bool http_equiv = false; // whose `content` a browser obeys
+    bool named = false;      // a <meta>, by `name`: the first one counts
+    std::string_view name;
+  };
+
+  // At an attribute's name.
+  constexpr bool attribute(page_tag tag, told& said) noexcept {
+    const std::size_t cut = out_.size;
     std::string_view name;
     if (!tag_name(name, true))
       return false;
-    commands = commands || is_word(name, "http-equiv");
+    const page_attribute kind = attribute_of(name);
+    said.http_equiv =
+        said.http_equiv || (kind == page_attribute::order && is_word(name, "http-equiv"));
+    const bool names = tag == page_tag::meta && !said.named && is_word(name, "name");
+    said.named = said.named || names;
     std::size_t to_sign = 0;
     while (is_page_space(next(to_sign)))
       ++to_sign;
@@ -407,30 +394,43 @@ private:
       return true;
     keep(to_sign + 1);
     keep_spaces();
-    if (next() == '"' || next() == '\'') {
-      const page_attribute kind = attribute_of(name);
-      return kind == page_attribute::address ? address() : quoted(name, kind, cut);
-    }
     const std::size_t from = at_;
+    if (next() == '"' || next() == '\'') {
+      if (!(kind == page_attribute::address ? address() : quoted(name, kind, cut)))
+        return false;
+      if (names)
+        said.name = in_.substr(from + 1, at_ - from - 2);
+      return behind_quotes();
+    }
     while (!ended() && !is_page_space(next()) && next() != '>') {
       if (!at_brace())
         keep();
       else if (!no_value(page_fault::no_quotes))
         return false;
     }
+    if (names)
+      said.name = in_.substr(from, at_ - from);
     return at_ != from || fail(page_fault::tag, at_, at_ + 1);
+  }
+  // Behind the quote that ended a value. What stands there without a space is an attribute to a
+  // browser: the rest of a text with an apostrophe in it, or one that would grow together with
+  // what is before a boolean that is not there.
+  constexpr bool behind_quotes() noexcept {
+    if (ended() || is_page_space(next()) || next() == '/' || next() == '>')
+      return true;
+    std::size_t size = 1;
+    while (is_page_letter(next(size)) || next(size) == '-')
+      ++size;
+    return fail(page_fault::no_space, at_, at_ + size);
   }
   constexpr bool quoted(std::string_view name, page_attribute kind, std::size_t cut) noexcept {
     const char quote = next();
     keep();
     const std::size_t from = at_;
-    while (!ended() && next() != quote) {
-      if (!at_brace()) {
-        keep();
-        continue;
-      }
-      if (kind == page_attribute::script) {
-        if (!no_value(page_fault::script_attribute))
+    for (keep_to(quote); !ended() && next() != quote; keep_to(quote)) {
+      if (kind == page_attribute::script || kind == page_attribute::order) {
+        if (!no_value(kind == page_attribute::script ? page_fault::script_attribute
+                                                     : page_fault::order))
           return false;
         continue;
       }
@@ -449,15 +449,34 @@ private:
         write_boolean(name);
         return true;
       }
-      if (!value(kind == page_attribute::truth ? page_place::truth : page_place::attribute))
+      const bool drawn = kind == page_attribute::paint || kind == page_attribute::drawing;
+      if (drawn && !takes_paint(in_.substr(from, value_from - from), kind))
+        return no_value(page_fault::drawing);
+      if (!value(kind == page_attribute::truth ? page_place::truth
+                 : drawn                       ? page_place::paint
+                                               : page_place::attribute))
         return false;
     }
     return end_of_quotes();
   }
-  // What stands there when the boolean is true, with the space before it. It is no longer than
-  // what the piece had in its place.
+  // Whether a value may follow `before` in an attribute of a drawing: as a color, whose own
+  // brackets are looked at when it is written, or behind `url(#`, which stays on the page.
+  static constexpr bool takes_paint(std::string_view before, page_attribute kind) noexcept {
+    if (before.find_first_of("&\\") != std::string_view::npos)
+      return false; // which could be brackets
+    const std::size_t open = before.rfind('(');
+    if (open == std::string_view::npos || before.find(')', open) != std::string_view::npos)
+      return kind == page_attribute::paint;
+    if (is_color_function(before.substr(0, open)))
+      return true;
+    std::size_t at = open + 1;
+    while (at < before.size() && (before[at] == ' ' || before[at] == '\'' || before[at] == '"'))
+      ++at;
+    return at < before.size() && before[at] == '#';
+  }
+  // What stands there when the boolean is true; the space before it is there without it too. It
+  // is no longer than what the piece had in its place.
   constexpr void write_boolean(std::string_view name) noexcept {
-    write(' ');
     for (const char c : name)
       write(c);
     for (const char c : {'=', '"', '"'})
@@ -495,7 +514,9 @@ private:
       if (!link.takes_a_word())
         return is_name(name_here()) ? fail(page_fault::address, at_, end_of_value())
                                     : fail(page_fault::name, at_, end_of_value());
-      if (!value(page_place::word))
+      if (!value(link.is_mailbox() ? page_place::mailbox
+                 : link.is_phone() ? page_place::phone
+                                   : page_place::word))
         return false;
       link.word(out_.count - 1, value_from, at_);
     }
@@ -516,7 +537,6 @@ private:
   std::string_view in_;
   std::size_t at_ = 0;      // the next character of in_
   std::size_t literal_ = 0; // where the literal that is being read begins in out_.text
-  bool drawing_ = false;    // behind an <svg> or a <math> of this piece, before its end
   page_piece<N> out_{};
 };
 

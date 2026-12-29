@@ -472,7 +472,7 @@ GET /: 200
 <style>h1 { color: teal }</style>
 <h1>Guests &amp; friends</h1>
 <form><input name="from" value="">
-<input type="checkbox" name="today" value="true"></form>
+<input type="checkbox" name="today" value="true" ></form>
 <p id="e1"><a href="/?from=Ann">Ann</a>: What a lovely lamp!</p>
 <p id="e2"><a href="/?from=Tom%20%26%20Jerry">Tom &amp; Jerry</a>: &lt;script&gt;alert(&quot;boo&quot;)&lt;/script&gt;</p>
 <p id="e3"><a href="/?from=%22%20onclick%3D%22boo%28%29">&quot; onclick=&quot;boo()</a>: 1 &lt; 2, isn&#39;t it?</p>
@@ -494,11 +494,19 @@ GET /?from=%26&today=true: 200
   is no way to switch it off: HTML of your own is a piece, not a value.
 - A `bool` in `checked`, `disabled`, `hidden` and their like puts the attribute there or
   leaves it out.
+- `href="tel:{phone}"` and `href="mailto:{email}"` take a number and one mailbox. What is
+  neither is left out: the link is there and does nothing.
+- In a drawing `fill="{color}"` takes a color. A value that asks for a file is `none`.
 - A piece begins and ends between tags. An element may begin in one piece and end in
   another, as `<html>` does in the layout.
 - Where no text is safe, a value does not compile, and the message says what to write
   instead: `href="{url}"`, where a stranger's address could be a script; `onclick="..."`
-  and `<script>`, which take a value from `data-value="{it}"`; a value without quotes.
+  and `<script>`, which take a value from `data-value="{it}"`; a value without quotes; and
+  words that a browser obeys, as in `rel`, `target`, `type` or a script's `nonce`.
+- An error page can be returned at any time, `if (!found) return missing(answer);`: what
+  the first page had written is gone.
+- A browser drops a line end right behind the tag of a `pre` element. It is kept when the
+  value stands in the same piece as that tag.
 - A brace that belongs to the text, as in a style, is written twice.
 - Prices and other fractions: choose the places, `vtr::charconv::fixed(price, 2)`, and
   give the text.

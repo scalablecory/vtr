@@ -2,13 +2,15 @@
 <meta charset="utf-8">
 <title>What a browser reads in pages made from pieces</title>
 <script type="module">
-// Every page of pieces.json (web_page_browser.cpp) is read twice, with a harmless value and with
-// a hostile one: a browser must find the same tags, the same attributes and the same addresses,
-// and in each place the value itself.
+// Every page of pieces.json (web_page_browser.cpp) is read with harmless values and with hostile
+// ones: a browser must find the same tags, the same attributes and the same addresses, and in
+// each place the value itself. The pages in `live` are shown, and web_page_browser.py counts what
+// they ask of a server of another site.
 import { report } from "/_test/page.js";
 
-const calm = "zqz", base = "https://shop.example/a/b/c";
-const addresses = new Set(["action", "cite", "data", "formaction", "href", "poster", "src", "xlink:href"]);
+const base = "https://shop.example/a/b/c";
+const addresses = new Set(["action", "cite", "data", "formaction", "href", "itemid", "itemtype", "ping", "poster", "src", "usemap", "xlink:href"]);
+const drawn = new Set(["fill", "stroke", "stop-color", "flood-color", "lighting-color", "mask", "clip-path", "filter", "cursor", "marker", "marker-start", "marker-mid", "marker-end"]);
 const text = (hex) => new TextDecoder().decode(Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16)));
 const read = (html) => new DOMParser().parseFromString(html, "text/html");
 // So a browser reads that runs no scripts. One that does takes what is in a <noscript> for text.
@@ -20,8 +22,15 @@ const words = (page) => page.documentElement.textContent.replace(/\s+/g, "");
 const elements = (node) => [...node.children].flatMap((e) =>
   [e, ...elements(e), ...e.localName === "template" && e.content ? elements(e.content) : []]);
 
+// What a value is in an address of these schemes, and in an attribute of a drawing: itself, or nothing.
+const mailbox = (value) => /^[^?&,;<>\r\n@]*(@[^?&,;<>\r\n@]*)?$/.test(value) ? value : "";
+const phone = (value) => /^[-0-9+(). ]*$/.test(value) ? value.replaceAll(" ", "") : "";
+const paint = (value) => value.includes("(") && !value.startsWith("rgb(") ? "none" : value;
+// `part` with each token's value.
+const filled = (part, put, as = (value) => value) => put.reduce((all, [token, value]) => all.replaceAll(token, () => as(value)), part);
+
 // What is other in an address: null when only its words are.
-function address_fault(was, is, value) {
+function address_fault(was, is, put) {
   let a, b;
   try {
     a = new URL(was, base);
@@ -35,15 +44,20 @@ function address_fault(was, is, value) {
   }
   for (const part of ["protocol", "username", "password", "host"])
     if (a[part] !== b[part]) return `another ${part}`;
-  const filled = (part) => decodeURIComponent(part).replaceAll(calm, value);
+  const now = (part) => filled(decodeURIComponent(part), put);
   try {
     // An empty one is told without its sign.
-    if (filled(a.search.slice(1)) !== decodeURIComponent(b.search.slice(1))) return "another query";
-    if (filled(a.hash.slice(1)) !== decodeURIComponent(b.hash.slice(1))) return "another fragment";
-    const from = a.pathname.split("/"), to = b.pathname.split("/");
+    if (now(a.search.slice(1)) !== decodeURIComponent(b.search.slice(1))) return "another query";
+    if (now(a.hash.slice(1)) !== decodeURIComponent(b.hash.slice(1))) return "another fragment";
+    if (a.protocol === "mailto:" || a.protocol === "tel:") {
+      const as = a.protocol === "tel:" ? phone : mailbox;
+      return filled(decodeURIComponent(a.pathname), put, as) === decodeURIComponent(b.pathname) ? null : "another mailbox or number";
+    }
     // A word of dots, or none, is the folder itself, whose name a browser leaves out.
-    const gone = from.filter((s) => !(["", ".", ".."].includes(value) && s === calm));
-    const same = (list) => list.length === to.length && list.every((s, i) => filled(s) === decodeURIComponent(to[i]));
+    const from = a.pathname.split("/"), to = b.pathname.split("/").map(decodeURIComponent);
+    const dots = put.filter(([, value]) => ["", ".", ".."].includes(value)).map(([token]) => token);
+    const gone = from.filter((s) => !dots.includes(s));
+    const same = (list) => list.length === to.length && list.every((s, i) => now(s) === to[i]);
     if (!same(from) && !same(gone) && !same([...gone, ""])) return "another path";
   } catch {
     return null; // a % of the program's own that begins nothing
@@ -51,21 +65,36 @@ function address_fault(was, is, value) {
   return null;
 }
 
-// What a browser finds in `wild` that is not in `was`, but for the value; null when nothing is.
-function fault_of(was, wild, value, reads = read) {
+const names = (list) => list.map((e) => e.nodeName).join(" ");
+const attributes = (e) => [...e.attributes].map((x) => x.name);
+
+// What a browser finds in `wild` that is not in `was`, but for the values; null when nothing is.
+function fault_of(was, wild, put, reads = read) {
   const a = reads(was), b = reads(wild), from = elements(a), to = elements(b);
-  const names = (list) => list.map((e) => e.nodeName).join(" ");
   if (names(from) !== names(to)) return `tags: ${names(from)} | ${names(to)}`;
   for (const [i, e] of from.entries()) {
-    const other = to[i], attributes = [...e.attributes].map((x) => x.name);
-    if (attributes.join() !== [...other.attributes].map((x) => x.name).join()) return `the attributes of ${e.nodeName}`;
-    for (const name of attributes) {
+    const other = to[i];
+    if (attributes(e).join() !== attributes(other).join()) return `the attributes of ${e.nodeName}`;
+    for (const name of attributes(e)) {
       const x = e.getAttribute(name), y = other.getAttribute(name);
-      const why = addresses.has(name) ? address_fault(x, y, value) : x.replaceAll(calm, value) === y ? null : `the value of ${name}`;
+      const same = () => filled(x, put, drawn.has(name) ? paint : undefined) === y;
+      const why = addresses.has(name) ? address_fault(x, y, put) : same() ? null : `the value of ${name}`;
       if (why) return `${why}: ${JSON.stringify(x)} | ${JSON.stringify(y)}`;
     }
   }
-  if (reads === read && value && words(a).replaceAll(calm, value.replace(/\s+/g, "")) !== words(b)) return `the text: ${words(a)} | ${words(b)}`;
+  if (reads === read && filled(words(a), put, (value) => value.replace(/\s+/g, "")) !== words(b)) return `the text: ${words(a)} | ${words(b)}`;
+  return null;
+}
+// What else is other when a boolean attribute is not there, than that it is not.
+function missing_fault(full, was, reads = read) {
+  const from = elements(reads(full)), to = elements(reads(was));
+  if (names(from) !== names(to)) return `tags without a boolean: ${names(from)} | ${names(to)}`;
+  for (const [i, e] of from.entries()) {
+    for (const x of to[i].attributes)
+      if (e.getAttribute(x.name) !== x.value) return `without a boolean, ${x.name} of ${e.nodeName}: ${JSON.stringify(x.value)}`;
+    for (const x of e.attributes)
+      if (x.value !== "" && !to[i].hasAttribute(x.name)) return `without a boolean, ${x.name} of ${e.nodeName} is gone`;
+  }
   return null;
 }
 
@@ -74,21 +103,45 @@ const planted = [
   ["<p>zqz</p>", "<p><b>x</b></p>", "<b>x</b>"],
   ["<p title=\"zqz\">", "<p title=\"a\" id=\"b\">", "a\" id=\"b"],
   ["<p title=\"zqz\">", "<p title=\"&amp;amp;\">", "&"],
+  ["<p title=\"zqz\">", "<p title=\"a\rb\">", "a\rb"],
   ["<p>zqz", "<p>&amp;lt;", "<"],
   ["<a href=\"zqz\">", "<a href=\"javascript:f()\">", "javascript:f()"],
   ["<a href=\"/zqz\">", "<a href=\"//evil.example\">", "/evil.example"],
   ["<a href=\"/x/zqz\">", "<a href=\"/x/..\">", ".."],
   ["<a href=\"?q=zqz\">", "<a href=\"?q=a#b\">", "a#b"],
+  ["<a href=\"mailto:zqz\">", "<a href=\"mailto:a@b%2Cc@d\">", "a@b,c@d"],
+  ["<a href=\"tel:zqz\">", "<a href=\"tel:*%2306%23\">", "*#06#"],
+  ["<svg><rect fill=\"zqz\">", "<svg><rect fill=\"url(//a/b#c)\">", "url(//a/b#c)"],
 ];
-const missed = planted.filter(([was, wild, value]) => fault_of(was, wild, value) === null);
-if (elements(read_with_scripts("<noscript><b></b></noscript>")).length !== 1) missed.push(["", "a <noscript>"]);
+const missed = planted.filter(([was, wild, value]) => fault_of(was, wild, [["zqz", value]]) === null).map((m) => m[1]);
+if (missing_fault("<input a=\"\"title=\"x\">", "<inputtitle=\"x\">") === null) missed.push("a tag that grew");
+if (missing_fault("<input value=x a=\"\"/>", "<input value=x/>") === null) missed.push("a value that grew");
+if (missing_fault("<p id=\"a\" title=\"b\">", "<p id=\"a\">") === null) missed.push("an attribute that went");
+if (elements(read_with_scripts("<noscript><b></b></noscript>")).length !== 1) missed.push("a <noscript>");
 
-const pages = await (await fetch("/pieces.json")).json();
+const { pages, live } = await (await fetch("/pieces.json")).json();
 const faults = pages.flatMap((page) => {
-  const { piece, value, calm: was, wild } = Object.fromEntries(Object.entries(page).map(([k, v]) => [k, text(v)]));
-  const why = fault_of(was, wild, value) ?? (piece.includes("<noscript") ? fault_of(was, wild, value, read_with_scripts) : null);
-  return why ? [`${JSON.stringify(piece)} with ${JSON.stringify(value)}\n  ${why}`] : [];
+  const pieces = page.pieces.map(text), [was, wild, full] = [page.calm, page.wild, page.full].map(text);
+  const put = page.tokens.map((token, i) => [text(token), text(page.values[i])]);
+  let why = missing_fault(full, was) ?? fault_of(was, wild, put);
+  if (pieces.some((piece) => piece.includes("<noscript")))
+    why ??= missing_fault(full, was, read_with_scripts) ?? fault_of(was, wild, put, read_with_scripts);
+  return why ? [[why.replace(/(:| of |, ).*/s, ""), `${JSON.stringify(pieces)} with ${JSON.stringify(put)}\n  ${why}`]] : [];
 });
-await report(missed.length === 0 && faults.length === 0 && pages.length > 0,
-  [`${pages.length} pages, ${faults.length} faults`, ...missed.map((m) => `not found: ${m[1]}`), ...faults.slice(0, 20)].join("\n"));
+// The first three of each kind, or one kind would hide the others.
+const told = Object.entries(Object.groupBy(faults, ([kind]) => kind)).flatMap(([kind, all]) =>
+  [`${all.length} times: ${kind}`, ...all.slice(0, 3).map((fault) => fault[1])]);
+
+// All in one page, with one that does ask: that it is counted shows that others would be.
+const frame = document.createElement("iframe");
+const other = `http://localhost:${new URLSearchParams(location.search).get("other")}/planted`;
+const loaded = new Promise((done) => { frame.onload = done; });
+frame.srcdoc = `<!DOCTYPE html><svg width=9 height=9><path d="M0 0L9 9V0z" mask="url(${other}-mask#a)"/></svg><img src="${other}">`
+  + live.map(text).join("\n");
+document.body.append(frame);
+await loaded;
+await new Promise((done) => setTimeout(done, 500));
+
+await report(missed.length === 0 && faults.length === 0 && pages.length > 0 && live.length > 0,
+  [`${pages.length} pages, ${faults.length} faults, ${live.length} shown`, ...missed.map((m) => `not found: ${m}`), ...told].join("\n"));
 </script>

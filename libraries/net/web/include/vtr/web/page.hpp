@@ -24,18 +24,25 @@
 //                                  value: whatever is no letter, digit, - . _ or ~ becomes %..,
 //                                  a '/' too. A segment that would be empty or `..`, which lead
 //                                  elsewhere, is a `.`, the folder that it stands in.
+//   tel:{phone}, mailto:{email}:   a number to call, without its spaces, and one mailbox. What is
+//                                  neither (a control code of a phone, a second mailbox) is left
+//                                  out, and the link does nothing.
 //   checked="{done}":              a bool, the whole value of an attribute that is there or is
 //                                  not. In aria-... and data-... a bool is `true` or `false`.
+//   fill="{color}", stroke ...:    a color, or a name on the page in url(#{name}). A value that
+//                                  asks for anything else, url(...) before all, is `none`.
 //
-// Anywhere else (a whole address, a script, a style, on..., a tag's name, a value without
-// quotes, a comment) a value does not compile, and the compiler says what to write instead.
-// Nor does HTML that a browser would mend: a piece begins and ends between tags. Whether each
-// element is ended is not looked at.
+// Anywhere else (a whole address, a script, a style, on..., a word that a browser obeys, as in
+// rel, type or target, a tag's name, a value without quotes, a comment) a value does not compile,
+// and the compiler says what to write instead. Nor does HTML that a browser would mend: a piece
+// begins and ends between tags. Whether each element is ended is not looked at.
 //
 // The page is written into the response as it is made, and not copied again. When there is no
 // buffer left for it, `add` goes on without a word and the answer is a 500: no page goes out
 // that is cut off. A page that is not returned (the handler threw, or answered with a status)
-// is taken out of the response.
+// is taken out of the response. One that is begun while another is being made, as the error page
+// that a function returns, takes the response over: what the first had written is gone, and what
+// it still adds is not written.
 //
 // What it cannot know: that a script on the page runs an attribute's text as a program, as some
 // libraries do with attributes of their own.
@@ -60,12 +67,14 @@ namespace vtr::web {
 // handler's result it is a 200, or what the handler set `answer.status` to.
 class [[nodiscard("return it: a page that goes is taken out of the response")]] page {
 public:
-  // Panics when something stands in the response already: another page, or a body.
-  explicit page(http::response& answer) noexcept;
-  page(page&& from) noexcept : answer_(std::exchange(from.answer_, nullptr)), full_(from.full_) {}
+  // What stands in the response already, another page or a body, is dropped.
+  explicit page(http::response& answer) noexcept : answer_(&answer), turn_(answer.begin_body()) {}
+  page(page&& from) noexcept
+      : answer_(std::exchange(from.answer_, nullptr)), turn_(from.turn_), wrote_(from.wrote_),
+        full_(from.full_) {}
   page& operator=(page&&) = delete;
   ~page() {
-    if (answer_ != nullptr)
+    if (answer_ != nullptr && wrote_ && is_in_answer())
       answer_->clear_body();
   }
 
@@ -128,6 +137,12 @@ private:
       put_word(before, text);
     else if constexpr (Place == detail::page_place::whole_segment)
       put_segment(before, text);
+    else if constexpr (Place == detail::page_place::mailbox)
+      put_mailbox(before, text);
+    else if constexpr (Place == detail::page_place::phone)
+      put_phone(before, text);
+    else if constexpr (Place == detail::page_place::paint)
+      put_paint(before, text);
     else
       put_escaped(before, text);
   }
@@ -136,17 +151,25 @@ private:
   friend class result;
   page() noexcept : answer_(nullptr) {}
 
+  // Whether no other page has begun in the response since.
+  [[nodiscard]] bool is_in_answer() const noexcept { return answer_->body_turn() == turn_; }
+
   // Each writes the literal before a value too, so that a value is one call.
   void put(std::string_view literal) noexcept;
   void put_number(std::string_view before, bool negative, std::uint64_t magnitude) noexcept;
   void put_escaped(std::string_view before, std::string_view text) noexcept;
   void put_word(std::string_view before, std::string_view text) noexcept;
   void put_segment(std::string_view before, std::string_view text) noexcept;
+  void put_mailbox(std::string_view before, std::string_view text) noexcept;
+  void put_phone(std::string_view before, std::string_view text) noexcept;
+  void put_paint(std::string_view before, std::string_view text) noexcept;
 
   // Null once the page has moved or is finished. `mutable`: a handler's result is const where
   // it is written.
   mutable http::response* answer_;
-  bool full_ = false; // no buffer was left: nothing more is written
+  std::uint32_t turn_ = 0; // in the response: another number there is another page's
+  bool wrote_ = false;     // the body in the response is, or was, this page's
+  bool full_ = false;      // no buffer was left, or another page began: nothing more is written
 };
 
 // A page result (the header comment).

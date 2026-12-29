@@ -14,6 +14,7 @@
 #include <utility>
 #include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
@@ -419,6 +420,25 @@ public:
       buf_->clear(buf_->headroom());
       more_.clear(response_more::part::body);
     }
+  }
+  // For what writes a whole body in steps while other code can do the same (a page, and the
+  // error page of a function that it calls): drops the body, a forwarded one too, and gives
+  // the caller its turn. Whose turn is not the last any more writes nothing and drops nothing.
+  // The last turn is kept in the room for the head, which is written after the handler: so a
+  // response that nobody asks for one has nothing of it. Its first value is what lay there.
+  [[nodiscard]] std::uint32_t begin_body() noexcept {
+    VTR_ASSERT(buf_->headroom() >= sizeof(std::uint32_t));
+    forwarded_ = {};
+    clear_body();
+    const std::uint32_t turn = body_turn() + 1;
+    std::memcpy(buf_->bytes().data() - sizeof turn, &turn, sizeof turn);
+    return turn;
+  }
+  // Only behind a begin_body.
+  [[nodiscard]] std::uint32_t body_turn() const noexcept {
+    std::uint32_t turn;
+    std::memcpy(&turn, buf_->bytes().data() - sizeof turn, sizeof turn);
+    return turn;
   }
   // Sends a retained buffer as the whole body, without copying it (anything written
   // before is discarded). The budget is refunded once it has been sent.

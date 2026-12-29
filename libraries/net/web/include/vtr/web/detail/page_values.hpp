@@ -118,8 +118,8 @@ consteval bool takes_values_of() {
   static_assert(wrong != members::fault::has_base, "web::page: the struct has a base");
   static_assert(wrong != members::fault::too_many, "web::page: more than 32 members");
   static_assert(wrong != members::fault::bracket_array,
-                "web::page: a member is an array written with brackets, or of a type that is "
-                "not made from {}");
+                "web::page: a member is a reference, an array written with brackets, or of a type "
+                "that is not made from {}. A text of somebody else's is a std::string_view");
   constexpr bool has_names = page_read<Html>.count != 0;
   static_assert(has_names, message_of(page_fault::no_names, Html.view(), 0, 0));
   if constexpr (has_names && wrong == members::fault::none) {

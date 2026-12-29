@@ -5,7 +5,7 @@ GET /: 200
 <style>h1 { color: teal }</style>
 <h1>Guests &amp; friends</h1>
 <form><input name="from" value="">
-<input type="checkbox" name="today" value="true"></form>
+<input type="checkbox" name="today" value="true" ></form>
 <p id="e1"><a href="/?from=Ann">Ann</a>: What a lovely lamp!</p>
 <p id="e2"><a href="/?from=Tom%20%26%20Jerry">Tom &amp; Jerry</a>: &lt;script&gt;alert(&quot;boo&quot;)&lt;/script&gt;</p>
 <p id="e3"><a href="/?from=%22%20onclick%3D%22boo%28%29">&quot; onclick=&quot;boo()</a>: 1 &lt; 2, isn&#39;t it?</p>

@@ -54,15 +54,21 @@ What each test covers, the evidence behind the README's Verification.
 - `web_page_pieces_test`: a page's pieces as the compiler reads them: a name's place
   between tags, in attributes and in addresses, each kind of place that is refused, HTML
   that a browser would mend, braces, where a piece may end, and the compiler's sentence
-  (16 cases). `web_page_refused_*` has the compiler say fifteen of them.
+  (24 cases). Every attribute of HTML's index has the kind that `web_page_attributes.hpp`
+  gives it. `web_page_refused_*` has the compiler say fifteen of the refusals.
 - `web_page_test`: what is written for a text, a number and a bool at each place, words
-  that would lead to another folder or site, a layout; a page as a handler's result, one
-  that is given up, one that finds no buffer, and misuse (12 cases).
-- `web_page_browser_test`: 4,000 pieces drawn at random from tags, attributes, addresses
-  and fragments of them (`web_page_browser.cpp`), each written with a harmless value and
-  with a hostile one. A headless browser reads both, and finds the same tags, attributes
-  and addresses, with the value itself in its place. It is first shown eight pages that
-  escape too little, and has to find them out. Skipped without a browser.
+  that would lead to another folder, site, mailbox or number, a layout; a page as a
+  handler's result, one that is given up, one that another takes the place of, one that
+  finds no buffer, and misuse (16 cases).
+- `web_page_browser_test`: every attribute of `web_page_attributes.hpp` with 28 hostile
+  values, and 4,000 pages of one to three pieces drawn at random from tags, attributes,
+  addresses and fragments of them (`web_page_browser.cpp`), each place with a value of its
+  own. A headless browser reads each with harmless values and with the hostile ones, and
+  finds the same tags, attributes and addresses, with the value itself in its place; and
+  with the booleans all true and some false. It also shows pages whose values name a
+  server of another site, which counts what is asked of it. It is first shown pages that
+  escape too little and one that does ask, and has to find them out. Skipped without a
+  browser.
 - `web_event_format_test`: the event stream's lines (data split at LF, CR and CRLF, a
   name and an id, an empty id), a name or id that would start a line refused before a
   byte is written, a buffer one short, comments and `retry` (7 cases).
