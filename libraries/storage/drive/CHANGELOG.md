@@ -24,7 +24,13 @@ unlicensed (decision 0001).
   `error::beyond_repair`, whose text names what helps. It threw the volume's `corrupt`:
   "a repair may help". New hazard: "A disk that says yes to a flush and does nothing".
 - New: `open_from_copies()`, `repair_from_copies()`, `opened_from_copies()` and
-  `reads_copy()`.
+  `reads_copy()`. No call writes a volume's first block from its copy
+  (`first_block_lost`): nothing on the disk proves that it is still this person's. Copy
+  the files off, then format.
+- New: the list of a drive that is open by its copies has `entry::may_be_deleted`, for a
+  name behind a lost sector, and `entry::own_name()` with `entry::left_by_keep`, for a
+  file that a cut `keep()` left beside its name. New hazard: "A name behind a lost sector
+  of a directory may be a deleted file's".
 - Fixed: a device that cannot say that its card was exchanged could have an `append()` cut
   the file on the next card to the length that it had on the first. It is cut only when
   what is too much is this call's own; else `was_away`.

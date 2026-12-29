@@ -219,7 +219,7 @@ def shared_steps(steps, names, dirs, changed, tested, sized, examples, probes, p
             'size of a program with a change here in it'),
         # A component's times say nothing of another's, whose header a hundred times as many use.
         one('users', used, lambda: users(used), 'no code under include/ or src/ here changed',
-            takes=used and header_users.takes([dirs[n] for n in used], changed)),
+            takes=used and header_users.takes({n: dirs[n] for n in used}, changed)),
         Shared([('examples ' + preset, lambda preset=preset, some=some: gate.gate_script(
             'examples ' + preset, [sys.executable, 'tools/check.py', 'test', ','.join(some),
                                    '-p', preset])) for preset, some in examples]),

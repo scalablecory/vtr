@@ -6,6 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME fat KIND portable HEADER_ONLY
   DEPS core buffer coro async-io block charconv partition drive)
 vtr_test(NAME fat_test SOURCES tests/fat_test.cpp DEPS fat block pools)
+vtr_test(NAME fat_unmounted_test SOURCES tests/fat_unmounted_test.cpp DEPS fat block)
 vtr_test(NAME fat_cache_test SOURCES tests/fat_cache_test.cpp DEPS fat block)
 vtr_test(NAME fat_directory_test SOURCES tests/fat_directory_test.cpp DEPS fat block)
 vtr_test(NAME fat_names_test SOURCES tests/fat_names_test.cpp DEPS fat block)
@@ -26,6 +27,8 @@ vtr_test(NAME fat_flush_test SOURCES tests/fat_flush_test.cpp DEPS fat block REF
 vtr_test(NAME fat_unreadable_test SOURCES tests/fat_unreadable_test.cpp
   DEPS fat block simulation)
 vtr_test(NAME fat_copies_test SOURCES tests/fat_copies_test.cpp DEPS fat block)
+vtr_test(NAME fat_lost_directory_test SOURCES tests/fat_lost_directory_test.cpp DEPS fat block)
+vtr_test(NAME fat_stack_test SOURCES tests/fat_stack_test.cpp DEPS fat block)
 vtr_test(NAME fat_repair_check_test SOURCES tests/fat_repair_check_test.cpp DEPS fat block)
 # The coroutine frames in fat_test, as linux-gcc and linux-clang build it, against
 # tests/frames.json. Mirrored in libraries/storage/exfat/CMakeLists.txt: change both.

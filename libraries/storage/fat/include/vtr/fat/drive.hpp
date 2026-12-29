@@ -70,7 +70,7 @@ struct drive_system {
                                            repair_report& changed, std::uint32_t most_proven) {
     return fat::repair(volume, bitmap, &changed, most_proven);
   }
-  // For a person who has asked for it: also the first block, of a volume that is not mounted.
+  // The same of a volume that is not mounted, and mounts it.
   template <class V, class D>
   static task<result<check_report>>
   repair_from_copies(V& volume, D& device, std::span<std::byte> memory,

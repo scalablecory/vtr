@@ -1,4 +1,4 @@
-# 0284: From hello-web to a framework for applications
+# 0286: From hello-web to a framework for applications
 
 - Status: proposed (the owner has not accepted it; the proposal it records is Claude's)
 - Date: 2026-12-28

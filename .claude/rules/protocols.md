@@ -56,7 +56,9 @@ show a difference: plant one.
   whole RFC for its subject, not only the section that names your kind of program, and
   quote the strongest sentence with its section and level. RFC 6762 says SHOULD NOT about
   `.local` in 22.1, "for name resolution libraries", and MUST in 3. Fetch the text with
-  `curl` from rfc-editor.org: a page reader may cut it without saying so.
+  `curl` from rfc-editor.org: a page reader may cut it without saying so. The texts are in
+  the scratchpad before the first line of a protocol's design, which is never written from
+  memory; a brief's limits on the network do not close rfc-editor.org.
 - Before a feature's first file, list the events in the life of its program (start, sleep
   and waking, another address, a lost link, the end) and search the RFC for each by its
   everyday words: the MUST about waking stands in RFC 6762's section 8, on probing.

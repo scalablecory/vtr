@@ -127,6 +127,29 @@ TEST_CASE("dns linux: a new hosts file holds from the next lookup, a second afte
   CHECK_EQ(asked.files_stats().read, 3u);
 }
 
+TEST_CASE(
+    "dns linux: known_here gives what no server is asked for, from the newest hosts file, and "
+    "asks nobody") {
+  lab t;
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  const auto here = [&](std::string_view name) {
+    const auto known = asked.known_here(dns::host_text(name), dns::type_a);
+    return !known                      ? std::string("ask")
+           : known->code == status::ok ? std::string(io::text(known->v4(0)).c_str())
+                                       : std::string(dns::describe(known->code));
+  };
+  CHECK_EQ(here("printer.office"), "192.0.2.77");
+  CHECK_EQ(here("localhost"), "127.0.0.1");
+  CHECK_EQ(here("www.test"), "ask");
+  CHECK_EQ(here("grinder.local"), dns::describe(status::local_name));
+  // One that takes many steps to read is whole at once.
+  write(t.files.hosts(), blocking_list("192.0.2.7 www.test\n"));
+  t.clock.by = t.clock.by + seconds(2);
+  CHECK_EQ(here("www.test"), "192.0.2.7");
+  CHECK_EQ(here("printer.office"), "ask");
+  CHECK_EQ(t.scripts[0].queries + t.scripts[1].queries, 0u);
+}
+
 TEST_CASE("dns linux: a long hosts file is read and gone through in steps, with other work between "
           "them, and by one of the lookups that wait") {
   lab t;

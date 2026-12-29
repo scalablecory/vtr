@@ -304,7 +304,7 @@ task<result<check_report>> checker<V, Job>::run_all()
 template <class V, check_job Job>
 task<result<check_report>> checker<V, Job>::run() {
   const layout& geo = v.l_;
-  if (bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
+  if (!v.mounted() || bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
     co_return std::unexpected(error::invalid_argument);
   if (fix && (v.ro_ || v.closing_))
     co_return std::unexpected(error::read_only);
@@ -387,8 +387,9 @@ task<result<check_report>> checker<V, Job>::run() {
     } else if (!marked(c)) {
       ++r.lost_clusters;
       if (fix) {
-        if (auto x = co_await v.fat_put(c, 0); !x)
-          co_return std::unexpected(x.error());
+        if (!v.fat_poke(c, 0, m))
+          if (auto x = co_await v.fat_put(c, 0); !x)
+            co_return std::unexpected(x.error());
         ++fixed.clusters_freed;
         ++r.free_clusters;
       }

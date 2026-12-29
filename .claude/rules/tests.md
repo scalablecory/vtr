@@ -411,10 +411,16 @@ Search this list before writing a fake, a run loop or an RNG:
   seed never comes from an address, a clock or a process number: its failure could not be
   run again. Seeds vary the dice, not the world: beside the search stands a list of worlds
   (how many servers, calls at once, what is dead and for how long, servers that disagree).
+- A call that waits for something which itself waits (a lookup on a machine that has no
+  address yet) has both longest waits written side by side, and one case, without dice, in
+  which the inner wait ends just before its own limit.
 - A model lists at its top what it leaves out, each with the test that has it. Its inputs
   include what the new code is for: a model of shared questions asks one name twice, and a
   server there is slower than the first wait. A plain older way to the same answer (the
-  resolver without sharing) is the best judge: run both on one world and compare.
+  resolver without sharing) is the best judge: run both on one world and compare. A model
+  that permits a loss when it is told also bounds how much ordinary input may be lost,
+  else refusing everything passes; and what one sender does all its life (its line end) is
+  drawn once for a world, not for each line.
 - "Nothing was lost" of such a search counts when it reports how often it was in each cell
   of its table of promises and events, with no cell at 0; events come in pairs, one after
   the other; after a failure the same object goes on in at least half of the runs; the

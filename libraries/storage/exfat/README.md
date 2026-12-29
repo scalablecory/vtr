@@ -225,15 +225,15 @@ be lost, torn or reordered):
       root's among them, that cannot be read: the other files are listed and read,
       `next()` counts what it passed over in `damaged`, and a name that is not found fails
       with `io`. `mount()` fails with `io` when a sector of the root is lost.
-    - *`repair_from_copies()`* takes the volume when it is not mounted, and looks first:
-      the main region cannot be used, and every file's clusters are marked in the bitmap.
-      It writes the main region from the backup, marked dirty, reads it back, and does the
-      rest as `repair()`. The backup is never written (3).
+    - *No repair writes the main region from the backup*: nothing on a disk without it
+      proves whose the disk is by now. `repair_from_copies()`, which mounts and repairs in
+      one call, refuses with `reads_copy` too. Copy the files off, then format. The backup
+      is never written either (3).
     - *Any repair* reads sector 0 again before its first write, and fails with `io` when
       the disk is not the one that was mounted.
     - A sector of the allocation bitmap that cannot be read is made anew from the entry
-      sets. Is that or the main region still bad after it was written, `repair()` fails
-      with `io`: everything can be read, and nothing else is written.
+      sets. Is it still bad after it was written, `repair()` fails with `io`: everything
+      can be read, and nothing else is written.
 
 A torn set cannot be made rarer at no cost: the checksum, the modify time and the lengths
 lie in 62 bytes of one sector and must change together. Writing a new copy of the set and
@@ -251,13 +251,14 @@ must finish before the volume is destroyed. An `exfat::file` is a plain value (f
 cluster, cluster count, lengths, the positions of its entry set): two handles writing one
 file, a handle kept across `remove` or `rename` of its file, or a directory handle kept
 while that directory grows, are not supported (the volume cannot see them). A handle or
-cursor of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one
-volume object it fits again). `open` with `write = false`, or of a file marked read-only,
-gives a handle whose writes and truncates fail with `read_only`. Nothing else is
-allocated, but coroutine frames come from the default pool (the deepest chain is a create
-in a growing directory: `open`, `create_entry`, `free_run`, `grow_dir`, `grow`, `extend`,
-`attach`, `fat_put`, `load`, `sector`, `victim`, `sync`, `write_back`, the device's
-awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
+cursor of an earlier mount is refused (`invalid_argument`; after 32,768 mounts of one
+volume object it fits again), and so is every call on a volume that is not mounted. `open`
+with `write = false`, or of a file marked read-only, gives a handle whose writes and
+truncates fail with `read_only`. Nothing else is allocated, but coroutine frames come from
+the default pool (the deepest chain is a create in a growing directory: `open`,
+`create_entry`, `free_run`, `grow_dir`, `grow`, `extend`, `to_chain`, `fat_put`, `load`,
+`sector`, `victim`, `sync`, `write_back`, the device's awaiter; `search`, `put_set` and
+`grow_dir` hold a 608-byte set each).
 
 ## Limits and frames
 
@@ -343,15 +344,17 @@ awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
   and the mount fails (`io`), as it does when the bitmap that the backup speaks of does
   not mark the volume's own clusters. What another system left alone passes:
   `mount_from_copies()` lists the old files, and those that it has written over give its
-  bytes, since exFAT has no checksum of a file's data. Nothing is written. Call
-  `repair_from_copies()` only for a disk that was this volume's to the last; the look at
-  the whole disk before the write refuses one whose bitmap or directories were written
-  over, and no other.
+  bytes, since exFAT has no checksum of a file's data. Nothing is written, and no repair
+  takes such a disk.
+- **A name behind a lost sector of a directory may be a deleted file's.** After
+  `mount_from_copies()` the sector that is gone may have held the directory's end, and
+  what stands behind an end is what was there before. `entry_info::may_be_deleted` says
+  so; the bytes of such a file can be another one's.
 - **A sector that cannot be read and has no copy is gone** (point 14), with what stood in
   it: a directory's, with the sets of every file there; a file's own data; the FAT's, of
   which exFAT has one, with the chains in it. The root directory's chain is in the first
-  sector of the FAT: without that one the volume does not mount (`io`), not even by
-  `mount_from_copies()`, which reads past a lost sector of the root itself. It is written
+  sector of the FAT: without that one the volume does not mount (`io`), and
+  `mount_from_copies()` gives the files of the root's first cluster. It is written
   when a file whose clusters do not follow each other grows, or the root does. On a drive
   whose sectors have 4096 bytes, and which reports blocks of 512, a cut write takes its
   seven neighbours too. The boot region has its copy there also: VolumeDirty is in sector
@@ -420,7 +423,10 @@ replacing an existing name, TRIM.
 - `exfat_unreadable_test` (5 cases): point 14. Cuts on a drive that cannot read what they
   tore, found by `sim::search`, and boot regions and bitmaps that stay bad.
 - `exfat_copies_test` (6 cases): point 14, what the backup must not do, and what is read
-  beside each lost sector of the root directory.
+  beside each lost sector of the root directory. `exfat_lost_test` (7 cases): the same for
+  the FAT, and with sector 0 lost too.
+- `exfat_unmounted_test` (3 cases): each call on a volume that is not mounted.
+  `exfat_stack_test` (1 case): a file ten times as long takes no more stack.
 - `exfat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `exfat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `exfat_repair_check_test`).

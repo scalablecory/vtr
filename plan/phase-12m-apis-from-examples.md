@@ -492,7 +492,9 @@ stack) go together.
       - "Without memory for a frame of its sender the program ends," breaks 2: wanted that
         the connection is closed, as over http (TSM-1).
       - "Several threads: a second server on the same port, in a thread of its own."
-        breaks 4: wanted `web::threads{4}`.
+        breaks 4: wanted `web::threads{4}`. Decision 0285 item 9 (proposed) designs it
+        otherwise, as a function beside `net::run` that starts the program once on each
+        core: phase 12r, batch 7.
       - What its author would miss first for a device at home, in this order (2026-12-26):
         a name in place of an address (0261's G, joined to `serve` in one line); a
         password, since `from_everywhere` lets everybody on the network in; a short way to
@@ -543,6 +545,16 @@ stack) go together.
         offset says its direction.
       - Holds 3: the count of questions, the time limit, the port and a resolver of one's
         own are options; a machine without an operating system takes the same line.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `dns-over-tls` ([guide](../libraries/net/dns-over-tls/USAGE.md)): new with decision
+      0284. Target example: examples/clinic.cpp, as it is.
+      - "Session resumption: each connection has a whole handshake" breaks 4: wanted the
+        ticket of the last connection, kept by `over_tls`, once `tls-connect` gives it out.
+      - Holds 1: private names are one line, with what an operator publishes.
+      - Holds 2: each reason why no server can be asked has a text of its own, which
+        `main` prints whatever was connecting.
+      - Holds 3: a server's own certificate, authorities, clock and port are options;
+        another stream takes `kept_connections` or `question_stream`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
       decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.
@@ -2676,28 +2688,32 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             another life before, a clone: `drive_bad_days_test` lives such days at random
             and holds that nothing that was safe is lost without a word. A volume that
             writes never reads from a copy, and one that reads from a copy never writes.
-        - [ ] The first block of an exFAT or FAT32 volume that is lost waits for a
-              person's `repair_from_copies()`, and a logger on exFAT stops there. Inside a
-              partition that a readable table names today the block has a witness of the
-              present: with it the block could be written unasked.
+        - [x] A card without the first block of its exFAT or FAT32 volume is read by the
+              copy (`open_from_copies()`) and never written: `repair_from_copies()`
+              refuses it, since nothing on a disk proves whose it is by now (decision 0245
+              item 20; `drive_copies_test`). The person copies the files off and formats.
+              The list marks what may be a deleted file, and gives the name that a cut
+              `keep()` was for; `any_drive` says when the other volume may have the
+              program's file too.
+        - The three open items that follow are not planned: this is not a recovery tool
+          (the lead, 2026-12-28, after the owner's "the purpose of this repo is not SD
+          card recovery").
         - [ ] No copy: the first block of FAT12 and FAT16, a sector of a directory or of a
               file, exFAT's only FAT, which holds the chain of its root. What was in it is
               lost, and is said. Also a sector of both FATs, or the first block and a
               sector of the first FAT together.
         - [ ] A disk of 4096-byte sectors under blocks of 512 loses eight blocks at a cut,
               and refuses to write a part of them: the table's second copy helps no more.
-        - [ ] `free_bytes()` over a FAT sector that cannot be read throws, though the
-              second FAT could tell the number.
         - [ ] A card that was cut, or whose drive was held open when it met the lost
               sector, is marked as in use, and then the second FAT is held to the weaker
               rule of a cut: a sector of it that is older than one cut could pass.
-        - [ ] Unoptimized GCC (`-O0`) nests tasks that end at once on the stack. exFAT's
-              `extend()` still awaits `attach()` for each new cluster, and FAT's repair
-              `fat_next()` for each of a chain (`length`, `reserve`, `proves`), until a
-              sector has to be read. `drive_bad_days_exfat_test` in the standalone build
-              ends with a stack of 4 MiB and not with 2. No image is built so. Wanted with
-              the repair: a test that compares the depth on two volumes, one ten times as
-              large.
+        - [x] `free_bytes()` over a FAT sector that cannot be read counts by the second
+              FAT after `mount_from_copies()`, and says `reads_copy` on another volume
+              that is only read (`fat_lost_directory_test`).
+        - [x] Without tail calls (GCC at `-O0`) the stack does not grow with a file's
+              length: the loops of `fat` and `exfat` start a task only for a sector that
+              is not in the cache (`fat_stack_test` and `exfat_stack_test` compare 90 and
+              900 clusters).
       - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
         know why a drive wants a file's name. The old wish, a drive that makes a mark of
         its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that
@@ -3124,30 +3140,25 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             reach, for `mount_from_copies()` too, as it was before (95 of 3,000 cuts).
             It passes over such a sector and says that names may be missing
             (`exfat_copies_test`).
-      - [ ] `fat`'s `mount_from_copies()` does not pass over a lost sector of a directory:
-            the files that stand behind it in that directory are out of reach (`io`).
-      - [ ] exFAT: with the FAT's first sector lost, which has the root's chain, nothing
-            of the volume can be read (8 of 3,000 cuts). A mount to save files could take
-            the root's first cluster and say that names may be missing.
-      - [ ] exFAT: with sector 0 and a sector of the bitmap both lost,
-            `repair_from_copies()` fails with `io` for ever: its look at the disk needs
-            the bitmap (1 of 3,000 cuts, two cuts in a row). The files can be read by
-            `mount_from_copies()`.
-      - [ ] The sentence of `io` ("see that it is still connected, and try again") names
-            no call that helps when a sector of exFAT's root is lost for good. The guide
-            and the README do.
+      - [x] `fat`'s `mount_from_copies()` passes over a lost sector of a directory too,
+            and says that names may be missing (`fat_lost_directory_test`).
+      - [x] exFAT: with the FAT's first sector lost, which has the root's chain,
+            `mount_from_copies()` gives the files of the root's first cluster and says
+            that names may be missing (`exfat_lost_test`).
+      - [x] exFAT: with sector 0 and a sector of the bitmap both lost, the files are read
+            by `mount_from_copies()`, and no repair takes the disk (`exfat_lost_test`).
+      - [x] The sentence of `io` names the calls that help when a sector is lost for good.
       - [ ] After a failed flush a device may show what it lost. A repair by another
             program, one that was started again meanwhile, or a program that keeps two
             copies in files, believes it: no cure is known (both guides, "When `sync`
             fails").
-      - [ ] `open()` on a `fat::volume` that never mounted says `not_found`: a program
-            that did not look at `mount()`'s answer believes that its file is gone.
-            Wanted: `invalid_argument`, as `sync()` says.
+      - [x] Every call on a `fat::volume` or an `exfat::volume` that is not mounted says
+            `invalid_argument` (`fat_unmounted_test`, `exfat_unmounted_test`).
 - [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
       copies, exFAT) over the finished disk of each other one and over a blank disk, whole
       and with a power cut at each write, and asks every reader: the new owner alone finds
       the disk, or after a cut at most one. It found an MBR over a FAT or exFAT volume.
-      - [ ] `sd` has no test with `exfat` or with a partition table.
+      - [x] `sd` is tested with `exfat` and with an MBR and a GPT (`sd_table_test`).
 - [x] `take_free_blocks`, which was copied in five cost examples, is one helper of
       `allocators`' testing headers (`free_blocks.hpp`): `block` does not depend on the pool.
 
@@ -3507,7 +3518,24 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                   finds the six blocks itself. The GPSDO HAT's firmware is 32 bytes longer
                   by it, in its board's constructor alone; the Pico's images 8 to 16 bytes
                   shorter.
-            - [ ] The ADC, SPI and the chip's own temperature sensor as parts of the list.
+            - [x] The ADC, SPI and the chip's own temperature sensor as parts of the list:
+                  `pico::adc<26>`, `pico::temperature` and `pico::spi<18, 19, 16, 17>`
+                  (`pico2_adc_test`, `rp2350_adc_test`, `pico2_spi_test`), and what a list
+                  must not say is refused by the compiler (`pico2_refused_1` to
+                  `pico2_refused_12`). `pico2_dimmer` is a knob and a lamp. Run on
+                  register models only.
+                  - [ ] An SD card on SPI is not supported. It would take the SPI mode in
+                        `sd` (its own commands and answers, CRC7 for the commands before
+                        CRC is off, tokens around a block); a select that stays low over
+                        several transactions, or transactions of 512 bytes and more, where
+                        `spi` has 64; ones on MOSI while the program reads, where the
+                        driver sends zeros (the byte to send belongs in `serial-bus`'s
+                        interface); and 74 clocks with the select high before the first
+                        command.
+                  - [ ] On the first board: how far the chip's temperature and a known
+                        voltage are off, and how long the first reading after `start()`
+                        is wrong. The header of `hal/rp2350`'s converter lists what the
+                        datasheet leaves open.
             - [x] Text over the USB cable that powers the board (decision 0280):
                   `pico::usb_text` in the list, over the new `usb-device` and a driver of
                   the RP2350's controller. The program never waits for a computer, who
@@ -3538,12 +3566,21 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                         - What it answers: whether text of a closed port is kept, the echo
                           before a terminal switches it off, `-hupcl`, the empty packet
                           that says who reads, a program that comes back within a second.
-                  - [ ] Second: what somebody types, `read_line(room)` and `read()`. Before
-                        it, the board finds out whether the port echoes, or its own words
-                        come back as commands: once per opening it sends one SOH (0x01)
-                        after the 100 ms, and when that returns it hears nothing until the
-                        port is closed, and says the `stty` line. Typed text before the
-                        first `read_line` is thrown away.
+                  - [x] Second: what somebody types, `text.read_line()` and `text.read()`
+                        (`usb_device::typing`, decision 0280 items 12 to 15). A line is a
+                        value of up to 80 characters, given whole or not at all. The board
+                        asks at each opening whether the port echoes, and once more when
+                        30 lines end within a second (`usb_device_typing_uses_test`,
+                        `usb_device_typing_random_test`, `pico2_typing_test`).
+                        `pico2_answers` is a program with it. Run on simulated hosts only.
+                        - [ ] An echo that another program switches on in an open port
+                              without an opening is noticed after up to about a hundred of
+                              the board's own lines, and one that adds no CR and takes
+                              over 30 ms never. Neither was seen on a real computer.
+                        - [ ] The other uses of the port, a file or a protocol of bytes,
+                              and typing on the serial wire of `text`: not built.
+                        - [ ] `usb-device`'s guide has no example of `typing` for who
+                              writes the part of another board.
                   - [ ] On the first board: the six questions in the README of
                         `platforms/rp2350-pico2`, "To try on the first board".
                   - [ ] The board does not see whether a cable is in (a Pico 2 has a pin

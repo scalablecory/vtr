@@ -3,6 +3,7 @@ functions (a TEST_CASE is one) and the rest, its file scope, and two versions ar
 piece by piece. Comments and indentation do not count."""
 import ast
 import collections
+import functools
 import os
 import re
 import sys
@@ -42,12 +43,14 @@ def squeeze(text):
 
 def split(path, text):
     """The Units of `text` (the file `path`'s), or None when it cannot be split: another
-    kind of file, or a Python file that does not parse."""
+    kind of file, or a Python file that does not parse. One text is split once for all who ask,
+    so nobody changes what this gives."""
     if path.endswith('.py'):
         return split_python(text)
     return split_c(text) if path.endswith(C_FAMILY) else None
 
 
+@functools.cache
 def split_python(text):
     try:
         module = ast.parse(text)
@@ -86,6 +89,7 @@ def strip_comments(text):
                        ' ' + '\n' * m.group(0).count('\n'), text)
 
 
+@functools.cache
 def split_c(text):
     text = strip_comments(text)
     lines = text.split('\n')

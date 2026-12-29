@@ -41,7 +41,7 @@ accepted").
       events routes are allowed), for A1 to A3 and B1's second item. It also settles the
       rule for a failing service: the proposal's is that a service whose `run` throws is
       logged and stops the program, unless it catches the failure itself. Landed as
-      decision 0284 (`design/decisions/0284-a-framework-for-applications.md`), proposed
+      decision 0286 (`design/decisions/0286-a-framework-for-applications.md`), proposed
       until the owner accepts it; each of the four records carries the amending entry.
 - [ ] 3. B1, what is wrong ("B1: fix what is wrong"), each with a test that fails today:
   - [x] One rule for bodies: a handler gets a body only through a parameter that asks for

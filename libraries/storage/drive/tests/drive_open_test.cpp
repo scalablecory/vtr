@@ -752,11 +752,11 @@ TEST_CASE("a partition whose first boot region is damaged is taken, and not free
   CHECK(run(r.in, r.on.holds(ours)).is(drive_error::first_block_lost));
   CHECK(r.append("1\n").is(drive_error::first_block_lost));
   CHECK(run(r.in, r.on.repair()).is(drive_error::first_block_lost));
+  CHECK(run(r.in, r.on.repair_from_copies()).is(drive_error::first_block_lost));
+  REQUIRE(run(r.in, r.on.open_from_copies()).ok());
+  CHECK(run(r.in, r.on.repair_from_copies()).is(drive_error::first_block_lost));
+  CHECK(!r.on.is_open());
   CHECK(one.bytes() == bytes);
-  REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
-  REQUIRE(r.append("1\n").ok());
-  CHECK(loaded(one, ours) == "1\n");
-  CHECK(one.bytes()[2048 * 512 + 110] == std::byte{1});
 
   bytes[2060 * 512 + 110] = std::byte{3}; // and in the second region
   card both(bytes);

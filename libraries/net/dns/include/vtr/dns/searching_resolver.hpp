@@ -88,6 +88,19 @@ public:
   [[nodiscard]] const search_list& search() const noexcept { return search_; }
   [[nodiscard]] const system_files_stats& files_stats() const noexcept { return files_stats_; }
 
+  // What this machine knows of `host` by itself (`localhost`, its hosts file), for who asks other
+  // servers than the machine's; null when a server would be asked. A short name is not completed.
+  // It does not wait: a hosts file that is new is read here to its end, 2 ms for one of 4 MB.
+  // Throws: std::bad_alloc, as `resolve`.
+  template <class Self>
+  [[nodiscard]] std::optional<result> known_here(this Self& self, const host_text& host,
+                                                 std::uint16_t type) {
+    self.look_again();
+    while (self.hosts_.loading() && self.load_on()) {
+    }
+    return self.searching_resolver::known_without_servers(host, type);
+  }
+
 protected:
   // Throws: io_failure (files_error::no_chance).
   template <random::entropy_source Chance>

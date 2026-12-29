@@ -72,6 +72,24 @@ def listed(root, preset):
     return json.loads(p.stdout)['tests']
 
 
+def outputs(root, preset, names, out=print, run=call, tests=listed):
+    """`usage.py output`: builds the tests `names` of `preset` and writes the expected output of
+    each from its program. Whether each is written; none is when one of them is no such test."""
+    of_name = {t['name']: t for t in tests(root, preset)}
+    found = {n: runs([of_name[n]], pathlib.Path(root)) for n in names if n in of_name}
+    wrong = [n for n in names if not found.get(n)]
+    if wrong:
+        out('usage: nothing written: on %s no test that compares an output with a file of the tree '
+            '(vtr_example\'s, NAME_runs) is: %s' % (preset, ', '.join(wrong)))
+        return False
+    labels = [l for n in names for l in properties(of_name[n]).get('LABELS', ())]
+    targets = sorted({l.partition(':')[2] for l in labels if l.startswith('build-target:')})
+    if targets and run([sys.executable, 'tools/check.py', 'build', '-p', preset,
+                        ','.join(targets)], root):
+        return False
+    return all([write_output(*r, out) for n in names for r in found[n]])
+
+
 def programs_of(it, examples):
     """{an expected output: the programs to build for it}, from the preset's CMake files (a
     cmake_tests interpreter)."""

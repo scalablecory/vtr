@@ -132,6 +132,50 @@ class Refresh(test_usage.Tree):
         self.assertFalse(self.refresh(builds=builds))
         self.assertEqual(self.calls[-1][3], 'linux-gcc')
 
+    def outputs(self, *names, fails=None):
+        """usage.py output over self.tests, each with the name of its file."""
+        for t in self.tests:
+            if '--' in t['command']:
+                t['name'] = Path(t['command'][t['command'].index('--') - 1]).stem + '_runs'
+
+        def run(command, cwd):
+            self.assertEqual(cwd, self.root)
+            self.calls.append(command[1:])
+            return int(command[2] == fails)
+        return refresh.outputs(self.root, 'a-preset', names, self.lines.append, run,
+                               lambda root, preset: self.tests if preset == 'a-preset' else [])
+
+    def test_output_writes_the_file_of_a_test_wherever_it_is(self):
+        self.write('site/c.out', 'two  spaces\nat ...\n')
+        self.tests.append({
+            'command': [sys.executable, RUN, str(self.root / 'site/c.out'), '--', sys.executable,
+                        '-c', 'print("two spaces \\nat 5")'],
+            'properties': [{'name': 'LABELS', 'value': ['long', 'build-target:c']}]})
+        self.example('a.out', 'print(1)', LABELS=['build-target:a', 'build-target:help'])
+        self.example('b.out', 'print(2)', LABELS=['build-target:b'])
+        self.assertTrue(self.outputs('c_runs', 'a_runs'))
+        self.assertEqual(self.calls, [['tools/check.py', 'build', '-p', 'a-preset', 'a,c,help']])
+        self.assertEqual((self.root / 'site/c.out').read_text(), 'two spaces \nat ...\n')
+        self.assertEqual(self.out('a.out'), '1\n')
+        self.assertFalse((self.d / 'examples/b.out').exists())  # not asked for
+
+    def test_output_writes_nothing_when_a_name_is_wrong_or_the_build_fails(self):
+        self.example('a.out', 'print(1)', LABELS=['build-target:a'])
+        self.tests.append({'name': 'a_test', 'command': ['/a_test']})
+        self.assertFalse(self.outputs('a_runs', 'a_test', 'gone'))
+        self.assertEqual(self.calls, [])
+        self.assertIn('on a-preset no test that compares', self.lines[0])
+        self.assertTrue(self.lines[0].endswith(': a_test, gone'))
+        self.assertFalse(self.outputs('a_runs', fails='build'))
+        self.assertFalse((self.d / 'examples/a.out').exists())
+
+    def test_output_goes_on_after_a_program_that_fails_and_says_so(self):
+        self.example('a.out', 'raise SystemExit(3)')
+        self.example('b.out', 'print(2)')
+        self.assertFalse(self.outputs('a_runs', 'b_runs'))
+        self.assertIn('usage: a.out: not written', self.lines)
+        self.assertEqual(self.out('b.out'), '2\n')
+
     def registered(self, *names):
         """A preset's interpreter whose tests compare a.out (`a`), b.out (`b`), another
         component's z.out (`z`) or nothing (`t`)."""

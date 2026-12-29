@@ -89,9 +89,9 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
-task<result<void>>
-volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache, mount_options o,
-                                             copy_reader by_copies, bool restores) {
+task<result<void>> volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache,
+                                                                mount_options o,
+                                                                copy_reader by_copies) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
   const io::block_geometry disk = dev.geometry();
@@ -99,6 +99,7 @@ volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache,
       reinterpret_cast<std::uintptr_t>(cache.data()) % disk.buffer_alignment)
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
+  ++mount_number_; // what root() gave before is no handle of this mount
   // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
   struct forget {
     D** device;
@@ -139,7 +140,7 @@ volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache,
         parsed->reserved <= detail::backup_boot_sector ||
         load_le16(*boot + 50) != detail::backup_boot_sector)
       co_return std::unexpected(error::io); // what is wrong is that sector 0 cannot be read
-    if (by_copies == nullptr && !restores)
+    if (by_copies == nullptr)               // whose disk is it by now?
       co_return std::unexpected(error::reads_copy);
     parsed->from_backup = met_copy_ = true;
   }
@@ -176,7 +177,9 @@ volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache,
   {
     // Without the first copy's mark it counts as dirty: a cut may have torn it as it was set.
     auto dirty = co_await dirty_flag();
-    if (!dirty && dirty.error() != error::reads_copy)
+    // With both lost, who saves files gets those that need nothing of it.
+    if (!dirty && dirty.error() != error::reads_copy &&
+        (by_copies == nullptr || dirty.error() != error::io))
       co_return std::unexpected(dirty.error());
     was_dirty_ = !dirty || *dirty || met_copy_;
   }
@@ -401,7 +404,7 @@ task<result<void>> volume<D, CacheSectors, Letters>::remove(std::string_view pat
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
 task<result<void>> volume<D, CacheSectors, Letters>::next(dir_cursor& c, entry_info& out) {
-  if (c.mount != mount_number_)
+  if (dev_ == nullptr || c.mount != mount_number_)
     co_return std::unexpected(error::invalid_argument);
   if (c.of_file)
     co_return std::unexpected(error::not_dir);
@@ -411,7 +414,7 @@ task<result<void>> volume<D, CacheSectors, Letters>::next(dir_cursor& c, entry_i
     kind mk = kind::dir;
     switch (scan_step(c, s, m, mk)) {
     case step::miss:
-      if (auto r = co_await load(m, mk); !r)
+      if (auto r = co_await load_or_pass(c, s, m, mk); !r)
         co_return std::unexpected(r.error());
       continue;
     case step::corrupt:
@@ -420,6 +423,7 @@ task<result<void>> volume<D, CacheSectors, Letters>::next(dir_cursor& c, entry_i
       if (is_dot(s.e.sname))
         continue;
       put_name(s, out);
+      out.may_be_deleted = c.may_be_deleted;
       co_return result<void>{};
     default:
       co_return std::unexpected(error::not_found);

@@ -8,7 +8,9 @@ unlicensed (decision 0001).
 
 - Fixed: a card whose first block cannot be read was the device's failure in every call.
   It is `drive::error::first_block_lost`, whose text names the calls that help. New:
-  `open_from_copies()`, `repair_from_copies()` and `reads_copy()`.
+  `open_from_copies()`, `repair_from_copies()` and `reads_copy()`. The first one gives
+  `any_opened`, whose `other_may_have_ours` says that a damaged volume of the other kind
+  may have the program's file too.
   Usage guide unchanged: what they are for is in `drive`'s.
 - New: `erase_and_format(how, look)`, `partition_to_erase()` and `erase_partition(shown)`,
   as `drive` has them, and what `erase_and_format()` takes is decided as there (decision

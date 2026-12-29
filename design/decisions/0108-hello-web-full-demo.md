@@ -155,7 +155,7 @@ as an option, chosen.
 
 ### (b) Time from NTP
 
-Amended by decision 0284 item 7: `wall_clock`, `wall_time`, `time_quality` and the
+Amended by decision 0286 item 7: `wall_clock`, `wall_time`, `time_quality` and the
 service-status types move to `ntp::`, the time pages to `platforms/web-host/`, and `web`
 keeps only the `date_source` concept. The items below describe the clock as it stood in
 `web`.
@@ -289,7 +289,7 @@ keeps only the `date_source` concept. The items below describe the clock as it s
   level. Sinks are the host's choice: the serial console and the display on the images,
   stderr on Linux, a recording sink in the twin. Without it the host keeps today's
   direct prints and links no `log` code. The ready line and boot timing stay direct
-  prints either way: tests read them. (Amended by decision 0284 item 8: the option and
+  prints either way: tests read them. (Amended by decision 0286 item 8: the option and
   the application's logging move to `vtr::app` as `app::event_log`.)
 - **26. The display, portable part**: libraries/media/text-grid (`vtr::text-grid`),
   freestanding, depending on `log` for its sink header only: a `framebuffer_view` (base,
@@ -500,8 +500,8 @@ keeps only the `date_source` concept. The items below describe the clock as it s
     (`hello_web_twin` "as on the Linux host, right after a first step from no time"), and
     on the hosts: `hello_web_linux` and `hello_web_qemu` bound `offset_s` by the same 2 s
     as the time.
-- **A6. The clock moves to `ntp`, and the app names to `vtr::app` (decision 0284).**
-  Item 7 of decision 0284 amends items 8 to 12: `web::wall_clock`, `web::wall_time` and
+- **A6. The clock moves to `ntp`, and the app names to `vtr::app` (decision 0286).**
+  Item 7 of decision 0286 amends items 8 to 12: `web::wall_clock`, `web::wall_time` and
   `web::time_quality` become `ntp::wall_clock`, `ntp::wall_time` and
   `ntp::time_quality`; `web::time_status`, `web::time_source` and
   `web::replaced_time_source` become `ntp::service_status` and its parts; `time_page.hpp`

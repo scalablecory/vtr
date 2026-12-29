@@ -2968,28 +2968,90 @@ Done:
 
 ## N. Other tools
 
-- [ ] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
+- [ ] **N179.** `footprint.py table PLATFORM --check` says when a README's size table is
+  not that of the programs built, and `campaign.py` prints the machine's load with its
+  inputs a second: a fuzz target that gave 216 inputs in 60 s gave 11,323 in 20 s on
+  another day, and nothing said why. (From the self-review of typing to a Pico 2,
+  2026-12-28.)
+- [ ] **N180.** Two findings of a worker about the gate (2026-12-28).
+  - [x] The lint step keeps to `CMAKE_BUILD_PARALLEL_LEVEL`: it ran one clang-tidy for
+    each processor, 32 here beside a limit of 3. `VTR_TIDY_JOBS` still wins. With a limit
+    of 3 a long lint takes longer, and `precheck` reads fewer sources in its 20 s and
+    names the others. (Tools batch 28, 2026-12-28.)
+  - [x] `check.py warm` says under each preset how many of its build steps were of other
+    components, whose, and why. Most of what a worker saw was a fault: ninja's
+    `vtr/NAME/all` holds the tests, benchmarks and examples of every component that CMake
+    first met below NAME (`vtr/network/all` has `vtr/net-linux/all`), and the first build
+    of a gate built them all. It builds the component's own now. (Tools batch 28.)
+  - [ ] `mutate.py` compiles its mutants four at a time whatever the limit is
+    (`tools/mutate/compile.py`, `JOBS`), and `tools/ci/unit_tests.py` runs up to its own
+    number of tests.
+- [ ] **N181.** Found while building tools batch 28 (2026-12-28).
+  - [ ] `mutate.py --check-spec` refuses a right `filter` when a test's cases are in a
+    header that it includes and its `.cpp` has one of its own: `test_problems`
+    (`tools/mutate/spec.py`) reads the `.cpp` alone. Seen with a case added to
+    `wide_text32_test.cpp`, whose others are in `wide_text_tests.hpp` under a macro's
+    name. Without one in the `.cpp` such a filter is not checked at all.
+  - [ ] Of two entries that are the same word for word, only the last gets the verdict of
+    a run (`wanted` in `last_verdicts`, `tools/mutate/unproven.py`): the gate then says
+    that the other never ran. `--check-spec` could refuse the second. (By reading.)
+- [ ] **N182.** One command for a finished feature's tests, ten minutes at most, three of
+  them mutations (the owner, 2026-12-28; `plan/rules.md`). Being designed under the claim
+  "a finished feature's tests in ten minutes".
+  - [ ] It tries more seeds of the twins that a batch touched, about 20 s: 600 seeds of
+    one twin found the only fault that needed a run at the end, where its own 20 had
+    passed on three compilers. (From the DNS over TLS self-review, 2026-12-28.)
+  - [ ] `check.py lint` without files, on a clean tree with commits ahead of main, lints
+    what the branch changed, or fails and names `--changed`. (The same self-review.)
+  - [ ] A chain of checks in one job stops when one of them is killed: after a gate that
+    the lead had stopped, the next one started. (From the damaged cards' self-review,
+    2026-12-28.)
+- [x] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
   prints the others shortest first, each with its price. Its first full runs took 228 s in
   four gates and found nothing; a line of what it had not run named the test that failed
   an hour later, and nobody read it. (N176 to N178: from the self-review of a vault and
-  the passwords of users, 2026-12-28.)
+  the passwords of users, 2026-12-28.) `tools/users_run.py`: 150 s of likely time for all
+  lists together, ended after 240 s. A fault planted in `net-windows` that only
+  `web_server_system_test` shows failed the gate, whose last line names the test; the 23
+  tests took 26 s there with their build. (Tools batch 28, 2026-12-28.)
+  - [ ] A list on a preset that is not configured here has no price, so it is named and
+    not run: the images' presets in a worktree that never built one.
+  - [ ] A program that may ask a name server is run only when it stands in the list of
+    those that were read (`ASK_NOBODY`): a new one is named and not run.
 - [ ] **N177.** `check.py test` and the gate say when a test's time on linux-gcc, times
   what the standalone build takes for others, is over its limit: `crypto_vault_runs` took
   14 s there and ran out of 60 s in the closing gate.
+  - [x] A `[note]` of both names such tests, with their time and limit
+    (`tools/standalone_late.py`; tools batch 28, 2026-12-28). The factor, 5, is measured
+    over the 728 tests with recorded times: it names 17 of them, one of the two that ran
+    out of their time, and 13 that never took half of it. A test whose own time in a
+    standalone build is recorded in a checkout here is judged by that.
+  - [ ] The other of the two is not named: `dwc2_root_watch_test` took 18.5 s of 120 on
+    linux-gcc, and over 6 times as long there. A factor of 7 names both, and 35 others.
+    Claude's reading, with its author's: give the two a smaller size or a `TIMEOUT`; if
+    the note has named nothing useful by the next upkeep pass, take it out.
 - [ ] **N178.** `tools/usage` lists the `co_await`s of a guide's example, each with the
   names that are read before it and used after it. The verdict is a person's.
-- [ ] **N175.** `check.py test NAME --stack 256K`: runs a test's program with a small
-  stack, which shows tasks that nest at `-O0` and `-Og` (`drive_bad_days_exfat_test` still
-  crashes so on linux-gcc). And a command that writes a `*_runs` test's `.out` file from
-  the program, where `usage.py refresh` does not: edits by hand lost a space. (From the
-  self-review of a thousand bad days for a drive, 2026-12-28.)
-- [ ] **N173.** `tools/plant.py precheck COMPONENT`: plants the four faults that
+- [x] **N175.** `check.py test NAME --stack 256K` runs a test's program with a small
+  stack, which shows tasks that nest at `-O0` and `-Og`, and `usage.py output NAME_runs`
+  writes the `.out` file of a test by its name, where `usage.py refresh` takes a whole
+  component: edits by hand lost a space. (From the self-review of a thousand bad days for
+  a drive, 2026-12-28; tools batch 28, 2026-12-28.)
+  - [ ] `drive_bad_days_exfat_test` on linux-gcc ends with SIGSEGV at 256K and passes at
+    512K; on linux-clang it passes at 256K. What nests there is not looked at (`drive`'s).
+- [x] **N173.** `tools/plant.py precheck COMPONENT`: plants the four faults that
   `.claude/rules/tools.md` asks for one at a time, each with the text that must appear,
   runs `precheck`, puts the files back, and prints `[found]`, `[not found]` or `[wrong
   plant]` when something else failed. Two of four plants by hand were wrong. (From the
-  self-review of tools batch 27, 2026-12-28.)
-- [ ] **N172.** `mutate.py --since origin/main --near-hunks 5 --list` took 105 s, most of
-  it for reading the CMake files of 14 presets. (Tools batch 27, 2026-12-28.)
+  self-review of tools batch 27, 2026-12-28.) On `i2s` it finds the four in 79 s; what a
+  component has nothing for is named `[skip]`. (Tools batch 28, 2026-12-28.)
+- [x] **N172.** `mutate.py --since origin/main --near-hunks 5 --list` took 105 s, most of
+  it for reading the CMake files of 14 presets. (Tools batch 27, 2026-12-28.) It takes
+  12 s, and 22 s when a CMake file changed (at a load of 5; tools batch 28, 2026-12-28).
+  The CMake files were 11 s of it: `tools/cmake_kept.py` keeps what was read with every
+  question that it asked of the machine, and asks them all again before each use. The
+  rest was the same answers worked out for each of 1600 entries, and one `git diff` a
+  file.
 - [ ] **N171.** A tool that counts an image's calls of a runtime function for each
   request, by return address and size: `memcpy`, `memset` and `memcmp` first. 12k's item 3
   needed it, and wrote it by hand: a runtime that counts into a hash table, which QEMU's
@@ -3016,10 +3078,15 @@ Done:
     at the gate: a `CMakeLists.txt` was edited while they ran, so no proof was kept, and
     ten later runs pushed the file of their verdicts out. Such a run is kept now, and
     counted in a note (tools batch 27, 2026-12-28).
-  - [ ] `check.py test NAME -p A,B` runs the presets side by side. Not two calls at once:
-    a test with a `RESOURCE_LOCK`, or labelled `quiet`, runs alone within one preset only
-    (`tools/test_jobs.py`), so the presets need a lock between them, held shared by the
-    builds and the other tests and alone by these. (Left out of tools batch 27.)
+  - [x] `check.py test NAME -p A,B` runs two presets at a time (`tools/preset_runs.py`;
+    tools batch 28, 2026-12-28). They share the jobs of one, so a test with a
+    `RESOURCE_LOCK`, or labelled `quiet`, runs alone over both, builds included: a planted
+    pair never met in 50 rounds, while ordinary tests did. An edited `fat_torn_test` on
+    linux-gcc and linux-clang took 32 s and not 63 (3 jobs, load about 12).
+  - [ ] Nothing is gained where the work fills the jobs already: `json`'s 41 short tests
+    took 16 to 17 s on both presets, side by side or in turn (3 jobs). With 7 jobs
+    or fewer a build of over 3 steps for each job of half of them (over 3 with 3 jobs)
+    takes them all, so two such builds go one after the other.
   - [x] `check_release.py` given a component's name refuses with `check.py precheck NAME`
     (tools batch 27, 2026-12-28).
 - [ ] **N169.** A check that notices LLVM #230940, where Clang for Windows loses a value
@@ -3445,13 +3512,19 @@ Done:
   - [x] A shorter gate for a component of which only examples and guides changed: lint,
     release, and the changed examples on linux-asan (`--only
     lint,release,careless,examples`, `tools/gate_examples.py`; 40 s for one of `arena`).
-- [ ] **N174.** Frame budgets that no build checks. 20 `*frames*.json` files hold budgets
-  for hosted builds without async frames (`GNU-Debug`, `Clang-RelWithDebInfo`), beside
-  those with `-async`; every hosted preset that runs these tests has `VTR_ASYNC_FRAMES`
-  on, so nothing reads the first ones. Copied ones in `drive` were up to ten times too
-  wide, and no check said so. Either one build with the option off checks them all (two
-  builds of `drive`'s two tests gave its numbers), or the keys go from every file. (A
-  thousand bad days for a drive, 2026-12-28.)
+- [x] **N174.** Frame budgets that no build checks are gone, and `frames.py check` fails
+  on new ones (tools batch 28, 2026-12-28). 20 `*frames*.json` files held budgets for
+  hosted builds without async frames (`GNU-Debug`, `Clang-RelWithDebInfo`), beside those
+  with `-async`; every hosted preset that runs these tests has `VTR_ASYNC_FRAMES` on, so
+  nothing read the first ones. Copied ones in `drive` were up to ten times too wide, and
+  no check said so. (A thousand bad days for a drive, 2026-12-28.)
+  - [x] `coro`'s stay: `coro_off_frames` reads them, which the spec's `without_async`
+    says. A build with the option off now skips the other 19 specs' tests (exit 77): only
+    somebody who configures one by hand, with the compiler and build type of a preset, ran
+    them.
+  - [x] The other way, a build with the option off that checks them all, was not taken:
+    it is the same code without the option's members, so what grows there grows in the
+    budgets that are read, and each gate of 14 components would build its tests twice.
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
   - [x] `footprint.py diff OLD NEW --symbols --part NAME=REGEX` says what one saved image

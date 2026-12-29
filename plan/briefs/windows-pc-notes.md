@@ -20,6 +20,38 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Ten minutes for a finished feature's tests** (the owner, 2026-12-28; `plan/rules.md`):
+  mutations 3 of them, the long suites for the owner and for milestones. The command for
+  it is being designed here; a question for you stands under its claim.
+- **DNS over TLS, and EDNS(0)** (2026-12-28, 11d, decision 0284): `dns::over_tls` wraps a
+  network, and every call that takes a name then asks in private or fails and says why; it
+  never falls back. Over UDP the finished resolvers now offer 1,232 bytes, so a question
+  has an OPT record and a server that drops such questions costs 2 s for each new name.
+  An answer may have 16 CNAME links, not 8, and a longer chain or a loop is a server's
+  failure: 98 bytes in `hello_web`. `net::machine::wait_for_way` is new: a machine can
+  take 40 s to its address, longer than a lookup waits. hello-web is unchanged.
+- **Files off a damaged card, and no more than that** (2026-12-28, 0241 item 10, 0245 item
+  20): a volume with an unreadable block still gives its other files, and says which it
+  cannot. `repair_from_copies()` now refuses a disk whose first block is lost and writes
+  nothing, since another system can have formatted it: copy the files off, then format.
+  The owner: "the purpose of this repo is not SD card recovery", so 12m's three open items
+  on damaged media are not planned. `fat`'s base program has 1,680 bytes more.
+- **The benchmark suite is planned** (2026-12-28, phase 12r in M6, decision 0285
+  proposed): a load tool, and one REST application on vtr, Tokio and ASP.NET Core. Nothing
+  is built. Two questions for you stand under its claim.
+- **This PC works on 4 threads** (the owner, 2026-12-28, while things are developed here):
+  our rounds take longer. The suite itself has no such limit.
+- **Tools batch 28** (2026-12-28):
+  - A gate runs the cheap tests of the components that use the changed one, four minutes
+    at most, and says which it left out. Its lint keeps to `CMAKE_BUILD_PARALLEL_LEVEL`.
+  - `check.py test NAME -p A,B` runs two presets side by side; `--stack 256K` runs a
+    program with a small stack; `usage.py output NAME_runs` writes its `.out` file;
+    `plant.py precheck COMPONENT` tries whether a check sees planted faults.
+  - `frames.py check` fails on a budget that no build reads. Those of `http` and `dhcp`
+    were taken out with the others; `frames.py drop-unread SPEC` does it for a new one.
+- **Typing to a Pico 2** (2026-12-28, decision 0280 items 12 to 15): `text.read_line()` on
+  the USB cable, and `pico::adc`, `pico::temperature` and `pico::spi`. `spi/immediate.hpp`
+  has `rate()` in addition. Nothing in your claims.
 - **A test of yours changed** (2026-12-28): `console_stall_demo.cpp` counted a write of 20
   ms as a stuck console, which a busy host does to it too. It now asks that all its writes
   come back in 7 s (`plan/upkeep.md`, "Slow and load-sensitive tests"). It failed twice in
@@ -35,8 +67,6 @@ Since a596484f9:
     still finds all. `find_services` says whom it left out. `hello_web` has 32 bytes more.
   - **A drive after a cut** (0241 item 11, 0245 item 20): `mount_from_copies()`,
     `repair_from_copies()`, `take_unsafe()`. A volume that writes never reads from a copy.
-    Soon `repair_from_copies()` refuses a disk whose first block is lost: it can write
-    over a disk that another system has formatted since.
   - **The passwords of a server's users** (0282): `crypto::keep_password` and
     `check_password`, and the library `passwords`. On Windows the folder of a server's key
     keeps an empty hidden `.vtr-secrets-lock`: a test that counts the files there sees one

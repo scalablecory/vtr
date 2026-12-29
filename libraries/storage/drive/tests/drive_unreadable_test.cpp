@@ -37,17 +37,12 @@ void first_sector_is_lost(std::vector<std::byte> bytes, std::size_t first) {
   CHECK(r.load(ours) == "1\n");
   CHECK(r.append(ours, "2\n").is(kit::error::read_only));
   CHECK(r.on.reads_copy());
+  CHECK(r.load(large) == long_text());
   REQUIRE(run(r.in, r.on.close()).ok());
+  CHECK(run(r.in, r.on.repair_from_copies()).is(drive_error::first_block_lost));
+  CHECK(!r.on.is_open());
   CHECK_EQ(r.in.changes(), 0u);
   CHECK(card.is_lost(first));
-  REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
-  CHECK(!r.on.is_open());
-  REQUIRE(r.append(ours, "2\n").ok());
-  CHECK(!r.on.reads_copy());
-  CHECK(!card.is_lost(first));
-  CHECK(r.load(ours) == "1\n2\n");
-  CHECK(r.load(large) == long_text());
-  CHECK_EQ(faults_of(card.one, first), 0u);
 }
 
 // The sectors that the card can do without, since their bytes stand in a second place or can be
@@ -58,10 +53,10 @@ std::vector<std::size_t> spare_sectors() {
   REQUIRE(v.mount(true));
   const auto& on = v.vol.geometry();
 #if defined(DRIVE_TESTS_EXFAT)
-  return {0, 3, 11, table_sector(), static_cast<std::size_t>(on.cluster_sector(2)) + 1};
+  return {table_sector(), static_cast<std::size_t>(on.cluster_sector(2)) + 1};
 #else
   const std::size_t first = on.reserved, second = first + on.fat_sectors;
-  return {0, on.fsinfo_sector, first, first + 1, first + 7, second, second + 1, second + 7};
+  return {on.fsinfo_sector, first, first + 1, first + 7, second, second + 1, second + 7};
 #endif
 }
 
@@ -74,8 +69,7 @@ void goes_bad_in_use(std::size_t bad) {
   REQUIRE(r.append(large, "and one more\n").ok());
   REQUIRE(r.append(ours, std::string(3000, 'x')).ok());
   REQUIRE(run(r.in, r.on.close()).ok());
-  const bool by_name = kit::is_exfat ? bad < 12 : bad == 0;
-  REQUIRE(run(r.in, by_name ? r.on.repair_from_copies() : r.on.repair()).ok());
+  REQUIRE(run(r.in, r.on.repair()).ok());
   CHECK(!card.is_lost(bad));
   CHECK(r.load(large) == long_text() + "and one more\n");
   CHECK(r.load(ours) == "1\n" + std::string(3000, 'x'));
@@ -84,7 +78,7 @@ void goes_bad_in_use(std::size_t bad) {
 
 } // namespace
 
-TEST_CASE("a card whose first sector is lost is read and repaired, each only by that name") {
+TEST_CASE("a card whose first sector is lost is read by that name, and nothing writes to it") {
   first_sector_is_lost<slot>(made(), 0);
   first_sector_is_lost<counting_slot>(made(), 0);
 }
@@ -116,12 +110,10 @@ TEST_CASE("a sector that is lost while the drive is open, and has a copy, costs 
 // The way back to a card that takes changes leads through the repair, also while the drive is open.
 TEST_CASE("a drive that is open by its copies is mended, and stays open for writing") {
   worn card(made(0, false));
-  card.lose(0);
+  card.lose(table_sector());
   user<counting_slot> r(card.one);
-  CHECK(run(r.in, r.on.open()).is(drive_error::first_block_lost));
   REQUIRE(run(r.in, r.on.open_from_copies()).ok());
   CHECK(r.on.is_open());
-  CHECK(r.on.reads_copy());
   CHECK(r.on.only_reads());
   CHECK(r.load(large) == long_text());
   CHECK(r.append(ours, "1\n").is(kit::error::read_only));
@@ -129,7 +121,7 @@ TEST_CASE("a drive that is open by its copies is mended, and stays open for writ
   REQUIRE(run(r.in, r.on.repair_from_copies()).ok());
   CHECK(r.on.is_open());
   CHECK(!r.on.only_reads());
-  CHECK(!r.on.reads_copy());
+  CHECK(!card.is_lost(table_sector()));
   CHECK(r.append(ours, "1\n").ok());
   REQUIRE(run(r.in, r.on.close()).ok());
   CHECK_EQ(faults_of(card.one), 0u);
@@ -345,8 +337,6 @@ TEST_CASE("refused: an old exFAT's copy that speaks for the FAT32 which is there
 // the sector: also while that one is repaired.
 TEST_CASE("a repair that lost its card writes nothing to the one that is there now") {
   for (const std::size_t bad : spare_sectors()) {
-    if (bad == 0) // the look before the repair reads it, and then the repair is of the next card
-      continue;
     worn mine(made());
     card theirs(made());
     const auto before = theirs.bytes();

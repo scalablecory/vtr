@@ -233,6 +233,10 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [x] `test_careless.test_results_come_as_they_are_ready` waits for `c`'s result, no longer
+      for the file that `c` touches (2026-12-28), and
+      `test_what_still_runs_at_the_end_is_ended` until the new program's environment
+      stands in `/proc`. Each had failed once on a busy machine; ten runs of both green.
 - [x] `console_stall_qemu` no longer takes a busy host for a stuck console (2026-12-28).
       It failed twice in two runs on the Windows PC at load 20 to 30: it called each write
       of 20 ms or more a wait, and the host had stopped the image for up to 97 ms, 47 and
@@ -263,7 +267,10 @@ change 2), each under a line naming its old parent.
       four parts), `drive_files_test`, `drive_erase_test_4`, `drive_guests_exfat_test` and
       `drive_step_test_1` 72 to 162 s. Not compared with an earlier run. On 2026-12-28
       also `drive_flush_exfat_test`, `drive_copies_test` and `drive_copies_exfat_test`, 65
-      s each, and `fat_exfat_format_test` 64 s on linux-clang.
+      s each, and `fat_exfat_format_test` 64 s on linux-clang. That evening on 4 threads,
+      shared with other work, also on linux-gcc: `drive_flush_exfat_test` 88 s,
+      `drive_flush_test` 68 s, `drive_bad_days_test` 63 s. Wanted: fewer cuts that try the
+      same state again, or a split, before any more tests there.
 - [ ] `m1_kernel_zcu102_idle` takes 61 s (2026-12-25, in `aarch64-kernel`'s gate on the
       Windows PC; 62.25 s on 2026-12-23 and 61.47 s on 2026-12-24). It counts the timer
       wakeups between two of the image's counter dumps, which are 30 s apart. Dumps 15 s

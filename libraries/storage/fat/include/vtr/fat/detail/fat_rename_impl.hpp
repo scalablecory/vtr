@@ -32,6 +32,8 @@ task<result<void>> volume<D, CacheSectors, Letters>::locate(std::string_view pat
                                                             wanted& what, entry_record& out) {
   dir = root();
   what.name = {};
+  if (dev_ == nullptr) // the cache may still have what an earlier mount read
+    co_return std::unexpected(error::invalid_argument);
   for (std::size_t at = 0;;) {
     at = path.find_first_not_of('/', at);
     if (at == std::string_view::npos)

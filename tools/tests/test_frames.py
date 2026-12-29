@@ -1,7 +1,9 @@
 """tools/frames/frames.py: DWARF structure parsing, frame selection and budget checks, on
 dwarfdump text written here (no compiler or binary needed)."""
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -226,13 +228,46 @@ class CommandLine(unittest.TestCase):
         return rc, out.getvalue()
 
     def test_an_async_binary_is_checked_against_the_async_budgets(self):
-        spec = {'pattern': '.', 'budgets': {'gcc': {'f': 100}, 'gcc-async': {'f': 600}}}
+        spec = {'pattern': '.', 'without_async': 'a_test',
+                'budgets': {'gcc': {'f': 100}, 'gcc-async': {'f': 600}}}
         rc, out = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=500)}, spec,
                                 asynced={'BIN'})
         self.assertEqual(rc, 0)
         self.assertIn('frames gcc-async:', out)
         rc, _ = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=500)}, spec)
         self.assertEqual(rc, 1)
+
+    def test_budgets_that_no_test_reads_fail_the_check_until_they_are_dropped(self):
+        both = {'gcc': {'f': 9999}, 'gcc-async': {'f': 600}, 'clang-async': {'f': 1}}
+        spec = {'why': 'é', 'pattern': '.', 'budgets': both}
+        for asynced in ({'BIN'}, ()):
+            rc, out = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=500)}, spec,
+                                    asynced=asynced)
+            self.assertEqual(rc, 1)
+            self.assertRegex(out, r'^\[FAIL\] \S+: no test reads its budgets for gcc: .* '
+                                  r'tools/frames/frames.py drop-unread \S+\n$')
+        with tempfile.TemporaryDirectory() as d:
+            path, kept = Path(d, 'a.json'), Path(d, 'b.json')
+            path.write_text(json.dumps(spec, indent=1, ensure_ascii=False) + '\n')
+            kept.write_text(json.dumps({**spec, 'without_async': 'a_test'}))
+            before = kept.read_text()
+            rc, out = self.run_main(['drop-unread', str(path), str(kept)], {})
+            self.assertEqual((rc, out), (0, '%s: gcc dropped\n%s: nothing dropped\n' % (
+                path, kept)))
+            del both['gcc']
+            self.assertEqual(path.read_text(),
+                             json.dumps(spec, indent=1, ensure_ascii=False) + '\n')
+            self.assertEqual(kept.read_text(), before)
+        self.assertEqual(self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=500)},
+                                       spec, asynced={'BIN'})[0], 0)
+
+    def test_a_build_without_the_option_is_skipped_where_only_the_others_have_budgets(self):
+        spec = {'pattern': '.', 'budgets': {'gcc-async': {'f': 600}}}
+        rc, out = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=500)}, spec)
+        self.assertEqual(rc, 77)
+        self.assertRegex(out, '^SKIPPED: this build has VTR_ASYNC_FRAMES off, and ')
+        self.assertEqual(self.run_main(['check', 'SPEC', 'BIN', 'clang'], {'BIN': sized(f=500)},
+                                       spec)[0], 2)
 
     def test_an_async_binary_without_async_budgets_is_a_usage_error(self):
         rc, _ = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=50)},
@@ -414,7 +449,10 @@ class Subcommands(unittest.TestCase):
             self.assertEqual(rc, 0)
             said = Path(path).read_text()
             self.assertEqual(json.loads(said)['budgets'],
-                             {'k': {}, 'k-async': {'ns::caller': 0x240}})
+                             {'k-async': {'ns::caller': 0x240}})  # nobody reads k's now
+            # Nor are they written from a binary without the option.
+            self.assertEqual(self.run_main(['budget', path, 'BIN', 'k'], TREE)[0], 2)
+            self.assertEqual(Path(path).read_text(), said)
             for key in ('k-async', 'new-async'):  # the ending comes from the binary alone
                 rc, _ = self.run_main(['budget', path, 'BIN', key], TREE + [header])
                 self.assertEqual((rc, Path(path).read_text()), (2, said))

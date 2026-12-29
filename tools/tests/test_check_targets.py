@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -225,6 +226,26 @@ class GateBinary(unittest.TestCase):
     def test_a_command_naming_nothing_of_the_component_is_not_its_test(self):
         props = {'LABELS': ['build-target:other']}
         self.assertIsNone(check.gate_binary(['/usr/bin/python3', 'x.py'], props, self.PREFIX))
+
+
+class NothingBuilt(unittest.TestCase):
+    """What a gate builds first of a component whose programs ctest does not know yet."""
+
+    def first(self, targets):
+        test = {'name': 'a_test', 'properties': [
+            {'name': 'WORKING_DIRECTORY', 'value': os.path.join(check.ROOT, 'build/p/vtr/a')}]}
+        listed = subprocess.CompletedProcess([], 0, json.dumps({'tests': [test]}), '')
+        with patch.object(check.subprocess, 'run', return_value=listed), \
+                patch.object(check, 'component_dir', return_value=None), \
+                patch.object(check, 'ctest_file_commands', return_value={}), \
+                patch.object(check.gate_reach, 'of_directory', return_value=targets), \
+                patch.object(check, 'build', return_value=False) as build:
+            self.assertEqual(check.component_tests('p', 'a'), ([], False))
+        return build.call_args.args
+
+    def test_its_own_targets_and_not_those_of_the_components_below_it(self):
+        self.assertEqual(self.first(['vtr/a/a_test']), ('p', ['vtr/a/a_test']))
+        self.assertEqual(self.first([]), ('p', ['vtr/a/all']))  # ninja does not tell
 
 
 class GateSeveral(gate_fakes.Alone):

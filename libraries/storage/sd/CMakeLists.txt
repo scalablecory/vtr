@@ -10,6 +10,8 @@ vtr_test(NAME sd_test SOURCES tests/sd_test.cpp tests/sd_high_speed_test.cpp
   tests/sd_exchange_test.cpp DEPS sd executor pools simulation block)
 vtr_test(NAME sd_volume_test SOURCES tests/sd_volume_test.cpp
   DEPS sd executor pools simulation block fat)
+vtr_test(NAME sd_table_test SOURCES tests/sd_table_test.cpp
+  DEPS sd executor pools simulation block fat exfat partition)
 vtr_test(NAME sd_refused_test SOURCES tests/sd_refused_test.cpp
   DEPS sd executor pools simulation allocators)
 if(TARGET sd_refused_test)

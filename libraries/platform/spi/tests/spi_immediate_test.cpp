@@ -273,7 +273,15 @@ TEST_CASE("immediate: a driver that tells its clocks and its chip selects is ask
   auto last = bus.attach({.chip_select = 1, .max_hz = 3'000});
   REQUIRE(last.has_value());
   CHECK_EQ(last->clock_hz(), 1'500u);
+  CHECK(last->rate(8'000).has_value());
+  CHECK_EQ(last->clock_hz(), 4'000u);
+  CHECK_EQ(last->config().max_hz, 8'000u);
+  CHECK(last->rate(1'999).error() == error::unsupported);
+  CHECK(last->rate(0).error() == error::invalid_argument);
+  CHECK_EQ(last->clock_hz(), 4'000u); // a refusal changes nothing
+  CHECK_EQ(last->config().max_hz, 8'000u);
   auto moved = std::move(*last);
+  CHECK(last->rate(8'000).error() == error::invalid_argument);
   CHECK(bus.attach({.chip_select = 1, .max_hz = 3'000}).error() == error::in_use);
   moved = {};
   CHECK(bus.attach({.chip_select = 1, .max_hz = 3'000}).has_value());

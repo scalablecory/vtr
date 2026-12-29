@@ -28,6 +28,9 @@ if(TARGET dns_crowd_memory_test) # its pages come from the test (refusing_pages.
   set_target_properties(dns_crowd_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(dns_crowd_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
+vtr_test(NAME dns_edns_test SOURCES tests/dns_edns_test.cpp DEPS dns executor simulation)
+vtr_test(NAME dns_question_stream_test
+  SOURCES tests/dns_question_stream_test.cpp tests/dns_question_stream_model_test.cpp DEPS dns)
 vtr_test(NAME dns_pace_test SOURCES tests/dns_pace_test.cpp
   DEPS dns executor simulation)
 vtr_test(NAME dns_words_test SOURCES tests/dns_words_test.cpp
@@ -70,6 +73,8 @@ vtr_test(NAME dns_resolv_conf_test SOURCES tests/dns_resolv_conf_test.cpp DEPS d
 vtr_test(NAME dns_search_test SOURCES tests/dns_search_test.cpp DEPS dns)
 vtr_test(NAME dns_happy_eyeballs_test SOURCES tests/dns_happy_eyeballs_test.cpp DEPS dns)
 vtr_fuzz(NAME dns_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dns CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_fuzz(NAME dns_question_stream_fuzz SOURCES fuzz/question_stream_fuzz.cpp DEPS dns
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/question_stream_corpus)
 vtr_fuzz(NAME dns_resolv_conf_fuzz SOURCES fuzz/resolv_conf_fuzz.cpp DEPS dns
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/resolv_conf_corpus)
 vtr_fuzz(NAME dns_hosts_fuzz SOURCES fuzz/hosts_fuzz.cpp DEPS dns

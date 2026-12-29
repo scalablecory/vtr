@@ -461,6 +461,7 @@ def run_main(doc, argv, root, held):
             home = tree.root if a.at and showing else root  # shown at REV: REV's specs
             spec_list = [os.path.join(home, s) for s in specs.tracked_specs(home)]
             a.all_specs = True
+        tables.ahead_of(specs.entries_or_none(s) for s in spec_list)
         since_state = selection.Since(
             reasons.Change(tree.root, since.changed_files(a.since, tree.root),
                            since.text_at(a.since, tree.root), tables,

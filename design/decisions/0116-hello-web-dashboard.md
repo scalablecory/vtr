@@ -128,7 +128,7 @@ dashboard on top of them. Constraints from the tree:
 ## Amendments
 
 - **A1. `/metrics`, the host view, and how the page grows (item 8 settled, 2026-12-17).**
-  Amended by decision 0284: the metrics hook, `server_metrics` and its `fill_*` functions
+  Amended by decision 0286: the metrics hook, `server_metrics` and its `fill_*` functions
   are replaced by state objects and host parts reporting `metrics_name` and `metrics()`;
   see A7.
   - *The host view.* `web::host_view` (`<vtr/web/host_view.hpp>`, web-host's common
@@ -310,8 +310,8 @@ dashboard on top of them. Constraints from the tree:
   `h3_service::slot_bytes` each. HTTP/3's datagram buffers and request streams are not
   counted, as no limit of the report bounds them.
 
-- **A7. Metrics through the set's parts and state objects (decision 0284).** Decision
-  0284 item 3 replaces A1's closed metrics list: a state object given to `run` and a host
+- **A7. Metrics through the set's parts and state objects (decision 0286).** Decision
+  0286 item 3 replaces A1's closed metrics list: a state object given to `run` and a host
   part each report their own object in `/metrics` through an optional `metrics_name` and
   `metrics()` found by shape, from a described type; the set builds the document from
   them beside the host counters, so an application adds its own objects, and the host's

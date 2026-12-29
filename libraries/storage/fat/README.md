@@ -221,7 +221,9 @@ lost, torn or reordered):
       fails with `reads_copy`, and the volume is as it was. A sector that stays bad is
       `io`. With `most_proven` a caller that nobody has asked leaves out the proof on a
       large volume.
-    - *`repair_from_copies()`* writes the boot sector too, when both FATs are the same.
+    - *No repair writes the boot sector from its copy*: nothing on a disk without it
+      proves whose the disk is by now. `repair_from_copies()`, which mounts and repairs in
+      one call, refuses with `reads_copy` too. Copy the files off, then format.
     - *The mark that the volume is in use* goes into the first sector of both FATs. A
       mount reads the second one before it writes the first, and one that was lost is
       written by a repair before anything else, so two cuts in a row do not take both.
@@ -236,12 +238,12 @@ cancellable, must not run concurrently on one volume (there is no lock), and eac
 finish before the volume is destroyed. A `fat::file` is a plain value (first cluster,
 size, entry position): two handles writing one file, or a handle kept across `remove` or
 `rename` of its file, are not supported (the volume cannot see them). A handle or cursor
-of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one volume
-object it fits again). `open` with `write = false` gives a handle whose writes fail with
-`read_only`. No allocation; coroutine frames come from the default pool (the deepest chain
-is a path lookup: `open`, `locate`, `find`, `search`, `load`, `sector`, `victim`, `sync`,
-`write_back`, the device's awaiter; `search` holds a scan state with a UTF-16 name of 520
-bytes).
+of an earlier mount is refused (`invalid_argument`; after 32,768 mounts of one volume
+object it fits again), and so is every call on a volume that is not mounted. `open` with
+`write = false` gives a handle whose writes fail with `read_only`. No allocation;
+coroutine frames come from the default pool (the deepest chain is a path lookup: `open`,
+`locate`, `find`, `search`, `load`, `sector`, `victim`, `sync`, `write_back`, the device's
+awaiter; `search` holds a scan state with a UTF-16 name of 520 bytes).
 
 Work on cached sectors is done by plain functions; a coroutine is awaited only to bring a
 sector in, which suspends on the device. Where symmetric transfer is not a tail call
@@ -312,7 +314,7 @@ on a directory of a few thousand slots.
   each eight of them. A copy finds its clusters among the free ones only: lost clusters
   are given back after it, so it can fail with `no_space` on a volume that has those.
 - An operation's frames take up to 4.9 KB at once with GCC 14 in a debug build, and up to
-  3.7 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 7 and 10
+  3.7 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 7 and 9
   KB. No frame of a lookup holds a long name but the scan's, which has it in UTF-16;
   `stat` and `next(cursor)` return one, 1.1 KB twice, and `next(cursor, entry)` does not.
   Clang would make one frame of a call and what it calls, so the coroutines that ask the
@@ -328,10 +330,10 @@ on names, which a program has once.
 
 | the program | code | constants |
 |---|---|---|
-| mounts, makes and writes a file, unmounts | 87,200 | 2,292 |
-| and calls `mkdir` | +6,656 | +96 |
-| or lists a directory | +2,208 | +16 |
-| or calls `remove` | +6,128 | +96 |
+| mounts, makes and writes a file, unmounts | 88,880 | 2,308 |
+| and calls `mkdir` | +6,672 | +96 |
+| or lists a directory | +2,288 | +16 |
+| or calls `remove` | +6,160 | +96 |
 | takes `all_letters`, not `ascii_letters` | +224 | +728 |
 
 The table of capitals is linked with `all_letters` only.
@@ -360,7 +362,11 @@ The table of capitals is linked with `all_letters` only.
 - **An old backup boot sector can speak for a disk that is no longer FAT32's**, when
   sector 0 cannot be read. `mount_from_copies()` then shows the files of the old volume,
   as far as both its FATs still agree, and their bytes can be another system's by now. It
-  writes nothing. Only call `repair_from_copies()` for a disk that was FAT32 to the last.
+  writes nothing, and no repair takes such a disk.
+- **A name behind a lost sector of a directory may be a deleted file's.** After
+  `mount_from_copies()` the sector that is gone may have held the directory's end, and
+  what stands behind an end is what was there before. `entry_info::may_be_deleted` says
+  so; the bytes of such a file can be another one's.
 - **A second FAT that is old in one sector can pass for the first** (point 13), when that
   very sector of the first FAT is lost, everything else fits, and each file there still
   has a chain of the right length, of clusters that no other file has. It takes another
@@ -444,7 +450,10 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   tore, found by `sim::search`; each sector with a copy bad for a while and for good.
 - `fat_copies_test` (16 cases): point 13, what a copy must not do: an old one, one that a
   PC left, one that does not know which FAT is in use, and each sign of the proof missing;
-  two cuts in a row.
+  two cuts in a row. `fat_lost_directory_test` (7 cases): what `mount_from_copies()` reads
+  beside a lost sector of a directory.
+- `fat_unmounted_test` (3 cases): each call on a volume that is not mounted.
+  `fat_stack_test` (1 case): a file ten times as long takes no more stack.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `fat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `fat_repair_check_test`).

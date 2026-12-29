@@ -34,6 +34,10 @@ vtr_test(NAME drive_bad_days_test SOURCES tests/drive_bad_days_test.cpp
   DEPS drive block fat simulation)
 vtr_test(NAME drive_bad_days_exfat_test SOURCES tests/drive_bad_days_test.cpp
   DEPS drive block exfat simulation)
+vtr_test(NAME drive_rescue_test SOURCES tests/drive_rescue_test.cpp
+  DEPS drive block fat simulation)
+vtr_test(NAME drive_rescue_exfat_test SOURCES tests/drive_rescue_test.cpp
+  DEPS drive block exfat simulation)
 vtr_test(NAME drive_changed_test SOURCES tests/drive_changed_test.cpp
   DEPS drive block fat executor simulation)
 vtr_test(NAME drive_changed_exfat_test SOURCES tests/drive_changed_test.cpp
@@ -58,7 +62,7 @@ foreach(test drive_open_exfat_test drive_files_exfat_test drive_tree_exfat_test
         drive_guests_exfat_test drive_erase_exfat_test drive_theirs_exfat_test
         drive_sweep_exfat_test drive_changed_exfat_test drive_step_exfat_test
         drive_refused_exfat_test drive_unreadable_exfat_test drive_copies_exfat_test
-        drive_bad_days_exfat_test drive_flush_exfat_test)
+        drive_bad_days_exfat_test drive_flush_exfat_test drive_rescue_exfat_test)
   if(TARGET ${test})
     target_compile_definitions(${test} PRIVATE DRIVE_TESTS_EXFAT)
   endif()

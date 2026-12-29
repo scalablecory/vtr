@@ -142,7 +142,7 @@ class Gate(gate_fakes.Alone):
             status, out = self.run_gate()
             self.assertEqual((status, self.ran), (
                 0, ['lint', 'deps'] + self.TCP + ['users'] + self.PROBES))
-            self.assertEqual(takes.call_args.args[0], [DIRS['tcp']])
+            self.assertEqual(takes.call_args.args[0], {'tcp': DIRS['tcp']})
             self.assertEqual(self.run_gate('users', only='users')[0], 1)
             out = self.run_gate(only='users', price=True)[1]
             self.assertIn('estimate: likely 8 min 20 s (6 min 40 s to 10 min 00 s) for 1 steps',

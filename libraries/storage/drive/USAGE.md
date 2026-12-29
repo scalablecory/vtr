@@ -391,9 +391,12 @@ machine. What you may want to tell apart:
 - **`io_failure` with `e.is(vtr::drive::error::first_block_lost)`**: the card has lost the
   block that says what is on it, as some do when the power goes while they write it. There
   is an old copy, which may be of somebody's earlier files, so no call uses it by itself.
-  Ask the person. To save the files, `co_await drive.open_from_copies()` and read them:
-  look at each, since its bytes can be another file's. If nobody else has used the card
-  since, `co_await drive.repair_from_copies()` checks all of it and makes it usable again.
+  Ask the person. To save the files, `co_await drive.open_from_copies()`, list them, and
+  save each under its `own_name()`. Look at each, since its bytes can be another file's:
+  most of all those with `may_be_deleted`, which somebody may have deleted. When the
+  list's `is_whole()` is false, names may be missing. Then
+  `co_await drive.erase_whole_disk()` makes the card usable again, empty. No call repairs
+  it with its files: nothing on it proves that it is still this person's.
   Your logger stops here on an exFAT card, whose first block is written each time. On
   FAT32 it is not, and the logger goes on: take that for a card in a place where the power
   fails.

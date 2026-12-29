@@ -333,7 +333,8 @@ class Records(unittest.TestCase):
 
     def verdict_kept(self):
         """What a gate finds when the run's own file of verdicts is gone."""
-        return unproven.last_verdicts([dict(ENTRY)], self.tree).get(0)
+        named = unproven.Named([dict(ENTRY)], self.tree.root)
+        return unproven.last_verdicts(named, [0], self.tree).get(0)
 
     def test_a_file_changed_during_the_run_is_no_proof_but_the_entry_ran(self):
         self.assertIsNone(self.verdict_kept())
@@ -376,7 +377,7 @@ class CommandLine(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root = d.name
-        for f in ('mutate.py', 'cmake_tests.py', 'merge_base.py', 'once.py',
+        for f in ('mutate.py', 'cmake_tests.py', 'cmake_kept.py', 'merge_base.py', 'once.py',
                   'size/size_check.py'):
             write(self.root, {'tools/' + f: (TOOLS / f).read_text()})
         shutil.copytree(TOOLS / 'mutate', Path(self.root, 'tools', 'mutate'),

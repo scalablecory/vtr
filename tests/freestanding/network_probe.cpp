@@ -5,13 +5,17 @@
 #include "broken_board.hpp"
 
 #include <cstddef>
+#include <span>
 #include <string_view>
 
+#include <vtr/dns/over_tls.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/net/told_time.hpp>
 #include <vtr/ntp/ask.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/web/client.hpp>
+#include <vtr/x509/certificate.hpp>
 
 namespace network_freestanding {
 
@@ -31,7 +35,27 @@ task<std::size_t> visit(board& net, tls::connect_options secure, io::cancel_toke
       (later ? 1 : 0);
 }
 
+// The same on names that are looked up in private.
+using roots_type = std::span<const x509::certificate>;
+task<std::size_t> visit_in_private(board& plain, roots_type roots) {
+  const ntp::answer told = co_await ntp::ask(plain, "192.0.2.123");
+  net::told_time clock(told, plain.loop());
+  dns::over_tls net(plain, {{.address = "192.0.2.53", .name = "dns.example"}},
+                    {.authorities = roots, .clock = clock});
+  auto line =
+      co_await tls::connect(net, "lab.example", 443, {.authorities = roots, .clock = clock});
+  co_return net.why().size() + (line.alpn().empty() ? 0 : 1);
+}
+
 } // namespace network_freestanding
+
+std::size_t private_probe(network_freestanding::board& net, network_freestanding::roots_type roots);
+std::size_t private_probe(network_freestanding::board& net,
+                          network_freestanding::roots_type roots) {
+  return vtr::net::run(net, [&](network_freestanding::board& on) {
+    return network_freestanding::visit_in_private(on, roots);
+  });
+}
 
 std::size_t network_probe(network_freestanding::board& net, vtr::tls::connect_options secure);
 std::size_t network_probe(network_freestanding::board& net, vtr::tls::connect_options secure) {

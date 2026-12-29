@@ -9,7 +9,8 @@ namespace vtr::exfat {
 
 // Why an operation failed. After io, try again; after writes_lost, never.
 enum class error : std::uint8_t {
-  io = 1,      // the device failed a request; the volume still has what it was to write
+  io = 1,      // the device failed a request; the volume still has what it was to write. When a
+               // sector is lost for good: volume::mount_from_copies() reads the files around it
   not_exfat,   // sector 0 is not exFAT's (whatever sector 12, the backup, holds), or it is
                // and both boot regions have a field out of range or a wrong checksum
   unsupported, // a sector size other than the device's, a revision other than 1.x, an
@@ -26,22 +27,23 @@ enum class error : std::uint8_t {
   too_large,        // an offset past 2^63
   read_only,        // also after an unmount() that failed at its last step
   invalid_argument, // a bad path or offset, a lease with no room, moving a directory into
-                    // itself, a handle of an earlier mount
+                    // itself, a handle of an earlier mount, any call on a volume that is not
+                    // mounted
   needs_repair,     // found dirty at mount: writes wait for repair() (check.hpp)
   writes_lost,      // a flush failed after file data had left the cache: what was written since
                     // the last sync() that succeeded may be lost, and nothing more is written
                     // until a new mount (volume::abandon(); decision 0241)
   reads_copy, // the main boot region is lost, and only the backup speaks of a volume here. The
               // disk may hold something else by now, so only volume::mount_from_copies()
-              // reads by it, and only repair_from_copies() (check.hpp) writes; from that one:
-              // the disk is not the backup's, or the main region can be read again
+              // reads by it, and nothing is written
 };
 
 // What happened, for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
   switch (why) {
-  case error::io:
-    return "the disk failed to read or write: see that it is still connected, and try again";
+  case error::io: // `drive` gives this text too: its call is open_from_copies()
+    return "the disk failed to read or write: see that it is still connected, and try again; if it "
+           "goes on, a part of it is lost: the call that ends in from_copies() reads the rest";
   case error::not_exfat:
     return "no exFAT volume was found here: the disk may be empty, or hold another file system";
   case error::unsupported:

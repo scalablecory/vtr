@@ -409,8 +409,10 @@ Read on 2026-12-24; nothing is copied.
     this item had it first, gave the files of a disk's earlier owner as this one's.
   - `open_from_copies()` reads by every copy and is never written to. The caller has said
     that wrong bytes are better than none.
-  - `repair_from_copies()` is for a card that nobody else has used since. It writes the
-    first block only when the whole volume fits it.
+  - No call writes the first block from its copy, `repair_from_copies()` neither: it
+    refuses, and the person copies the files off and formats. Nothing on a disk proves
+    that it is still theirs; a volume that was replaced can fit its old copy in
+    everything.
   - A lost sector of FAT's first table is written again unasked in one case: the second
     table with all directories is a state that a cut of this library's own leaves. A dry
     pass of the checker shows that before anything is written.

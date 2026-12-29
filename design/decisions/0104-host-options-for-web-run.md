@@ -39,7 +39,7 @@ Forces:
 - **1. An option is a type**: `web::host_option<T>` holds when `T` has a static
   `web_host::option_needs needs` (`<vtr/web_host/options.hpp>`). `web::https`,
   `web::mdns` and `web::test_services` are the options; every other argument of `run` is
-  application state. (Amended by decision 0284: `mdns` and `test_services` move to
+  application state. (Amended by decision 0286: `mdns` and `test_services` move to
   `vtr::app`; `https` stays in `web`.)
 - **2. One `run` per host**: `run<Api>(Args&&... args)` splits `args` into the options and
   the state by the concept (`web_host::split_options`), in any order and anywhere among the
@@ -51,7 +51,7 @@ Forces:
   `<vtr/web/mdns.hpp>` and `<vtr/web/test_services.hpp>` include. A part is built from a
   context that holds every option of the set, so one option can read another's (mDNS
   advertises the HTTPS port). A host without a part for an option refuses it at compile
-  time (the Linux host serves `https` alone). (Amended by decision 0284: one set class
+  time (the Linux host serves `https` alone). (Amended by decision 0286: one set class
   over a host type replaces the per-host wiring; parts connect themselves with
   `connect(set)` and one check in the set replaces the hosts' assertions.)
 - **4. Summed limits**: on a host with the native stack, the stack's tables are the host's
@@ -70,7 +70,7 @@ Forces:
   `route_app<Api, State...>`, and a composition with its own handler gives its own
   (`examples/web-app/uefi.cpp`: the routes behind `front`, `/stats`, the dump), which reads
   the parts' counters through the set and may name the set's frame source. (Amended by
-  decision 0284: one set class over a host type replaces `option_services`, `bundle` and
+  decision 0286: one set class over a host type replaces `option_services`, `bundle` and
   `run_with`; state objects may be services with `run`, `connect` and metrics, and host
   services are built only when named.)
 
@@ -99,7 +99,7 @@ Forces:
 
 ## Amendments
 
-- **A1. One set class over a host type (decision 0284, item 1, 2, 3 and 8).** The per-host
+- **A1. One set class over a host type (decision 0286, item 1, 2, 3 and 8).** The per-host
   wiring of items 1, 3 and 6 is amended: one set class over a host type (sockets,
   listeners, entropy, DNS servers, the boot time, the ready line, start and stop) replaces
   `bundle`, `option_services` and `run_with`; parts connect themselves with
@@ -108,4 +108,4 @@ Forces:
   `connect`, `metrics_name` and `metrics()`, and host services are built only when named;
   settings are read by `app::config<T>`. `web::mdns`, `web::test_services` and
   `web::event_log` move to `vtr::app`; `web::https`, `web::h2` and `web::h3` stay in
-  `web`. See decision 0284.
+  `web`. See decision 0286.

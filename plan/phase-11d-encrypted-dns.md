@@ -22,21 +22,42 @@ every host it builds for, its dashboard shows it, and each protocol library meet
       screen. The dashboard (12g's (i)) shows the transport in use, the upstream
       servers, and each query's answer or failure. Tested on the QEMU test and in the
       twin, against a simulated upstream for each transport.
-- [ ] Security: lookups of one name at once send a query each, which multiplies a forger's
-      chance. A guide's reader measured it: 100 lookups of `www.example.com` started
-      together sent 100 queries, each with its own ID and port. RFC 5452 section 5: "Any
-      packet the attacker sends then has a much higher chance of being accepted because it
-      only has to match any of the outstanding queries", and the chance "rises linearly
-      with the number of outstanding queries". One query is matched by a forged packet in
-      1 of 1.85 billion (65,536 IDs times Linux's 28,232 default ports), 100 by 1 in 18.5
-      million. Whoever can make a program look names up (a proxy's clients, a fetcher's)
-      chooses the factor. A fix: a lookup of a name and type already asked for waits for
-      that answer. Its costs to weigh: a waiter outlives the asker's cancellation, and the
-      list of lookups under way takes memory in the resolver. Until then `dns`'s README
-      names the hazard.
+  - [ ] Claude's reading (2026-12-28, `platforms/web-host` read for it): how DNS over TLS
+        gets in. A host has no `net::network`, so `dns::over_tls` does not fit it as it
+        is. Each host makes a `dns::resolver<Sockets, exec::executor, 4>` over its stack's
+        sockets (`linux/include/vtr/web/app.hpp`, `uefi/include/vtr/web_host/`
+        `uefi_routes.hpp`), puts `lease_resolver`, `listed_resolver` or
+        `reported_resolver` around it, and gives that to its `dns::connector` and its NTP
+        part. The kept connections take the place of `Sockets`, so those wrappers and the
+        dashboard's reports stay. They need `loop()`, `connect()`, `entropy()`, a clock
+        and the authorities, which each host has in another shape: an adapter of some
+        twenty lines for each. The servers are then fixed: `lease_resolver` and
+        `listed_resolver`, which follow DHCP, are left out in this mode. The host's clock
+        is set by NTP, whose servers are names: the first one has to be asked for by
+        address, or by name in the clear, and that shown.
+- [x] Security: lookups of one name at once share one question, in the finished resolvers
+      (decision 0281, item 5), so a forger's chance (RFC 5452 5) is that of one lookup. A
+      guide's reader had measured 100 queries for 100 lookups of one name. A
+      `dns::resolver` that a program builds itself has none of this (0281, item 7).
 - From phase 11 (2026-12-17):
-  - [ ] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, followed by DNS over TLS
-        (RFC 7858) on `tls`'s client stream (GAP-5; moved from phase 10 on 2026-12-13).
+  - [x] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, and DNS over TLS (RFC 7858,
+        RFC 8310's Strict profile) for every program with a network: `dns::over_tls`
+        (`dns-over-tls`, decision 0284; GAP-5). Run at the close (2026-12-28), in place of
+        the whole gates: the 24 new mutation entries (all killed), lint with clang-tidy,
+        the 8 test programs of both on linux-asan, the release and link-probe steps for
+        `dns-over-tls`, and quick tests of `network`, `net-config` and `ntp-keeper`.
+    - [ ] Two rewritten mutation entries of `net-config` (102, 106) have never run.
+    - [ ] partial: RFC 8310 9's resumption of a session (MUST), for which `tls-connect`
+          has to give out a ticket (TFD-1).
+    - [ ] partial: RFC 8310 9's raw public keys (MUST), or a pin of the server's key,
+          for which `tls` has nothing (TFD-2).
+    - [ ] The first numbers of `dns_over_tls_bench`, on a quiet machine, into the README.
+    - [ ] `over_tls` on Windows' own network has compiled and linked, and asked no server:
+          a trial of `clinic.cpp` was ended by the tests' guard (`iocp_loopback_only.cpp`)
+          when the ordinary resolver bound its first socket. A test needs `ASKS_NAMES`,
+          and a TLS name server on Windows' loopback, which there is none of:
+          `private_server` runs on the made-up network, and `clinic.py` in a Linux network
+          namespace.
   - [ ] DNS over HTTPS (RFC 8484) on the HTTP/2 client, and DNS over QUIC (RFC 9250) on
         `quic` (GAP-5).
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37) for EDNS(0) and the
@@ -46,7 +67,9 @@ every host it builds for, its dashboard shows it, and each protocol library meet
       a real upstream for each transport and a behaviour checklist.
   - [ ] Claude's reading: Unbound as the upstream peer for DNS over TLS, HTTPS and QUIC
         (a second, such as dnsdist or AdGuard dnsproxy, where Unbound lacks one), in the
-        namespace lab.
+        namespace lab. Until one is installed, DNS over TLS runs against OpenSSL in front
+        of dnsmasq (`clinic_runs`), and EDNS against dnsmasq (`dnsmasq_test.py` of
+        `dns-linux`).
   - [ ] Claude's reading: a behaviour checklist from surveying the tests of Stubby
         (getdns), systemd-resolved, Unbound's forwarder and dnscrypt-proxy.
 - From phase 12c, External test evidence (plan/rules.md, GAP-35 to GAP-37), as catch-up for the libraries declared since M1:

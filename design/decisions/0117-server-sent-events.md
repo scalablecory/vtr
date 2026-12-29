@@ -69,7 +69,7 @@ bound.
   compares the target's path as written; an escaped spelling of it reaches the table's
   stand-in handler, a 404. A router with an events route is awaited even without a
   coroutine route (its operator() returns a ready awaited_response), since the mixed kind
-  is an awaited one. (Amended by decision 0284 item 10: events routes gain captures and
+  is an awaited one. (Amended by decision 0286 item 10: events routes gain captures and
   are matched as a GET route of the same pattern; filters, when they exist, run before
   the head so an events route can refuse with an ordinary response; the early head of
   item 3 stays for an accepted stream.)
@@ -103,7 +103,7 @@ bound.
   As built: the token is `event_writer::stop()`, over the servers'
   `response_stream::stop()`; on HTTP/1.1 the watch runs for a mixed handler's streamed
   request without a body (`connection::start_watch`), as for an awaited one. (Amended by
-  decision 0284 item 10: the route is selected by the matcher like a GET route with the
+  decision 0286 item 10: the route is selected by the matcher like a GET route with the
   same pattern, captures included; the watch and cancellation stay.)
 - **7. No fuzz target.** The route reads no input beyond the request head, which the
   servers' parsers already fuzz; the writer only formats.
@@ -145,7 +145,7 @@ bound.
   (minutes) or the connection is ended; the http server's `write_timeout` ends a
   response's write first. On Linux the kernel's socket buffer paces the copy.
 
-- **A2. Captures, and refusing before the head (decision 0284 item 10).** Item 2's
+- **A2. Captures, and refusing before the head (decision 0286 item 10).** Item 2's
   literal-path rule is amended: an events route with a capture, such as
   `web::events<"/devices/{id}/feed", feed>`, takes the request the router's matcher
   selects for it, as a GET route with the same pattern does (escaped spellings, the

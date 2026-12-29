@@ -9,7 +9,8 @@ namespace vtr::fat {
 
 // Why an operation failed. After io, try again; after writes_lost, never.
 enum class error : std::uint8_t {
-  io = 1,      // the device failed a request; the volume still has what it was to write
+  io = 1,      // the device failed a request; the volume still has what it was to write. When a
+               // sector is lost for good: volume::mount_from_copies() reads the files around it
   not_fat,     // no FAT boot sector, or a BPB with values out of range
   unsupported, // a sector size other than the device's block size, ...
   corrupt,     // a structure that cannot be right (a chain loop, a cluster out of range)
@@ -22,7 +23,8 @@ enum class error : std::uint8_t {
   invalid_name,
   too_large,        // a file past 4 GiB - 1
   read_only,        // also after an unmount() that failed at its last step
-  invalid_argument, // a bad path or offset, a lease with no room, a handle of an earlier mount
+  invalid_argument, // a bad path or offset, a lease with no room, a handle of an earlier mount,
+                    // any call on a volume that is not mounted
   needs_repair,     // found dirty at mount: writes wait for repair() (check.hpp)
   writes_lost,      // a flush failed after file data had left the cache: what was written since
                     // the last sync() that succeeded may be lost, and nothing more is written
@@ -30,14 +32,15 @@ enum class error : std::uint8_t {
   reads_copy,       // sector 0 or one of the FAT cannot be read, and nothing shows that its
                     // second copy is as new: a file whose place only that copy says is not given,
                     // and nothing is written. volume::mount_from_copies() reads by the copy;
-                    // repair() and repair_from_copies() (check.hpp) mend what they can prove
+                    // repair() (check.hpp) mends the FAT where it can prove it, and never sector 0
 };
 
 // What happened, for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
   switch (why) {
-  case error::io:
-    return "the disk failed to read or write: see that it is still connected, and try again";
+  case error::io: // `drive` gives this text too: its call is open_from_copies()
+    return "the disk failed to read or write: see that it is still connected, and try again; if it "
+           "goes on, a part of it is lost: the call that ends in from_copies() reads the rest";
   case error::not_fat:
     return "no FAT volume was found here: the disk may be empty, or hold another file system";
   case error::unsupported:

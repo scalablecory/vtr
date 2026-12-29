@@ -180,10 +180,11 @@ whose coroutine frames are refused; `sd_frames`: the frames' sizes. `sd_volume_t
 FAT volume over either card, through `io::legacy_block_device`, one whose card is
 exchanged within a sync, a `fat::drive` that looks for either card by itself and tells the
 next one that is put in, and a locked card, which only a slot that obeys the switch
-refuses to write. `sdhci_test` runs the same card driver behind the SDHCI register model,
-and `rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile
-answers. Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it
-names: `tests/mutations.json`.
+refuses to write. `sd_table_test`: FAT and exFAT in a partition of an MBR or a GPT, and
+their files when the card cannot read a block of the volume. `sdhci_test` runs the same
+card driver behind the SDHCI register model, and `rpi_3b_sd_qemu` against QEMU's card on
+raspi3b. `sd_response_fuzz` feeds hostile answers. Per-test evidence: `tests/README.md`;
+mutation specs, each killed by the test it names: `tests/mutations.json`.
 
 ## Benchmarks
 

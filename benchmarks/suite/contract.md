@@ -1,0 +1,247 @@
+# The shop: one REST application, written once for each platform
+
+What the servers of the benchmark suite (decision 0285, phase 12r) all do, exactly enough
+that three people who never talk write the same thing. A small online shop: people look at
+products, order some, and look at their orders.
+
+Status: a draft. None of its SQL has run yet, since this machine has no PostgreSQL. It is
+frozen as version 1 when the first server passes the conformance test. After that a change
+is a new version, and results of two versions are not compared.
+
+## The eight calls
+
+| | Call | Answer | Database work |
+|---|---|---|---|
+| 1 | `POST /login` `{"email":"...","password":"..."}` | 200 `{"token":"...","expires_at":"..."}` | read, a password hash, insert |
+| 2 | `POST /logout` | 204, no body | delete |
+| 3 | `GET /me` | 200 `{"id":7,"name":"...","email":"..."}` | none beyond the token |
+| 4 | `GET /products?category=3&after=0` | 200 `{"products":[{"id":..,"name":"..","price_cents":..,"stock":..}],"next":1523}` | 20 rows by an index |
+| 5 | `GET /products/{id}` | 200 `{"id":..,"name":"..","description":"..","price_cents":..,"stock":..}` | one row |
+| 6 | `POST /orders` `{"lines":[{"product_id":5,"quantity":2}]}` | 201 with `Location: /orders/{id}` and the order as call 8 gives it | a transaction |
+| 7 | `GET /orders` | 200 `{"orders":[{"id":..,"placed_at":"..","total_cents":..}]}`, the newest 20 | 20 rows by an index |
+| 8 | `GET /orders/{id}` | 200 `{"id":..,"placed_at":"..","total_cents":..,"lines":[{"product_id":..,"name":"..","quantity":..,"price_cents":..}]}` | a join |
+
+Calls 2 to 8 need `Authorization: Bearer <token>`.
+
+- `after` may be left out and is then 0. `next` is the last id of a full page, and `null`
+  when fewer than 20 came.
+- An order has 1 to 10 lines, each product at most once, each quantity 1 to 100. Its lines
+  are answered in the order of their product ids.
+
+## Failures
+
+The body is `{"error":"<word>"}`.
+
+| Status | Word | When |
+|---|---|---|
+| 400 | `bad_request` | JSON, a member, a number or a query that is not as above |
+| 401 | `not_signed_in` | no token, or one that nobody has or that has expired; with `WWW-Authenticate: Bearer` |
+| 401 | `wrong_email_or_password` | call 1; an email that nobody has costs the same password hash |
+| 404 | `not_found` | no such product, no such order, an order of somebody else, no such path |
+| 409 | `not_available` | a product of the order does not exist or has too little stock; nothing is changed |
+| 503 | `busy` | the server could not do it now, the database being away among the reasons |
+
+## Bytes
+
+- JSON in UTF-8, members in the order above, no spaces or line breaks. So the bodies of
+  all servers are the same bytes, but for tokens, new ids and times.
+- Money is a whole number of cents. Ids are positive and below 2^53. Times are UTC to the
+  second: `2026-12-28T17:47:27Z`.
+- `Content-Type: application/json`; `; charset=utf-8` behind it is allowed. `Date` is
+  sent. Other fields are the platform's own, and the result page says how many bytes a
+  head has.
+- No compression, no log line for each request.
+
+## Tokens
+
+- A token is 32 random bytes as base64url without padding, 43 characters. It is good for
+  30 days.
+- Neither PostgreSQL nor memcached holds a token, only its SHA-256 (of the 43 characters),
+  so that who reads them cannot sign in.
+- The key in memcached is `session:` and the hash in lower-case hex. The value is four
+  lines: the customer's id, the time of expiry in Unix seconds, the email, the name. It
+  is kept for 300 seconds, or until the token expires if that is sooner.
+
+Each call with a token, in this order:
+
+1. Ask memcached. A value whose time has not passed is the answer.
+2. Else ask PostgreSQL (`session`). A row is put into memcached, and that is awaited.
+3. No row: 401. That there was none is not kept.
+
+A memcached that does not answer is a miss, not a failure. Call 1 puts the new session
+into memcached too. Call 2 deletes the row first, then the key. A look-up that crosses a
+logout can keep the token good for 300 seconds more; the short time is there for that.
+
+## Passwords
+
+Argon2id, version 19, 19,456 KiB, 2 passes, 1 lane, 16 bytes of salt, 32 of result, kept
+as a PHC line (`$argon2id$v=19$m=19456,t=2,p=1$...`). It is what
+`libraries/security/passwords` makes with `small_machine()`. The other requests go on
+while a password is hashed; how is each platform's own affair.
+
+## Schema
+
+```sql
+create table customers (
+  id            bigint generated always as identity primary key,
+  email         text not null unique,
+  name          text not null,
+  password_line text not null
+);
+create table sessions (
+  token_hash  bytea primary key,
+  customer_id bigint not null references customers,
+  expires_at  timestamptz not null
+);
+create table products (
+  id          bigint generated always as identity primary key,
+  category    int not null,
+  name        text not null,
+  description text not null,
+  price_cents int not null,
+  stock       int not null check (stock >= 0)
+);
+create index products_by_category on products (category, id);
+create table orders (
+  id          bigint generated always as identity primary key,
+  customer_id bigint not null references customers,
+  placed_at   timestamptz not null default now(),
+  total_cents bigint not null
+);
+create index orders_by_customer on orders (customer_id, id desc);
+create table order_lines (
+  order_id    bigint not null references orders,
+  product_id  bigint not null references products,
+  quantity    int not null,
+  price_cents int not null,
+  primary key (order_id, product_id)
+);
+```
+
+## Statements
+
+Every server sends these texts, as prepared statements that a connection keeps. It sends
+no others while it serves.
+
+```sql
+-- customer (call 1)
+select id, name, password_line from customers where email = $1;
+-- sign_in (call 1)
+insert into sessions (token_hash, customer_id, expires_at) values ($1, $2, $3);
+-- session (calls 2 to 8, after a miss)
+select c.id, c.email, c.name, s.expires_at
+  from sessions s join customers c on c.id = s.customer_id
+ where s.token_hash = $1 and s.expires_at > now();
+-- sign_out (call 2)
+delete from sessions where token_hash = $1;
+-- products (call 4)
+select id, name, price_cents, stock from products
+ where category = $1 and id > $2 order by id limit 20;
+-- product (call 5)
+select id, name, description, price_cents, stock from products where id = $1;
+-- orders (call 7)
+select id, placed_at, total_cents from orders
+ where customer_id = $1 order by id desc limit 20;
+-- order (call 8)
+select o.id, o.placed_at, o.total_cents, l.product_id, p.name, l.quantity, l.price_cents
+  from orders o join order_lines l on l.order_id = o.id join products p on p.id = l.product_id
+ where o.id = $1 and o.customer_id = $2 order by l.product_id;
+```
+
+Call 6 is one transaction at PostgreSQL's usual level, read committed:
+
+```sql
+begin;
+-- lock: always in the order of the ids, so that two orders never wait for each other
+select id from products where id = any($1::bigint[]) order by id for update;
+-- take
+update products p set stock = p.stock - w.quantity
+  from unnest($1::bigint[], $2::int[]) as w(product_id, quantity)
+ where p.id = w.product_id and p.stock >= w.quantity
+ returning p.id, p.name, p.price_cents;
+-- fewer rows than lines: rollback, and 409. Else
+-- place
+with placed as (
+  insert into orders (customer_id, total_cents) values ($1, $2) returning id, placed_at
+), kept as (
+  insert into order_lines (order_id, product_id, quantity, price_cents)
+  select placed.id, l.* from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l
+)
+select id, placed_at from placed;
+commit;
+```
+
+A server may send statements together where the second does not need the first's answer:
+`begin`, `lock` and `take`, then `place` and `commit`. That is a client library's habit,
+so it is each platform's choice, and the result page names it.
+
+## Limits that all servers share
+
+| | Default | Why |
+|---|---|---|
+| connections to PostgreSQL, for the whole server | at most 100; within that, each server's own best number, which the run sets | PostgreSQL has a process for each, and 100 is its own default. One small number for all would favor a client that sends many statements over one connection |
+| connections to memcached | at most 1,024 | memcached's own default |
+| largest request body | 16 KiB | ten lines of an order are far below it |
+| connections and requests | none | nobody configured one |
+
+Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-256.
+
+## A ninth call, for the tool alone
+
+`GET /counters`, without a token, asked before and after a run and never during it:
+`{"postgres":{"open":8,"behind":0,"waited":0},"memcached":{"open":8,"behind":0,"waited":0},"busy_ns":[0]}`.
+
+- `open`: connections now. `behind`: requests to it, since the start, that were sent on a
+  connection which still owed an answer. `waited`: those that had to wait for a
+  connection first.
+- `busy_ns`: for each processor of a server without an operating system, the time that it
+  was not idle; empty for the others, whose system is asked instead.
+
+## The data at the start
+
+Made by the database from formulas, so that it is the same everywhere without a large
+file:
+
+- 10,000 products in 20 categories, with descriptions of 400 characters and 1,000,000,000
+  of each in stock, but product 10,000, which has none (for the 409);
+- 10,000 customers, `customer<n>@shop.test`, whose password is `password-<n mod 100>`. The
+  100 password lines are kept beside the schema, since only a program can make them;
+- 50,000 orders of 3 lines, 5 for each customer;
+- one session for each customer, whose token is the base64url of
+  `SHA-256("bench-session-<n>")`, so that a load needs no 10,000 logins first. The warm-up
+  brings these into memcached;
+- 20 more for each customer, 200,000, of `"bench-cold-<n>"`, which it does not bring
+  there.
+
+These secrets are public. The database holds nothing else and listens where only the
+machines of a benchmark reach it. Each measured run starts from a fresh copy of it.
+
+## What is asked for
+
+`browse`, the usual load: of 100 requests 40 are call 4, 30 call 5, 10 call 3, 8 call 7, 7
+call 8 and 5 call 6, on random customers and products from a fixed seed. Each call can
+also be measured alone, login too.
+
+5 of 100 requests, whatever their call, carry a cold session, each used once, so that
+memcached does not have it and PostgreSQL is asked. memcached starts empty for each run,
+and its own count of misses is on the page. A run that would need more cold sessions than
+there are is refused.
+
+`browse-login` is `browse` with a login in every 1,000 requests. One password hash takes
+about 20 ms of a processor, some hundred times a small answer: in every 100 requests it
+would be most of the work.
+
+## What is the same, and what is each platform's own
+
+The question for a doubt: would somebody who runs this in production write it so?
+
+| Must be the same | Is each platform's own |
+|---|---|
+| this contract, the statements, the number of transactions | the web framework, the JSON library, the clients of the database and the cache |
+| the limits above, the password's cost | threads, memory allocator, garbage collector, as the platform's guide for production says |
+| the certificate (ECDSA P-256), TLS 1.3, and the cipher and key exchange, by offering one of each | the TLS library |
+| an optimized build | how the build is optimized, by documented options |
+
+Nobody keeps products or orders in the server, sends an answer that was made before its
+request, leaves out a check of the input, or has a branch for the benchmark. A tuning that
+helps one server is looked for in the others too, and is written down with its number.

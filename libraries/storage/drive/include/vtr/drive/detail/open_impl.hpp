@@ -113,7 +113,7 @@ task<void> basic_drive<D, System, Clock>::open_from_copies() {
     held_ = &basic_drive::begin_held;
     if (!open_) {
       now.opened = true;
-      by_copies_ = &System::template mount_from_copies<volume_type, window_type>;
+      by_copies_ = &the_copies;
       failed = co_await open_volume(true, nullptr, repairs::ours);
     }
   }
@@ -204,7 +204,7 @@ task<void> basic_drive<D, System, Clock>::repair_from_copies() {
     failed = co_await put_down();
   if (!failed) {
     now.opened = true;
-    by_copies_ = &System::template mount_from_copies<volume_type, window_type>;
+    by_copies_ = &the_copies;
     failed = co_await open_volume(true, nullptr, repairs::any);
     if (!failed)
       failed = co_await mend_from_copies();
@@ -474,7 +474,7 @@ auto basic_drive<D, System, Clock>::mount(bool read_only) -> task<cause> {
   window_.mounted(&seen_);
   read_copy_ = false;
   for (bool again = false;; again = true) {
-    auto mounting = by_copies_ != nullptr ? by_copies_(volume_, window_, sectors())
+    auto mounting = by_copies_ != nullptr ? by_copies_->mounts(volume_, window_, sectors())
                                           : System::mount(volume_, window_, sectors(), read_only);
     const auto mounted = co_await std::move(mounting);
     open_ = mounted.has_value();
@@ -536,6 +536,11 @@ constexpr basic_drive<D, System, Clock>::writer basic_drive<D, System, Clock>::t
     .mends = &basic_drive::repair_volume,
     .takes_unsafe = &basic_drive::take_unsafe,
     .sends = &basic_drive::send_again};
+
+template <io::block_device D, class System, class Clock>
+constexpr basic_drive<D, System, Clock>::copy_reader basic_drive<D, System, Clock>::the_copies{
+    .mounts = &System::template mount_from_copies<volume_type, window_type>,
+    .is_left_by_keep = &basic_drive::is_left_by_keep};
 
 template <io::block_device D, class System, class Clock>
 void basic_drive<D, System, Clock>::take_unsafe() noexcept {
@@ -806,25 +811,18 @@ auto basic_drive<D, System, Clock>::repair_volume() -> task<cause> {
   co_return failed;
 }
 
-// For a person who has said that also the copies of what is lost are this volume's, which is
-// mounted by them. Afterwards it is mounted for writing.
+// The volume is mounted by its copies. Afterwards it is mounted for writing. Without its first
+// block nothing on the disk proves that it is still the person's, and nothing is written.
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::mend_from_copies() -> task<cause> {
-  const bool lost_first = volume_.geometry().from_backup;
-  if (lost_first) {
-    const bool is_anothers = co_await find_other_owner();
-    if (is_anothers)
-      co_return error::copy_unproven;
-    if (const cause failed = co_await same_medium(true)) // those reads may have met the next one
-      co_return failed;
-  }
+  if (volume_.geometry().from_backup)
+    co_return error::first_block_lost;
   cause failed = co_await run_repair([this](std::span<std::uint64_t> bits, report_type& out) {
     volume_.abandon();
     open_ = false;
     return System::repair_from_copies(volume_, window_, sectors(), bits, out);
   });
-  if (failed == cause(error::file_table_lost) ||
-      (lost_first && failed == cause(error::beyond_repair))) // load() cannot read this one
+  if (failed == cause(error::file_table_lost))
     failed = error::copy_unproven;
   if (!failed) {
     open_ = true;

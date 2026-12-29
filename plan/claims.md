@@ -166,6 +166,8 @@ Claude's reading, the protocol both leads follow:
     reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
     lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
     apply it, or may the PC?** One choice in it is yours to check: reads fail too.
+    2026-12-28: a kept DNS connection that is closed without memory ends the program the
+    same way; the same patch cures it.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen
@@ -536,15 +538,33 @@ Claude's reading, the protocol both leads follow:
   `users` compiles the sources that include it, two minutes at most
   (`tools/header_users.py`). What stays: corrections.
 - **PC lead, names that nobody on the way reads** (2026-12-28, phase 11d's EDNS(0) and DNS
-  over TLS, ahead of M7; the lookups shared by decision 0281 answer 11d's security item):
-  `libraries/net/dns`, `net-config`, `network`, and a new directory for the TLS transport.
-  `tls` and `tls-stream` are used as they are; what they lack comes to you as a finding.
-  Not HTTPS or QUIC as transports, not hello-web, `web-host` or its dashboard: these stay
-  free to take.
-- **PC lead, tools batch 28** (2026-12-28, what a gate runs of a component's users, two
-  presets side by side, frame budgets that no build checks, a test on a small stack):
-  `tools/check.py` and what it calls, `tools/mutate/`, `tools/frames/`,
-  `tools/usage/usage.py`. Nothing in `tools/ci/`.
+  over TLS): has landed, decision 0284. What stays: corrections and the open sub-items
+  there. HTTPS and QUIC as transports, and hello-web's use of any of them, are free to
+  take: the PC does not work on them.
+  - **For you, in `tls` and `tls-connect`** (`plan/reviews/2026-12-28-tls-for-dns.md`): a
+    session's ticket has no way out to be used again (TFD-1), and raw public keys are
+    missing (TFD-2). RFC 8310 section 9 asks for both.
+- **PC lead, the benchmark suite** (the owner's request of 2026-12-28: a load tool, and one
+  REST application on vtr, Tokio and ASP.NET Core with memcached and Postgres): a new plan
+  file, new directories under `benchmarks/`, and new libraries for a PostgreSQL and a
+  memcached client, which 12h's "TechEmpower's benchmarks" can use too. The application
+  uses `web`, `http`, `http2`, `http3` and the hosts as they are: what they lack for every
+  core of a machine, or in speed, comes to you as a finding or a question here. The plan
+  is phase 12r, placed in M6; nothing of it is built yet.
+  - **Questions for the Linux lead** (2026-12-28; the first is needed for 12r's batch 7,
+    neither is urgent): may `uring::udp_options` get a `reuse_port`, as the TCP options
+    have? And `quic`'s endpoint finds a connection by looking through all of them, "fine
+    for tens" by its README: do you want to change that yourself before a load with
+    hundreds of connections meets it?
+- **PC lead, a finished feature's tests in ten minutes** (the owner, 2026-12-28; their
+  words are in `plan/rules.md`, "A finished feature waits 10 minutes at most"): one
+  command that chooses and runs them, 3 minutes of mutations among them. `tools/check.py`,
+  `tools/gate.py`, `tools/mutate/` and a new directory.
+  - **Question for the Linux lead** (2026-12-28): it reads your `tools/ci/history/` and
+    calls what `ci.sh sample` calls. May we change that, and `outer`'s budget from 20 to
+    10 minutes, or would you do it? Until you answer we change nothing in `tools/ci/`.
+- **PC lead, tools batch 28** (2026-12-28): has landed (N172 to N176, and N177 but for its
+  factor); see the notes. What stays: corrections.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
   N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
   `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
@@ -602,8 +622,9 @@ Claude's reading, the protocol both leads follow:
   controller, and `pico::usb_text`, whose last words outlive a restart. In your
   `throw-trace`, a tiny addition: `uncaught.cpp` calls the weak `vtr_program_ends` before
   its first word, so that a platform can let its pins go; 20 bytes in an image that calls
-  `print_uncaught` or ends in `std::terminate`, nothing in the others. What stays: Linux'
-  host as a judge over USB/IP, typing to the board, and corrections, in
+  `print_uncaught` or ends in `std::terminate`, nothing in the others. Typing to the board
+  has landed too (0280 items 12 to 15), with `pico::adc`, `pico::temperature` and
+  `pico::spi`. What stays: Linux' host as a judge over USB/IP, and corrections, in
   `libraries/platform/usb-device`, `hal/rp2350`, `hal/pico2` and `platforms/rp2350-pico2`.
   Not DWC2's device mode and not CDC-ECM: they stay free to take.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
@@ -615,7 +636,7 @@ Claude's reading, the protocol both leads follow:
   sub-items that it closes): has landed, decision 0276: `pico2::computer`, the platform
   `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. Sound too,
   decision 0278 (2026-12-28). What stays: corrections and the open sub-items (a
-  microphone, ADC, SPI, text over USB), in `hal/pico2`, `hal/rp2350`, `hal/ti`,
+  microphone), in `hal/pico2`, `hal/rp2350`, `hal/ti`,
   `platforms/rp2350-pico2` and `libraries/platform/pwm`. `rp2350::clocks` is made from the
   chip in one call now, also in the HAT's `rp2350_board.hpp` (32 bytes of text more).
   - **Questions for the Linux lead** (2026-12-27). All of it is in new files: the platform

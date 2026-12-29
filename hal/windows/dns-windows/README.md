@@ -88,7 +88,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
 ## Known hazards
 
 - **Questions go out as they are,** in plain text, also where Windows is set to encrypt
-  its own (DNS over HTTPS).
+  its own (DNS over HTTPS). [dns-over-tls](../../../libraries/net/dns-over-tls/README.md)
+  asks in private, servers that the program names.
 - **It does not know the rules for single domains** that a VPN or a company gives Windows
   (the Name Resolution Policy Table). Such a name is asked of the usual servers, which may
   not know it, and which then have heard of it.
@@ -113,7 +114,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
 - A hosts file that was moved with the registry's `DataBasePath`.
 - What `iphelper` leaves out: servers with a link-local IPv6 address, and the parents of
   the machine's domain as suffixes.
-- What `dns` does not support: DNSSEC, EDNS, and records other than addresses.
+- What `dns` does not support: DNSSEC, and records other than addresses.
 
 ## Verification
 

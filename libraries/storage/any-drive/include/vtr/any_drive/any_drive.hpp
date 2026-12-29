@@ -47,6 +47,13 @@ struct any_format {
   const char* label = ""; // what a PC shows; up to 11 characters, capitals for FAT; none
 };
 
+// What open_from_copies() says of the volume that it chose.
+struct any_opened {
+  // The disk has a damaged volume of the other kind, which may have the options::ours file too, and
+  // a newer one: tell the person. `fat::drive` or `exfat::drive` opens that one.
+  bool other_may_have_ours = false;
+};
+
 // See the header comment.
 template <io::block_device D, class Clock = drive::no_clock>
 class any_drive {
@@ -71,8 +78,10 @@ public:
 
   task<void> open(drive::open_options how = {});
   // Only for a person who wants to save what is left on a failing card: to be read only, also what
-  // an old copy says. **A file's bytes can be another's then** (drive.hpp).
-  task<void> open_from_copies();
+  // an old copy says. **A file's bytes can be another's then** (drive.hpp). When the disk has one
+  // of each kind and a lost sector hides whether one of them has the options::ours file, it takes
+  // the other when that has it, and says so; else it takes the damaged one.
+  task<any_opened> open_from_copies();
   task<void> close();
   // No call may be running (it panics).
   void forget() noexcept {
@@ -92,9 +101,9 @@ public:
 
   // Only when a person has said that the card is theirs.
   task<void> repair();
-  // And only when they have also said that nobody else has used it: also the first block of a card
-  // that cannot read it any more, from its copy. Until then every call but open_from_copies()
-  // throws drive::error::first_block_lost (drive.hpp).
+  // The same for a card that is open by open_from_copies(). A card that cannot read its first block
+  // any more neither of them writes: every call but open_from_copies() throws
+  // drive::error::first_block_lost, for the card may be somebody else's by now (drive.hpp).
   task<void> repair_from_copies();
   // Whether the last call has met a block that is lost and has such a copy.
   [[nodiscard]] bool reads_copy() const noexcept {
@@ -185,6 +194,13 @@ private:
   }
   // Then: the one with the program's file.
   [[gnu::noinline]] task<kind> choose_ours();
+  // The same for open_from_copies(), where a volume may have lost the sector that would tell: the
+  // one that has the file, or else the only one that may have it. `out_unsure`: the first of these,
+  // and the other one may have the file too.
+  [[gnu::noinline]] task<kind> choose_damaged(bool& out_unsure);
+  // Whether the drive's volume has the program's file, or nothing when that is lost. Closes it.
+  template <class Drive>
+  [[gnu::noinline]] task<std::optional<bool>> has_ours(Drive& on);
   // For a call: a drive that was held open on another medium is open again, on this one.
   [[gnu::noinline]] task<kind> pick(bool goes_on);
   // Which one to format.

@@ -4,6 +4,7 @@
 // the input so that it matches.
 #include <cstdint>
 #include <cstring>
+#include <vtr/dns/edns.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/dns/resolver.hpp>
 
@@ -21,6 +22,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           vtr::dns::parse_response(std::span<const std::byte>(buf, size), qh->id, q.qname, q.type);
       if (resp && (resp->count > vtr::dns::max_addresses || (resp->count == 0 && resp->ttl != 0) ||
                    (resp->ttl & 0x80000000u)))
+        __builtin_trap();
+      // With the OPT record read too: never an answer where there was none, and none of an
+      // error's addresses.
+      const auto more = vtr::dns::parse_edns_response(std::span<const std::byte>(buf, size), qh->id,
+                                                      q.qname, q.type);
+      if (more && (!resp || (more->code != resp->code &&
+                             (static_cast<unsigned>(more->code) < 16 || more->count != 0))))
         __builtin_trap();
     }
   }
