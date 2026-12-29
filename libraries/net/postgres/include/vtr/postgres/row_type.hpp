@@ -93,6 +93,9 @@ struct mismatch {
     twice,          // two columns are called `column`
     type,           // `column` has the type `type`, and the member takes `wants`
     number,         // one value was asked for, and there are more columns, or none
+    no_rows,        // the statement is one that gives no rows at all
+    null_value,     // of a row: `member` has to have a value
+    wrong_value,    // of a row: what came for `member` is none for it
     broken_message, // of the server's
   };
   what why;
@@ -115,8 +118,16 @@ enum class row_check : std::uint8_t {
   wrong_value,    // a time that is infinite
   broken_message, // of the server's
 };
-row_check check_row(std::span<const std::byte> body, std::span<const wanted_column> wanted,
-                    std::span<const column_place> places) noexcept;
+struct checked_row {
+  row_check what;
+  std::string_view member = {}; // the first that has no value, or a wrong one
+};
+checked_row check_row(std::span<const std::byte> body, std::span<const wanted_column> wanted,
+                      std::span<const column_place> places) noexcept;
+
+// Says what a mismatch is, and what to write instead, in one line in `room`. What does not fit
+// is left out.
+std::string_view explain(const mismatch& what, std::span<char> room) noexcept;
 
 // The T of a row that check_row found good.
 template <class T, std::size_t N>

@@ -144,7 +144,7 @@ TEST_CASE("postgres: columns find their members by name, in any order") {
   std::array<column_place, products> places{};
   CHECK(!fits_product(server::row_description({{"stock", 23}, {"id", 23}, {"name", 25}}), places));
   const auto row = server::data_row({std::nullopt, server::whole(7, 4), "lamp"});
-  REQUIRE(check_row(row, wanted_by<product>, places) == row_check::good);
+  REQUIRE(check_row(row, wanted_by<product>, places).what == row_check::good);
   const auto lamp = row_as<product>(row, places);
   CHECK_EQ(lamp.id, 7);
   CHECK_EQ(lamp.name, "lamp"sv);
@@ -190,7 +190,7 @@ TEST_CASE("postgres: a row is looked at before anybody takes it apart") {
   REQUIRE(
       !fits_product(server::row_description({{"id", 20}, {"name", 3802}, {"stock", 23}}), places));
   const auto check = [&](std::initializer_list<std::optional<std::string>> values) {
-    return check_row(server::data_row(values), wanted_by<product>, places);
+    return check_row(server::data_row(values), wanted_by<product>, places).what;
   };
   const std::string id = server::whole(1, 8);
   CHECK(check({id, "\x01{}"s, std::nullopt}) == row_check::good);
@@ -202,5 +202,31 @@ TEST_CASE("postgres: a row is looked at before anybody takes it apart") {
   auto longer = server::data_row({id, "\x01{}"s, std::nullopt});
   CHECK_EQ(row_as<product>(longer, places).name, "{}"sv);
   longer.number(0, 1);
-  CHECK(check_row(longer, wanted_by<product>, places) == row_check::broken_message);
+  CHECK(check_row(longer, wanted_by<product>, places).what == row_check::broken_message);
+}
+
+TEST_CASE("postgres: a mismatch says in one line what to change") {
+  using what = mismatch::what;
+  std::array<char, 300> room;
+  const auto said = [&](const mismatch& one) {
+    return std::string(postgres::detail::explain(one, room));
+  };
+  CHECK_EQ(said({what::no_member, "price", {}, nullptr, 0}),
+           "the struct has no member for the column \"price\"");
+  CHECK_EQ(said({what::no_column, {}, "price", nullptr, 0}),
+           "there is no column for the member \"price\"");
+  CHECK_EQ(said({what::type, "sum", {}, "an integer of 64 bits (bigint)", 1700}),
+           "the column \"sum\" is numeric, as sum() of bigint gives, and the program takes it as "
+           "an integer of 64 bits (bigint): write ::bigint, ::double precision or ::text behind it "
+           "in the statement");
+  CHECK_EQ(said({what::type, "id", "id", "an integer of 32 bits (integer)", 20}),
+           "the column \"id\" is bigint, and the member \"id\" is an integer of 32 bits "
+           "(integer)");
+  CHECK_EQ(said({what::type, "at", "at", "a text", 4711}),
+           "the column \"at\" is of the type with the number 4711 (see pg_type), and the member "
+           "\"at\" is a text: write ::text behind it in the statement");
+  CHECK_EQ(said({what::null_value, {}, "name", nullptr, 0}),
+           "the column for the member \"name\" has no value (NULL): make it a std::optional");
+  std::array<char, 10> small;
+  CHECK_EQ(postgres::detail::explain({what::no_rows, {}, {}, nullptr, 0}, small), "the statem"sv);
 }

@@ -2,9 +2,14 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-postgres VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME postgres KIND portable DEPS core members crypto timebase async-io
-  SOURCES src/error.cpp src/message.cpp src/row_type.cpp src/sign_in.cpp)
+vtr_library(NAME postgres KIND portable DEPS core members crypto timebase allocators async-io
+  SOURCES src/error.cpp src/message.cpp src/row_type.cpp src/session.cpp src/sign_in.cpp
+    src/startup.cpp)
 vtr_test(NAME postgres_message_test SOURCES tests/postgres_message_test.cpp DEPS postgres)
 vtr_test(NAME postgres_statement_test SOURCES tests/postgres_statement_test.cpp DEPS postgres)
 vtr_test(NAME postgres_value_test SOURCES tests/postgres_value_test.cpp DEPS postgres)
 vtr_test(NAME postgres_sign_in_test SOURCES tests/postgres_sign_in_test.cpp DEPS postgres)
+vtr_test(NAME postgres_startup_test SOURCES tests/postgres_startup_test.cpp DEPS postgres)
+vtr_test(NAME postgres_session_test SOURCES tests/postgres_session_test.cpp DEPS postgres)
+vtr_fuzz(NAME postgres_fuzz SOURCES fuzz/postgres_fuzz.cpp DEPS postgres
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
