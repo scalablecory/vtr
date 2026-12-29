@@ -73,19 +73,21 @@ std::string share(std::uint64_t part, std::uint64_t whole) {
   return text.data();
 }
 
-// What went wrong, a line for each kind.
-void add_failures(std::string& out, const tally& all) {
+// What went wrong, a line for each kind. In a scenario the right answer is known beforehand.
+void add_failures(std::string& out, const tally& all, bool mix) {
+  const std::string first = mix ? "the right one has" : "the first answer had";
   const auto line = [&](std::uint64_t count, std::string_view what) {
     if (count != 0)
       out += with_commas(count) + (count == 1 ? " request (" : " requests (") +
              share(count, all.asked) + ") " + std::string(what) + "\n";
   };
-  line(all.wrong_status, "got another status than the first answer had, as " +
+  line(all.wrong_status, "got another status than " + first + ", as " +
                              std::to_string(all.other_status) + ", and do not count as done.");
   if (all.wrong_status != 0 && all.other_status == 503)
     out += "503 is a server's word for too much: it may take fewer --connections.\n";
   line(all.wrong_content,
-       "got a content of another length than the first answer had, and do not count as done.");
+       mix ? "got another content than " + first + ", and do not count as done."
+           : "got a content of another length than " + first + ", and do not count as done.");
   line(all.changed, "got another content than the first answer had, and do not count as done.");
   line(all.malformed, "got an answer that breaks the rules of the protocol, or has a head over "
                       "16 KB, and do not count as done.");
@@ -149,6 +151,30 @@ struct doubts {
   bool server_in_line = false;
   double tool_in_line = 0, tool_busy = 0; // parts of the time; 0: not much
 };
+
+// A line for each call of a scenario, over all runs. One that nobody made has none.
+void add_calls(std::string& out, const options& what, std::size_t runs, const tally& all) {
+  if (all.calls.size() < 2)
+    return;
+  constexpr std::size_t name_width = 23;
+  constexpr std::size_t cell_width = 11;
+  out += "of these" + std::string(name_width - 8, ' ') + padded("a second", cell_width) +
+         padded("P50", cell_width) + padded("P90", cell_width) + padded("P99", cell_width) + "\n";
+  for (const call_tally& each : all.calls) {
+    const std::uint64_t in_all_runs = std::uint64_t{what.seconds} * runs;
+    if (each.done_in_time == 0 && each.not_right == 0)
+      continue;
+    out += std::string(each.name) +
+           std::string(name_width - std::min(name_width, each.name.size()), ' ') +
+           padded(with_commas((each.done_in_time + in_all_runs / 2) / in_all_runs), cell_width);
+    for (const std::uint32_t place : {500U, 900U, 990U})
+      out += padded(time_text(each.latency.within(place)), cell_width);
+    if (each.not_right != 0)
+      out += "    " + with_commas(each.not_right) + " without a right answer";
+    out += "\n";
+  }
+  out += "\n";
+}
 
 // Whether the times and the requests are the server's own, and what else is in them.
 void add_whose_times(std::string& out, const options& what, std::size_t runs, const doubts& in,
@@ -429,13 +455,17 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   const doubts in = doubts_of(what, threads, runs, server);
   const tally& all = in.all;
 
-  std::string out = "\n" + what.to.address() + "\n" + std::string(name_of(what.speaks)) +
-                    (what.to.secure                   ? " by TLS 1.3 with " + std::string(agreed_on)
-                     : what.speaks == protocol::http2 ? " without TLS (h2c)"
-                                                      : "") +
-                    ", " + with_commas(what.connections) +
-                    (what.connections == 1 ? " connection, " : " connections, ") +
-                    with_commas(what.at_once) + " at once on each, ";
+  const bool mix = !what.mix.name.empty();
+  std::string out =
+      "\n" + what.to.address() + (mix ? ", the scenario " + what.mix.name : "") +
+      (what.mix.count != 0 ? " with " + std::to_string(what.mix.count) + " rows" : "") + "\n" +
+      std::string(name_of(what.speaks)) +
+      (what.to.secure                   ? " by TLS 1.3 with " + std::string(agreed_on)
+       : what.speaks == protocol::http2 ? " without TLS (h2c)"
+                                        : "") +
+      ", " + with_commas(what.connections) +
+      (what.connections == 1 ? " connection, " : " connections, ") + with_commas(what.at_once) +
+      " at once on each, ";
   out += what.rate > 0 ? with_commas(static_cast<std::uint64_t>(what.rate)) + " requests a second"
                        : std::string("as many requests as are answered");
   if (!what.server_cpu.empty())
@@ -449,7 +479,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
          " the load\n\n";
   if (all.right == 0) {
     out += "No right answer came.\n";
-    add_failures(out, all);
+    add_failures(out, all, mix);
     return out;
   }
 
@@ -493,7 +523,12 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     out += "\n";
   }
   out += "\n";
+  add_calls(out, what, runs.size(), all);
 
+  if (all.waited_for_acts)
+    out += "A request that changes something goes alone on its connection, as HTTP/1.1 wants it, "
+           "and what was to go with it waited. That is in the times above, and with HTTP/2 or "
+           "HTTP/3 nothing waits for that.\n";
   if (all.least_at_once < what.at_once)
     out += "The server took at least for a while no more than " + with_commas(all.least_at_once) +
            " requests at once on a connection, not " + with_commas(what.at_once) +
@@ -503,7 +538,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   if (!server.before.steady)
     out += "At the end of the warm-up the server's times or answers still changed from second to "
            "second, so these numbers may be others a minute later: a longer --warm-up shows it.\n";
-  add_failures(out, all);
+  add_failures(out, all, mix);
   add_new_connections(out, all, what.to.secure);
   add_silent(out, what.connections, runs);
   add_lost_datagrams(out, what, server);

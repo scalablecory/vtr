@@ -53,6 +53,28 @@ struct request_text {
   std::string body;  // JSON; empty: none
 };
 
+// The header fields that these words need, beside the ones that every request has, as
+// `add(name, value)`. The value of one lies in `value`, which is used again.
+template <class Add>
+void fields_of(const request_text& words, std::string& value, Add&& add) {
+  if (!words.token.empty()) {
+    value = "Bearer ";
+    value += words.token;
+    add("authorization", value);
+  }
+  if (!words.body.empty())
+    add("content-type", std::string_view("application/json"));
+  if (words.method != "GET") {
+    value = std::to_string(words.body.size());
+    add("content-length", value);
+  }
+}
+
+// For a wire's fill(), when all requests are the same.
+struct no_calls {
+  constexpr call operator()(std::size_t) const noexcept { return {}; }
+};
+
 class scenario {
 public:
   // More bytes than any path, token and body have together.

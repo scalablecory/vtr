@@ -786,6 +786,73 @@ TEST_CASE("load: each warning under a table has its words for the summary's row"
   CHECK(flaws(good, server) == words{"the server stood in line"});
 }
 
+TEST_CASE("load: a scenario is read with its count and its first session") {
+  const auto shop = typed({"localhost:8080", "--scenario", "browse", "--cold-from", "301"});
+  REQUIRE(shop);
+  CHECK_EQ(shop->mix.name, "browse");
+  CHECK_EQ(shop->mix.cold_from, 301u);
+  CHECK_EQ(shop->mix.count, 0u);
+  const auto rows = typed({"--count=500", "localhost:8080/", "--scenario=queries"});
+  REQUIRE(rows);
+  CHECK_EQ(rows->mix.count, 500u);
+  CHECK(typed({"localhost", "--scenario", "json", "--header", "Authorization: a"}).has_value());
+
+  CHECK(refusal({"localhost", "--scenario", "Browse"})
+            .starts_with("there is no scenario \"Browse\". There are browse, browse-login, "));
+  CHECK(refusal({"localhost", "--scenario"}).ends_with("cached-queries, fortunes"));
+  CHECK(has(refusal({"localhost", "--scenario="}), "needs a name after it, one of browse, "));
+  CHECK_EQ(refusal({"localhost", "--count", "5"}),
+           "--count and --cold-from belong to a --scenario");
+  CHECK_EQ(refusal({"localhost", "--cold-from", "5"}),
+           "--count and --cold-from belong to a --scenario");
+  CHECK(
+      has(refusal({"localhost", "--scenario", "db", "--count", "5"}), "db has no number of rows"));
+  CHECK(has(refusal({"localhost", "--scenario", "queries", "--count", "501"}), "from 1 to 500"));
+  CHECK(has(refusal({"localhost", "--scenario", "login", "--cold-from", "5"}), "login has none"));
+  CHECK(has(refusal({"localhost", "--scenario", "me", "--cold-from", "200001"}), "1 to 200000"));
+  CHECK_EQ(refusal({"localhost/products", "--scenario", "products"}),
+           "a --scenario has pages of its own: give the server's address alone, without "
+           "\"/products\"");
+  CHECK(has(refusal({"localhost", "--scenario", "me", "--header", "Authorization: Bearer a"}),
+            "the scenario me sends its own Authorization: leave that --header out"));
+  CHECK(has(refusal({"localhost", "--scenario", "json", "--header", "content-type: a"}),
+            "sends its own content-type"));
+
+  const std::string help = load::help_text();
+  for (const load::scenario_line& each : load::scenarios())
+    CHECK(has(help, "\n  " + std::string(each.name) + " "));
+}
+
+TEST_CASE("load: the table of a scenario has a line for each call that was made") {
+  const load::options what = *typed({"localhost:8080", "--scenario", "queries", "--count", "7"});
+  load::tally seen = ten_seconds(1000, 2_ms);
+  seen.calls.resize(3);
+  seen.calls[0].name = "GET /products/{id}";
+  seen.calls[0].done_in_time = 9000;
+  seen.calls[0].latency.add(1_ms);
+  seen.calls[1].name = "POST /orders";
+  seen.calls[1].done_in_time = 14;
+  seen.calls[1].not_right = 3;
+  seen.calls[1].latency.add(5_ms);
+  seen.calls[2].name = "POST /login";
+  seen.wrong_content = 3;
+  const std::string text = told(what, {seen, seen});
+  CHECK(has(text, "\nhttp://localhost:8080/, the scenario queries with 7 rows\n"));
+  CHECK(has(text, "\nof these                  a second        P50        P90        P99\n"
+                  "GET /products/{id}             900    1.00 ms    1.00 ms    1.00 ms\n"
+                  "POST /orders                     1    5.00 ms    5.00 ms    5.00 ms"
+                  "    6 without a right answer\n\n"));
+  CHECK(!has(text, "POST /login"));
+  CHECK(has(text, "got another content than the right one has, and do not count as done."));
+  CHECK(!has(text, "goes alone"));
+  seen.waited_for_acts = true;
+  CHECK(has(told(what, {ten_seconds(1, 1_ms), seen}), "goes alone on its connection"));
+
+  // One call alone is the whole table.
+  seen.calls.resize(1);
+  CHECK(!has(told(what, {seen}), "of these "));
+}
+
 TEST_CASE("load: without a right answer there is no table of zeros") {
   const load::options what = *typed({"localhost"});
   load::tally none;

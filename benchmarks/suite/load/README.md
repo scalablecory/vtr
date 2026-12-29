@@ -51,8 +51,11 @@ been told to take others alone refuses the connection.
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
 | `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
 | `--trust FILE` | for https: a `.pem` file with the server's own certificate, or with that of the authority that signed it; or the SHA-256 fingerprint of the server's certificate | the authorities that this system trusts |
+| `--scenario NAME` | the requests of a scenario of the benchmark suite, for a server that has them (below) | the page of the address |
+| `--count N` | rows that a request of `queries`, `updates` or `cached-queries` wants, 1 to 500 | 20, 20 and 100 |
+| `--cold-from N` | the first session of the shop that no run has used yet | 1 |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
-| `--built-elsewhere` | a server of the benchmark suite is measured though it was built from other sources than those that are there now | refused |
+| `--built-elsewhere` | a server of the benchmark suite is measured though it was built from other sources than those that are there now; with `--scenario` also one of which nobody knows its sources, as one that `benchmarks/suite/servers/build.py` did not build | refused |
 
 To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
 
@@ -64,6 +67,43 @@ load https://localhost:8443/ --trust 3F:A0:...   # as openssl x509 -fingerprint 
 ```
 
 vtr's hello-web makes a new certificate at each start and prints this fingerprint.
+
+## Scenarios
+
+A server of the benchmark suite has a shop (`benchmarks/suite/contract.md`) and
+TechEmpower's tests (`benchmarks/suite/techempower.md`). `--scenario` asks for these, with
+the address alone and no path:
+
+```sh
+load http://localhost:8080 --scenario browse
+load http://localhost:8080 --scenario queries --count 20
+```
+
+`browse` is the shop as people use it, `browse-login` the same with a sign-in in every
+1,000 requests, and each call of the shop is a scenario of its own, as is each of
+TechEmpower's tests: `--help` lists them.
+
+- **The program knows the right answer to each request** beforehand, from the data that
+  `benchmarks/suite/database.py` puts there, and compares every byte that can be known.
+  What cannot is held to its form: the time and number of a new order, the stock, a new
+  token. It asks for each call once before the load, and says which one is wrong.
+- **The table has a line for each call**, over all runs: its requests a second and its
+  times. A price list and an order are not the same work, so P50 of all is the time of
+  neither.
+- **The requests are the same at each start**, drawn from fixed numbers, so two servers
+  get the same ones. Which thread asks for them depends on `--threads`.
+- **An order, a sign-in and a sign-out** do something each time. The program never sends
+  one twice, but when the server said that it had not begun with it: one whose connection
+  ends is lost. On HTTP/1.1 it goes alone on its connection, so with `--at-once` over 1
+  others wait for it. A line says so when that happened.
+- **Of 100 requests 5 carry a session that no cache has**, and each such session is used
+  once. The database has 200,000, enough for 4 million requests of the shop, and for
+  200,000 of `logout`. The last line of a run names the `--cold-from` for the next one on
+  the same database. When they run out the program ends with an error and tells no
+  numbers: from there on it was an easier load. Start the database again for new ones.
+- **The warm-up** goes through the shop's 10,000 other sessions in turn, so that they are
+  in the server's cache. With a small `--rate` it does not reach all of them: 15 seconds
+  of 500 requests a second are 7,500.
 
 ## What the numbers mean
 
@@ -199,8 +239,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `answers.hpp`: judges an answer, and reads those of HTTP/1.1.
 - `scenario.hpp`, `scenario.cpp`: a run that is more than one page, by name: it draws each
   request and knows its right answer. `shop.cpp` has the shop of the suite's
-  `contract.md`, and `web_tests.cpp` TechEmpower's tests. The program does not take them
-  yet.
+  `contract.md`, and `web_tests.cpp` TechEmpower's tests.
 - `schedule.hpp`: the moments of a set rate.
 - `arrivals.hpp`: the line of due requests from which all threads take.
 - `histogram.hpp`: the times, and the percentiles.
@@ -246,7 +285,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   and for ever, an answer against the rules, a server started again, this program's own
   limits, and that no request counts twice in 12 runs with faults of every kind.
 - `load_system_test` (1 case): what a full UDP socket loses is counted.
-- `load_words_test` (39 cases): what is typed, the first look, and every line of the
+- `load_mix_test` (14 cases): whole runs of the scenarios on virtual time by all three
+  protocols, against a shop that knows its customers' tokens: every answer right, orders
+  alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
+  server's window holds back, wrong answers counted for their call, and the first look.
+- `load_words_test` (41 cases): what is typed, the first look, and every line of the
   report.
 - `load_scenario_test` (10 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
@@ -272,6 +315,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, a process apart, threads that choose other processors,
   and other programs on them.
+- `load_scenario_program_test`: `--scenario` against a small server in Python: one of
+  unknown sources is refused, and the sessions that are used once go on in the next run,
+  or run out.
 - `load_built_test`: a server of other sources, or built again since it started, is
   refused.
 - Mutations: `tests/mutations.json`.

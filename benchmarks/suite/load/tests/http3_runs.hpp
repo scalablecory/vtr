@@ -64,7 +64,7 @@ vtr::task<tally> work_of(Net& net, part mine, const belief& whom, pace load) {
   if (load.rate > 0)
     mine.due = &due;
   quic_network<Net> safe(net, mine.page.host, whom, load.held != 0 ? load.held : mine.at_once,
-                         http3::common::request(mine.page).size());
+                         http3::common::most_of_one(mine.page, mine.right->of != nullptr));
   worker<quic_network<Net>, http3> work(safe, mine);
   auto line = [&] { return now_of(net); };
   tally told = co_await work.run(line);
