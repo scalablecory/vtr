@@ -62,6 +62,9 @@ To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
   of the processors that its threads can use: a server with one thread is full at one
   processor. What the system does for the server outside of its threads is not in it, nor
   that a container may use less than its processors.
+- **Do not compare servers by `--server-cpu` yet.** Idle helper threads count as
+  processors, so "25 %" can be a full server; work that the server gives to another
+  process is not seen; and the rate found can be too high.
 - **Without `--rate` the times are those of a full server.** They grow with the number of
   connections, and say little about how long people wait.
 - **`>` before a time:** some requests had no answer 2 seconds after the end, so the true
