@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Any class with `size()`, `begin()` and `end()` is written as a list, one element at a
+  time: a `std::deque`, a `std::set`, a list that makes its elements as it is gone
+  through. None of them is read. `json::null_when_empty(&page::next)` writes `null` for an
+  empty optional member, which is left out otherwise. The usage guide has both.
 - What finds the names of a struct's members is a library of its own, `members`, which
   this one needs. `json::members` is as it was.
 

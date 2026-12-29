@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A result may be any list of described elements that can be gone through, also one that
+  makes each element then, and a type that can only be moved. The usage guide says so.
 - The guide's outputs follow `web`'s standard reason phrases: a body past the router's
   limit says `413 Content Too Large`, and `web::insufficient_storage()` says `507
   Insufficient Storage`.

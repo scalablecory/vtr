@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vtr/json/json.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/predicates.hpp>
 #include <vtr/web/testing/ask.hpp>
@@ -276,6 +277,51 @@ TEST_CASE("web json containers: only a type that can throw pays for it") {
   CHECK(!web::json_detail::binds_without_throw<wish>());
   CHECK(!web::json_detail::binds_without_throw<kept>());
   CHECK(!web::json_detail::binds_without_throw<named>());
+}
+
+// A list that makes its elements as it is gone through and can only be moved, as a database's
+// rows are: into a struct, alone, inside a web::result and inside web::created.
+struct counted {
+  std::unique_ptr<int> count = std::make_unique<int>(0);
+  struct iterator {
+    int at = 0;
+    point operator*() const { return {at}; }
+    iterator& operator++() {
+      ++at;
+      return *this;
+    }
+    bool operator==(const iterator&) const = default;
+  };
+  [[nodiscard]] std::size_t size() const { return static_cast<std::size_t>(*count); }
+  [[nodiscard]] iterator begin() const { return {0}; }
+  [[nodiscard]] iterator end() const { return {*count}; }
+};
+struct counted_page {
+  counted found;
+  std::optional<int> next;
+  static constexpr auto json = json::members(json::null_when_empty(&counted_page::next));
+};
+counted alone() { return {std::make_unique<int>(2)}; }
+counted_page inside() { return {alone(), std::nullopt}; }
+web::result<counted, web::not_found_t> perhaps() { return alone(); }
+web::result<counted_page, web::not_found_t> perhaps_inside() { return inside(); }
+web::created_with<counted_page> new_one() { return web::created(inside(), "/counted/1"); }
+
+TEST_CASE("web json containers: a result that can only be moved, and a list made as it is read") {
+  using lists = web::routes<web::get<"/alone", alone>, web::get<"/inside", inside>,
+                            web::get<"/perhaps", perhaps>, web::get<"/both", perhaps_inside>,
+                            web::post<"/new", new_one>>;
+  web::router<lists> app;
+  const std::string two = ask(app, "GET", "/alone").body;
+  CHECK_EQ(two, json::to_text(alone()));
+  CHECK_EQ(two.front(), '[');
+  CHECK_EQ(ask(app, "GET", "/inside").body, R"({"found":)" + two + R"(,"next":null})");
+  CHECK_EQ(ask(app, "GET", "/perhaps").body, two);
+  CHECK_EQ(ask(app, "GET", "/both").body, ask(app, "GET", "/inside").body);
+  const auto made = ask(app, "POST", "/new");
+  CHECK_EQ(made.status, 201);
+  CHECK_EQ(made.body, ask(app, "GET", "/inside").body);
+  CHECK_EQ(made.content_type, "application/json");
 }
 
 TEST_CASE("web json containers: an answer past the test's room is a 500") {

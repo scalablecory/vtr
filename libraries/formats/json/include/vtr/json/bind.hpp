@@ -31,10 +31,11 @@
 // full. Only a type with a container that takes its own memory can throw: what that
 // container throws, `std::bad_alloc` for a heap that is full.
 //
-// `write(writer, value)` writes a described type as an object in its description's order
-// (an empty optional member omitted), arrays as arrays, `std::nullopt` elsewhere as `null`.
-// The writer records what goes wrong (a full sink, a NaN, an enumeration's value that has no
-// name: writer.hpp).
+// `write(writer, value)` writes a described type as an object in its description's order (an empty
+// optional member omitted, or `null` with `null_when_empty`), arrays and any other class that can
+// be gone through as arrays, one element at a time, `std::nullopt` elsewhere as `null`. The writer
+// records what goes wrong (a full sink, a NaN, an enumeration's value that has no name:
+// writer.hpp).
 #pragma once
 
 #include <array>
@@ -105,6 +106,8 @@ consteval bool maps() {
                   ... && true);
         },
         d.items);
+  } else if constexpr (!Read && gone_through<M>) {
+    return !is_optional<element_of<M>>::value && maps<element_of<M>, Read>();
   } else {
     return false;
   }
@@ -182,6 +185,8 @@ consteval std::size_t depth_of() {
                      return most;
                    },
                    d.items);
+  } else if constexpr (gone_through<M>) {
+    return 1 + depth_of<element_of<M>>();
   } else {
     return 0;
   }

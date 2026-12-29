@@ -19,11 +19,12 @@ The summary is in the component's [README](../README.md#verification).
   member's value: the object's pointer), a full store, the names and members a description
   accepts, an empty type, and a read beside namespace-scope functions named like the
   walk's locals (GCC 14.2 crashed).
-- `json_containers_test` (10 cases): strings, lists and maps read and written, also with
+- `json_containers_test` (12 cases): strings, lists and maps read and written, also with
   an allocator of their own; `or_default` for an absent member and not for a `null`;
   `at_most` at its last length and one past it; a refusal inside a container; `members`
-  with 0 to 32 members of every kind; which types are read, written and own what they
-  hold.
+  with 0 to 32 members of every kind; a list that makes its elements as it is gone
+  through, each made once; `null_when_empty`, alone and with the other words; which types
+  are read, written and own what they hold.
 - `json_one_call_test` (22 cases): `place_of`, `explain` (control characters, characters
   that turn the reading direction, long lines, empty ones), `read_at` with every form of
   pointer and a text that is broken before and behind the value, `each`, `to_text`,
@@ -42,9 +43,10 @@ The summary is in the component's [README](../README.md#verification).
   whole, cut off and broken, lists of several alignments; the place of a refusal's
   pointer, and of a refused name of 32 bytes and of 33; a longer text; `clear`; pieces
   that do not fit.
-- `json_fields_refused_*` (19): a description with a name that is not plain ASCII, a name
+- `json_fields_refused_*` (20): a description with a name that is not plain ASCII, a name
   twice, or a member under two names, a struct that `members` cannot take apart, a type
-  that `read(text)` refuses, an enumeration without names, and names that are given twice
+  that `read(text)` refuses, a `null_when_empty` around a member that is never empty, an
+  enumeration without names, and names that are given twice
   or for two enumerations: each fails with the message that says what to do. One with no
   members compiles.
 - `json_read_fuzz`: strings decoded, numbers against strtod and strtoll, `skip()` against
