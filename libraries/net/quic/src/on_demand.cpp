@@ -121,10 +121,14 @@ bool connection::take_rings_for(level at, std::span<const std::byte> payload,
 void connection::give_idle_rings() noexcept {
   for (auto& s : mem_.streams)
     s.give_receive_ring();
-  if (!crypto_rx_.empty() && spaces_[app].crx.have.empty()) {
-    spaces_[app].crx.mem = nullptr;
-    crypto_rx_.reset();
-  }
+  give_crypto_ring();
+}
+
+void connection::give_crypto_ring() noexcept {
+  if (crypto_rx_.empty() || !spaces_[app].crx.have.empty())
+    return;
+  spaces_[app].crx.mem = nullptr;
+  crypto_rx_.reset();
 }
 
 void connection::give_ticket_ring() noexcept {

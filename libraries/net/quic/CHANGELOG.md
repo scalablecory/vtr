@@ -13,6 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   server needs it no longer: its memory can serve the next client's handshake.
 - Changed: `connection_memory` and `connection_storage` are in `connection_memory.hpp`,
   which `connection.hpp` includes.
+- Usage guide unchanged: its programs have one connection or a few, whose memory may as
+  well be there from the start; the guide for many is written with slots on demand.
 - Changed: MAX_STREAMS goes with the next packet that the peer acknowledges anyway. It
   gets a packet of its own only when the peer has less than half of its streams left to
   open, says that it is blocked, or has waited for ten seconds; after one second it also

@@ -267,28 +267,33 @@ TEST_CASE("quic on demand: a client is refused when there is no memory for its h
 
 TEST_CASE("quic on demand: a ticket that is lost is sent again after the handshake's memory "
           "and the session are gone") {
-  lean_harness h({.server_tls = {.side = role::server, .seed = 2, .ticket = 300}});
-  std::size_t lost = 0;
-  h.tap = [&](dir d, std::vector<std::byte>& b) {
-    // The first datagrams with 1-RTT packets of the server: its ticket is in the first.
-    if (d == dir::to_server || is_long_header(b[0]) || lost == 2)
-      return true;
-    ++lost;
-    return false;
+  struct trial {
+    std::size_t ticket, lost; // the server's first datagrams with 1-RTT packets
   };
-  REQUIRE(h.start());
-  REQUIRE(h.run_until([&] { return h.server.handshake_confirmed(); }));
-  h.flush();
-  CHECK_EQ(h.sessions_done, 1u);
-  CHECK_EQ(h.ss.front().handshakes.stats().live_bytes, 0u);
-  CHECK_EQ(h.ss.front().rings.stats().live_bytes, ring); // the ticket's
-  CHECK_EQ(h.ctls.provided(level::application), 0u);
-  REQUIRE(h.run_until([&] { return h.ctls.provided(level::application) == 304; }));
-  CHECK_EQ(lost, 2u);
-  REQUIRE(h.settle(time::seconds(1)));
-  CHECK_EQ(h.ss.front().rings.stats().live_bytes, 0u); // acknowledged
-  CHECK_EQ(h.cs.front().rings.stats().live_bytes, 0u); // read by the client's TLS
-  CHECK_EQ(h.cs.front().handshakes.stats().live_bytes, 0u);
+  // Whole twice; and the first half of a long one, whose second half is acknowledged.
+  for (const trial t : {trial{300, 2}, trial{2000, 1}}) {
+    lean_harness h({.server_tls = {.side = role::server, .seed = 2, .ticket = t.ticket}});
+    std::size_t lost = 0;
+    h.tap = [&](dir d, std::vector<std::byte>& b) {
+      if (d == dir::to_server || is_long_header(b[0]) || lost == t.lost)
+        return true;
+      ++lost;
+      return false;
+    };
+    REQUIRE(h.start());
+    REQUIRE(h.run_until([&] { return h.server.handshake_confirmed(); }));
+    h.flush();
+    CHECK_EQ(h.sessions_done, 1u);
+    CHECK_EQ(h.ss.front().handshakes.stats().live_bytes, 0u);
+    CHECK_EQ(h.ss.front().rings.stats().live_bytes, ring); // the ticket's
+    CHECK_EQ(h.ctls.provided(level::application), 0u);
+    REQUIRE(h.run_until([&] { return h.ctls.provided(level::application) == t.ticket + 4; }));
+    CHECK_EQ(lost, t.lost);
+    REQUIRE(h.settle(time::seconds(1)));
+    CHECK_EQ(h.ss.front().rings.stats().live_bytes, 0u); // acknowledged
+    CHECK_EQ(h.cs.front().rings.stats().live_bytes, 0u); // read by the client's TLS
+    CHECK_EQ(h.cs.front().handshakes.stats().live_bytes, 0u);
+  }
 }
 
 TEST_CASE("quic on demand: a handshake whose ticket finds no ring fails") {
@@ -371,19 +376,27 @@ TEST_CASE("quic on demand: a long answer goes on in a larger ring, which goes ba
   REQUIRE(h.handshake());
   const auto id = h.server.open_stream(stream_kind::bidi);
   REQUIRE(id.has_value());
-  transfer down{h.server, h.client, *id, pattern(200'000, 5)};
+  const auto all = pattern(200'000, 5);
+  std::vector<std::byte> got;
+  std::size_t written = 0;
   REQUIRE(h.run_until([&] {
-    down.pump();
-    return down.fin;
+    if (written < all.size()) // the stream stays open behind it
+      written +=
+          h.server.write(*id, std::span(all).subspan(written), io::write_option::flush).value_or(0);
+    std::array<std::byte, 4096> into{};
+    bool fin = false;
+    while (const auto n = h.client.read(*id, into, fin).value_or(0))
+      got.insert(got.end(), into.begin(), into.begin() + static_cast<std::ptrdiff_t>(n));
+    (void)h.events(h.server); // that there is room again
+    return got.size() == all.size();
   }));
-  CHECK(down.got == down.data);
+  CHECK(got == all);
   CHECK_EQ(rings.stats().high_water_live, std::size_t{large});
   REQUIRE(h.settle(time::milliseconds(300)));
   CHECK_EQ(rings.stats().live_bytes, 0u);
-  CHECK_EQ(h.ss.front().rings.stats().live_bytes, 0u); // the client's direction is still open
-  // What is written next goes in a ring of the usual size again.
-  REQUIRE(h.client.write(*id, pattern(10, 6), io::write_option::flush).has_value());
-  REQUIRE(h.settle(time::milliseconds(300)));
+  CHECK_EQ(h.server.writable(*id), ring); // the usual one is the next
+  REQUIRE(h.server.write(*id, pattern(10, 6), io::write_option::flush).has_value());
+  CHECK_EQ(rings.stats().live_bytes, 0u);
   CHECK_EQ(h.ss.front().rings.stats().live_bytes, ring);
 }
 

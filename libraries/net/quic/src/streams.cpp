@@ -116,8 +116,8 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
     return std::unexpected(stream_error::no_memory);
   }
   const std::size_t n = s->tx.write(data);
-  if (!data.empty())
-    s->was_blocked = n < data.size();
+  if (n < data.size())
+    s->was_blocked = true;
   s->tx_state = detail::send_state::send;
   if (opt != io::write_option::none)
     s->flush = true;

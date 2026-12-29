@@ -500,6 +500,7 @@ private:
   bool take_ring_for(const frame& f, bool& out_taken) noexcept; // one of its STREAM frames
   // Gives back the rings that hold no received bytes.
   void give_idle_rings() noexcept;
+  void give_crypto_ring() noexcept; // the 1-RTT CRYPTO bytes', once TLS has read them
   // Gives back the ring of the 1-RTT CRYPTO we sent (session tickets) once all is acknowledged.
   void give_ticket_ring() noexcept;
   // Counts a packet dropped for want of a ring; the connection fails when they go on too long.

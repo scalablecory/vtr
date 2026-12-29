@@ -9,9 +9,9 @@
 //     - `rings`: a buffer for each direction of a stream while bytes lie in it (those sent
 //       until they are acknowledged, those received until they are read), and for the 1-RTT
 //       CRYPTO bytes (tickets) and the read key before a key update (three PTOs). The
-//       buffers' size is each stream's flow-control window. A write that took less than it
-//       was given keeps the stream's buffer until a write takes all, so what has begun to
-//       send does not lack one half-way.
+//       buffers' size is each stream's flow-control window. After a write that took
+//       less than it was given the stream keeps its buffer until event_kind::writable was
+//       polled, so what has begun to send does not lack one half-way.
 //     - `handshakes`: one buffer of handshake_memory() bytes from connect() or accept()
 //       until the handshake is confirmed.
 //   A dry pool is answered at once: accept() and connect() are false; a write is

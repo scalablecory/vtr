@@ -769,6 +769,7 @@ bool connection::deliver_crypto(level l) noexcept {
       return false;
     }
   }
+  give_crypto_ring();
   return after_tls();
 }
 

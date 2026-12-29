@@ -64,12 +64,10 @@ void stream_slot::grow(buffer_pool& rings, std::size_t packet) noexcept {
 void stream_slot::shrink() noexcept {
   if (lent.empty())
     return;
-  if (own_ring.empty()) { // rings on demand: both directions' are of one size
-    tx.reset(nullptr, rx.cap);
-  } else {
-    tx.reset(own_ring.data(), static_cast<std::uint32_t>(own_ring.size()));
-    own_ring = {};
-  }
+  if (own_ring.empty())
+    return drop_send_ring();
+  tx.reset(own_ring.data(), static_cast<std::uint32_t>(own_ring.size()));
+  own_ring = {};
   large = false;
   lent.reset();
 }
@@ -100,7 +98,7 @@ void stream_slot::drop_send_ring() noexcept {
   if (lent.empty() || !own_ring.empty())
     return;
   tx.mem = nullptr;
-  tx.cap = rx.cap;
+  tx.cap = rx.cap; // rings on demand: both directions' are of one size
   large = false;
   lent.reset();
 }
