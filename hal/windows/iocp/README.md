@@ -121,8 +121,9 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   (`netsh int ipv4 show excludedportrange udp`) about 1 time in 100. With seven such
   ports, 6% of the picks were one of them. A resolver's source ports are that much easier
   to guess.
-- Windows limits its port-unreachable reports for the whole machine: a program of plain
-  sockets on loopback got 100 in a row, then lost some (Windows 11 build 26300). With
+- Windows limits its port-unreachable reports for the whole machine: 100 in each half
+  second, which all programs share (measured with plain sockets on loopback, Windows 11
+  build 26300: two programs that sent as fast as they could got 50 each). With
   `report_unreachable`, a refusal may therefore never be reported: keep a deadline.
 
 ## Known hazards
