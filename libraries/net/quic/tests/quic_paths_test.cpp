@@ -72,6 +72,20 @@ void there_and_back(harness& h, const path_address& other) {
   }
 }
 
+// Takes the 1-RTT packet, which is the last one, out of a datagram.
+void cut_one_rtt(std::vector<std::byte>& datagram) {
+  std::size_t at = 0;
+  while (at < datagram.size()) {
+    header head;
+    if (!is_long_header(datagram[at])) {
+      datagram.resize(at);
+    } else {
+      REQUIRE(parse_header(std::span(datagram).subspan(at), 8, head) == header_status::ok);
+      at += head.length;
+    }
+  }
+}
+
 // The client's next 1-RTT datagram (one byte on stream 0; `sender` the server: its ACK of
 // such a byte), taken off the wire.
 template <class E>
@@ -655,16 +669,8 @@ TEST_CASE("quic paths: a client whose address changes before any 1-RTT packet of
   harness h;
   bool lost = true;
   h.tap = [&](dir d, std::vector<std::byte>& b) {
-    std::size_t at = 0; // the 1-RTT packet of a datagram is its last one
-    while (d == dir::to_server && lost && at < b.size()) {
-      header head;
-      if (!is_long_header(b[at])) {
-        b.resize(at);
-      } else {
-        REQUIRE(parse_header(std::span(b).subspan(at), 8, head) == header_status::ok);
-        at += head.length;
-      }
-    }
+    if (d == dir::to_server && lost)
+      cut_one_rtt(b);
     return !b.empty();
   };
   REQUIRE(h.handshake());
@@ -676,4 +682,28 @@ TEST_CASE("quic paths: a client whose address changes before any 1-RTT packet of
   CHECK(h.run_until([&] { return up.pump() || up.got.size() >= 3000; }, time::seconds(5)));
   CHECK(moved_to(h, h.client_addr[0]));
   CHECK_EQ(h.server.statistics().migration_refused, 0u);
+}
+
+TEST_CASE("quic paths: a client that repeats only NEW_CONNECTION_ID, a probing frame, is followed "
+          "to its new address (9.1, RFC 9002 6.2.4)") {
+  harness h;
+  const auto old = h.client_addr[0];
+  bool lost = true, moved = false;
+  h.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d == dir::to_client)
+      return !(moved && h.tap_to == old); // the NAT forgot the old port
+    if (lost)
+      cut_one_rtt(b);
+    return !b.empty();
+  };
+  REQUIRE(h.handshake());
+  // The new IDs that the client announced are lost, and so is its last ACK, which would move
+  // the server.
+  (void)h.run_until([] { return false; }, time::milliseconds(20));
+  const std::uint64_t probes = h.client.statistics().pto_count;
+  moved = true;
+  h.client_addr[0] = addr(9, 40000);
+  lost = false;
+  REQUIRE(h.run_until([&] { return h.client.statistics().pto_count > probes; }, time::seconds(2)));
+  CHECK(h.run_until([&] { return moved_to(h, h.client_addr[0]); }, time::milliseconds(50)));
 }

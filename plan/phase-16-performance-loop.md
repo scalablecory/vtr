@@ -90,14 +90,19 @@ costs that no trace asks for stay in 12k, 12j and 17.
         many datagrams with one call (`recvmmsg`, GRO)?
   - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
         byte in order every nine seconds keeps it for ever. Only as a setting.
-  - [ ] A QUIC client of ours whose port changes under way can stand still until its idle
-        timeout, in two ways that the server cannot mend. (1) Its probes repeat lost
-        NEW_CONNECTION_ID frames alone; these are probing frames (RFC 9000 9.1), so the
-        server does not move and acknowledges to the dead address: 2 of 300 uploads with 5
-        % loss, one of them seen in its trail. A PING in such a probe mends it (the lead:
-        yes; RFC 9000 19.2 lets either side send one at any time). Test: those uploads.
-        (2) A client that only downloads has nothing in flight: 21 of 300 at 5 % loss. It
+  - [x] A QUIC client's probe that repeats lost NEW_CONNECTION_ID frames alone has a PING
+        beside them: these are probing frames (RFC 9000 9.1), and a server that got nothing
+        else did not follow it to a new port (`quic_paths_test`). Of 300 uploads at 20 %
+        loss with one change, 7 stay unfinished and not 13.
+  - [ ] A QUIC client of ours that only downloads and whose port changes under way can stand
+        still until its idle timeout: it has nothing in flight, 21 of 300 at 5 % loss. It
         has to ask (`ping()`) when what it waits for stops coming; HTTP/3's client could.
+  - [ ] A PATH_CHALLENGE that is repeated has the data of the first: RFC 9000 8.2.1 wants
+        unpredictable data in every one, and 13.3 a different payload each time. An answer
+        to an earlier one must go on counting where the round trip is longer than the PTO.
+  - [ ] A packet sent on the old path and acknowledged after a move to another host still
+        gives an RTT sample and lets the window grow (RFC 9000 9.4: MUST NOT). The path of
+        each record is noted already (`sent_packet::path`).
   - [ ] There is no limit for each address on a QUIC server's handshakes (decision 0287
         item 15): one real address can answer the Retries and fill their memory for 10 s
         at a time. The same for the slots. Many users may share an address (a NAT), so the
