@@ -72,9 +72,12 @@ public:
   // There may be something to write.
   void wake() noexcept { news_.set(); }
 
-  // Before serve(), for a connection that is there.
-  void begin() {
-    wire_.begin();
+  // Before serve(), for the connection that serve() is given.
+  void begin(stream& way) {
+    if constexpr (has_clock)
+      wire_.begin(way.end());
+    else
+      wire_.begin();
     busy_ = true;
     answered_ = 0;
     left_ = told_ = false;
@@ -84,9 +87,11 @@ public:
   // Until the connection has ended, or `stop`.
   vtr::task<void> serve(stream way, vtr::io::cancel_token stop) {
     co_await vtr::exec::with_scope(stop, [&](vtr::exec::open_scope& scope) {
-      scope.start(write_side(way, scope.token()));
+      scope.start(write_side(way, scope));
       return read_side(way, scope);
     });
+    if constexpr (has_clock) // nothing else tells the server
+      co_await way.goodbye();
     way.close();
     if (stop.requested())
       co_return; // what is under way is counted by the worker
@@ -116,7 +121,15 @@ public:
   void cut_off(std::size_t i) { heard(i, end::cut_off); }
 
 private:
-  static constexpr std::size_t first_room = 1024;                                // most answers fit
+  // The wire is a protocol's clock too (http3.hpp), and moves datagrams.
+  static constexpr bool has_clock = requires(const Wire& wire) { wire.wakes_at(); };
+  static constexpr vtr::time::duration least_wait = vtr::time::microseconds(100);
+  static constexpr std::size_t first_room = [] {
+    if constexpr (has_clock)
+      return Wire::room;
+    else
+      return std::size_t{1024}; // most answers fit
+  }();
   static constexpr vtr::time::duration long_idle = vtr::time::milliseconds(100); // no server waits
                                                                                  // less
   struct sent {
@@ -134,11 +147,20 @@ private:
       while (true) {
         auto got = co_await way.read(std::move(in), scope.token());
         in = std::move(got.buffer);
-        if (!got.status)
-          break; // stopped, or no memory for it
-        if (*got.status == 0) {
-          wire_.closed(*this);
-          break;
+        if constexpr (has_clock) {
+          if (scope.token().requested())
+            break;
+          if (!got.status) { // no memory, or word from the network that anybody can forge
+            (void)co_await of_->loop_->sleep_for(vtr::time::milliseconds(1), scope.token());
+            continue;
+          }
+        } else {
+          if (!got.status)
+            break; // stopped, or no memory for it
+          if (*got.status == 0) {
+            wire_.closed(*this);
+            break;
+          }
         }
         bool goes_on = take_all(in);
         while (goes_on && wire_.holds()) { // the other side writes first
@@ -202,13 +224,14 @@ private:
   request remove(std::size_t i) noexcept {
     const request one = at(i).its;
     for (; i != 0; --i)
-      at(i) = at(i - 1);
+      at(i) = std::move(at(i - 1));
     first_ = (first_ + 1) % ring_.size();
     --sent_;
     return one;
   }
 
-  vtr::task<void> write_side(stream& way, vtr::io::cancel_token stop) {
+  vtr::task<void> write_side(stream& way, vtr::exec::open_scope& scope) {
+    const vtr::io::cancel_token stop = scope.token();
     vtr::lease out;
     try {
       while (true) {
@@ -217,16 +240,32 @@ private:
                                            [this](std::size_t i) ->
                                            typename Wire::mark& { return at(sent_ + i).mark; });
           written_.set(); // all that was to be written before is
-          if (sent_ + next.requests >= wire_.most_at_once())
+          if (sent_ + next.requests >= wire_.most_at_once() || waits_for_server())
             on_->held_back(next.requests);
+          send_next(next.requests);
+          if constexpr (has_clock) {
+            if (wire_.over()) { // its time was over, and nothing comes that would tell
+              scope.cancel();
+              co_return;
+            }
+          }
           if (next.bytes.empty()) {
             news_.reset();
-            const auto more = co_await news_.wait(stop);
-            if (!more)
-              co_return;
+            if constexpr (has_clock) {
+              vtr::io::linked_cancel_source late(stop);
+              // Not at once, for a moment that is over already: the others run too.
+              const instant wakes = std::max(wire_.wakes_at(), of_->loop_->now() + least_wait);
+              const vtr::exec::executor::deadline limit(*of_->loop_, late.source(), wakes);
+              (void)co_await news_.wait(late.token());
+              if (stop.requested())
+                co_return;
+            } else {
+              const auto more = co_await news_.wait(stop);
+              if (!more)
+                co_return;
+            }
             continue;
           }
-          send_next(next.requests);
           if (!wire_.takes_more())
             retire();
           out = vtr::lease::borrow(next.bytes);
@@ -234,16 +273,32 @@ private:
         }
         auto put = co_await way.write(std::move(out), stop);
         out = std::move(put.buffer);
-        if (!put.status)
-          co_return; // stopped, or no memory for it: the run's end tells of the unanswered
-        out.trim_front(*put.status);
+        if constexpr (has_clock) {
+          if (stop.requested())
+            co_return;
+          out = {}; // a datagram that the system did not take is a lost one
+        } else {
+          if (!put.status)
+            co_return; // stopped, or no memory for it: the run's end tells of the unanswered
+          out.trim_front(*put.status);
+        }
         write_done_ = of_->loop_->now();
       }
-    } catch (const vtr::failure&) { // the side that reads hears of it too
+    } catch (const vtr::failure&) { // the side that reads a stream hears of it too
+      if constexpr (has_clock)
+        scope.cancel();
       co_return;
     }
   }
+  [[nodiscard]] bool waits_for_server() const noexcept {
+    if constexpr (has_clock)
+      return wire_.waits_for_server();
+    else
+      return false;
+  }
   void send_next(std::size_t count) noexcept {
+    if (count == 0)
+      return;
     const instant now = of_->loop_->now();
     const bool wakes = sent_ == 0 && now - quiet_until_ >= long_idle;
     if (wakes)
@@ -364,7 +419,7 @@ public:
       bool was_of_use = false;
       if (way) {
         carrier_type& one = unused();
-        one.begin();
+        one.begin(*way);
         now_ = &one;
         changed_.reset();
         all.start(one.serve(std::move(*way), stop));

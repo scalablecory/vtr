@@ -4,8 +4,8 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-load VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-set(load_deps network http http2 arena executor sync async-io buffer coro time crypto tls tls-connect
-  x509)
+set(load_deps network http http2 http3 qpack quic dns random arena executor sync async-io buffer coro
+  time crypto tls tls-connect x509)
 if(NOT WIN32)
   vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp system_linux.cpp
     server_process.cpp server_process_linux.cpp DEPS ${load_deps} uri net-system)

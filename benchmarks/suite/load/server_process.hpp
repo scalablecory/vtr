@@ -59,6 +59,9 @@ struct allowance {
 // brings about that ends after its file was opened.
 [[nodiscard]] std::string text_of(const std::string& path);
 
+// Which of the two ports of one number: that of QUIC is UDP's.
+enum class port_kind : std::uint8_t { tcp, udp };
+
 // All processes that listen at the address (a server may have several, one for each processor),
 // or those that the user names. Their children belong to them: a server can listen in one process
 // and work in others.
@@ -67,7 +70,7 @@ public:
   // The error is a line for the person who runs the tool: nobody here listens there, or it is a
   // program of somebody else, into which this one cannot look.
   [[nodiscard]] static std::expected<server_process, std::string>
-  behind(const vtr::io::ipv6_endpoint& at);
+  behind(const vtr::io::ipv6_endpoint& at, port_kind kind = port_kind::tcp);
   // The error: which of the numbers is no process.
   [[nodiscard]] static std::expected<server_process, std::string> named(std::vector<int> numbers);
 
@@ -90,9 +93,10 @@ private:
   std::size_t hidden_ = 0;
 };
 
-// The sockets that listen at `at`, by their numbers in the kernel's lists /proc/net/tcp and
-// tcp6: those bound to that very address, or if there are none those bound to all.
+// The sockets that listen at `at`, by their numbers in the kernel's lists /proc/net/tcp and tcp6,
+// or udp and udp6: those bound to that very address, or if there are none those bound to all.
 [[nodiscard]] std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at,
-                                                      std::string_view tcp, std::string_view tcp6);
+                                                      std::string_view list, std::string_view list6,
+                                                      port_kind kind = port_kind::tcp);
 
 } // namespace load
