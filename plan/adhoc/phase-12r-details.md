@@ -41,3 +41,58 @@ The same page from a run that was bound has this as its second line:
 ```text
 BOUND TO 4 OF 32 THREADS by who started it: no result to compare platforms by
 ```
+
+## Who gets which processors
+
+On 8 of the PC's 16 cores, one thread of each: server 0,2, tool 4,6, databases
+8,10,12,14. The databases have time to spare and the server has not, so the numbers are
+the server's. With 0,2,4,6 / 8,10 / 12,14 the databases on Tokio were full (89 %), and the
+server had 66 % idle.
+
+Processor time for a request, server and databases, in the best stretches of runs on
+2026-12-29 (HTTP/1.1, 64 connections, a busy computer, so to be measured again):
+
+| | `browse`: server | databases | `me`: server | databases |
+|---|---|---|---|---|
+| Tokio | 51 us | 75 us | 25 us | 12 us |
+| ASP.NET Core | 111 us | 85 us | 67 us | 18 us |
+
+### The same on all 16 cores, which needs the owner's yes
+
+Two processors for a server say nothing of many cores. By these times, one thread of each
+core:
+
+| | Server | Tool | Databases | Tokio's databases then |
+|---|---|---|---|---|
+| `browse` | 4 cores: 0-6 | 4: 8-14 | 8: 16-30 | 70 % busy at 74,000 a second |
+| `me` | 6: 0-10 | 6: 12-22 | 4: 24-30 | 71 % busy at 230,000 a second |
+
+(Even numbers alone.) The databases are the limit when the server gets more. For `browse`,
+5 cores with 3 for the tool leave them at 87 %: so with this shop 4 cores of a server are
+the most that this PC can fill, twice what 8 cores show. `me` goes to 6. What shows more
+cores than that is a test without databases (`plaintext`, `json`), 10 for the server and 6
+for the tool. All of it takes for granted that PostgreSQL does twice as much with twice
+the cores. Orders wait for one log, so that may not hold: the first two starts tell, since
+the report names who was full.
+
+Minutes: 4 to try each division, and a minute for each start. Ten starts of three servers
+are 30 for `browse`, 30 for `me` and 30 for `plaintext`: **1 h 45 min in all, or 35 min
+for `browse` alone.** Each core has a program of the suite on it meanwhile. The second
+thread of each is left to the owner, who will feel it: whoever uses the PC in that time
+also spoils the numbers.
+
+## How a run is placed on this PC
+
+- Linux rows: all in WSL, by `taskset`, server, tool and databases on threads of their
+  own, and on cores of their own where there are enough. When two must share, the page
+  says which.
+- Windows rows: the server and the tool on Windows, by their processes' affinity; the
+  database and memcached in WSL, since memcached has no Windows version of its own.
+  Nothing in WSL can choose a real processor, so there the numbers are kept apart but the
+  threads may meet; the page says so.
+- Hyper-V rows: the image in the VM, the tool on Windows. The VM has to reach the
+  database; Windows does not route between the VM and WSL, so a way in is made then, which
+  needs the owner (below).
+- The servers take turns, one short run each, round after round, so that a slow drift of
+  the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
+  measurement does.

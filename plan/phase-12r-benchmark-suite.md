@@ -140,31 +140,19 @@ The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
 for all our work together.
 
 - An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
-  window the suite divides them, never two parts on one core. Claude's first division, to
-  be tried: server 0, 2, 4, 6; tool 8, 10; databases 12, 14. The result file has the
-  processors of the server and the tool. Beside other work it takes fewer, and tests in
-  ctest take 2.
+  window the suite divides them, never two parts on one core: server 0, 2; tool 4, 6;
+  databases 8 to 14, since with fewer the databases are full first ([the
+  numbers](adhoc/phase-12r-details.md#who-gets-which-processors)). The result file has the
+  processors of all three. Beside other work it takes fewer, and tests in ctest take 2.
 - Its builds use 4 jobs, and it runs with `nice`.
 - The page of such a run says by itself that it was bound to 8 of 32 threads: the server
-  has 4 cores, and what 16 would do it cannot say.
+  has 2 cores, and what 16 would do it cannot say.
 - Claude's reading: a run by an agent on more than these waits for the owner's word, since
   it can make the desktop lag.
 
 ## How a run is placed on this PC
 
-- Linux rows: all in WSL, by `taskset`, server, tool and databases on threads of their
-  own, and on cores of their own where there are enough. When two must share, the page
-  says which.
-- Windows rows: the server and the tool on Windows, by their processes' affinity; the
-  database and memcached in WSL, since memcached has no Windows version of its own.
-  Nothing in WSL can choose a real processor, so there the numbers are kept apart but the
-  threads may meet; the page says so.
-- Hyper-V rows: the image in the VM, the tool on Windows. The VM has to reach the
-  database; Windows does not route between the VM and WSL, so a way in is made then, which
-  needs the owner (below).
-- The servers take turns, one short run each, round after round, so that a slow drift of
-  the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
-  measurement does.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What the first page looks like
 
@@ -543,8 +531,9 @@ for each core. For the owner: point it at any server and read the table.
           It calls Windows four times for each: the accept, two for what the socket has of
           its listener, and one that finds nobody.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
-- [ ] The quiet run, with the owner's word for more than 4 threads: the four questions
-      that decision 0289 lists as open.
+- [ ] The quiet run, with the owner's word for more than 8 cores: the four questions that
+      decision 0289 lists as open. [Which processors, and how many
+      minutes](adhoc/phase-12r-details.md#who-gets-which-processors).
 - [ ] While developing: the server on 2 threads, the tool and the databases on 1 each,
       `GET /me` alone.
 - [ ] The page of 1, 2, 4, 8 and 16 threads for each server, and how evenly vtr's threads

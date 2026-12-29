@@ -376,12 +376,16 @@ TEST_CASE("load: a look has the memory and the open files that a process took si
   // What two processes share counts once, and what each has for itself for both.
   const auto alone = server->holds();
   other.step('s');
+  const auto theirs = databases->holds();
   server->join(*databases);
   const auto both = server->holds();
   REQUIRE(alone);
+  REQUIRE(theirs);
   REQUIRE(both);
   CHECK(grew(alone->memory, both->memory) >= 20);
-  CHECK(grew(alone->memory, both->memory) < 40);
+  const double twice = grew(both->memory, alone->memory + theirs->memory);
+  CHECK(twice > 39); // the 40 that both have
+  CHECK(twice < 41);
 
   // Without its databases the server is still seen; without the server nothing is.
   other.end();
