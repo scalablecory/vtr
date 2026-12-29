@@ -36,8 +36,19 @@ costs that no trace asks for stay in 12k, 12j and 17.
         (`http3_server_many_test`): a request takes 43,700 instructions with 100 of them,
         46,400 with 1,000 and 48,400 with 10,000, over a real socket at 2,000 requests a
         second. With 3,000 it took some 660,000 before.
-  - [ ] Those were runs of five seconds on loopback with a trial server. 40,000
-        connections are untested.
+  - [x] `hello_web` serves 10,000 HTTP/3 connections as it serves 100: 2,000 requests a
+        second at P50 110 us and P99 175 us, against 103 and 165 us, nothing lost, 607 MB
+        at the peak (2026-12-29, three runs of 10 s on loopback; the table is in the
+        README of `http3`).
+  - [ ] partial: HTTP/3 holds 40,000 connections. At 2,000 requests a second, with the
+        server's processor at 82 %, 8.5 % of the requests got lost with their connection,
+        3,269 connections ended by a stateless reset, new ones were refused 481,496 times,
+        and 37,824 were held at once. Some 15,000 datagrams were dropped at the start of
+        each run, when the load tool closes all connections and opens them again. Done
+        when a run at that rate loses none.
+  - [ ] In a closed loop `hello_web` on one core loses connections: of 10,000, 7.4 % of
+        the requests with them, at 31,347 requests a second; of 40,000 the P99 is over 25
+        s at 21,007. The one UDP socket drops the datagrams (the item on it below).
   - [x] The Linux web host's UDP socket holds 4 MiB while the server is busy, and the host
         says so where the system allows less (`uring::hold_datagrams`,
         `net_linux_descriptors_test`); both networks have the call for `web::serve`'s
@@ -97,17 +108,26 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] A QUIC client of ours that only downloads and whose port changes under way can stand
         still until its idle timeout: it has nothing in flight, 21 of 300 at 5 % loss. It
         has to ask (`ping()`) when what it waits for stops coming; HTTP/3's client could.
-  - [ ] A QUIC server follows a client that moves on purpose (a new connection ID each time,
-        as RFC 9000 9.5 has it) three times and no more: it never retires the client's ID
-        of a path that it gave up, so all four are used, and the next move is refused
-        (`stats::migration_refused`; seen on the simulated link). A repair retires that ID
-        when no other path has it (5.1.2), which the client answers with a new one.
-  - [ ] A PATH_CHALLENGE that is repeated has the data of the first: RFC 9000 8.2.1 wants
-        unpredictable data in every one, and 13.3 a different payload each time. An answer
-        to an earlier one must go on counting where the round trip is longer than the PTO.
-  - [ ] A packet sent on the old path and acknowledged after a move to another host still
-        gives an RTT sample and lets the window grow (RFC 9000 9.4: MUST NOT). The path of
-        each record is noted already (`sent_packet::path`).
+  - [x] A QUIC server follows a client that moves on purpose (a new connection ID each
+        time, RFC 9000 9.5) as often as it moves: it retires the client's ID of a path
+        that it gave up (5.1.2), and the client gives another (`quic_paths_test`). Ten
+        moves a second apart, 100 simulated worlds for each case: before, none finished;
+        now all do at 0 and 5 % loss, and at 20 % 98 with four IDs and 93 with two.
+    - [ ] A lost RETIRE_CONNECTION_ID, or its answer, leaves the server without an unused
+          ID for a while, and it refuses the client's next move until one comes: a packet
+          was refused in 6 of 100 of those worlds at 5 % loss, in 14 (four IDs) and 42
+          (two) at 20 %, in none without loss.
+  - [x] Every PATH_CHALLENGE has data of its own (RFC 9000 8.2.1, 13.3), and an answer to
+        any of the last four proves the address, for round trips longer than the PTO
+        (`quic_paths_test`).
+  - [x] A packet sent to the old host and acknowledged or lost after a move to another
+        gives no RTT sample there and changes no window (RFC 9000 9.4; `quic_paths_test`).
+        The proven host's window and RTT are kept until another is proven. With this item
+        and the two above, `quic::connection` has 14,784 bytes and not 14,544 (linux-gcc).
+  - [ ] By reading, not reproduced: an ACK of nothing but a packet that probed another
+        path raises `largest_acked` and sets the PTO's backoff back, though nothing
+        counted was acknowledged. Loss detection should go by the largest packet that
+        counted.
   - [ ] There is no limit for each address on a QUIC server's handshakes (decision 0287
         item 15): one real address can answer the Retries and fill their memory for 10 s
         at a time. The same for the slots. Many users may share an address (a NAT), so the

@@ -123,15 +123,17 @@ void connection::on_path_response(const frame& f, instant now) noexcept {
 void connection::spare_an_id() noexcept {
   if (retire_count_ != 0)
     return;
+  std::size_t unused = 0, others = 0, first = paths_.size();
   for (const auto& c : peer_cids_)
-    if (c.live && !c.used)
-      return;
-  std::size_t first = paths_.size();
-  for (std::size_t i = 0; i < paths_.size(); ++i)
-    if (i != active_ && paths_[i].live && paths_[i].peer_cid != paths_[active_].peer_cid &&
-        (first == paths_.size() || paths_[i].inactive_since < paths_[first].inactive_since))
+    unused += c.live && !c.used;
+  for (std::size_t i = 0; i < paths_.size(); ++i) {
+    if (i == active_ || !paths_[i].live || paths_[i].peer_cid == paths_[active_].peer_cid)
+      continue;
+    ++others;
+    if (first == paths_.size() || paths_[i].inactive_since < paths_[first].inactive_since)
       first = i;
-  if (first == paths_.size())
+  }
+  if (unused >= others)
     return;
   paths_[first].live = false;
   retire_unused_ids();

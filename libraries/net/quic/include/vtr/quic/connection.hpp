@@ -674,9 +674,10 @@ private:
   // after the last, or a quarter of the validation's time so far: the last ones always go back
   // over half of it, so that an answer which takes longer than the PTO finds its challenge.
   void heard_from(std::size_t p, std::size_t bytes) noexcept;
-  // The active path is proven. When every ID that the peer gave is in use and none is on its
-  // way (a peer may give two), gives up the inactive path that was left first and its ID, so
-  // that there will be one for the next move.
+  // The active path is proven. When fewer of the peer's IDs are unused than inactive paths have
+  // one of their own, and none is on its way, gives up the one of these that was left first, with
+  // its ID. So of four IDs one or more is always there for the next move; a peer that gives two
+  // has to answer a RETIRE_CONNECTION_ID before.
   void spare_an_id() noexcept;
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
   // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated;
