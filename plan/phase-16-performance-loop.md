@@ -205,6 +205,16 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] `web`: a parameter that is the token of `Authorization: Bearer`.
   - [ ] The shop's `place` has four `std::vector`s beside the request's arena, and keys of
         the cache are `std::string`s: allocations that a request need not make.
+- [ ] 14. For the suite, from the self-reviews of vtr's shop (2026-12-29):
+  - [ ] `race.sh` in `benchmarks/suite`: a server's program built with linux-tsan, all calls
+        at once from many clients, SIGTERM, `conformance.py`; it prints the number of
+        reports and how long the end took, with a planted race as its control.
+  - [ ] `conformance.py` keeps a list of servers that cheat (a password remembered, a row
+        kept, a statement left out), each refused by a named case.
+  - [ ] The contract: for each input of a call its wrong forms with their status, and for
+        each counter one sentence of what it counts and one of what it leaves out.
+  - [ ] A script counts the lines of the three shops for the README's table and says when
+        the table is stale.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 

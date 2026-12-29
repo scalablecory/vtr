@@ -242,8 +242,15 @@ On the Windows PC (`uname -r` says `microsoft`):
   end) and try each with a client that never finishes. The frame of who does not need the
   costly part is measured at the first build; a number far over the record's is taken
   apart at once, in a changed copy of the headers when the cause is another lead's.
+- A program or library that asks another core, process or server has a table of its waits
+  before its code: who waits, for whom, how long at most, the second in line, the program's
+  end while they wait, an answer that comes too late, and no memory for a frame on the way
+  out.
+- A feature that a program asks for begins with that program's code, compiled, before the
+  feature's own tests.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
-  moment, and is tested with two at once before it is reported.
+  moment, and is tested with two at once before it is reported. What writes an answer for
+  others is tried against each that may have written one before it.
 - A library that gets an option, or a public class that gets a data member, runs the
   component's `*_runs` examples in the same commit: some print sizes.
 - When a check fails on a text, print the text before you change the code.
@@ -789,7 +796,8 @@ Then `tools/check.py done`, as "Limits that always hold" says ("The end").
 
 The lead reads only your final message: make it complete and checkable. Copy every number,
 here and in a README, a record, a comment or a changelog, from the file that records it,
-with that file's labels, never from memory; one whose run has not ended is not written.
+with that file's labels, never from memory; one whose run has not ended is not written. A
+sentence that sums up a table is held against the table's rows in the same way.
 
 - what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;
