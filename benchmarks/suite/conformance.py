@@ -19,6 +19,7 @@ import contextlib
 import datetime
 import email.utils
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -590,12 +591,17 @@ class Database(Case):
     def test_password_hashes_hold_up_no_other_call(self):
         def password(customer):
             return written({'email': 'customer%d@shop.test' % customer, 'password': 'wrong'})
-        with self.asking_many(range(100), b'POST', b'/login', password) as lines:
-            time.sleep(0.05)
-            for _ in range(5):
-                self.assertEqual(shop.ask('GET', '/nothing').status, 404)
-            answered = len(select.select(lines, [], [], 0)[0])
-            self.assertLess(answered, 75)
+        others = 0
+        with (contextlib.closing(http.client.HTTPConnection(
+                '127.0.0.1', shop.port, timeout=asking.SECONDS)) as other,
+              self.asking_many(range(100), b'POST', b'/login', password) as lines):
+            while len(select.select(lines, [], [], 0)[0]) < 90:
+                other.request('GET', '/nothing')
+                with other.getresponse() as answer:
+                    self.assertEqual((answer.status, answer.read()[:1]), (404, b'{'))
+                others += 1
+            print(others, 'other calls', end=' ... ')
+            self.assertGreater(others, 100)
             for line in lines:
                 line.settimeout(asking.SECONDS)
                 self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
@@ -632,13 +638,17 @@ class Database(Case):
         order, before = {'lines': [{'product_id': 403, 'quantity': 1}]}, self.left_and_sold(403)
         shop.data.sql('create function refuse() returns trigger language plpgsql as'
                       " $$ begin raise exception 'refused'; end $$")
-        for kind, when in (('', ''), ('constraint', 'deferrable initially deferred')):
-            with self.subTest(fails='commit' if kind else 'place'):
-                shop.data.sql('create %s trigger refuses after insert on order_lines %s'
-                              ' for each row execute function refuse()' % (kind, when))
+        for fails, kind, at in (
+                ('take', '', 'before update on products'),  # no commit is on its way behind it
+                ('place', '', 'after insert on order_lines'),
+                ('commit', 'constraint',
+                 'after insert on order_lines deferrable initially deferred')):
+            with self.subTest(fails=fails):
+                shop.data.sql('create %s trigger refuses %s for each row execute function refuse()'
+                              % (kind, at))
                 for _ in range(8):
                     self.refused(503, 'busy', 'POST', '/orders', token_of(90), order)
-                shop.data.sql('drop trigger refuses on order_lines')
+                shop.data.sql('drop trigger refuses on ' + at.split(' on ')[1].split()[0])
                 (row,) = shop.rows('select stock from products where id = 403')
                 self.assertEqual(row['stock'], 1000000000)
                 self.assertEqual(self.connections('idle in transaction%'), 0)
@@ -753,25 +763,44 @@ class Neighbors(Case):
         self.until(60, used_again)
 
     def test_1_a_memcached_that_hangs_is_waited_for_a_second(self):
-        """For each command: a look-up that misses sends two, a logout one more."""
-        token = token_of(82)
-        fresh, _ = self.login(82)
-        self.assertEqual(shop.ask('GET', '/me', token).status, 200)
-        shop.data.running['memcached'].send_signal(signal.SIGSTOP)
-        try:
-            for commands, wanted, *request in (
-                    (2, 200, 'GET', '/me', token), (2, 200, 'GET', '/products/1', token),
-                    (3, 204, 'POST', '/logout', fresh),
-                    (1, 200, 'POST', '/login', None,
-                     {'email': 'customer82@shop.test', 'password': 'password-2'})):
-                with self.subTest(call=request[1]):
+        """For each command: a look-up that misses sends two. Eight at once, since a client can
+        see the same hang in several ways. Before each call memcached is in use again: a client
+        may leave it alone for a while."""
+        memcached = shop.data.running['memcached']
+        cold = cold_token_of(82)
+
+        def back():
+            shop.memcached(b'delete %s\r\n' % key_of(cold))
+            self.assertEqual(shop.ask('GET', '/me', cold).status, 200)
+            return shop.cached(cold) is not None
+
+        def ask(call, customer):
+            if call == '/login':
+                return shop.ask('POST', call, body={
+                    'email': 'customer%d@shop.test' % customer,
+                    'password': 'password-%d' % (customer % 10)}).status
+            return shop.ask('GET' if call == '/me' else 'POST', call, token_of(customer)).status
+        customers = range(830, 838)
+        for call, commands, wanted in (('/me', 2, 200), ('/login', 1, 200), ('/logout', 1, 204)):
+            # A logout has found its token when memcached stops, and waits for PostgreSQL.
+            held = 1 if call == '/logout' else 0
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                if held:
+                    list(pool.map(lambda customer: ask('/me', customer), customers))
+                with self.subTest(call=call), shop.relay.holding(held):
                     start = time.monotonic()
-                    self.assertEqual(shop.ask(*request).status, wanted)
-                    self.assertLess(time.monotonic() - start, commands + 1)
-        finally:
-            shop.data.running['memcached'].send_signal(signal.SIGCONT)
-        self.until(30, lambda: shop.ask('GET', '/me', cold_token_of(82)).status == 200
-                   and shop.cached(cold_token_of(82)) is not None)
+                    if not held:
+                        memcached.send_signal(signal.SIGSTOP)
+                    asked = [pool.submit(ask, call, customer) for customer in customers]
+                    time.sleep(held / 2)
+                    memcached.send_signal(signal.SIGSTOP)
+                    try:
+                        answers = [one.result() for one in asked]
+                    finally:
+                        memcached.send_signal(signal.SIGCONT)
+                    self.assertEqual(answers, [wanted] * 8)
+                    self.assertLess(time.monotonic() - start, held + commands + 1.5)
+            self.until(30, back)
 
     def test_2_without_postgresql_the_server_is_busy_and_comes_back(self):
         token = token_of(81)

@@ -363,12 +363,13 @@ for each core. For the owner: point it at any server and read the table.
 - [x] The database (`database.py`, `data.sql`): schema and data from `contract.md`, a fresh
       copy for each run (0.15 s; the data are made once, in 5 s), both programs started and
       stopped by the suite, on loopback alone. They end when the suite is killed.
-- [x] The conformance test (`conformance.py`, 13 s): every call and every failure of the
-      contract against a running server, bodies compared byte for byte but for tokens, ids
-      and times; what another server put into memcached is good; memcached, then
-      PostgreSQL, stopped in the middle; the statements' texts and that each is prepared,
-      from PostgreSQL's log. The contract is frozen as version 1 since the first server
-      passed.
+- [x] The conformance test (`conformance.py`, one to two minutes over all five ways, and
+      twelve planted faults in `servers/mutations.json`, each found by one case): every
+      call and every failure of the contract against a running server, bodies compared
+      byte for byte but for tokens, ids and times; what another server put into memcached
+      is good; memcached, then PostgreSQL, stopped in the middle; the statements' texts
+      and that each is prepared, from PostgreSQL's log. The contract is frozen as version
+      1 since the first server passed.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
   - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
         with it, and HTTP/3 with MsQuic (2026-12-28), with the round trips to PostgreSQL that
