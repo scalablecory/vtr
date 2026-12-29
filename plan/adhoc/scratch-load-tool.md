@@ -107,18 +107,18 @@ minutes, without a verdict. `--servers`, `--division 2/2/4` for another choice.
 | 1 | Looks, and starts nothing yet: each server is of the sources that are there (`built.py`), the tool is an optimized build, the processors that this shell may use, what else computes on the computer now, free disk and memory, the lock of measurements. Prints the division with its reason, and how long all takes. | 0 |
 | 2 | `conformance.py` on each server. One that fails is not measured. | 3 |
 | 3 | The rates at which each server uses 25, 50 and 75 % of its processors, once. | 5 |
-| 4 | 30 starts, in turns A B C, C B A. Each: fresh databases and a server (6 s), warm-up (15 to 20 s), `browse` without a rate by four protocols (12 s each), `browse` by HTTPS at its three rates and at the common one (7 s each). | 49 |
+| 4 | 30 starts, in turns A B C, C B A. Each: fresh databases and a server (6 s), warm-up (15 to 20 s), `browse` without a rate by five protocols (12 s each), `browse` by HTTPS at its three rates and at the common one (7 s each). | 55 |
 | 5 | The page. | 0 |
-| | **together** | **57** |
+| | **together** | **63** |
 
 - The common rate is the lowest of the servers' rates at 75 %, so each can hold it.
-- The protocols are HTTP/1.1 without and with TLS, HTTP/2 and HTTP/3. h2c is left out: no
-  browser speaks it, and it would be 6 minutes more. Each start begins with another
-  protocol, so that what earlier runs left in the database falls on each row alike.
+- The protocols are HTTP/1.1, HTTPS, HTTP/2, h2c and HTTP/3. h2c has its row without a
+  rate alone. Each start begins with another protocol, so that what earlier runs left in
+  the database falls on each row alike.
 - Other commands have the runs of 20 minutes, TechEmpower's tests and the other scenarios.
 - One run of 5 s for each row is enough only when the noise lies between the starts. The
-  twelve starts of the quiet window say it; else a row takes more runs, and the hour is
-  kept by fewer rows (25 % first), not by fewer starts.
+  twelve starts of the quiet window say it. Else each run becomes longer, and the whole is
+  divided over two calls of the command. No row and no start is dropped for it.
 - Three servers are three pairs. Each pair's page is judged at 1 in 300, so that the whole
   page names a wrong difference in 1 of 100.
 
