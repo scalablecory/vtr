@@ -283,8 +283,17 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
-  - [ ] The shop's mix of calls. An order is never sent behind another request, nor
-        another behind it (RFC 9112 9.3.2); the page says so when `--at-once` is over 1.
+  - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name
+        (`--scenario`), each answer compared with the right one. An order is never sent
+        behind another request of HTTP/1.1, nor another behind it (RFC 9112 9.3.2), and
+        the report says so when `--at-once` is over 1 (`load_mix_test`,
+        `load_scenario_program_test`). By hand against both servers (2026-12-29): every
+        call of the shop, and the mix by all three protocols.
+    - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
+          Core's has: those two scenarios end there with the 404 that came.
+    - [ ] A database holds 200,000 sessions that no cache has, each used once: 4 million
+          requests of the mix, or 200,000 sign-outs. A long run needs more, or a new
+          database for each run (`--cold-from`).
   - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
@@ -320,23 +329,14 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] The tool's work for a request grows with the streams on a connection (11,000
           instructions at 100): the tool looks through the requests, and
           `http2::connection` through its slots. Harmless with the limit of 100.
-  - [x] By TLS it offers `TLS_AES_128_GCM_SHA256` and X25519 alone, since .NET cannot pin
-        them on the server's side everywhere; the report names them, and
-        `benchmarks/suite/contract.md` has the line (`load_https_test`, `tls::over`).
-    - [x] The same for QUIC, with HTTP/3 (`load_http3_program_test`).
+  - [x] By TLS it offers TLS_AES_128_GCM_SHA256 and X25519 alone, since .NET cannot pin
+    them on the... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`: written and
         tested (`load_http3_test`, `load_http3_program_test`, `load_http3_fuzz`).
-    - [x] What its first fresh reader found (2026-12-29): a stranger's datagram ended a
-          connection; the wait for a stream was in no time; the report blamed the wrong
-          side for a broken rule, for datagrams that the tool lost and for its own lack
-          of places; a random error number had a name (`load_http3_faults_test`). The
-          first three for HTTP/1.1 and HTTP/2 too, where they have them.
-    - [x] What its second reader found (2026-12-29): the tool's own delay was told with
-          `--rate` alone; one request that was refused 4,200 times counted as so many, and
-          went round without a pause; a server that refuses all, or answers against the
-          rules alone, was said to take no connection. The datagrams that the server's
-          sockets lost are told of its side, on Linux (`load_http3_faults_test`,
-          `load_http3_program_test`).
+    - [x] What its first fresh reader found (2026-12-29): (done:
+      plan/done/phase-12r-benchmark-suite.md)
+    - [x] What its second reader found (2026-12-29): (done:
+      plan/done/phase-12r-benchmark-suite.md)
       - [ ] A server that ends each connection gently and answers nothing gets one new
             connection without a pause, since one that ends and still owes answers is as a
             good server does it.
@@ -384,6 +384,11 @@ for each core. For the owner: point it at any server and read the table.
       while no connection is free, and the number of threads changes no time.
   - [ ] A connection that is just being made again counts as a free one, so a request can
         wait for it while another connection is open and idle.
+- [ ] How much of the times of many connections is the tool's: without a rate, against a
+      server with a delay of 1 ms, P50 is 1.13 ms with 8 connections and 1.66 ms with 64,
+      or 1.35 ms with two threads of the tool, and the report blames nobody (2026-12-29, a
+      busy computer). A quiet one decides. Until then the baseline gives the tool as many
+      threads as keep its own delay out of the numbers.
 - [ ] Its judges, for HTTP/1.1: a server on plain sockets with a set delay
       (`load_program_test`), and a simulated network with exact times
       (`load_worker_test`), a server that stands still for a second among them, which the
@@ -400,10 +405,8 @@ for each core. For the owner: point it at any server and read the table.
 
 *3 done: [in full](done/phase-12r-benchmark-suite.md).*
 
-- [x] A server that was not built from the sources that are there is refused (`built.py`):
-      a mutation run leaves one with a planted fault behind.
-  - [x] The load tool asks it too, once it has found the server's process, and refuses a
-        server that was built again since it started (`load_built_test`).
+- [x] A server that was not built from the sources that are there is refused (built.py):
+  (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] The baseline command asks it before it starts a server.
 - [ ] A server that is started on Windows for load runs in a job object with a limit on
       its processors, never under a mask alone: 40 threads of MsQuic left the mask.
@@ -412,11 +415,7 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
   - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and with it, and... (done: plan/done/phase-12r-benchmark-suite.md)
   - [x] On Windows: passes both parts of the conformance test over all five ways, HTTP/3
-        with the MsQuic that .NET brings (2026-12-29). A program in WSL does not reach
-        127.0.0.1 of Windows, so `beside.py` and `servers/beside/` carry the connections
-        over standard input and output, for answers and never for load. They hold the
-        server on the processors that it was given by a job object, which MsQuic's threads
-        leave otherwise.
+    with the MsQuic... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] On Windows its key is in a file of the user's profile
         (`%APPDATA%\Microsoft\Crypto\Keys`) while it runs, since Windows' TLS takes none
         that is only in memory. `beside.exe` removes what a killed one left; whatever
@@ -515,17 +514,13 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] The function beside `net::run`, and what is below it in the table (decision 0289).
   - [x] On Linux: `net::run_on_every_core`, `net::one_each`, `net.core().share_of(n)`,
         `sync::guarded` (`network_testing_cores_test`, `net_linux_cores_test`).
-  - [x] The network says what the processor has for AES-GCM, `net.crypto_features()`: Linux,
-        Windows, `net::machine` with the cards of Hyper-V and of the desk; the made-up
-        network has none until the test says so (`net_linux_test`, `hyperv_board_test`).
-    - [x] `web::serve` with `web::https` asks it, with a line at the start where a network
-          has no answer (`web_server_system_test`).
-    - [x] `tls-connect`, for `web-client` and `dns-over-tls`, asks it for each connection,
-          and `connect_options::cpu` is gone. Of `web::client` by https (2026-12-29,
-          linux-clang, user space): a request for 300 bytes on a kept connection 386,400
-          instructions before and 31,400 after; one for 1 MiB 549 and 5.1 million; the
-          first with its handshake 12.9 and 11.6 million (`tls_connect_test`,
-          `web_client_made_up_test`, `dns_over_tls_test`).
+  - [x] The network says what the processor has for AES-GCM, net.crypto_features(): (done:
+    plan/done/phase-12r-benchmark-suite.md)
+    - [x] tls-connect, for web-client and dns-over-tls, asks it for each connection,
+      and... (done: plan/done/phase-12r-benchmark-suite.md)
+      - [ ] One test that sees both: a request by `web::client` over a real network runs
+            AES by the processor. Now one sees that the network is asked, and another
+            that the ciphers get its answer.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
   - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.

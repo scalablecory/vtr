@@ -4,7 +4,10 @@
 // The server never waits for this side's permission to send: the windows are as large as they can
 // be, and what comes is judged at once and kept nowhere. The page's own header fields go into the
 // compression table (RFC 7541), so from the second request on each is a byte or two, as those of a
-// browser are. The authority and the path are spelled out each time.
+// browser are. The authority and the path are spelled out each time, and so is what differs from
+// one request of a scenario to the next (scenario.hpp), its token above all: ten thousand of them
+// would only push each other out of the table. Of a body the server may let no more than a part go
+// at first; then nothing else is asked for before the rest has gone.
 //
 // A connection holds for each request that it may have about 120 bytes, a place for the head of
 // one answer (16 KiB, of which the system gives what is used), and the server's compression table,
@@ -74,7 +77,26 @@ public:
       return ours;
     }
     [[nodiscard]] vtr::http2::header_list asks() const noexcept {
-      return {.pseudo = pseudo_, .prepared = {}, .fields = fields_};
+      return {.pseudo = pseudo_, .prepared = differs_, .fields = fields_};
+    }
+    // Makes asks() this request's, whose body is in words_ then.
+    void take(const call& one) {
+      right_->of->write(one, words_);
+      pseudo_[0].value = words_.method;
+      pseudo_[3].value = words_.path;
+      differs_.clear();
+      fields_of(words_, value_, [this](std::string_view name, std::string_view value) {
+        using encoder = vtr::http2::hpack::encoder;
+        const std::size_t at = differs_.size();
+        differs_.resize(at + encoder::max_field_size(name, value));
+        differs_.resize(at + encoder().encode(differs_.data() + at, name, value,
+                                              vtr::http2::hpack::indexing::without));
+      });
+    }
+    // The most that a request can take in a write, with its frames.
+    [[nodiscard]] std::size_t most_of_one(const vtr::http2::connection& on) const noexcept {
+      return on.headers_bound(asks()) +
+             (right_->of != nullptr ? scenario::most_text + 200 : 0); // and a length and a type
     }
 
     const right_answer* right_;
@@ -82,6 +104,11 @@ public:
     std::size_t at_once_;
     std::array<vtr::http::field, 4> pseudo_;
     std::vector<vtr::http::field> fields_;
+    // Of a scenario's request, while it is written: its words, and those fields that differ from
+    // the other requests', as they go out.
+    request_text words_;
+    std::string value_;
+    std::vector<std::byte> differs_;
     std::size_t table_ = 0; // bytes of a table that holds fields_
     vtr::http2::stats counts_;
     // The fields of the answer's head that has just come. They are done with before anybody else
@@ -117,27 +144,45 @@ public:
                         },
                         of_->counts_);
     // Room for the first write: the preface, the settings and a request.
-    out_.resize(std::max<std::size_t>(1024, connection_->headers_bound(of_->asks()) + 256));
+    out_.resize(std::max<std::size_t>(1024, of_->most_of_one(*connection_) + 256));
     held_ = false;
+    rest_.clear();
     error_ = {};
     broke_ = {};
     begun_ = 0;
   }
 
   // As http1::fill. `mark_of(i)` is the mark of the i-th request that goes out now.
-  template <class MarkOf>
-  outgoing fill(std::size_t unsent, MarkOf&& mark_of) noexcept {
+  template <class MarkOf, class CallOf = no_calls>
+  outgoing fill(std::size_t unsent, MarkOf&& mark_of, CallOf&& call_of = {}) {
     const std::span<std::byte> room(out_);
+    forget_rest();
     std::size_t used = connection_->write_control(room);
     held_ = false;
+    used += send_rest(room.subspan(used));
     std::size_t count = 0;
-    for (; count < unsent && begun_ != MostRequests; ++count, ++begun_) {
+    for (; count < unsent && begun_ != MostRequests && rest_.empty(); ++count, ++begun_) {
+      const bool differ = of_->right_->of != nullptr;
+      const call one = call_of(count);
+      if (differ) {
+        of_->take(one);
+        if (room.size() - used < of_->most_of_one(*connection_))
+          break;
+      }
+      const std::string_view body = differ ? std::string_view(of_->words_.body) : "";
       std::uint32_t stream = 0;
-      const auto wrote = connection_->write_request(of_->asks(), true, room.subspan(used), stream);
+      const auto wrote =
+          connection_->write_request(of_->asks(), body.empty(), room.subspan(used), stream);
       if (!wrote) // no room, or the server takes no more at once: the next write, or a later one
         break;
       used += *wrote;
-      mark_of(count) = {.stream = stream};
+      mark& its = mark_of(count) = {.stream = stream};
+      its.check.expects(one);
+      if (!body.empty()) {
+        rest_ = body;
+        rest_of_ = stream;
+        used += send_rest(room.subspan(used));
+      }
     }
     return {room.first(used), count};
   }
@@ -182,7 +227,11 @@ public:
 
   // As http1's.
   [[nodiscard]] bool holds() const noexcept { return held_; }
-  [[nodiscard]] bool owes() const noexcept { return connection_->wants_control(); }
+  [[nodiscard]] bool owes() const noexcept {
+    return connection_->wants_control() || !rest_.empty();
+  }
+  // The requests that wait do so for the rest of a body, which the server does not take yet.
+  [[nodiscard]] bool waits_for_server() const noexcept { return !rest_.empty(); }
   [[nodiscard]] std::size_t most_at_once() const noexcept {
     return connection_->peer_max_concurrent_streams();
   }
@@ -198,6 +247,27 @@ public:
   }
 
 private:
+  // A body whose request has ended needs no rest.
+  void forget_rest() {
+    if (rest_.empty())
+      return;
+    const vtr::http2::stream_slot* const its = connection_->find(rest_of_);
+    if (its != nullptr && its->state == vtr::http2::stream_state::open)
+      return;
+    if (its != nullptr) // answered without it
+      connection_->reset(rest_of_, vtr::http2::error_code::cancel);
+    rest_.clear();
+  }
+  // Writes as much of rest_ as the server takes now.
+  std::size_t send_rest(std::span<std::byte> room) {
+    if (rest_.empty())
+      return 0;
+    const auto sent =
+        connection_->write_data(rest_of_, std::as_bytes(std::span(rest_)), true, room);
+    rest_.erase(0, sent.taken);
+    return sent.written;
+  }
+
   // RFC 9113 7.
   static std::string_view name_of(vtr::http2::error_code code) noexcept {
     constexpr std::array<std::string_view, 14> names = {"",
@@ -309,6 +379,9 @@ private:
   std::string_view error_;  // the name of the one with which the server ends the connection
   std::string_view broke_;  // and of the one with which this side does
   std::uint32_t begun_ = 0; // requests on this connection
+  // What has not gone yet of the last request's body, and its stream.
+  std::string rest_;
+  std::uint32_t rest_of_ = 0;
 };
 using http2 = basic_http2<1U << 30>;
 

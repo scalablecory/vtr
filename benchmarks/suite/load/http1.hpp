@@ -12,11 +12,17 @@
 //                            name of the server's reason, empty when it gave none
 //   asked.malformed(i)       what came to one breaks the rules; its connection may end by that
 //   asked.refused(i)         the server has not begun with one, and will not: it goes out again
+//   asked.call_of(i)         which request of a scenario it is; for HTTP/1.1 alone, since the
+//   others
+//                            note it in the mark
 //
-// A wire that has a clock of its own, as QUIC does, has three members more, which http3 describes:
-// wakes_at(), when fill() is to be called though nothing came; waits_for_server(), whether the
-// requests that are due wait for it; and begin() takes the connection below. Its `room` is what
-// one read may bring, where a read brings a datagram.
+// A wire that has a clock of its own, as QUIC does, has two members more, which http3 describes:
+// wakes_at(), when fill() is to be called though nothing came; and begin() takes the connection
+// below. Its `room` is what one read may bring, where a read brings a datagram.
+//
+// The requests of a scenario (scenario.hpp) differ, so their bytes are made for each. One that
+// acts, as an order does, has the connection for itself: nothing is sent before its answer has
+// come, and it is not sent while another one waits for an answer (RFC 9112 9.3.2).
 #pragma once
 
 #include <algorithm>
@@ -59,9 +65,11 @@ public:
   public:
     common(const target& page, const right_answer& right, std::size_t at_once,
            std::string* kept = nullptr)
-        : right_(&right), kept_(kept) {
+        : right_(&right), kept_(kept), page_(&page) {
       const std::string one = page.request();
       size_ = one.size();
+      if (right.of != nullptr)
+        return;
       const std::size_t copies = std::clamp<std::size_t>(write_most / size_, 1, at_once);
       for (std::size_t i = 0; i < copies; ++i)
         batch_ += one;
@@ -72,8 +80,11 @@ public:
     static constexpr std::size_t write_most = 16 * 1024; // bytes of requests in one write
     const right_answer* right_;
     std::string* kept_;
-    std::string batch_; // the request, as often as goes into one write; nobody changes it
-    std::size_t size_;  // of one
+    const target* page_;
+    std::string batch_;  // the request, as often as goes into one write; nobody changes it
+    std::size_t size_;   // of one
+    request_text words_; // of a scenario's request, while it is written
+    std::string value_;  // the same
   };
   // Nothing: the order says which answer is whose.
   struct mark {};
@@ -84,14 +95,18 @@ public:
   // A new connection.
   void begin() noexcept {
     reader_ = answer_reader(*of_->right_, of_->kept_);
-    odd_ = false;
+    odd_ = acting_ = held_back_ = false;
+    on_way_ = 0;
   }
 
   // The next bytes to write, with at most `unsent` requests. They stay until the next call.
-  template <class MarkOf>
-  outgoing fill(std::size_t unsent, MarkOf&&) noexcept {
+  // `call_of(i)` is the i-th request of those that wait, in a scenario.
+  template <class MarkOf, class CallOf = no_calls>
+  outgoing fill(std::size_t unsent, MarkOf&&, CallOf&& call_of = {}) {
     if (reader_.broken()) // it is about to end
       return {};
+    if (of_->right_->of != nullptr)
+      return write_calls(unsent, call_of);
     const std::size_t count = std::min(unsent, of_->batch_.size() / of_->size_);
     return {std::as_writable_bytes(std::span(of_->batch_)).first(count * of_->size_), count};
   }
@@ -100,12 +115,14 @@ public:
   // up. It changes them.
   template <class Asked>
   std::size_t feed(std::span<std::byte> bytes, bool /*full*/, Asked& asked) {
+    expect_next(asked);
     const std::size_t used =
         reader_.feed({reinterpret_cast<char*>(bytes.data()), bytes.size()}, [&](verdict what) {
           if (asked.count() == 0) // an answer that nobody asked for
             odd_ = true;
           else
-            asked.ended(0, what, reader_.status());
+            end_first(asked, what);
+          expect_next(asked);
         });
     if (reader_.broken() && asked.count() != 0)
       asked.malformed(0);
@@ -137,12 +154,15 @@ public:
     if (asked.count() == 0)
       odd_ = true;
     else
-      asked.ended(0, last, reader_.status());
+      end_first(asked, last);
   }
 
   // Something has to be written before it reads on; something is to be written, if no request is.
   [[nodiscard]] static constexpr bool holds() noexcept { return false; }
   [[nodiscard]] static constexpr bool owes() noexcept { return false; }
+  // The last fill() left requests that wait for something the server has to do first: here, for an
+  // answer before one that acts, or behind it.
+  [[nodiscard]] bool waits_for_server() const noexcept { return held_back_; }
   // Requests that the server takes at once on a connection, as far as it has said.
   [[nodiscard]] static constexpr std::size_t most_at_once() noexcept { return no_limit; }
 
@@ -157,9 +177,67 @@ public:
   }
 
 private:
+  template <class CallOf>
+  outgoing write_calls(std::size_t unsent, CallOf&& call_of) {
+    const scenario& all = *of_->right_->of;
+    text_.clear();
+    held_back_ = false;
+    std::size_t count = 0;
+    for (; count < unsent && text_.size() < common::write_most; ++count) {
+      const call one = call_of(count);
+      const bool acts = all.acts(one);
+      if (acting_ || (acts && on_way_ != 0)) {
+        held_back_ = true;
+        break;
+      }
+      write(one);
+      ++on_way_;
+      acting_ = acts;
+    }
+    return {std::as_writable_bytes(std::span(text_)), count};
+  }
+  void write(const call& one) {
+    request_text& words = of_->words_;
+    of_->right_->of->write(one, words);
+    const auto field = [this](std::string_view name, std::string_view value) {
+      text_ += name;
+      text_ += ": ";
+      text_ += value;
+      text_ += "\r\n";
+    };
+    text_ += words.method;
+    text_ += ' ';
+    text_ += words.path;
+    text_ += " HTTP/1.1\r\n";
+    field("Host", of_->page_->authority);
+    for (const header& each : of_->page_->headers)
+      field(each.name, each.value);
+    fields_of(words, of_->value_, field);
+    text_ += "\r\n";
+    text_ += words.body;
+  }
+  // The answer that comes next is to the oldest request.
+  template <class Asked>
+  void expect_next(Asked& asked) noexcept {
+    if (of_->right_->of != nullptr && asked.count() != 0)
+      reader_.expects(asked.call_of(0));
+  }
+  template <class Asked>
+  void end_first(Asked& asked, verdict what) {
+    if (on_way_ != 0)
+      --on_way_;
+    acting_ = false; // what acts was the only one
+    asked.ended(0, what, reader_.status());
+  }
+
   common* of_;
   answer_reader reader_;
   bool odd_ = false; // an answer came that nobody asked for
+  // Of a scenario alone:
+  std::string text_;       // what is written now
+  std::size_t on_way_ = 0; // requests without an answer
+  bool acting_ = false;    // the one on its way acts
+  bool held_back_ = false; // as waits_for_server() says
 };
 
 } // namespace load
