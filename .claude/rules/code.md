@@ -89,13 +89,18 @@ Advice, but for the bullets that name their check.
   cwnd; wrap sequence numbers through the comparison helpers).
 - No argument of a call reads a state that another argument of the same call changes: their
   order is not fixed.
-- What owns coroutines, operations or callbacks gets a table of its end before its code: who
-  can still wait (a task, a detached coroutine), on what (a closed stream, an open one, a
-  time), and what ends each. For each call of the user's code: what runs already when it
-  throws? For each member destroyed: who can still be woken, and what do they need? For each
-  loop in a destructor: what ends it if a resumed coroutine starts anew? And for each thing
-  whose address a device, a list or a callback holds: a row for each object that it lies in,
-  with what happens when that object goes first.
+- What owns coroutines, operations or callbacks gets a table of its end before its code:
+  who can still wait (a task, a detached coroutine), on what (a closed stream, an open
+  one, a time), and what ends each. For each call of the user's code: what runs already
+  when it throws? For each member destroyed: who can still be woken, and what do they
+  need? For each loop in a destructor: what ends it if a resumed coroutine starts anew?
+  And for each thing whose address a device, a list or a callback holds: a row for each
+  object that it lies in, with what happens when that object goes first. Beside it stands
+  a table of silences: each way in which the program can stand still, for how long, and
+  what says so.
+- What a library changes for the whole process (a signal mask, a handler, the standard
+  streams, `exit()`, `fork()`) has an answer to who inherits it: blocked signals made a
+  job's child process deaf to Ctrl-C.
 - Code that may destroy what is somebody's (an erase, a format, an overwritten file)
   begins with the list of all that permits it, and beside each line who else can bring
   about the same state. Every exception to a refusal is a line of its own. A fresh reader

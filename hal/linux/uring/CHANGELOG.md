@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `doorbell_for(ring)`, by which a `sync::mailbox` or `sync::workers` finds the ring's
+  doorbell (decision 0283).
+  Usage guide unchanged: a program gives the ring to the box and never calls it.
 - `block_file::medium_stays`: its medium cannot be taken out, so a `fat::drive` takes it
   without `find_medium()` (decision 0262).
   Usage guide unchanged: a program sees no difference.

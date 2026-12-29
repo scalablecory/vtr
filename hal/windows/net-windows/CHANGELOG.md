@@ -14,11 +14,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   file. Reading and writing are `secrets`' calls now: a file that a killed program left
   goes with a later write, and where the name is a link, the file that it leads to is
   written and the link stays.
+- `read_secret` says whether others can read or change the file, or own it, and what
+  helps: two `icacls` lines with the file's whole path and the user's name. `lock_secret`
+  is `secrets::lock` now, one lock for a folder and for programs with either library; its
+  file, `.vtr-secrets-lock`, stays there, and no `.lock` file comes and goes beside a key.
+Usage guide unchanged: it is `net-linux`'s, and names a file for `web::kept_in` alone.
 - `system_network::neighborhood`: the links on which neighbors are, and sockets for
   multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
   beside Windows' responder. Tried on the computer's own link alone. `called()` is the
   computer's DNS host name.
 Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
+- A `sync::mailbox` and `sync::workers` take the network (`doorbell_for`, decision 0283), so
+  that another thread's values and answers reach a task of its loop.
+Usage guide unchanged: sync's guide shows both, on this network too.
 - `system_time::unix_ns`: the time of day in nanoseconds, which Windows tells in steps of
   100.
 Usage guide unchanged: `ntp::ask` reads it, and a program does not.

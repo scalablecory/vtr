@@ -43,3 +43,23 @@ channel's values have a move that may throw.
   publication is reported as a race.
 - The threaded tests also run on linux-aarch64 (qemu-user); that run does not exercise
   AArch64's weaker ordering (the host's order applies).
+
+## The mailbox and the workers
+
+- `tests/sync_mail_model_test.cpp` (three shards): the block that a box shares with its
+  senders, under the model checker, with a doorbell that counts. Two senders and the loop,
+  with up to 2 preemptions (1 under a sanitizer), sequentially consistent and under TSO.
+  Values arrive in order and are all received before the end; a box that goes lets its
+  senders go; a failure comes after the values before it; a sender that is asked to stop
+  goes; no bell is rung that has gone, and no atomic is used that was freed. The word that
+  only decides about the line for a full box is not one of the model's.
+- `tests/sync_mailbox_test.cpp` and `tests/sync_workers_test.cpp`: real threads, on
+  linux-gcc, linux-clang, linux-asan, linux-tsan and windows-clang. The races of an end, a
+  stop and a destruction run in loops with a delay that varies. The three seconds after
+  which a line is told are 20 ms there.
+- `tests/sync_machines_test.cpp`: the same two programs over `exec::program`, this
+  system's ring or port, its network, a made-up network and a simulated world.
+- `tests/sync_no_thread_test.cpp` (Linux, without a sanitizer): `pthread_create` refuses
+  from a certain call on, and a thread blocks the signals that its maker blocks.
+- `tests/sync_threads_refused.cpp`: compiled once for each case; the words of the refusal
+  are in `CMakeLists.txt`.

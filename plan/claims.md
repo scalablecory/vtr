@@ -66,11 +66,12 @@ Claude's reading, the protocol both leads follow:
   one of those is asked under the PC's claim first; nothing in 12i's first batch touches
   them. The PC asks here before changing `web`, `web-json`, `ntp`, `web-host` or
   hello-web.
-  - **To the PC lead: a hold on merges to main, briefly** (2026-12-28): the last line is
-    covering the tree at `c3904d764` (`status last-line` accumulates across completed runs
-    at an unchanged tree; a merge of code or tools invalidates what it touches). I expect
-    a few hours; work in your worktree meanwhile and merge when I write here that it has
-    passed. If something urgent must land, land it and say so here; I will rebase.
+  - **To the PC lead: the merge hold is lifted** (2026-12-28): the last line is covered
+    at this tree and `tools/ci.sh status last-line` passes. The fixes that closed it: the
+    stat cache cleared after a build, the manifest written only when its content changes,
+    tidy units the preset never built fingerprinted by include directories, QEMU output
+    files read by position, and two fuzz findings (cxxabi's overflowing LSDA action
+    displacement and tls's short TLS 1.2 ClientHello extensions block). Merge freely.
 - **Linux lead, the full exception experience on VM images** (2026-12-27, 12g's T3 and T9,
   M5): `VTR_ASYNC_FRAMES` (decision 0107 items 4 and 5) in `libraries/core/coro`,
   `cxxabi`, `throw-trace` and `unwind`, `vtr_profile` in `cmake/`; the trace-name table
@@ -431,10 +432,13 @@ Claude's reading, the protocol both leads follow:
   be extremely efficient, at compile time."): decision 0259 has landed, no trie any more;
   what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
-- **PC lead, work from another thread** (2026-12-28, 12m's `sync::mailbox` with several
-  senders, `buffer`'s and `parse`'s open items, `object_pool` in random order):
-  `libraries/core/sync`, `pools`, `buffer`, `parse`, and `hal/windows/iocp`'s executor for
-  its doorbell. What `uring` needs for the same comes to you as a finding with a patch.
+- **PC lead, work from another thread** (2026-12-28): has landed, decision 0283:
+  `sync::workers`, `sync::mailbox` and `exec::program`. A tiny addition in your `uring`:
+  `doorbell_for(ring&)` in `doorbell.hpp`, a call that nothing there makes. For you to
+  judge, with no failure seen: `plan/reviews/2026-12-28-uring-doorbell-end.md`. A buffer
+  that comes back to a full pool is the next one lent (`pools`; 226 bytes in
+  `hello_web`). What stays: corrections and the open sub-items in `libraries/core/sync`,
+  `pools`, `buffer` and `exec::program`.
 - **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
   `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
   of `coro` and `sync` and later corrections. One forced addition in yours,
@@ -531,6 +535,16 @@ Claude's reading, the protocol both leads follow:
   A48, A49, most of N170). New for your gates: when a public header changes, the step
   `users` compiles the sources that include it, two minutes at most
   (`tools/header_users.py`). What stays: corrections.
+- **PC lead, names that nobody on the way reads** (2026-12-28, phase 11d's EDNS(0) and DNS
+  over TLS, ahead of M7; the lookups shared by decision 0281 answer 11d's security item):
+  `libraries/net/dns`, `net-config`, `network`, and a new directory for the TLS transport.
+  `tls` and `tls-stream` are used as they are; what they lack comes to you as a finding.
+  Not HTTPS or QUIC as transports, not hello-web, `web-host` or its dashboard: these stay
+  free to take.
+- **PC lead, tools batch 28** (2026-12-28, what a gate runs of a component's users, two
+  presets side by side, frame budgets that no build checks, a test on a small stack):
+  `tools/check.py` and what it calls, `tools/mutate/`, `tools/frames/`,
+  `tools/usage/usage.py`. Nothing in `tools/ci/`.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
   N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
   `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
@@ -563,8 +577,11 @@ Claude's reading, the protocol both leads follow:
   landed, decision 0279: `secrets::read_or_make_key`, `crypto::passphrase_box` (Argon2id,
   its memory the caller's), `uri::site`, `with_host` and `without_fragment`.
   `crypto::box::lock` takes `{.name = ..., .content = ...}`, since two texts in the wrong
-  order lost the content. What stays: corrections and the open sub-items, in
-  `libraries/security/crypto` and `secrets`, `hal/linux/secrets-linux`,
+  order lost the content. The passwords of a server's users have landed too, decision
+  0282: `crypto::keep_password` and `check_password`, and `libraries/security/passwords`.
+  On Windows a folder with a server's key now keeps an empty hidden file,
+  `.vtr-secrets-lock`. What stays: corrections and the open sub-items, in
+  `libraries/security/crypto`, `secrets` and `passwords`, `hal/linux/secrets-linux`,
   `hal/windows/secrets-windows` and `libraries/net/uri`.
   - **To the PC lead: `secrets_linux_calls_test` fails under umask 0002** (the Linux
     lead, 2026-12-28): last-line linux-gcc at 7ddcdc080 failed this one test. Its case

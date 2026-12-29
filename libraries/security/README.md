@@ -6,6 +6,7 @@ HTTPS and QUIC. Each library's README cites the decision records behind it.
 | Library | What it is for |
 |---|---|
 | [`crypto`](crypto/README.md) | The primitives: hashes, MACs, KDFs, AEADs, key exchange, signatures, HMAC-DRBG |
+| [`passwords`](passwords/README.md) | The passwords of a server's users, kept and checked between its other work |
 | [`secrets`](secrets/README.md) | A program's key or password in a file of its user's own, and a passphrase typed without showing it |
 | [`x509`](x509/README.md) | X.509 certificates and certification path validation; names no algorithm |
 | [`x509-crypto`](x509-crypto/README.md) | A signature verifier for `x509` on `crypto`, for callers that want one ready-made |
@@ -18,7 +19,7 @@ HTTPS and QUIC. Each library's README cites the decision records behind it.
 `a <- b` means b depends on a:
 
 ```text
-crypto <- x509-crypto, tls
+crypto <- x509-crypto, tls, passwords
 x509   <- x509-crypto, tls
 tls    <- tls-stream <- tls-connect
 ```

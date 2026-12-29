@@ -5,6 +5,7 @@
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/ed25519.hpp>
 #include <vtr/crypto/hmac.hpp>
+#include <vtr/crypto/password.hpp>
 #include <vtr/crypto/sha2.hpp>
 
 bool answer(std::span<const std::byte> a, std::span<const std::byte> b, std::span<std::byte> out) {
@@ -27,6 +28,8 @@ void box(const vtr::crypto::box& mine, std::span<const std::byte> a, std::span<s
   mine.open("name", a);
 #elif VTR_CASE == 6
   mine.open(out, "name", a);
+#elif VTR_CASE == 7
+  vtr::crypto::check_password({.typed = a, .kept = a}, vtr::crypto::argon2_cost::small_machine());
 #else
   (void)mine.open(out, "name", a);
 #endif

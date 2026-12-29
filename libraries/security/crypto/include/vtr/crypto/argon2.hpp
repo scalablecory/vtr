@@ -90,4 +90,59 @@ struct argon2_cost {
 void argon2id(std::span<std::byte> out, input passphrase, input salt, const argon2_cost& cost,
               std::span<argon2_block> memory, input pepper = {}, input associated = {});
 
+// The same in steps, for a program that has other work on the same core meanwhile:
+//
+//   const crypto::argon2id_start start(32, passphrase, salt, cost); // reads the passphrase
+//   crypto::argon2id_run run(start, memory);
+//   while (!run.fill(512)) { ... }   // 512 KiB of memory gone through
+//   run.result(key);
+//   while (!run.wipe(512)) { ... }   // or leave it to the run's end, all at once
+//
+// What the inputs come to (the RFC's H_0): 64 bytes, as secret as the passphrase, and wiped when
+// they go. So a passphrase need not be kept until there is memory for a run.
+class argon2id_start {
+public:
+  // For a result of `size` bytes. Throws: `invalid_argument` as argon2id.
+  argon2id_start(std::size_t size, input passphrase, input salt, const argon2_cost& cost,
+                 input pepper = {}, input associated = {});
+  argon2id_start(const argon2id_start&) noexcept = default;
+  argon2id_start& operator=(const argon2id_start&) noexcept = default;
+  ~argon2id_start();
+  [[nodiscard]] const argon2_cost& cost() const noexcept { return cost_; }
+
+private:
+  friend class argon2id_run;
+  argon2_cost cost_;
+  std::uint32_t size_;
+  std::byte h0_[64];
+};
+
+// One result being made. `memory` is its own until it goes, which wipes what `wipe` has not.
+class argon2id_run {
+public:
+  // Throws: `out_of_space` when `memory` has fewer than start.cost().blocks().
+  argon2id_run(const argon2id_start& start, std::span<argon2_block> memory);
+  argon2id_run(const argon2id_run&) = delete;
+  argon2id_run& operator=(const argon2id_run&) = delete;
+  ~argon2id_run();
+
+  // Goes through up to `blocks` more, one at least; true once there are no more. All take the
+  // same time, within a few percent.
+  bool fill(std::uint32_t blocks) noexcept;
+  // Once `fill` said true, and before `wipe`. `out` has the size that the start was given.
+  void result(std::span<std::byte> out) noexcept;
+  // Makes up to `blocks` more all zeros; true once all are. A run is over with the first call.
+  bool wipe(std::uint32_t blocks) noexcept;
+
+private:
+  std::span<argon2_block> memory_; // the RFC's blocks, and those to work in
+  argon2_cost cost_;
+  std::uint32_t size_;      // of the result
+  std::uint32_t pass_ = 0;  // where `fill` goes on: this pass, slice and lane, and in
+  std::uint32_t slice_ = 0; // that segment this block
+  std::uint32_t lane_ = 0;
+  std::uint32_t index_ = 0;
+  std::size_t wiped_ = 0; // how many are zeros again
+};
+
 } // namespace vtr::crypto

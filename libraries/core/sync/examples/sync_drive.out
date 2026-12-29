@@ -1,0 +1,5 @@
+$ sync_drive letter.txt
+Dear Ada,
+$ sync_drive gone.txt
+the drive does not answer
+vtr: the end of sync::workers (sync_drive.cpp:24) waits for a thread that is still at work, 3.0 seconds now, and the loop stands still meanwhile

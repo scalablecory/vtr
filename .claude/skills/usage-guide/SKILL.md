@@ -113,8 +113,8 @@ the one that a real caller has over the one that shows a feature.
   lines are repaired; read each `look`. The gate runs it over changed examples too. A
   clean run is not enough: it knows nothing of the formats (a header that says 0 bytes),
   of what is right, or of two runs at once.
-- For each first program, from its first draft, answer these seven in the batch's notes, a line
-  each, and use it once for a task of your own, with its output in a pipe:
+- For each first program, from its first draft, answer these eight in the batch's notes, a
+  line each, and use it once for a task of your own, with its output in a pipe:
 
   | | The question |
   |---|---|
@@ -125,6 +125,13 @@ the one that a real caller has over the one that shows a feature.
   | Numbers | Is the whole word read (`1,5`, `10x`)? |
   | Size | Does it read to the end, or to the size? A file in `/proc` says 0. |
   | Reach | What would the reader's own data do here? |
+  | Waits | What may somebody else change while this `co_await` waits, and is the answer after it still about the same thing? |
+- A program that awaits between a look and an answer or a write gets a test that includes
+  the program and changes the world at each turn of the loop
+  (`libraries/security/passwords/tests/passwords_club_test.cpp`): a sign-up was taken
+  over in such a gap. Where a call's answer is a verdict (a password, a permission), try
+  the WRONG one through all that takes an answer: `when_any`, `within`, `std::optional`,
+  `std::expected`, a `task<bool>`. What compiles is run, and never says yes.
 - A file with a secret is made with its rights, not given them after.
 - For each `if (!x)` in code that people will copy, list the errors that reach it: a failed
   read is not a missing file, and a pause meant for one failure may serve all. The same for

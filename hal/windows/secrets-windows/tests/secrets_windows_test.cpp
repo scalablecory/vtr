@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -160,6 +161,33 @@ TEST_CASE("secrets windows: a file that others can use is refused, and stays") {
   CHECK(read_or_make(path) == first);
   // The right to see that it is there and how long it is, is none to its content.
   REQUIRE(set_rights(at, L"a.key", L"D:P(A;;FA;;;OW)(A;;0x100080;;;BU)"));
+  CHECK(read_or_make(path) == first);
+}
+
+TEST_CASE("secrets windows: what the refusal tells a person to type helps") {
+  const directory at;
+  const std::string path = at / u8"a kept.key";
+  const std::string first = read_or_make(path);
+  // Everybody by name, and all users by the folder.
+  REQUIRE(set_rights(at, L"", L"D:P(A;OICI;FA;;;OW)(A;OICI;FR;;;BU)"));
+  REQUIRE(set_rights(at, L"a kept.key", L"D:P(A;;FA;;;OW)(A;;FR;;;WD)"));
+  std::string said;
+  try {
+    (void)read_or_make(path);
+  } catch (const failure& e) {
+    said = e.what();
+  }
+  // As a person does it: the file's path and their own name for the two words in capitals.
+  const auto typed = [&](std::wstring line) {
+    REQUIRE(said.find(std::string(line.begin(), line.end())) != std::string::npos);
+    line.replace(line.find(L"FILE"), 4, L"\"" + (at.path / L"a kept.key").wstring() + L"\"");
+    if (const std::size_t you = line.find(L"YOU:F"); you != line.npos)
+      line.replace(you, 5, L"\"%USERNAME%:F\"");
+    return ::_wsystem((line + L" >nul 2>&1").c_str());
+  };
+  CHECK_EQ(typed(L"icacls FILE /reset"), 0);
+  CHECK(refusal_of([&] { (void)read_or_make(path); }) == error::others_can_use); // not that alone
+  CHECK_EQ(typed(L"icacls FILE /inheritance:r /grant:r YOU:F"), 0);
   CHECK(read_or_make(path) == first);
 }
 

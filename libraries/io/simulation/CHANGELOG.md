@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `sim::doorbell` (`doorbell.hpp`), with which a program that has a `sync::mailbox` or
+  `sync::workers` runs in a simulated world (decision 0283).
+  Usage guide unchanged: sync's guide shows such a program and its test.
 - `sim::search(seeds, test)`: a test names what must be true (`must`, `always`, or the
   harness's `CHECK`), and gets the first seed that breaks it, with the story of its run.
   `VTR_SEED=n` runs that seed alone and tells its whole story. `sim::test_bench` is a

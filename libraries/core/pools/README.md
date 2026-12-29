@@ -90,9 +90,10 @@ inbox. An empty pool takes a slab on `try_acquire`; the default pool refusing th
 or `A` refusing the run is an empty lease, counted in `acquire_failures` and
 `slab_stats::refusals`. A slab with no buffer leased goes back to `A` once the pool's
 other free buffers fill a slab; otherwise it is kept as the one spare, which a later
-release gives back under the same rule. An idle pool holds its current slab, at most that
-spare, and their records: a used pool of 128-byte buffers keeps a page, one of 2 KiB
-buffers 8 KiB.
+release gives back under the same rule. A buffer that comes back while the current slab
+has none free is the next one lent, wherever it lies; until then its slab stays. An idle
+pool holds its current slab, at most that spare, and their records: a used pool of
+128-byte buffers keeps a page, one of 2 KiB buffers 8 KiB.
 
 ## Limits and frames
 
@@ -108,12 +109,13 @@ No coroutines, no frames.
   nobody used yet starts with the free list's addresses. A Debug build overwrites both, to
   find the mistake; it is no protection. A file compiled without `VTR_DEBUG_FILL` in a
   program that has it elsewhere only loses that diagnostic.
-- **An object pool is slow in random order.** Where the object just given back is taken
-  again, it is one and a half to five times as quick as `new`. Where many are alive and
-  any of them goes back, it takes up to twice as long as `new` for objects of up to 200
-  bytes, and up to a quarter longer for 1500. A queue is slow too once it outgrows the
-  cache: with 100,000 objects of 1500 bytes, the oldest going back, 25 ns against 17
-  ([USAGE.md](USAGE.md#lend-out-objects) has the numbers).
+- **An object pool is slow with 100,000 objects alive.** When any of them goes back, it
+  takes two to three times as long as `new` for objects of 20 bytes, and up to two fifths
+  longer for larger ones. About half of the time is the processor looking up addresses:
+  the pool's memory comes in pages of 4 KiB. `vtr::gheap` is the quickest there. A queue
+  is slow too once it outgrows the cache: with 100,000 objects of 1500 bytes, the oldest
+  going back, 23 to 34 ns against 17 ([USAGE.md](USAGE.md#lend-out-objects) has the
+  numbers).
 - **A second release after the slab went back.** A paged pool checks a release against
   the slab its lease names. A second release of a buffer whose slab was given back in
   between reads memory the pool no longer holds: it is detected only while the slab is
@@ -137,33 +139,39 @@ No coroutines, no frames.
 - `pools_test` (15 cases): exhaustion, reuse, accounting, a Debug build's overwriting, and
   releases that panic.
 - `pools_object_test` (8 cases): growth, a refusing allocator, a throwing constructor.
-- `pools_paged_test` (26 cases): slab sizes, growth and give-back, refusals, releases that
-  panic.
+- `pools_paged_test` (30 cases): slab sizes, growth and give-back, buffers that go back in
+  random order, refusals, releases that panic.
 - The examples' output, compared line for line.
 - Mutations: `tests/mutations.json`, one of which survives by design.
 - `m1_sim_exhaustion` (the web app's twin) empties pools under load and checks recovery.
 
 ## Benchmarks
 
-2026-12-25, Ryzen 9 5950X (32 hardware threads, WSL2, not pinned), linux-clang, the
-fastest of 5 runs under the machine lock, 1-minute load 0.96 to 1.11
+2026-12-28, Ryzen 9 5950X (32 hardware threads, WSL2, not pinned), linux-clang, the
+fastest of 5 runs under the machine lock, 1-minute load 0.95 to 0.98
 (`tools/bench/collect.py pools_bench`):
 
 | Benchmark | ns/op |
 |---|---|
-| acquire, fill 1460 B, prepend 54 B of headers, release | 13.7 |
-| acquire, move through 4 layers, release | 17.2 |
-| acquire and release, `fixed_buffer_pool` | 4.4 |
-| acquire and release, `paged_buffer_pool` (the current slab has room) | 4.7 |
-| `paged_buffer_pool` takes a slab and gives one back | 61.7 |
-| `object_pool` acquire and release (the current slab has room) | 5.7 |
-| try_acquire on an exhausted pool | 1.5 |
+| acquire, fill 1460 B, prepend 54 B of headers, release | 13.9 |
+| acquire, move through 4 layers, release | 18.9 |
+| acquire and release, `fixed_buffer_pool` | 3.6 |
+| acquire and release, `paged_buffer_pool` (the current slab has room) | 5.2 |
+| `paged_buffer_pool` takes a slab and gives one back | 66.7 |
+| `object_pool` acquire and release (the current slab has room) | 5.2 |
+| `object_pool`, any of 100,000 objects of 20 bytes goes back, another is made | 50.5 |
+| `new`, the same | 18.8 |
+| try_acquire on an exhausted pool | 1.9 |
 
-The rows of 6 ns and less are good to about 1 ns: another build of the same instructions,
-32 bytes further along in the program, measured 3.6, 5.3, 5.3 and 1.3 for them.
+The rows of 6 ns and less are good to about 1 ns: on other days the same benchmarks
+measured 4.4, 4.7, 5.7 and 1.3.
 
-An object pool whose objects go back in random order is slower than the general heap; the
-usage guide has the numbers, and `research/object-pool-order/` all of them.
+With 1000 objects of 20 bytes alive, any of which goes back, `object_pool` takes 9 to 14
+ns and `new` 9 to 10. The loop around the pool decides where in that range it is: this
+benchmark, which picks the next object with a multiplication, has 8.6 against 9.5, and
+`research/object-pool-order/op_fair.cpp`, which divides, 12 to 14 against 10. So the pool
+is about as quick as `new` there, and neither is reliably ahead. The usage guide has more
+sizes, and `research/object-pool-order/` all of them.
 
 Instructions per operation (2026-12-16, `tools/perf/insn.py`, callgrind, linux-clang; a
 count the load does not change):

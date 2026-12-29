@@ -21,12 +21,16 @@ throwing constructor's slot given back, and a pool destroyed with objects live p
 
 ## pools_paged_test
 
-`tests/pools_paged_test.cpp` (26 cases):
+`tests/pools_paged_test.cpp` (30 cases):
 
 - A pool with static storage constant-initialized.
 - Growth past the first slab and give-back with one spare (a spare taken again as the
   current slab, a spare the destructor gives back) over the hosted pages, a span provider
   and a counting allocator.
+- A buffer that comes back to a full pool is the next one out, leaves the current slab
+  current, and goes home when another comes or when it was the last. In random order, for
+  slabs of 32 buffers, 4 and 1 and with the pool emptied again and again: no buffer is out
+  twice, the counts agree with a plain set, and an idle pool holds two slabs at most.
 - Each stride's slab size, a run holding exactly its buffers, and records that do not
   overlap; the web host's small pools used and emptied keep one slab; large buffers as
   slabs of their own; a record given back on another thread.

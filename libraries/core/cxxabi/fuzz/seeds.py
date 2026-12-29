@@ -170,6 +170,10 @@ def hand_written():
     sites = uleb(0) + uleb(4) + uleb(8) + uleb(1)
     table = b'\xff\xff\x01' + uleb(len(sites)) + sites + sleb(0) + sleb(-1)
     seeds.append(('hand-written-loop', 2, [0, 1, 3, 4, 0, 0, 0, 0], table))
+    # A chain whose displacement is INT64_MAX: adding it to the offset overflows a signed
+    # 64-bit sum. No type table.
+    table = b'\xff\xff\x01' + uleb(len(sites)) + sites + sleb(0) + sleb((1 << 63) - 1)
+    seeds.append(('hand-written-overflow', 2, [0, 1, 3, 4, 0, 0, 0, 0], table))
     # pc-relative, indirect sdata4 types: entries that load through the table itself.
     sites = uleb(0) + uleb(0x10) + uleb(0x20) + uleb(1)
     actions = sleb(1) + sleb(0)

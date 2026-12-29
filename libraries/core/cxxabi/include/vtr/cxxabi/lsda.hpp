@@ -147,8 +147,12 @@ walk_actions(unwind::section<Word> table, const lsda_header<Word>& header, std::
     if (!visit(filter) || displacement == 0) {
       return {};
     }
-    const auto target = static_cast<std::int64_t>(next_field) + displacement;
-    if (target < 0 || static_cast<std::uint64_t>(target) >= table.bytes.size()) {
+    // next_field is a byte offset and displacement a signed offset from it; both ends are
+    // checked, so a sum past the table or over the integer's range is truncated.
+    const auto from = static_cast<std::uint64_t>(next_field);
+    const auto target = from + static_cast<std::uint64_t>(displacement);
+    const bool wrapped = displacement >= 0 ? target < from : target > from;
+    if (wrapped || target >= table.bytes.size()) {
       return std::unexpected(unwind::error::truncated);
     }
     at = static_cast<std::size_t>(target);

@@ -52,4 +52,13 @@ private:
   std::array<std::byte, 8> buf_{}; // the count the last wait read
 };
 
+// For sync::mailbox and sync::workers (decision 0283). Throws: out_of_space (no_descriptors,
+// no_buffer_space), or io_failure, when Linux refuses the eventfd.
+inline doorbell doorbell_for(ring& on) {
+  io::result<doorbell> made = doorbell::open(on);
+  if (!made)
+    io::raise_failure(made.error());
+  return std::move(*made);
+}
+
 } // namespace vtr::uring

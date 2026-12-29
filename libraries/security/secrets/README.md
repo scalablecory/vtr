@@ -97,8 +97,9 @@ the rest of what was pasted, and throws the same again.
 
 The stores that systems have for passwords (Windows' Credential Manager and DPAPI, the
 Secret Service of a Linux desktop, a TPM). Memory that is kept out of the swap file.
-macOS. A passphrase that a program checks at a login. A secret in several files that
-change together: keep both in one file, as [`x509`](../x509/USAGE.md)'s device does.
+macOS. The passwords of a server's users: [`passwords`](../passwords/README.md). A secret
+in several files that change together: keep both in one file, as
+[`x509`](../x509/USAGE.md)'s device does.
 
 ## Verification
 
@@ -110,8 +111,10 @@ change together: keep both in one file, as [`x509`](../x509/USAGE.md)'s device d
 - `secrets_fuzz`: a stranger's file and what is typed.
 - The systems' own tests are in `secrets-linux` and `secrets-windows`: users, rights, full
   disks, programs at once, a terminal.
-- `secrets_first_runs`, `secrets_token_runs`: the guide's programs, started as a person
-  does, and on Linux watched at each call of the system for the rights of the file.
+- `secrets_key_runs`, `secrets_first_runs`, `secrets_token_runs`: the guide's programs,
+  started as a person does, the first from two folders and again after the `chmod 600`
+  that its refusal names, and on Linux watched at each call of the system for the rights
+  of the file. The `icacls` lines are typed by `secrets_windows_test`.
 - `tests/mutations.json` has the faults that these tests are known to find.
 
 ## Benchmarks

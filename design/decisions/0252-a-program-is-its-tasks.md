@@ -246,6 +246,7 @@ itself.
   The thread rings `this_machine.bell()`. This closes `prepare_sleep()`'s five lines as
   well: the display becomes a task. An executor over `uring` or `iocp` needs their
   doorbells joined to it, and one sender is not many: both stay open as later items.
+  Decision 0283 takes this up, with other names and with `sync::workers` beside it.
 - **18. `time`.** `12_min`, and `_h _s _ms _us _ns`, for whole numbers, checked by the
   compiler, seen after `using namespace vtr`; `minutes()` and `hours()`.
   `time::text(took)` says `2.500 ms` as `log` does, and from a minute on `26 min 30 s`.

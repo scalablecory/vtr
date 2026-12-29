@@ -1,0 +1,24 @@
+$ crypto_vault
+There is no vault yet: `crypto_vault add` makes one.
+$ crypto_vault add
+There is no vault yet. I make one: ~/.local/share/crypto_vault/notes.vault
+Nobody can bring a forgotten passphrase back, and without it the notes are lost.
+The note is in the vault.
+# from another folder
+$ crypto_vault add
+The note is in the vault.
+$ crypto_vault
+the spare key is under the third pot
+the safe: 31-4-15
+# a slip of the finger
+$ crypto_vault
+the passphrase is wrong, or the beginning of the file is damaged
+# one byte of the notes is changed on the disk
+$ crypto_vault
+the passphrase is right, but the file is damaged, or was locked under another name
+# the file is empty
+$ crypto_vault add
+this file was not locked with a passphrase by this program, or its beginning is damaged
+# while another window waits for its passphrase
+$ crypto_vault add
+another window is changing the vault

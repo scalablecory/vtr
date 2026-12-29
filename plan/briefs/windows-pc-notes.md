@@ -20,6 +20,31 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **What waited for the end of your last line** (2026-12-28), six batches in one push:
+  - **Work from another thread** (0283): `sync::workers` and `sync::mailbox` on
+    `exec::program`, the ring, `iocp::port` and `net::run`. In your `uring`,
+    `doorbell_for(ring&)`, which nothing there calls. A pool lends the buffer that came
+    back last: 226 bytes in `hello_web`.
+  - **Many names at once** (decision 0281): lookups share up to 12 UDP ports, and one
+    question serves all who ask for the same name. A hundred lookups on a `machine` are
+    all answered; before, 86 of them ended at once. With 4 sockets it uses one port and
+    still finds all. `find_services` says whom it left out. `hello_web` has 32 bytes more.
+  - **A drive after a cut** (0241 item 11, 0245 item 20): `mount_from_copies()`,
+    `repair_from_copies()`, `take_unsafe()`. A volume that writes never reads from a copy.
+    Soon `repair_from_copies()` refuses a disk whose first block is lost: it can write
+    over a disk that another system has formatted since.
+  - **The passwords of a server's users** (0282): `crypto::keep_password` and
+    `check_password`, and the library `passwords`. On Windows the folder of a server's key
+    keeps an empty hidden `.vtr-secrets-lock`: a test that counts the files there sees one
+    more.
+  - **Tools batch 27:** a gate whose component changed a public header compiles the
+    sources that include it, two minutes at most (step `users`), and names in its last
+    lines what it did not run: read these. A failed check says why in its last line.
+  - **12k's items 3 and 11:** `format_decimal` writes its digits in place, without a
+    `memset` and a `memcpy` that were calls in an image, 30 of each a request. Nothing
+    else of item 3 was changed: what small copies cost is measured there and in
+    `platforms/x86_64-uefi/README.md`. Link-time optimization is a note in
+    `cmake/README.md`, not a preset.
 - **A secret that a program keeps** (2026-12-28, decision 0279):
   `secrets::read_or_make_key` with `secrets-linux` and `secrets-windows`,
   `crypto::passphrase_box`, BLAKE2b and Argon2id, `uri::site` and `with_host`. For you:

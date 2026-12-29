@@ -525,6 +525,24 @@ TEST_CASE("ClientHello: extensions block 8..2^16-1, absent, truncated, trailing 
             alert::decode_error);
 }
 
+TEST_CASE("ClientHello: a TLS 1.2 extensions block shorter than 8 writes back unchanged") {
+  // The forms parse_client_hello takes for a TLS 1.2 client: no extensions field, an empty
+  // one, and one 4-byte extension: write_client_hello writes each as it came (the
+  // fuzzer's canonical re-encoding; tls_handshake_fuzz's crash input).
+  const bytes no_ext =
+      cat({B{}.u16(0x0303).fill(32).v, vec(1, {}), vec(2, fillb(2)), vec(1, fillb(1, 0))});
+  for (const bytes& body : {no_ext, hello({}), hello(xt(0x7000, fillb(3)))}) {
+    client_hello ch;
+    REQUIRE(parse_client_hello(body, ch).has_value());
+    bytes out(body.size() + 16);
+    writer w(out);
+    write_client_hello(w, ch);
+    REQUIRE(w.ok());
+    const bytes msg = cat({B{}.u8(1).u24(static_cast<unsigned>(body.size())).v, body});
+    CHECK(to_hex(w.written()) == to_hex(msg));
+  }
+}
+
 TEST_CASE("ServerHello: session echo 0..32, extensions 6..2^16-1, compression 0") {
   const auto body = [](std::size_t session, unsigned compression, const bytes& exts) {
     return cat({B{}.u16(0x0303).fill(32, 1).v, vec(1, fillb(session)),

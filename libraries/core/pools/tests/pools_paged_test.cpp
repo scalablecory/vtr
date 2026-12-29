@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <thread>
+#include <utility>
 #include <vector>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/pool.hpp>
@@ -245,10 +247,11 @@ TEST_CASE("paged pools: a spare that becomes current again is not given back as 
   auto second = take(pool, n);
   auto third = take(pool, n); // three full slabs; the third current
   second[0].reset();          // the second slab is partial
-  first.clear();              // the first is wholly free, and kept: the others are short
+  first.clear();              // the first is wholly free, but for its last buffer, the guest
+  second[1].reset();          // the guest goes home: the first is kept, the others are short
   CHECK_EQ(book.gives, 0u);
-  auto again = take(pool, 1); // the third is full: the first, the newest partial, serves
-  again.clear();              // back into the current slab, the first
+  auto again = take(pool, 2); // the new guest; then the first, the newest partial, serves
+  again.clear();              // one to the second slab, one back into the current one, the first
   third.resize(1);            // the third slab: all free but one
   // The other free buffers fill a slab now; the first is current, so nothing goes back.
   auto once = take(pool, 1);
@@ -259,6 +262,97 @@ TEST_CASE("paged pools: a spare that becomes current again is not given back as 
   CHECK(pool.owns(take(pool, 1)[0].storage()));
 }
 
+TEST_CASE("paged pools: a buffer that comes back to a full pool is the next one out") {
+  ledger book;
+  counted_pool pool(2048, counting{&book});
+  const std::uint32_t n = pool.buffers_per_slab();
+  auto first = take(pool, n);
+  auto second = take(pool, n); // two full slabs; the second is current
+  const std::byte* one = first[0].storage();
+  const std::byte* two = first[1].storage();
+  first[0].reset();
+  first[0] = pool.try_acquire();
+  CHECK_EQ(first[0].storage(), one);
+  first[0].reset();
+  first[1].reset(); // the later one takes its place, and the first goes home
+  first[1] = pool.try_acquire();
+  CHECK_EQ(first[1].storage(), two);
+  first[0] = pool.try_acquire();
+  CHECK_EQ(first[0].storage(), one);
+  CHECK_EQ(book.takes, 2u);
+}
+
+TEST_CASE("paged pools: a buffer that comes and goes leaves the current slab current") {
+  vtr::paged_buffer_pool<> pool(2048);
+  auto first = take(pool, pool.buffers_per_slab());
+  auto second = take(pool, pool.buffers_per_slab()); // the current slab
+  first[0].reset();
+  first[0] = pool.try_acquire();
+  const std::byte* of_current = second[0].storage();
+  second[0].reset();
+  first[1].reset(); // to its own slab, behind the current one's
+  second[0] = pool.try_acquire();
+  CHECK_EQ(second[0].storage(), of_current);
+}
+
+TEST_CASE("paged pools: after a refused growth the last buffer goes home to its slab") {
+  ledger book;
+  {
+    counted_pool pool(16384, counting{&book}); // a slab for each buffer
+    auto out = take(pool, 2);
+    book.refuse = true;
+    CHECK(!pool.try_acquire()); // no slab is current from here on
+    out.clear();
+    CHECK_EQ(pool.in_use(), 0u);
+  }
+  CHECK_EQ(book.takes, 2u);
+  CHECK_EQ(book.live, 0u);
+}
+
+// Buffers come and go in random order, and the pool is emptied again and again. Beside it a
+// plain set of what is out.
+TEST_CASE("paged pools: in any order no buffer is out twice and an idle pool holds two slabs") {
+  for (const std::uint32_t size : {128u, 2048u, 16384u}) // 32 in a slab, 4, and 1
+    for (std::uint32_t seed = 1; seed <= 20; ++seed) {
+      ledger book;
+      {
+        counted_pool pool(size, counting{&book});
+        std::vector<vtr::lease> out;
+        std::set<const std::byte*> places;
+        std::uint32_t x = seed;
+        const auto draw = [&](std::size_t below) {
+          x = x * 1664525u + 1013904223u;
+          return (x >> 8) % below;
+        };
+        for (int round = 0; round < 6; ++round) {
+          const std::size_t most = 1 + draw(3 * pool.buffers_per_slab() + 3);
+          for (int step = 0; step < 300; ++step) {
+            if (out.empty() || (out.size() < most && draw(2) == 0)) {
+              out.push_back(pool.try_acquire());
+              REQUIRE(out.back());
+              CHECK(places.insert(out.back().storage()).second); // it was not out
+              CHECK(pool.owns(out.back().storage()));
+            } else {
+              std::swap(out[draw(out.size())], out.back());
+              places.erase(out.back().storage());
+              out.pop_back();
+            }
+            CHECK_EQ(pool.in_use(), out.size());
+            CHECK_EQ(pool.available() + pool.in_use(), pool.count());
+            CHECK_EQ(book.live, pool.slabs().slabs);
+          }
+          while (!out.empty()) {
+            std::swap(out[draw(out.size())], out.back());
+            out.pop_back();
+          }
+          places.clear();
+          CHECK(pool.slabs().slabs <= 2);
+        }
+      }
+      CHECK_EQ(book.live, 0u);
+    }
+}
+
 TEST_CASE("paged pools: an acquire takes a slab with free buffers before a new one") {
   ledger book;
   counted_pool pool(2048, counting{&book});
@@ -266,9 +360,10 @@ TEST_CASE("paged pools: an acquire takes a slab with free buffers before a new o
   auto first = take(pool, n);
   auto second = take(pool, n);
   std::byte* back = first[3].storage();
-  first[3].reset();           // the first slab has one free buffer again
-  auto third = take(pool, 1); // the second slab is full: the first serves
-  CHECK(third[0].storage() == back);
+  first[3].reset();           // the first slab has one free buffer again,
+  first[2].reset();           // now that this one is the guest
+  auto third = take(pool, 2); // the guest; then the second slab is full, and the first serves
+  CHECK(third[1].storage() == back);
   CHECK_EQ(book.takes, 2u);    // two slabs
   auto fourth = take(pool, 1); // both full now
   CHECK_EQ(book.takes, 3u);
