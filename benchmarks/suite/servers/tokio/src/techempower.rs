@@ -25,7 +25,7 @@ use crate::{
 
 const ROWS: usize = 10_000;
 
-const RENEW: &str = "
+pub const RENEW: &str = "
 with locked as (
   select id from world where id = any($1::int[]) order by id for no key update
 )

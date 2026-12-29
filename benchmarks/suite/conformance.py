@@ -964,9 +964,14 @@ class Neighbors(Case):
                 yield
 
         def deletes_wait():
-            (row,) = shop.rows("select count(*) from pg_stat_activity where usename = 'shop'"
-                               " and wait_event_type = 'Lock'")
-            return row['count'] == 8
+            """All eight, or as many as the server has connections for: the others wait for one."""
+            counts = []
+            for _ in range(2):
+                (row,) = shop.rows("select count(*) from pg_stat_activity where usename = 'shop'"
+                                   " and wait_event_type = 'Lock'")
+                counts.append(row['count'])
+                time.sleep(0.2)
+            return 0 < counts[0] == counts[1]
         for call, commands, wanted in (('/me', 2, 200), ('/login', 1, 200), ('/logout', 1, 204)):
             with concurrent.futures.ThreadPoolExecutor(8) as pool, self.subTest(call=call):
                 try:

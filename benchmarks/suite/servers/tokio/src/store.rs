@@ -17,7 +17,9 @@ use std::{
 use arc_swap::ArcSwapOption;
 use chrono::{DateTime, Utc};
 use deadpool::managed::QueueMode;
-use deadpool_postgres::{Manager, ManagerConfig, Object as Lent, Pool, RecyclingMethod, Runtime};
+use deadpool_postgres::{
+    Hook, HookError, Manager, ManagerConfig, Object as Lent, Pool, RecyclingMethod, Runtime,
+};
 use futures::{future::try_join_all, poll};
 use tokio::{task::JoinHandle, time::sleep, try_join};
 use tokio_postgres::{Client, Config, NoTls, Row, Statement, types::ToSql};
@@ -44,6 +46,8 @@ select id, placed_at from placed";
 const SIGN_IN: &str =
     "insert into sessions (token_hash, customer_id, expires_at) values ($1, $2, $3)";
 const SIGN_OUT: &str = "delete from sessions where token_hash = $1";
+/// Prepared on each connection for who writes, as soon as it is there.
+const WRITES: [&str; 6] = [LOCK, TAKE, PLACE, SIGN_IN, SIGN_OUT, techempower::RENEW];
 
 type Value<'a> = &'a (dyn ToSql + Sync);
 
@@ -120,6 +124,14 @@ impl Store {
         let lent = Pool::builder(manager)
             .max_size(lent)
             .queue_mode(QueueMode::Lifo)
+            .post_create(Hook::async_fn(|client, _| {
+                Box::pin(async {
+                    try_join_all(WRITES.map(|statement| client.prepare_cached(statement)))
+                        .await
+                        .map_err(HookError::Backend)?;
+                    Ok(())
+                })
+            }))
             .wait_timeout(Some(CONNECT_PATIENCE))
             .runtime(Runtime::Tokio1)
             .build()?;
