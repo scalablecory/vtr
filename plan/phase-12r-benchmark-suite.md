@@ -303,7 +303,9 @@ for each core. For the owner: point it at any server and read the table.
           wrong; and 101 streams refused, since Kestrel takes 100.
     - [x] h2c and HTTP/2 by TLS against the shop on Tokio, by hand (2026-12-28), the same
           check: no request lost or wrong.
-    - [ ] h2c against ASP.NET Core's server, once it has the port of `--listen-h2c`.
+    - [x] h2c against ASP.NET Core's server, by hand (2026-12-29): a page of the shop with
+          1, 10 and 100 streams at once and with a rate, no request lost or wrong. The
+          default warm-up went on for 20 s there.
     - [ ] HTTP/3.
     - [ ] A script that repeats all of it.
   - [x] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
