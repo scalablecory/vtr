@@ -312,7 +312,7 @@ TEST_CASE("dealing: one look moves all that waits too long, evenly to those that
     CHECK(on.dealer.deal(i, true, no_ring) == dealt::given);
   for (const std::size_t i : {1U, 2U}) { // the first and the last compute
     CHECK_EQ(on.drain(i).size(), 100U);
-    on.cores[i].idle(true);
+    on.sleeps(i);
   }
   CHECK(on.dealer.look(no_ring, no_drop));
   CHECK(on.dealer.look(no_ring, no_drop));

@@ -209,9 +209,9 @@ public:
 
   // Moves what has waited too long, and all that waits at a core that has left. `drop(thing)` gets
   // what no core is there for, unless one is to come (`expected`), which rings when it joins: until
-  // then it waits, however long, as at a system's listener that nobody accepts at. True
-  // while something waits, or the last deal() found all full: look again in a millisecond, and
-  // deal again. Not when every core that takes part is away, since the first to join() rings.
+  // then it waits, however long, as at a system's listener that nobody accepts at. True while
+  // something waits, or the last deal() found all full: look again in a millisecond, and deal
+  // again. Not when every core that takes part is away, since the first to join() rings.
   template <class Ring, class Drop>
   bool look(Ring ring, Drop drop, bool expected = false) noexcept {
     for (core_type& one : cores_)
@@ -219,13 +219,11 @@ public:
     for (seat_type& one : seats_)
       one.before_ = one.put_; // what this look gives has not waited yet
     bool waits = refused_;
-    bool anybody = false; // who is not away
     for (std::size_t from = 0; from < seats_.size(); ++from) {
       seat_type& one = seats_[from];
       const std::uint32_t here = one.here_.load(std::memory_order_acquire);
       const bool left = here == 2;
       const bool away = here == 3;
-      anybody |= here == 1;
       bool all_busy = false;
       next_waiting(one);
       // By the difference: what this look gave may have carried looked_ past before_.
@@ -265,7 +263,7 @@ public:
       }
       waits |= next_waiting(one);
     }
-    return waits && anybody;
+    return waits && !only_a_join_helps(expected);
   }
 
   // How many of this port the cores have now: given, that count, and not ended.
@@ -301,6 +299,18 @@ private:
   }
   static state state_at(const seat_type& one, std::size_t place) noexcept {
     return one.cells_[place & (N - 1)].state.load(std::memory_order_acquire);
+  }
+  // Whether every core that takes part is away, or none does and one is to come. As the look ends:
+  // one that has left meanwhile may have been given something in it, which is due.
+  [[nodiscard]] bool only_a_join_helps(bool expected) const noexcept {
+    bool away = false;
+    for (const seat_type& one : seats_) {
+      const std::uint32_t here = one.here_.load(std::memory_order_acquire);
+      if (here == 1)
+        return false;
+      away |= here == 3;
+    }
+    return away || expected;
   }
   // Something was taken away from it again, at any port where it takes part, and it has not looked
   // there since. Where it has left or is away it does not look, whatever it has time for.
