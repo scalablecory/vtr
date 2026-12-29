@@ -48,5 +48,11 @@ Usage guide unchanged: sync's guide shows both, on this network too.
 - Known hazard (README): A listener raises the limit of descriptors for the whole program.
 Usage guide unchanged: a program calls `listen` as before, and the server's guide has the
 limits.
+- `net::run_on_every_core` (`system_cores.hpp`, decision 0289): a program once on each core,
+  whose listeners share one port; the guide has a program for it, and what the compiler
+  does not see.
+- Known hazards (README): What the cores share without saying so. A program that listens
+  anew for ever grows. On every core, memory that runs out as a port is opened ends the
+  program.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A container's link does not count by itself.

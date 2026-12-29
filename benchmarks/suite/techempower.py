@@ -49,6 +49,16 @@ class Page(html.parser.HTMLParser):
             self.tags.append(data)  # white space between two elements, which must not be
 
 
+def kinds(sent):
+    """The letters of PostgreSQL's messages: a letter, a length that counts itself, the rest. A
+    search for one would find it in the numbers of another too."""
+    letters, at = '', 0
+    while at < len(sent):
+        letters += chr(sent[at])
+        at += 1 + int.from_bytes(sent[at + 1:at + 5], 'big')
+    return letters
+
+
 def answers_on(line, count):
     """So many answers of HTTP/1.1 on one connection: the status, the head and the body of each."""
     with line.makefile('rb') as reply:
@@ -220,10 +230,11 @@ class Once(Asking):
         """By a Sync of its own, so that one that fails does not end the others."""
         for path, statements in (('/queries?queries=7', 7), ('/updates?queries=7', 8)):
             with self.subTest(path=path):
+                self.get(path)  # the start of a connection has another form
                 begun = len(self.shop.relay.noted)
                 self.get(path)
-                sent = self.shop.relay.noted[begun:]
-                self.assertEqual(sent.count(b'S\x00\x00\x00\x04'), statements)
+                sent = kinds(self.shop.relay.noted[begun:])
+                self.assertEqual((sent.count('E'), sent.count('S')), (statements, statements))
 
     def test_cached_rows_are_read_once(self):
         def ask(times):

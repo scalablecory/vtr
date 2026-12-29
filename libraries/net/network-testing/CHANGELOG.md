@@ -36,4 +36,8 @@ Usage guide unchanged: `ntp::ask` reads it, and a program calls neither.
 Usage guide unchanged: sync's guide shows such a program and its test.
 - Fixed: after `has_slept` the time of day has gone on, as on a machine that slept.
 Usage guide unchanged: it shows no machine that sleeps.
+- `made_up_cores`: runs a program that is written for every core (decision 0289) on so many
+  made-up ones, in one order and in the network's time.
+Usage guide unchanged: it is `net-linux`'s, and gets this with the call that runs a program on
+every core.
 - Hazard named: "A program that is stuck ends the whole test program".

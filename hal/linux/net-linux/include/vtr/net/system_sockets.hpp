@@ -95,6 +95,11 @@ struct send_ops : uring::sendmsg6_ops {
 // first call in the process. Where that is refused the limit stays, and nothing says so.
 void raise_descriptor_limit() noexcept;
 
+// What a system_listener listens with; the caller owns the descriptor. Throws: as its constructor.
+[[nodiscard]] int listening_socket(bool ipv6, const io::ipv6_endpoint& at);
+// The address of this machine's end of a socket; unspecified when it is closed.
+[[nodiscard]] io::ipv6_endpoint bound_to(int fd) noexcept;
+
 } // namespace detail
 
 // A listener for both families, or for IPv4 where there is no IPv6.
