@@ -25,6 +25,10 @@ Windows, on a network that a test makes up, and compiles for boards.
   kept in a file or in flash, so that a browser is asked to trust it once. It uses the
   processor's instructions for AES where the network names them (`crypto_features`), and
   says when it starts that it is slow where the network does not.
+- The same option with a certificate that an authority signed, for strangers:
+  `web::from_files` takes the two files that certbot writes, `web::from_pem` their texts.
+  What browsers would refuse does not start, and a line says which file it is and what
+  helps.
 - A password with one option, `web::password`: the server makes it, and its own page asks
   each browser for it once. No handler sees a request without it.
 - A name at home with one option, `web::found_as{"lamp"}`: others open
@@ -33,7 +37,8 @@ Windows, on a network that a test makes up, and compiles for boards.
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `called`, `limits`, `times`, `tells`, `arenas_from`),
 `vtr/web/serve_error.hpp` (`serve_error`); `vtr/web/kept_in.hpp` (`kept_in`);
-`vtr/web/https.hpp` (`https`), `vtr/web/kept_identity.hpp` (`kept_identity`),
+`vtr/web/https.hpp` (`https`), `vtr/web/from_files.hpp` (`from_files`, `from_pem`),
+`vtr/web/kept_identity.hpp` (`kept_identity`),
 `vtr/web/https_error.hpp` (`https_error`); `vtr/web/password.hpp` (`password`,
 `password_over_http`), `vtr/web/kept_password.hpp` (`kept_password`),
 `vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp` (`found_as`);
@@ -43,13 +48,14 @@ for tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
 Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/porch_lamp_name.cpp` (the same as `lamp.local`),
 `examples/porch_lamp_https.cpp` (for other machines, over https),
+`examples/porch_lamp_signed.cpp` (for strangers, with an authority's certificate),
 `examples/porch_lamp_home.cpp` (with a name, https and a password),
 `examples/box_office.cpp` (an API that says no in a form of its own),
 `examples/kettle.cpp` (a server beside the program's own work),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
 Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz`; the form, the cookie and the field with a password, and its file, fuzzed by `web_server_sign_in_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
-Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_server_nameless_footprint`, `web_server_open_footprint`, `web_server_home_footprint`, `web_server_password_footprint`
+Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_server_nameless_footprint`, `web_server_open_footprint`, `web_server_home_footprint`, `web_server_password_footprint`, `web_server_own_footprint`, `web_server_given_footprint`
 
 ## Files
 
@@ -57,6 +63,10 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
 - `include/vtr/web/serve_options.hpp`: what it can be told.
 - `include/vtr/web/serve_error.hpp`: why it does not start.
 - `include/vtr/web/https.hpp`: the option for https, and one connection's TLS.
+- `include/vtr/web/from_files.hpp`: a certificate that an authority signed, as files or as
+  texts.
+- `include/vtr/web/detail/given_identity.hpp`, `src/given_identity.cpp`: reads such a
+  pair, and says what is wrong with it.
 - `include/vtr/web/https_error.hpp`: why there is no https.
 - `include/vtr/web/kept_identity.hpp`: the server's key and certificate as they are kept,
   and the format of the file.
@@ -113,6 +123,10 @@ wiped when it ends. Without pages it is closed at once. Without memory for a fra
 sender the program ends, or that connection never does: `partial`, a defect of
 `tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
 
+With `web::from_files` both files are read into 64 KiB of pages, which are wiped and given
+back before the server serves; the certificates (12 KiB) and the key lie in `serve`'s
+frame. The texts of `web::from_pem` are the caller's, and stay until it serves.
+
 The server's own key is wiped when `serve` ends, and so are the copies that it makes. What
 a place of `kept::value` copies in its own frames is not. With `web::password` the
 password and the cookie lie in `serve`'s frame, and are wiped at its end as well. Copies
@@ -130,12 +144,14 @@ frame of its own from the default pool for as long as it is being given.
 whose number a line for the user has said before, `invalid_argument` for `limits` or
 `times` that make no sense, and what the network's `listen` throws. With `web::https` also
 `https_error`: a kept key that is damaged, a file that is something else, a name that no
-certificate can have; and what reading or writing the file throws. With `web::password`
-also `password_error`: `malformed_data` for a kept one that the server did not make,
-`io_failure` without random numbers; and the same of its file. Nothing that was kept is
-written over then. Afterwards nothing that a client does is a failure. What a handler
-throws is a 500 to its client, without the text, and a line for the user: one a second,
-the last failure of a second with the number of those before it.
+certificate can have; and what reading or writing the file throws. With an authority's
+certificate it is `no_credentials`, `credentials_shut`, `key_open_to_others`,
+`bad_credentials` or `certificate_ended`, each after a line with the file's name. With
+`web::password` also `password_error`: `malformed_data` for a kept one that the server did
+not make, `io_failure` without random numbers; and the same of its file. Nothing that was
+kept is written over then. Afterwards nothing that a client does is a failure. What a
+handler throws is a 500 to its client, without the text, and a line for the user: one a
+second, the last failure of a second with the number of those before it.
 
 When an accept fails for want of a descriptor or of memory, the connections that there are
 go on, and who comes waits in the system's queue: the accept is tried again each tenth of
@@ -232,7 +248,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
 
 ## Not supported
 
-- HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
+- HTTP/2 and HTTP/3; TLS 1.2.
+- Asking an authority for a certificate (ACME): certbot or another client does it. A
+  certificate is read once, at the start.
+- A certificate whose key is not on P-256, such as RSA, and a key file that a group may
+  read.
 - Several threads: a second server on the same port, in a thread of its own.
 
 ## Verification
@@ -261,6 +281,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
+- `web_server_given_test` (10 cases): an authority's certificate: a client that believes
+  it, texts in place of files, other names, no chain, too early, and each pair of files
+  with which the server does not start, with its line; the pages that the files were read
+  to.
 - `web_server_name_test` (20 cases): a neighbor who opens the server by its name and finds
   it in the list, the names of websites that only point here and where their page leads,
   the line that says how to allow one, a name that is taken, once or again and again, the
@@ -280,11 +304,14 @@ page that asks for the password takes another 5,344 from the pool while it is an
   https uses the processor's instructions, by its CPU time beside portable code.
 - `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`,
   `porch_lamp_home_runs`, `box_office_runs` and `kettle_runs`, asked by curl;
-  `porch_lamp_test_runs`.
+  `porch_lamp_test_runs`. `porch_lamp_signed_runs`: a root, an authority below it and the
+  server's certificate, all made by openssl, and curl, which believes the root alone.
 - `web_server_plain_footprint`, `web_server_nameless_footprint` and
   `web_server_open_footprint`: without `web::https` nothing of TLS or certificates is
   linked, without `web::found_as` nothing of multicast DNS, and without `web::password`
-  nothing of that. `web_server_password_footprint`: a password alone brings no TLS.
+  nothing of that. `web_server_own_footprint` and `web_server_given_footprint`: a server
+  that makes its certificate links nothing that reads PEM, and one that is given it
+  nothing that makes one. `web_server_password_footprint`: a password alone brings no TLS.
 - `serve_probe.cpp` and `machine_probe.cpp` in `tests/freestanding/`: all of it compiles
   for 32-bit boards.
 - **Not tested**: a name on a real network at home, with phones that ask.

@@ -6,7 +6,7 @@ vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
     web uri crypto tls tls-stream x509 x509-crypto mdns neighbors
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
-    src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp)
+    src/given_identity.cpp src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp)
 foreach(t web_server_test web_server_front_page_test web_server_end_test web_server_clients_test
     web_server_caller_test web_server_password_test web_server_sign_in_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
@@ -15,6 +15,8 @@ vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cp
   DEPS web-server web-json network-testing random)
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
+vtr_test(NAME web_server_given_test SOURCES tests/web_server_given_test.cpp
+  DEPS web-server web-client network-testing random)
 vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_machine_test SOURCES tests/web_server_machine_test.cpp
@@ -78,6 +80,9 @@ vtr_example(NAME porch_lamp SOURCES examples/porch_lamp.cpp examples/porch.hpp e
 vtr_example(NAME porch_lamp_https SOURCES examples/porch_lamp_https.cpp examples/porch.hpp
   DEPS web-server net-linux uring
   OUTPUT examples/porch_lamp_https.out DRIVER examples/porch_lamp_https.py)
+vtr_example(NAME porch_lamp_signed SOURCES examples/porch_lamp_signed.cpp examples/porch.hpp
+  DEPS web-server net-linux uring
+  OUTPUT examples/porch_lamp_signed.out DRIVER examples/porch_lamp_signed.py)
 if(WIN32) # built and not run: it lets others in, which no test may do there
   vtr_example(NAME porch_lamp_name SOURCES examples/porch_lamp_name.cpp examples/porch.hpp
     DEPS web-server net-system)
@@ -108,6 +113,17 @@ if(TARGET porch_lamp AND VTR_BUILD_TESTS)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp> ${without})
   add_test(NAME web_server_https_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_https> ${with})
+  # A server that makes its own certificate links nothing that reads a given one, and the reverse.
+  add_test(NAME web_server_own_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_https>
+    --forbid given_identity --forbid pem --require own_identity)
+  add_test(NAME web_server_given_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_signed>
+    --forbid own_identity --forbid "x509::issue" --require given_identity --require pem)
+  set_tests_properties(web_server_own_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_https" TIMEOUT 60)
+  set_tests_properties(web_server_given_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_signed" TIMEOUT 60)
   set_tests_properties(web_server_plain_footprint PROPERTIES
     LABELS "footprint;build-target:porch_lamp" TIMEOUT 60)
   set_tests_properties(web_server_https_footprint PROPERTIES

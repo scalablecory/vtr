@@ -285,6 +285,82 @@ Without it, it is still every program on this machine, those of its other users 
 A device without files keeps its key in flash or on a disk: `web::kept_in(place)`, with a
 place of [`kept`](../../storage/kept/USAGE.md).
 
+## Serve strangers, with a certificate that they believe
+
+A machine with a name in the DNS gets a certificate that every browser believes, from an
+authority such as Let's Encrypt. [certbot](https://certbot.eff.org/) asks for it, and
+writes two files, usually to `/etc/letsencrypt/live/` and the name. The server takes both.
+
+<!-- example: examples/porch_lamp_signed.cpp -->
+```cpp
+// The lamp on the porch for the whole world, with the certificate that an authority signed.
+#include "porch.hpp"
+
+#include <cstdio>
+#include <print>
+#include <vtr/net/system_network.hpp>
+#include <vtr/web/https.hpp>
+#include <vtr/web/serve.hpp>
+
+int main(int argc, char** argv) try {
+  if (argc != 4)
+    return std::puts("usage: porch_lamp_signed NAME fullchain.pem privkey.pem"), 1;
+  house home;
+  net::run([&](auto& net) {
+    return web::serve<lamp_api>(net, home, web::from_everywhere{}, web::called{argv[1]},
+                                web::https{.credentials = web::from_files(argv[2], argv[3])});
+  });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/porch_lamp_signed.out -->
+```text
+$ ./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem &
+its certificate is for lamp.example.org, until ...
+serving on https://127.0.0.1:8080/porch and for other machines
+$ curl --cacert root.pem --resolve lamp.example.org:8080:10.0.0.7 https://lamp.example.org:8080/porch
+off
+$ fg
+./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem
+^C
+$ ./porch_lamp_signed lamp.example.org fullchain.pem old.pem
+old.pem, line 1: this key does not belong to the certificate: each new certificate has a key of its own, so take both files from one place
+the certificate or the key that this server was given cannot be used: a line before this says which, and why
+$ chmod 644 privkey.pem
+$ ./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem
+privkey.pem holds the server's key, and others on this machine can read it: chmod 600 helps, or another owner or disk if that changes nothing
+others on this machine can read or change the server's private key: the line before this says what helps
+```
+
+- **A pair that nobody would believe does not start.** The line says which of the two
+  files it is and what helps: when one is missing, or something else than it should be;
+  when the key is another certificate's; when the certificate has ended.
+- **The key is for its owner's eyes.** If others on the machine can read or change its
+  file, the server does not start. certbot's files are for root alone, and this server
+  should not run as root. certbot runs what lies in
+  `/etc/letsencrypt/renewal-hooks/deploy/` after each new certificate: copy both files
+  there to a folder of the server's user, the key with `install -m 600 -o` and that user's
+  name. A file that a group may read is refused too, also one of Debian's group
+  `ssl-cert`.
+- **After a new certificate, start the server again.** It reads the files once. One from
+  Let's Encrypt is good for 90 days at most, and the server says at its start until when.
+  A server that runs past that day goes on, and browsers warn.
+- **The key is one on the curve P-256,** which is what certbot makes unless told
+  otherwise. An RSA key is refused with what to ask for: `--key-type ecdsa`.
+- **Names that the certificate lacks are told at the start.** Give the server's names in
+  `web::called`, so that it can compare them.
+- **Browsers look for https at port 443.** `web::port{443}` is not for everybody on Linux:
+  `setcap cap_net_bind_service=+ep` and the program's path lets it have such a port.
+- **A machine without files** gives the texts: `web::from_pem(chain, key)`. If they are
+  built into the program, whoever has the program has the key.
+
+In a test, `net.certificate_for("lamp.example.org")` of a
+[`made_up_network`](../network-testing/README.md) gives both texts, and its clients
+believe them.
+
 ## Let in only who has the password
 
 The lamp as those who live there use it: by its name, over https, with a password. This is
@@ -553,10 +629,13 @@ Before it serves, `web::serve` throws, with a text for people as you saw above:
   system does not allow it (`port_refused`), which is so for 80 on most Linux systems. A
   line on the console, or to `web::tells`, has said before which port it is. Or
   the file that should hold the key holds something else
-  (`web::https_error::key_foreign`).
+  (`web::https_error::key_foreign`), or a file of an authority's certificate is missing,
+  has ended, or shows its key to others (`no_credentials`, `certificate_ended`,
+  `key_open_to_others`).
 - `vtr::invalid_argument`: a limit, a time or a name in `web::called` that makes no sense.
 - `vtr::malformed_data`: the kept key is damaged (`key_damaged`). Put a copy back, or
-  remove the file. The server never writes over a file that it does not understand.
+  remove the file. The server never writes over a file that it does not understand. Or the
+  files of an authority's certificate are no such pair (`bad_credentials`).
 - `vtr::io_failure`: the key's file cannot be read or written, or there are no random
   numbers for a key. Also from `net::run`, on a Linux system that forbids io_uring. The
   password's file fails in the same ways: `web::password_error` has the reasons.
@@ -626,9 +705,10 @@ and one password for everybody is the only lock it has.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority." breaks 4: strangers'
-  browsers warn. Wanted:
-  `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
+- "HTTP/2 and HTTP/3; TLS 1.2." breaks 4: a browser asks for a page's thirty pictures over
+  six connections, one after the other on each.
+- "A certificate is read once" breaks 4: every new one, each 60 days or so, takes a
+  restart. Wanted: the server looks at the files again by itself.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full
   machine can end the server. Wanted: that connection is closed, as over http.
 - "Several threads: a second server on the same port, in a thread of its own." breaks 4:
