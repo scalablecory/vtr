@@ -177,6 +177,7 @@ private:
 };
 
 // Opens connections in the clear, after `takes`, and counts those that it was asked for.
+inline constexpr duration refused = duration(-1); // of `takes`: there is no way to the server
 struct opener {
   using endpoint_type = io::ipv6_endpoint;
   using stream_type = net::testing::made_up_stream;
@@ -184,6 +185,8 @@ struct opener {
     ++*tried;
     if (*takes == never)
       co_await std::suspend_always{};
+    if (*takes == refused)
+      raise<connection_failure>(errc::connection_refused);
     if (*takes > duration::zero())
       (void)co_await net->loop().sleep_for(*takes);
     auto made = co_await net->connect(to);

@@ -63,7 +63,7 @@ search domain `local` changes nothing. For those, and on the native stack, take
 |---|---|---|
 | Whom it asks | the servers of all adapters, the next ones after a second | the same servers, one after the other, 2 s each at first |
 | A name that a VPN or a company has servers for (the policy table) | asks those | asks the usual ones |
-| Encrypted questions (DNS over HTTPS) | where they are set up | never: they go out in plain text |
+| Encrypted questions | where they are set up (DNS over HTTPS) | no: they go out in plain text. A program that wants them private names a server for [dns::over_tls](../dns-over-tls/README.md) |
 | Suffixes for a bare `printer` | the list for all adapters if there is one, else the PC's domain and the adapters' | the same, 6 at most |
 | A PC of the local network, without a server | asks it (LLMNR, mDNS, NetBIOS) | no |
 | `grinder.local` | asks the local network | says `local_name`; ask [mdns](../mdns/USAGE.md) |

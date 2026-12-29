@@ -3,8 +3,9 @@
 Status: experimental (0.1.0). Hosted-only, as `simulation` is. Decision 0261.
 
 Names: target `vtr::network-testing`, include `<vtr/net/testing/...>`,
-`<vtr/web/testing/...>` and `<vtr/ntp/testing/...>`, namespace `vtr` (all is in
-`vtr::net::testing`, `vtr::web::testing` and `vtr::ntp::testing`).
+`<vtr/web/testing/...>`, `<vtr/ntp/testing/...>` and `<vtr/dns/testing/...>`, namespace
+`vtr` (all is in `vtr::net::testing`, `vtr::web::testing`, `vtr::ntp::testing` and
+`vtr::dns::testing`).
 
 A network that a test makes up, for a program that is written over
 [`network`](../network/README.md) or [`web-client`](../web-client/README.md) and runs on a
@@ -22,6 +23,7 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
   twice or not at all.
 - A web server that answers by path, over http and https, and has bad days.
 - A time server that is right, or wrong, slow, silent or broken.
+- A private name server, for a program over [`dns::over_tls`](../dns-over-tls/README.md).
 - Its own authority for certificates, trusted by this network alone, and a date.
 - Time is a number, so an hour takes none, and the same seed gives the same run.
 - A program that waits for what never comes is told for what.
@@ -34,7 +36,8 @@ API: `vtr/net/testing/made_up_network.hpp` (`made_up_network`),
 `vtr/net/testing/server.hpp` (`server`, `step`), `vtr/net/testing/datagram_server.hpp`
 (`datagram_server`), `vtr/net/testing/expect_failure.hpp` (`expect_failure`),
 `vtr/web/testing/server.hpp` (`web::testing::server`), `vtr/ntp/testing/time_server.hpp`
-(`ntp::testing::time_server`),
+(`ntp::testing::time_server`), `vtr/dns/testing/private_server.hpp`
+(`dns::testing::private_server`),
 `vtr/net/testing/made_up_neighbor.hpp` (`made_up_neighbor`).
 
 Example: `examples/many_seeds.cpp` (finds a bug that shows with some seeds only).
@@ -63,6 +66,8 @@ Footprint gate: `network-testing_footprint`
   speaks UDP, and the way there and back.
 - `src/server.cpp`, `src/web_server.cpp`: the two servers of connections.
 - `src/test_authority.cpp`: the certificates.
+- `include/vtr/dns/testing/private_server.hpp`, `src/private_server.cpp`: a name server
+  that speaks DNS over TLS.
 
 ## Ownership, cancellation, allocation
 The network outlives its servers and all that the program made from it. A server is made and
@@ -113,6 +118,8 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s
   `net_app_test` and `thermometer_test`, use both servers.
 - `ntp-keeper`'s `ntp_keeper_test`: the time server, with the client that it is for.
+- `dns-over-tls`' `dns_over_tls_test`: the private name server, with the network that it is
+  for.
 - `many_seeds_runs`: the example.
 - Mutations: `tests/mutations.json`.
 

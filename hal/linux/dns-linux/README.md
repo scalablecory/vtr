@@ -127,7 +127,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Verification
 
-- `dns_linux_test` (21 cases), in a network namespace of its own with two scripted servers
+- `dns_linux_test` (22 cases), in a network namespace of its own with two scripted servers
   on kernel sockets: which source answers which name; files that change, vanish, cannot be
   read or are too long; a long hosts file taken in steps, and without memory; a dead first
   server; the limit and the token; TCP; `dns::connector`; an object that goes before its

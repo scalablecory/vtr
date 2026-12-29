@@ -118,6 +118,7 @@ protected:
   [[nodiscard]] time::instant now() const noexcept { return timers_->now(); }
   [[nodiscard]] const Sockets& sockets() const noexcept { return sockets_.source(); }
   [[nodiscard]] Ports& ports() noexcept { return sockets_; }
+  [[nodiscard]] const Ports& ports() const noexcept { return sockets_; }
   [[nodiscard]] random::key secret_for(std::uint64_t purpose) const noexcept {
     return resolver_.secret_for(purpose);
   }

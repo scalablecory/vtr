@@ -10,6 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (RFC 6891).
 - Added: `resolver` and `machine_resolver` take a `kept_connections_source` in the place
   of sockets: name servers over connections that are kept, which `dns-over-tls` has.
+- Added: `searching_resolver::known_here`, what this machine knows of a name without a
+  question, for who asks other servers than the machine's.
 - `machine_resolver`, so the three finished forms, asks with EDNS: an answer of up to
   1,232 bytes comes in one packet, where one over 512 took a TCP connection. A server that
   says it does not know EDNS is asked again at once without it. One that drops such a

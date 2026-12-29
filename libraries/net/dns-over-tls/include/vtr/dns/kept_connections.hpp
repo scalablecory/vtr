@@ -13,17 +13,19 @@
 //
 //   what ends it                               what becomes of its open questions
 //   it could not be opened, in 10 s at most    they fail, and the server is left alone for 1 s,
-//                                              then twice as long each time, to 30 s
+//                                              then twice as long each time, to 10 s
 //   the server hung up, or broke the rules     asked at once on another one (RFC 7766 6.2.4)
 //   ... and the one before answered nothing    they fail; the server is left alone
 //   10 s without an answer, asked or not       as if the server had hung up
 //   it is the older of two, and all answered   there are none
+//   ... or the newer has answered and ended    asked on a new one, and nobody is blamed
 //   forget()                                   asked on a new one, and nobody is blamed
-//   this object goes                           there are none (asserted)
+//   this object goes                           the caller has none: a question is gone before it
 //
 // There are two connections to a server at most: when a question is repeated and its connection
 // has answered nothing since it was asked, it goes out on a second one too, since the first may be
-// dead (a router that started anew, a computer that slept). New questions go to the newest.
+// dead (a router that started anew, a computer that slept). New questions go to the newest. So a
+// dead connection costs a lookup 2 s; two servers with a dead connection each, about 9 s.
 //
 // A connection is about 3 KiB and the frames of its coroutine, from alloc::default_pool, beside
 // what the opener's stream takes. Without memory for them a question fails at once.
@@ -97,7 +99,9 @@ public:
   // To open a connection; and without an answer before it is closed.
   static constexpr time::duration patience = time::seconds(10);
   static constexpr time::duration shortest_pause = time::seconds(1);
-  static constexpr time::duration longest_pause = time::seconds(30);
+  // RFC 7858 3.1 has an hour as its example (SHOULD). But for a program with one server this is how
+  // long it has no names after its network is back, and one attempt each 10 s burdens nobody.
+  static constexpr time::duration longest_pause = time::seconds(10);
   // Of an answer with its length. A longer one is told as cut short.
   static constexpr std::size_t room_for_answer = 2048;
 
@@ -124,7 +128,8 @@ public:
         over(*each.newest, blame::nobody);
     }
   }
-  // Why the first server cannot be had, when none of those that were asked can; else null.
+  // Why the first server cannot be had, when none of those that were asked can; else null. One that
+  // the resolver was told to ask no more counts until another takes its place.
   [[nodiscard]] const unreachable* trouble() const noexcept {
     const unreachable* first = nullptr;
     for (const server& each : servers_) {
@@ -208,6 +213,7 @@ private:
     intrusive_list<asked> asks;
     std::uint32_t words = 0; // how often it brought answers
     bool is_open = false;
+    bool has_asked = false; // a question left on it: only then is its silence the server's
     bool starting = true, ended = false; // before its first wait
     bool closing = false;
     unreachable why{.code = errc::connection_reset}; // should it end now
@@ -272,6 +278,7 @@ private:
           co_await callback<void>([&](callback_done<void> done) { at.writer = done; });
           continue;
         }
+        at.has_asked = true;
         vtr::lease out = vtr::lease::borrow(packet);
         out.commit(static_cast<std::uint32_t>(size));
         const auto done = co_await io::write_all(to, std::move(out), at.stop.token());
@@ -366,6 +373,10 @@ private:
   // `gone` has ended, or is ended here. Not to be called from its own coroutine.
   void over(line& gone, blame whom) noexcept {
     server& to = *gone.to;
+    // The newer one was begun because the older said nothing. It has answered, so the older is
+    // dead, and does not come back into its place.
+    if (to.newest == &gone && to.older != nullptr && gone.words != 0)
+      over(*to.older, blame::nobody);
     if (to.newest == &gone)
       to.newest = std::exchange(to.older, nullptr);
     else
@@ -373,7 +384,8 @@ private:
     if (gone.runs)
       std::exchange(gone.runs, {}).destroy();
     if (whom == blame::the_server) {
-      const bool too_often = gone.is_open && gone.words == 0 && std::exchange(to.barren, true);
+      const bool too_often =
+          gone.is_open && gone.has_asked && gone.words == 0 && std::exchange(to.barren, true);
       if (!gone.is_open || too_often)
         leave_alone(to, gone.why);
     }
@@ -455,8 +467,11 @@ public:
       return;
     line& on = *first_.on;
     const bool is_newest = server_->newest == &on;
-    if (is_newest && (!on.is_open || on.words != first_.words || server_->older != nullptr))
+    if (is_newest && (!on.is_open || on.words != first_.words || server_->older != nullptr ||
+                      all_->loop_->now() < server_->alone_until)) {
+      first_.words = on.words; // the next time it is what was said since now that counts
       return;
+    }
     void* const room = alloc::default_pool::allocate<sizeof(asked), alignof(asked)>();
     if (room == nullptr)
       return; // it goes on with the one that it has

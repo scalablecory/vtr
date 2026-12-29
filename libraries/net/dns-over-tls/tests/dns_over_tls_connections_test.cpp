@@ -81,7 +81,82 @@ TEST_CASE("dns kept: a server that hangs up without an answer is asked once more
   }(here));
 }
 
-TEST_CASE("dns kept: a server that is not there is tried after 1 s, 2 s, and so on to 30 s") {
+TEST_CASE(
+    "dns kept: while the way to a server is cut, its dead connection leads to no more attempts "
+    "than none would, and the names are back within 10 s of it") {
+  lab here;
+  here.run([](lab& in) -> task<void> {
+    CHECK((co_await in.ask("before.example")).found());
+    in.first.dead.insert(0);
+    in.takes = refused;
+    unsigned names = 0;
+    const auto next = [&] { return "name" + std::to_string(names++) + ".example"; };
+    for (unsigned half = 0; half < 20; ++half) {
+      in.start(next());
+      co_await in.sleep(milliseconds(500));
+    }
+    CHECK(in.tried >= 3);
+    CHECK(in.tried <= 5); // the first, and at 2, 3, 5 and 9 s
+    in.takes = {};
+    const instant back = in.net.loop().now();
+    while (!(co_await in.ask(next())).found())
+      co_await in.sleep(milliseconds(100));
+    CHECK(in.net.loop().now() - back <= seconds(10));
+  }(here));
+}
+
+TEST_CASE("dns kept: a dead connection does not come back when the one after it has answered and "
+          "ends") {
+  lab here;
+  here.run([](lab& in) -> task<void> {
+    CHECK((co_await in.ask("before.example")).found());
+    in.first.dead.insert(0);
+    in.first.hangs_up_after = 1;
+    in.start("one.example"); // on a second connection after 2 s, which then ends
+    co_await in.sleep(seconds(3));
+    CHECK(in.ends.back().found());
+    const ending later = co_await in.ask("later.example");
+    CHECK(later.found());
+    CHECK(about(later.took, {}));
+  }(here));
+}
+
+TEST_CASE("dns kept: a question is repeated on a second connection, too, when another was answered "
+          "just after it left") {
+  lab here;
+  here.run([](lab& in) -> task<void> {
+    CHECK((co_await in.ask("before.example")).found());
+    in.first.react = [](const question& of) {
+      return says{.after = of.name == "slow" && of.connection == 0 ? never : milliseconds(5)};
+    };
+    in.start("slow.example");
+    in.start("other.example");
+    co_await in.sleep(milliseconds(500));
+    CHECK(in.ends.back().found());
+    in.first.dead.insert(0);
+    co_await in.sleep(seconds(12));
+    const ending& slow = in.ends[in.ends.size() - 2];
+    CHECK(slow.found());
+    CHECK(about(slow.took, seconds(6))); // its second repetition
+  }(here));
+}
+
+TEST_CASE("dns kept: a server is not blamed for a connection on which it was asked nothing") {
+  lab here;
+  here.takes = milliseconds(200);
+  here.run([](lab& in) -> task<void> {
+    for (unsigned i = 0; i < 3; ++i) { // each gives up during the handshake
+      in.start("name" + std::to_string(i) + ".example", milliseconds(100));
+      co_await in.sleep(seconds(11));
+      CHECK(in.lines.trouble() == nullptr);
+    }
+    CHECK_EQ(in.first.connections, 3u);
+    CHECK_EQ(in.first.asked.size(), 0u);
+    CHECK((co_await in.ask("now.example")).found());
+  }(here));
+}
+
+TEST_CASE("dns kept: a server that is not there is tried after 1 s, 2 s, and so on to 10 s") {
   lab here;
   here.names.set_servers(std::array{io::ipv6_endpoint(io::ipv6_address::loopback(), 1000)});
   here.run([](lab& in) -> task<void> {
@@ -91,8 +166,8 @@ TEST_CASE("dns kept: a server that is not there is tried after 1 s, 2 s, and so 
       co_await in.sleep(seconds(1) - got.took);
     }
     CHECK(in.lines.trouble() != nullptr && in.lines.trouble()->code == errc::connection_refused);
-    // At 0, 1, 3, 7, 15, 31, 61, 91, 121, 151, 181 s, or a moment later.
-    CHECK(in.tried >= 10 && in.tried <= 12);
+    // At 0, 1, 3, 7, 15 s, and from then on each 10 s, or by the next lookup, 11 s.
+    CHECK(in.tried >= 21 && in.tried <= 24);
     const unsigned before = in.tried;
     in.lines.forget(); // a new network
     (void)co_await in.ask("now.example");

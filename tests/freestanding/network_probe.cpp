@@ -5,17 +5,17 @@
 #include "broken_board.hpp"
 
 #include <cstddef>
+#include <span>
 #include <string_view>
 
-#include <utility>
-
-#include <vtr/dns/kept_connections.hpp>
+#include <vtr/dns/over_tls.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/net/told_time.hpp>
 #include <vtr/ntp/ask.hpp>
-#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/web/client.hpp>
+#include <vtr/x509/certificate.hpp>
 
 namespace network_freestanding {
 
@@ -35,36 +35,26 @@ task<std::size_t> visit(board& net, tls::connect_options secure, io::cancel_toke
       (later ? 1 : 0);
 }
 
-// Name servers over connections that are kept, each secured with TLS.
-struct secure_opener {
-  using endpoint_type = io::ipv6_endpoint;
-  using stream_type = tls::secure_stream<board::stream_type>;
-  task<stream_type> operator()(const io::ipv6_endpoint& to) {
-    auto below = co_await net->connect(to, {});
-    co_return co_await tls::over(*net, std::move(*below), "dns.example", secure);
-  }
-  random::generator& random() noexcept { return *numbers; }
-  board* net;
-  random::generator* numbers;
-  tls::connect_options secure;
-};
-using secure_lines = dns::kept_connections<secure_opener>;
-
-task<dns::status> look_up(secure_lines& lines, exec::executor& loop, paged_buffer_pool<>& buffers) {
-  dns::resolver<secure_lines, exec::executor> names(lines, loop, buffers, {.seed = {1, 2}});
-  const auto found = co_await names.resolve("lab.example", dns::family::ipv4);
-  co_return found.code;
+// The same on names that are looked up in private.
+using roots_type = std::span<const x509::certificate>;
+task<std::size_t> visit_in_private(board& plain, roots_type roots) {
+  const ntp::answer told = co_await ntp::ask(plain, "192.0.2.123");
+  net::told_time clock(told, plain.loop());
+  dns::over_tls net(plain, {{.address = "192.0.2.53", .name = "dns.example"}},
+                    {.authorities = roots, .clock = clock});
+  auto line =
+      co_await tls::connect(net, "lab.example", 443, {.authorities = roots, .clock = clock});
+  co_return net.why().size() + (line.alpn().empty() ? 0 : 1);
 }
 
 } // namespace network_freestanding
 
-vtr::task<vtr::dns::status> kept_probe(network_freestanding::secure_lines& lines,
-                                       vtr::exec::executor& loop,
-                                       vtr::paged_buffer_pool<>& buffers);
-vtr::task<vtr::dns::status> kept_probe(network_freestanding::secure_lines& lines,
-                                       vtr::exec::executor& loop,
-                                       vtr::paged_buffer_pool<>& buffers) {
-  return network_freestanding::look_up(lines, loop, buffers);
+std::size_t private_probe(network_freestanding::board& net, network_freestanding::roots_type roots);
+std::size_t private_probe(network_freestanding::board& net,
+                          network_freestanding::roots_type roots) {
+  return vtr::net::run(net, [&](network_freestanding::board& on) {
+    return network_freestanding::visit_in_private(on, roots);
+  });
 }
 
 std::size_t network_probe(network_freestanding::board& net, vtr::tls::connect_options secure);
