@@ -31,6 +31,7 @@
 #include <vtr/tls/connect_error.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/tls/exact_certificate.hpp>
+#include <vtr/tls/provider.hpp>
 #include <vtr/tls/secure_stream.hpp>
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/system_trust.hpp>
@@ -115,20 +116,28 @@ namespace vtr::tls {
 // this machine lacks; out_of_space (no_memory); io_failure (no_random_numbers). In place of
 // timed_out net::connect_error (no_cable, no_address, not_running), when the network knows that
 // it was that. And what `net.authorities()` throws.
-template <net::network Network, io::converted_stream Stream>
-task<std::optional<secure_stream<Stream>>> over(Network& net, Stream stream, std::string_view name,
-                                                connect_options options, io::cancel_token stop) {
+//
+// To offer the server fewer ciphers or key exchanges than all, name them (vtr/tls/provider.hpp):
+//   using only = tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>,
+//                              tls::group_list<tls::x25519>, tls::default_schemes>;
+//   auto stream = co_await tls::over<only>(net, std::move(way), "server.example");
+template <tls_provider Provider = default_provider, net::network Network,
+          io::converted_stream Stream>
+task<std::optional<secure_stream<Stream, Provider>>>
+over(Network& net, Stream stream, std::string_view name, connect_options options,
+     io::cancel_token stop) {
   auto made = co_await io::within(net.loop(), options.within, stop, [&](io::cancel_token end) {
-    return detail::shake_hands(net, std::move(stream), name, options, end);
+    return detail::shake_hands<Provider>(net, std::move(stream), name, options, end);
   });
   if (!made && !stop.requested())
     detail::raise_too_late(net);
   co_return made;
 }
-template <net::network Network, io::converted_stream Stream>
-task<secure_stream<Stream>> over(Network& net, Stream stream, std::string_view name,
-                                 connect_options options = {}) {
-  return detail::never_stopped(over(net, std::move(stream), name, options, {}));
+template <tls_provider Provider = default_provider, net::network Network,
+          io::converted_stream Stream>
+task<secure_stream<Stream, Provider>> over(Network& net, Stream stream, std::string_view name,
+                                           connect_options options = {}) {
+  return detail::never_stopped(over<Provider>(net, std::move(stream), name, options, {}));
 }
 
 // A secure connection to `host` at `port`, looked up by `names`. As `over`, for the rest.

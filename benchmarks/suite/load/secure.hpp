@@ -14,6 +14,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/tls/connect.hpp>
+#include <vtr/tls/provider.hpp>
 #include <vtr/x509/pem.hpp>
 
 #include "target.hpp"
@@ -48,17 +49,27 @@ struct belief {
 inline constexpr std::string_view http1_id[] = {"http/1.1"};
 inline constexpr std::string_view http2_id[] = {"h2"};
 
+// The one cipher and the one key exchange that servers are offered, so that all of them are
+// measured with the same work. report() names what stands here.
+using one_of_each =
+    vtr::tls::provider<vtr::tls::suite_list<vtr::tls::aes_128_gcm_sha256>,
+                       vtr::tls::group_list<vtr::tls::x25519>, vtr::tls::default_schemes>;
+inline constexpr std::string_view agreed_on = "TLS_AES_128_GCM_SHA256 and X25519";
+
+template <class Stream>
+using secure_stream = vtr::tls::secure_stream<Stream, one_of_each>;
+
 // TLS over `way` with the server `name`, to which nothing but `speaks` is offered. Empty when it
 // was stopped. Throws: as tls::over. `whom` and `name` outlive the task.
 template <vtr::net::network Net>
-vtr::task<std::optional<vtr::tls::secure_stream<typename Net::stream_type>>>
+vtr::task<std::optional<secure_stream<typename Net::stream_type>>>
 secured(Net& net, typename Net::stream_type way, std::string_view name, const belief& whom,
         protocol speaks, vtr::io::cancel_token stop) {
   vtr::tls::connect_options options;
   options.authorities = whom.authorities;
   options.exactly = whom.exactly;
   options.alpn = speaks == protocol::http2 ? http2_id : http1_id;
-  co_return co_await vtr::tls::over(net, std::move(way), name, options, stop);
+  co_return co_await vtr::tls::over<one_of_each>(net, std::move(way), name, options, stop);
 }
 // Whether the server has chosen `speaks`. One that chooses nothing speaks HTTP/1.1.
 template <class Stream>
@@ -71,7 +82,7 @@ template <class Stream>
 template <vtr::net::network Net>
 class secure_network {
 public:
-  using stream_type = vtr::tls::secure_stream<typename Net::stream_type>;
+  using stream_type = secure_stream<typename Net::stream_type>;
 
   secure_network(Net& net, std::string_view name, const belief& whom,
                  protocol speaks = protocol::http1) noexcept

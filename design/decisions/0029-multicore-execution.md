@@ -3,7 +3,8 @@
 - Status: accepted (by the owner, 2026-12-08); item 11's remote return amended, for the
   general heap only, by [0205](0205-general-heap.md); its library for items 11 and 12
   removed on 2026-12-24 ([0040](0040-allocator-family-and-frame-allocation.md), second
-  amendment)
+  amendment); items 1, 9 and 10 amended by [0289](0289-a-program-on-every-core.md), for
+  the hosted programs of `net::run_on_every_core`
 - Date: 2026-12-08
 - Phase: 7
 - Governs: `examples/multicore-http/`, `examples/multiqueue-http/`,

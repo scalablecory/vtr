@@ -245,7 +245,8 @@ std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
       const std::size_t n = f.name.size() + f.value.size();
       if (pos + n <= keep && !d.overflow) {
         char* p = out.bytes.data() + pos;
-        std::memcpy(p, f.name.data(), f.name.size());
+        if (!f.name.empty()) // a table that grows has no octets while all its entries are empty
+          std::memcpy(p, f.name.data(), f.name.size());
         if (!f.value.empty())
           std::memcpy(p + f.name.size(), f.value.data(), f.value.size());
         const std::size_t before = d.count;
@@ -279,7 +280,8 @@ std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
       if (st) {
         name = named.name;
       } else if (name_len <= scratch.size()) {
-        std::memcpy(scratch.data(), named.name.data(), name_len); // the entry may be evicted
+        if (name_len != 0)
+          std::memcpy(scratch.data(), named.name.data(), name_len); // the entry may be evicted
         name = {scratch.data(), name_len};
         in_buf = name_len;
       } else {
@@ -343,10 +345,10 @@ bool decoder::insert_again(const http::field* indexed, const field_coding::strin
   auto* p = static_cast<char*>(t_->take_block(size));
   if (p == nullptr)
     return false;
-  if (indexed != nullptr)
-    std::memcpy(p, indexed->name.data(), name_size);
-  else
+  if (indexed == nullptr)
     (void)decode_string(name, {p, name_size}); // decoded once already: it fits and is valid
+  else if (name_size != 0)
+    std::memcpy(p, indexed->name.data(), name_size);
   (void)decode_string(value, {p + name_size, value_size});
   const bool kept = t_->insert({p, name_size}, {p + name_size, value_size});
   t_->give_block(p, size);

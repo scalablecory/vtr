@@ -366,6 +366,55 @@ TEST_CASE("hpack decoder: an entry the output has no room for is inserted from a
   }
 }
 
+namespace {
+// A growing table whose one entry has neither name nor value, so that it holds no octets, only a
+// slot: UBSan refuses a copy from its null pointer, of no octets too.
+struct empty_entry {
+  empty_entry() {
+    const auto first = reads.decode(unhex("400000"), {bytes, fields, 1 << 16});
+    REQUIRE(first.has_value());
+    REQUIRE(table.count() == 1u);
+    REQUIRE(table.get(0).name.data() == nullptr);
+  }
+  counted_heap heap;
+  hpack::dynamic_table table{&heap.memory, 4096, 4096};
+  hpack::decoder reads{table, 4096};
+  char bytes[64];
+  field fields[8];
+};
+} // namespace
+
+TEST_CASE("hpack decoder: an entry of a growing table that holds no octets is read by its index") {
+  empty_entry of;
+  const auto r = of.reads.decode(unhex("be"), {of.bytes, of.fields, 1 << 16});
+  REQUIRE(r.has_value());
+  REQUIRE(r->count == 1u);
+  CHECK(of.fields[0].name.empty());
+  CHECK(of.fields[0].value.empty());
+}
+
+TEST_CASE("hpack decoder: the name of an entry that holds no octets serves for a new entry") {
+  empty_entry of;
+  const auto r = of.reads.decode(unhex("7e0176"), {of.bytes, of.fields, 1 << 16});
+  REQUIRE(r.has_value());
+  REQUIRE(r->count == 1u);
+  CHECK(of.fields[0].name.empty());
+  CHECK_EQ(of.fields[0].value, std::string_view("v"));
+  REQUIRE(of.table.count() == 2u);
+  CHECK_EQ(of.table.get(0).value, std::string_view("v"));
+}
+
+TEST_CASE("hpack decoder: the name of an entry that holds no octets serves for a new entry whose "
+          "value the output has no room for") {
+  empty_entry of;
+  const auto r = of.reads.decode(unhex("7e027677"), {std::span(of.bytes, 1), of.fields, 1 << 16});
+  REQUIRE(r.has_value());
+  CHECK(r->overflow); // so the entry went by a heap block
+  REQUIRE(of.table.count() == 2u);
+  CHECK(of.table.get(0).name.empty());
+  CHECK_EQ(of.table.get(0).value, std::string_view("vw"));
+}
+
 TEST_CASE("hpack decoder: a new entry may name the entry its insertion evicts (4.4)") {
   dec<4096> d(64);
   // custom-key: custom-header (55 octets) fills a 64-octet table; then a literal with

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: the HPACK decoder copied the name of a growing table's entry from a null pointer
+  when the table held no octets, only entries without name and value. No octet was read,
+  but the call is undefined, and UBSan ends the program there. `http2_hpack_fuzz` has
+  growing tables now, and outputs with room for few octets.
+- Usage guide unchanged: what is decoded is the same.
 - `window_wait`: a handler with `window_waiting(stream, wait)` and `window_waited(stream)`
   is told once each time a response starts to wait for flow-control window under
   `window_timeout`, with the closed window, its credit, the bytes held and the deadline,

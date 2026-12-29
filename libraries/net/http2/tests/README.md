@@ -8,11 +8,12 @@ What each test checks; the README's Verification is the summary.
   for byte (the integers and Huffman alone are `field_coding_test`'s); table eviction,
   compaction and the self-evicting name of 4.4; a growing table's storage taken as entries
   need it, bounded by its size, given back, and refused; an entry that does not fit the
-  decode buffer inserted from a heap block, and that block refused; size update rules; an
-  HPACK bomb counted, not stored; the hpack-test-case corpus (decision 0048: stories 00 to
-  03 of each encoder vendored in `hpack-test-case`, MIT; the whole corpus when installed
-  under the user's `.local/opt/hpack-test-case`), each story decoded, re-encoded by ours
-  and decoded again.
+  decode buffer inserted from a heap block, and that block refused; an entry without name
+  and value, in a table that holds no octets, read and named (linux-asan); size update
+  rules; an HPACK bomb counted, not stored; the hpack-test-case corpus (decision 0048:
+  stories 00 to 03 of each encoder vendored in `hpack-test-case`, MIT; the whole corpus
+  when installed under the user's `.local/opt/hpack-test-case`), each story decoded,
+  re-encoded by ours and decoded again.
 - `http2_connection_test`: 45 frame-error cases, each checked as a connection error
   (GOAWAY with its code) or a stream error (RST_STREAM, no GOAWAY); SETTINGS taking effect
   on acknowledgement, a raised stream window from when it was sent (its twin unsent

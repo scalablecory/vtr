@@ -13,6 +13,9 @@
 
 namespace load {
 
+// Requests at once on a connection of HTTP/2 (contract.md, the table of limits).
+inline constexpr std::size_t most_streams = 100;
+
 // One run or several, all the same.
 struct options {
   target to;
@@ -26,7 +29,7 @@ struct options {
   std::vector<int> server_pid;       // the server's processes; none: whoever listens there
   std::size_t server_processors = 0; // that the server was given; 0: those that it may run on
   std::uint32_t seconds = 10;
-  std::uint32_t warm_up = 2; // seconds before them, of each run
+  std::uint32_t warm_up = 15; // seconds at least before the first run (warm_up.hpp); 0: none
   std::uint32_t runs = 3;
   std::size_t threads = 0; // 0: threads_for() chooses
   std::string trust;       // a file of certificates, or one's fingerprint; empty: the system's
