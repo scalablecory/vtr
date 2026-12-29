@@ -208,7 +208,7 @@
   "filter": "final size"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/connection_ids.cpp",
   "from": "  if (cids_issued_ >= cfg_.cid_budget) {",
   "to": "  if (false) {",
   "test": "quic_misbehaviour_test",
@@ -216,7 +216,7 @@
   "filter": "issue budget"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/connection_ids.cpp",
   "from": "  if (live >= cfg_.active_connection_id_limit || slot == peer_cids_.size()) {",
   "to": "  if (slot == peer_cids_.size()) {",
   "test": "quic_misbehaviour_test",
@@ -224,7 +224,7 @@
   "filter": "past our limit"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/connection_ids.cpp",
   "from": "    if (same_seq || same_cid) {",
   "to": "    if (false) {",
   "test": "quic_misbehaviour_test",
@@ -232,7 +232,7 @@
   "filter": "reused for another ID"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/connection_ids.cpp",
   "from": "  if (cfg_.local_cid_length == 0 || f.sequence >= next_local_seq_) {",
   "to": "  if (cfg_.local_cid_length == 0) {",
   "test": "quic_misbehaviour_test",
@@ -240,7 +240,7 @@
   "filter": "retiring an ID"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/connection_ids.cpp",
   "from": "  if (peer_initial_scid_.empty()) {",
   "to": "  if (false) {",
   "test": "quic_misbehaviour_test",
@@ -361,7 +361,7 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "free <= cfg_.retry_reserve",
+  "from": "free_ <= cfg_.retry_reserve",
   "to": "false",
   "test": "quic_endpoint_test",
   "why": "Retry when the slots run short (P11Q-2)",
@@ -369,8 +369,8 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "      if (slots_[i]->state() == conn_state::handshaking && !slots_[i]->address_validated()) {",
-  "to": "      if (false) {",
+  "from": "  if (!address_validated || list(place::unvalidated).empty())",
+  "to": "  if (true || !address_validated)",
   "test": "quic_endpoint_test",
   "why": "a validated client takes the slot of an unvalidated handshake (P11Q-2)",
   "filter": "spoofed"
@@ -384,7 +384,7 @@
   "filter": "under 8 bytes"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/connection_ids.cpp",
   "from": "f.sequence < peer_retire_prior_to_ || peer_retired_.contains(f.sequence)",
   "to": "f.sequence < peer_retire_prior_to_",
   "test": "quic_misbehaviour_test",
@@ -417,8 +417,8 @@
  },
  {
   "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
-  "from": "        if (all || c == only || c->next_timeout() <= now) {",
-  "to": "        if (true || all || c == only) {",
+  "from": "        ep.ready_first(*o.conn);",
+  "to": "        ep.ready_all();",
   "test": "quic_adapter_test",
   "why": "a datagram runs only its own connection's handler (P11Q-40)",
   "filter": "its own connection"
@@ -569,8 +569,8 @@
  },
  {
   "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
-  "from": "    if (dropping && reserve_.empty()) {",
-  "to": "    if (dropping) {",
+  "from": "    if (resting || (dropping && reserve_.empty())) {",
+  "to": "    if (resting || dropping) {",
   "test": "quic_adapter_test",
   "why": "with the pool empty a wait receives into the reserve (and drops what comes) rather than waiting without a receive",
   "filter": "empty datagram pool drops and counts"
@@ -594,23 +594,23 @@
  },
  {
   "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
-  "from": "    if (reserve_.empty())\n      reserve_ = pool_->try_acquire();",
-  "to": "    if (false)\n      reserve_ = pool_->try_acquire();",
+  "from": "      if (reserve_.empty())\n        reserve_ = pool_->try_acquire();",
+  "to": "      if (false)\n        reserve_ = pool_->try_acquire();",
   "test": "quic_adapter_test",
   "why": "the first wait that finds a buffer takes the reserve",
   "filter": "empty datagram pool drops and counts"
  },
  {
   "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
-  "from": "        ++stats_->no_buffer;\n        co_return;",
-  "to": "        ++stats_->no_buffer;\n        co_await back_off(backoff, stop);\n        co_return;",
+  "from": "        ++stats_->no_buffer;\n        co_return send_end::held;",
+  "to": "        ++stats_->no_buffer;\n        co_await io::pause_until(*timers_, timers_->now() + time::milliseconds(1), stop);\n        co_return send_end::held;",
   "test": "quic_adapter_test",
   "why": "a send with no buffer is not waited out: the wait follows at once (decision 0124)",
   "filter": "with no buffer at all"
  },
  {
   "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
-  "from": "      ++stats_->no_buffer; // no buffer at all: only a timer, wake() or stop ends the wait",
+  "from": "      stats_->no_buffer += !resting;",
   "to": "      (void)0;",
   "test": "quic_adapter_test",
   "why": "a wait begun with no buffer at all is counted",
@@ -618,10 +618,10 @@
  },
  {
   "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
-  "from": "      if (e == io::error::no_buffer_space) {",
-  "to": "      if (e == io::error::no_buffer_space && false) {",
+  "from": "    if (e == io::error::no_buffer_space)\n",
+  "to": "    if (e == io::error::no_buffer_space && false)\n",
   "test": "quic_adapter_test",
-  "why": "a send refused with no_buffer_space is dropped and counted, not backed off (decision 0124)",
+  "why": "a send refused with no_buffer_space is counted as want of a buffer (decision 0124)",
   "filter": "refused for want of space"
  },
  {
@@ -634,16 +634,16 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "  if (slot == slots_.size())\n    slot = retire_closing(now);",
-  "to": "  if (false)\n    slot = retire_closing(now);",
+  "from": "  if (connection* const c = retire_closing(now))",
+  "to": "  if (connection* const c = false ? retire_closing(now) : nullptr)",
   "test": "quic_endpoint_test",
   "why": "10.2.1: a closing connection's slot goes to a new client once its record holds it",
   "filter": "a closing connection's slot goes to a client"
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "  if (closed_connection* k = closed_for(h.dcid, now)) {",
-  "to": "  if (closed_connection* k = nullptr) {",
+  "from": "    out.reply = answer_closed(closed_[number & ~record_bit], d.size(), from, reply);",
+  "to": "    if (false)\n      out.reply = answer_closed(closed_[number & ~record_bit], d.size(), from, reply);",
   "test": "quic_endpoint_test",
   "why": "10.2.1: the record answers the retired connection's peer with its CONNECTION_CLOSE",
   "filter": "a closing connection's slot goes to a client"
@@ -690,24 +690,24 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "    if (now >= k.until)\n      continue;",
-  "to": "    if ((void)now, false)\n      continue;",
+  "from": "    return now < k.until && has_id(k, id);",
+  "to": "    return ((void)now, true) && has_id(k, id);",
   "test": "quic_endpoint_test",
   "why": "a record ends with the closing period: its IDs then get stateless resets",
   "filter": "a record ends with the closing period"
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "  if (record == nullptr || slot == slots_.size())",
-  "to": "  if (slot == slots_.size())",
+  "from": "  if (record == nullptr || now < record->when || list(place::closing).empty())",
+  "to": "  if (now < record->when || list(place::closing).empty())",
   "test": "quic_endpoint_test",
   "why": "without a free record a closing connection keeps its slot (and its peer its close)",
   "filter": "without records a closing connection keeps its slot"
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "    if ((st == conn_state::closing || st == conn_state::draining) &&",
-  "to": "    if ((st == conn_state::closing) &&",
+  "from": "  case conn_state::closing:\n  case conn_state::draining:\n    return place::closing;",
+  "to": "  case conn_state::closing:\n    return place::closing;\n  case conn_state::draining:\n    return place::open;",
   "test": "quic_endpoint_test",
   "why": "a draining connection's slot is retired too",
   "filter": "a draining connection's record sends nothing"
@@ -760,7 +760,7 @@
   "why": "the early resend sends the unacknowledged packets' data again",
   "filter": "repeating the ClientHello"
  },
- {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "            if (c->state() == conn_state::closed) { // the idle timeout: its closed event", "to": "            if (c->state() == conn_state::closed && false) {", "test": "quic_adapter_test", "filter": "idle timeout closes", "why": "a connection its idle timeout closed gets one more handler run, which sees the closed event"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "          if (c->state() == conn_state::closed) { // the idle timeout: its closed event", "to": "          if (c->state() == conn_state::closed && false) {", "test": "quic_adapter_test", "filter": "idle timeout closes", "why": "a connection its idle timeout closed gets one more handler run, which sees the closed event"},
  {"file": "libraries/net/quic/examples/hq.cpp", "from": "          (void)c.stop_sending(e.stream, refused_code);", "to": "          if (false) (void)c.stop_sending(e.stream, refused_code);", "test": "quic_hq_runs", "why": "a stream past quic_hq's request slots is refused with STOP_SENDING"},
  {"file": "libraries/net/quic/examples/hq.cpp", "from": "          (void)c.reset_stream(e.stream, refused_code);", "to": "          if (false) (void)c.reset_stream(e.stream, refused_code);", "test": "quic_hq_runs", "why": "a stream past quic_hq's request slots is refused with RESET_STREAM"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "(cfg.max_udp_payload_size >= cfg.max_datagram_size && cfg.max_udp_payload_size <= 65527);", "to": "(true && cfg.max_udp_payload_size <= 65527);", "test": "quic_connection_test", "filter": "a receive limit under the send size", "why": "a receive limit under the send size is refused"},
@@ -776,7 +776,7 @@
  {"file": "libraries/net/quic/src/connection.cpp", "from": "    if (end > s->final_size || (f.fin && end != s->final_size)) {", "to": "    if (false) {", "test": "quic_streams_test", "filter": "changes a reset stream's final size", "why": "STREAM data past, or a FIN at another size than, a reset or fully read stream's final size is FINAL_SIZE_ERROR (RFC 9000 4.5)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "  const bool known = settled || s->rx_state", "to": "  const bool known = s->rx_state", "test": "quic_streams_test", "filter": "changes a reset stream's final size", "why": "a second RESET_STREAM with another final size than a reset stream's is FINAL_SIZE_ERROR (RFC 9000 4.5)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "    fail(st.error());\n    finish();", "to": "    fail(st.error());\n    (void)0;", "test": "quic_handshake_test", "filter": "ClientHello that fails to build", "why": "a ClientHello that fails to build closes at once and sends nothing (RFC 9001 4.8)"},
- {"file": "libraries/net/quic/src/endpoint.cpp", "from": "      c->receive(d, from, 0, now);\n      if (c->state() == conn_state::draining) {", "to": "      if (false)\n        c->receive(d, from, 0, now);\n      if (c->state() == conn_state::draining) {", "test": "quic_handshake_test", "filter": "a server recognises one from its client", "why": "an unrouted short header goes to the connection at that address, which sees its client's stateless reset (RFC 9000 10.3.1)"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "      out.conn->receive(d, from, 0, now);\n    else", "to": "      (void)0;\n    else", "test": "quic_handshake_test", "filter": "a server recognises one from its client", "why": "an unrouted short header goes to the connection at that address, which sees its client's stateless reset (RFC 9000 10.3.1)"},
  {"file": "libraries/net/quic/src/endpoint.cpp", "from": "      out.reply = refusal(h, reply);", "to": "      out.reply = 0;", "test": "quic_endpoint_test", "filter": "refused client gets CONNECTION_REFUSED", "why": "a client the TLS factory refuses gets CONNECTION_REFUSED (RFC 9000 5.2.2)"},
  {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  ++stats_.refused;\n  out.reply = refusal(h, reply);", "to": "  ++stats_.refused;\n  out.reply = 0;", "test": "quic_endpoint_test", "filter": "spoofed Initial cannot hold the only slot", "why": "a client refused for want of a slot gets CONNECTION_REFUSED (RFC 9000 5.2.2)"},
  {"file": "libraries/net/quic/src/endpoint.cpp", "from": "static_cast<std::uint64_t>(transport_error::connection_refused)", "to": "static_cast<std::uint64_t>(transport_error::no_error)", "test": "quic_endpoint_test", "filter": "refused client gets CONNECTION_REFUSED", "why": "the refusal's code is CONNECTION_REFUSED"},
@@ -817,7 +817,7 @@
  {"file": "libraries/net/quic/src/packet.cpp", "from": "    if (r.remaining() < aead_tag_size)\n      return header_status::malformed;", "to": "    if (r.remaining() < aead_tag_size && false)\n      return header_status::malformed;", "test": "quic_codec_test", "filter": "token length past the packet", "why": "a Retry shorter than its integrity tag is malformed (RFC 9000 17.2.5)"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "      if (tx_data_ >= tx_max_data_ && data_blocked_at_ != tx_max_data_) {", "to": "      if (tx_data_ >= tx_max_data_) {", "test": "quic_streams_test", "filter": "DATA_BLOCKED goes once per limit", "why": "DATA_BLOCKED goes once per limit (RFC 9000 4.1)"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "      if (s.tx.next >= s.tx_limit && s.blocked_at != s.tx_limit) {", "to": "      if (s.tx.next >= s.tx_limit) {", "test": "quic_streams_test", "filter": "STREAM_DATA_BLOCKED goes once per limit", "why": "STREAM_DATA_BLOCKED goes once per limit (RFC 9000 4.1)"},
- {"file": "libraries/net/quic/src/connection.cpp", "from": "      if (c.live && c.seq < peer_retire_prior_to_) {", "to": "      if (c.live && c.seq < peer_retire_prior_to_ && false) {", "test": "quic_streams_test", "filter": "Retire Prior To retires", "why": "Retire Prior To retires the older IDs with RETIRE_CONNECTION_ID (RFC 9000 5.1.2)"},
+ {"file": "libraries/net/quic/src/connection_ids.cpp", "from": "      if (c.live && c.seq < peer_retire_prior_to_) {", "to": "      if (c.live && c.seq < peer_retire_prior_to_ && false) {", "test": "quic_streams_test", "filter": "Retire Prior To retires", "why": "Retire Prior To retires the older IDs with RETIRE_CONNECTION_ID (RFC 9000 5.1.2)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "  if (settled) // a repeat (4.5): nothing more to count or tell", "to": "  if (false) // a repeat (4.5): nothing more to count or tell", "test": "quic_streams_test", "filter": "repeated FIN or RESET_STREAM", "why": "a repeated RESET_STREAM is accepted and told to the application once"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "    loss_timer_ = now + d; // the client's anti-deadlock probe (6.2.2.1)", "to": "    loss_timer_ = now + rtt_.pto_base(); // the client's anti-deadlock probe (6.2.2.1)", "test": "quic_handshake_test", "filter": "PTO backoff is not reset by an ACK", "why": "the anti-deadlock probe after an ACK keeps the PTO's backoff (RFC 9002 6.2.1)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "      if (role_ == role::client || !confirmed_ || cfg_.disable_active_migration ||", "to": "      if (role_ == role::client || cfg_.disable_active_migration ||", "test": "quic_paths_test", "filter": "neither side migrates before", "expect": "survives", "why": "a server is confirmed when its handshake completes, and before that a 1-RTT packet from a new address fails the no-keys check (RFC 9001 5.7) and its tentative path is put back: the confirmation guard is defensive, a second statement of RFC 9000 9's rule"},
@@ -826,7 +826,7 @@
  {"file": "libraries/net/quic/src/transport_params.cpp", "from": "      if (v.size() < 41 + 1)\n        return bad;\n      const std::size_t cid_len = static_cast<std::uint8_t>(v[24]);\n      if (cid_len == 0 || cid_len > max_cid_length || v.size() != 41 + cid_len)", "to": "      if (v.size() < 41)\n        return bad;\n      const std::size_t cid_len = static_cast<std::uint8_t>(v[24]);\n      if (cid_len > max_cid_length || v.size() != 41 + cid_len)", "test": "quic_codec_test", "filter": "preferred_address parses", "why": "a preferred_address with a zero-length connection ID is TRANSPORT_PARAMETER_ERROR (RFC 9000 18.2); both guards that refuse it go"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "      if (f.value > tx_max_data_) {", "to": "      if (true) {", "test": "quic_streams_test", "filter": "MAX_DATA or MAX_STREAM_DATA below", "why": "a MAX_DATA below the current limit is ignored (RFC 9000 19.9)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "  if (s && f.value > s->tx_limit) {", "to": "  if (s) {", "test": "quic_streams_test", "filter": "MAX_DATA or MAX_STREAM_DATA below", "why": "a MAX_STREAM_DATA below the current limit is ignored (RFC 9000 19.10)"},
- {"file": "libraries/net/quic/src/connection.cpp", "from": "  if (f.sequence < peer_retire_prior_to_ || peer_retired_.contains(f.sequence))", "to": "  if (peer_retired_.contains(f.sequence))", "test": "quic_streams_test", "filter": "Retire Prior To retires", "why": "a NEW_CONNECTION_ID below Retire Prior To, arriving late, is retired at once (RFC 9000 5.1.2)"},
+ {"file": "libraries/net/quic/src/connection_ids.cpp", "from": "  if (f.sequence < peer_retire_prior_to_ || peer_retired_.contains(f.sequence))", "to": "  if (peer_retired_.contains(f.sequence))", "test": "quic_streams_test", "filter": "Retire Prior To retires", "why": "a NEW_CONNECTION_ID below Retire Prior To, arriving late, is retired at once (RFC 9000 5.1.2)"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "      if (i == lvl(level::application) && !confirmed_)", "to": "      if (i == lvl(level::application) && !confirmed_ && false)", "test": "quic_handshake_test", "filter": "no 1-RTT PTO before the handshake is confirmed", "why": "RFC 9002 6.2.1: a PTO before confirmation probes a handshake space, never the application's"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "    if (i == lvl(level::application)) {\n      if (!confirmed_)\n        break;", "to": "    if (i == lvl(level::application)) {\n      if (!confirmed_ && false)\n        break;", "test": "quic_handshake_test", "filter": "no 1-RTT PTO before the handshake is confirmed", "why": "RFC 9002 6.2.1: no PTO is armed for the application space before the handshake is confirmed"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "    note_ack_only(s, pn, now);", "to": "    (void)0;", "test": "quic_timing_test", "filter": "an ACK whose largest is ACK-only gives a sample", "why": "RFC 9002 5.1: an ACK-only packet's send time is kept, so an ACK naming it as largest gives a sample"},
@@ -853,5 +853,61 @@
  {"file": "libraries/net/quic/src/send.cpp", "from": "        (s.tx.end != s.tx.base || (s.fin && !s.fin_acked)))", "to": "        (s.tx.end != s.tx.base))", "test": "quic_streams_test", "filter": "streams_acknowledged waits for every octet and FIN", "why": "a FIN written and not acknowledged is owed though every octet is"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "        (s.tx.end != s.tx.base || (s.fin && !s.fin_acked)))", "to": "        ((s.fin && !s.fin_acked)))", "test": "quic_streams_test", "filter": "streams_acknowledged waits for every octet and FIN", "why": "octets written and not acknowledged are owed"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "        s.tx_state != send_state::reset_sent && s.tx_state != send_state::reset_recvd &&", "to": "        s.tx_state != send_state::reset_recvd &&", "test": "quic_streams_test", "filter": "streams_acknowledged waits for every octet and FIN", "why": "a reset stream's unsent octets are not owed"},
- {"file": "libraries/net/quic/src/send.cpp", "from": "    if (s.used && is_uni(s.id) == (kind == stream_kind::uni) &&", "to": "    if (s.used && ((void)kind, true) &&", "test": "quic_streams_test", "filter": "streams_acknowledged waits for every octet and FIN", "why": "only streams of the kind asked about count: a bidirectional stream's octets do not hold the unidirectional answer"}
+ {"file": "libraries/net/quic/src/send.cpp", "from": "    if (s.used && is_uni(s.id) == (kind == stream_kind::uni) &&", "to": "    if (s.used && ((void)kind, true) &&", "test": "quic_streams_test", "filter": "streams_acknowledged waits for every octet and FIN", "why": "only streams of the kind asked about count: a bidirectional stream's octets do not hold the unidirectional answer"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  for (std::size_t i = 0; i < k.cid_count; ++i)\n    if (index_.insert", "to": "  for (std::size_t i = 1; i < k.cid_count; ++i)\n    if (index_.insert", "test": "quic_endpoint_churn_test", "why": "a record answers for each ID of its connection"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "    no_turn(of);\n    ++free_;", "to": "    ++free_;", "test": "quic_turns_test", "filter": "a turn it was woken for", "why": "a connection that has closed has no turn and no timer"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "c.peer_address() == from &&", "to": "c.peer_address().same_host(from) &&", "test": "quic_endpoint_churn_test", "why": "a reset token from another port of the client's host ends no connection"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "return c.address_validated() ? place::open : place::unvalidated;", "to": "return place::unvalidated;", "test": "quic_endpoint_churn_test", "why": "a handshake whose client proved its address does not give its slot away"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "free_ <= cfg_.retry_reserve", "to": "free_ < cfg_.retry_reserve", "test": "quic_endpoint_churn_test", "why": "the last slots within retry_reserve go only to clients with a token"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "    return now < k.until && has_id(k, id);", "to": "    return now <= k.until && has_id(k, id);", "test": "quic_endpoint_churn_test", "why": "a record's IDs have nobody at the moment its period ends"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "    index_.erase(hash(detail::name_kind::id, k.cids[i].bytes()), number);", "to": "    (void)i, (void)number;", "test": "quic_endpoint_churn_test", "why": "a record used again leaves its former IDs"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "return ++same == max_same_token;", "to": "return ++same == 1000;", "test": "quic_endpoint_names_test", "filter": "a reset token that a client gives for many", "why": "one token for all its connections makes no long run in the index"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  if (kind == detail::name_kind::id && whose(name, instant::min()) != 0)", "to": "  if (kind == detail::name_kind::id && whose(name, instant::min()) != 0 && false)", "test": "quic_endpoint_names_test", "filter": "is not given twice", "why": "an ID that another connection has is drawn again"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  if (may_turn(s) && !s.detail::ready_hook::linked())", "to": "  if (s.owner == this && !s.detail::ready_hook::linked())","test": "quic_turns_test", "filter": "for a connection that has ended", "why": "a wake for a connection that has ended gives no turn"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  if (at != instant::max())\n    timers_.insert(s);", "to": "  if (at != instant::max() && false)\n    timers_.insert(s);", "test": "quic_turns_test", "filter": "a datagram, a due timer and a wake", "why": "a connection has a turn when its timer is due"},
+ {"file": "libraries/net/quic/src/connection.cpp", "from": "      (void)name_first_id(false);", "to": "      (void)0;", "test": "quic_endpoint_churn_test", "why": "the client's first ID ends when the handshake is confirmed"},
+ {"file": "libraries/net/quic/src/connection_ids.cpp", "from": "    if (role_ == role::server && !confirmed_)\n", "to": "    if (role_ == role::server && !confirmed_ && false)\n", "test": "quic_endpoint_names_test", "filter": "a new endpoint takes over", "why": "a new endpoint finds a handshake that has only begun by its client's first ID"},
+ {"file": "libraries/net/quic/src/connection_ids.cpp", "from": "    if (told != answer::taken)\n", "to": "    if (true || told != answer::taken)\n", "test": "quic_endpoint_names_test", "filter": "is not given twice", "why": "a drawn ID that is somebody's already is drawn anew, not given up"},
+ {"file": "libraries/net/quic/src/closing.cpp", "from": "  remove_names(); // no datagram is ours any more", "to": "  (void)0;", "test": "quic_endpoint_churn_test", "why": "a closed connection's IDs find nobody"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "      woken_ = false; // whom it was for is ready, and `at` knows", "to": "      (void)0;", "test": "quic_turns_test", "filter": "wakes its connection at every turn", "why": "a handler that wakes at every turn does not keep the driver from the socket"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "!held && (all_ || ep.any_ready()) ? now : ep.next_timeout();", "to": "false ? now : ep.next_timeout();", "test": "quic_turns_test", "filter": "while datagrams keep coming", "why": "with turns waiting the driver only looks at the socket and does not wait"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "      turns = turns_between_looks - turns_after_datagram;", "to": "      (void)0;", "test": "quic_turns_test", "filter": "while datagrams keep coming", "why": "a burst is received while many turns wait, not one datagram in 64 turns"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "  static constexpr unsigned turns_after_datagram = 2;", "to": "  static constexpr unsigned turns_after_datagram = 1;", "test": "quic_turns_test", "filter": "while datagrams keep coming", "why": "the number of waiting turns sinks while datagrams come"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "  static constexpr unsigned turns_between_looks = 64;", "to": "  static constexpr unsigned turns_between_looks = 640;", "test": "quic_turns_test", "filter": "while many timers are due", "why": "many due timers do not keep the driver from the socket"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "        if (sent != send_end::all)\n", "to": "        if (sent != send_end::all && false)\n", "test": "quic_turns_test", "filter": "found no buffer", "why": "a connection that found no buffer keeps its turn"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "    co_return send_end::more;", "to": "    co_return send_end::all;", "test": "quic_turns_test", "filter": "more than 64 datagrams", "why": "what is left after 64 datagrams goes on at the connection's next turn"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "        hold = hold < longest_hold ? hold * 2 : hold;", "to": "        hold = hold * 1;", "test": "quic_turns_test", "filter": "found no buffer", "why": "a server without buffers tries less often as time goes on"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "      serving_->ready(which);", "to": "      (void)which;", "test": "quic_turns_test", "filter": "what is written outside a turn", "why": "a wake has its connection send what was written outside a turn"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "        ep.settle(*c);", "to": "        (void)0;", "test": "quic_turns_test", "filter": "a datagram, a due timer and a wake", "why": "a turn sets the connection's timer"},
+ {"file": "libraries/net/quic/src/id_table.cpp", "from": "home(buckets_[at + 1].hash) <= at", "to": "home(buckets_[at + 1].hash) < at", "test": "quic_id_table_test", "filter": "it has what was put in", "why": "taking an entry out leaves no gap before one that was moved past its home"},
+ {"file": "libraries/net/quic/src/id_table.cpp", "from": "  else if (homes_ > least_homes && entries_ * 8 < homes_)", "to": "  else if (homes_ > least_homes && entries_ * 8 < homes_ && false)", "test": "quic_id_table_test", "filter": "without memory to shrink", "why": "the index gives memory back as entries go"},
+ {"file": "libraries/net/quic/src/id_table.cpp", "from": "    if (gap != buckets_ + room(homes_) - 1) {", "to": "    if (gap != buckets_ + room(homes_)) {", "test": "quic_id_table_test", "filter": "more equal hashes at the end", "why": "the last bucket stays empty, so every search ends"},
+ {"file": "libraries/net/quic/src/connection.cpp", "from": "  if (!name_first_id(true))\n    return false;", "to": "  if (!name_first_id(true) && false)\n    return false;", "test": "quic_endpoint_names_test", "filter": "none for its own first one", "why": "a client that the endpoint could not find again by its first ID is refused"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "    const bool resting = timers_->now() < receive_at_;", "to": "    const bool resting = timers_->now() < receive_at_ && false;", "test": "quic_turns_test", "filter": "stop neither turns nor sending", "why": "a receive that fails for ever is no spin"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "    backoff_ = backoff_ * 2 < longest ? backoff_ * 2 : longest;", "to": "    backoff_ = backoff_ * 1 < longest ? backoff_ : longest;", "test": "quic_turns_test", "filter": "stop neither turns nor sending", "why": "failed receives become rarer"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "why == io::error::no_buffer_space ? longest_hold : longest_rest;", "to": "why == io::error::no_buffer_space ? longest_hold : longest_rest * 100;", "test": "quic_turns_test", "filter": "stop neither turns nor sending", "why": "the longest rest after a failed receive is a second"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "      receive_at_ = reported_ ? now + time::milliseconds(1) : now;", "to": "      receive_at_ = now + time::milliseconds(1);", "test": "quic_turns_test", "filter": "what ICMP says", "why": "one report before each datagram holds up none"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "    reported_ = false;\n", "to": "    (void)0;\n", "test": "quic_turns_test", "filter": "what ICMP says", "why": "a datagram that came ends the row of reports"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "    if (io::is_datagram_outcome(why) && !io::is_outcome(why)) {", "to": "    if (io::is_datagram_outcome(why) && !io::is_outcome(why) && false) {", "test": "quic_turns_test", "filter": "what ICMP says", "why": "what ICMP reports costs no doubling wait: a stranger can forge it"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "        if (sent != send_end::all)\n", "to": "        if (sent == send_end::held)\n", "test": "quic_turns_test", "filter": "more than 64 datagrams", "why": "a connection with more than 64 datagrams keeps its turn"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "        ep.ready_first(*o.conn);", "to": "        ep.ready(*o.conn);", "test": "quic_turns_test", "filter": "has the next turn, however many", "why": "a datagram's connection does not wait behind all that were woken"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "      due_next_ = true;", "to": "      due_next_ = false;", "test": "quic_turns_test", "filter": "a due timer has its turn beside", "why": "a due timer does not wait while others are woken again and again"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  due_next_ = false;\n", "to": "  (void)0;\n", "test": "quic_turns_test", "filter": "go by turns", "why": "many due timers do not hold up what was woken"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  first_ = true;", "to": "  (void)0;", "test": "quic_turns_test", "filter": "go by turns", "why": "a datagram's connection goes before a due timer"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  if (due->detail::ready_hook::linked())\n    ready_list::erase(*due);", "to": "  (void)0;", "test": "quic_turns_test", "filter": "one that is woken and due", "why": "a connection that is woken and due has one turn"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "    ready_.push_back(s);", "to": "    ready_.push_front(s);", "test": "quic_turns_test", "filter": "go by turns", "why": "woken connections have their turns in their order"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "    forget_records_of(hashed, name);", "to": "    (void)0;", "test": "quic_endpoint_names_test", "filter": "a first ID that comes again", "why": "a first ID that comes again leaves the records whose period is over"},
+ {"file": "libraries/net/quic/src/connection.cpp", "from": "      enter(state_); // the endpoint no longer ends us for another client", "to": "      (void)0;", "test": "quic_endpoint_churn_test", "why": "the endpoint is told when a handshake's address is proven"},
+ {"file": "libraries/net/quic/src/connection.cpp", "from": "      while (issue_cid()) {\n      }\n    }\n  } else if", "to": "    }\n  } else if", "test": "quic_endpoint_names_test", "filter": "them when there is some again", "why": "spare IDs that found no memory are issued later"},
+ {"file": "libraries/net/quic/src/connection_ids.cpp", "from": "        peer_cids_[i].used = true;\n        name_token(peer_cids_[i]);", "to": "        peer_cids_[i].used = true;", "test": "quic_endpoint_names_test", "filter": "the reset token of the ID in use", "why": "the token of the ID that a path moves to is known to the endpoint"},
+ {"file": "libraries/net/quic/src/connection_ids.cpp", "from": "(peer_cids_[pa.peer_cid].live && peer_cids_[pa.peer_cid].used))", "to": "peer_cids_[pa.peer_cid].live)", "test": "quic_endpoint_names_test", "filter": "the reset token of the ID in use", "why": "an ID that takes the slot of the retired one is used, and its token counts"},
+ {"file": "libraries/net/quic/src/connection_ids.cpp", "from": "    if (told != answer::taken)\n      return c.named;", "to": "    if (told != answer::taken)\n      return true;", "test": "quic_endpoint_names_test", "filter": "works; it has", "why": "an ID that found no memory is not given out"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "    co_return !io::is_outcome(e);", "to": "    co_return false;", "test": "quic_turns_test", "filter": "nothing can be sent to", "why": "a datagram that cannot be sent to one client holds up no other"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "    co_return !io::is_outcome(e);", "to": "    co_return true;", "test": "quic_turns_test", "filter": "without room for a datagram", "why": "a socket without buffers gets no second datagram in the same turn"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "    if (resting) {\n      at = at < receive_at_ ? at : receive_at_;", "to": "    if (resting) {\n      at = receive_at_;", "test": "quic_turns_test", "filter": "stop neither turns nor sending", "why": "a timer that is due while no receive may begin has its turn"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "at < soonest ? soonest : at, link.token()", "to": "((void)soonest, at), link.token()", "test": "quic_turns_test", "filter": "other tasks run", "why": "a wait without a receive suspends, so that other tasks run"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "why == io::error::no_buffer_space ? longest_hold : longest_rest;", "to": "why == io::error::no_buffer_space && false ? longest_hold : longest_rest;", "test": "quic_turns_test", "filter": "no room to receive", "why": "a socket without room is asked again after 16 ms, not a second"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "    list(to).push_back(of);", "to": "    list(to).push_front(of);", "test": "quic_endpoint_test", "filter": "oldest unproven", "why": "the oldest handshake whose address is not proven goes first"},
+ {"file": "libraries/net/quic/src/connection.cpp", "from": "      enter(state_); // the endpoint no longer", "to": "      (void)0; // the endpoint no longer", "test": "quic_endpoint_test", "filter": "no Finished", "why": "a handshake whose client proved its address is not ended for another client"},
+ {"file": "libraries/net/quic/src/connection_ids.cpp", "from": "    c.unnamed = !c.named;", "to": "    c.unnamed = c.named;", "test": "quic_endpoint_names_test", "filter": "refused because too many", "why": "what the check of an endpoint forgives is a refused token alone"}
 ]

@@ -108,7 +108,8 @@ TEST_CASE("net linux: why there is no descriptor names the limit and what raises
              say_why(io::error::no_descriptors);
            }).substr(0, 24),
            "this program may have 64");
-  CHECK_EQ(said_in_child([] { say_why(io::error::no_buffer_space); }), "");
+  CHECK_EQ(said_in_child([] { say_why(io::error::no_buffer_space); }),
+           "the system has no memory for another one");
 }
 
 TEST_CASE("net linux: why there is no descriptor is cut where the room is short") {

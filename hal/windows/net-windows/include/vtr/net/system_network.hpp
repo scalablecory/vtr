@@ -94,6 +94,10 @@ public:
     constexpr int somaxconn = 0x7fffffff; // winsock2.h's: "a maximum reasonable value"
     return listener_type::listen(port_, at, somaxconn, {.nodelay = true});
   }
+  // Why an accept found no room, for a person. Windows has no limit on a program's sockets.
+  [[nodiscard]] static std::string_view why_full(io::error, std::span<char>) noexcept {
+    return "Windows has no memory for another one";
+  }
   // As iocp::udp6_socket::bind.
   socket_type bind(const io::ipv6_endpoint& at) { return socket_type::bind(port_, at); }
   [[nodiscard]] random::system_source& entropy() noexcept { return chance_; }
