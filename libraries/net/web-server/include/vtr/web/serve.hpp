@@ -18,7 +18,8 @@
 // GET without a parameter, a predicate and a stream, "/porch" here. The line above has the address
 // of that page. With a "/" of its own, a "/{name...}", or no such page, a table is served as it is.
 //
-// Who reaches it. Only programs on this machine, unless `web::from_everywhere` is given (a
+// Who reaches it. Only programs on this machine, unless `web::from_everywhere` is given, or
+// `web::at` with an address that others reach, which then counts as the same in what follows (a
 // machine without an operating system has no others, so there it is everybody at once). And
 // only those that ask for `localhost`, an address, or a name in `web::called`: else any website
 // that somebody on this machine opens could read and use the server under a name of its own that
@@ -270,14 +271,27 @@ consteval bool password_in_the_open() noexcept {
     else
       return false;
   };
-  const bool everybody = !has_loopback<Network>() || (std::same_as<Arg, from_everywhere> || ...);
+  const bool everybody = !has_loopback<Network>() ||
+                         ((std::same_as<Arg, from_everywhere> || std::same_as<Arg, at>) || ...);
   return everybody && !(secures<Arg> || ...) && (unsaid.template operator()<Arg>() || ...);
+}
+
+template <class Option, class... Arg>
+inline constexpr bool has_option = (std::same_as<Option, std::remove_cvref_t<Arg>> || ...);
+
+// Where it listens: web::at, or a usual_place of the other two options.
+template <class... Option>
+auto place_in(const std::tuple<Option...>& options) noexcept {
+  if constexpr (has_option<web::at, Option...>)
+    return std::get<web::at>(options);
+  else
+    return usual_place{.port = option_of<port>(options).number,
+                       .everybody = has_option<from_everywhere, Option...>};
 }
 
 template <class Api, net::network Network, class... State, class... Option>
 task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
                                std::tuple<Option...> options) {
-  constexpr bool everybody = (std::same_as<Option, from_everywhere> || ...);
   alloc::arena_memory* arenas = nullptr;
   if constexpr ((std::same_as<Option, arenas_from> || ...))
     arenas = &std::get<arenas_from>(options).memory;
@@ -304,10 +318,10 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
   using name_type = typename std::remove_cvref_t<decltype(name)>::template name_on<Network>;
   using guard_type = typename decltype(guarded_with(options))::guarded_by;
   server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type,
-         name_type, guard_type>
+         name_type, guard_type, decltype(place_in(options))>
       it(net, app, told_by<Option...>::make(options), security, name, guarded_with(options),
-         option_of<port>(options).number, opened_at<Api>(), everybody, option_of<limits>(options),
-         option_of<times>(options), arenas);
+         place_in(options), opened_at<Api>(), option_of<limits>(options), option_of<times>(options),
+         arenas);
   if constexpr (names.size() != 0) {
     it.all().names = names;
     it.all().is_among = is_among;
@@ -331,9 +345,9 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
 
 // Serves `Api` until it is stopped (the header comment). `args` are the program's state objects, as
 // they stand (`home`, not a copy), options, and at most one token. Throws, before it serves:
-// state_conflict (serve_error::port_taken, port_refused); invalid_argument (bad_limits, bad_times,
-// no_name, and an mdns::text_error for web::found_as); what the network's `listen` throws;
-// out_of_space.
+// state_conflict (serve_error::port_taken, port_refused, no_such_address); invalid_argument
+// (bad_limits, bad_times, no_name, and an mdns::text_error for web::found_as); what the network's
+// `listen` throws; out_of_space.
 template <class Api, net::network Network, class... Args>
 task<void> serve(Network& net, Args&&... args) {
   static_assert(
@@ -353,7 +367,19 @@ task<void> serve(Network& net, Args&&... args) {
                 "arguments above): it is no option of vtr/web/serve_options.hpp, and no handler of "
                 "the table has a parameter for it, or it is const. To end the server give the "
                 "token, stop.token()");
+  static_assert(!detail::has_option<at, Args...> || !detail::has_option<port, Args...>,
+                "web::serve: web::at has the port already; leave web::port out");
+  static_assert(!detail::has_option<at, Args...> || !detail::has_option<from_everywhere, Args...>,
+                "web::serve: web::at names one address, and web::from_everywhere stands for all of "
+                "them; for all, give web::from_everywhere{} and web::port{8080}, or "
+                "web::at{\"0.0.0.0:8080\"} alone");
   static_assert((!(serve_option<Args> && detail::names_server<std::remove_cvref_t<Args>>) && ...) ||
+                    !detail::has_option<at, Args...>,
+                "web::serve: web::found_as leads others to every address of this machine, and "
+                "web::at serves one of them; give web::from_everywhere{} and web::port in its "
+                "place, or leave the name out");
+  static_assert((!(serve_option<Args> && detail::names_server<std::remove_cvref_t<Args>>) && ...) ||
+                    detail::has_option<at, Args...> || // refused above
                     (std::same_as<std::remove_cvref_t<Args>, from_everywhere> || ...) ||
                     !detail::has_loopback<Network>(),
                 "web::serve: web::found_as gives others a name for a server that refuses them; "

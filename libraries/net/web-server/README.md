@@ -11,7 +11,8 @@ Windows, on a network that a test makes up, and compiles for boards.
 
 [USAGE.md](USAGE.md) shows it in use.
 
-- Port 8080, or `web::port`; for other machines with `web::from_everywhere`.
+- Port 8080, or `web::port`; for other machines with `web::from_everywhere`; or one
+  address and port with `web::at`.
 - Who types the address alone sees the first page of the table.
 - An orderly end, by Ctrl-C, `kill` or the program's token: nobody new, then the requests
   that are open, then the program.
@@ -35,7 +36,7 @@ Windows, on a network that a test makes up, and compiles for boards.
   `http://lamp.local:8080` and find the server in lists of web servers.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
-`from_everywhere`, `called`, `limits`, `times`, `tells`, `arenas_from`),
+`from_everywhere`, `at`, `called`, `limits`, `times`, `tells`, `arenas_from`),
 `vtr/web/serve_error.hpp` (`serve_error`); `vtr/web/kept_in.hpp` (`kept_in`);
 `vtr/web/https.hpp` (`https`), `vtr/web/from_files.hpp` (`from_files`, `from_pem`),
 `vtr/web/kept_identity.hpp` (`kept_identity`),
@@ -264,6 +265,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   that only point here, pages of other websites and ports, each limit, failures, lines, a
   port that is not to be had, a machine without other programs, one without descriptors
   or memory for a while, and what its user is told.
+- `web_server_at_test` (8 cases): the texts that `web::at` takes, who reaches each kind of
+  address, one that the machine has not, a port that is taken there.
 - `web_server_descriptors_test` (Linux): 100 clients of a process with 64 descriptors.
 - `web_server_front_page_test` (8 cases): what `/` answers for tables with and without a
   front page, a page, groups, parameters, streams, filters.
@@ -292,10 +295,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_refused_1` to `web_server_refused_13`: an object that no handler takes, an
+- `web_server_refused_1` to `web_server_refused_18`: an object that no handler takes, an
   option that is there twice, a name for a server that others cannot reach, a password
-  that goes over http unsaid, and an `answer_refusal` that nobody would call do not
-  compile. Mutations: `tests/mutations.json`.
+  that goes over http unsaid, an `answer_refusal` that nobody would call, and `web::at`
+  with a text that is no address and port or beside `web::port` or `web::from_everywhere`
+  do not compile. Mutations: `tests/mutations.json`.
 - `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on, and so for a stranger, for the page's form and
   for a name; no page for a buffer or for a secure connection; no memory to begin.

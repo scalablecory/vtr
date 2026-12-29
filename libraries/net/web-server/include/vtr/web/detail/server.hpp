@@ -178,9 +178,16 @@ struct not_guarded {
   using guarded_by = open_to_all;
 };
 
+// Where a server without web::at listens; this stands in the place of that option.
+struct usual_place {
+  std::uint16_t port;
+  bool everybody; // every address of the machine, else the loopback one
+};
+
 template <class Network, class Router, class Told, class Secured, class Name = without_name,
-          class Guard = open_to_all>
+          class Guard = open_to_all, class Place = usual_place>
 class server {
+  static constexpr bool has_address = std::same_as<Place, web::at>;
   using listener_type = io::legacy_listener<typename Network::listener_type>;
   using stream_type = typename listener_type::stream_type;
   static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
@@ -190,18 +197,19 @@ class server {
 public:
   // Listens. `page` is what stands behind the address in the lines, and lives as long as the
   // program. Throws: invalid_argument (bad_limits, bad_times); state_conflict (port_taken,
-  // port_refused), after a line that names the port; what the network's listen throws; what
-  // net::machine_name's constructor does.
+  // port_refused, no_such_address), after a line that names the port or the address; what the
+  // network's listen throws; what net::machine_name's constructor does.
   template <class Security, class Named, class Guarding>
   server(Network& net, Router& router, Told told, const Security& secured, const Named& named,
-         Guarding guarding, std::uint16_t port, std::string_view page, bool everybody,
-         const web::limits& most, const web::times& waits, alloc::arena_memory* arenas)
+         Guarding guarding, const Place& place, std::string_view page, const web::limits& most,
+         const web::times& waits, alloc::arena_memory* arenas)
       : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
-        all_(most, waits, arenas),
-        listener_(listen(net, port, everybody || !has_loopback<Network>())),
+        all_(most, waits, arenas), listener_(listen(net, place)),
         at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
         name_(net, named, at_), guard_(guarding) {
-    all_.for_everybody = everybody || !has_loopback<Network>();
+    all_.for_everybody = lets_in_others(place);
+    if constexpr (has_address)
+      address_ = place.where.address();
     if constexpr (has_name)
       all_.hosts = &name_.hosts(this, [](void* self, std::string_view text) noexcept {
         static_cast<server*>(self)->tell(text);
@@ -236,18 +244,57 @@ public:
   }
 
 private:
+  static bool lets_in_others(const Place& place) noexcept {
+    if constexpr (!has_loopback<Network>())
+      return true;
+    else if constexpr (has_address)
+      return place.for_everybody();
+    else
+      return place.everybody;
+  }
+  static io::ipv6_endpoint endpoint_for(const Place& place) noexcept {
+    if constexpr (has_address)
+      return place.where;
+    else
+      return {lets_in_others(place) ? io::ipv6_address::any() : loopback, place.port};
+  }
   // For the constructor, when `net_` and `told_` are there.
-  listener_type listen(Network& net, std::uint16_t port, bool everybody) {
+  listener_type listen(Network& net, const Place& place) {
+    const io::ipv6_endpoint where = endpoint_for(place);
     try {
-      return listener_type(net.listen({everybody ? io::ipv6_address::any() : loopback, port}));
+      return listener_type(net.listen(where));
     } catch (const failure& below) {
       // Which port it is cannot stand in the exception, whose text is a fixed one.
-      if (const auto why = why_no_listener(below, port)) {
-        tell(no_port_line(*why, port).view());
+      if (const auto why = why_no_listener(below, where.port())) {
+        tell(no_port_line(*why, where.port()).view());
         raise<state_conflict>(*why);
+      }
+      if constexpr (has_address) {
+        if (below.code() == errc::address_unavailable) {
+          tell(no_address_line(where.address()).view());
+          raise<state_conflict>(serve_error::no_such_address);
+        }
       }
       throw;
     }
+  }
+  // Where it serves, for the person at the console. Of a machine without an operating system
+  // tell_address() says it, unless one address was named.
+  void tell_place() noexcept {
+    if constexpr (has_address) {
+      if (!address_.is_any()) {
+        tell(serving_line(at_, address_, false).view());
+        return;
+      }
+    }
+    if constexpr (has_loopback<Network>())
+      tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
+  }
+  [[nodiscard]] bool tells_changes() const noexcept {
+    if constexpr (has_address)
+      return address_.is_any();
+    else
+      return true;
   }
 
   // Where other machines reach this one, if its network knows.
@@ -280,10 +327,10 @@ private:
     if constexpr (requires(io::cancel_token stop) { net_->ctrl_c(stop); })
       scope.start(watch_ctrl_c(scope, all_.ending.token()));
     // Only now: who reads the line may press Ctrl-C at once.
-    if constexpr (has_loopback<Network>())
-      tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
+    tell_place();
     if constexpr (!has_loopback<Network>() && requires { net_->own_address(); })
-      scope.start(tell_address(all_.ending.token()));
+      if (tells_changes())
+        scope.start(tell_address(all_.ending.token()));
     if constexpr (has_name) {
       const auto tells = [this](std::string_view text) noexcept { tell(text); };
       scope.start(name_.run(all_.ending.token(), tells));
@@ -621,6 +668,9 @@ private:
   bool by_key_ = false;                   // Ctrl-C ended it
   std::optional<listener_type> listener_; // none once nobody new is let in
   place_served at_;                       // for its lines, with its own port
+  struct no_address {};
+  // web::at's, for the first line.
+  [[no_unique_address]] std::conditional_t<has_address, io::ipv6_address, no_address> address_;
   [[no_unique_address]] Name name_;
   [[no_unique_address]] Guard guard_;
   [[no_unique_address]] std::conditional_t<explains_full<Network>, told_full, never_full> full_;

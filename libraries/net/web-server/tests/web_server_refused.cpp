@@ -31,6 +31,7 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
                            web::called{"a.example", "b.example"}, stop.token());
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::https{}, web::password{});
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::password_over_http{});
+  co_await web::serve<api>(net, home, web::at{"[2001:db8::7]:443"}, web::https{}, web::password{});
   const one_form refusals;
   co_await web::serve<api>(net, home, refusals);
   co_await web::serve<api>(net, home, web::password{}); // for this machine alone
@@ -69,5 +70,15 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
   const one_form one;
   const another_form another;
   co_await web::serve<api>(net, home, one, another);
+#elif VTR_CASE == 14
+  co_await web::serve<api>(net, home, web::at{"192.0.2.7:80"}, web::port{80});
+#elif VTR_CASE == 15
+  co_await web::serve<api>(net, home, web::from_everywhere{}, web::at{"192.0.2.7:80"});
+#elif VTR_CASE == 16 // no port
+  co_await web::serve<api>(net, home, web::at{"192.0.2.7"});
+#elif VTR_CASE == 17
+  co_await web::serve<api>(net, home, web::at{"192.0.2.7:80"}, web::found_as{"lamp"});
+#elif VTR_CASE == 18
+  co_await web::serve<api>(net, home, web::at{"192.0.2.7:80"}, web::password{});
 #endif
 }

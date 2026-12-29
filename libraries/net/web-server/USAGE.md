@@ -265,6 +265,14 @@ section adds, whoever reaches the port may switch the lamp. In a home behind a r
 is your family and your guests; on a machine with a public address it is the world.
 Without it, it is still every program on this machine, those of its other users too.
 
+**One address of several.** A machine that is in your home's network and in another one
+serves the home alone with `web::at{"10.0.0.7:8443"}`, or `web::at{"[fd00::7]:8443"}`, in
+place of `web::from_everywhere` and `web::port`. A program that is told on its command
+line where to serve gives that text: `web::at{std::string_view(argv[1])}`. Who reaches the
+address is let in, so `127.0.0.1` is for this machine alone, and `0.0.0.0` is every
+address that it has, IPv6 too. If the machine has not got the address, or not yet, the
+server does not start and says so.
+
 **Pages of other websites** are open in the same browser as yours. What they may do here:
 
 - Change something with a PUT, POST or DELETE: no, that is a 403. Your own page may, when
@@ -627,12 +635,14 @@ Before it serves, `web::serve` throws, with a text for people as you saw above:
 
 - `vtr::state_conflict`: the port is taken (`web::serve_error::port_taken`), or this
   system does not allow it (`port_refused`), which is so for 80 on most Linux systems. A
-  line on the console, or to `web::tells`, has said before which port it is. Or
-  the file that should hold the key holds something else
-  (`web::https_error::key_foreign`), or a file of an authority's certificate is missing,
-  has ended, or shows its key to others (`no_credentials`, `certificate_ended`,
-  `key_open_to_others`).
-- `vtr::invalid_argument`: a limit, a time or a name in `web::called` that makes no sense.
+  line on the console, or to `web::tells`, has said before which port it is. Or this
+  machine has not the address in `web::at` (`no_such_address`). Or the file that should
+  hold the key holds something else (`web::https_error::key_foreign`), or a file of an
+  authority's certificate is missing, has ended, or shows its key to others
+  (`no_credentials`, `certificate_ended`, `key_open_to_others`).
+- `vtr::invalid_argument`: a limit, a time or a name in `web::called` that makes no sense,
+  or a text for `web::at` that is no address and port (`bad_address`); one in the source
+  does not compile.
 - `vtr::malformed_data`: the kept key is damaged (`key_damaged`). Put a copy back, or
   remove the file. The server never writes over a file that it does not understand. Or the
   files of an authority's certificate are no such pair (`bad_credentials`).

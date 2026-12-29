@@ -7,8 +7,8 @@ vtr_library(NAME web-server KIND portable
     web uri crypto tls tls-stream x509 x509-crypto mdns neighbors
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
     src/given_identity.cpp src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp)
-foreach(t web_server_test web_server_front_page_test web_server_end_test web_server_clients_test
-    web_server_caller_test web_server_password_test web_server_sign_in_test)
+foreach(t web_server_test web_server_at_test web_server_front_page_test web_server_end_test
+    web_server_clients_test web_server_caller_test web_server_password_test web_server_sign_in_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
 vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cpp
@@ -36,8 +36,11 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "an option is there twice" "over http others on the network can read the password"
     "an option is there twice" "answer_refusal is called on no request in this form"
     "answer_refusal is called on no request in this form"
-    "two state objects have answer_refusal")
-  foreach(n RANGE 13)
+    "two state objects have answer_refusal" "web::at has the port already"
+    "web::at names one address" "web_at_takes_an_address_and_a_port"
+    "leads others to every address of this machine"
+    "over http others on the network can read the password")
+  foreach(n RANGE 18)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
