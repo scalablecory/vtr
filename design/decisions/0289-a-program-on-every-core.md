@@ -87,7 +87,9 @@ Who gets a connection:
   stops accepting, and the system's queue holds the rest.
 - **10.** A connection that was accepted is served, or closed with a count and a line. A
   port that is closed stays in memory until the run ends, because its last streams still
-  count in it. No program begins before every core has its thread.
+  count in it. No program begins before every core has its thread. A port that cannot be
+  opened, for want of memory too, throws on every core that asks for it; the accepting
+  thread, which could tell nobody, asks for no memory.
 - **11.** With one core there is no thread, no ring and no bell: the listener is the
   system's own.
 - **12.** Open connections do not move (0029 item 10's first sentence stands).

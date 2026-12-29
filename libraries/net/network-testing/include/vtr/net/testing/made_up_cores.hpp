@@ -161,9 +161,10 @@ struct made_up_system {
       (void)co_await never.wait(stop);
     }
   };
+  struct watched {};
   struct sleep {
     void ring() noexcept { rung = true; }
-    void wait(std::span<door* const>, std::optional<time::duration>) noexcept {}
+    void wait(std::span<door* const>, std::span<watched>, std::optional<time::duration>) noexcept {}
     static inline bool rung = false;
   };
   static time::instant now() noexcept { return machine->loop().now(); }

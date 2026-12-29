@@ -52,7 +52,6 @@ limits.
   whose listeners share one port; the guide has a program for it, and what the compiler
   does not see.
 - Known hazards (README): What the cores share without saying so. A program that listens
-  anew for ever grows. On every core, memory that runs out as a port is opened ends the
-  program.
+  anew for ever grows.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A container's link does not count by itself.

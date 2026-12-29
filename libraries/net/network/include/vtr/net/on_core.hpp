@@ -18,9 +18,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <list>
+#include <new>
 #include <optional>
 #include <type_traits>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
@@ -399,17 +401,21 @@ public:
     co_return stream_type(std::move(*made));
   }
   // As the system's network's, for all cores that listen there (the top of this file). With port
-  // 0 the first call of each core is one port, the second another. Throws: as the system's.
+  // 0 the first call of each core is one port, the second another. A port that cannot be opened
+  // fails on every core that asks for it; who asks again tries it anew. Throws: as the system's;
+  // out_of_space (no_buffer_space) without memory.
   listener_type listen(const io::ipv6_endpoint& at) {
     if (all_ == nullptr)
       return listener_type(below::listen(at));
-    const std::size_t nth = at.port() == 0 ? free_ports_++ : 0;
-    auto& there = all_->listen(index_, at, nth);
+    const bool free = at.port() == 0;
+    auto& there = all_->listen(index_, at, free ? free_ports_ : 0);
     try {
-      return listener_type(*this, doors_.emplace_back(this->loop(), *all_, there, index_));
-    } catch (...) {
+      auto& mine = doors_.emplace_back(this->loop(), *all_, there, index_);
+      free_ports_ += free ? 1 : 0; // one that failed is none: the next call is for the same port
+      return listener_type(*this, mine);
+    } catch (const std::bad_alloc&) {
       all_->leave(index_, there);
-      throw;
+      raise<out_of_space>(errc::no_buffer_space);
     }
   }
   // As the system's network's, and for all cores: one that asks after another has heard of it, or
