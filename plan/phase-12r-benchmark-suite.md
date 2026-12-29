@@ -34,6 +34,8 @@ And later the same day, word for word:
 
 > the cap needs to be 4 threads. i have 16 cores and 32 threads. 16 threads will just take the full CPU. be smarter.
 
+> note the 4 threads are just while you're developing it. it's not a hard limit for the tool.
+
 The rest of this file is Claude's reading, by an agent and the PC lead, but where the
 owner is named.
 
@@ -84,83 +86,75 @@ largest gap is every core, and it is different work on each:
 
 ## What is never claimed from one machine
 
-All programs of a run share 4 of this PC's 32 threads, and the server has one of them.
+The tool, the database, memcached and the server share this PC's 32 threads.
 
-A page made so can tell: how many requests one thread of each server answers; its latency
-at a quarter, half and three quarters of that thread; whether a change of vtr made it
-faster; and where vtr's time goes. It cannot tell:
-
-- **How a server grows with cores,** or what "every core of the machine" gives. That is a
-  run above the cap, which the owner allows each time.
-- **Which platform is faster on a real server.** Tokio's work-stealing threads and .NET's
-  server garbage collector are made for many threads; .NET does not even use the latter on
-  one (Microsoft's guide). vtr is made of loops of one thread each. So one thread may
-  flatter vtr, and the page says so above its first table.
+- **"Every core of the machine."** The server gets some threads and uses all of those. The
+  page says how many. How servers grow is shown for 1, 2, 4, 8 and 16 threads of one PC.
 - **How fast a server is,** when the database or the tool was the limit. Such a row says
-  so and is no comparison. It can happen: each call but one asks the database. `GET /me`
-  alone needs memcached alone.
+  so and is no comparison. It will happen on many threads: each call but one asks the
+  database. `GET /me` alone needs memcached alone.
+- **Anything of a server with many threads, from a run with one.** Tokio's work-stealing
+  threads and .NET's server garbage collector are made for many; .NET does not even use
+  the latter on one (Microsoft's guide). vtr is made of loops of one thread each, so one
+  thread may flatter it.
 - **What a network does.** Loopback has no wire, no loss and no adapter.
 - **Windows against Linux, or either against Hyper-V.** WSL is a virtual machine: its
   processors move over the real ones, and nothing in it can pin them. For Windows and
   Hyper-V the database is across a virtual switch. Rows are compared within one system.
 - **"The fastest."** Three servers, one application, one PC, one day.
 
-## What a run may take of the computer
+## What a run takes of the computer
 
-The cap is the owner's: 4 threads. The suite holds to it by itself. A thread here is one
-of the 32 processors that Windows counts, two for each core.
+A thread here is one of the 32 processors that Windows counts, two for each core.
 
-| | Threads, all programs together | Memory | Time |
-|---|---|---|---|
-| every run, a page too | 4: server 1, tool 1, PostgreSQL and memcached 2 | 4 GiB | an end that is told before it starts |
-| a test in ctest | 2 | 1 GiB | under a minute |
-| `--processors N`, only by the owner's yes | N | 4 GiB, or as `--memory` says | as every run |
-
-- **All programs** are the server, the tool, PostgreSQL, memcached, the VM and a
-  profiler, on both sides of the border between Windows and WSL. A placement that comes to
-  more is refused before anything starts. One run at a time, by the measurement lock.
-- **Uncapped** is uncapped on the server's thread, never on the computer's. "Every core"
-  stays: vtr uses each core that it is given.
-- **More than 4** needs the option with its number. An agent uses it only after the owner
-  has said yes to that very run.
-- **In WSL** all of it runs in one systemd unit of the user, which bounds processor time,
-  memory without swap, and time, and needs no root. Tried on 2026-12-28 with small values:
-  the limits were set, and a child that had left its session ended with the unit. But a
-  unit is started by systemd, not by the shell that asks for it, so it does **not**
-  inherit that shell's affinity: seen the same day, a shell bound to 4 processors beside a
-  systemd with all 32. So the suite reads its own affinity and gives the unit that set or
-  less.
-- **On Windows** a job object does the same: affinity, memory, and an end of everything in
-  it when its owner is gone.
-- **Priority** is low too: `nice` in WSL, below normal on Windows. In WSL it helps only
-  against other programs in WSL. To Windows, WSL is one virtual machine, whose processors
-  it moves over all cores; there the number is what protects the desktop, not `nice` and
-  not the choice of processors.
-- **What no limit holds:** the kernel's work for the network between Windows, WSL and the
-  VM. So in rows that cross that border the tool on Windows looks at the whole computer
-  each second, and ends the run when it is over 50 % busy for 5 seconds.
+- **The default is every thread that the suite was started with:** a quarter for the
+  server, a quarter for the tool, half for PostgreSQL and memcached. Who runs it wants a
+  result, and a server is measured best with as much as the others leave it. That the
+  database needs the most is a guess until batch 2 has measured it. `--server`, `--tool`
+  and `--database` set each number, `--memory` a limit; there is none without it.
+- **Before it starts** it prints what it will use and for how long: "32 threads of 32:
+  server 8, tool 8, databases 16; about 6 GB; 9 minutes".
+- **It never widens** the set of threads that it was started with. It passes the set on:
+  to its systemd unit, which does not inherit it (seen on 2026-12-28: a shell bound to 4
+  threads beside a systemd with all 32); to Windows as a number of threads, since the two
+  systems do not share affinities; to a VM as its number of processors.
 - **Memory** is reckoned before the start: connections, PostgreSQL's processes and its
-  cache, and 19 MiB for each login at once. A run that cannot fit, or a computer with too
-  little free, is refused. A server that reaches the limit is reported as that, not as
-  slow.
-- **A stop:** Ctrl+C, a crash or `kill -9` of the tool, or a lost terminal ends all that
-  it started, the databases too. The Windows side ends itself when it has not heard from
-  the WSL side for 5 seconds. A VM is different: the installed runner takes no stop and
-  turns it off when its time is over. So the image turns itself off when nobody has asked
-  it anything for 10 seconds.
-- **Builds** of the servers use 2 jobs at low priority.
+  cache, and 19 MiB for each login at once. When the computer has less free, the suite
+  says so and does not start.
+- **One run at a time,** by the measurement lock.
+- **A stop leaves nothing running:** Ctrl+C, a crash or `kill -9` of the tool, or a lost
+  terminal ends all that it started, the databases too. In WSL all of it is one systemd
+  unit of the user, without root, whose end is the end of every program in it; on Windows
+  a job object does the same, and ends itself when it has not heard from the WSL side for
+  5 seconds. A VM is different: the installed runner takes no stop and turns it off when
+  its time is over. So the image turns itself off when nobody has asked it anything for 10
+  seconds.
+
+## While it is developed on this PC
+
+The owner's rule for us, not the tool's: 4 threads.
+
+- An agent starts the suite, and all else, from a shell that is bound to 4 threads. The
+  suite then divides those: server 1, tool 1, databases 2. Tests in ctest take 2.
+- Its builds use 2 jobs, and it runs with `nice`.
+- The page of such a run says by itself that it was bound to 4 of 32 threads and is no
+  result to compare platforms by. It does show whether a change made vtr faster on one
+  thread, and that the suite works.
+- Claude's reading: a run by an agent on more than 4 threads of this PC waits for the
+  owner's word, since it can make the desktop lag.
 
 ## How a run is placed on this PC
 
-- Linux rows: all in WSL, by `taskset`: the server on one thread, the tool on one, the
-  database and memcached on two. Nothing shares the server's core where the affinity that
-  the suite was started with leaves room for that; the page names the threads either way.
+- Linux rows: all in WSL, by `taskset`, server, tool and databases on threads of their
+  own, and on cores of their own where there are enough. When two must share, the page
+  says which.
 - Windows rows: the server and the tool on Windows, by their processes' affinity; the
-  database and memcached in WSL, since memcached has no Windows version of its own. Both
-  sides count towards the 4.
-- Hyper-V rows: the image in a VM of one processor, the tool on Windows on one. The
-  VM has to reach the database; Windows does not route between the VM and WSL, so a way in
-  is made then, which needs the owner (below).
+  database and memcached in WSL, since memcached has no Windows version of its own.
+  Nothing in WSL can choose a real processor, so there the numbers are kept apart but the
+  threads may meet; the page says so.
+- Hyper-V rows: the image in the VM, the tool on Windows. The VM has to reach the
+  database; Windows does not route between the VM and WSL, so a way in is made then, which
+  needs the owner (below).
 - The servers take turns, one short run each, round after round, so that a slow drift of
   the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
   measurement does.
@@ -172,20 +166,23 @@ of the 32 processors that Windows counts, two for each core.
 ```text
 The shop, contract 1, `browse`            2027-01-05, AMD Ryzen 9 5950X, WSL2, load 0.3
 HTTP/1.1, 128 connections, 1 request at once, 5 runs of 10 s each, by turns
-4 threads of 32, 4 GiB, low priority: server 1, tool 1, PostgreSQL 16.16 and memcached 2
-One thread each: this says nothing of how a server grows, and may flatter vtr.
+32 threads of 32: server 8, tool 8, PostgreSQL 16.16 and memcached 16
 
 UNCAPPED, TLS           requests/s   (runs)        P50      P90      P99      max   server  limit
-  vtr 022127b96             13,000   (12-14k)     9.1 ms    14 ms    22 ms   41 ms    99 %   server
-  Tokio, axum 0.8.9         13,000   (12-14k)     9.2 ms    14 ms    21 ms   39 ms    99 %   server
-  ASP.NET Core 10.0.16      12,500   (12-13k)     9.6 ms    15 ms    25 ms   60 ms    98 %   server
+  vtr 022127b96            101,000   (99-103k)    1.1 ms   1.9 ms   4.0 ms   21 ms    99 %   server
+  Tokio, axum 0.8.9        100,000   (97-102k)    1.2 ms   2.0 ms   4.1 ms   19 ms    99 %   server
+  ASP.NET Core 10.0.16      99,000   (96-101k)    1.2 ms   2.1 ms   4.4 ms   33 ms    98 %   server
   not told apart
 UNCAPPED, PLAIN HTTP       ...
 
 AT 50 % OF THE CPU         rate    measured       P50      P90      P99      max
-  vtr                     6,500     50.4 %       0.4 ms   0.6 ms   1.2 ms    9 ms
+  vtr                    50,000     50.4 %       0.4 ms   0.6 ms   1.2 ms    9 ms
   ...
-AT ONE RATE, 6,200/s       ...
+AT ONE RATE, 49,000/s      ...
+
+SERVER THREADS                1        2        4        8       16
+  vtr                    13,000   26,000   51,000  101,000  140,000 limit: database
+  ...
 
 TO THE DATABASE         connections   sent behind another   waited for a connection
   vtr                             8                  61 %                       2 %
@@ -196,6 +193,12 @@ sessions not in memcached 5.0 %, looked up in PostgreSQL (asked for: 5 %)
 wrong answers 0, errors 0, late by the tool's own fault 0.0 %
 PostgreSQL 61 %, memcached 12 %, tool 58 % busy
 This is one PC. It says nothing of a network.
+```
+
+The same page from a run that was bound has this as its second line:
+
+```text
+BOUND TO 4 OF 32 THREADS by who started it: no result to compare platforms by
 ```
 
 ## How each server reaches its databases
@@ -248,17 +251,14 @@ and the search for a share of the CPU before vtr's clients rest on them.
 In benchmarks/suite/load: a program in C++ over `net::network`, one thread and one network
 for each core. For the owner: point it at any server and read the table.
 
-- [ ] Before any load: the limits of "What a run may take of the computer" (0285 item 12),
-      in WSL and on Windows. Each has a test that fails without it, itself on 2
-      processors:
-  - [ ] a program that starts 32 busy threads, and one that changes its own affinity, get
-        no more processor time than their share; one that takes memory without end is
-        ended, and nothing swaps;
-  - [ ] started from a shell that is bound to some processors, nothing runs on others;
-  - [ ] a placement above the budget is refused, also when only both sides of the border
-        together are above it, and so is a second run beside the first;
-  - [ ] after Ctrl+C, `kill -9` of the tool, a closed terminal, and the end of the time,
-        no program that it started is left on either side.
+- [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
+      item 12), in WSL and on Windows, each with a test:
+  - [ ] started from a shell that is bound to some threads, nothing runs on others, and on
+        Windows on no more than as many;
+  - [ ] server, tool and databases are on threads of their own, and where they cannot be
+        the page says so; what will be used is printed first;
+  - [ ] after Ctrl+C, `kill -9` of the tool, a closed terminal, and the end of the run, no
+        program that it started is left on either side.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.
@@ -349,11 +349,10 @@ for each core. For the owner: point it at any server and read the table.
 ### 7. Every core on Linux and Windows
 
 - [ ] The function beside `net::run`, and what is below it in the table above.
-- [ ] Shown to work within the cap: the server on 2 threads, the tool and the databases on
-      1 each, `GET /me` alone, and how evenly vtr's threads were busy (`SO_REUSEPORT`
-      divides connections by a hash, not in equal parts).
-- [ ] A page of 1, 2, 4 and 8 threads for each server: a run above the cap, when the owner
-      has said yes to it.
+- [ ] While developing: the server on 2 threads, the tool and the databases on 1 each,
+      `GET /me` alone.
+- [ ] The page of 1, 2, 4, 8 and 16 threads for each server, and how evenly vtr's threads
+      were busy: `SO_REUSEPORT` divides connections by a hash, not in equal parts.
 
 ### 8. HTTP/2 and HTTP/3
 
@@ -396,5 +395,7 @@ for each core. For the owner: point it at any server and read the table.
       nothing can be said about a server that has a whole machine.
 - [ ] For batch 5: a way for the VM to reach the database, which opens a port of this PC
       to its virtual switch and needs a rule in the firewall.
-- [ ] After batch 7: whether, and when, a run above 4 threads may be made to show how the
-      servers grow; for the VM the installed runner allows 8 processors at most.
+- [ ] When a page is wanted as a result (first after batch 2): a time at which the suite
+      may have the whole PC for some minutes. The owner can start it, or say yes to an
+      agent's run.
+- [ ] For batch 10: the installed runner gives a VM 8 processors at most.
