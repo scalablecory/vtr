@@ -41,6 +41,9 @@ inline constexpr time::duration cancel_within = time::seconds(5);
 // Rounds of the password's derivation between two looks at the loop, some 0.1 ms.
 inline constexpr std::uint32_t rounds_at_once = 256;
 
+// send_all and read_some are mirrored in libraries/net/memcached/include/vtr/memcached/detail/
+// drive.hpp: change both.
+//
 // Writes all of it, now. False when that was not possible.
 template <io::byte_stream Stream>
 task<bool> send_all(Stream& to, std::span<const std::byte> bytes, io::cancel_token stop) {

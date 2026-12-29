@@ -36,6 +36,7 @@ cites the decision records behind it.
 | [`web-client`](web-client/README.md) | Asks a web server by its address, over http and https |
 | [`web-json`](web-json/README.md) | JSON results and body parameters for `web`'s handlers, over `json` |
 | [`web-server`](web-server/README.md) | A web server in your own program: one call serves a table of `web`'s routes on any `network` until it is told to end |
+| [`memcached`](memcached/README.md) | A client for memcached: get, set and remove over one connection for each core |
 | [`postgres`](postgres/README.md) | A client for PostgreSQL: rows as your own structs, many requests on few connections |
 | [`quic`](quic/README.md) | QUIC version 1 and its packet protection, on `tls` |
 | [`http3`](http3/README.md) | HTTP/3 (RFC 9114) server connection over `quic`, into `http`'s request type |
