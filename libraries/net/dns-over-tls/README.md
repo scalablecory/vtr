@@ -35,7 +35,7 @@ over a stream of one's own).
 
 Untrusted input: what a server puts on the stream, read by `dns`'s `question_stream`; fuzzed by `dns_question_stream_fuzz`.
 Footprint gate: `dns-over-tls_footprint`
-Compliance matrices (`research/protocols/compliance/`): `rfc7858.md`.
+Compliance matrices (`research/protocols/compliance/`): `rfc7766.md`, `rfc7858.md`.
 
 ## Files
 - `include/vtr/dns/over_tls.hpp`: the network; `detail/private_names.hpp`: its servers,

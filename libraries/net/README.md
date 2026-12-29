@@ -18,7 +18,7 @@ cites the decision records behind it.
 | [`dhcp6`](dhcp6/README.md) | The DHCPv6 client and its codec |
 | [`linklocal`](linklocal/README.md) | IPv4 link-local addresses (RFC 3927) when DHCP gives none |
 | [`dns`](dns/README.md) | The DNS codec and a caching stub resolver |
-| [`dns-over-tls`](dns-over-tls/README.md) | Name servers asked over secure connections that are kept, for `dns`'s resolver |
+| [`dns-over-tls`](dns-over-tls/README.md) | A network whose names nobody on the way reads: they are asked for over DNS over TLS |
 | [`mdns`](mdns/README.md) | Multicast DNS responder and DNS-SD, over IPv4 and IPv6 |
 | [`network`](network/README.md) | A machine's network as one object, the same calls on each: the concept, the start of a program, and connecting to a name |
 | [`network-testing`](network-testing/README.md) | A network that a test makes up, with web servers and others that misbehave, for the test of a program over `network` or `web-client`; hosted only |
