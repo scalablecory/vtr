@@ -27,6 +27,7 @@
 #include <vtr/crypto/cpu_features.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/quic/connection_user.hpp> // IWYU pragma: export
 #include <vtr/quic/detail/seat.hpp>
 #include <vtr/quic/frame.hpp>
 #include <vtr/quic/packet.hpp>
@@ -499,6 +500,12 @@ public:
   // connection is established.
   bool ping() noexcept;
 
+  // Who uses the connection, or null. Its user sets it and clears it before its own end; the
+  // connection clears it at reset() and in its destructor, and tells the user then
+  // (connection_user::connection_gone). A close alone clears nothing: that is an event.
+  void set_user(connection_user* user) noexcept { user_ = user; }
+  [[nodiscard]] connection_user* user() const noexcept { return user_; }
+
   [[nodiscard]] conn_state state() const noexcept { return state_; }
   [[nodiscard]] bool handshake_confirmed() const noexcept { return confirmed_; }
   [[nodiscard]] const close_info& close_reason() const noexcept { return close_; }
@@ -850,7 +857,8 @@ private:
   std::uint64_t integrity_limit() const noexcept;
 
   // State.
-  detail::seat seat_{*this}; // in the endpoint that has us; it writes it
+  detail::seat seat_{*this};        // in the endpoint that has us; it writes it
+  connection_user* user_ = nullptr; // set_user
   sink sink_;
   connection_memory mem_; // the caller's storage (constructor): streams and sent records
   // Placeholders until start_common copies the caller's config (an entropy source that

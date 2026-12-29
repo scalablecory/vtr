@@ -66,6 +66,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
   `stream_started(connection, stream)` is told each call's connection).
 - `include/vtr/http3/detail/server_impl.hpp`: the server's sessions, request runs, the
   awaited and pulling kinds, and the response head.
+- `include/vtr/http3/detail/address_shares.hpp`: how many live connections each address
+  has (`max_connections_per_address`).
 - `include/vtr/http3/detail/server_stream.hpp`: the pulled kinds' body reader and the
   streaming kind's response stream.
 - `include/vtr/http3/testing/client.hpp`: `testing::exchange` and `testing::client`, a
@@ -235,6 +237,13 @@ What each test checks is in `tests/README.md`.
   close, for a connection kept alive by PINGs; never for a request still arriving or a
   slow download), the connections per address (refused past it, a handshake never done
   not counted).
+- `http3_server_sessions_test` (7 cases, the same bench): a deadline giving turns to its
+  own connection alone, each connection's own deadline, a connection's state gone when it
+  is made anew or the server ends, and each address's count against a plain table, also
+  without memory.
+- `http3_server_many_test` (3 cases): the instructions of a request with 1,000 connections
+  against those with 10, a slot taken by another client while the first one's handler
+  runs, and the server's end with 1,000 requests under way.
 - `http3_server_stop_test` (13 cases, the same bench): the stop's GOAWAY, a request taken
   let end and a later one refused, a connection kept open after its last answer closed a
   closing period after its client has acknowledged it all (also over a lossy link, and

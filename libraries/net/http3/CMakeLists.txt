@@ -17,6 +17,10 @@ vtr_test(NAME http3_server_test SOURCES tests/http3_server_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_bounds_test SOURCES tests/http3_server_bounds_test.cpp
   DEPS http3 executor simulation random)
+vtr_test(NAME http3_server_sessions_test SOURCES tests/http3_server_sessions_test.cpp
+  DEPS http3 executor simulation random)
+vtr_test(NAME http3_server_many_test SOURCES tests/http3_server_many_test.cpp
+  DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_stop_test SOURCES tests/http3_server_stop_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_alone_test SOURCES tests/http3_server_alone_test.cpp

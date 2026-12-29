@@ -1,6 +1,7 @@
 // The QUIC connection's IDs (RFC 9000 5.1): those it issues, those that the peer issued, and
 // their retirement. Which of them a path uses is in connection.cpp.
 #include <algorithm>
+#include <utility>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/hmac.hpp>
 #include <vtr/crypto/sha2.hpp>
@@ -11,7 +12,11 @@ namespace vtr::quic {
 using detail::name_kind;
 using answer = detail::seat_owner::answer;
 
-connection::~connection() { stand_up(); }
+connection::~connection() {
+  if (connection_user* const user = std::exchange(user_, nullptr))
+    user->connection_gone();
+  stand_up();
+}
 
 void connection::sit_down(detail::seat_owner& in, std::uint32_t number) noexcept {
   stand_up();
