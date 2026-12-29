@@ -27,32 +27,14 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
         grow with its connections (decision 0287; `quic_many_bench`), and an HTTP/3 answer
         gives a turn to its own connection alone (`http3_server_bounds_test`).
-  - [x] vtr's HTTP/3 server serves 10,000 connections over a real socket: 2,000 requests a
-        second by the load tool, all answered, P50 115 us and P99 1.52 ms, against 119 and
-        276 us with 100 connections, and no datagram dropped (2026-12-29, one run of 5 s
-        on 4 threads of a computer in use; `http3_first.cpp` changed to hold so many, with
-        the processor's AES and a receive buffer of 4 MiB). Its peak was 3.7 GB.
-  - [x] No turn of `http3::server` looks through its connections
-        (`http3_server_many_test`): a request takes 43,700 instructions with 100 of them,
-        46,400 with 1,000 and 48,400 with 10,000, over a real socket at 2,000 requests a
-        second. With 3,000 it took some 660,000 before.
-  - [x] `hello_web` serves 10,000 HTTP/3 connections as it serves 100: 2,000 requests a
-        second at P50 110 us and P99 175 us, against 103 and 165 us, nothing lost, 607 MB
-        at the peak (2026-12-29, three runs of 10 s on loopback; the table is in the
-        README of `http3`).
-  - [ ] partial: HTTP/3 holds 40,000 connections. At 2,000 requests a second, with the
-        server's processor at 82 %, 8.5 % of the requests got lost with their connection,
-        3,269 connections ended by a stateless reset, new ones were refused 481,496 times,
-        and 37,824 were held at once. Some 15,000 datagrams were dropped at the start of
-        each run, when the load tool closes all connections and opens them again. Done
-        when a run at that rate loses none.
+  - [x] vtr's HTTP/3 server serves 10,000 connections over a real socket: (done: plan/done/phase-16-performance-loop.md)
+  - [x] No turn of http3::server looks through its connections (http3_server_many_test): (done: plan/done/phase-16-performance-loop.md)
+  - [x] hello_web serves 10,000 HTTP/3 connections as it serves 100: (done: plan/done/phase-16-performance-loop.md)
+  - [x] HTTP/3 holds 40,000 connections: (done: plan/done/phase-16-performance-loop.md)
   - [ ] In a closed loop `hello_web` on one core loses connections: of 10,000, 7.4 % of
         the requests with them, at 31,347 requests a second; of 40,000 the P99 is over 25
         s at 21,007. The one UDP socket drops the datagrams (the item on it below).
-  - [x] The Linux web host's UDP socket holds 4 MiB while the server is busy, and the host
-        says so where the system allows less (`uring::hold_datagrams`,
-        `net_linux_descriptors_test`); both networks have the call for `web::serve`'s
-        HTTP/3. Seen by reading the socket of a running host.
+  - [x] The Linux web host's UDP socket holds 4 MiB while the server is busy, and the host says so where... (done: plan/done/phase-16-performance-loop.md)
   - [ ] What a longer stall costs. A server of 3,000 connections at 2,000 requests a
         second that was stopped for 0.5 s lost no datagram: 1.4 MiB waited, and were gone
         50 ms later. Stopped for 2 s, 4 MiB were full with some 3,800 datagrams. Each
@@ -64,15 +46,18 @@ costs that no trace asks for stay in 12k, 12j and 17.
         s and more. That fits one earlier run of ten, which answered 1,259 requests a
         second (5,283 datagrams dropped) without a stall made on purpose; it did not come
         again, so its cause is not shown.
-  - [ ] A QUIC server takes one datagram from its socket, does its work, and takes the
-        next. Emptying the socket first would have saved at most those 1,012 of 2,391, for
-        2 KiB of the program's memory each, and under steady overload it only moves the
-        queue. Not done for that reason; not measured.
-  - [x] An ended stream costs no packet: the client's credit for new streams goes with the
-        next packet that is acknowledged anyway (`quic_streams_test`), and a static QPACK
-        name is found by its length. A request of the same trial takes 28,200 instructions
-        with 10 connections, 34,000 with 100, 33,900 with 1,000 and 36,400 to 38,500 with
-        10,000, in 3.0 to 3.4 turns, two with 10 connections.
+  - [x] A QUIC server takes what waits at its socket into memory of its own while it works, every 0.1 ms... (done: plan/done/phase-16-performance-loop.md)
+    - [ ] A client that says goodbye in a datagram that gets lost holds its place until
+          the idle timeout. Whether a full server should send a PING to who has been
+          silent longest, before it turns a newcomer away, is not decided: it costs a
+          round trip in which the newcomer waits, and the packets.
+    - [ ] A timeout judges by what was read, not by what had arrived. While datagrams wait
+          in the 8 MiB, which anybody can fill, the timers go on: a PTO can send probes
+          and an idle timeout can close although the ACK lies there already (found by
+          reading; no case shown). They are some 6,000 full datagrams or 100,000 small
+          ones; how long one core takes for them is to be measured first. The design, its
+          rules and its test: `plan/adhoc/quic-timers-and-backlog.md`.
+  - [x] An ended stream costs no packet: (done: plan/done/phase-16-performance-loop.md)
   - [ ] What is left of a request is flat. Its largest parts in user code, of some 37,900
         instructions under callgrind before those two changes: QPACK's encoder 3,900
         (1,300 of them gone), a field's text 1,600, QUIC's stream frames 1,200, GHASH
@@ -96,53 +81,35 @@ costs that no trace asks for stay in 12k, 12j and 17.
         Neither side stood still. Over two sockets of the same server all were answered,
         the slowest in 756 ms (49,614 and 70,360 requests/s), and with 2,500 connections
         nothing was dropped. A socket for each core is the repair on several cores; a
-        server on one core has it still. Two cheap questions first, in a quiet window: does
-        the driver empty the socket before it works on requests (above), and does it take
-        many datagrams with one call (`recvmmsg`, GRO)?
+        server on one core has it still. The driver empties the socket now while it works,
+        up to 256 datagrams a time (above); the closed loop has not been measured since.
+        Left: a larger socket buffer where the system allows it, and GRO.
   - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
         byte in order every nine seconds keeps it for ever. Only as a setting.
-  - [x] A QUIC client's probe that repeats lost NEW_CONNECTION_ID frames alone has a PING
-        beside them: these are probing frames (RFC 9000 9.1), and a server that got nothing
-        else did not follow it to a new port (`quic_paths_test`). Of 300 uploads at 20 %
-        loss with one change, 7 stay unfinished and not 13.
+  - [x] A QUIC client's probe that repeats lost NEW_CONNECTION_ID frames alone has a PING beside them: (done: plan/done/phase-16-performance-loop.md)
   - [ ] A QUIC client of ours that only downloads and whose port changes under way can stand
         still until its idle timeout: it has nothing in flight, 21 of 300 at 5 % loss. It
         has to ask (`ping()`) when what it waits for stops coming; HTTP/3's client could.
-  - [x] A QUIC server follows a client that moves on purpose (a new connection ID each
-        time, RFC 9000 9.5) as often as it moves: it retires the client's ID of a path
-        that it gave up (5.1.2), and the client gives another (`quic_paths_test`). Ten
-        moves a second apart, 100 simulated worlds for each case: before, none finished;
-        now all do at 0 and 5 % loss, and at 20 % 98 with four IDs and 93 with two.
+  - [x] A QUIC server follows a client that moves on purpose (a new connection ID each time, RFC 9000... (done: plan/done/phase-16-performance-loop.md)
     - [ ] A lost RETIRE_CONNECTION_ID, or its answer, leaves the server without an unused
           ID for a while, and it refuses the client's next move until one comes: a packet
           was refused in 6 of 100 of those worlds at 5 % loss, in 14 (four IDs) and 42
           (two) at 20 %, in none without loss.
-    - [x] A client with two IDs that turns back to its earlier address within 5 ms, or
-          moves on after coming back to a proven one, is followed (`quic_paths_test`). It
-          was lost before in the first case and refused in the second.
-  - [x] Copies of a client's packets that keep coming from a proven address where nobody
-        is any more do not renew that address's validation (`quic_paths_test`). A 1 MB
-        download with a copy every 20 ms had not ended after 100 s and drew 9.3 MB there;
-        now it takes 6.7 s and 0.57 MB (from another port of the same host 13.4 s and
-        1.1 MB, 40 s and 15.9 MB before).
+  - [x] Copies of a client's packets that keep coming from a proven address where nobody is any more do... (done: plan/done/phase-16-performance-loop.md)
     - [ ] It takes 0.5 s without copies: who can send one before each of the client's own
           packets still slows a connection down. And a copy still draws far more than its
           size: 1.77 MB went to the dead address for 5 KB of copies, one every 40 ms.
-    - [ ] Dearer since then: one copy per round trip from a new host. 1 MB takes 3.24 s
-          and not 2.21 at 20 ms, 12.12 s and not 7.82 at 100 ms, where 3.0 MB and not 1.1
-          go to that host in 20 runs. None stays unfinished. The cause, by its reader: the
-          open validation sends no new challenge for a returning copy, so stream data
-          takes its allowance. Owe a new challenge, keep the deadline: 2.21 s and 8.69 s.
+    - [ ] `connection::migrate` has no `now`: it counts from the client's last call. After
+          five quiet seconds the move's validation has run out before it begins, and the
+          client stays on its old path until it is asked again (seen in a test at 10 ms
+          one way). The driver does not call `migrate`; give it the time before one does.
     - [ ] The random worlds of moves (`fourteen`, `tenworlds`) as a test in the tree, and
           a path's state as one enum in place of flags.
     - [ ] `quic_on_demand_fuzz` bounds one input's work: 4,749 inputs in 60 s prove little.
   - [x] Every PATH_CHALLENGE has data of its own (RFC 9000 8.2.1, 13.3), and an answer to
         any of the last four proves the address, for round trips longer than the PTO
         (`quic_paths_test`).
-  - [x] A packet sent to the old host and acknowledged or lost after a move to another
-        gives no RTT sample there and changes no window (RFC 9000 9.4; `quic_paths_test`).
-        The proven host's window and RTT are kept until another is proven. With this item
-        and the two above, `quic::connection` has 14,784 bytes and not 14,544 (linux-gcc).
+  - [x] A packet sent to the old host and acknowledged or lost after a move to another gives no RTT... (done: plan/done/phase-16-performance-loop.md)
   - [ ] By reading, not reproduced: an ACK of nothing but a packet that probed another
         path raises `largest_acked` and sets the PTO's backoff back, though nothing
         counted was acknowledged. Loss detection should go by the largest packet that
@@ -354,17 +321,7 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
         a chronyd on the host), not `--live-ntp`: time.local did not resolve on
         this machine (getaddrinfo: no such name; avahi had no record). Retake with
         `--live-ntp` once time.local resolves.
-    - [x] The fixture set retaken without warnings: the lab answers time.local at
-          a second tap address (192.168.100.3, the same chronyd;
-          `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
-          "W dns time.local: server failure" lines; the GIF's leading
-          firmware-logo screendumps are left out (`firmware_frames`, the grid's
-          palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
-          frame first; then taken under the measurement lock in the lead's quiet
-          window, the 1-minute load 0.67 at the start and 4.53 at the end (the
-          capture's own load). 7 entries killed in
-          `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
-          showcase's caption names both names. The live retake stays open above.
+    - [x] The fixture set retaken without warnings: (done: plan/done/phase-16-performance-loop.md)
 
 ### TechEmpower's benchmarks (the owner, 2026-12-25) (from phase 12h)
 
@@ -386,17 +343,7 @@ and the last round's hardware are not in what was read. The first item settles t
   - [x] The rules for the answers, read at the source on 2026-12-28, and what differs from
         the project's own runs: `benchmarks/suite/techempower.md`, the second part of the
         suite's contract.
-- [x] The seven tests beside the shop on the benchmark suite's other two servers, checked
-      by its conformance test (`benchmarks/suite/techempower.py`) over each version of
-      HTTP.
-  - [x] ASP.NET Core, all seven: the page of `/fortunes` is a Razor component, the cache
-        of `/cached-queries` is .NET's `MemoryCache` with a limit of its size.
-  - [x] Tokio, all seven: the page of `/fortunes` is a template of askama, the cache of
-        `/cached-queries` is moka's (the owner said yes to both, 2026-12-29). For
-        `/plaintext` alone `--pipeline-flush` lets the answers of one connection leave
-        together, an option that hyper calls experimental; the page says so.
-  - [x] vtr, the first five, in the shop that is measured
-        (`benchmarks/suite/servers/vtr/techempower.hpp`, `shop_test`).
+- [x] The seven tests beside the shop on the benchmark suite's other two servers, checked by its... (done: plan/done/phase-16-performance-loop.md)
   - [ ] vtr's `/fortunes` and `/cached-queries`, by decisions 0290 and 0291.
 - [ ] These rows as the projects' own entries at TechEmpower have them ("ASP has
       implemented techempower so you should probably do exactly what they're doing for the

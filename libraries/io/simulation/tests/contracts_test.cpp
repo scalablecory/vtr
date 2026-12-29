@@ -393,6 +393,9 @@ TEST_CASE("sim: datagram contract: a closed socket's receives and sends throw st
 TEST_CASE("sim: datagram contract: a port unreachable is a value on the next receive, once") {
   CHECK(datagram_case("icmp_error_is_value"));
 }
+TEST_CASE("sim: datagram contract: what waits is handed out at once, in its order") {
+  CHECK(datagram_case("waiting_at_once"));
+}
 
 namespace {
 // Sends one datagram to a port nobody is bound to, then receives with a token canceled

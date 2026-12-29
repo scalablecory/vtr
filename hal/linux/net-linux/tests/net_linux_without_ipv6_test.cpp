@@ -119,6 +119,13 @@ task<void> says_endpoints(net::system_network& net) {
   say_endpoint("from", got.status->source, sender.local_endpoint().port());
   say_endpoint("to", {got.status->destination, 1}, 1);
   std::fprintf(stderr, "%u bytes%s", got.buffer.size(), got.status->truncated ? ", cut" : "");
+
+  (void)co_await sender.send_to(four_bytes(few), {loopback4, box.local_endpoint().port()});
+  std::array<io::waiting_datagram<io::ipv6_endpoint>, 1> waits{{{.room = room}}};
+  if (box.receive_waiting(waits) != 1)
+    co_return;
+  say_endpoint("; at once from", waits[0].source, sender.local_endpoint().port());
+  std::fprintf(stderr, "%zu bytes%s", waits[0].size, waits[0].truncated ? ", cut" : "");
 }
 void say_endpoints() {
   net::run([](auto& net) { return says_endpoints(net); });
@@ -195,7 +202,8 @@ TEST_CASE("net linux without IPv6: every address is `::`, and endpoints are as w
       "door :: same port; its peer ::ffff:127.0.0.1 same port; "
       "caller ::ffff:127.0.0.1 same port; seen as ::ffff:127.0.0.1 same port; "
       "at ::ffff:127.0.0.1 same port; box :: same port; from ::ffff:127.0.0.1 same port; "
-      "to ::ffff:127.0.0.1 same port; 3 bytes, cut";
+      "to ::ffff:127.0.0.1 same port; 3 bytes, cut; "
+      "at once from ::ffff:127.0.0.1 same port; 3 bytes, cut";
   CHECK_EQ(said_in_child(&say_endpoints), same); // with IPv6
   for (const lacking each : kinds)
     CHECK_EQ(said_without_ipv6(each, &say_endpoints), same);

@@ -74,6 +74,10 @@ What each test checks; the README's Verification is the summary.
   holding the client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a
   mixed handler's gathered and pulled bodies and a gathered 413, back-pressure and its
   timeout, a peer's reset, stop, a lossy link at three seeds.
+- `http3_refused_frame_test`: with every coroutine's memory refused for a millisecond, in
+  which the server has a turn, sends and waits, it asks for none; and with each request
+  refused in turn, alone and with all later ones, the server, its connection and the
+  handler that runs go on, and the client gets its answer.
 - `http3_server_bounds_test`: a 503 at a request's start (its run record, response buffer
   or task frame refused; buffered and awaited) that the heap refuses to send, each take
   refused in turn, releasing the request: the heap back where it was after the stream's
