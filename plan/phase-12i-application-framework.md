@@ -59,7 +59,9 @@ accepted").
           old `watch_peer` -1874, `pause_watch` +1086 and router dispatch +1040 / -1027;
           hello_minimal's growth is `reason_phrase` +412 and `reason_of` +310. The diff
           covers the whole batch (watch and body features, reason phrases), not the body
-          rule alone; the body rule's share is not separated and is not zero.
+          rule alone; the body rule's share is not separated and is not zero. Measuring
+          that share wants a diff at the commit that introduced the rule, before the
+          watch and 401 changes stacked on the same images.
           `qemu-aarch64` was not measured. The two `hello_inlined_linux` entries in
           `examples/hello-web/tests/mutations.json` (`invoke.hpp`'s `apart` and
           `call_apart`) are expected survivors under linux-clang after the larger

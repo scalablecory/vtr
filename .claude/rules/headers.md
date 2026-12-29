@@ -21,6 +21,10 @@ an include of another component's `detail/`. The rest is advice.
   several `src/` files of one library share also goes in `include/vtr/<name>/detail/`:
   check-deps refuses a quoted include in a library source.
 - `detail/` is the component's own: another component never includes it.
+- Before adding a public header, list what its include namespace already holds
+  (`git ls-files '*/include/vtr/<ns>/*'`): components sharing a namespace (`vtr/web`:
+  web, web-client, web-server, web-json) take a feature-qualified basename
+  (`request_body.hpp`), since an include is resolved by path and picks either one.
 - A header that is mostly `constexpr` kernels its own `static_assert`s, default arguments
   or other `constexpr` functions use (`fmath.hpp`) is split by topic into public headers
   of about 400 lines, the original including them: a constant expression needs the
