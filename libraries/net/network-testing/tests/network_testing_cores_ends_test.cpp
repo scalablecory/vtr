@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <vtr/exec/with_scope.hpp>
 #include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/sync/guarded.hpp>
 
@@ -67,6 +68,51 @@ TEST_CASE("cores: what a core has of its own is there until what its program spa
       net::one_each<shop>(open), seen);
   CHECK_EQ(seen.load(), 9);
   CHECK_EQ(open.load(), 0);
+}
+
+namespace {
+
+// A shop with something that goes on beside its visitors, as net::one_each's comment shows it.
+struct tidy_shop : shop {
+  using shop::shop;
+  ~tidy_shop() { CHECK(!tidying); }
+  task<void> tidies(auto& net, io::cancel_token stop) {
+    tidying = true;
+    while (!stop.requested()) {
+      (void)co_await net.loop().sleep_for(10_ms, stop);
+      ++rounds;
+    }
+    tidying = false;
+  }
+  task<void> serves(auto& net, io::cancel_token stop) {
+    if (net.core().first()) {
+      (void)co_await net.loop().sleep_for(55_ms, stop);
+      net.core().end_all();
+    }
+    (void)co_await net.loop().sleep_for(10_s, stop);
+    CHECK_EQ(rounds, 5);
+  }
+  bool tidying = false;
+  int rounds = 0;
+};
+
+task<void> open_shop(auto& net, tidy_shop& mine) {
+  co_await exec::with_scope(net.core().stop(), [&](exec::open_scope& scope) {
+    scope.start(mine.tidies(net, scope.token())); // until the stop of all cores
+    return mine.serves(net, scope.token());
+  });
+}
+
+} // namespace
+
+TEST_CASE("cores: what the program starts with its shop in a scope ends before the shop") {
+  made_up_network machine;
+  made_up_cores on(machine, 3);
+  std::atomic<int> open = 0;
+  on.run([](auto& net, tidy_shop& mine) { return open_shop(net, mine); },
+         net::one_each<tidy_shop>(open));
+  CHECK_EQ(open.load(), 0);
+  CHECK(machine.loop().now().ns < (1_s).ns);
 }
 
 TEST_CASE("cores: what the program that throws had spawned hears the stop") {

@@ -38,6 +38,11 @@ if(TARGET network_test AND VTR_COMPILE_TESTS)
         PASS_REGULAR_EXPRESSION "the network is gone when this returns")
     endif()
   endforeach()
+  # Never built: clang-tidy has the file's flags from here, and not from another test's.
+  add_library(network_run_refused_flags OBJECT EXCLUDE_FROM_ALL tests/network_run_refused.cpp)
+  target_compile_features(network_run_refused_flags PRIVATE cxx_std_23)
+  target_include_directories(network_run_refused_flags PRIVATE ${run_includes})
+  target_compile_definitions(network_run_refused_flags PRIVATE ${run_definitions} VTR_CASE=0)
 endif()
 # ASKS_NAMES: its resolver opens the socket for a question, though no server is asked.
 vtr_benchmark(NAME network_bench SOURCES benchmarks/network_bench.cpp DEPS network net-system

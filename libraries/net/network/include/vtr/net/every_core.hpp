@@ -19,9 +19,8 @@
 //   net::one_each<shop>(settings)       none of them share it: each core makes a shop of its own
 //                                       from its network and these arguments, or from these alone,
 //                                       and keeps it until its program, and what was spawned on
-//                                       net.loop(), has ended. A shop starts nothing that goes on
-//                                       by itself: the program does, with the shop, in
-//                                       exec::with_scope (vtr/exec/with_scope.hpp)
+//                                       net.loop(), has ended. A shop starts no task of its own:
+//                                       the program does (one_each below shows how)
 //
 // Anything else does not compile. It looks at types and not at what is in a struct or a lambda: a
 // pointer, a reference or a `mutable` member in one passes, and so does a global variable. In a
@@ -205,6 +204,19 @@ private:
 } // namespace detail
 
 // See the top of this file. The arguments follow the rules of the call that it stands in.
+//
+// The T starts no task of its own that goes on: nobody would wait for it before the T ends. An
+// exec::task_scope in the T panics then, and a task that the T spawned on the loop has to end by
+// itself. The program starts it, and both end before the shop does:
+//
+//   task<void> open_shop(auto& net, shop& mine) {
+//     co_await exec::with_scope(net.core().stop(), [&](exec::open_scope& scope) {
+//       scope.start(mine.tidies(net, scope.token())); // until the stop of all cores
+//       return mine.serves(net, scope.token());
+//     });
+//   }
+//
+// (A program of network_testing_cores_ends_test.cpp.)
 template <class T, class... Args>
 auto one_each(Args&&... args) {
   static_assert(std::is_object_v<T> && !std::is_const_v<T>, "net::one_each<shop>(...)");
