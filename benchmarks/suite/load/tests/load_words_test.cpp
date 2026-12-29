@@ -141,6 +141,38 @@ TEST_CASE("load: what cannot be done is refused with the reason") {
   CHECK(help->help);
 }
 
+TEST_CASE("load: a header goes with each request, wherever it is typed") {
+  const auto what =
+      typed({"--header", "Authorization:  Bearer a:b= ", "localhost", "--header=X-a:1"});
+  REQUIRE(what);
+  CHECK_EQ(what->to.request(), "GET / HTTP/1.1\r\nHost: localhost\r\n"
+                               "Authorization: Bearer a:b=\r\nX-a: 1\r\n\r\n");
+
+  // The quotes forgotten, in both orders.
+  CHECK(has(refusal({"localhost", "--header", "Authorization:", "Bearer", "abc"}),
+            "--header \"Authorization\" has no value. The whole goes in one pair of quotes"));
+  CHECK(has(refusal({"--header", "Authorization", "localhost"}), "a colon and a value"));
+  CHECK(has(refusal({"localhost", "--header", ": abc"}), "a colon and a value"));
+  CHECK(has(refusal({"localhost", "--header"}), "needs a name, a colon and a value"));
+  CHECK(has(refusal({"localhost", "--header", "A b: c"}), "is no name of a header"));
+  // What would be another request, or none. The value is not repeated.
+  for (const char* const cut : {"A: secret\r\nB: c", "A: secret\nB", "A: secret\x7f"}) {
+    const std::string why = refusal({"localhost", "--header", cut});
+    CHECK(has(why, "has a line break or the like in it"));
+    CHECK(!has(why, "secret"));
+  }
+  CHECK(has(refusal({"localhost", "--header", "HOST: a"}), "it is that of the address"));
+  for (const char* const own :
+       {"Connection: close", "content-length: 5", "Expect: 100-continue", "HTTP2-Settings: a",
+        "Keep-Alive: 5", "Proxy-Connection: close", "TE: trailers", "Transfer-Encoding: chunked",
+        "Trailer: a", "Upgrade: h2c"})
+    CHECK(has(refusal({"localhost", "--header", own}), "is this program's own to say"));
+
+  CHECK_EQ(load::odd_status(204), "");
+  CHECK(has(load::odd_status(300), "with status 300. Is it the right page?"));
+  CHECK(has(load::odd_status(401), "It wants a sign-in: --header \"Authorization: Bearer abc\""));
+}
+
 TEST_CASE("load: a quarter of the processors make the load, and no more than have a connection") {
   load::options what;
   CHECK_EQ(load::threads_for(what, 32), 8u);
@@ -545,6 +577,11 @@ TEST_CASE("load: a server that is not full without a rate is not said to be") {
   const std::string waits = told(what, runs, true, {"shop", 4, {0.3}});
   CHECK(has(waits, "The server's processors were not full"));
   CHECK(!has(waits, "all that it could do"));
+  // One that waits for its processors does not wait for something else.
+  const std::string crowded = told(what, runs, true, {"shop", 4, {0.3}, 0.8});
+  CHECK(!has(crowded, "waited for something else"));
+  CHECK(!has(crowded, "all that it could do"));
+  CHECK(has(crowded, "Its threads stood in line for a processor for 80.0 %"));
   const std::string full = told(what, runs, true, {"shop", 4, {0.97}});
   CHECK(!has(full, "were not full"));
   CHECK(has(full, "all that it could do"));

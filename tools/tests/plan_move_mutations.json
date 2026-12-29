@@ -3,7 +3,7 @@
    "from": "    out += [(None, rel) for rel in OPEN_FILES if", "to": "    out += [(None, rel) for rel in () if",
    "cmd": "python3 -m unittest -q tools/tests/test_plan_move.py"},
   {"file": "tools/plan/move.py", "why": "--done does not search plan/done/",
-   "from": "    if done:\n", "to": "    if False:\n",
+   "from": "(('plan/done', 'plan/adhoc') if done else ())", "to": "()",
    "cmd": "python3 -m unittest -q tools/tests/test_plan_move.py"},
   {"file": "tools/plan/move.py", "why": "an item's span runs over its next sibling",
    "from": "                                    and len(lines[end]) - len(lines[end].lstrip()) <= indent):", "to": "                                    and len(lines[end]) - len(lines[end].lstrip()) < indent):",

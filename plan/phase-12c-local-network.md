@@ -3,9 +3,13 @@
 *Milestone numbers below are the ones before 2026-12-28:
 [old and new](done/README.md#the-milestones-old-numbers).*
 
-Split from phase 12 (the owner, 2026-12-13). It is a second round of phase 9's protocol
-work, and it is part of M18, the rest of the libraries (`plan/milestones.md`, "The
-milestones after M4").
+A second round of the protocol work of [phase 9](done/phase-09-protocol-completeness.md):
+devices that find each other without configuration, hosts with several interfaces, and the
+evidence of network tests.
+
+**Reached when** every item below is done, or closed by the lead with its reason.
+
+## Items
 
 - [ ] Zero configuration on the local link (GAP-11, GAP-12, GAP-14). M1's premise is a
       device that appears on a network with no configuration. For that:
@@ -159,19 +163,18 @@ milestones after M4").
       dnsmasq. (Moved from 13g on 2026-12-14: a local-link service; it lands with 13f's
       DWC2 gadget item.)
 
-## Carried over from phase 10
+### Carried over from phase 10
 
 Moved word for word at phase 10's close (the owner, 2026-12-14;
 `plan/reviews/2026-12-14-phase-closures.md`).
 
 - From phase 10, "Carried from phase 9's review":
-  - [ ] Hazards recorded, no fix possible in the design: two IPv6 reassembly slots an
+  - [x] Closed without a change (the PC lead, 2026-12-28), since it asks for no work.
+        Hazards recorded, no fix possible in the design: two IPv6 reassembly slots an
         off-path sender can keep busy (P9V6-16). Surviving mutations shown unobservable
         through the API: TCP SYN to a joined multicast group (review M1), dns
         "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
         (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
-
-## Items
 
 ### RFC 8305 and 6724 refinements (from phase 12h)
 

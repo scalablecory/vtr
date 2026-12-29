@@ -11,6 +11,7 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vtr/arena/arena.hpp>
 #include <vtr/http/parser.hpp>
 
@@ -29,6 +30,46 @@ enum class verdict : std::uint8_t {
   wrong_status,  // another status than the right one
   wrong_content, // its status, and another length
   changed,       // its status and length, and other bytes
+};
+
+// One answer as far as it has come, held against the right one.
+class answer_check {
+public:
+  // Its head has come.
+  void begin(std::uint16_t status) noexcept {
+    *this = {};
+    status_ = status;
+  }
+  // The next part of its content, which is added to `kept` when there is one.
+  void add(const right_answer& right, std::string_view part, std::string* kept) {
+    if (kept != nullptr)
+      kept->append(part);
+    length_ += part.size();
+    if (!right.same_content || part.empty())
+      return;
+    if (!same_ || part.size() > right.content.size() - at_ ||
+        std::memcmp(part.data(), right.content.data() + at_, part.size()) != 0)
+      same_ = false;
+    else
+      at_ += part.size();
+  }
+  // It is whole.
+  [[nodiscard]] verdict judge(const right_answer& right) const noexcept {
+    if (status_ != right.status)
+      return verdict::wrong_status;
+    if (!right.same_content)
+      return verdict::right;
+    if (length_ != right.content.size())
+      return verdict::wrong_content;
+    return same_ ? verdict::right : verdict::changed;
+  }
+  [[nodiscard]] std::uint16_t status() const noexcept { return status_; }
+
+private:
+  std::uint64_t length_ = 0; // bytes of the content so far
+  std::size_t at_ = 0;       // of them, those that were as they should be
+  std::uint16_t status_ = 0;
+  bool same_ = true; // all bytes so far were as they should be
 };
 
 // One connection's reader. `right` outlives it. Its buffer has room for a whole head:
@@ -54,7 +95,7 @@ public:
       if (whole_) {
         whole_ = false;
         in_content_ = false;
-        ended(judge());
+        ended(check_.judge(*right_));
       } else if (used == 0) {
         break;
       }
@@ -68,7 +109,7 @@ public:
     if (!in_content_ || framing_ != vtr::http::response_framing::until_close)
       return false;
     in_content_ = false;
-    out = judge();
+    out = check_.judge(*right_);
     return true;
   }
 
@@ -79,7 +120,7 @@ public:
   // The last answer whose head has come said that the connection ends with it.
   [[nodiscard]] bool said_close() const noexcept { return said_close_; }
   // Of the last answer.
-  [[nodiscard]] std::uint16_t status() const noexcept { return status_; }
+  [[nodiscard]] std::uint16_t status() const noexcept { return check_.status(); }
 
 private:
   static constexpr vtr::http::limits limits{.max_head = head_room,
@@ -99,13 +140,10 @@ private:
     parser_.reset();
     if (head.interim()) // 100 Continue and its like: the answer is still to come
       return size;
-    status_ = head.status;
+    check_.begin(head.status);
     said_close_ = !head.keep_alive;
     framing_ = head.body;
     left_ = head.content_length;
-    at_ = 0;
-    length_ = 0;
-    same_ = true;
     chunks_ = {};
     if (framing_ == vtr::http::response_framing::none ||
         (framing_ == vtr::http::response_framing::length && left_ == 0))
@@ -115,7 +153,7 @@ private:
     return size;
   }
 
-  std::size_t content(std::span<char> bytes) noexcept {
+  std::size_t content(std::span<char> bytes) {
     switch (framing_) {
     case vtr::http::response_framing::chunked: {
       const auto part = chunks_.feed(bytes, limits);
@@ -137,39 +175,17 @@ private:
     }
   }
 
-  void compare(std::span<const char> part) noexcept {
-    if (kept_ != nullptr)
-      kept_->append(part.data(), part.size());
-    const std::string& right = right_->content;
-    length_ += part.size();
-    if (!right_->same_content || part.empty())
-      return;
-    if (!same_ || part.size() > right.size() - at_ ||
-        std::memcmp(part.data(), right.data() + at_, part.size()) != 0)
-      same_ = false;
-    else
-      at_ += part.size();
-  }
-  [[nodiscard]] verdict judge() const noexcept {
-    if (status_ != right_->status)
-      return verdict::wrong_status;
-    if (!right_->same_content)
-      return verdict::right;
-    if (length_ != right_->content.size())
-      return verdict::wrong_content;
-    return same_ ? verdict::right : verdict::changed;
+  void compare(std::span<const char> part) {
+    check_.add(*right_, {part.data(), part.size()}, kept_);
   }
 
   const right_answer* right_;
   std::string* kept_;
   vtr::http::response_parser parser_;
   vtr::http::chunked_decoder chunks_;
-  std::uint64_t left_ = 0;   // bytes of the content still to come, when the head gave its length
-  std::uint64_t length_ = 0; // bytes of the content so far
-  std::size_t at_ = 0;       // of them, those that were as they should be
-  std::uint16_t status_ = 0;
+  answer_check check_;     // the answer that is coming, or the last one
+  std::uint64_t left_ = 0; // bytes of the content still to come, when the head gave its length
   vtr::http::response_framing framing_ = vtr::http::response_framing::none;
-  bool same_ = true; // all bytes of the content so far were as they should be
   bool in_content_ = false;
   bool whole_ = false; // the answer has just ended; feed() tells and clears it
   bool said_close_ = false;

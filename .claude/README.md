@@ -121,7 +121,7 @@ second as a pointer.
 | Rule | State | Home |
 |---|---|---|
 | Plan records: tick, status row, "Last updated", history line, `done/` | advice | `rules/plan.md` |
-| `PLAN.md`'s "What's left" regenerated with each tick; no phase file in `plan/` without an open item | enforced (`tools/plan.py check`, in `ci.sh deps`) | `rules/plan.md` |
+| `PLAN.md`'s "What's left" regenerated with each tick; no phase file in `plan/` without an open item; a size for each plan file, 25 lines for an open item, one shape for a phase file (`tools/plan/over.json` only shrinks) | enforced (`tools/plan.py check`, in `ci.sh deps`) | `rules/plan.md` |
 | A backlog count in a plan cites `tools/lint/backlog.py CHECK`, not a number | advice | `rules/plan.md` |
 | Ad-hoc branches | advice (`tools/adhoc.py list` reports disagreement) | `rules/plan.md` |
 | Self-reviews | advice | `rules/plan.md`, `agents/vtr-worker.md` |
@@ -161,7 +161,7 @@ second as a pointer.
 | Closing a phase: when its goal is met; leftovers move word for word; the owner approves each list; "the next phase" is by `PLAN.md`'s order | advice | `tools/plan.py check` (a phase file with no open item) |
 | Exhaustion policy by layer; absorbed exhaustion counted; retry suspends | advice | |
 | Timers: arming cannot fail; armed and disarmed only on the owning executor's core | enforced for `arm()`'s signature and part of the ownership (decision 0093); advice otherwise | `exec::executor::arm` is `void ... noexcept`; `timer_heap` panics on a foreign root |
-| The owner's standing directions (delegation under the M5 goal, ad-hoc decisions, start the next phase, phase 13i's terms, exceptions as an open direction) | advice | home `plan/rules.md`; memory keeps the owner's copy |
+| The owner's standing directions (ad-hoc decisions, start the next phase, phase 13i's terms, exceptions; on memory and limits: `plan/rules-memory.md`) | advice | home `plan/rules.md`; memory keeps the owner's copy |
 | External test evidence 1 to 4 | advice | |
 | Release labels | enforced for the `Status:` line's form | `check_release.py` |
 | `## Files` sections | ratcheted | `check_release.py` (`FILES_PENDING` may only shrink) |

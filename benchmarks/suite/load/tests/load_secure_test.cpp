@@ -236,7 +236,7 @@ load::tally one_second(const papers& server, const load::belief& whom, behaviour
   const load::right_answer hello{.status = 200, .content = "hello"};
   load::part mine;
   mine.to = io::ipv6_endpoint(io::ipv6_address::loopback(), 8443);
-  mine.request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+  mine.page.authority = "localhost";
   mine.right = &hello;
   mine.connections = 4;
   how.who = &server.who;

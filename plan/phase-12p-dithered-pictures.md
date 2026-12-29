@@ -235,14 +235,16 @@ Tests that must exist, beyond the usual gates:
 - a picture 1 pixel wide, a palette of 1 color, a palette with a color twice, no pixels;
 - the same bytes from every compiler, and no random numbers without a seed.
 
-## Not in this phase
+## Notes
+
+### Not in this phase
 
 Ordered and blue-noise dithering; animation (error diffusion flickers between frames);
 partial transparency; PNG and GIF writing (`compress` in 12d comes first); more than one
 core (each pixel waits for its neighbor); tone mapping of HDR sources, which are clipped
 or gamut-mapped as any other.
 
-## Sources
+### Sources
 
 Read in full or in the parts used, unless noted. Figures are the authors' own; nothing was
 measured here.

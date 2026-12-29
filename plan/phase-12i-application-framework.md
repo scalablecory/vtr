@@ -5,26 +5,24 @@
 
 Added on 2026-12-23 from `plan/adhoc/app-host-proposal.md`, which the owner asked for
 that day ("the proposal should turn the framework from a toy into something properly
-usable"). The owner placed it (2026-12-23) by choosing "All right after M5" among four
-options: B1 and A1 in M6 with the rest after M7 (the proposal's recommendation), the same
-as a milestone named M7b, everything in M18, or everything as one milestone after M5,
-before M6's performance work, which then measures the final shape. This phase is that
-milestone, M5b.
+usable"). It comes after the performance loop and the virtual machines, as M9 (the owner's
+request of 2026-12-28; until then it was the milestone right after M5, M5b).
 
 The design, the reasons and the alternatives are in the proposal; each item below names
-its section. Claude's reading: nothing here touches the web hosts until M5 is declared
-(the proposal's "Placement", since M5 has open items there); the Windows host's sub-items
-that need no web host are in phase 13g and may start before.
+its section. The state in which the last session left it is in
+[the handover](briefs/linux-lead-handover.md).
 
 **Reached when** the collector (item 1) builds from one source as a Linux process, a UEFI
-image and a twin, and as a Windows program once 13g's Windows web host exists; its tests
+image and a twin, and as a Windows program once phase 22's Windows web host exists; its tests
 cover each need B1 and B2 claim, each with a failure case; it includes no host header and
 has no `#if` for a host; and a person or a fresh session follows the guide (item 8) from
 an empty directory to a running service with authentication and a background job, using
 only the documentation, with what stopped them fixed (the proposal, "How it would be
 accepted").
 
-## Items, in the proposal's order ("Order")
+## Items
+
+In the proposal's order ("Order").
 
 - [x] 1. The collector's source, in examples/collector/, written as a specification, as
       its author would want to write it ("The second application"): readings POSTed as
@@ -175,7 +173,7 @@ its order is recorded in 12d.
           that decision record for an HTTP/2 server peer (nghttp2's `nghttpd`), then the
           handle API as a batch of its own.
 
-## The router's trie over the path's characters (the owner, 2026-12-25)
+### The router's trie over the path's characters (the owner, 2026-12-25)
 
 - [x] "ask a sub-agent to look at optimizing the trie implementation. i think it should
       treat it more as a string than a URL that it needs to split by path. i want it to be
@@ -204,7 +202,7 @@ its order is recorded in 12d.
   - [ ] `web_match_tables_test` checks for each escaped path that it is answered as its
         decoded form is, which needs no reference (the matcher's self-review).
 
-## From the whole-repository review (placed by the lead, 2026-12-23)
+### From the whole-repository review (placed by the lead, 2026-12-23)
 
 Each waits until the items above have settled the file it changes.
 

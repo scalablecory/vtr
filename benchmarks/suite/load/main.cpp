@@ -1,4 +1,6 @@
 // load ADDRESS [options]: how many requests a second a web server answers, and how long they take.
+#include "http1.hpp"
+#include "http2.hpp"
 #include "options.hpp"
 #include "probe.hpp"
 #include "report.hpp"
@@ -46,17 +48,23 @@ task<time::instant> everybody_ready(Net& net, start_line& line) {
   co_return time::instant{line.start.load()};
 }
 
-template <class Net>
+template <class Wire, class Net>
 task<load::tally> one_part(Net& net, const load::part& mine, start_line& line) {
-  load::worker<Net> work(net, mine);
+  load::worker<Net, Wire> work(net, mine);
   auto ready = [&] { return everybody_ready(net, line); };
   co_return co_await work.run(ready);
 }
-template <class Net>
-task<load::tally> one_secure_part(Net& net, const load::part& mine, std::string_view host,
-                                  const load::belief& whom, start_line& line) {
-  load::secure_network<Net> safe(net, host, whom);
-  co_return co_await one_part(safe, mine, line);
+template <class Wire, class Net>
+task<load::tally> one_secure_part(Net& net, const load::part& mine, const load::belief& whom,
+                                  start_line& line) {
+  load::secure_network<Net> safe(net, mine.page.host, whom, Wire::speaks);
+  co_return co_await one_part<Wire>(safe, mine, line);
+}
+template <class Wire, class Net>
+task<load::tally> part_by(Net& net, const load::part& mine, const load::belief& whom,
+                          start_line& line) {
+  return mine.page.secure ? one_secure_part<Wire>(net, mine, whom, line)
+                          : one_part<Wire>(net, mine, line);
 }
 
 // The server that is measured, and what measures it.
@@ -107,7 +115,7 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed) 
     load::part& mine = parts[i];
     mine.to = server.at;
     mine.addresses = what.addresses;
-    mine.request = what.to.request();
+    mine.page = what.to;
     mine.right = &server.right;
     mine.connections = what.connections / threads + (i < what.connections % threads ? 1 : 0);
     mine.at_once = what.at_once;
@@ -124,8 +132,9 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed) 
         load::wake_on_time();
         try {
           seen[i] = net::run([&](auto& net) {
-            return what.to.secure ? one_secure_part(net, parts[i], what.to.host, on.whom, line)
-                                  : one_part(net, parts[i], line);
+            return what.speaks == load::protocol::http2
+                       ? part_by<load::http2>(net, parts[i], on.whom, line)
+                       : part_by<load::http1>(net, parts[i], on.whom, line);
           });
         } catch (...) {
           failed[i] = std::current_exception();
@@ -439,9 +448,7 @@ int measure(const load::options& what) {
   }
   if (!has_addresses(what, server->at))
     return 1;
-  if (server->right.status >= 300)
-    say("The server answers with status " + std::to_string(server->right.status) +
-        ". Is it the right page?\n");
+  say(load::odd_status(server->right.status));
   bench on{
       .server = *server, .whom = *std::move(whom), .process = std::nullopt, .threads = threads};
   auto process = what.server_pid.empty() ? load::server_process::behind(server->at)
