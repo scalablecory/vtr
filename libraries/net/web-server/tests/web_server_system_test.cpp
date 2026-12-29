@@ -1,8 +1,11 @@
 // web::serve on this system's sockets, with web::client as its client. On 127.0.0.1, at a port
 // that is free.
+#include <algorithm>
 #include <array>
 #include <barrier>
 #include <cstddef>
+#include <cstdio>
+#include <ctime>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -164,6 +167,86 @@ TEST_CASE("web server: servers in threads that start at once with one file have 
   CHECK(files == std::set<std::string>{"house.key"});
 #endif
   std::filesystem::remove_all(directory);
+}
+
+namespace {
+
+// This system's network, which does not say what the processor has.
+struct mute_network : system_network {
+  void crypto_features() const = delete;
+};
+template <class Network>
+concept says_processor = requires(Network& net) { net.crypto_features(); };
+
+// What a server that sends much at once encrypts.
+std::string_view much(counter& seen) {
+  static const std::string all(4U << 20U, 'x');
+  ++seen.asked;
+  return all;
+}
+struct much_api : web::routes<web::get<"/", much>> {};
+
+template <class Network>
+task<void> ask_much(Network& net, std::string path, const std::string& address,
+                    io::cancel_source& stop) {
+  const std::string known = certificate_in(path);
+  web::client web(net, {.exactly = std::as_bytes(std::span(known))});
+  auto answer = co_await web.get(address);
+  std::size_t bytes = 0;
+  while (const auto part = co_await answer.read())
+    bytes += part->size();
+  CHECK_EQ(bytes, std::size_t{4} << 20U);
+  stop.request_cancel();
+}
+template <class Network>
+task<void> serve_much(Network& net, std::string path, std::vector<std::string>& told) {
+  counter seen;
+  std::string address;
+  io::cancel_source stop;
+  const auto hears = [&](std::string_view line) noexcept {
+    told.emplace_back(line);
+    if (line.starts_with("serving on "))
+      address = line.substr(11);
+  };
+  co_await when_all(web::serve<much_api>(net, seen, web::port{0}, web::tells{hears}, stop.token(),
+                                         web::https{.credentials = web::kept_in(path)}),
+                    ask_much(net, path, address, stop));
+}
+
+// The CPU time in ms of a server over https and its client for one large answer, and what the
+// server told.
+template <class Network>
+double large_answer_ms(const std::string& key, std::vector<std::string>& told) {
+  Network net;
+  const std::clock_t began = std::clock();
+  net::run(net, [&](auto& on) { return serve_much(on, key, told); });
+  return static_cast<double>(std::clock() - began) * 1000 / CLOCKS_PER_SEC;
+}
+
+} // namespace
+
+TEST_CASE("web server: https uses the processor's instructions, or says that it cannot") {
+  CHECK(says_processor<system_network>);
+  CHECK(!says_processor<mute_network>);
+  if (!system_network::crypto_features().aes)
+    SKIP("this processor has no instructions for AES");
+  const auto directory = std::filesystem::temp_directory_path() /
+                         ("vtr-web-server-" + std::to_string(std::random_device{}()));
+  std::filesystem::create_directory(directory);
+  const std::string key = (directory / "house.key").string();
+  double with = 1e9, without = 1e9; // the best of three, taken in turns
+  for (int round = 0; round < 3; ++round) {
+    std::vector<std::string> said, said_mute;
+    with = std::min(with, large_answer_ms<system_network>(key, said));
+    without = std::min(without, large_answer_ms<mute_network>(key, said_mute));
+    const auto slow = [](const std::string& line) { return line.contains("times slower"); };
+    CHECK_EQ(std::ranges::count_if(said, slow), 0);
+    CHECK_EQ(std::ranges::count_if(said_mute, slow), 1);
+  }
+  std::filesystem::remove_all(directory);
+  // The client takes as long as the server where both run portable code.
+  std::printf("%.1f ms with the instructions, %.1f ms without\n", with, without);
+  CHECK(with < without * 3 / 4);
 }
 
 TEST_CASE("web server: it serves on this system's sockets, and ends") {

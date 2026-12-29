@@ -20,6 +20,10 @@
 // The port speaks https alone: TLS 1.3, and HTTP/1.1 in it. Who asks it over plain HTTP, as a
 // browser does when `https://` is left out, is told so in a line.
 //
+// It encrypts with the processor's instructions, which the network names (`crypto_features`, as
+// the networks of Linux and Windows have it). On one that has no such function it runs portable
+// code, far slower, and says so when it starts.
+//
 // Memory: 64 KiB of pages for each connection beside what plain HTTP takes, from its first byte
 // to its last.
 #pragma once
@@ -38,6 +42,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/crypto/bytes.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
@@ -87,6 +92,11 @@ struct no_time {
 };
 
 inline constexpr std::string_view secure_protocols[] = {"http/1.1"};
+
+// For whoever made the network, on one without `crypto_features`.
+inline constexpr std::string_view slow_line =
+    "https is some thirty times slower than it could be: this network has no crypto_features(), "
+    "which says what the processor has for it";
 
 // The transport under TLS, which knows a client that speaks plain HTTP by its first byte: a
 // letter, where a TLS record begins with 0x16. TLS hears then that the client has gone, sends
@@ -142,12 +152,14 @@ class secure_line {
 public:
   using state_type = tls::stream_state<server_type, first_look<Below>>;
 
-  secure_line(crypto::hmac_drbg& chance, const own_identity& who, Below below) noexcept
+  secure_line(crypto::hmac_drbg& chance, const own_identity& who, crypto::cpu_features cpu,
+              Below below) noexcept
       : server_({.random = chance,
                  .clock = tls::clock_ref(clock_),
                  .certificates = who.chain(),
                  .key = who.key(),
-                 .alpn = secure_protocols},
+                 .alpn = secure_protocols,
+                 .cpu = cpu},
                 messages_),
         state_(server_, first_look<Below>(std::move(below), no_tls_),
                {.in = in_, .out = out_, .plain = plain_}) {}
@@ -236,6 +248,10 @@ public:
     }
     tell(certificate_line(who_.certificate()).view());
     tell(compare_line(who_.certificate()).view());
+    if constexpr (requires { net.crypto_features(); })
+      cpu_ = net.crypto_features();
+    else
+      tell(slow_line);
     co_return;
   }
 
@@ -248,7 +264,7 @@ public:
     void* const room = alloc::pages::allocate(sizeof(line_type), alignof(line_type));
     if (room == nullptr)
       raise<out_of_space>(errc::no_buffer_space);
-    return line_owner<Stream>(::new (room) line_type(*chance_, who_, std::move(below)));
+    return line_owner<Stream>(::new (room) line_type(*chance_, who_, cpu_, std::move(below)));
   }
 
 private:
@@ -272,6 +288,7 @@ private:
   const Kept& kept_;
   std::optional<crypto::hmac_drbg> chance_; // of all connections
   own_identity who_;
+  crypto::cpu_features cpu_; // none until `begin` asks the network
 };
 
 } // namespace detail
