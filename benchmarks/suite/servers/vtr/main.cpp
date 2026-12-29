@@ -1,6 +1,8 @@
 // The shop of benchmarks/suite/contract.md on vtr, on every core that it is started with:
 //   shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211
+#include <algorithm>
 #include <charconv>
+#include <cstdint>
 #include <optional>
 #include <print>
 #include <span>
@@ -16,9 +18,10 @@ constexpr std::string_view usage =
     "     [--connections COUNT]     to PostgreSQL at most (100)\n"
     "     [--listen-tls ADDRESS:PORT --certificate FILE --key FILE]     PEM files";
 
-// Nothing when the words are not of this usage.
-std::optional<shop::options> read(std::span<char* const> words) {
+// Nothing when the words are not of this usage. Each of the `cores` needs a connection.
+std::optional<shop::options> read(std::span<char* const> words, std::uint32_t cores) {
   shop::options out;
+  out.servers.connections = std::max(out.servers.connections, cores);
   for (; words.size() >= 2; words = words.subspan(2)) {
     const std::string_view name = words[0], value = words[1];
     if (name == "--listen") {
@@ -36,7 +39,8 @@ std::optional<shop::options> read(std::span<char* const> words) {
     } else if (name == "--connections") {
       const auto [end, wrong] =
           std::from_chars(value.data(), value.data() + value.size(), out.servers.connections);
-      if (wrong != std::errc{} || end != value.data() + value.size())
+      if (wrong != std::errc{} || end != value.data() + value.size() ||
+          out.servers.connections == 0)
         return {};
     } else {
       return {};
@@ -52,9 +56,17 @@ std::optional<shop::options> read(std::span<char* const> words) {
 } // namespace
 
 int main(int argc, char** argv) try {
-  const auto asked = read(std::span(argv, static_cast<std::size_t>(argc)).subspan(1));
+  const auto cores = static_cast<std::uint32_t>(vtr::net::usable_cores());
+  const auto asked = read(std::span(argv, static_cast<std::size_t>(argc)).subspan(1), cores);
   if (!asked) {
     std::println(stderr, "{}", usage);
+    return 2;
+  }
+  if (const auto most = asked->servers.connections; most < cores) {
+    std::println(stderr,
+                 "shop: --connections {} is fewer than its {} processors: give at least {}, or "
+                 "start it with fewer, as in: taskset -c 0-{} shop ...",
+                 most, cores, cores, most - 1);
     return 2;
   }
   shop::post_office others;

@@ -518,10 +518,19 @@ task<void> counts_all_cores(scene& at) {
     CHECK_EQ(number_in(all, memcached_open), at.device + 1);
     CHECK(number_in(all, postgres_open) >= at.device + 1);
   }
+  // So many statements at once that each core opens all that it may.
+  const auto looks = [&](std::size_t i) -> task<void> {
+    at.device = i % 3; // read as the question is asked, before another can change it
+    CHECK((co_await at.get("/products/1")).starts_with("200 "));
+  };
+  co_await exec::with_scope([&](exec::open_scope& scope) {
+    for (std::size_t i = 0; i < 60; ++i)
+      scope.start(looks(i));
+  });
   at.device = 0;
   const std::string first = co_await at.get("/counters");
   CHECK_EQ(number_in(first, memcached_open), 3u);
-  CHECK(number_in(first, postgres_open) <= 4u); // the shop's, not each core's
+  CHECK_EQ(number_in(first, postgres_open), 4u); // the shop's, not each core's
   for (at.device = 1; at.device < 3; ++at.device)
     CHECK_EQ(co_await at.get("/counters"), first);
 
@@ -558,7 +567,41 @@ task<void> hears_nothing_of_a_core(scene& at) {
     CHECK(took >= 1_s);
     CHECK(took < 1100_ms);
   }
+
+  // Many at once do not wait for one another.
+  int busy = 0;
+  const auto one = [&]() -> task<void> {
+    busy += co_await at.get("/counters") == R"(503 {"error":"busy"})" ? 1 : 0;
+  };
+  const time::instant begun = at.net.loop().now();
+  co_await exec::with_scope([&](exec::open_scope& scope) {
+    for (int i = 0; i < 20; ++i)
+      scope.start(one());
+  });
+  CHECK_EQ(busy, 20);
+  CHECK(at.net.loop().now() - begun < 1100_ms);
 }
+
+// The day ends a tenth of a second after somebody asked for the counters.
+task<void> goes_home_early(scene& at, std::optional<time::duration>& waited) {
+  REQUIRE(at.net.loop().spawn([](scene& in, std::optional<time::duration>& took) -> task<void> {
+    const time::instant begun = in.net.loop().now();
+    CHECK_EQ(co_await in.get("/counters"), R"(503 {"error":"busy"})");
+    took = in.net.loop().now() - begun;
+  }(at, waited)));
+  (void)co_await at.net.loop().sleep_for(100_ms);
+}
+
+// The first core is the shop, and the others have a box out of which they take nothing.
+const auto one_serves = [](auto& net, auto& with, auto& others, const auto& asked) -> task<void> {
+  if (net.core().first()) {
+    co_await shop::serve(net, with, others, asked);
+    co_return;
+  }
+  shop::letter_box unread(net);
+  others.with([&](auto& boxes) { boxes.emplace(net.core().index(), unread.make_sender()); });
+  (void)co_await net.ctrl_c();
+};
 
 // Of the second core, which answers the first question together with the second one, and with
 // numbers that nobody should see.
@@ -640,16 +683,15 @@ TEST_CASE("shop: a core that has not begun is missed, and no sum is given withou
 }
 TEST_CASE("shop: so is one that does not answer, for a second") {
   data has;
-  with_shop(has, hears_nothing_of_a_core, {.cores = 2},
-            [](auto& net, auto& with, auto& others, const auto& asked) -> task<void> {
-              if (net.core().first()) {
-                co_await shop::serve(net, with, others, asked);
-                co_return;
-              }
-              shop::letter_box unread(net);
-              others.with([&](auto& boxes) { boxes.emplace(1, unread.make_sender()); });
-              (void)co_await net.ctrl_c();
-            });
+  with_shop(has, hears_nothing_of_a_core, {.cores = 2}, one_serves);
+}
+TEST_CASE("shop: a stop does not wait for a core that does not answer") {
+  data has;
+  std::optional<time::duration> waited;
+  with_shop(has, [&](scene& at) { return goes_home_early(at, waited); }, {.cores = 2}, one_serves);
+  REQUIRE(waited.has_value());
+  CHECK(*waited >= 100_ms);
+  CHECK(*waited < 200_ms);
 }
 TEST_CASE("shop: an answer that comes too late is not taken for one to the next question") {
   data has;

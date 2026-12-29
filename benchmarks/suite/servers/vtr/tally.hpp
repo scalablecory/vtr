@@ -39,8 +39,9 @@ class tally {
 public:
   // `network` is that of net::run_on_every_core.
   explicit tally(auto& network)
-      : box_(network), loop_(&network.loop()), core_(network.core().index()),
-        cores_(network.core().count()), one_by_one_(network.loop()), complete_(network.loop()) {}
+      : box_(network), loop_(&network.loop()), ending_(network.core().stop()),
+        core_(network.core().index()), cores_(network.core().count()), one_by_one_(network.loop()),
+        complete_(network.loop()) {}
 
   // Answers the other cores, with what `counted` says of this one, until `stop`.
   task<void> answer(post_office& others, auto counted, io::cancel_token stop) {
@@ -54,8 +55,20 @@ public:
   }
 
   // The sum of all cores, `mine` among them. Throws: io_failure (timed_out) when one does not
-  // answer, since a sum without it would look like the right one.
+  // answer for a second, or before the program ends: a sum without it would look like the right
+  // one.
   task<counters> of_all(post_office& others, counters mine) {
+    const auto sum = co_await io::within(
+        *loop_, 1_s, ending_, [&](io::cancel_token end) { return ask(others, mine, end); });
+    if (!sum)
+      raise<io_failure>(errc::timed_out);
+    co_return *sum;
+  }
+
+private:
+  // Nothing when `end` comes first, also while others ask.
+  task<std::optional<counters>> ask(post_office& others, counters mine, io::cancel_token end) {
+    // Whoever has it began earlier, and gives it back before this one's own second is over.
     const auto turn = co_await one_by_one_.lock();
     ++question_;
     sum_ = mine;
@@ -65,15 +78,12 @@ public:
       if (core != core_)
         send(others, core, {core_, question_, {}});
     if (missing_ != 0) {
-      const auto came = co_await io::within(
-          *loop_, 1_s, [&](io::cancel_token stop) { return complete_.wait(stop); });
+      const auto came = co_await complete_.wait(end);
       if (!came)
-        raise<io_failure>(errc::timed_out);
+        co_return std::nullopt;
     }
     co_return sum_;
   }
-
-private:
   // Nothing comes of it when that core has not begun or has ended, or its box is full: then the
   // one that asks waits for its answer in vain.
   static void send(post_office& others, std::size_t to, const letter& text) {
@@ -91,6 +101,7 @@ private:
 
   letter_box box_;
   exec::executor* loop_;
+  io::cancel_token ending_; // of the program
   std::size_t core_, cores_;
   sync::mutex one_by_one_; // who asks at this core, for all below
   std::uint64_t question_ = 0;
