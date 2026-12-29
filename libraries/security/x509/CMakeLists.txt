@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # No crypto dependency: signatures are checked through a caller's verifier (decision 0045).
 vtr_library(NAME x509 KIND portable DEPS core SOURCES src/der.cpp src/der_writer.cpp
   src/certificate.cpp src/distrust_list.cpp src/hostname.cpp src/issue.cpp src/path.cpp
-  src/pem.cpp)
+  src/pem.cpp src/pem_chain.cpp src/private_key.cpp)
 
 # The tests verify real signatures with the project's verifier (x509-crypto, on
 # vtr::crypto; only the tests depend on it) and cross-check each with OpenSSL's libcrypto
@@ -21,7 +21,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     find_library(VTR_X509_LIBCRYPTO NAMES libcrypto.so.3 crypto)
   endif()
 endif()
-foreach(t der der_writer certificate hostname issue path pem limbo distrust)
+foreach(t der der_writer certificate hostname issue path pem private_key limbo distrust)
   # The newer files carry the component's prefix (check_release's test-files rule); the
   # older ones are held by its ratchet until renamed.
   set(source tests/x509_${t}_test.cpp)
@@ -64,6 +64,8 @@ vtr_fuzz(NAME x509_write_fuzz SOURCES fuzz/write_fuzz.cpp DEPS x509
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/write)
 vtr_fuzz(NAME x509_pem_fuzz SOURCES fuzz/pem_fuzz.cpp DEPS x509
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/pem)
+vtr_fuzz(NAME x509_private_key_fuzz SOURCES fuzz/private_key_fuzz.cpp DEPS x509
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/private_key)
 vtr_fuzz(NAME x509_distrust_fuzz SOURCES fuzz/distrust_fuzz.cpp DEPS x509
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/distrust)
 vtr_benchmark(NAME x509_bench SOURCES benchmarks/x509_bench.cpp DEPS x509)

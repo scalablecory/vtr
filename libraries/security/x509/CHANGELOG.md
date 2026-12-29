@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `read_p256_key` (`private_key.hpp`), the private key of a server from PEM, as
+  PKCS #8 or SEC 1, with a line and a sentence for every other text; and `read_pem_chain`
+  (`pem_chain.hpp`), `read_pem` without a heap. Both are fuzzed by
+  `x509_private_key_fuzz`. `pem_error` is in a header of its own, which `pem.hpp`
+  includes, and there without a hosted standard library too.
+Usage guide unchanged: a program has both through `web::from_files`, which `web-server`'s
+guide shows.
 - New: `issue_for_names`, `issue` for a server that has several host names.
 Usage guide unchanged: its device has one name.
 - The example `x509_device` keeps its key and its certificate in one file, with `secrets`,

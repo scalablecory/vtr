@@ -3,6 +3,7 @@
 // everybody has them.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -11,6 +12,7 @@
 #include <vector>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/net/testing/made_up_chance.hpp>
+#include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/x509/der.hpp>
 
 namespace vtr::net::testing {
@@ -30,14 +32,20 @@ public:
   [[nodiscard]] std::vector<std::byte> issue(std::string_view host, x509::der::seconds from,
                                              x509::der::seconds to);
   [[nodiscard]] const signer& server_key() const noexcept { return server_key_; }
+  // The same as files, in PEM: the certificate and behind it the authority's own, and the key.
+  [[nodiscard]] certificate_files files_for(std::string_view host, x509::der::seconds from,
+                                            x509::der::seconds to);
 
 private:
-  signer new_key();
+  using secret = std::array<std::byte, 32>;
+  secret new_key();
   std::vector<std::byte> sign(std::span<const std::byte> tbs);
 
   made_up_chance chance_;
   std::string name_;
-  signer key_, server_key_;
+  signer key_;
+  secret server_secret_;
+  signer server_key_;
   std::vector<std::byte> root_;
 };
 

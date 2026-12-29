@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased, phase 10)
 
+- New: `server_credentials` (`server_credentials.hpp`), a server's certificates and key
+  from its two PEM files, refused with a line and a sentence when they do not belong
+  together, are of a kind that TLS cannot serve with, or have ended.
+Usage guide unchanged but for a line: a program has it through `web::from_files`, which
+`web-server`'s guide shows.
 - The example `x509_crypto_document` says that it cannot read a directory, and fails when
   its answer cannot be written.
 - New (decision 0242): `verify_chain_for` (`chain.hpp`), whether certificates are good for a

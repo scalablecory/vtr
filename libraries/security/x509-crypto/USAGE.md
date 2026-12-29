@@ -23,7 +23,9 @@ have used this library so far.
 It also makes the certificate of a device that no authority signs for, such as
 `heating.local`: [`x509`'s
 guide](../x509/USAGE.md#a-certificate-of-its-own-for-a-device) shows one that keeps it
-over a restart.
+over a restart. And it reads the two files that an authority gives a server, and says when
+they do not belong together (`server_credentials`): a web server has that as
+[`web::from_files`](../../net/web-server/USAGE.md#serve-strangers-with-a-certificate-that-they-believe).
 
 ## A first program
 

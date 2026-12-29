@@ -26,6 +26,9 @@ Each header opens with its contract; `## Files` says which holds what. The entry
 - `vtr/x509/pem.hpp`: `read_pem`, the certificates of a PEM text in a `certificate_list`
   that owns them, or a `pem_error` with the line and a sentence. `x509-linux` and
   `x509-windows` have `system_anchors()`, which gives the system's list in the same type.
+- `vtr/x509/pem_chain.hpp` and `vtr/x509/private_key.hpp`: `read_pem_chain` and
+  `read_p256_key`, what a server has in its two files, into room of the caller's.
+  `x509_crypto::server_credentials` reads both, and asks whether they belong together.
 - `vtr/x509/system_trust.hpp`: `system_trust`, what else a system knows and a list can
   carry: whom it distrusts, and an authority that the list lacks. `verify_chain` heeds the
   first through a verifier that has `distrusts` (`heeding_verifier`).
@@ -53,7 +56,7 @@ Examples: `examples/x509_first.cpp` (the names and dates of a certificate file),
 The verifier on `vtr::crypto` is the separate library `x509-crypto`
 (`x509_crypto::verifier`), so x509 links no crypto.
 
-Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation); PEM files, fuzzed by `x509_pem_fuzz`; a system's list of distrusted certificates (PKCS #7), fuzzed by `x509_distrust_fuzz`; `x509_write_fuzz` writes fuzzed profiles with `issue` and parses them back, every field equal
+Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation); PEM files, fuzzed by `x509_pem_fuzz`, and a server's own, fuzzed by `x509_private_key_fuzz`; a system's list of distrusted certificates (PKCS #7), fuzzed by `x509_distrust_fuzz`; `x509_write_fuzz` writes fuzzed profiles with `issue` and parses them back, every field equal
 Footprint gate: `x509_footprint`
 
 ## Files
@@ -63,7 +66,12 @@ Footprint gate: `x509_footprint`
 - `include/vtr/x509/certificate.hpp`: `certificate`, `parse` and `parse_trust_anchor`, the
   signature and key algorithms, `general_name` and the `signature_verifier` concept.
 - `include/vtr/x509/pem.hpp`: `certificate_list`, `read_pem`, `read_pem_bundle` for a
-  system's list, `pem_error` and its sentences.
+  system's list.
+- `include/vtr/x509/pem_chain.hpp`: `read_pem_chain`, for a machine without a heap.
+- `include/vtr/x509/pem_error.hpp`: `pem_error` and its sentences.
+- `include/vtr/x509/private_key.hpp`: `read_p256_key`, `key_error` and its sentences.
+- `include/vtr/x509/detail/pem_text.hpp`: lines, base64, and the reader of a text's
+  certificates, for these.
 - `include/vtr/x509/anchors_error.hpp`: `anchors_error`, what `system_anchors` of
   `x509-linux` and `x509-windows` throws.
 - `include/vtr/x509/system_trust.hpp`: `system_trust`, its owner in a `certificate_list`,
@@ -89,7 +97,9 @@ Footprint gate: `x509_footprint`
 - `src/path.cpp`: name comparison (RFC 4518 preparation), name constraints and chain
   search.
 - `src/hostname.cpp`: DNS name validity and matching, IP literal parsing.
-- `src/pem.cpp`: the blocks of a PEM text, base64, and the list.
+- `src/pem.cpp`: the list, and its reading from a PEM text.
+- `src/pem_chain.cpp`: the same into a caller's room, and the sentences of `pem_error`.
+- `src/private_key.cpp`: the two forms of a private key.
 - `src/distrust_list.cpp`: the parser of `distrust_list`, and the search in it.
 
 ## Ownership, cancellation, allocation
@@ -118,7 +128,8 @@ in front: no second buffer.
 The reader, the parser and path validation return `x509::error` values (a peer sends
 them; E9 of decision 0096's conversion has not reached x509). `read_pem` returns a
 `pem_error`, since the file is somebody's input, and nothing of a text in which one
-certificate is damaged; it throws `std::bad_alloc` only. The writer and `issue`
+certificate is damaged; it throws `std::bad_alloc` only. `read_pem_chain` returns the
+same and `read_p256_key` a `key_error`; they throw nothing. The writer and `issue`
 throw (decision 0096), each a failure of the caller's own input:
 
 - `der::writer`: `vtr::out_of_space` (`errc::no_space`) for a write past the buffer, or
@@ -246,9 +257,10 @@ critical); revocation; RFC 4518 name comparison beyond ASCII values, and in chai
 at all; name constraints on rfc822Name, URI, otherName and the other GeneralName types
 (see the profile); client identities by email; RSASSA-PSS public keys (id-RSASSA-PSS
 SubjectPublicKeyInfo), compressed EC points, explicit curves, P-521, DSA, SHA-1 and MD5
-signatures; the public suffix list; the subject common name as a host name; PEM without a
-hosted standard library, and PEM blocks other than CERTIFICATE (keys and requests are
-passed over, or named in the error); BER, high tag numbers, version 2 certificates.
+signatures; the public suffix list; the subject common name as a host name; a
+`certificate_list` without a hosted standard library; PEM blocks other than certificates
+and private keys (they are passed over, or named in the error); private keys that are not
+on P-256, or locked with a password; BER, high tag numbers, version 2 certificates.
 
 ## Verification
 
@@ -263,9 +275,13 @@ passed over, or named in the error); BER, high tag numbers, version 2 certificat
 - Other implementations' tests (`research/protocols/compliance/surveys/x509.md`), each
   covered by a test of ours or out of scope by decision; the RFC 5280 matrix is
   `research/protocols/compliance/rfc5280.md`.
-- `x509_pem_test` (16 cases): files as people have them, each refusal with its line, the
+- `x509_pem_test` (18 cases): files as people have them, each refusal with its line, the
   limits, and `dns_names()`; `x509_pem_fuzz` reads any text, and writes DER as PEM and
   reads it back.
+- `x509_private_key_test` (10 cases): both forms of a private key, whatever else may be
+  given in its place, every key cut short, and that nothing of one stays on the stack.
+  `x509_private_key_fuzz` reads any text as a key and as a chain, which is compared with
+  what `read_pem` says.
 - `x509_distrust_test` (12 cases): lists of our own making with hashes of each length,
   each way to be damaged or of an unknown kind; paths with a distrusted certificate at
   each place; authorities with a date, at its second and one after; `check_leaf`.

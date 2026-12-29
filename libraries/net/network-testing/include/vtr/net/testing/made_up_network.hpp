@@ -68,6 +68,12 @@ struct made_up_file {
   std::string mend = {};
 };
 
+// The two files of a server's certificate, in PEM, as an authority's client writes them.
+struct certificate_files {
+  std::string chain; // the server's certificate, then the authority's
+  std::string key;
+};
+
 // The time of day. It moves with the network's time.
 class made_up_time {
 public:
@@ -190,6 +196,10 @@ public:
   [[nodiscard]] const std::vector<std::string>& told() const noexcept;
   // The files with secrets on this machine, by their paths, for the test to read and to change.
   [[nodiscard]] std::map<std::string, made_up_file, std::less<>>& files() noexcept;
+  // What this network's authority gives a server of the program's own for `host`, a DNS name or
+  // an address: web::from_pem takes both, and web::from_files once they are in `files`. The
+  // certificate is good for so many days from now, and 90 in all.
+  [[nodiscard]] certificate_files certificate_for(std::string_view host, int days_left = 90);
   // From now on others can read and change each file that is written, as on a stick, which has
   // no rights.
   void disk_without_rights() noexcept;
