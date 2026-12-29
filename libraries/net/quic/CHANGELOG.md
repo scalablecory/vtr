@@ -20,6 +20,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   asked twice for each client.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
+- Fixed: a client whose address or port changes under way (a phone, a NAT) could lose its
+  connection. A server sent nothing at all while the limit of the other address held back a
+  PATH_CHALLENGE there; it closed with NO_VIABLE_PATH when a challenge to the address that
+  the client had come back to was lost; it had no loss timer after falling back to that
+  address; and it refused a client none of whose 1-RTT packets had arrived before the
+  change, until the idle timeout.
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
   datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
   flight lost, the handshake stood until the client's next probe.

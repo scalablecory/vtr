@@ -9,6 +9,8 @@ namespace vtr::quic {
 namespace {
 constexpr std::size_t lvl(level l) noexcept { return static_cast<std::size_t>(l); }
 constexpr std::uint64_t none = ~std::uint64_t{0};
+// With less than this left of the anti-amplification limit nothing is sent.
+constexpr std::size_t least_datagram = 64;
 // How long credit for streams waits for a packet that the peer acknowledges anyway.
 constexpr duration credit_rides_after = time::seconds(1);
 } // namespace
@@ -170,8 +172,11 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
   bool probe = false;
   if (state_ != conn_state::closing) {
     const std::size_t other = 1 - active_;
+    // Not while its anti-amplification limit is used up: what is owed there waits for the
+    // peer's next datagram from there, and this path goes on.
     if (paths_[other].live && can_send_level(level::application) &&
-        (paths_[other].response_pending || paths_[other].challenge_pending)) {
+        (paths_[other].response_pending || paths_[other].challenge_pending) &&
+        amp_budget(other) >= least_datagram) {
       p = other;
       probe = true;
     }
@@ -193,7 +198,7 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
   const std::uint64_t budget = amp_budget(p);
   if (budget < limit)
     limit = static_cast<std::size_t>(budget);
-  if (limit < 64) {
+  if (limit < least_datagram) {
     ++stats_.amplification_blocked;
     return d;
   }
@@ -846,7 +851,7 @@ void connection::set_loss_timer(instant now) noexcept {
     loss_timer_ = t;
     return;
   }
-  if (role_ == role::server && amp_budget(active_) < 64) {
+  if (role_ == role::server && amp_budget(active_) < least_datagram) {
     loss_timer_ = instant::max(); // nothing could be sent (RFC 9002 6.2.2.1)
     return;
   }

@@ -393,7 +393,7 @@ private:
     std::array<std::byte, 8> response{};
     std::uint64_t received = 0, sent = 0; // anti-amplification (8.1)
     std::size_t peer_cid = 0;             // index into peer_cids_
-    connection_id dcid;                   // our ID the peer last sent to on this path (1-RTT)
+    connection_id dcid;                   // our ID the peer last sent to on this path
   };
   // A RETIRE_CONNECTION_ID owed (queued) or in flight, kept until acknowledged (5.1.2).
   struct retirement {
@@ -654,8 +654,7 @@ private:
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
   // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated
   // (a new host also resets congestion control and the RTT estimate, 9.4).
-  void maybe_migrate(std::size_t p, std::uint64_t pn, std::span<const std::byte> dcid,
-                     instant now) noexcept;
+  void maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noexcept;
   // Marks path `p` unverified, then challenges it.
   void start_validation(std::size_t p, instant now) noexcept;
   // Owes a PATH_CHALLENGE on path `p` with fresh random data and arms its deadline,

@@ -216,6 +216,7 @@ void connection::on_timeout(instant now) noexcept {
           active_ = other;
           p.live = false;
           migrated_event_ = true;
+          set_loss_timer(now); // none ran while the new path's limit held us back
         } else {
           close_ = close_info{};
           close_.code = static_cast<std::uint64_t>(transport_error::no_viable_path);

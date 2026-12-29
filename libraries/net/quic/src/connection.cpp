@@ -580,11 +580,10 @@ bool connection::process_payload(level at, std::span<const std::byte> payload, c
   }
   restart_idle(now);
   idle_restart_on_send_ = true;
-  if (at == level::application) {
+  if (at != level::initial) // from a Handshake packet too: every 1-RTT one may be lost so far
     paths_[path_index].dcid = connection_id(h.dcid);
-    if (!probing_only)
-      maybe_migrate(path_index, pn, h.dcid, now);
-  }
+  if (at == level::application && !probing_only)
+    maybe_migrate(path_index, pn, now);
   return true;
 }
 
@@ -900,8 +899,7 @@ void connection::on_path_response(const frame& f, instant now) noexcept {
   }
 }
 
-void connection::maybe_migrate(std::size_t p, std::uint64_t pn, std::span<const std::byte> dcid,
-                               instant now) noexcept {
+void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noexcept {
   if (has_nonprobing_ && pn < largest_nonprobing_)
     return; // only the highest-numbered non-probing packet moves us (9.3)
   has_nonprobing_ = true;
@@ -914,7 +912,6 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, std::span<const 
   ++stats_.migrations;
   migrated_event_ = true;
   // The path's connection ID was chosen when it appeared (choose_path_cid, 9.5).
-  (void)dcid;
   if (!paths_[p].verified) {
     if (!same_host) {
       // 9.4: a new host resets congestion control and the RTT estimate.
@@ -927,6 +924,12 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, std::span<const 
     // the old path (a non-probing packet) moves the connection back.
     if (paths_[old].verified)
       challenge(old, now);
+  } else {
+    // Back on a path that was validated: no second validation (9.3 permits it), whose
+    // failure would end a connection that works.
+    paths_[p].challenge_outstanding = false;
+    paths_[p].challenge_pending = false;
+    paths_[p].challenge_deadline = instant::max();
   }
 }
 
