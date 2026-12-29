@@ -555,6 +555,11 @@ class Careless(unittest.TestCase):
             process = subprocess.Popen(['sleep', '60'], start_new_session=True)
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)
+        environment = Path('/proc/%d/environ' % process.pid)
+        for _ in range(200):  # Popen can return before the kernel shows the new program's
+            if environment.read_bytes():
+                break
+            time.sleep(0.05)
         self.assertEqual(careless_trials.left_running('test-%s' % self.root), ['sleep'])
         self.assertEqual(process.wait(timeout=10), -signal.SIGKILL)
         self.assertEqual(careless_trials.left_running('test-%s' % self.root), [])
@@ -764,16 +769,18 @@ class Careless(unittest.TestCase):
         parts = careless.Parts()
         with mock.patch.object(careless, 'in_turn', does), \
                 mock.patch.dict(os.environ, {careless.MARK: 'none-%d' % os.getpid()}):
-            return [(job[0], text) for job, text, _ in careless.in_time(
-                [(n,) for n in names], at_a_time, seconds, parts)]
+            got = []
+            for job, text, _ in careless.in_time([(n,) for n in names], at_a_time, seconds, parts):
+                (self.root / ('came-' + job[0])).touch()
+                got.append((job[0], text))
+            return got
 
     def test_results_come_as_they_are_ready(self):
         def does(job):
             for _ in range(200 if job[0] == 'slow' else 0):
-                if (self.root / 'c').exists():
+                if (self.root / 'came-c').exists():
                     break
                 time.sleep(0.05)
-            (self.root / job[0]).touch()
             return tempfile.gettempdir(), (0, [], set())
         got = self.in_time(does, 'slow', 'a', 'b', 'c')
         self.assertEqual([n for n, _ in got], ['a', 'b', 'c', 'slow'])

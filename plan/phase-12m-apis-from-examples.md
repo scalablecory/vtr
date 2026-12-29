@@ -492,7 +492,9 @@ stack) go together.
       - "Without memory for a frame of its sender the program ends," breaks 2: wanted that
         the connection is closed, as over http (TSM-1).
       - "Several threads: a second server on the same port, in a thread of its own."
-        breaks 4: wanted `web::threads{4}`.
+        breaks 4: wanted `web::threads{4}`. Decision 0285 item 9 (proposed) designs it
+        otherwise, as a function beside `net::run` that starts the program once on each
+        core: phase 12r, batch 7.
       - What its author would miss first for a device at home, in this order (2026-12-26):
         a name in place of an address (0261's G, joined to `serve` in one line); a
         password, since `from_everywhere` lets everybody on the network in; a short way to
