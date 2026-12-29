@@ -97,6 +97,11 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] A QUIC client of ours that only downloads and whose port changes under way can stand
         still until its idle timeout: it has nothing in flight, 21 of 300 at 5 % loss. It
         has to ask (`ping()`) when what it waits for stops coming; HTTP/3's client could.
+  - [ ] A QUIC server follows a client that moves on purpose (a new connection ID each time,
+        as RFC 9000 9.5 has it) three times and no more: it never retires the client's ID
+        of a path that it gave up, so all four are used, and the next move is refused
+        (`stats::migration_refused`; seen on the simulated link). A repair retires that ID
+        when no other path has it (5.1.2), which the client answers with a new one.
   - [ ] A PATH_CHALLENGE that is repeated has the data of the first: RFC 9000 8.2.1 wants
         unpredictable data in every one, and 13.3 a different payload each time. An answer
         to an earlier one must go on counting where the round trip is longer than the PTO.
