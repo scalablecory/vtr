@@ -76,8 +76,13 @@ pub struct Store {
 }
 
 impl Store {
-    /// Fails when PostgreSQL is not there. A quarter of the connections is lent to transactions.
-    pub async fn new(address: SocketAddr, connections: usize) -> Result<Self, Box<dyn Error>> {
+    /// Fails when PostgreSQL is not there. `shared` connections are for single statements, `lent`
+    /// for transactions.
+    pub async fn new(
+        address: SocketAddr,
+        shared: usize,
+        lent: usize,
+    ) -> Result<Self, Box<dyn Error>> {
         let mut config = Config::new();
         config
             .host(address.ip().to_string())
@@ -87,8 +92,7 @@ impl Store {
             .dbname("shop")
             .connect_timeout(CONNECT_PATIENCE);
 
-        let lent = (connections / 4).max(1);
-        let connected = try_join_all((lent..connections).map(|_| connect(&config))).await?;
+        let connected = try_join_all((0..shared).map(|_| connect(&config))).await?;
         let shared = connected
             .into_iter()
             .map(|(shared, connection)| {
@@ -140,8 +144,9 @@ impl Store {
 
     pub async fn account(&self, email: &str) -> Result<Option<Account>, Failure> {
         let on = self.shared()?;
-        let row = on.client.query_opt(&on.customer, &[&email]).await?;
-        Ok(row.map(|row| Account {
+        let row = on.client.query_opt(&on.customer, &[&email]).await;
+        on.answered();
+        Ok(row?.map(|row| Account {
             id: row.get(0),
             name: row.get(1),
             password_line: row.get(2),
@@ -155,16 +160,20 @@ impl Store {
         expires: DateTime<Utc>,
     ) -> Result<(), Failure> {
         let on = self.shared()?;
-        on.client
+        let done = on
+            .client
             .execute(&on.sign_in, &[&token_hash, &customer, &expires])
-            .await?;
+            .await;
+        on.answered();
+        done?;
         Ok(())
     }
 
     pub async fn session(&self, token_hash: &[u8]) -> Result<Option<Session>, Failure> {
         let on = self.shared()?;
-        let row = on.client.query_opt(&on.session, &[&token_hash]).await?;
-        Ok(row.map(|row| Session {
+        let row = on.client.query_opt(&on.session, &[&token_hash]).await;
+        on.answered();
+        Ok(row?.map(|row| Session {
             customer: Customer {
                 id: row.get(0),
                 email: row.get(1),
@@ -176,14 +185,17 @@ impl Store {
 
     pub async fn sign_out(&self, token_hash: &[u8]) -> Result<(), Failure> {
         let on = self.shared()?;
-        on.client.execute(&on.sign_out, &[&token_hash]).await?;
+        let done = on.client.execute(&on.sign_out, &[&token_hash]).await;
+        on.answered();
+        done?;
         Ok(())
     }
 
     pub async fn products(&self, category: i32, after: i64) -> Result<ProductPage, Failure> {
         let on = self.shared()?;
-        let rows = on.client.query(&on.products, &[&category, &after]).await?;
-        let products: Vec<_> = rows
+        let rows = on.client.query(&on.products, &[&category, &after]).await;
+        on.answered();
+        let products: Vec<_> = rows?
             .iter()
             .map(|row| ProductSummary {
                 id: row.get(0),
@@ -201,8 +213,9 @@ impl Store {
 
     pub async fn product(&self, id: i64) -> Result<Option<Product>, Failure> {
         let on = self.shared()?;
-        let row = on.client.query_opt(&on.product, &[&id]).await?;
-        Ok(row.map(|row| Product {
+        let row = on.client.query_opt(&on.product, &[&id]).await;
+        on.answered();
+        Ok(row?.map(|row| Product {
             id: row.get(0),
             name: row.get(1),
             description: row.get(2),
@@ -213,20 +226,23 @@ impl Store {
 
     pub async fn orders(&self, customer: i64) -> Result<OrderList, Failure> {
         let on = self.shared()?;
-        let rows = on.client.query(&on.orders, &[&customer]).await?;
+        let rows = on.client.query(&on.orders, &[&customer]).await;
+        on.answered();
         let order = |row: &Row| OrderSummary {
             id: row.get(0),
             placed_at: row.get(1),
             total_cents: row.get(2),
         };
         Ok(OrderList {
-            orders: rows.iter().map(order).collect(),
+            orders: rows?.iter().map(order).collect(),
         })
     }
 
     pub async fn order(&self, id: i64, customer: i64) -> Result<Option<Order>, Failure> {
         let on = self.shared()?;
-        let rows = on.client.query(&on.order, &[&id, &customer]).await?;
+        let rows = on.client.query(&on.order, &[&id, &customer]).await;
+        on.answered();
+        let rows = rows?;
         Ok(rows.first().map(|first| Order {
             id: first.get(0),
             placed_at: first.get(1),
@@ -257,59 +273,12 @@ impl Store {
         let (ids, quantities): (Vec<_>, Vec<_>) = wanted.into_iter().unzip();
 
         let lent = self.lend().await?;
-        let (lock, take, place) = try_join!(
-            lent.prepare_cached(LOCK),
-            lent.prepare_cached(TAKE),
-            lent.prepare_cached(PLACE)
-        )?;
-        // What is polled together goes out together, in this order: two round trips for the whole
-        // transaction. The client's own `transaction()` waits for `begin` and for `commit` alone.
-        let on = InTransaction(Some(lent));
-        // Locked in the order of the ids, so that two orders never wait for each other.
-        let to_lock: [Value; 1] = [&ids];
-        let to_take: [Value; 2] = [&ids, &quantities];
-        let ((), _, mut taken) = try_join!(
-            biased;
-            on.batch_execute("begin"),
-            on.query(&lock, &to_lock),
-            on.query(&take, &to_take),
-        )?;
-        if taken.len() < ids.len() {
-            on.batch_execute("rollback").await?;
-            on.ended();
-            return Ok(None);
-        }
-
-        taken.sort_unstable_by_key(|row| row.get::<_, i64>(0));
-        let lines: Vec<_> = taken
-            .iter()
-            .zip(&quantities)
-            .map(|(row, &quantity)| OrderLine {
-                product_id: row.get(0),
-                name: row.get(1),
-                quantity,
-                price_cents: row.get(2),
-            })
-            .collect();
-        let prices: Vec<_> = lines.iter().map(|line| line.price_cents).collect();
-        let total_cents: i64 = lines
-            .iter()
-            .map(|line| i64::from(line.price_cents) * i64::from(line.quantity))
-            .sum();
-        // When the insert fails, the commit behind it rolls back.
-        let to_place: [Value; 5] = [&customer, &total_cents, &ids, &quantities, &prices];
-        let (placed, ()) = try_join!(
-            biased;
-            on.query_one(&place, &to_place),
-            on.batch_execute("commit"),
-        )?;
-        on.ended();
-        Ok(Some(Order {
-            id: placed.get(0),
-            placed_at: placed.get(1),
-            total_cents,
-            lines,
-        }))
+        // A task of its own, which goes on when the request's client has gone. PostgreSQL would
+        // go on with the statement anyway, and closing its connection would let the pool open
+        // another beside it, above the limit.
+        tokio::spawn(transact(lent, customer, ids, quantities))
+            .await
+            .expect("an order does not panic")
     }
 
     /// A connection for one statement, each in turn.
@@ -321,7 +290,7 @@ impl Store {
         if connected.owed.fetch_add(1, Relaxed) > 0 {
             self.behind.fetch_add(1, Relaxed);
         }
-        Ok(InUse(connected))
+        Ok(InUse(Some(connected)))
     }
 
     async fn lend(&self) -> Result<Lent, Failure> {
@@ -338,25 +307,102 @@ impl Store {
     }
 }
 
+/// An order, whose ids are sorted.
+async fn transact(
+    lent: Lent,
+    customer: i64,
+    ids: Vec<i64>,
+    quantities: Vec<i32>,
+) -> Result<Option<Order>, Failure> {
+    let (lock, take, place) = try_join!(
+        lent.prepare_cached(LOCK),
+        lent.prepare_cached(TAKE),
+        lent.prepare_cached(PLACE)
+    )?;
+    // What is polled together goes out together, in this order: two round trips for the whole
+    // transaction. The client's own `transaction()` waits for `begin` and for `commit` alone.
+    let on = InTransaction(Some(lent));
+    // Locked in the order of the ids, so that two orders never wait for each other.
+    let to_lock: [Value; 1] = [&ids];
+    let to_take: [Value; 2] = [&ids, &quantities];
+    let ((), _, mut taken) = try_join!(
+        biased;
+        on.batch_execute("begin"),
+        on.query(&lock, &to_lock),
+        on.query(&take, &to_take),
+    )?;
+    if taken.len() < ids.len() {
+        on.batch_execute("rollback").await?;
+        on.ended();
+        return Ok(None);
+    }
+
+    taken.sort_unstable_by_key(|row| row.get::<_, i64>(0));
+    let lines: Vec<_> = taken
+        .iter()
+        .zip(&quantities)
+        .map(|(row, &quantity)| OrderLine {
+            product_id: row.get(0),
+            name: row.get(1),
+            quantity,
+            price_cents: row.get(2),
+        })
+        .collect();
+    let prices: Vec<_> = lines.iter().map(|line| line.price_cents).collect();
+    let total_cents: i64 = lines
+        .iter()
+        .map(|line| i64::from(line.price_cents) * i64::from(line.quantity))
+        .sum();
+    // When the insert fails, the commit behind it rolls back.
+    let to_place: [Value; 5] = [&customer, &total_cents, &ids, &quantities, &prices];
+    let (placed, ()) = try_join!(
+        biased;
+        on.query_one(&place, &to_place),
+        on.batch_execute("commit"),
+    )?;
+    on.ended();
+    Ok(Some(Order {
+        id: placed.get(0),
+        placed_at: placed.get(1),
+        total_cents,
+        lines,
+    }))
+}
+
 /// A shared connection while it owes an answer.
-struct InUse(Arc<Shared>);
+struct InUse(Option<Arc<Shared>>);
+
+impl InUse {
+    fn answered(mut self) {
+        if let Some(shared) = self.0.take() {
+            shared.owed.fetch_sub(1, Relaxed);
+        }
+    }
+}
 
 impl Deref for InUse {
     type Target = Shared;
 
     fn deref(&self) -> &Shared {
-        &self.0
+        self.0.as_ref().expect("it is there until the answer")
     }
 }
 
+/// The request's client has gone, and PostgreSQL still owes the answer.
 impl Drop for InUse {
     fn drop(&mut self) {
-        self.0.owed.fetch_sub(1, Relaxed);
+        if let Some(shared) = self.0.take() {
+            tokio::spawn(async move {
+                // No statement: it is answered after all that was sent before it.
+                let _ = shared.client.check_connection().await;
+                shared.owed.fetch_sub(1, Relaxed);
+            });
+        }
     }
 }
 
-/// A lent connection from `begin` to the end of the transaction. When it is dropped before that,
-/// by a failure or because the request's client has gone, it is closed, and PostgreSQL rolls back.
+/// A lent connection from `begin` to the end of the transaction. When a failure drops it before
+/// that, it is closed, and PostgreSQL rolls back.
 struct InTransaction(Option<Lent>);
 
 impl InTransaction {
