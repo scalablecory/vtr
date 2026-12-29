@@ -13,8 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   still turn every connection. The state of a connection whose slot another client takes
   goes at that moment, not at the next turn. Over a real socket
   (a program like `examples/http3_first.cpp` with more slots and AES-NI, 2,000 requests a
-  second for five seconds, on a busy PC) a request took 44,200 instructions with 100
-  connections and 48,500 with 10,000, all answered.
+  second for five seconds, on a busy PC) a request took 43,700 instructions with 100
+  connections and 48,400 with 10,000.
 - `max_connections_per_address` takes a record of an address from the server's heap; a
   connection for which there is none is closed (`refused_connections`).
 - Fixed: a response whose head the heap refused is reset at once, not when its handler
