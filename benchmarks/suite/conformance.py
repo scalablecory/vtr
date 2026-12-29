@@ -290,19 +290,32 @@ class Accounts(Case):
         self.assertNotEqual(self.login(20)[0], token)
 
     def test_a_wrong_password_and_an_unknown_email_cost_and_say_the_same(self):
-        def cost(address, password, times=10):
-            """What the server computed for it, which other programs do not make longer."""
-            start = shop.computed()
-            for _ in range(times):
-                self.refused(401, 'wrong_email_or_password', 'POST', '/login',
-                             body={'email': address, 'password': password})
-            return shop.computed() - start
-        cost('nobody@shop.test', 'password-1')  # the first may load what it needs
-        wrong = cost('customer1@shop.test', 'password-2')
-        nobody = cost('nobody@shop.test', 'password-1')
+        self.wrong_cost('nobody@shop.test', 'password-1')  # the first may load what it needs
+        wrong = self.wrong_cost('customer1@shop.test', 'password-2')
+        nobody = self.wrong_cost('nobody@shop.test', 'password-1')
         self.assertGreater(nobody, wrong / 2)
         self.assertGreater(wrong, nobody / 2)
-        cost('CUSTOMER1@shop.test', 'password-1', times=1)
+        self.wrong_cost('CUSTOMER1@shop.test', 'password-1', times=1)
+
+    def wrong_cost(self, address, password, times=10):
+        """What the server computed for it, which other programs do not make longer."""
+        start = shop.computed()
+        for _ in range(times):
+            self.refused(401, 'wrong_email_or_password', 'POST', '/login',
+                         body={'email': address, 'password': password})
+        return shop.computed() - start
+
+    def test_a_right_password_is_hashed_each_time(self):
+        self.login(22)  # a server that remembers has it from here on
+        wrong = self.wrong_cost('customer22@shop.test', 'password-3')
+        start = shop.computed()
+        for _ in range(10):
+            self.login(22)
+        self.assertGreater(shop.computed() - start, wrong / 2)
+
+    def test_an_empty_password_is_a_wrong_one(self):
+        self.wrong_cost('customer1@shop.test', '', times=1)
+        self.wrong_cost('nobody@shop.test', '', times=1)
 
     def test_login_refuses_what_is_not_its_json(self):
         for body in (b'', b'{', b'[]', b'null', b'"a"', b'{}', b'{"email":"customer1@shop.test"}',
@@ -311,7 +324,8 @@ class Accounts(Case):
                      b'{"email":null,"password":"password-1"}',
                      b'{"Email":"customer1@shop.test","password":"password-1"}',
                      b'{"email":"customer1@shop.test","password":"password-1"} x',
-                     b'{"email":"\xff","password":"password-1"}'):
+                     b'{"email":"\xff","password":"password-1"}',
+                     json.dumps({'email': 'customer1@shop.test\0', 'password': 'x'}).encode()):
             self.refused(400, 'bad_request', 'POST', '/login', body=body)
         good = b'{"more":[1],"password":"password-1","email":"customer1@shop.test"}'
         self.assertEqual(shop.ask('POST', '/login', body=good).status, 200)
@@ -341,7 +355,7 @@ class Accounts(Case):
 
     def test_other_paths_are_not_found_with_or_without_a_token(self):
         good = token_of(3)
-        for path in ('/', '/nothing', '/me/x', '/orders/1/lines'):
+        for path in ('/nothing', '/me/x', '/orders/1/lines'):
             for token in (good, None, good[1:]):
                 self.refused(404, 'not_found', 'GET', path, token)
 
@@ -412,7 +426,8 @@ class Products(Case):
     def test_pages_refuse_other_queries(self):
         for query in ('', '?after=0', '?category=', '?category=x', '?category=0', '?category=-1',
                       '?category=2147483648', '?category=1.5', '?category=1&after=x',
-                      '?category=1&after=-1', '?category=1&after=%d' % (LARGEST + 1)):
+                      '?category=1&after=-1', '?category=1&after=%d' % (LARGEST + 1),
+                      '?category=1&category=1', '?category=1&after=1&after=2'):
             self.refused(400, 'bad_request', 'GET', '/products' + query, token_of(40))
 
     def test_one_product(self):
@@ -425,6 +440,27 @@ class Products(Case):
             self.refused(404, 'not_found', 'GET', '/products/%d' % number, token)
         for number in ('0', '-1', 'x', '1.5', str(LARGEST + 1), '9' * 30):
             self.refused(400, 'bad_request', 'GET', '/products/' + number, token)
+
+    def test_what_the_database_changes_is_read_at_once(self):
+        """Of what the server reads from there nobody keeps a copy, not even for a second."""
+        token = token_of(42)
+        one = 'select id, name, description, price_cents, stock from products where id = 60'
+        (row,) = shop.rows('select category from products where id = 60')
+        page = '/products?category=%d&after=59' % row['category']
+        for price in (1234567, 1234568):
+            shop.data.sql('update products set price_cents = %d where id = 60' % price)
+            for _ in range(2):
+                self.expect(shop.ask('GET', '/products/60', token), 200, shop.rows(one)[0])
+                self.expect(shop.ask('GET', page, token), 200, self.page(row['category'], 59))
+        (order,) = shop.rows('select id from orders where customer_id = 42 order by id limit 1')
+        for total in (7654321, 7654322):
+            shop.data.sql('update orders set total_cents = %d where id = %d' % (total, order['id']))
+            for _ in range(2):
+                answer = shop.ask('GET', '/orders/%d' % order['id'], token)
+                self.assertEqual(answer.json()['total_cents'], total)
+                listed = shop.ask('GET', '/orders', token).json()['orders']
+                self.assertIn((order['id'], total),
+                              [(each['id'], each['total_cents']) for each in listed])
 
     def test_control_characters_are_escaped(self):
         name = 'a' + ''.join(map(chr, range(1, 32)))
@@ -593,6 +629,10 @@ class Database(Case):
         for client in ('postgres', 'memcached'):
             self.assertEqual(list(value[client]), ['open', 'behind', 'waited', 'waited_ns'])
         self.assertIsInstance(value['postgres']['waited_ns'], int)
+        for _ in range(5):  # what one call sends together is not behind another call's
+            self.assertEqual(self.place_one(), 201)
+        after = shop.ask('GET', '/counters').json()
+        self.assertEqual(after['postgres']['behind'], value['postgres']['behind'])
 
     def test_no_call_waits_for_postgresql_more_often_than_it_has_to(self):
         for _ in range(30):  # each connection has its statements prepared
@@ -627,7 +667,8 @@ class Database(Case):
         try:
             for line, customer in zip(lines, customers):
                 sent = body(customer)
-                line.sendall(b'%s %s HTTP/1.1\r\nHost: shop\r\nAuthorization: Bearer %s\r\n'
+                line.sendall(b'%s %s HTTP/1.1\r\nHost: 127.0.0.1\r\n'
+                             b'Authorization: Bearer %s\r\n'
                              b'Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s'
                              % (method, path, token_of(customer).encode(), len(sent), sent))
             yield lines
@@ -793,7 +834,7 @@ class Ports(Case):
     def test_the_port_for_http2_without_tls_speaks_nothing_else(self):
         self.has('h2c')
         with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
-            line.sendall(b'GET /counters HTTP/1.1\r\nHost: shop\r\nConnection: close\r\n\r\n')
+            line.sendall(b'GET /counters HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
             said = b''
             with contextlib.suppress(ConnectionResetError):
                 while piece := line.recv(4096):

@@ -247,13 +247,24 @@ TEST_CASE("web: a handler binds the request and the response") {
   CHECK_EQ(none.body, ""sv);
 }
 
-TEST_CASE("web: a query binds its first occurrence, decoded, or its default") {
+TEST_CASE("web: a query parameter that is sent twice is 400") {
+  fixture f;
+  app a;
+  CHECK_EQ(f.send(a.handler, "GET", "/page?sort=b&page=2&sort=c").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?sort=b&so%72t=b").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?sort&sort=b").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q=a&q=b").status, 400);
+  CHECK_EQ(a.handler.stats().bad_request, 4u);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q=a&p=b&p=c").body, "a"sv); // of no route's
+}
+
+TEST_CASE("web: a query binds its value, decoded, or its default") {
   fixture f;
   app a;
   CHECK_EQ(f.send(a.handler, "GET", "/page").body, "page one"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/page?page=2").body, "name"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=date").body, "date"sv);
-  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=a+b%21&sort=c").body, "a b!"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=a+b%21").body, "a b!"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/page?page=x&sort=s").body, "s"sv); // not a number: default
   CHECK_EQ(f.send(a.handler, "GET", "/page?page=99999999999&sort=s").body, "s"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/page?sort").body, "page one"sv);     // no '=': absent

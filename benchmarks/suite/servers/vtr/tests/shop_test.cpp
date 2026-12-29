@@ -169,13 +169,13 @@ struct data {
                }
                return out;
              });
-    knows.on("with placed as ("
+    knows.on("with placed as ( "
              "insert into orders (customer_id, total_cents) values ($1, $2) "
-             "returning id, placed_at"
-             "), kept as ("
+             "returning id, placed_at "
+             "), kept as ( "
              "insert into order_lines (order_id, product_id, quantity, price_cents) "
              "select placed.id, l.* "
-             "from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l"
+             "from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l "
              ") select id, placed_at from placed",
              {{"id", int8}, {"placed_at", moment}}, [this](const auto& given) {
                const auto id = static_cast<std::int64_t>(orders.size()) + 1;
@@ -230,11 +230,11 @@ struct scene {
   memcached::testing::cache_server<network> cache;
   web::client<network, network::resolver_type> web;
   data& kept;
-  std::string token;
+  std::string scheme = "Bearer", token;
 
   // The status and the body: "200 {...}".
   task<std::string> ask(std::string method, std::string path, std::string body = {}) {
-    const std::string bearer = "Bearer " + token;
+    const std::string bearer = scheme + " " + token;
     const http::field with[] = {{"Authorization", bearer}, {"Content-Type", "application/json"}};
     const std::string address = "http://127.0.0.1:8080" + path;
     auto got = co_await web.request(method, address, std::string_view(body),
@@ -305,6 +305,8 @@ task<void> buys(scene& at) {
 
   CHECK_EQ(co_await at.get("/me"), R"(200 {"id":1,"name":"Mia","email":"mia@shop.test"})");
   CHECK_EQ(at.statements(), 0u); // from the cache
+  at.scheme = "bearer";
+  CHECK_EQ(co_await at.get("/me"), R"(200 {"id":1,"name":"Mia","email":"mia@shop.test"})");
 
   const std::string first = co_await at.get("/products?category=1");
   CHECK(first.starts_with(
@@ -352,7 +354,9 @@ task<void> is_refused(scene& at) {
   constexpr std::string_view stranger = R"(401 {"error":"not_signed_in"})";
   CHECK_EQ(co_await at.sign_in("mia@shop.test", "lamp"), wrong);
   CHECK_EQ(co_await at.sign_in("nobody@shop.test"), wrong);
+  CHECK_EQ(co_await at.sign_in("mia@shop.test", ""), wrong);
   CHECK_EQ(co_await at.ask("POST", "/login", "{}"), bad);
+  CHECK_EQ(co_await at.sign_in("mia@shop.test\x5cu0000"), bad);
   // Who has no token learns nothing else.
   CHECK_EQ(co_await at.get("/products?category=x"), stranger);
   CHECK_EQ(co_await at.ask("POST", "/orders", "{}"), stranger);
@@ -361,7 +365,8 @@ task<void> is_refused(scene& at) {
   (void)co_await at.sign_in();
   for (const char* const path :
        {"/products", "/products?category=0", "/products?category=2147483648",
-        "/products?category=1&after=-1", "/products?category=1&after=x", "/products/0",
+        "/products?category=1&after=-1", "/products?category=1&after=x",
+        "/products?category=1&category=1", "/products?category=1&after=1&after=2", "/products/0",
         "/products/x", "/orders/9007199254740992"})
     CHECK_EQ(co_await at.get(path), bad);
   for (const char* const body :
@@ -410,6 +415,51 @@ task<void> forgets_in_the_cache(scene& at) {
   CHECK(left <= 300_s);
 }
 
+task<void> outlives_its_session(scene& at) {
+  (void)co_await at.sign_in();
+  // A copy whose time has passed, as after a clock was put right: the database knows better.
+  auto& [key, copy] = *at.cache.entries.begin();
+  copy.value = "1\n" + std::to_string(data::ordered_at) + "\nmia@shop.test\nMia";
+  at.statements();
+  CHECK_EQ(co_await at.get("/me"), R"(200 {"id":1,"name":"Mia","email":"mia@shop.test"})");
+  CHECK_EQ(at.statements(), 1u);
+
+  // The database's session ends in 100 seconds, and so does the copy.
+  at.kept.sessions.begin()->second.second = data::ordered_at + 100;
+  at.cache.entries.clear();
+  const time::instant asked = at.net.loop().now();
+  CHECK(co_await at.get("/me") != "");
+  REQUIRE(at.cache.entries.size() == 1);
+  const time::duration left = at.cache.entries.begin()->second.until - asked;
+  CHECK(left > 95_s);
+  CHECK(left <= 101_s);
+}
+
+// How long the shop waits for the next request on a connection.
+task<void> waits_for_more(scene& at) {
+  const auto here = io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1));
+  auto line = co_await at.net.connect({here, 8080});
+  REQUIRE(line.has_value());
+  std::string asks = "GET /me HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+  auto out = lease::borrow(std::as_writable_bytes(std::span(asks)));
+  out.set_region(0, static_cast<std::uint32_t>(asks.size()));
+  (void)co_await line->write(std::move(out), {}, io::write_option::flush);
+  std::string answer;
+  time::instant asked = at.net.loop().now();
+  while (true) {
+    std::string room(1000, '\0');
+    const auto in = co_await line->read(lease::borrow(std::as_writable_bytes(std::span(room))));
+    if (!in.status || in.buffer.size() == 0)
+      break;
+    answer.append(room, 0, in.buffer.size());
+    asked = at.net.loop().now();
+  }
+  CHECK(answer.starts_with("HTTP/1.1 401 "));
+  const time::duration open = at.net.loop().now() - asked;
+  CHECK(open >= 120_s);
+  CHECK(open < 125_s);
+}
+
 task<void> has_no_database(scene& at) {
   (void)co_await at.sign_in();
   at.kept.knows.on("select id, name, description, price_cents, stock from products where id = $1",
@@ -450,6 +500,14 @@ TEST_CASE("shop: a cache that says nothing makes it slower, and nothing else") {
 TEST_CASE("shop: a session that the cache has forgotten comes from the database, once") {
   data has;
   with_shop(has, forgets_in_the_cache);
+}
+TEST_CASE("shop: no copy in the cache is good for longer than its session") {
+  data has;
+  with_shop(has, outlives_its_session);
+}
+TEST_CASE("shop: a connection on which nothing comes is closed after two minutes") {
+  data has;
+  with_shop(has, waits_for_more);
 }
 TEST_CASE("shop: a database in trouble is busy, and the client does not hear why") {
   data has;

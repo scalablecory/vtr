@@ -135,13 +135,13 @@ inline task<std::optional<order>> place(postgres::database& db, alloc::arena& ar
   std::ranges::sort(out.lines, {}, &order_line::product_id);
 
   const auto [written, kept] = co_await when_all(
-      buy.one<placed>("with placed as ("
+      buy.one<placed>("with placed as ( "
                       "insert into orders (customer_id, total_cents) values ($1, $2) "
-                      "returning id, placed_at"
-                      "), kept as ("
+                      "returning id, placed_at "
+                      "), kept as ( "
                       "insert into order_lines (order_id, product_id, quantity, price_cents) "
                       "select placed.id, l.* "
-                      "from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l"
+                      "from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l "
                       ") select id, placed_at from placed",
                       customer, out.total_cents, all_ids, all_quantities,
                       std::span<const std::int32_t>(prices)),

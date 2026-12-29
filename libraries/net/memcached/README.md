@@ -176,4 +176,19 @@ the values found; so a small value that is kept keeps 16 KiB.
 
 ## Benchmarks
 
-Not measured yet: `memcached_bench` has the cases.
+`benchmarks/memcached_bench.cpp`, linux-clang (optimized), Ryzen 9 5950X under WSL2, not
+pinned, load 0.98, 2026-12-29 (`tools/bench/collect.py memcached_bench --runs 10`). The
+server is made up and runs in the same program over loopback, so its half and the
+system's are in each number, and memcached's own work is in none:
+
+| Case | ns for each get |
+|---|---|
+| 100 bytes, one after the other | 12,648 |
+| 100 bytes, 64 at once | 976 |
+| 100,000 bytes | 82,463 |
+
+With 64 at once a get takes 7,704 instructions (`tools/perf/insn.py`, linux-clang), and
+the made-up server, which makes strings of each command, takes most of them. That each
+answer has its key in it, which is compared, makes the same case 256 ns and 1,045
+instructions dearer here. The client's part of these is some 7 ns and 100 instructions:
+reading one answer, alone in a loop, on a machine in use. The rest was not timed alone.
