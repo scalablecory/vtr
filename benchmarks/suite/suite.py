@@ -53,6 +53,7 @@ WARM_UP = 15  # seconds, before the first row of a start
 SHORT_WARM_UP = 3  # before each other one, for its connections; the load tool adds what it takes
 FULL_SECONDS, RATE_SECONDS = 12, 7
 CONNECTIONS = 64
+DATABASE_CONNECTIONS = 20  # conformance.Shop gives each server so many
 QUIET = 0.25  # processors' worth of other programs that may compute
 PATIENCE = 120  # seconds to wait for that
 ROOM = 5_000_000_000  # bytes on the disk
@@ -268,6 +269,45 @@ def load_failed(file):
     return ''
 
 
+def runtime_of(program, processors):
+    """What .NET was told, by the file beside the program: its versions and its garbage collector.
+    Empty for others. On one processor .NET leaves the collector for servers out."""
+    told = read_json(os.path.splitext(program)[0] + '.runtimeconfig.json')
+    if told is None:
+        return ''
+    options = told['runtimeOptions']
+    config = options.get('configProperties', {})
+    collector = 'the garbage collector for workstations'
+    if config.get('System.GC.Server'):
+        collector = 'the garbage collector for servers' if processors > 1 else (
+            'set to the garbage collector for servers, in whose place .NET takes the one for '
+            'workstations on one processor')
+    return '%s; %s' % (', '.join('%s %s' % (each['name'], each['version'])
+                                 for each in options.get('includedFrameworks', [])), collector)
+
+
+def about(noted, known):
+    """The lines on a server: `noted` is what the folder has of the program that was measured,
+    `known` what judged.json says of it (README.md of load/, "Who says that it is fair")."""
+    if noted['runtime']:
+        yield noted['runtime']
+    yield 'at most %s connections to PostgreSQL' % noted['connections']
+    same = known.get('sources') == noted['sources']
+    settings = known.get('settings', 'nobody has noted its other settings')
+    yield settings if same or not known else (
+        'its other settings were noted for sources that have changed since: ' + settings)
+    judged = known.get('judged')
+    if noted['ours']:
+        yield "written by vtr's own authors, who made this page too"
+    elif not judged:
+        yield 'NOT JUDGED: nobody has said yet that it is a fair implementation'
+    elif not same:
+        yield 'NOT JUDGED as it is here: its sources have changed since %s judged it on %s' % (
+            judged['by'], judged['on'])
+    else:
+        yield 'Judged by %s on %s: %s' % (judged['by'], judged['on'], judged['says'])
+
+
 class Suite:
     """One folder and what is measured into it."""
 
@@ -275,6 +315,7 @@ class Suite:
         self.folder, self.division, self.servers, self.ways = folder, division, servers, ways
         self.starts, self.programs, self.elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
+        self.judged = os.path.join(HERE, 'judged.json')
         # 5 % of the requests take a session that no other one has (contract.md): 200,000 are
         # enough for a server that answers 20,000 a second on each processor.
         self.cold = 200_000 * len(division.server)
@@ -308,6 +349,11 @@ class Suite:
             if os.listdir(self.folder):
                 raise Cannot('%s has other files, and no suite.json: take a new folder' %
                              self.folder)
+            keep_json(self.path('programs.json'), {name: {
+                'sources': '' if name in self.elsewhere else built.sources(name),
+                'runtime': runtime_of(self.programs[name], len(self.division.server)),
+                'connections': DATABASE_CONNECTIONS, 'ours': SERVERS[name].ours}
+                                                   for name in self.servers})
             keep_json(self.path('suite.json'), now)
             return
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
@@ -525,6 +571,7 @@ class Suite:
     def kept(self):
         """What the folder holds, for the page."""
         out = suite_page.Kept(self.servers, self.ways, self.division.text(), CONNECTIONS)
+        judged = read_json(self.judged) or {}
         for name in self.servers:
             for way in self.ways:
                 if way not in SERVERS[name].speaks:
@@ -537,6 +584,8 @@ class Suite:
                 if not isinstance(rate, int):
                     out.without[name, suite_page.share_row(int(share))] = rate
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
+            out.about[name] = list(about(read_json(self.path('programs.json'))[name],
+                                         {} if name in self.elsewhere else judged.get(name, {})))
         for name, why in self.cannot().items():
             out.without[name, None] = why
         if self.elsewhere:

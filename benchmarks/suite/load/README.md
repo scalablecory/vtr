@@ -220,6 +220,13 @@ program and of the databases. The same command goes on in a folder that was begu
 each pair at 1 in 300, so that a page of three names a wrong difference in 1 of 100. What
 could not be measured stands there with its reason.
 
+**Who says that it is fair.** The page names each server's versions and settings, and who
+judged that its own project would call it a fair implementation. `../judged.json` has what
+no program can tell: for each server its `settings`, `judged` with `by`, `on` (the day)
+and `says`, and `sources`, the files that this is about, as `built.sources(NAME)` of
+`../built.py` counts them. When a file of the server changes, the page says that nobody
+has judged it as it is.
+
 **A start of a server is one measurement**, however many runs it had: the runs of one
 start are more alike than two starts are. So `compare.py` gives no verdict on two files.
 It wants five starts of each server or more, each with a database of its own, measured in

@@ -104,7 +104,7 @@ class SuiteTest(unittest.TestCase):
         """Its page, and whether each row had a number."""
         with contextlib.redirect_stdout(io.StringIO()) as said:
             whole = made.run()
-        with open(os.path.join(self.folder, 'page.txt'), encoding='utf-8') as f:
+        with open(made.path('page.txt'), encoding='utf-8') as f:
             page = f.read()
         self.assertIn(page, said.getvalue())
         self.said = said.getvalue()
@@ -284,6 +284,40 @@ class SuiteTest(unittest.TestCase):
             self.assertEqual(wait(60, lambda: next(look)), '')
             self.assertEqual(wait(0, lambda: (3.2, ['cc1plus'])),
                              '3.2 processors of other programs (cc1plus)')
+
+    def test_the_page_says_who_judged_a_server_and_only_for_the_sources_that_were_judged(self):
+        sources = suite.built.sources('tokio')
+        os.makedirs(self.folder)
+        for its, says in ((sources, 'Judged by a reader on 2027-01-04: fair, by its guide.'),
+                          ('others', 'NOT JUDGED as it is here: its sources have changed since a '
+                           'reader judged it on 2027-01-04')):
+            made = MadeUp(os.path.join(self.folder, its[:6]), starts=1)
+            made.judged = os.path.join(self.folder, 'judged.json')
+            suite.keep_json(made.judged, {'tokio': {
+                'sources': its, 'settings': 'four of something',
+                'judged': {'by': 'a reader', 'on': '2027-01-04', 'says': 'fair, by its guide.'}}})
+            page, _ = self.run_it(made)
+            self.assertIn(says, page)
+            self.assertIn('four of something', page)
+            self.assertEqual('noted for sources that have changed' in page, its == 'others')
+            self.assertEqual(page.count('NOT JUDGED: nobody has said yet'), 1)  # ASP.NET Core
+            self.assertEqual(page.count('at most 20 connections to PostgreSQL'), 3)
+            self.assertEqual(page.count("written by vtr's own authors"), 1)
+
+    def test_the_garbage_collector_is_the_one_that_runs(self):
+        os.makedirs(self.folder)
+        program = os.path.join(self.folder, 'shop')
+        frame = {'name': 'Microsoft.NETCore.App', 'version': '10.0.16'}
+        for servers, processors, says in (
+                (True, 2, 'the garbage collector for servers'),
+                (True, 1, 'takes the one for workstations on one processor'),
+                (False, 2, 'the garbage collector for workstations')):
+            suite.keep_json(program + '.runtimeconfig.json', {'runtimeOptions': {
+                'includedFrameworks': [frame], 'configProperties': {'System.GC.Server': servers}}})
+            told = suite.runtime_of(program, processors)
+            self.assertTrue(told.startswith('Microsoft.NETCore.App 10.0.16; '), told)
+            self.assertTrue(told.endswith(says), told)
+        self.assertEqual(suite.runtime_of(os.path.join(self.folder, 'other'), 2), '')
 
     def test_names_that_are_unknown_or_twice_are_refused(self):
         for words in (['--servers', 'tokio,tokio'], ['--ways', 'http9'], ['--starts', '0'],

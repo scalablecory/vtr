@@ -36,6 +36,7 @@ class Kept:
         self.connections = connections
         self.starts = {name: [] for name in servers}
         self.without = {}
+        self.about = {}  # of a server the lines on its settings, and on who judged it
         self.said = []  # lines for the end of the page
 
     def why_not(self, name, row):
@@ -265,6 +266,7 @@ def programs(kept):
             continue
         yield '%s: %s, %d threads' % (TITLES[name], compare.made_from(file['server']),
                                       file['server']['threads'])
+        yield from ('  ' + line for line in kept.about.get(name, ()))
         shop = file.get('shop') or {}
         told.add('%s, %d processors, %s; the load tool %s; PostgreSQL %s, memcached %s' % (
             file['on']['processor'], file['on']['processors'], file['on']['system'],
