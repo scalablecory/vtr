@@ -179,12 +179,23 @@ so it is each platform's choice, and the result page names it.
 
 | | Default | Why |
 |---|---|---|
-| connections to PostgreSQL, for the whole server | 32 | PostgreSQL has a process for each, so it is the database's limit, not the server's. A run can set it |
-| connections to memcached, at most | 32 | the same |
+| connections to PostgreSQL, for the whole server | at most 100; within that, each server's own best number, which the run sets | PostgreSQL has a process for each, and 100 is its own default. One small number for all would favor a client that sends many statements over one connection |
+| connections to memcached | at most 1,024 | memcached's own default |
 | largest request body | 16 KiB | ten lines of an order are far below it |
 | connections and requests | none | nobody configured one |
 
 Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-256.
+
+## A ninth call, for the tool alone
+
+`GET /counters`, without a token, asked before and after a run and never during it:
+`{"postgres":{"open":8,"behind":0,"waited":0},"memcached":{"open":8,"behind":0,"waited":0},"busy_ns":[0]}`.
+
+- `open`: connections now. `behind`: requests to it, since the start, that were sent on a
+  connection which still owed an answer. `waited`: those that had to wait for a
+  connection first.
+- `busy_ns`: for each processor of a server without an operating system, the time that it
+  was not idle; empty for the others, whose system is asked instead.
 
 ## The data at the start
 
@@ -197,7 +208,10 @@ file:
   100 password lines are kept beside the schema, since only a program can make them;
 - 50,000 orders of 3 lines, 5 for each customer;
 - one session for each customer, whose token is the base64url of
-  `SHA-256("bench-session-<n>")`, so that a load needs no 10,000 logins first.
+  `SHA-256("bench-session-<n>")`, so that a load needs no 10,000 logins first. The warm-up
+  brings these into memcached;
+- 20 more for each customer, 200,000, of `"bench-cold-<n>"`, which it does not bring
+  there.
 
 These secrets are public. The database holds nothing else and listens where only the
 machines of a benchmark reach it. Each measured run starts from a fresh copy of it.
@@ -206,8 +220,16 @@ machines of a benchmark reach it. Each measured run starts from a fresh copy of 
 
 `browse`, the usual load: of 100 requests 40 are call 4, 30 call 5, 10 call 3, 8 call 7, 7
 call 8 and 5 call 6, on random customers and products from a fixed seed. Each call can
-also be measured alone. Login is measured alone and is in no mix: it is one password hash,
-and 20 ms of that would hide everything else.
+also be measured alone, login too.
+
+5 of 100 requests, whatever their call, carry a cold session, each used once, so that
+memcached does not have it and PostgreSQL is asked. memcached starts empty for each run,
+and its own count of misses is on the page. A run that would need more cold sessions than
+there are is refused.
+
+`browse-login` is `browse` with a login in every 1,000 requests. One password hash takes
+about 20 ms of a processor, some hundred times a small answer: in every 100 requests it
+would be most of the work.
 
 ## What is the same, and what is each platform's own
 

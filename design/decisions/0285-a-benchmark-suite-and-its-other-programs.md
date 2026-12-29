@@ -13,7 +13,9 @@ and "to collect traces from for optimization". Their words are whole in
 `plan/phase-12r-benchmark-suite.md`. Every choice below is Claude's.
 
 The same day the owner added: "make sure the benchmark avoids eating up 100% system CPU
-while in deevelopment. i don't want the host system to lag out." Item 12 answers it; its
+while in deevelopment. i don't want the host system to lag out." To Claude's first answer,
+half of the machine, they said: "the cap needs to be 4 threads. i have 16 cores and 32
+threads. 16 threads will just take the full CPU. be smarter." Item 12 has it; its other
 numbers are Claude's.
 
 What was there: decision 0030's comparison of one small answer over HTTP/1.1, with `wrk`,
@@ -45,9 +47,10 @@ core.
   its users anyway (phase 12m's item of `web-server`).
 
 **Pipelining in the PostgreSQL client.** One request to a connection at a time needs a
-connection for each request in flight, and at 32 connections the rest wait. Many requests
-on one connection need fewer, and a slow one holds up those behind it. The second is
-chosen, and transactions keep a connection to themselves.
+connection for each request in flight, or the rest wait. Many requests on one connection
+need fewer, and a slow one holds up those behind it. The second is chosen, as
+`tokio-postgres` does, and transactions keep a connection to themselves. `Npgsql` has
+turned away from it in version 11, so the suite measures which is better here (item 13).
 
 ## Decision
 
@@ -57,7 +60,8 @@ chosen, and transactions keep a connection to themselves.
 - **2. Each server is what its platform's people would write.** ASP.NET Core: minimal APIs
   on Kestrel, `Npgsql`, `System.Text.Json` with generated code, `EnyimMemcachedCore`,
   `NSec.Cryptography` for Argon2id (the platform has none). Tokio: `axum` on `hyper`,
-  `tokio-postgres` with `deadpool-postgres`, `serde_json`, `memcache-async`, `rustls`,
+  `tokio-postgres`, shared for single statements and lent by `deadpool-postgres` for
+  transactions, `serde_json`, `memcache-async`, `rustls`,
   `argon2`, `mimalloc`; `quinn` with `h3` for HTTP/3. vtr: `web::serve` and the two
   clients of items 7 and 8. The alternatives were the hand-tuned entries of public
   benchmarks, which nobody would maintain, and an ORM on each side, which measures the
@@ -120,16 +124,28 @@ chosen, and transactions keep a connection to themselves.
   placement and load average; a page is made from it. Two files are compared by the
   medians of their runs. Where the ranges of the runs overlap the answer is "not told
   apart". A row that vtr loses is shown like one that it wins.
-- **12. A run has a budget, and the suite enforces it.** All programs of a run together,
-  on both sides of the border between Windows and WSL, get 4 processors without options,
-  and at most half of the machine's with `--full`; more only by an option that names the
-  number, which an agent uses after the owner's yes to that run. Memory and time are
-  bounded too, and whatever ends the tool ends all that it started. The means are a
-  systemd unit of the user in WSL and a job object on Windows, since the kernel then keeps
-  the limit when a program does not. Turned down: `nice` alone, which Windows does not see
-  from inside WSL; `taskset` alone, which a program can undo and which ends nothing; and a
-  note in the guide. The price: a page shows a server on few cores, at low priority, which
-  can make its slowest answers slower when the computer is in use. The page says both.
+- **12. A run has a budget of 4 threads, and the suite enforces it.** All programs of a
+  run together, on both sides of the border between Windows and WSL and in the VM; more
+  only by an option that names the number, which an agent uses after the owner's yes to
+  that very run. Memory and time are bounded too, and whatever ends the tool ends all that
+  it started. The means are a systemd unit of the user in WSL, given the affinity of the
+  shell that asked, which it would not inherit, and a job object on Windows: the kernel
+  then keeps the limit when a program does not. Turned down: half of the machine, which
+  the owner refused; `nice` alone, which Windows does not see from inside WSL; `taskset`
+  alone, which a program can undo and which ends nothing; and a note in the guide. The
+  price: a page shows servers on one thread, which says nothing of how they grow and may
+  flatter vtr, whose loops have one thread each. The page says so.
+- **13. How a server reaches its databases is shown, and is no hidden advantage.** Each
+  server uses what its own client library offers, with as many connections to PostgreSQL
+  as suit it best, up to 100, found by the same short runs for each. The page has the
+  connections in use, the statements sent behind another, and the requests that waited.
+  The alternative, one small number for all, would have made servers that lend a
+  connection wait where vtr does not.
+- **14. Part of the sessions is not in memcached.** 5 % of the requests carry one that
+  only PostgreSQL has, and the page shows the share that memcached counted. Without them a
+  run of ten seconds would find nearly all in memcached, and the owner's "then in
+  Postgres" would never be measured. A second mix has a login in every 1,000 requests;
+  more would measure the password hash and nothing else.
 
 ## Consequences
 
@@ -150,7 +166,18 @@ chosen, and transactions keep a connection to themselves.
 - Item 12, in WSL on 2026-12-28, by `systemd-run --user` without root: the unit had the
   processor quota, the memory limit and no swap as asked; its program saw 2 processors; a
   child in a session of its own was gone after the unit's end; a time limit of 2 s ended a
-  longer program. The limits were read back, not loaded. The job object is not tried.
+  longer program. The limits were read back, not loaded. The user's systemd had all 32
+  processors while the shell had 4. The job object is not tried.
+- Item 13: [`tokio-postgres`](https://docs.rs/tokio-postgres/latest/tokio_postgres/),
+  "Pipelining happens automatically when futures are polled concurrently";
+  [Npgsql 11](https://www.npgsql.org/doc/release-notes/11.0.html), "The experimental
+  multiplexing mode has been removed";
+  [`memcache-async`](https://docs.rs/memcache-async/latest/memcache_async/ascii/struct.Protocol.html),
+  whose calls need the connection for themselves. `EnyimMemcachedCore`'s limits (100
+  connections, 100 ms) are from its source; that it lends is taken from its pool.
+- Item 12's price: [garbage collection in
+  .NET](https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/workstation-server-gc),
+  the server kind is not used on one logical processor.
 - crates.io and nuget.org, 2026-12-28: `axum` 0.8.9, `tokio-postgres` 0.7.19,
   `deadpool-postgres` 0.15.0, `memcache-async` 0.10.1, `argon2` 0.6.0, `quinn` 0.11.12,
   `h3` 0.0.9 (its number says how settled it is), `Npgsql` 11.0.0, `EnyimMemcachedCore`
