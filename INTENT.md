@@ -104,6 +104,11 @@ memory or policy, and is judged by what they need, not by how short its first pr
 What the owner looks at first: where it allocates, how large the coroutine object is, and
 whether error handling is simple.
 
+Long computations share their core by giving way, not by moving to another thread: "I don't
+want background threads if I can avoid it. Resizing an image might await between rows etc."
+(2026-12-29.) Unconfirmed reading: a background thread is for a library that blocks and
+can't be cut; serving on every core is something else.
+
 ## Performance
 
 - Comparable to or better than modern high-performance frameworks (tokio, for example),

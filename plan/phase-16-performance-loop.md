@@ -220,6 +220,23 @@ costs that no trace asks for stay in 12k, 12j and 17.
         each counter one sentence of what it counts and one of what it leaves out.
   - [ ] A script counts the lines of the three shops for the README's table and says when
         the table is stale.
+- [ ] 16. Nobody holds a core for long, and without background threads. The owner,
+      2026-12-29: "I don't want background threads if I can avoid it. Resizing an image
+      might await between rows etc." Passwords and PostgreSQL's sign-in go in steps
+      already, 0.5 ms and 256 rounds; the others were not looked at.
+  - [ ] The suite's vtr servers count steps over 1 ms (`set_stall_threshold`) under load,
+        and the report names what took them: a large JSON document, a page's compression,
+        a signature, the end of thousands of connections.
+  - [ ] What takes longer by its input's size gets steps: a plain function that does a
+        part and says whether more is left, as `pbkdf2_block::step`, and above it a
+        coroutine that gives the loop back by the clock, as `passwords::keeper` does.
+  - [ ] That "do a slice of half a millisecond, then yield" stands in `keeper` alone. One
+        small helper in `executor` for everybody's loop over rows, so that a program needs
+        one line and no number.
+  - [ ] The guides of `executor` (`Everything is slow in fits`) and `web-server` (`One
+        thread serves all`) show it with an image that is resized row by row. The guide of
+        `sync` says first that such work needs no thread, and keeps `sync::workers` for a
+        library that blocks and can't be cut; its photo example goes.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
