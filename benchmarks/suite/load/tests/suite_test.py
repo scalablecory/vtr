@@ -312,22 +312,48 @@ class SuiteTest(InAFolder):
     def test_the_settings_of_a_file_are_on_the_page_and_are_another_measure(self):
         file = os.path.join(self.temporary.name, 'settings.json')
         ours = {'arguments': ['--connections', '16', '--lent', '4'], 'environment': {'A': 'b'}}
-        suite.keep_json(file, {'tokio': ours})
+        plain = {**suite.PLAIN, 'note': ''}
         words = [self.folder, '--division', '1/1/1', '--settings', file]
-        given = suite.asked_for(words).given
-        self.assertEqual((given['tokio'], given['vtr']), (ours, suite.PLAIN))
+        its = suite.asked_for(words[:3]).division
+        division = [its.server, its.tool, its.databases]
+
+        def keep(**servers):
+            suite.keep_json(file, {'division': division, 'servers': servers})
+        keep(tokio={**ours, 'note': 'With 32 it was calmer.'}, vtr=plain, aspnet=plain)
+        asked = suite.asked_for(words)
+        self.assertEqual((asked.given['tokio'], asked.given['vtr']), (ours, suite.PLAIN))
         made = MadeUp(self.folder, starts=1)
-        made.given = given
+        made.given, made.notes = asked.given, asked.notes
         page, _ = self.run_it(made)
-        self.assertIn('  started with A=b --connections 16 --lent 4\n', page)
+        self.assertIn('  started with A=b --connections 16 --lent 4\n  With 32 it was calmer.\n',
+                      page)
         with self.assertRaisesRegex(suite.Cannot, 'settings of the servers'):
             self.run_it(MadeUp(self.folder, starts=1))
-        for wrong in ({'other': ours}, {'tokio': {'arguments': []}}, [],
-                      {'tokio': {**ours, 'arguments': '--connections 16'}},
-                      {'tokio': {**ours, 'environment': {'A': 1}}}):
-            suite.keep_json(file, wrong)
-            with self.assertRaises(suite.Cannot):
+
+        keep(tokio=plain, vtr=plain)
+        with self.assertRaisesRegex(suite.Cannot, 'has no settings for aspnet: '):
+            suite.asked_for(words)
+        self.assertEqual(suite.asked_for([*words, '--servers', 'vtr']).given, {'vtr': suite.PLAIN})
+        for wrong in ({'other': plain}, {'tokio': suite.PLAIN}, {'tokio': []},
+                      {'tokio': {**plain, 'note': 3}},
+                      {'tokio': {**plain, 'arguments': '--connections 16'}},
+                      {'tokio': {**plain, 'environment': {'A': 1}}}):
+            keep(**{'vtr': plain, 'aspnet': plain, **wrong})
+            with self.assertRaisesRegex(suite.Cannot, 'is not a file of connections.py'):
                 suite.asked_for(words)
+        for wrong in ([], {'servers': {}}, {'division': division, 'servers': []}):
+            suite.keep_json(file, wrong)
+            with self.assertRaisesRegex(suite.Cannot, 'is not a file of connections.py'):
+                suite.asked_for(words)
+
+    def test_settings_that_were_found_on_other_processors_are_refused(self):
+        file = os.path.join(self.temporary.name, 'settings.json')
+        plain = {**suite.PLAIN, 'note': ''}
+        suite.keep_json(file, {'division': [[90], [91], [92, 93]],
+                               'servers': dict.fromkeys(suite.SERVERS, plain)})
+        with self.assertRaisesRegex(suite.Cannot, r'on processors \[\[90\], \[91\], \[92, 93\]\], '
+                                    r'and here they are on \[\[\d+\], \[\d+\], \[\d+\]\]'):
+            suite.asked_for([self.folder, '--division', '1/1/1', '--settings', file])
 
     def test_the_garbage_collector_is_the_one_that_runs(self):
         os.makedirs(self.folder)
