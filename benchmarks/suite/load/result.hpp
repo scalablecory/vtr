@@ -53,7 +53,7 @@ struct program {
   std::size_t threads = 0;
   std::string runs_on;                // which processors, "0-3"
   std::string start;                  // server_process::start(): one start has one of these
-  std::vector<std::string> arguments; // with the program, and without_secrets()
+  std::vector<std::string> arguments; // with the program: arguments_to_keep()
   static constexpr auto json = vtr::json::members();
 };
 

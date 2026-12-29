@@ -42,9 +42,11 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
-  add_test(NAME compare_test COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_test.py)
-  set_tests_properties(compare_test PROPERTIES TIMEOUT 60 LABELS "build-nothing")
+  foreach(name compare_test compare_odds_test)
+    add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py)
+    set_tests_properties(${name} PROPERTIES TIMEOUT 120 LABELS "build-nothing")
+  endforeach()
   vtr_example(NAME load_http3_server SOURCES tests/http3_server.cpp
     DEPS ${load_deps} pools network-testing)
   add_test(NAME load_http3_program_test COMMAND ${Python3_EXECUTABLE}

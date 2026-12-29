@@ -287,6 +287,11 @@ machines of a benchmark reach it. Each measured run starts from a fresh copy of 
 call 8 and 5 call 6, on random customers and products from a fixed seed. Each call can
 also be measured alone, login too.
 
+**The main line of a comparison** is the requests a second of `browse`, without a rate.
+It is named here before the first measurement, so `compare.py` judges it by itself: with
+17 lines judged together, the clearest of them by chance is clearer, and it takes more
+starts to see the same difference. All other lines are judged together.
+
 5 of 100 requests, whatever their call, carry a cold session, each used once, so that
 memcached does not have it and PostgreSQL is asked. Which is the next one is kept in a
 file beside the database (`run/cold`), from which every run takes its own, also two at the

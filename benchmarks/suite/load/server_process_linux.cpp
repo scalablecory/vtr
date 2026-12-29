@@ -267,7 +267,7 @@ std::vector<std::string> server_process::arguments() const {
   for (std::string each; std::getline(words, each, '\0');)
     out.push_back(each);
   const char* const home = std::getenv("HOME");
-  return without_secrets(std::move(out), home != nullptr ? home : "");
+  return arguments_to_keep(out, home != nullptr ? home : "");
 }
 
 std::string server_process::start() const {

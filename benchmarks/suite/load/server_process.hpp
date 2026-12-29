@@ -58,10 +58,12 @@ struct allowance {
 // "0-3,8": the processors of a set by their numbers.
 [[nodiscard]] std::string numbers_text(const processor_set& which);
 
-// A program's arguments as a result may keep them: `home` is written as "~", for a password, a
-// secret, a token or a key stands "...", and the same for who signs in to an address.
-[[nodiscard]] std::vector<std::string> without_secrets(std::vector<std::string> arguments,
-                                                       std::string_view home);
+// A program's arguments as a result may keep them. A password can be in any of them, in any form,
+// so nothing is guessed: the program itself is kept, with "~" for `home`, the names of its
+// options, and of the options that the suite's servers have the numbers and the addresses on this
+// computer. For all else stands "(not kept)".
+[[nodiscard]] std::vector<std::string> arguments_to_keep(std::span<const std::string> arguments,
+                                                         std::string_view home);
 
 // What a file of the system's says; empty when it cannot be read, which a process of anybody's
 // brings about that ends after its file was opened.
@@ -100,7 +102,7 @@ public:
   // Those on which the first threads of its processes may run.
   [[nodiscard]] processor_set given() const;
 
-  // Of its first process: its arguments, without_secrets(), with the program itself, and which
+  // Of its first process: its arguments_to_keep(), with the program itself, and which
   // start of a program that was, "4711, 158230.12 s after the computer's". Empty when it has ended.
   [[nodiscard]] std::vector<std::string> arguments() const;
   [[nodiscard]] std::string start() const;

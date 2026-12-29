@@ -130,8 +130,8 @@ TechEmpower's tests: `--help` lists them.
 # For each start of the one server, and in turns with it for each of the other's (A B, B A, ...),
 # after `benchmarks/suite/database.py` was started anew:
 load http://localhost:8080 --scenario browse --runs 5 --result a1.json
-# With ten files of each:
-python3 benchmarks/suite/compare.py a*.json vs b*.json
+# With ten files of each, as many as were planned:
+python3 benchmarks/suite/compare.py --planned 10 a*.json vs b*.json
 ```
 
 The file (JSON, about 5 KB for each run) has each run's counts and its times whole, as
@@ -143,8 +143,11 @@ changed since, and the compilers. Of the shop's databases it has when this copy 
 started, its size, the version of the contract, and what earlier runs had done to it.
 
 It names nobody: a `--header` is there without its value and an address without its query,
-the home folder is `~`, a server that is not on this computer is "another computer", and
-of the server's arguments those for a password, a secret, a token or a key are `...`.
+the home folder is `~`, and a server that is not on this computer is "another computer". A
+password can be in any argument of a server, in any form, so nothing is guessed: kept are
+the names of the options, and the numbers and addresses on this computer of those that the
+suite's servers have (`--connections`, `--threads`, `--listen`, ...). For all else stands
+"(not kept)", so `compare.py` cannot tell whether that was the same.
 
 A file that is there already is never written over, and whether one can be made is tried
 before the runs. When a run ends with an error there is none.
@@ -152,27 +155,36 @@ before the runs. When a run ends with an error there is none.
 **A start of a server is one measurement**, however many runs it had: the runs of one
 start are more alike than two starts are. So `compare.py` gives no verdict on two files.
 It wants five starts of each server or more, each with a database of its own, measured in
-turns, so that a computer that becomes slower meanwhile is slower for both; the files know
-their times and it looks. It names a difference when hardly another way to deal the starts
-out to two sides makes any line of the page as clear, 1 in 100 at most. So of 100 pages
-about two equal servers one names a difference, however many lines a page has.
+turns, as many of each; the files know their times and it looks. When a start failed,
+leave out its partner too, or repeat it at once. What the computer became slower or faster
+by from the first start to the last, as a straight line, is taken out. It names a
+difference when hardly another way to deal the starts out to two sides makes any line of
+the page as clear, 1 in 100 at most. So of 100 pages about two equal servers one names a
+difference, however many lines a page has.
 
-How many starts it takes depends on how much the starts of one server differ (the standard
-deviation, in percent of their mean). These numbers of each side show a true 5 % on one
-line of 17 in 4 of 5 comparisons (made-up starts, 80 comparisons for each number):
+**Choose the number of starts first.** Who looks after each and goes on until something
+shows finds a difference between two equal servers on 7 of 100 pages. `--planned` has the
+page say when there are more or fewer. How many it takes depends on how much the starts of
+one server differ (the standard deviation, in percent of their mean). So many of each show
+a true 5 % in 4 of 5 comparisons, also when the computer drifts by 5 % meanwhile:
 
-| One server's starts differ by | Starts of each |
-|---|---|
-| 1 % | 6 |
-| 1.5 % | 7 |
-| 2 % | 10 |
-| 2.5 % | 14 |
-| 3 % | 20 |
+| One server's starts differ by | The main line | One of 17 others |
+|---|---|---|
+| 1 % | 5 | 6 |
+| 1.5 % | 5 | 7 |
+| 2 % | 7 | 10 |
+| 2.5 % | 8 | 14 |
+| 3 % | 12 | 17 |
 
-Ten is the number to begin with. Where no difference shows, the page says how large one
-would have had to be. On a computer that others use at the same time none can be small:
-with 13 programs for 4 processors, 16 starts of the server on Tokio differed by 36 % in
-requests a second and by 27 % in P50 (`browse`, 32 connections, 2026-12-29).
+(Made-up starts, 200 comparisons for each number: `tests/compare_odds_test.py 200`.) The
+main line is the requests a second of `browse`, or of `db` among TechEmpower's tests,
+without a rate: it was named before the first measurement, and is judged apart from the
+others with a 1 in 100 of its own. Where no difference shows, the page says which one
+would probably have shown. When the starts of one server differ three times as much as the
+other's, two equal ones are told apart on 3 to 7 of 100 pages, and the page says that. Ten
+is the number to begin with. On a computer that others use at the same time none can be
+small: with 13 programs for 4 processors, 16 starts of the server on Tokio differed by 36
+% in requests a second and by 27 % in P50 (`browse`, 32 connections, 2026-12-29).
 
 There is no verdict either, and the program ends with 1, for two loads that are not the
 same, for a server with a wrong answer or whose database does not have the work, and when
@@ -395,8 +407,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_share_test` (17 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it; what a server's processes and threads used, also when one ends while it
-  is read; the listening socket, and what it lost; and a server's arguments without its
-  secrets.
+  is read; the listening socket, and what it lost; and of a server's arguments what is
+  kept, with a password in nine forms that is not.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
   connections too, and with a server on two addresses. By HTTP/1.1 and by HTTP/2 it counts
   the program's own instructions and processor time for a request (about 3,200 and 7,800
@@ -417,6 +429,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   does so for two equal servers in 1 of 126 pages with five starts of each (2,000 pages),
   each reason for no verdict, what stands beside one, and what is wrong with a damaged
   file.
+- `compare_odds_test`: its arithmetic, on made-up starts with a drift, a jump, one wild
+  start or lines that move together: how often equal servers differ, that a drift hides no
+  5 %, and that a difference as large as a page says is seen in about 4 of 5.
 - `load_built_test`: a server of other sources, or built again since it started, is
   refused.
 - Mutations: `tests/mutations.json`.

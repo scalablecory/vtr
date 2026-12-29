@@ -86,7 +86,7 @@ class Result(unittest.TestCase):
                     # A process number comes again some day; with its time it does not.
                     at = float(its['start'].split(', ')[1].split()[0])
                     self.assertTrue(before - 0.02 <= at <= after + 0.02, (before, at, after))
-                    self.assertEqual(its['arguments'][1:], ['1000', '4711'])
+                    self.assertEqual(its['arguments'][1:], ['(not kept)'] * 2)
                     self.assertNotIn(os.path.expanduser('~'), its['arguments'][0])
                     os.unlink(self.name)
         self.assertRegex(begun[0], r"^\d+, \d+\.\d\d s after the computer's$")

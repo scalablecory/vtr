@@ -121,15 +121,81 @@ class Compare(unittest.TestCase):
                          r' 102  100 to 104 +202  200 to 204 +98 % more; two equal servers do '
                          r'this in 1 of 126 comparisons$')
         lines = self.said(starts([200, 201, 202, 203, 204]), starts(CLOSE))
-        self.assertIn('  50 % fewer; ', self.line(lines, 'requests a second'))
-        self.assertIn('Of 100 such pages about two equal servers one at most names a difference.',
-                      lines)
+        self.assertRegex(self.line(lines, 'requests a second'),
+                         r'  50 % fewer; two equal servers do this in 1 of 126 comparisons$')
 
     def test_starts_that_mix_show_none_and_say_what_would_have(self):
-        lines = self.said(starts([98, 99, 100, 101, 102]), starts([99, 100, 101, 102, 103]))
+        lines = self.said(starts([98, 102, 99, 101, 100]), starts([101, 99, 103, 100, 102]))
         self.assertRegex(self.line(lines, 'requests a second'),
-                         r' no difference shown; one smaller than about [2-5]\.\d % would not '
-                         r'show$')
+                         r' no difference shown; one of [4-9]\.\d % would probably have shown$')
+        # Nobody knows how much its starts differ.
+        self.assertTrue(self.line(lines, 'P50').endswith('  no difference shown'))
+
+    def test_the_main_line_is_judged_by_itself(self):
+        def chances(**asked):
+            lines = self.said(starts([98, 102, 99, 101, 100], **asked),
+                              starts([112, 108, 107, 111, 104], **asked))
+            return self.line(lines, 'requests a second'), lines[-1]
+        # The other lines are the same in all starts, so only being the main line can matter.
+        for asked, main in (({}, ' browse.'), ({'scenario': 'db'}, ' db.'),
+                            ({'scenario': 'buy'}, ''), ({'rate': 50.0}, ''),
+                            ({'server_cpu': 50, 'rate': 40.0}, '')):
+            line, last = chances(**asked)
+            self.assertIn('% more; ', line)
+            self.assertEqual('one at most in its main line' in last, bool(main), asked)
+            self.assertIn(main, last)
+
+        draw = random.Random(6)
+        files = in_turns(*([result(rate, ns=draw.randrange(900_000, 1_100_000)) for rate in rates]
+                           for rates in ([98, 102, 99, 101, 100], [104, 101, 105, 102, 103])))
+        (load,) = compare.compared(*(
+            [readable.read(self.file('%s%d.json' % (name, i), each))
+             for i, each in enumerate(side)] for name, side in zip('ab', files, strict=True)))
+        rate = load.lines[0]
+        together = rate.chance
+        compare.judge([rate], [0, 3, 4, 7, 8, 1, 2, 5, 6, 9])
+        self.assertEqual(rate.chance, together)
+        compare.judge(load.lines, [0, 3, 4, 7, 8, 1, 2, 5, 6, 9])
+        self.assertGreater(rate.chance, together)
+
+    def test_the_number_of_starts_was_chosen_before(self):
+        names = self.names(*in_turns(starts(CLOSE), starts(CLOSE)))
+        self.assertIn('That holds for a number of starts that was chosen before the first one',
+                      compare.page(names)[0][-1])
+        self.assertIn(' As many starts were planned.', compare.page(['--planned', '5', *names])[0][
+            -1])
+        for planned in ('4', '6'):
+            self.assertIn('BUT %s starts of each were planned, and these are 5 and 5: ' % planned,
+                          compare.page(['--planned', planned, *names])[0][-1])
+        for words in (['--planned'], ['--planned', 'x', *names]):
+            self.assertIn('--planned takes the number of starts', self.refused(*words))
+
+    def test_a_drift_of_the_computer_is_no_difference_and_hides_none(self):
+        def drifting(gain):
+            files = in_turns(starts([100] * 6), starts([100] * 6), 'AB')
+            for number, side in enumerate(files):
+                for i, each in enumerate(side):
+                    place = 2 * i + number
+                    rate = round(100_000 * (1 - 0.02 * place + 0.001 * (place * 7 % 5 - 2))
+                                 * (gain if number else 1))
+                    each['loads'] = result(rate)['loads']
+            lines, whole = compare.page(self.names(*files))
+            self.assertTrue(whole)
+            return self.line(lines, 'requests a second')
+        self.assertIn('no difference shown; one of ', drifting(1))
+        self.assertRegex(drifting(1.05), r' (4\.\d|5\.\d|5) % more; ')
+
+    def test_starts_of_one_server_that_differ_much_more_are_told(self):
+        told = 'The starts of one server differ more than twice as much as the other\'s in: ' \
+               'requests a second. '
+        steady, wide = [1000, 1002, 999, 1001, 1000], [2000, 2400, 1900, 2300, 2100]
+        for sides in ((steady, wide), (wide, steady)):
+            self.line(self.said(*map(starts, sides)), told)
+        lines = self.said(starts(steady), starts([2000, 2004, 1998, 2002, 2001]))
+        self.assertNotIn('twice as much', '\n'.join(lines))
+        # Where no difference is named, none can be a wrong one.
+        lines = self.said(starts(steady), starts([900, 1200, 850, 1100, 950]))
+        self.assertNotIn('twice as much', '\n'.join(lines))
 
     def test_four_starts_of_each_are_too_few(self):
         lines = self.said(starts([100] * 4), starts([200] * 4), verdict=False)
@@ -150,7 +216,7 @@ class Compare(unittest.TestCase):
                 values = [1000 * (1 + (each if number % 2 else draw.gauss(0, 0.02))
                                   + draw.gauss(0, 0.005)) for each in together]
                 lines.append(compare.Line('', values[:5], values[5:], str, ('', '')))
-            compare.judge(lines)
+            compare.judge(lines, [0, 3, 4, 7, 8, 1, 2, 5, 6, 9])
             wrong += any('comparisons' in line.verdict() for line in lines)
         self.assertGreater(wrong, 4)  # 16 on average (1 in 126), and 4 times the spread is 16
         self.assertLess(wrong, 32)
@@ -163,7 +229,7 @@ class Compare(unittest.TestCase):
             return compare.Line('', values[:7], [each * gain for each in values[7:]], str, ('', ''))
         for _ in range(20):
             lines = [line(3, 0.001), line(1.2, 0.02), line(1, 0.02)]
-            compare.judge(lines)
+            compare.judge(lines, [*range(0, 14, 2), *range(1, 14, 2)])
             self.assertLessEqual(lines[0].chance, lines[1].chance)
             self.assertIn('comparisons', lines[1].verdict())
 
@@ -175,8 +241,7 @@ class Compare(unittest.TestCase):
     def test_a_step_of_the_histogram_is_no_difference(self):
         one, next_step, second_next = 528_383, 532_479, 536_575  # 4,096 ns each
         lines = self.said(starts(CLOSE, ns=one), starts(CLOSE, ns=next_step))
-        self.assertIn(' no difference shown; one smaller than about 0.8 % would', self.line(
-            lines, 'P50'))
+        self.assertTrue(self.line(lines, 'P50').endswith('  no difference shown'))
         lines = self.said(starts(CLOSE, ns=one), starts(CLOSE, ns=second_next))
         self.assertIn('1.6 % longer; ', self.line(lines, 'P50'))
 
@@ -191,7 +256,7 @@ class Compare(unittest.TestCase):
         """Five starts whose one run each has these times."""
         def how(each):
             for its in each['loads'][0]['runs']:
-                its.update(latency=latency, right=sum(latency['counts']), done_in_time=200)
+                its.update(latency=latency, right=sum(latency['counts']), done_in_time=50)
         return changed(starts([rate] * 5), how)
 
     def test_an_unfinished_time_is_at_least_so_long(self):
@@ -253,6 +318,41 @@ class Compare(unittest.TestCase):
         for order in ('AAAAABBBBB', 'AABB', 'ABBBAA'):
             self.assertIn('did not take turns: at 2027-01-05T10:', self.no_verdict(
                 starts(CLOSE), starts(CLOSE), order))
+
+    def test_a_start_that_failed_goes_with_its_partner(self):
+        advice = 'When a start failed, leave out its partner too, or repeat it at once'
+        first, second = in_turns(starts([100, 101, 102, 103, 104, 105]), starts([200] * 6))
+        lines, whole = compare.page(self.names(first, second[:2] + second[3:]))
+        self.assertFalse(whole)
+        self.line(lines, 'NO VERDICT: 6 and 5 starts: take as many of each. ' + advice)
+        self.assertTrue(compare.page(self.names(first[:2] + first[3:], second[:2] + second[3:]))[1])
+        second[1]['began'] = '2027-01-05T20:00:30Z'  # repeated, but as the last one
+        self.assertIn('did not take turns: at 2027-01-05T10:08:30Z it was the first side\'s again. '
+                      'Of each two starts one is to be of each server. ' + advice + '.',
+                      self.line(compare.page(self.names(first, second))[0], 'NO VERDICT'))
+
+    def test_a_clock_that_went_back_is_named(self):
+        def files(clock):
+            sides = in_turns(starts(CLOSE), starts([200] * 5))
+            for each in [*sides[0], *sides[1]]:
+                place = int(each['server']['start'])
+                each['server']['start'] = "%d, %d.50 s after the computer's" % (place, 90 * place)
+                each['began'] = clock(place, each['began'])
+            return compare.page(self.names(*sides))
+        named = 'the clock, which went back, or the computer, which was started again: '
+        lines, whole = files(lambda place, began: began)
+        self.assertTrue(whole)
+        self.assertNotIn(named, '\n'.join(lines))
+        # An hour back for one start, for a pair, and by seconds, so that two seem to overlap.
+        lines, _ = files(lambda place, began: began.replace('T10', 'T09') if place == 4 else began)
+        self.assertRegex(self.line(lines, 'NO VERDICT: the servers did not'), r'\. Look at ' + named
+                         + r'\S*a0.json is later than \S*a2.json, and its server was started ')
+        lines, whole = files(lambda place, began: began.replace('T10', 'T09') if place in (4, 5)
+                             else began)
+        self.assertTrue(whole)
+        self.assertIn(named, self.line(lines, '* These are not alike either'))
+        lines, _ = files(lambda place, began: '2027-01-05T10:06:25Z' if place == 4 else began)
+        self.assertIn('was measured. Look at ' + named, self.line(lines, 'NO VERDICT: '))
 
     def test_a_start_or_a_database_that_is_there_twice(self):
         for what, part, name in (('server', 'start', 'start of a server'),
@@ -341,7 +441,8 @@ class Compare(unittest.TestCase):
             return {**ORIGIN, **its}
         for part, its, told in (
                 ('on', {'system': 'Linux 7'}, 'system'),
-                ('on', {'load_before': 31.0}, 'load of the computer before the runs (0.3 to 31.0)'),
+                ('on', {'load_before': 31.0}, 'load of the computer before the runs (0.3 and 31.0 '
+                                              'on average)'),
                 ('server', {'made_from': origin(compilers=['GNU 14.2.0 -O0'])},
                  'compiler of the server or its flags'),
                 ('server', {'made_from': origin(changed=True)}, 'files that were changed since'),
@@ -370,6 +471,28 @@ class Compare(unittest.TestCase):
         other[2]['server']['made_from'] = origin(commit='b' * 40)
         self.assertIn('sources of the server within one side', '\n'.join(self.said(starts(CLOSE),
                                                                                   other)))
+
+    def test_the_load_before_a_start_matters_when_a_side_had_more_and_something_differs(self):
+        def with_load(files, loads):
+            for each, its in zip(files, loads, strict=True):
+                each['on'] = {**each['on'], 'load_before': its}
+            return files
+        busy = [1.0, 1.0, 1.0, 1.0, 10.0]  # 2.8 on average, of 32 processors
+        for loads, told in ((busy, True), ([4.0] * 5, True), ([1.7] * 5, False)):
+            lines = self.said(with_load(starts(CLOSE), [0.2] * 5), with_load(starts([200] * 5),
+                                                                             loads))
+            self.assertEqual('load of the computer' in '\n'.join(lines), told, loads)
+        # One start's has in it what the one before it did, and that is of either server.
+        lines = self.said(with_load(starts(CLOSE), busy), with_load(starts([200] * 5), busy))
+        self.assertNotIn('load of the computer', '\n'.join(lines))
+        lines = self.said(starts(CLOSE), with_load(starts(CLOSE), [31.0] * 5))
+        self.assertNotIn('load of the computer', '\n'.join(lines))
+
+    def test_the_number_of_connections_to_the_database_is_an_argument(self):
+        def pool(number):
+            return changed(starts([200] * 5), lambda each: each['server'].update(
+                arguments=['./shop', '--listen', '127.0.0.1:8080', '--connections', number]))
+        self.assertIn('arguments of the server', '\n'.join(self.said(pool('1000'), pool('2000'))))
 
     def test_the_tools_doubts_stand_beside_the_verdict(self):
         bad = starts([200] * 5)
@@ -423,8 +546,26 @@ class Compare(unittest.TestCase):
                          'loads[0].runs[0] has 999 right answers and 1000 times')
         self.assertEqual(self.damaged(lambda each: runs(each)[0].update(right=1001)),
                          'loads[0].runs[0] has 1001 right answers and 1000 times')
-        self.assertEqual(self.damaged(lambda each: runs(each)[0].update(done_in_time=10_000)),
-                         'loads[0].runs[0] has 10000 answers in time, and 1000 right ones')
+        for count in (1075, 10_000):  # 1 in 100 more, and one on each of 64 connections
+            self.assertEqual(self.damaged(lambda each, count=count: runs(each)[0].update(
+                done_in_time=count)), 'loads[0].runs[0] has %d answers in time, and 1000 right ones'
+                % count)
+        for most, steps in ((1, [5, 9]), (5, [5, 9]), (10, [5, 9]), (10, [9])):
+            self.assertEqual(self.damaged(lambda each, most=most, steps=steps: runs(each)[0][
+                'latency'].update(most_ns=most, up_to_ns=steps, counts=[1000 // len(steps)]
+                                  * len(steps))),
+                'the longest time of loads[0].runs[0].latency, %d, is not in its last step' % most)
+        self.assertEqual(self.damaged(lambda each: runs(each)[1]['calls'].pop()),
+                         'loads[0].runs[1] has the calls GET /me, and the first run GET /me, '
+                         'POST /orders')
+        self.assertEqual(self.damaged(lambda each: [its.update(calls=its['calls'][:1] * 2)
+                                                    for its in runs(each)]),
+                         'loads[0].runs[0] has the calls GET /me, GET /me, and the first run '
+                         'GET /me, GET /me')
+        self.assertEqual(self.damaged(lambda each: each.update(loads=[])), 'it has no load')
+        for share in (float('inf'), float('nan')):
+            self.assertEqual(self.damaged(lambda each, share=share: runs(each)[0].update(
+                server_share=share)), 'the file.loads[0].runs[0].server_share is not a number')
         self.assertEqual(self.damaged(lambda each: runs(each)[0]['calls'][1]['latency'].update(
             counts=[])), 'loads[0].runs[0], POST /orders has 1 steps and 0 counts')
         self.assertEqual(self.damaged(lambda each: each.update(began='today')),

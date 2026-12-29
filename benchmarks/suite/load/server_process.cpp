@@ -7,14 +7,32 @@
 namespace load {
 namespace {
 
-// Whether an option of this name takes what nobody else is to know.
-bool names_a_secret(std::string_view option) {
-  std::string small;
-  for (const char each : option)
-    small += each >= 'A' && each <= 'Z' ? static_cast<char>(each - 'A' + 'a') : each;
-  constexpr std::array<std::string_view, 6> words = {"pass", "secret", "token",
-                                                     "key",  "auth",   "credential"};
-  return std::ranges::any_of(words, [&](std::string_view word) { return small.contains(word); });
+constexpr std::string_view letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+constexpr std::string_view digits = "0123456789";
+
+// "--name" with nothing in it that a value would have.
+bool names_an_option(std::string_view word) {
+  return word.size() > 2 && word.starts_with("--") && letters.contains(word[2]) &&
+         std::ranges::all_of(word.substr(2), [](char each) {
+           return letters.contains(each) || digits.contains(each) || each == '-';
+         });
+}
+// The options of the suite's servers (../contract.md) whose values say how a server was started.
+bool is_known(std::string_view option) {
+  constexpr std::array<std::string_view, 9> names = {
+      "--connections", "--lent",           "--listen",   "--listen-h2c", "--listen-tls",
+      "--memcached",   "--pipeline-flush", "--postgres", "--threads"};
+  return std::ranges::find(names, option) != names.end();
+}
+// A number, or an address on this computer with its port.
+bool tells_nothing(std::string_view value) {
+  constexpr std::string_view here = "127.";
+  const auto made_of = [](std::string_view text, std::string_view others) {
+    return !text.empty() && std::ranges::all_of(text, [&](char each) {
+      return digits.contains(each) || others.contains(each);
+    });
+  };
+  return made_of(value, "") || (value.starts_with(here) && made_of(value, ".:"));
 }
 
 } // namespace
@@ -34,26 +52,34 @@ std::string numbers_text(const processor_set& which) {
   return out;
 }
 
-std::vector<std::string> without_secrets(std::vector<std::string> arguments,
-                                         std::string_view home) {
-  constexpr std::string_view hidden = "...";
-  bool of_a_secret = false; // the word before was an option that takes one
-  for (std::string& each : arguments) {
-    if (home.size() > 1)
-      for (std::size_t at = 0; (at = each.find(home, at)) != std::string::npos; ++at)
-        each.replace(at, home.size(), "~");
+std::vector<std::string> arguments_to_keep(std::span<const std::string> arguments,
+                                           std::string_view home) {
+  constexpr std::string_view hidden = "(not kept)";
+  std::vector<std::string> out;
+  std::string before; // the option without a value that came last, for which this may be one
+  for (const std::string& each : arguments) {
+    if (out.empty()) { // the program itself
+      out.push_back(each);
+      if (const std::size_t at = each.find(home); home.size() > 1 && at != std::string::npos)
+        out.back().replace(at, home.size(), "~");
+      continue;
+    }
     const std::size_t equals = each.find('=');
-    const bool option = each.starts_with('-');
-    if (equals != std::string::npos && names_a_secret(each.substr(0, equals)))
-      each = each.substr(0, equals + 1).append(hidden);
-    else if (of_a_secret && !option)
-      each = hidden;
-    of_a_secret = option && equals == std::string::npos && names_a_secret(each);
-    if (const std::size_t begin = each.find("://"); begin != std::string::npos)
-      if (const std::size_t at = each.find('@', begin); at != std::string::npos)
-        each.replace(begin + 3, at - begin - 3, hidden);
+    const std::string name = each.substr(0, equals);
+    const bool has_value = equals != std::string::npos;
+    // After an option that nobody here knows it may be a value, whatever it looks like.
+    const bool may_be_value = !before.empty() && !is_known(before);
+    if (names_an_option(name) && (is_known(name) || !may_be_value)) {
+      const std::string value = has_value ? each.substr(equals + 1) : "";
+      const bool keep = is_known(name) && tells_nothing(value);
+      out.push_back(!has_value ? name : name + "=" + (keep ? value : std::string(hidden)));
+      before = has_value ? "" : name;
+    } else {
+      out.emplace_back(is_known(before) && tells_nothing(each) ? std::string_view(each) : hidden);
+      before = each.starts_with('-') ? each : ""; // "-p", whose value is next
+    }
   }
-  return arguments;
+  return out;
 }
 
 allowance allowance_of(std::span<const processor_set> first,

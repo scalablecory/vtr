@@ -135,16 +135,20 @@ A thread here is one of the 32 processors that Windows counts, two for each core
 
 ## While it is developed on this PC
 
-The owner's rule for us, not the tool's: 4 threads.
+The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
+(2026-12-29; 4 threads before). That is one thread of each core, processors 0, 2, 4 to 14,
+for all our work together.
 
-- An agent starts the suite, and all else, from a shell that is bound to 4 threads. The
-  suite then divides those: server 1, tool 1, databases 2. Tests in ctest take 2.
-- Its builds use 2 jobs, and it runs with `nice`.
-- The page of such a run says by itself that it was bound to 4 of 32 threads and is no
-  result to compare platforms by. It does show whether a change made vtr faster on one
-  thread, and that the suite works.
-- Claude's reading: a run by an agent on more than 4 threads of this PC waits for the
-  owner's word, since it can make the desktop lag.
+- An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
+  window the suite divides them, never two parts on one core. Claude's first division, to
+  be tried: server 0, 2, 4, 6; tool 8, 10; databases 12, 14. The result file has the
+  processors of the server and the tool. Beside other work it takes fewer, and tests in
+  ctest take 2.
+- Its builds use 4 jobs, and it runs with `nice`.
+- The page of such a run says by itself that it was bound to 8 of 32 threads: the server
+  has 4 cores, and what 16 would do it cannot say.
+- Claude's reading: a run by an agent on more than these waits for the owner's word, since
+  it can make the desktop lag.
 
 ## How a run is placed on this PC
 
@@ -369,9 +373,10 @@ for each core. For the owner: point it at any server and read the table.
         (`benchmarks/suite/load/README.md`).
 - [x] A result as a file (load --result, load_result_test), and benchmarks/suite/compare.py for... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] How much the starts of one server differ on a quiet computer: it decides how many
-        the baseline takes. 2 % need ten of each for a difference of 5 %, 3 % twenty.
-        Beside the other work of 2026-12-29 they differed by 36 %, and nothing under twice
-        as many requests would have shown.
+        the baseline takes. 2 % need ten of each for a difference of 5 %, 3 % seventeen;
+        the main line, the requests a second of `browse`, seven and twelve. Beside the
+        other work of 2026-12-29 they differed by 36 %, and nothing under twice as many
+        requests would have shown.
   - [ ] In a result, the versions and processors of the databases, which the baseline
         command knows.
   - [ ] Three servers take turns as A B C, C B A, so that each two of them do.

@@ -2,6 +2,7 @@
 is damaged, before anybody computes with it. compare.py uses it."""
 import datetime
 import json
+import math
 
 FORMAT = 'vtr load result 2'  # load/result.hpp writes it: change both
 
@@ -45,7 +46,8 @@ def fits(value, shape):
         shape = (int, float)
     if isinstance(value, bool) and shape is not bool:
         return False
-    return isinstance(value, shape) and (isinstance(value, (bool, str)) or value >= 0)
+    return isinstance(value, shape) and (isinstance(value, (bool, str)) or
+                                         0 <= value < math.inf)
 
 
 def check(value, shape, where):
@@ -75,6 +77,9 @@ def check_times(times, where):
         raise Unreadable('%s has %d steps and %d counts' % (where, len(steps), len(counts)))
     if any(first >= second for first, second in zip(steps, steps[1:], strict=False)):
         raise Unreadable('the steps of %s do not rise' % where)
+    if steps and not (steps[-2] if len(steps) > 1 else -1) < times['most_ns'] <= steps[-1]:
+        raise Unreadable('the longest time of %s, %d, is not in its last step' % (
+            where, times['most_ns']))
 
 
 def check_run(run, asked, where):
@@ -82,13 +87,21 @@ def check_run(run, asked, where):
     count = sum(run['latency']['counts'])
     if not run['right'] <= count <= run['right'] + run['unanswered']:
         raise Unreadable('%s has %d right answers and %d times' % (where, run['right'], count))
-    # Those that were asked for before the measured time and came in it are not in `right`: what was
-    # under way, and with a rate at most what a slow server had not answered yet.
-    if run['done_in_time'] > 4 * (run['right'] + asked['connections'] * asked['at_once']):
+    # An answer can come in the measured time and be counted as in time a moment before `right` is
+    # counted too.
+    if run['done_in_time'] > 1.01 * run['right'] + asked['connections'] * asked['at_once']:
         raise Unreadable('%s has %d answers in time, and %d right ones'
                          % (where, run['done_in_time'], run['right']))
     for call in run['calls']:
         check_times(call['latency'], '%s, %s' % (where, call['name']))
+
+
+def check_calls(runs, where):
+    calls = [[call['name'] for call in run['calls']] for run in runs]
+    for i, names in enumerate(calls):
+        if len(set(names)) != len(names) or names != calls[0]:
+            raise Unreadable('%s.runs[%d] has the calls %s, and the first run %s' % (
+                where, i, ', '.join(names) or 'none', ', '.join(calls[0]) or 'none'))
 
 
 def read(name):
@@ -112,6 +125,9 @@ def read(name):
                 raise Unreadable('loads[%d].asked.seconds is 0' % i)
             for j, run in enumerate(load['runs']):
                 check_run(run, load['asked'], 'loads[%d].runs[%d]' % (i, j))
+            check_calls(load['runs'], 'loads[%d]' % i)
+        if not told['loads']:
+            raise Unreadable('it has no load')
         try:
             told['at'] = datetime.datetime.strptime(told['began'], '%Y-%m-%dT%H:%M:%SZ')
         except ValueError:

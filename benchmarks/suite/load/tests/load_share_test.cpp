@@ -276,24 +276,36 @@ TEST_CASE("load: a set of processors is written by its numbers") {
   CHECK_EQ(load::numbers_text(last), "4,1022-1023");
 }
 
-TEST_CASE("load: a program's arguments are told without its secrets and whose they are") {
-  const auto told = [](std::vector<std::string> arguments) {
+TEST_CASE("load: of a program's arguments only what the suite knows is kept") {
+  const auto told = [](const std::vector<std::string>& arguments, std::string_view home) {
     std::string out;
-    for (const std::string& each : load::without_secrets(std::move(arguments), "/home/ann"))
+    for (const std::string& each : load::arguments_to_keep(arguments, home))
       out += (out.empty() ? "" : " ") + each;
     return out;
   };
-  CHECK_EQ(told({"/home/ann/shop", "--threads=4", "--root", "x:/home/ann/a:/home/ann/b"}),
-           "~/shop --threads=4 --root x:~/a:~/b");
-  CHECK_EQ(told({"shop", "--PassWord=a=b", "--api-key", "sesame", "8080"}),
-           "shop --PassWord=... --api-key ... 8080");
-  CHECK_EQ(told({"shop", "DB_TOKEN=sesame", "--auth", "--quiet", "fast"}),
-           "shop DB_TOKEN=... --auth --quiet fast");
-  CHECK_EQ(told({"shop", "--db", "postgres://ann:sesame@127.0.0.1/shop", "--to=http://a/b"}),
-           "shop --db postgres://...@127.0.0.1/shop --to=http://a/b");
-  const std::vector<std::string> root = load::without_secrets({"/bin/shop"}, "/");
-  REQUIRE(root.size() == 1);
-  CHECK_EQ(root[0], "/bin/shop");
+  const auto of = [&](std::vector<std::string> arguments) {
+    arguments.insert(arguments.begin(), "/home/ann/shop");
+    return told(arguments, "/home/ann");
+  };
+  CHECK_EQ(of({"--threads=4", "--listen", "127.0.0.1:80", "--connections", "100"}),
+           "~/shop --threads=4 --listen 127.0.0.1:80 --connections 100");
+  // A password in the forms that people give one.
+  CHECK_EQ(of({"-phunter4"}), "~/shop (not kept)");
+  CHECK_EQ(of({"-p", "hunter4"}), "~/shop (not kept) (not kept)");
+  CHECK_EQ(of({"--password", "hunter4", "--lent", "2"}), "~/shop --password (not kept) --lent 2");
+  CHECK_EQ(of({"--password", "--hunter4", "--lent", "2"}), "~/shop --password (not kept) --lent 2");
+  CHECK_EQ(of({"--password=a=b", "--pin=1234", "--pin", "1234", "1234"}),
+           "~/shop --password=(not kept) --pin=(not kept) --pin (not kept) (not kept)");
+  CHECK_EQ(of({"--db", "host=h password=hunter4"}), "~/shop --db (not kept)");
+  CHECK_EQ(of({"--Shop:Db=Password=hunter4", "DB_TOKEN=hunter4"}), "~/shop (not kept) (not kept)");
+  CHECK_EQ(of({"--postgres", "postgres://ann:hunter4@127.0.0.1/shop", "--postgres=127.x"}),
+           "~/shop --postgres (not kept) --postgres=(not kept)");
+  CHECK_EQ(of({"--listen", "192.0.2.1:80", "--root", "/home/ann/www", "--threads="}),
+           "~/shop --listen (not kept) --root (not kept) --threads=(not kept)");
+  // A flag of somebody's hides what follows, unless that is an option of the suite's servers.
+  CHECK_EQ(of({"--quiet", "--fast", "--fast"}), "~/shop --quiet (not kept) (not kept)");
+  CHECK_EQ(of({"-p", "--hunter4"}), "~/shop (not kept) (not kept)");
+  CHECK_EQ(told({"/bin/shop"}, "/"), "/bin/shop");
 }
 
 TEST_CASE("load: this program is a process with a start of its own") {
