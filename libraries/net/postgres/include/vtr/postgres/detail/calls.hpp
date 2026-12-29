@@ -31,20 +31,24 @@ namespace detail {
 
 const char* begin_text(isolation how) noexcept;
 
+// "postgres: 8 connections are too few for all cores, so there can be 64", in `room`.
+std::string_view too_few(std::span<char> room, std::uint32_t all, std::size_t made) noexcept;
+
 // This core's part of the connections. A core with one could not have a transaction and a single
-// statement at once, so each has two at least, and the program's console hears of the number that
-// this makes.
+// statement at once, so each has two at least, and the first one tells the program's console of
+// the number that this can make.
 template <class Network>
-std::uint32_t share_of(Network& net, std::uint32_t all) noexcept {
+std::uint32_t share_of(Network&& net, std::uint32_t all) noexcept {
   if constexpr (requires { net.core().share_of(all); }) {
+    const std::size_t cores = net.core().count();
     const auto share = static_cast<std::uint32_t>(net.core().share_of(all));
-    if (share >= 2 || share == all)
-      return share;
-    if constexpr (requires { net.tell(std::string_view()); })
-      if (net.core().number() == 0)
-        net.tell("postgres: fewer connections were asked for than two for each core, so each "
-                 "core has two");
-    return 2;
+    if constexpr (requires { net.tell(std::string_view()); }) {
+      if (net.core().first() && cores > 1 && all < 2 * cores) {
+        std::array<char, 120> room;
+        net.tell(too_few(room, all, 2 * cores));
+      }
+    }
+    return cores > 1 ? std::max(share, std::uint32_t{2}) : share;
   } else {
     return all;
   }

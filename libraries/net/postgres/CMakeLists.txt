@@ -17,6 +17,23 @@ foreach(t postgres_care_test postgres_database_test postgres_random_test postgre
 endforeach()
 vtr_test(NAME postgres_memory_test SOURCES tests/postgres_memory_test.cpp
   DEPS postgres network-testing REFUSES_NTH)
+vtr_benchmark(NAME postgres_bench SOURCES benchmarks/postgres_bench.cpp DEPS postgres net-system)
+vtr_example(NAME lamp_shop SOURCES examples/lamp_shop.cpp examples/lamp_shop.hpp
+    examples/lamp_server.py
+  DEPS postgres net-system OUTPUT examples/lamp_shop.out DRIVER examples/lamp_shop.py
+  FOOTPRINT postgres)
+vtr_example(NAME lamp_report SOURCES examples/lamp_report.cpp DEPS postgres net-system
+  OUTPUT examples/lamp_report.out DRIVER examples/lamp_report.py)
+vtr_example(NAME lamp_shop_test SOURCES examples/lamp_shop_test.cpp
+  DEPS postgres network-testing OUTPUT examples/lamp_shop_test.out)
+vtr_example(NAME postgres_cost SOURCES examples/postgres_cost.cpp
+  DEPS postgres network-testing OUTPUT examples/postgres_cost.out)
+# Both start the one server that a machine has for them.
+foreach(t lamp_shop_runs lamp_report_runs)
+  if(TEST ${t})
+    set_tests_properties(${t} PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  endif()
+endforeach()
 # Against a real server, where the benchmark suite has one.
 if(VTR_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
   vtr_require(net-linux)

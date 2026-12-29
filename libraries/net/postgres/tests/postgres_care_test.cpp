@@ -121,13 +121,16 @@ TEST_CASE("postgres: giving a statement up does not hit the transaction behind i
           (void)co_await buy.execute(take_one, std::int64_t{1});
           outcome first, second, commit;
           const auto next = [](place& at, outcome& says, outcome& ends) -> task<void> {
-            auto other = co_await at.shop.begin();
-            (void)co_await at.wait(3_s - 100_us); // until the request is about to go out
+            const auto start = at.net.loop().now();
+            auto other = co_await at.shop.begin(); // when nobody waits for the commit any more
+            // Until the request has begun its way, which takes three times 50 us.
+            (void)co_await at.wait(start + 3_s + 20_us - at.net.loop().now());
             co_await note(says, other.execute(slow_write, std::int64_t{1}));
             co_await note(ends, other.commit());
           };
           co_await vtr::when_all(note(first, buy.commit()), next(here, second, commit));
           CHECK(first.failure == error::maybe_done);
+          CHECK_EQ(here.server.cancels, 1u);
           CHECK(second.over && !second.failure);
           CHECK(commit.over && !commit.failure);
         },
@@ -172,6 +175,30 @@ TEST_CASE("postgres: while a request to give up is on its way, others get anothe
     CHECK(here.net.loop().now() - begin < 1_s);
     CHECK_EQ(here.server.connections, 2u);
   });
+}
+
+TEST_CASE("postgres: a statement whose caller left behind one that is wanted keeps nobody away") {
+  run(
+      [](place& here) -> task<void> {
+        (void)co_await here.shop.one<std::int64_t>(count_products);
+        outcome wanted, later;
+        io::cancel_source stop;
+        bool gave = true;
+        const auto asks_later = [](place& at, outcome& says) -> task<void> {
+          (void)co_await at.wait(3_s);
+          co_await note(says, at.shop.one<std::int64_t>(count_products));
+        };
+        co_await vtr::when_all(
+            note(wanted, here.shop.one<product>(slow_read, std::int64_t{5})),
+            note_stopped(gave, here.shop.one<std::int64_t>(count_products, stop.token())),
+            stop_after(here, 500_ms, stop), asks_later(here, later));
+        CHECK(wanted.over && !wanted.failure);
+        CHECK(!gave);
+        CHECK(later.over && !later.failure);
+        CHECK_EQ(here.server.cancels, 0u);
+        CHECK_EQ(here.shop.stats().waited, 1u); // the first of all, for the connection
+      },
+      {.connections = 1});
 }
 
 TEST_CASE("postgres: a statement that runs on although nobody wants it loses its connection") {

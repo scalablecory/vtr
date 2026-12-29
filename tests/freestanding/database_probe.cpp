@@ -1,0 +1,44 @@
+// The clients of databases for every freestanding target, as network_probe.cpp has those of the
+// web: templates over a network, on one of a board's kind that is broken. Built, never run.
+#include "broken_board.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vtr/arena/arena.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/net/run.hpp>
+#include <vtr/postgres/database.hpp>
+
+namespace network_freestanding {
+
+struct lamp {
+  std::int64_t id;
+  std::string_view name;
+  std::optional<double> watts;
+};
+
+task<std::size_t> buy(board& net, alloc::arena& notes, io::cancel_token stop) {
+  postgres::database shop(net, {.address = "shop@db.example/shop", .password = "word"});
+  const auto found = co_await shop.one<lamp>("select id, name, watts from lamps where id = $1", 7);
+  const auto all = co_await shop.all<lamp>("select id, name, watts from lamps");
+  const auto names =
+      co_await shop.all<std::string_view>(notes, "select name from lamps where name <> $1", "");
+  auto sale = co_await shop.begin(stop);
+  if (sale)
+    co_await vtr::when_all(sale->execute("delete from lamps where id = $1", 7, stop),
+                           sale->commit());
+  const auto opened = static_cast<std::size_t>(shop.stats().opened);
+  co_return (found ? 1 : 0) + all.size() + names.size() + opened;
+}
+
+} // namespace network_freestanding
+
+std::size_t database_probe(network_freestanding::board& net, vtr::alloc::arena& notes);
+std::size_t database_probe(network_freestanding::board& net, vtr::alloc::arena& notes) {
+  return vtr::net::run(net, [&](network_freestanding::board& on) {
+    return network_freestanding::buy(on, notes, {});
+  });
+}

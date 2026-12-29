@@ -34,6 +34,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/quiet_timer.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/postgres/config.hpp>
 #include <vtr/postgres/detail/line.hpp>
 #include <vtr/postgres/sign_in.hpp>
 #include <vtr/postgres/startup.hpp>
@@ -41,37 +42,6 @@
 #include <vtr/time/time.hpp>
 
 namespace vtr::postgres {
-
-// How a database is reached and used.
-struct database_config {
-  // "user@host/database" or "user@host:port/database"; an IPv6 address stands in [ ].
-  std::string_view address = {};
-  std::string_view password = {}; // copied, and wiped when the last connection has ended
-  // The most connections of the whole program. One that runs on several cores divides them, and
-  // each core has two at least. PostgreSQL's own limit is 100 for all its clients.
-  std::uint32_t connections = 16;
-  // What a call takes at most, its wait for a connection included.
-  time::duration within = time::seconds(30);
-  // What the server's administrator sees in its list of connections.
-  std::string_view program = "vtr";
-  // Takes a server that asks for no password though one is given here, as with "trust" in its
-  // pg_hba.conf. Without it such a server is refused (server_unproven): the password is what
-  // shows that this is the server, and not somebody in between who reads and answers everything.
-  bool trusts_any_server = false;
-};
-
-// What a database did so far.
-struct database_stats {
-  std::uint32_t connections = 0; // that take statements now
-  std::uint32_t lent = 0;        // of them, to transactions
-  std::uint64_t opened = 0;
-  std::uint64_t failed = 0;    // to be opened
-  std::uint64_t waited = 0;    // calls for which no connection was free at once
-  time::duration waited_for{}; // the time of all of them together
-  std::uint64_t notices = 0;   // that the server sent, which nobody reads
-  // Connections closed since a statement began or ended a transaction behind the library's back.
-  std::uint64_t left_in_transaction = 0;
-};
 
 namespace detail {
 

@@ -59,6 +59,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/postgres/answer.hpp>
+#include <vtr/postgres/config.hpp> // IWYU pragma: export
 #include <vtr/postgres/detail/calls.hpp>
 #include <vtr/postgres/detail/drive.hpp>
 #include <vtr/postgres/detail/pool.hpp>

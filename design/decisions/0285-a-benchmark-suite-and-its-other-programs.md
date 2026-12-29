@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-28
 - Phase: 12r
-- Governs: `benchmarks/suite/`
+- Governs: `benchmarks/suite/`, `libraries/net/postgres/`
 
 ## Context
 
@@ -95,13 +95,17 @@ turned away from it in version 11, so the suite measures which is better here (i
 - **7. PostgreSQL's client** is libraries/net/postgres: protocol 3.0 without I/O below,
   and above it a `database` made from a network in one line, whose rows are the program's
   own structs. SCRAM-SHA-256; prepared statements, kept for each connection by their text;
-  binary values; pipelining; transactions as a function that ends in a commit, or by a
-  throw in a rollback; a pool that grows to the number that the program sets. When all
-  are busy a statement goes behind those already on a connection. A transaction waits for
-  a connection, until its token or time limit ends that. This is not decision 0124's
+  binary values; pipelining; a transaction as an object, which only an awaited `commit()`
+  keeps and whose end undoes it (as an object it can be awaited beside other calls, and
+  its commit can leave with its statements: one round trip); a pool that grows to the
+  number that the program sets for all its cores, two at least for each. When all are busy
+  a statement goes behind those already on a connection. A transaction waits for a
+  connection, until its token or time limit ends that. This is not decision 0124's
   forbidden wait: no memory is waited for but another request's work in the database,
   whose own limit on connections it is. A stopped statement asks the server to cancel
-  only when nothing else shares its connection; else its answer is read and dropped.
+  only when nothing else that is wanted shares its connection; else its answer is read
+  and dropped. What was sent and got no answer is `maybe_done`, unless the statement is
+  seen to read only.
   Left out: TLS to the database, passwords in clear or by MD5 (refused), COPY, LISTEN,
   replication, cursors, `numeric`.
 - **8. memcached's client** is libraries/net/memcached: the meta commands of version 1.6

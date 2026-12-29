@@ -1,0 +1,16 @@
+$ lamp_shop shop@localhost/shop
+1  desk lamp     35 EUR   5 left
+2  floor lamp   120 EUR   2 left
+3  night light    9 EUR   0 left
+$ lamp_shop shop@localhost/shop sell 1 2 Mia
+bill 1 for Mia, 3 left
+$ lamp_shop shop@localhost/shop sell 2 3 Noor
+there are not 3 of those
+$ lamp_shop shop@localhost/shop sell 1 1 Noor   # it may not write bills any more
+the server's user may not do that
+$ lamp_shop shop@localhost/shop
+1  desk lamp     35 EUR   3 left
+2  floor lamp   120 EUR   2 left
+3  night light    9 EUR   0 left
+$ lamp_shop shop@localhost/shop   # with another password
+the server does not know this user, or not this password

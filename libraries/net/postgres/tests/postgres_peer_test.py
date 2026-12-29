@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The library against a real PostgreSQL 16: postgres_peer_test.py PROGRAM
 
-PROGRAM is postgres_peer (postgres_peer.cpp). First every type and the errors by name. Then many
-callers for some seconds, while this script ends single connections, kills one of the server's
-processes (upon which the server ends all others and recovers), stops the server and starts it
-again. What each caller was told is compared with what is in the table.
+PROGRAM is postgres_peer (postgres_peer.cpp). First every type and the errors by name.
+Then a request to give a statement up that the server hears seconds too late. Then many callers
+for some seconds, while this script ends single connections, kills one of the server's processes
+(upon which the server ends all others and recovers), stops the server and starts it again. What
+each caller was told is compared with what is in the table.
 
 The server is the benchmark suite's (benchmarks/suite/database.py), on 127.0.0.1. Where it is
 not there, or already in use, this is skipped (77).
@@ -25,6 +26,23 @@ SECONDS = 9
 def pids(both):
     return [int(pid) for pid in both.sql(
         "select pid from pg_stat_activity where usename = 'shop' and state <> 'idle';").split()]
+
+
+def late(both, program, address):
+    """The first process alone takes connections, so without it no request to cancel is heard."""
+    child = subprocess.Popen([program, address, 'shop', 'late'], stderr=subprocess.PIPE, text=True)
+    first = both.running['postgres'].pid
+    try:
+        assert child.stderr.readline() == 'started\n'
+        os.kill(first, signal.SIGSTOP)
+        time.sleep(7)
+        os.kill(first, signal.SIGCONT)
+        _, told = child.communicate(timeout=30)
+    finally:
+        os.kill(first, signal.SIGCONT)
+        child.kill()
+    print(told, end='')
+    assert child.returncode == 0, 'late: the program ended with %d' % child.returncode
 
 
 def load(both, program, address):
@@ -100,6 +118,7 @@ def main():
                  'create table changing (id bigint); insert into changing values (1);')
         done = subprocess.run([sys.argv[1], address, 'shop', 'values'], timeout=60, check=False)
         assert done.returncode == 0, 'values: the program ended with %d' % done.returncode
+        late(both, sys.argv[1], address)
         both.sql('truncate things;')
         load(both, sys.argv[1], address)
     finally:

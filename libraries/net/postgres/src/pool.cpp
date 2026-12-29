@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstring>
 #include <new>
 #include <vtr/allocators/pool.hpp>
@@ -23,6 +22,19 @@ struct address_parts {
   std::string_view user, host, database;
   std::uint16_t port = 5432;
 };
+// A port as people write it; 0 when it is none.
+std::uint16_t port_of(std::string_view digits) noexcept {
+  std::uint32_t value = 0;
+  for (const char each : digits) {
+    if (each < '0' || each > '9')
+      return 0;
+    value = value * 10 + static_cast<std::uint32_t>(each - '0');
+    if (value > 65535)
+      return 0;
+  }
+  return static_cast<std::uint16_t>(value);
+}
+
 // Nothing when it is none.
 std::optional<address_parts> parts_of(std::string_view address) noexcept {
   const std::size_t slash = address.find('/');
@@ -48,9 +60,8 @@ std::optional<address_parts> parts_of(std::string_view address) noexcept {
     host = host.substr(0, colon);
   }
   if (!port.empty()) {
-    const char* const last = port.data() + port.size();
-    const auto [end, wrong] = std::from_chars(port.data() + 1, last, out.port);
-    if (wrong != std::errc{} || end != last || out.port == 0)
+    out.port = port_of(port.substr(1));
+    if (out.port == 0)
       return std::nullopt;
   }
   out.host = host;
@@ -115,6 +126,28 @@ const char* begin_text(isolation how) noexcept {
   return "begin isolation level read committed";
 }
 
+std::string_view too_few(std::span<char> room, std::uint32_t all, std::size_t made) noexcept {
+  std::size_t used = 0;
+  const auto say = [&](std::string_view text) {
+    std::memcpy(room.data() + used, text.data(), text.size());
+    used += text.size();
+  };
+  const auto say_number = [&](std::uint64_t value) {
+    std::array<char, 20> digits;
+    std::size_t at = digits.size();
+    do {
+      digits[--at] = static_cast<char>('0' + value % 10);
+      value /= 10;
+    } while (value != 0);
+    say({digits.data() + at, digits.size() - at});
+  };
+  say("postgres: ");
+  say_number(all);
+  say(" connections are too few for all cores, so there can be ");
+  say_number(made);
+  return {room.data(), used};
+}
+
 // --- credentials ------------------------------------------------------------------------------
 
 credentials* credentials::make(const database_config& from) {
@@ -173,7 +206,7 @@ pool::pool(exec::executor& loop, const network_calls& net, const database_config
     : loop_(&loop), net_(net), who_(nullptr), most_(connections), within_(how.within),
       retry_(loop, this, [](void* own) noexcept { static_cast<pool*>(own)->settle(); }),
       tidy_(loop, this, [](void* own) noexcept { static_cast<pool*>(own)->close_idle(); }) {
-  if (connections == 0 || within_ <= time::duration::zero())
+  if (connections == 0 || !how.valid())
     raise_error(error::bad_config);
   who_ = credentials::make(how);
 }

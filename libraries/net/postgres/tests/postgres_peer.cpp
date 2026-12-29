@@ -2,6 +2,7 @@
 // this program:
 //
 //   postgres_peer ADDRESS PASSWORD values     every type there and back, and the errors by name
+//   postgres_peer ADDRESS PASSWORD late       a request to give a statement up that comes late
 //   postgres_peer ADDRESS PASSWORD load N     N seconds of many callers, while the script kills
 //                                             connections and the server
 //
@@ -146,6 +147,56 @@ task<void> values(postgres::database& shop) {
   expect(found && *found == 1, "one of four transactions is kept");
 }
 
+// What the server has done, though the call failed.
+task<void> done_all_the_same(postgres::database& shop) {
+  static constexpr char count[] = "select count(*) from things where id = $1";
+  (void)co_await shop.execute(
+      "create function put_and_end(id bigint) returns bigint language plpgsql as $$ begin "
+      "insert into things (id) values (id); return id; end $$");
+  (void)co_await shop.execute(
+      "create procedure put_and_fail(id bigint) language plpgsql as $$ begin "
+      "insert into things (id) values (id); commit; raise exception 'late'; end $$");
+  // A procedure that commits and then fails has done a part.
+  expect(co_await error_of(shop.execute("call put_and_fail($1)", std::int64_t{20})) ==
+             error::maybe_done,
+         "a procedure that fails outside of a transaction");
+  const auto part = co_await shop.one<std::int64_t>(count, std::int64_t{20});
+  expect(part && *part == 1, "and it did a part");
+  // A function that writes, behind a `select`, whose rows the program cannot take.
+  expect(co_await error_of(shop.one<std::int32_t>("select put_and_end($1)", std::int64_t{21})) ==
+             error::kept_unread,
+         "a select that writes");
+  const auto written = co_await shop.one<std::int64_t>(count, std::int64_t{21});
+  expect(written && *written == 1, "and it is there");
+  // In a transaction the procedure cannot commit, and nothing is kept.
+  auto both = co_await shop.begin();
+  expect(co_await error_of(both.execute("call put_and_fail($1)", std::int64_t{22})) != std::nullopt,
+         "a procedure that commits inside of a transaction");
+  co_await both.rollback();
+  const auto nothing = co_await shop.one<std::int64_t>(count, std::int64_t{22});
+  expect(nothing && *nothing == 0, "nothing of it is there");
+}
+
+// rollback() does not wait for a statement that nobody wants.
+task<void> undoes(net::system_network& net, postgres::database& shop) {
+  const auto begin = net.loop().now();
+  auto buy = co_await shop.begin();
+  io::cancel_source stop;
+  const auto stops = [](net::system_network& on, io::cancel_source& out) -> task<void> {
+    (void)co_await on.loop().sleep_for(100_ms);
+    out.request_cancel();
+  };
+  const auto sleeps = [](postgres::transaction& in, io::cancel_token token) -> task<void> {
+    const auto slept = co_await in.execute("select pg_sleep(61)", token);
+    expect(!slept, "a stopped statement gives nothing");
+  };
+  co_await vtr::when_all(sleeps(buy, stop.token()), stops(net, stop));
+  co_await buy.rollback();
+  expect(net.loop().now() - begin < 2_s, "rollback() gives up what is in front of it");
+  const auto again = co_await shop.one<std::int64_t>("select 5::bigint");
+  expect(again && *again == 5, "and the database goes on");
+}
+
 // A statement that nobody waits for any more is given up by the server, too.
 task<void> gives_up(net::system_network& net, postgres::database& shop) {
   io::cancel_source stop;
@@ -163,6 +214,31 @@ task<void> gives_up(net::system_network& net, postgres::database& shop) {
       "select count(*) from pg_stat_activity where state = 'active' and query like '%pg_sleep(60)%'"
       " and pid <> pg_backend_pid()");
   expect(sleepers && *sleepers == 0, "the server has given it up");
+}
+
+// The server is so busy that it hears a request to give a statement up only when that is long over.
+// It must not hit the next one.
+task<void> late_request(net::system_network& net, std::string_view address,
+                        std::string_view password) {
+  postgres::database shop(
+      net, {.address = address, .password = password, .connections = 1, .within = 10_s});
+  (void)co_await shop.one<std::int64_t>("select 1::bigint");
+  std::println(stderr, "started"); // the script stops the server's first process for 6 s now
+  io::cancel_source stop;
+  const auto stops = [](net::system_network& on, io::cancel_source& out) -> task<void> {
+    (void)co_await on.loop().sleep_for(200_ms);
+    out.request_cancel();
+  };
+  const auto sleeps = [](postgres::database& in, io::cancel_token token) -> task<void> {
+    const auto slept = co_await in.execute("select pg_sleep(3)", token);
+    expect(!slept, "a stopped statement gives nothing");
+  };
+  co_await vtr::when_all(sleeps(shop, stop.token()), stops(net, stop));
+  (void)co_await net.loop().sleep_for(6500_ms);
+  const auto put = co_await shop.execute(
+      "insert into things (id) select 30 from pg_sleep(1)"); // the request is heard meanwhile
+  expect(put == 1, "a later statement is not given up");
+  expect(shop.stats().opened == 2, "it has another connection");
 }
 
 // --- load -------------------------------------------------------------------------------------
@@ -284,8 +360,12 @@ task<int> all_of_it(net::system_network& net, std::span<char*> words) {
       net, {.address = words[1], .password = words[2], .connections = 8, .within = 10_s});
   if (std::string_view(words[3]) == "load") {
     co_await load(net, shop, std::atoi(words[4]));
+  } else if (std::string_view(words[3]) == "late") {
+    co_await late_request(net, words[1], words[2]);
   } else {
     co_await values(shop);
+    co_await done_all_the_same(shop);
+    co_await undoes(net, shop);
     co_await gives_up(net, shop);
   }
   co_return wrong == 0 ? 0 : 1;
@@ -295,7 +375,7 @@ task<int> all_of_it(net::system_network& net, std::span<char*> words) {
 
 int main(int argc, char** argv) try {
   if (argc < 4 || (std::string_view(argv[3]) == "load" && argc < 5))
-    return std::puts("usage: postgres_peer ADDRESS PASSWORD values | load SECONDS"), 1;
+    return std::puts("usage: postgres_peer ADDRESS PASSWORD values | late | load SECONDS"), 1;
   const std::span words(argv, static_cast<std::size_t>(argc));
   return net::run([&](auto& net) { return all_of_it(net, words); });
 } catch (const std::exception& thrown) {

@@ -143,7 +143,8 @@ TEST_CASE("postgres: slow statements that come at once each get a connection") {
           for (const outcome& each : all)
             CHECK(each.over && !each.failure);
           CHECK_EQ(here.server.connections, 16u);
-          CHECK(here.net.loop().now() - begin < 3_s); // two rounds, and not 20
+          // Two rounds, and not 20; and the connections were opened side by side.
+          CHECK(here.net.loop().now() - begin < 2_s + 3_ms);
           if (round == 0)
             (void)co_await here.wait(4_min);
         }

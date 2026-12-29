@@ -244,9 +244,40 @@ TEST_CASE("postgres: a config that cannot be is refused") {
   CHECK_EQ(made_with({.address = "a@b/c"}), 0);
   CHECK_EQ(made_with({.address = "a@b/c", .connections = 0}), 1);
   CHECK_EQ(made_with({.address = "a@b/c", .within = 0_s}), 1);
-  for (const char* const wrong : {"", "a@b", "b/c", "@b/c", "a@/c", "a@b/", "a@b:/c", "a@b:0/c",
-                                  "a@b:65536/c", "a@b:5x/c", "a@[::1/c", "a@[::1]5/c"})
+  for (const char* const wrong :
+       {"", "a@b", "b/c", "@b/c", "a@/c", "a@b/", "a@b:/c", "a@b:0/c", "a@b:65536/c", "a@b:70968/c",
+        "a@b:5x/c", "a@[::1/c", "a@[::1]5/c"})
     CHECK_EQ(made_with({.address = wrong}), 2);
+}
+
+TEST_CASE("postgres: each core has its part of the connections, and two at least") {
+  // What a network says of its cores (net.core()), and its console.
+  struct cores {
+    std::size_t index, all;
+    std::string* told;
+    const cores& core() const { return *this; }
+    std::size_t count() const { return all; }
+    bool first() const { return index == 0; }
+    std::size_t share_of(std::size_t whole) const {
+      return std::max<std::size_t>(1, whole / all + (index < whole % all ? 1 : 0));
+    }
+    void tell(std::string_view line) const { *told += std::string(line) + "\n"; }
+  };
+  std::string told;
+  const auto shares = [&](std::size_t all, std::uint32_t connections) {
+    std::vector<std::uint32_t> out;
+    for (std::size_t index = 0; index < all; ++index)
+      out.push_back(postgres::detail::share_of(cores{index, all, &told}, connections));
+    return out;
+  };
+  CHECK(shares(1, 1) == std::vector<std::uint32_t>{1});
+  CHECK(shares(3, 7) == std::vector<std::uint32_t>{3, 2, 2});
+  CHECK_EQ(told, "");
+  CHECK(shares(3, 5) == std::vector<std::uint32_t>{2, 2, 2});
+  CHECK_EQ(told, "postgres: 5 connections are too few for all cores, so there can be 6\n");
+  told.clear();
+  CHECK(shares(4, 2) == std::vector<std::uint32_t>{2, 2, 2, 2});
+  CHECK_EQ(told, "postgres: 2 connections are too few for all cores, so there can be 8\n");
 }
 
 TEST_CASE("postgres: a commit that nobody awaits ends the program") {
