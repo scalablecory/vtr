@@ -411,7 +411,7 @@ for each core. For the owner: point it at any server and read the table.
         database with a pool for each core (`postgres_random_test`: under faults by chance,
         what callers are told is what the server kept).
   - [x] A real PostgreSQL as its peer, killed, stopped and started under 60 callers
-        (`postgres_peer_test`).
+        (`postgres_outage_test`).
   - [ ] `when_all` over a span of tasks, in `coro`: TechEmpower's updates put up to 500
         statements into one transaction.
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not

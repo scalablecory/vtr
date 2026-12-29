@@ -171,8 +171,12 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
 - `postgres_memory_test` (1 case): each allocation refused in turn.
-- `postgres_peer_test`: PostgreSQL 16, killed, stopped and started under 60 callers.
-- `lamp_shop_runs`, `lamp_report_runs`, `lamp_shop_test_runs`, `postgres_cost_runs`.
+- `postgres_peer_test`: every type and error with a real PostgreSQL 16, and a request to
+  give up that comes late. `postgres_outage_test`: that server killed, stopped and started
+  under 60 callers.
+- `lamp_shop_runs`, `lamp_report_runs`, with a real one too, and `lamp_shop_test_runs` and
+  `postgres_cost_runs`. Each test with a real server starts one for itself alone
+  (`tests/own_server.py`).
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
