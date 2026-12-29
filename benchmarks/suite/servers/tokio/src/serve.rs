@@ -16,7 +16,7 @@ use hyper_util::{
 };
 use rustls::{
     CipherSuite, NamedGroup, ServerConfig,
-    crypto::aws_lc_rs::default_provider,
+    crypto::aws_lc_rs::{Ticketer, default_provider},
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
     version::TLS13,
 };
@@ -107,6 +107,8 @@ impl Server {
             .with_protocol_versions(&[&TLS13])?
             .with_no_client_auth()
             .with_single_cert(chain, PrivateKeyDer::from_pem_file(key)?)?;
+        // The client keeps its session. rustls by itself remembers the last 256 here.
+        config.ticketer = Ticketer::new()?;
 
         config.alpn_protocols = vec![b"h3".to_vec()];
         http3::listen(address, config.clone(), self.clone())?;

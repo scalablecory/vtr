@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::Serialize;
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Failure {
     BadRequest,
     NotSignedIn,

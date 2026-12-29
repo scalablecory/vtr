@@ -13,6 +13,9 @@ namespace {
 // errors over a limit gets over it in four runs of five.
 constexpr double sure = 3;
 constexpr double mostly = 0.84;
+// The error is an estimate, and neighbours that are alike make it too small: of rises that are so
+// many times as large, 4 of 5 are named also then (load_trend_test).
+constexpr double to_be_sure = 1.5;
 
 struct line {
   double slope = 0; // for a piece
@@ -69,6 +72,20 @@ std::optional<change> higher_at_the_end(std::span<const double> each, double by)
   return change{before, after, false};
 }
 
+// In the last pieces alone, too few to move the median of the last quarter.
+std::optional<change> higher_since_a_moment(std::span<const double> looked_at, std::size_t pieces,
+                                            double by) {
+  const std::size_t few = std::max<std::size_t>(3, pieces / 10);
+  const auto earlier = looked_at.first(looked_at.size() - few);
+  const auto last = looked_at.last(few);
+  const double before = median({earlier.begin(), earlier.end()});
+  const double after = median({last.begin(), last.end()});
+  if (*std::ranges::min_element(last) <= *std::ranges::max_element(earlier) ||
+      after <= before * (1 + by))
+    return std::nullopt;
+  return change{before, after, false};
+}
+
 } // namespace
 
 trend rose(std::span<const double> each, const allowed_rise& may) {
@@ -84,12 +101,14 @@ trend rose(std::span<const double> each, const allowed_rise& may) {
   const double risen = its.slope * pieces;
   const double error = its.error * pieces;
   const double least = std::max(may.steady * usual, sure * error);
-  out.unseen = (least + mostly * error) / usual;
+  out.unseen = to_be_sure * (least + mostly * error) / usual;
   if (risen > least) {
     const double begin = its.begin - its.slope * static_cast<double>(each.size() / 4);
     out.up = change{begin, begin + risen};
   } else {
     out.up = higher_at_the_end(each, may.late);
+    if (!out.up)
+      out.late = higher_since_a_moment(looked_at, each.size(), may.late);
   }
   return out;
 }
@@ -113,20 +132,23 @@ trend grows(std::span<const double> each, double least, double part) {
   const double error = its.error * in_a_run;
   const double small = std::max(least, part * median({all.begin(), all.end()}));
   const double enough = std::max(small, sure * error);
-  out.unseen = enough + mostly * error;
-  if (grown <= enough)
-    return out;
-  const double early = line_through(all.first(5)).slope;
-  const double late = line_through(all.last(5)).slope;
-  const double before = its.begin - its.slope * 3;
-  const change so_much{before, before + grown};
-  if (early > 0.3 * its.slope && late > 0.3 * its.slope && 2 * late > early &&
-      lowest.back() > *std::ranges::max_element(all.first(5)))
-    out.up = so_much;
-  else if (early > late && late * in_a_run > small) {
-    out.up = so_much;
-    out.fades = true;
+  out.unseen = to_be_sure * (enough + mostly * error);
+  const double highest = *std::ranges::max_element(all.first(5));
+  if (grown > enough) {
+    const double early = line_through(all.first(5)).slope;
+    const double late = line_through(all.last(5)).slope;
+    const double before = its.begin - its.slope * 3;
+    const change so_much{before, before + grown};
+    if (early > 0.3 * its.slope && late > 0.3 * its.slope && 2 * late > early &&
+        lowest.back() > highest)
+      out.up = so_much;
+    else if (early > late && late * in_a_run > small) {
+      out.up = so_much;
+      out.fades = true;
+    }
   }
+  if (!out.up && lowest.back() > highest + small)
+    out.late = change{highest, lowest.back(), false};
   return out;
 }
 

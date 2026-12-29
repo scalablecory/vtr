@@ -160,6 +160,10 @@ costs that no trace asks for stay in 12k, 12j and 17.
         can go on with the same new ID, which lets an observer link them (RFC 9000 9.5).
 - [ ] 2. The baseline: every row of the suite for vtr, Tokio and ASP.NET Core, uncapped and
       at 50 % of the processor, on this PC, then on the Linux computer.
+  - [ ] Before it, one start of ASP.NET Core alone on one processor, on a quiet computer: a
+        trial on a busy one had 3,422 requests a second by HTTP/1.1, where another run had
+        16,735 on two processors. If it stays there, what does it do with its processor?
+  - [ ] A server that the page calls NOT FULL: what did it wait for?
 - [ ] 3. Traces of the same rows: VTune, uProf, and an image's own samples, which 12r has as
       "later" and this phase needs.
 - [ ] 4. The buckets. A list in the tree gives each function its area: system and
@@ -357,21 +361,27 @@ and the last round's hardware are not in what was read. The first item settles t
   - [x] The rules for the answers, read at the source on 2026-12-28, and what differs from
         the project's own runs: `benchmarks/suite/techempower.md`, the second part of the
         suite's contract.
-- [ ] The seven tests beside the shop on the benchmark suite's other two servers, checked
+- [x] The seven tests beside the shop on the benchmark suite's other two servers, checked
       by its conformance test (`benchmarks/suite/techempower.py`) over each version of
       HTTP.
   - [x] ASP.NET Core, all seven: the page of `/fortunes` is a Razor component, the cache
         of `/cached-queries` is .NET's `MemoryCache` with a limit of its size.
-  - [x] Tokio, five: `/plaintext`, `/json`, `/db`, `/queries` and `/updates`. For
+  - [x] Tokio, all seven: the page of `/fortunes` is a template of askama, the cache of
+        `/cached-queries` is moka's (the owner said yes to both, 2026-12-29). For
         `/plaintext` alone `--pipeline-flush` lets the answers of one connection leave
         together, an option that hyper calls experimental; the page says so.
-  - [ ] Tokio's `/fortunes` and `/cached-queries`: they need a template library (askama)
-        and a cache library (moka), which wait for the owner's yes. Until then the
-        conformance test runs with `--without /cached-queries,/fortunes`, says so in its
-        result, and ends with 3.
-  - [x] vtr, the same five, in the shop that is measured
+  - [x] vtr, the first five, in the shop that is measured
         (`benchmarks/suite/servers/vtr/techempower.hpp`, `shop_test`).
   - [ ] vtr's `/fortunes` and `/cached-queries`, by decisions 0290 and 0291.
+- [ ] These rows as the projects' own entries at TechEmpower have them ("ASP has
+      implemented techempower so you should probably do exactly what they're doing for the
+      best perf comparison", the owner, 2026-12-29). Claude's reading: a program or a mode
+      of its own for each server, so that nothing of it reaches the shop, after
+      `frameworks/CSharp/aspnetcore` (its Minimal application) and `frameworks/Rust/axum`
+      there: packages and versions, data access, page, cache, build flags and settings.
+      The page names the entry and its revision, and what differs from the shop's mode.
+      The number of connections to PostgreSQL is theirs scaled to the processors, or the
+      best of `benchmarks/suite/connections.py`, whichever is faster.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in
