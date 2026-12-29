@@ -233,6 +233,9 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] `test_careless.test_results_come_as_they_are_ready` failed once in the `deps` step of
+      a gate (2026-12-28) and passed in the next two: `slow` waits for the file that `c`
+      touches, not for `c`'s result, so on a busy machine it can answer first.
 - [x] `console_stall_qemu` no longer takes a busy host for a stuck console (2026-12-28).
       It failed twice in two runs on the Windows PC at load 20 to 30: it called each write
       of 20 ms or more a wait, and the host had stopped the image for up to 97 ms, 47 and
