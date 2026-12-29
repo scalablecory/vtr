@@ -30,6 +30,7 @@
 #include <vtr/arena/arena.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/endpoint.hpp>
 #include <vtr/web_host/delivery.hpp>
 
 namespace vtr::web_host {
@@ -50,7 +51,7 @@ inline io::ipv6_address quic_peer(const quic::connection& conn) noexcept {
 }
 
 // The watch (the header comment) over `Events`, the event log's host_events, which must
-// outlive it, as must `slots` and `memory`.
+// outlive it, as must `slots`, an endpoint's, and `memory`.
 template <class Events>
 class h3_handshakes {
 public:
@@ -165,12 +166,9 @@ private:
   };
   [[nodiscard]] std::size_t bytes() const noexcept { return slots_.size() * sizeof(record); }
   [[nodiscard]] record* find(const quic::connection& conn) noexcept {
-    if (records_ == nullptr)
-      return nullptr;
-    for (std::size_t i = 0; i < slots_.size(); ++i)
-      if (slots_[i] == &conn)
-        return records_ + i;
-    return nullptr;
+    const std::size_t at = quic::endpoint::slot_of(conn);
+    const bool ours = records_ != nullptr && at < slots_.size() && slots_[at] == &conn;
+    return ours ? records_ + at : nullptr;
   }
   // Ends the slot's connection's operation, when one is open (its held requests with it).
   void end_connection(record& slot) noexcept {

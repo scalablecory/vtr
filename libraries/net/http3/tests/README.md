@@ -101,6 +101,17 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   measures the heap after a first exchange and finds it there again after the reset. A
   request takes as many turns with two quiet connections beside its own as alone, for a
   buffered, an awaited and a streaming handler.
+- `http3_server_sessions_test`: a stall deadline gives turns to its own connection and to
+  no other, and each of several connections has its own deadline, whichever comes first. A
+  connection made anew for another client ends the first one's state, with a handler that
+  still runs and without one; no connection has a user after the server's end. The count
+  of each address is compared with a plain table over random opens and closes, and a
+  connection whose address's count finds no memory is refused.
+- `http3_server_many_test`: the processor's own count of instructions for a request with
+  1,000 connections is at most 3,000 above that with 10 (skipped where a program may not
+  count). A client gets the slot of one that closed while the first one's handler still
+  runs, with and without a turn between, and is served. The server ends with 1,000
+  connections open and a request on each.
 - `http3_server_alone_test`: one connection, its client quiet, no timer near. A handler
   rests a second, acts, and the client sees the act within 20 ms (its way is 5): buffered
   answers, a 204, an invalid status, too many fields, a throw; a streamed answer's end by
