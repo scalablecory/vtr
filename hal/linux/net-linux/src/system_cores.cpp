@@ -2,8 +2,8 @@
 // others, and how many cores this process may use.
 #include <vtr/net/system_cores.hpp>
 
+#include <algorithm>
 #include <array>
-#include <atomic>
 #include <cerrno>
 #include <cinttypes>
 #include <cmath>
@@ -13,7 +13,6 @@
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
-#include <system_error>
 #include <thread>
 #include <unistd.h>
 #include <vtr/buffer/lease.hpp>
@@ -105,50 +104,8 @@ void linux_cores::tell_dropped(std::uint64_t count, const io::ipv6_endpoint& at)
                count, count == 1 ? "" : "s", unsigned{at.port()});
 }
 
-void run_threads(doors<linux_cores>& all, void (*body)(void* with, std::size_t core) noexcept,
-                 void* with) {
-  const auto one = [&all, body, with](std::size_t core) noexcept {
-    body(with, core);
-    all.finished(core);
-  };
-  // No program begins before every core has its thread: one might wait for what another prepares.
-  enum class gate : std::uint32_t { shut, open, never };
-  std::atomic<gate> begins{gate::shut};
-  std::vector<std::thread> threads;
-  std::thread keeper;
-  try {
-    threads.reserve(all.cores() - 1);
-    keeper = std::thread([&all] { all.keep(); });
-    for (std::size_t core = 1; core < all.cores(); ++core)
-      threads.emplace_back([&one, &begins, core]() noexcept {
-        begins.wait(gate::shut, std::memory_order_acquire);
-        if (begins.load(std::memory_order_acquire) == gate::open)
-          one(core);
-      });
-  } catch (const std::system_error&) { // EAGAIN: a limit on threads, or no memory for its stack
-    try {
-      raise<out_of_space>(errc::no_space);
-    } catch (...) {
-      all.failed(std::current_exception());
-    }
-  } catch (...) {
-    all.failed(std::current_exception());
-  }
-  const bool all_there = threads.size() + 1 == all.cores();
-  begins.store(all_there ? gate::open : gate::never, std::memory_order_release);
-  begins.notify_all();
-  if (all_there) {
-    one(0);
-  } else {
-    for (std::size_t core = 0; core < all.cores(); ++core)
-      all.finished(core); // none begins
-  }
-  for (std::thread& each : threads)
-    each.join();
-  if (keeper.joinable()) {
-    all.quit();
-    keeper.join();
-  }
+void run_threads(doors<linux_cores>& all, core_body body, void* with) {
+  run_on_threads<std::thread>(all, body, with);
 }
 
 } // namespace detail

@@ -275,6 +275,48 @@ Decision 0289 amends 0029: item 1 (pinned threads: Tokio and .NET do not pin, so
 measured at the first build), item 9 (one executor for each physical core: here one for
 each processor, as Tokio and .NET count) and item 10 (`SO_REUSEPORT` for each core).
 
+## Windows, before its code
+
+**State (2026-12-29):** Linux is merged (051d37d54). This is next, then HTTP/2, HTTP/3.
+
+**Who takes connections:** one thread, as on Linux, with the same `doors` and `dealing`. An
+accept on each core's port was turned down: an `AcceptEx` that waits takes the next client
+whether its core is free or computes, and that client waits there. The keeper's listener
+belongs to no port. It takes a plain `accept` that never waits, and sleeps on one event:
+`FD_ACCEPT` of each door sets it, and so does a ring. No operation is in flight at the
+door, so its close needs to wait for none. `AcceptEx` from the keeper stays possible if the
+accepts of one thread turn out to be the limit; it is measured.
+
+**What a full core does:** nothing new. The keeper keeps one connection in hand and accepts
+no more; up to 65,535 wait in the system's queue. Beyond that Windows refuses, and its
+clients try again for two seconds.
+
+**How a core is woken:** its `bell` is an event and a count that live as long as the run, for
+others ring it before the core has its port and after that is gone. `iocp::doorbell` ties
+its own event to a port; it gets a form that takes one from outside.
+
+| Who | ... rings or accepts while | ... goes first |
+|---|---|---|
+| a core's port | the bell counts, and the next wait finds it | the tie is taken back on that core's thread, when `hear` ends or is destroyed; the event stays |
+| the keeper | a core closes a port: only a mark; the keeper closes | it ends after all cores, and closes the doors that are left |
+| an accepted socket | it belongs to no port; whoever holds `passed` closes it | the core cannot attach it: a stream that is closed already, whose first read says so |
+| Winsock itself | each port holds it with a count | the last port goes before the doors: a door holds a count of its own |
+
+**What an accepted socket takes over from its listener** and may not: that it does not wait,
+and the event. Both are taken off, and tests ask for them, for `TCP_NODELAY`, and that no
+child process gets the handle.
+
+**How all end:** as on Linux. The console's handler rings each call of `ctrl_c`, whichever
+thread it is on.
+
+**How many cores:** the processors of the process's mask, which a job's is in; fewer where
+the program has a default CPU set, or a job holds it to a share of time (hard cap). Beyond
+64, Windows deals processors out in groups. A program that nobody restricts takes those of
+all groups on Windows 11 and Server 2022, which spread its threads over them, and those of
+its own group before. Not tried: no machine here has more than 32.
+
+**Nothing in it changes what the program sees**, but for what `usable_cores` counts.
+
 ## The second look, by the same reader
 
 What it found in the approved text, and what is built instead. "Done" is in `dealing.hpp`.
