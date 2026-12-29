@@ -228,6 +228,8 @@ class server {
   static constexpr bool has_name = !std::same_as<Name, without_name>;
   static constexpr bool has_password = !std::same_as<Guard, open_to_all>;
   static constexpr bool on_many = has_cores<Network>; // it is a part of one server (`many_`)
+  static_assert(cores_can_share || !on_many,
+                "web::serve: in an image it runs on one core, on the network of net::run");
 
 public:
   // Listens. `page` is what stands behind the address in the lines, and lives as long as the

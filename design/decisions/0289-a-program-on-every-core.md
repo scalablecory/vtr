@@ -111,7 +111,8 @@ The web server on it:
 What of decision 0029 is amended, for hosted programs that run this way:
 
 - **13.** Item 1: the threads are not bound to processors. Tokio and .NET do not bind
-  theirs. It is measured before `web::serve` uses this.
+  theirs. The quiet run compares both: on a machine that is shared, a bound thread waits
+  for whatever else runs on its processor, and the comparison would show that alone.
 - **14.** Item 9: one core of the program for each processor that the process may use,
   hardware threads included, and no more than its share of time. This is an assumption,
   which the quiet run compares with one for each physical core.

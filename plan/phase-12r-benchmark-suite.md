@@ -479,7 +479,16 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] `tls-connect`, for `web-client` and `dns-over-tls`, runs portable AES.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
-  - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.
+  - [x] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux: one server to its clients and
+        to the person at the console (`web_server_cores_test`, `web_server_threads_test`,
+        `web_server_descriptors_test`).
+    - [ ] A fresh reader for the hand-over between cores and for the server on it.
+    - [ ] Its numbers, in the quiet run. A first look on a busy machine (load average 10 to
+          17, linux-clang, a page that computes for some 40 us, the load tool on a fourth
+          thread): two cores answered 1.94 and 1.97 times as many requests as one. Three
+          had too little of the machine to say; a request cost 41 us of CPU time on one,
+          two and three.
+    - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
   - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
         the socket to no port.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.

@@ -21,7 +21,9 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/handler.hpp>
 #include <vtr/io/cancel.hpp>
+#if __STDC_HOSTED__
 #include <vtr/sync/guarded.hpp>
+#endif
 #include <vtr/time/time.hpp>
 #include <vtr/web/detail/serving.hpp>
 #include <vtr/web/detail/wiped.hpp>
@@ -36,6 +38,25 @@ template <class Network>
 concept has_cores = requires(Network& net, const void* object) {
   { net.core().is_argument(object) } -> std::convertible_to<bool>;
 };
+
+// An object of all cores, which one of them uses at a time. An image has no sync::guarded, and
+// `server` refuses a network of several cores there: nothing is locked, and nobody calls it.
+#if __STDC_HOSTED__
+inline constexpr bool cores_can_share = true;
+template <class T>
+using shared_by_cores = sync::guarded<T>;
+#else
+inline constexpr bool cores_can_share = false;
+template <class T>
+class shared_by_cores {
+public:
+  auto with(auto&& use) { return use(value_); }
+  auto with(auto&& use) const { return use(value_); }
+
+private:
+  T value_;
+};
+#endif
 
 // Who takes a line for the program's user: `hears(server, text)`.
 struct teller {
@@ -85,7 +106,7 @@ private:
 
   const std::size_t cores_;
   std::atomic<unsigned> running_{0};
-  sync::guarded<state> state_;
+  shared_by_cores<state> state_;
 };
 
 // One core's part in them, from before it serves until its last connection has gone.
