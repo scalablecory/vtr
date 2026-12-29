@@ -10,6 +10,7 @@
 #include <sys/wait.h>
 #include <system_error>
 #include <unistd.h>
+#include <utility>
 
 namespace load {
 namespace {
@@ -58,9 +59,10 @@ std::string answer_about(const std::string& program) {
 
 } // namespace
 
-std::string built_otherwise(std::span<const int> processes) {
+std::string built_otherwise(std::span<const int> processes, bool of_suite) {
   constexpr std::string_view gone = " (deleted)"; // the kernel's word behind the path
   std::set<std::string> asked;
+  std::string unknown; // the first program without a note
   for (const int each : processes) {
     std::error_code ended;
     std::string program =
@@ -69,13 +71,24 @@ std::string built_otherwise(std::span<const int> processes) {
     if (replaced)
       program.resize(program.size() - gone.size());
     std::error_code unseen;
-    if (ended || !files::exists(program + ".sources", unseen) || !asked.insert(program).second)
+    if (ended)
+      continue;
+    if (!files::exists(program + ".sources", unseen)) {
+      if (unknown.empty())
+        unknown = std::move(program);
+      continue;
+    }
+    if (!asked.insert(program).second)
       continue;
     if (replaced)
       return program + " was built again since this server started: start it again";
     if (std::string why = answer_about(program); !why.empty())
       return why;
   }
+  // A helper of a server that is known needs none.
+  if (of_suite && asked.empty() && !unknown.empty())
+    return "nothing says from which sources " + unknown +
+           " was built, as benchmarks/suite/servers/build.py notes it";
   return "";
 }
 

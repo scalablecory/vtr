@@ -19,8 +19,10 @@
 #include <cmath>
 #include <cstdio>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -40,6 +42,10 @@ void say(std::string_view text) {
   std::fwrite(text.data(), 1, text.size(), stdout);
   std::fflush(stdout);
 }
+
+constexpr std::string_view more_cold =
+    "Fill the database again (benchmarks/suite/database.py), leave --cold-from out, and let the "
+    "runs be shorter, fewer or slower";
 
 void complain(const std::string& text) { std::fprintf(stderr, "load: %s\n", text.c_str()); }
 
@@ -74,7 +80,7 @@ template <class Net>
 task<load::tally> one_quic_part(Net& net, const load::part& mine, const load::belief& whom,
                                 start_line& line) {
   load::quic_network<Net> safe(net, mine.page.host, whom, mine.at_once,
-                               load::http3::common::request(mine.page).size());
+                               load::http3::common::most_of_one(mine.page, mine.right->of));
   co_return co_await one_part<load::http3>(safe, mine, line);
 }
 template <class Wire, class Net>
@@ -123,8 +129,9 @@ void watch(const load::options& what, const bench& on, std::int64_t start, outco
   out.share = out.work.processors / static_cast<double>(on.processors);
 }
 
-// What each thread does of this load.
-std::vector<load::part> parts_of(const load::options& what, const bench& on, load::arrivals* due) {
+// What each thread does of this load. `seed` is another one for each run.
+std::vector<load::part> parts_of(const load::options& what, const bench& on, load::arrivals* due,
+                                 std::uint64_t seed) {
   std::vector<load::part> parts(on.threads);
   for (std::size_t i = 0; i < parts.size(); ++i) {
     load::part& mine = parts[i];
@@ -132,6 +139,7 @@ std::vector<load::part> parts_of(const load::options& what, const bench& on, loa
     mine.addresses = what.addresses;
     mine.page = what.to;
     mine.right = &on.server.right;
+    mine.seed = seed * 1024 + i; // --threads takes no more
     mine.connections = what.connections / on.threads + (i < what.connections % on.threads ? 1 : 0);
     mine.at_once = what.at_once;
     mine.due = due;
@@ -189,14 +197,27 @@ load::tally together(const load::options& what, const bench& on,
   return all;
 }
 
+// The sessions of the shop that no cache can have are used once each. Throws: std::runtime_error,
+// with a line for the person, when a run asked for more than there are: it was another load then.
+void need_cold(const bench& on) {
+  const load::scenario* const mix = on.server.right.of;
+  if (mix != nullptr && mix->cold() && mix->cold()->too_few)
+    throw std::runtime_error(
+        "the shop's " + load::with_commas(load::cold_sessions) +
+        " sessions that no cache has were used up, so the rest of the run was an easier load and "
+        "is not told. " +
+        std::string(more_cold));
+}
+
 // One run of all threads, measured after so many seconds of the same load: its connections are
-// new, and the server that warmed up has to get used to them. Throws: as together().
+// new, and the server that warmed up has to get used to them. Throws: as together() and
+// need_cold().
 outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
                 std::uint32_t settles) {
   std::optional<load::arrivals> due;
   if (what.rate > 0)
     due.emplace(what.rate, seed, on.threads);
-  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr);
+  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr, seed);
   for (load::part& each : parts) {
     each.settles = time::seconds(settles);
     each.measured = time::seconds(what.seconds);
@@ -205,6 +226,7 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
   all.seen = together(what, on, parts, [&](std::int64_t start) {
     watch(what, on, start + time::seconds(settles).ns, all);
   });
+  need_cold(on);
   all.seen.settle();
   return all;
 }
@@ -221,7 +243,7 @@ load::warmth warm(const load::options& what, const bench& on) {
     due.emplace(what.rate, 999, on.threads);
   std::vector<load::pulse> pulses(on.threads);
   std::atomic<bool> enough{false};
-  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr);
+  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr, 999);
   for (std::size_t i = 0; i < parts.size(); ++i) {
     parts[i].measured = time::seconds(86'400); // it ends when it is enough
     parts[i].beats = &pulses[i];
@@ -538,7 +560,40 @@ bool has_addresses(const load::options& what, const load::belief& whom,
   return !silent;
 }
 
+// Whether the sessions that are left are enough for runs at the set rate; says it when not.
+bool enough_cold(const load::options& what, const load::scenario* mix) {
+  if (mix == nullptr || !mix->cold() || what.rate <= 0)
+    return true;
+  const double each = what.mix.name == "logout" ? 1 : load::cold_in_100 / 100.0;
+  const double needs = what.rate * each * what.seconds * what.runs;
+  const double left = load::cold_sessions + 1.0 - what.mix.cold_from;
+  if (needs <= left)
+    return true;
+  complain("these runs need " + load::with_commas(static_cast<std::uint64_t>(needs)) +
+           " sessions of the shop that no cache has, and from --cold-from " +
+           std::to_string(what.mix.cold_from) + " on there are " +
+           load::with_commas(static_cast<std::uint64_t>(left)) + ". " + std::string(more_cold));
+  return false;
+}
+
 int measure(const load::options& what) {
+  const std::unique_ptr<load::scenario> mix =
+      what.mix.name.empty() ? nullptr : load::make_scenario(what.mix);
+  if (!enough_cold(what, mix.get()))
+    return 2;
+  // However it ends, the next run has to know which sessions this one has used.
+  struct last_word {
+    const load::scenario* mix;
+    std::uint32_t from;
+    ~last_word() {
+      const auto cold = mix != nullptr ? mix->cold() : std::nullopt;
+      if (cold && cold->next > load::cold_sessions)
+        say("The next run needs a new database: this one's sessions are used up.\n");
+      else if (cold && cold->next > from)
+        say("For the next run on this database: --cold-from " + std::to_string(cold->next) + "\n");
+    }
+  };
+  const last_word at_the_end{mix.get(), what.mix.cold_from};
   const load::most_connections room = load::make_room();
   if (what.connections > room.files) {
     complain("this program may hold " + load::with_commas(room.files) + " connections, not " +
@@ -561,14 +616,15 @@ int measure(const load::options& what) {
     complain(whom.error());
     return 2;
   }
-  const auto server = net::run([&](auto& net) { return load::look(net, what, *whom); });
+  const auto server = net::run([&](auto& net) { return load::look(net, what, *whom, mix.get()); });
   if (!server) {
     std::fprintf(stderr, "load: %s\n", server.error().c_str());
     return 1;
   }
   if (!has_addresses(what, *whom, server->at))
     return 1;
-  say(load::odd_status(server->right.status));
+  if (mix == nullptr)
+    say(load::odd_status(server->right.status));
   bench on{
       .server = *server, .whom = *std::move(whom), .process = std::nullopt, .threads = threads};
   auto process = what.server_pid.empty()
@@ -577,7 +633,8 @@ int measure(const load::options& what) {
                                                                     : load::port_kind::tcp)
                      : load::server_process::named(what.server_pid);
   if (process && !what.built_elsewhere)
-    if (const std::string why = load::built_otherwise(process->numbers()); !why.empty()) {
+    if (const std::string why = load::built_otherwise(process->numbers(), mix != nullptr);
+        !why.empty()) {
       complain(why + ". With --built-elsewhere it is measured all the same");
       return 2;
     }

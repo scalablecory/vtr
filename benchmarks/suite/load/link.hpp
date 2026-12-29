@@ -53,6 +53,7 @@ struct request {
   vtr::time::instant could_go; // it was due and had a place; max(): nobody can say, no lateness
   std::uint8_t had = 0;        // of `again`, why it has gone out again so far, where that counts
   bool went_out = false;       // once at least
+  call what{};                 // of a scenario
 };
 // Why a request goes out again. The first three are wrong of the server.
 enum again : std::uint8_t {
@@ -137,6 +138,7 @@ public:
 
   // For the wire (http1.hpp).
   [[nodiscard]] typename Wire::mark& mark_of(std::size_t i) noexcept { return at(i).mark; }
+  [[nodiscard]] const call& call_of(std::size_t i) const noexcept { return at(i).its.what; }
   void ended(std::size_t i, verdict what, std::uint16_t status) {
     if (what == verdict::wrong_status)
       of_->seen_.other_status = status;
@@ -290,8 +292,10 @@ private:
           if (rests)
             on_->rest_all();
           else if (on_->waits_for(*this) != 0)
-            on_->held_back(next.requests,
-                           sent_ + next.requests >= wire_.most_at_once() || waits_for_server());
+            on_->held_back(next.requests, sent_ + next.requests >= wire_.most_at_once() ||
+                                              wire_.waits_for_server());
+          if constexpr (!Link::may_refuse)
+            of_->seen_.waited_for_acts |= of_->counting_ && wire_.waits_for_server();
           send_next(next.requests);
           if constexpr (has_clock) {
             if (wire_.over()) { // its time was over, and nothing comes that would tell
@@ -354,16 +358,11 @@ private:
   }
   outgoing fill(std::size_t unsent) {
     const auto mark = [this](std::size_t i) -> typename Wire::mark& { return at(sent_ + i).mark; };
+    const auto what = [this](std::size_t i) -> const call& { return on_->waiting(i).what; };
     if constexpr (has_clock)
-      return wire_.fill(unsent, mark, sent_);
+      return wire_.fill(unsent, mark, sent_, what);
     else
-      return wire_.fill(unsent, mark);
-  }
-  [[nodiscard]] bool waits_for_server() const noexcept {
-    if constexpr (has_clock)
-      return wire_.waits_for_server();
-    else
-      return false;
+      return wire_.fill(unsent, mark, what);
   }
   void send_next(std::size_t count) noexcept {
     if (count == 0)
@@ -421,14 +420,19 @@ private:
     }
     on_->put_back(one);
   }
+  // Whether the server may have done what the request asks for, and would do it twice.
+  [[nodiscard]] bool may_have_acted(const sent& one) const {
+    const scenario* const of = of_->what_.right->of;
+    return of != nullptr && of->acts(one.its.what) && !wire_.gave_back(one.mark);
+  }
   // The connection has ended. Of the requests on it the wire says which are lost. The others go
-  // out again.
+  // out again, but for those that may not be sent twice.
   void clear_up() {
     const instant now = of_->loop_->now();
     const bool any = answered_ != 0;
     const std::size_t all = sent_;
     for (std::size_t place = 0, i = 0; place < all; ++place) {
-      if (wire_.fate_of(place, at(i).mark, left_, any) == fate::lost)
+      if (wire_.fate_of(place, at(i).mark, left_, any) == fate::lost || may_have_acted(at(i)))
         finish(i, end::lost, now); // the next one is at i now
       else
         ++i;
@@ -527,11 +531,11 @@ public:
     bool any_sent = false;
     for (const carrier_type& each : carriers_) {
       any_sent = any_sent || each.count() != 0;
-      each.for_each([this](const request& one) { of_->count_unanswered(one.due); });
+      each.for_each([this](const request& one) { of_->count_unanswered(one); });
     }
     for (std::size_t i = 0; i < waiting_; ++i) {
-      of_->count_unanswered(at(i).due);
-      if (now_ != nullptr && full_ && !at(i).went_out)
+      of_->count_unanswered(at(i));
+      if (may_refuse && now_ != nullptr && full_ && !at(i).went_out)
         ++of_->seen_.never_sent;
     }
     if ((asked_ || any_sent) && !heard_)
@@ -600,6 +604,7 @@ private:
   [[nodiscard]] std::size_t waits_for(const carrier_type& one) const noexcept {
     return &one == now_ ? waiting_ : 0;
   }
+  [[nodiscard]] const request& waiting(std::size_t i) const noexcept { return at(i); }
   request next() noexcept {
     VTR_ASSERT(waiting_ != 0);
     const request one = at(0);

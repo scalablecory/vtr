@@ -9,7 +9,8 @@
 // thousands of them at a low rate has them idle for longer than that.
 //
 // A head takes no table of its own (QPACK, RFC 9204): the bytes of a request are the same each
-// time, made once. HTTP/2 here has such a table, so its later requests are shorter.
+// time, made once, but for a scenario's (scenario.hpp), which are made for each. HTTP/2 here has
+// such a table, so its later requests are shorter.
 #pragma once
 
 #include <algorithm>
@@ -53,10 +54,15 @@ public:
   public:
     common(const target& page, const right_answer& right, std::size_t /*at_once*/,
            std::string* kept = nullptr)
-        : right_(&right), kept_(kept), request_(request(page)), part_(16 * 1024) {}
+        : right_(&right), kept_(kept), page_(&page), request_(request(page)), part_(16 * 1024) {}
 
-    // The bytes of a request's stream.
-    [[nodiscard]] static std::vector<std::byte> request(const target& page) {
+    // The most bytes of a request's stream: of a scenario's when `differ`.
+    [[nodiscard]] static std::size_t most_of_one(const target& page, bool differ) {
+      return request(page).size() + (differ ? scenario::most_text + 200 : 0); // a length and a type
+    }
+    // The bytes of a request's stream, with the words of a scenario's request when there are some.
+    [[nodiscard]] static std::vector<std::byte> request(const target& page,
+                                                        const request_text* words = nullptr) {
       vtr::qpack::encoder head;
       std::vector<std::byte> fields;
       std::vector<std::byte> unused;
@@ -68,12 +74,15 @@ public:
         fields.resize(at + head.encode(fields.data() + at, unused.data(), name, value).section);
       };
       head.begin_section(0);
-      add(":method", "GET");
+      add(":method", words != nullptr ? words->method : "GET");
       add(":scheme", "https");
       add(":authority", page.authority);
-      add(":path", page.path);
+      add(":path", words != nullptr ? words->path : page.path);
       for (const header& each : page.headers)
         add(each.name, each.value);
+      std::string value;
+      if (words != nullptr)
+        fields_of(*words, value, add);
       std::array<std::byte, vtr::qpack::encoder::max_prefix_size> prefix;
       const std::size_t before = head.end_section(prefix.data());
 
@@ -82,6 +91,14 @@ public:
                                                 before + fields.size()));
       out.insert(out.end(), prefix.begin(), prefix.begin() + static_cast<std::ptrdiff_t>(before));
       out.insert(out.end(), fields.begin(), fields.end());
+      if (words != nullptr && !words->body.empty()) {
+        const std::size_t at = out.size();
+        out.resize(at + vtr::http3::max_frame_header_size);
+        out.resize(at + vtr::http3::write_frame_header(
+                            out.data() + at, vtr::http3::frame_type::data, words->body.size()));
+        const auto body = std::as_bytes(std::span(words->body));
+        out.insert(out.end(), body.begin(), body.end());
+      }
       return out;
     }
 
@@ -89,6 +106,8 @@ public:
     friend class http3;
     const right_answer* right_;
     std::string* kept_;
+    const target* page_;
+    request_text words_; // of a scenario's request, while it is written
     std::vector<std::byte> request_;
     std::vector<std::byte> part_; // of a stream, while it is looked at
     http3_fields fields_;
@@ -122,8 +141,9 @@ public:
   // As http1::fill, but for two things: it is one datagram, so there may be more; and requests can
   // be among those sent with no bytes here, when the network has as much on its way as it takes.
   // `under_way` of them are sent and not ended before this.
-  template <class MarkOf>
-  outgoing fill(std::size_t unsent, MarkOf&& mark_of, std::size_t under_way) {
+  template <class MarkOf, class CallOf = no_calls>
+  outgoing fill(std::size_t unsent, MarkOf&& mark_of, std::size_t under_way,
+                CallOf&& call_of = {}) {
     vtr::quic::connection& one = *way_->connection;
     const instant now = way_->loop->now();
     if (now >= one.next_timeout())
@@ -141,8 +161,14 @@ public:
         short_of_streams_ = under_way + count + unsaid_.size() < way_->requests_held;
         break;
       }
+      const call its = call_of(count);
+      if (of_->right_->of != nullptr) {
+        of_->right_->of->write(its, of_->words_);
+        of_->request_ = common::request(*of_->page_, &of_->words_);
+      }
       put(*stream, of_->request_, vtr::io::write_option::flush_and_shutdown_write);
-      mark_of(count) = {.stream = *stream};
+      mark& kept = mark_of(count) = {.stream = *stream};
+      kept.answer.expects(its);
     }
     // A server may grant the next stream only when it knows that its last answer has come, and
     // that this side would say up to 25 ms later (RFC 9000 13.2.1), unless it has more to send.

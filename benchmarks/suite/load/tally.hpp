@@ -7,6 +7,7 @@
 #include <limits>
 #include <string_view>
 #include <utility>
+#include <vector>
 #include <vtr/time/time.hpp>
 
 #include "histogram.hpp"
@@ -17,6 +18,14 @@ namespace load {
 struct thread_use {
   vtr::time::duration computed{};
   vtr::time::duration in_line{};
+};
+
+// The requests of one call of a scenario. Those that never got a place are in none.
+struct call_tally {
+  std::string_view name;          // the scenario's, which outlives this
+  histogram latency = {};         // as tally::latency
+  std::uint64_t done_in_time = 0; // as tally::done_in_time
+  std::uint64_t not_right = 0;    // that count, and got no right answer
 };
 
 // What one thread saw, or several together.
@@ -87,9 +96,19 @@ struct tally {
   // The answers of `changed`, until settle() has decided what they are.
   histogram changed_latency;
   std::uint64_t changed_in_time = 0;
-  bool page_changes = false; // settle() found that the page is another one now and then
+  bool page_changes = false;     // settle() found that the page is another one now and then
+  bool waited_for_acts = false;  // requests did, on HTTP/1.1, for one that acts (scenario.hpp)
+  std::vector<call_tally> calls; // each of the scenario, in its order; without one empty
 
-  void add(const tally& other) noexcept {
+  void add(const tally& other) {
+    if (calls.empty())
+      calls = other.calls;
+    else
+      for (std::size_t i = 0; i < other.calls.size(); ++i) {
+        calls[i].latency.add(other.calls[i].latency);
+        calls[i].done_in_time += other.calls[i].done_in_time;
+        calls[i].not_right += other.calls[i].not_right;
+      }
     latency.add(other.latency);
     lateness.add(other.lateness);
     asked += other.asked;
@@ -142,6 +161,7 @@ struct tally {
     changed_latency.add(other.changed_latency);
     changed_in_time += other.changed_in_time;
     page_changes = page_changes || other.page_changes;
+    waited_for_acts = waited_for_acts || other.waited_for_acts;
   }
 
   // After a run, with the tallies of all threads together. A page with a clock in it is the same
