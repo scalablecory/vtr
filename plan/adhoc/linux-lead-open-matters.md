@@ -35,6 +35,17 @@ here has words to search for.
 - `ntp::client::sample` leaves out the root delay and dispersion, and `judge_reply` cuts a
   negative round trip off at zero ("`ntp::ask(net, name)` has landed").
 
+Questions that stood under claims and that nobody answered, in full in
+[done/claims.md](../done/claims.md):
+
+- "a Pi that loses no scan": may the PC build `vtr::platform::after_crash()` (12m's
+  `aarch64` item, now in phase 21), and rewrite the desk's, the library's and `dwc2`'s demo
+  images on `pi::computer`?
+- "a Pico 2 in one object": four questions, on where its files belong, on one runtime file
+  for two platforms, on an image in `qemu-cortex-m` that QEMU cannot run, and on the
+  GPSDO HAT's start-up.
+- "a Raspberry Pi 3 in a screenful": may `vtr/platform/raspberry_pi.hpp` stay where it is?
+
 ## On your paths, for you to know
 
 - **A use after free in http's `pipelined_client`,** proved with a program under ASan
