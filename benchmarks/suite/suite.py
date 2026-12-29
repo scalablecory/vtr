@@ -269,28 +269,26 @@ def load_failed(file):
     return ''
 
 
-def runtime_of(program, processors):
-    """What .NET was told, by the file beside the program: its versions and its garbage collector.
-    Empty for others. On one processor .NET leaves the collector for servers out."""
+def collector_of(program, processors):
+    """Which garbage collector .NET uses for it, by the file beside the program. Empty for others,
+    which have none. On one processor .NET leaves the collector for servers out."""
     told = read_json(os.path.splitext(program)[0] + '.runtimeconfig.json')
     if told is None:
         return ''
-    options = told['runtimeOptions']
-    config = options.get('configProperties', {})
+    config = told['runtimeOptions'].get('configProperties', {})
     collector = 'the garbage collector for workstations'
     if config.get('System.GC.Server'):
         collector = 'the garbage collector for servers' if processors > 1 else (
             'set to the garbage collector for servers, in whose place .NET takes the one for '
             'workstations on one processor')
-    return '%s; %s' % (', '.join('%s %s' % (each['name'], each['version'])
-                                 for each in options.get('includedFrameworks', [])), collector)
+    return collector
 
 
 def about(noted, known):
     """The lines on a server: `noted` is what the folder has of the program that was measured,
     `known` what judged.json says of it (README.md of load/, "Who says that it is fair")."""
-    if noted['runtime']:
-        yield noted['runtime']
+    if noted['collector']:
+        yield noted['collector']
     yield 'started with ' + ' '.join([*('%s=%s' % each for each in noted['environment'].items()),
                                       *noted['arguments']])
     same = known.get('sources') == noted['sources']
@@ -352,11 +350,10 @@ class Suite:
             if os.listdir(self.folder):
                 raise Cannot('%s has other files, and no suite.json: take a new folder' %
                              self.folder)
-            keep_json(self.path('programs.json'), {name: {
+            keep_json(self.path('programs.json'), {'tree': built.checked_out(), 'servers': {name: {
                 'sources': '' if name in self.elsewhere else built.sources(name),
-                'runtime': runtime_of(self.programs[name], len(self.division.server)),
-                **self.given[name], 'ours': SERVERS[name].ours}
-                                                   for name in self.servers})
+                'collector': collector_of(self.programs[name], len(self.division.server)),
+                **self.given[name], 'ours': SERVERS[name].ours} for name in self.servers}})
             keep_json(self.path('suite.json'), now)
             return
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
@@ -581,7 +578,8 @@ class Suite:
     def kept(self):
         """What the folder holds, for the page."""
         out = suite_page.Kept(self.servers, self.ways, self.division.text(), CONNECTIONS)
-        judged = read_json(self.judged) or {}
+        judged, programs = read_json(self.judged) or {}, read_json(self.path('programs.json'))
+        out.tree = programs['tree']
         for name in self.servers:
             for way in self.ways:
                 if way not in SERVERS[name].speaks:
@@ -594,7 +592,7 @@ class Suite:
                 if not isinstance(rate, int):
                     out.without[name, suite_page.share_row(int(share))] = rate
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
-            out.about[name] = list(about(read_json(self.path('programs.json'))[name],
+            out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else judged.get(name, {})))
         for name, why in self.cannot().items():
             out.without[name, None] = why

@@ -475,7 +475,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   and for ever, an answer against the rules, a server started again, this program's own
   limits, and that no request counts twice in 12 runs with faults of every kind.
 - `load_system_test` (1 case): what a full UDP socket loses is counted.
-- `load_mix_test` (19 cases): whole runs of the scenarios on virtual time by all three
+- `load_mix_test` (21 cases): whole runs of the scenarios on virtual time by all three
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.

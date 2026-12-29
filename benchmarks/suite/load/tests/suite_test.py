@@ -334,10 +334,30 @@ class SuiteTest(unittest.TestCase):
                 (False, 2, 'the garbage collector for workstations')):
             suite.keep_json(program + '.runtimeconfig.json', {'runtimeOptions': {
                 'includedFrameworks': [frame], 'configProperties': {'System.GC.Server': servers}}})
-            told = suite.runtime_of(program, processors)
-            self.assertTrue(told.startswith('Microsoft.NETCore.App 10.0.16; '), told)
+            told = suite.collector_of(program, processors)
             self.assertTrue(told.endswith(says), told)
-        self.assertEqual(suite.runtime_of(os.path.join(self.folder, 'other'), 2), '')
+        self.assertEqual(suite.collector_of(os.path.join(self.folder, 'other'), 2), '')
+
+    def test_the_first_line_of_a_disturbed_measurement_says_that_it_is_worth_nothing(self):
+        for each, first in ((9, 'Tokio answers'),
+                            (10, 'THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in 20 of 180 runs')):
+            def waited(name, turn, row, its, many=each):
+                if name != 'aspnet' and row == 'http1' and turn < many:
+                    its['loads'][0]['doubts'] = ['the tool stood in line']
+            made = MadeUp(os.path.join(self.folder, str(each)), does=waited)
+            page, _ = self.run_it(made)
+            self.assertTrue(page.startswith(first), page[:200])
+
+    def test_a_server_that_ends_its_connections_after_some_requests_is_named(self):
+        def ends(name, _, row, its):
+            if name == 'vtr' and row in ('http1', 'https'):
+                run = its['loads'][0]['runs'][0]
+                run.update(ended_in_time=300_000, new_connections=250)
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=ends))
+        self.assertIn('vtr: by HTTP/1.1 its clients connected anew once in 1,200 requests, and '
+                      'that is in its numbers.', page)
+        self.assertRegex(page, 'vtr: by HTTPS .* requests, each time with a TLS handshake, and')
+        self.assertEqual(page.count('connected anew'), 2)
 
     def test_names_that_are_unknown_or_twice_are_refused(self):
         for words in (['--servers', 'tokio,tokio'], ['--ways', 'http9'], ['--starts', '0'],

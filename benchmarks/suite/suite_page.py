@@ -11,6 +11,7 @@ import statistics
 import compare
 
 PAIR_RARE = 1 / 300
+MOST_DISTURBED = 0.1  # of all runs; in quiet hours the load tool's threads waited in none of 12
 TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core'}
 WAYS = {'http1': 'HTTP/1.1', 'https': 'HTTPS', 'h2c': 'h2c', 'h2': 'HTTP/2', 'h3': 'HTTP/3'}
 SHARES = (25, 50, 75)
@@ -37,6 +38,7 @@ class Kept:
         self.starts = {name: [] for name in servers}
         self.without = {}
         self.about = {}  # of a server the lines on its settings, and on who judged it
+        self.tree = {}  # of built.checked_out(), when the first start was made
         self.said = []  # lines for the end of the page
 
     def why_not(self, name, row):
@@ -264,14 +266,45 @@ def programs(kept):
                      for file in start['rows'].values()), None)
         if file is None:
             continue
-        yield '%s: %s, %d threads' % (TITLES[name], compare.made_from(file['server']),
-                                      file['server']['threads'])
+        # vtr's own build notes nothing beside its programs, and makes the load tool too.
+        made = file['server'].get('made_from', {}).get('compilers') or file['tool'].get(
+            'made_from', {}).get('compilers') or ['compiler not known']
+        threads = file['server']['threads']
+        yield '%s: %s, %d thread%s' % (TITLES[name], '; '.join(made), threads, 's' * (threads != 1))
         yield from ('  ' + line for line in kept.about.get(name, ()))
         shop = file.get('shop') or {}
-        told.add('%s, %d processors, %s; the load tool %s; PostgreSQL %s, memcached %s' % (
+        told.add('%s, %d processors, %s; PostgreSQL %s, memcached %s' % (
             file['on']['processor'], file['on']['processors'], file['on']['system'],
-            compare.made_from(file['tool']), shop.get('postgres'), shop.get('memcached')))
+            shop.get('postgres'), shop.get('memcached')))
+    if kept.tree.get('commit'):
+        told.add('All built from the commit %s%s.' % (
+            kept.tree['commit'][:12],
+            ', with files that were changed since' if kept.tree.get('changed') else ''))
     yield from sorted(told)
+
+
+def disturbed(kept):
+    """In how many runs of all the load tool's threads waited for a processor. They have their own,
+    so other programs were on them. (A server's threads also wait for each other.)"""
+    loads = [file['loads'][0] for starts in kept.starts.values() for start in starts if start
+             for file in start['rows'].values()]
+    return sum('the tool stood in line' in load['doubts'] for load in loads), len(loads)
+
+
+def reconnects(kept):
+    """After how many requests a server ends its connections, when it does."""
+    for name in kept.servers:
+        for row in kept.ways:
+            if kept.why_not(name, row):
+                continue
+            runs = [run for load in side(kept, name, row).loads for run in load['runs']]
+            made = sum(run['new_connections'] for run in runs)
+            if made:
+                yield ('%s: by %s its clients connected anew once in %s requests%s, and that is in '
+                       'its numbers.' % (
+                           TITLES[name], WAYS[row], '{:,}'.format(round(sum(
+                               run['ended_in_time'] for run in runs) / made)),
+                           '' if row in ('http1', 'h2c') else ', each time with a TLS handshake'))
 
 
 def page(kept):
@@ -279,14 +312,20 @@ def page(kept):
     main, rates_way = kept.ways[0], rates_by(kept.ways)
     notes = collections.defaultdict(list)
     pairs = pairs_of(kept, main)
-    out = [pair.sentence(main) for pair in reversed(pairs)] or [
+    waited, loads = disturbed(kept)
+    out = ['THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in %d of %d runs other programs were on '
+           'the load tool\'s processors. Measure again on a quiet computer.' % (waited, loads),
+           ''] if waited > MOST_DISTURBED * loads else []
+    out += [pair.sentence(main) for pair in reversed(pairs)] or [
         'No two servers were measured, so there is nothing to compare.']
     out += ['%s is not in this comparison: %s.' % (TITLES[name], why)
             for name in kept.servers if (why := kept.why_not(name, main))]
     count = len(next(iter(kept.starts.values()), []))
-    out += ['(`browse` by %s, %d connections, %d starts of each server in turns.)' % (
-        WAYS[main], kept.connections, count), '']
+    out += ['(`browse` by %s, %d connections, %s of each server%s.)' % (
+        WAYS[main], kept.connections, 'one start' if count == 1 else '%d starts' % count,
+        '' if count == 1 else ' in turns'), '']
     out += full_load(kept, notes)
+    out += reconnects(kept)
     out += ['', *at_rates(kept, rates_way, notes)]
     out += ['', 'Memory at the end of a run by %s:' % WAYS[main],
             *table(*memory(kept, main))]
@@ -294,14 +333,16 @@ def page(kept):
         out += ['', 'Not measured:']
         out += ['  %s, %s: %s' % (TITLES[name], ', '.join(rows), why)
                 for (name, why), rows in notes.items()]
-    out += ['', 'Which differences are the servers\' own:', *verdicts(pairs, [*kept.ways, COMMON])]
-    out += ['', 'Of 100 such pages about equal servers one at most names a difference in the '
-            'requests a second, and one at most in the other lines.']
+    if pairs:
+        out += ['', 'Which differences are the servers\' own:',
+                *verdicts(pairs, [*kept.ways, COMMON])]
+        out += ['', 'Of 100 such pages about equal servers one at most names a difference in the '
+                'requests a second, and one at most in the other lines.']
     busy = ['%s %d: %s' % (TITLES[name], i + 1, start['busy'])
             for name in kept.servers for i, start in enumerate(kept.starts[name])
             if start and start['busy']]
     if busy:
-        out += ['Other programs computed before these starts: %s.' % '; '.join(busy)]
+        out += ['', 'Other programs computed before these starts: %s.' % '; '.join(busy)]
     out += ['', kept.division, *programs(kept), *kept.said]
     return out
 
