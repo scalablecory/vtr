@@ -48,8 +48,8 @@ std::string frame(std::uint8_t type, std::uint8_t flags, std::uint8_t stream,
   out += {static_cast<char>(type), static_cast<char>(flags), '\0', '\0', '\0'};
   return out + static_cast<char>(stream) + payload;
 }
-constexpr std::uint8_t data = 0, headers = 1, reset = 3, settings = 4, ping = 6, goaway = 7,
-                       continuation = 9;
+constexpr std::uint8_t data = 0, headers = 1, priority = 2, reset = 3, settings = 4, ping = 6,
+                       goaway = 7, continuation = 9;
 constexpr std::uint8_t end_stream = 1, end_headers = 4, padded = 8;
 const std::string status_200 = "\x88", status_404 = "\x8d"; // RFC 7541, appendix A
 
@@ -150,7 +150,9 @@ TEST_CASE("load: what else may be in an answer of HTTP/2 changes nothing") {
   // two frames, an empty frame, and a field behind the content.
   const std::string early = std::string("\x08\x03", 2) + "103";
   const std::string behind = std::string("\0\1", 2) + "a" + "\1" + "b";
-  (void)one.hears(frame(headers, end_headers, 1, early) + frame(headers, 0, 1, status_200) +
+  (void)one.hears(frame(headers, end_headers, 1, early));
+  CHECK(one.wire.fate_of(0, one.sent[0], false, true) == load::fate::dropped); // no answer yet
+  (void)one.hears(frame(headers, 0, 1, status_200) +
                   frame(continuation, end_headers, 1, std::string("\0\1", 2) + "x" + "\1" + "y") +
                   frame(data, padded, 1, std::string("\2hel\0\0", 6)) + frame(data, 0, 1, "") +
                   frame(data, 0, 1, "lo") + frame(headers, end_headers | end_stream, 1, behind));
@@ -216,6 +218,19 @@ TEST_CASE("load: what the server says that it will not do goes out again, the re
   (void)one.hears(frame(data, end_stream, 1, "lo"));
   CHECK(one.told == words{"1 right 200"});
   CHECK(one.wire.over());
+}
+
+TEST_CASE("load: what a server says after it refused every request of a connection is not heard") {
+  talk one;
+  one.greeted();
+  (void)one.says(2);
+  // GOAWAY: it does none. Behind it, in the same read, a frame that is an error of the first
+  // one's stream: a PRIORITY of 3 bytes (RFC 9113 6.3).
+  (void)one.hears(frame(goaway, 0, 0, std::string(8, '\0')) + frame(priority, 0, 1, "abc"));
+  CHECK(one.told.empty());
+  CHECK(one.wire.over());
+  REQUIRE(one.sent.size() == 2);
+  CHECK(one.wire.fate_of(0, one.sent[0], false, false) == load::fate::announced);
 }
 
 TEST_CASE("load: a server that answers nothing on a connection of HTTP/2 has lost its requests") {

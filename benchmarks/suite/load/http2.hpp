@@ -139,7 +139,7 @@ public:
   template <class Asked>
   std::size_t feed(std::span<std::byte> bytes, bool full, Asked& asked) {
     std::size_t used = 0;
-    while (!connection_->failed()) {
+    while (!over()) { // what a server says after its end is not looked at
       const auto got = connection_->receive(bytes.subspan(used), full && used == 0);
       used += got.consumed;
       held_ = got.control_due;

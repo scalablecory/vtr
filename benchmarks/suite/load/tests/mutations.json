@@ -723,11 +723,19 @@
  },
  {
   "file": "benchmarks/suite/load/http2.hpp",
+  "from": "    while (!over()) {",
+  "to": "    while (!connection_->failed()) {",
+  "test": "load_http2_test",
+  "filter": "refused every request of a connection",
+  "why": "a refused request counts as cut off, or goes out again, by where a read ends"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
   "from": "      if (what.interim)",
   "to": "      if (what.interim && false)",
   "test": "load_http2_test",
   "filter": "what else may be in an answer",
-  "why": "103 Early Hints is taken for the answer"
+  "why": "103 Early Hints is taken for the answer's beginning, so a dropped request counts as lost"
  },
  {
   "file": "benchmarks/suite/load/http2.hpp",

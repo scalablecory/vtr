@@ -293,11 +293,20 @@ for each core. For the owner: point it at any server and read the table.
     - [x] HTTP/1.1 by TLS 1.3, by hand (2026-12-28): `load` with 64 and 10,000 connections
           against Kestrel, whose TLS is OpenSSL; no request lost or wrong. Kestrel speaks
           TLS with `--listen-tls` (`benchmarks/suite/contract.md`, `conformance.py`).
-    - [ ] HTTP/2 and HTTP/3; and a script that repeats it, with a page that needs a
-          session: by hand the answer was the 401 that a request without one gets.
-  - [ ] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
-        batches and cannot start a request at a set moment. By TLS alone. `--at-once` is
-        the number of streams, as for HTTP/3.
+    - [x] HTTP/2 by TLS 1.3, by hand (2026-12-28): a page of the shop that needs a
+          session, with 1 and 10 streams on each of 64 connections, no request lost or
+          wrong; and 101 streams refused, since Kestrel takes 100.
+    - [ ] h2c, which has run only against the stub on virtual time: Kestrel speaks it only
+          on a port that is for HTTP/2 alone. The servers get one with `--listen-h2c`.
+    - [ ] HTTP/3.
+    - [ ] A script that repeats all of it.
+  - [x] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
+        batches and cannot start a request at a set moment. By TLS, and without it with
+        prior knowledge (h2c); `--h3c` says that there is no such thing. `--at-once` is
+        the number of streams (`load_http2_test`, `load_http2_fuzz`).
+    - [ ] A connection of HTTP/2 has 2^30 requests in it (its stream numbers end). After
+          them the tool has to make a new one: now its requests would hang, and be told as
+          unanswered. At 10,000 a second on one connection that is 30 hours.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
   - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands
