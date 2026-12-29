@@ -57,6 +57,13 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
+- **PC lead, the whole project** (the owner, 2026-12-28: "Now that the linux lead has shut
+  down, you have full ownership of the project until it starts up again"): the plan's
+  reorganization around M6, and the benchmark suite until it can give a baseline on both
+  machines (`plan/briefs/benchmarking-round.md`, the owner's document). The narrower
+  claims below stay as a list of who works on what. **To the next Linux lead session:**
+  this claim ends when the owner starts you; until its merge commit says so, ask here
+  before you change code, and expect the plan's files under other names.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
