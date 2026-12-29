@@ -62,9 +62,12 @@ constexpr std::optional<io::ipv6_endpoint> endpoint_of(std::string_view text) no
   return io::ipv6_endpoint(
       four->is_any() ? io::ipv6_address::any() : io::ipv6_address::mapped(*four), port);
 }
-// Never called: a text in a program's source that web::at cannot take does not compile, and the
-// compiler names this function.
-void web_at_takes_an_address_and_a_port_as_10_0_0_7_8443();
+// A text in a program's source that web::at cannot take does not compile, and the compiler names
+// this function, which is no constexpr one. It has a body for Clang 20, which in a generic lambda
+// leaves a consteval constructor's call to the running program.
+[[noreturn]] inline void web_at_takes_an_address_and_a_port_as_10_0_0_7_8443() {
+  raise<invalid_argument>(serve_error::bad_address);
+}
 } // namespace detail
 
 // One address of this machine and the port there, in place of web::port and web::from_everywhere:

@@ -111,6 +111,14 @@ TEST_CASE("http refusals: an answer to HEAD has the length that GET gets, and no
   }
 }
 
+TEST_CASE("http refusals: one behind a request that was served has nothing of that request") {
+  fixture_t<speaks_for_it> f;
+  const std::string bytes = answer(f, "HEAD /b HTTP/1.1\r\nHost: a\r\n\r\n" + std::string(unread));
+  CHECK(bytes.starts_with("HTTP/1.1 200 "));
+  CHECK_EQ(count(bytes, "HTTP/1.1 400 "), 1u);
+  CHECK(has(bytes, "\r\n\r\nno head: ")); // not /b's, and with the body that HEAD has not
+}
+
 TEST_CASE("http refusals: a connection that finds no room is told in the handler's words") {
   fixture_t<speaks_for_it> f;
   auto told = [&] {

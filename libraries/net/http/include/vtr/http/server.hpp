@@ -153,7 +153,7 @@ public:
       // rather than close at once with the request unread (a reset, at the client a read
       // error with no cause).
       ++stats_->no_buffer;
-      co_await send_error({.status = 503}, "no connection buffer");
+      co_await send_error(503, "no connection buffer");
     } else {
       // Every request's frame is the same block (decision 0040): taken from the configured
       // allocator at the first request and kept until the connection ends, so a kept-alive
@@ -466,20 +466,8 @@ private:
     return keep ? io::write_option::none : io::write_option::flush_and_shutdown_write;
   }
   vtr::task<bool> send_raw(std::string_view s);
-  // What an answer of the server's own refuses.
-  struct no_head {};
-  struct refusal {
-    std::uint16_t status = 0;
-    bool to_head = false; // a HEAD request, whose answer has no content
-    // The request's head for a refusing_handler; null for one that could not be read.
-    [[no_unique_address]]
-    std::conditional_t<refusing_handler<Handler>, const request_head*, no_head> head{};
-  };
-  refusal refusal_of(const failure& error, const request_head& head) const noexcept;
-  // The same for a request that could not be read, whose bytes are in `unread`.
-  static refusal refusal_of(const failure& error, const vtr::lease& unread) noexcept;
-  vtr::task<void> send_error(refusal of, const char* why, vtr::lease* fallback = nullptr);
-  vtr::lease error_response(refusal of, const char* why, vtr::lease* fallback) noexcept;
+  vtr::task<void> send_error(std::uint16_t status, const char* why, vtr::lease* fallback = nullptr);
+  vtr::lease error_response(std::uint16_t status, const char* why, vtr::lease* fallback) noexcept;
   vtr::task<void> finish(vtr::lease& scratch, io::cancel_token stop);
   // Pipelined responses (decision 0052): a buffered response whose next request is
   // already complete in the connection buffer is held and leaves with the next one's
@@ -502,8 +490,13 @@ private:
   // The handler took arena_ (request::take_arena, or the body_reader's when it took
   // effect): the head's bytes went with it. Cleared when the request ends.
   bool arena_taken_ = false;
-  bool last_ = false;       // the request being served is the connection's last
-  bool abort_ = false;      // a streaming handler threw after its head: finish() resets
+  bool last_ = false;    // the request being served is the connection's last
+  bool abort_ = false;   // a streaming handler threw after its head: finish() resets
+  bool to_head_ = false; // the request being served is a HEAD, whose answer has no content
+  // That request's head for a refusing_handler; null while there is none that could be read.
+  struct no_head {};
+  [[no_unique_address]]
+  std::conditional_t<refusing_handler<Handler>, const request_head*, no_head> refused_{};
   io::cancel_token stop_{}; // run()'s, for the sends
   vtr::lease held_;         // responses waiting to leave with the next one
   // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
