@@ -229,10 +229,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 | 10,000 | 1 | 2.10 ms | 2.15 ms | 37.1 us | 38.9 MB |
 | 40,000 on 2 addresses | 2 | 2.10 ms | 2.15 and 4.16 ms | 60.9 us | 140.9 MB |
 
-That is about 3 KB for each connection, and by TLS about 20 KB (10,000 to Kestrel). One of
-HTTP/2 takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One
-with larger answers has more to read into, at most 16 KiB. One address of a server takes
-about 28,000 connections, as many as Linux has ports for them; the program says how many
+The memory was measured again on 2026-12-29, after the connections had grown: 14.7 MB with
+64 and 51.0 and 52.2 MB with 10,000, at the same times. That is about 4 KB for each
+connection, and by TLS about 20 KB (10,000 to Kestrel, before they grew). One of HTTP/2
+takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One with
+larger answers has more to read into, at most 16 KiB. One address of a server takes about
+28,000 connections, as many as Linux has ports for them; the program says how many
 `--addresses` more of them need.
 
 Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):
