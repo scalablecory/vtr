@@ -181,4 +181,13 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 
 ## Benchmarks
 
-Not measured yet: `postgres_bench` has the cases.
+`benchmarks/postgres_bench.cpp`, linux-clang (optimized), Ryzen 9 5950X under WSL2, not
+pinned, load 0.95, 2026-12-29 (`tools/bench/collect.py postgres_bench --runs 10`). The
+server is made up and runs in the same program over loopback, so its half and the
+system's are in each number, and PostgreSQL's own work is in none:
+
+| Case | ns for each statement |
+|---|---|
+| one row, one statement after the other | 13,054 |
+| one row, 64 statements at once on 2 connections | 1,672 |
+| 1,000 rows | 245,627 |
