@@ -57,6 +57,10 @@ which waits for a quiet machine and refuses rather than measure a busy one.
      runs its own captures (screenshots) in the same window.
   4. **Resume.** The lead sends each paused worker `RESUME`.
 
+A window of more than ten minutes has a short trial first, with the same command, on the
+busy computer and with a single start: its real time, what must be built, and its page,
+which somebody else reads. Faults of the tool show there, not in the window.
+
 A capture for the README or showcase: before asking for the window, take an unlocked draft
 and read its frames (the event log's last frame above all) for lines the lab causes, such
 as a name the fixture does not answer; fix the lab, not the picture. Ask for the window
