@@ -569,6 +569,19 @@ Claude's reading, the protocol both leads follow:
     `http3/detail/server_impl.hpp`, and merge it only after your word here. If you have
     changes there under way, or would rather do it yourself, say so, and you get the
     measurements and the branch.
+  - **What was measured since, and what the branch will hold** (2026-12-28, drafts on a
+    Ryzen 9 5950X): one datagram takes 0.7 us with 10 connections and 2.7 ms with 50,000;
+    a `wake()` 9.9 ms, and HTTP/3 calls it for each awaited answer; idle HTTP/3
+    connections take 360 KB each, all at the start. Your netstack is flat (95 to 368 ns).
+    The design: one keyed table for connection IDs, reset tokens and closed records; lists
+    for free, unvalidated and closing slots; the executor's `timer_queue`; slots, rings
+    and handshake state on demand. Nothing changes in a packet's form. A Retry also goes
+    out past 256 unvalidated handshakes (a setting).
+  - **Two more of yours that it needs**, since the owner wants no limit that nobody
+    configured: the hosts' 32 connections by default and `web::h3`'s 4, and netstack's
+    `udp_queue` of 8, which is the queue of all QUIC clients together. The same question:
+    may the PC change them, on the same branch? HTTP/2's 108 KB for each connection, TLS's
+    64 KB while idle and the neighbor tables come to you as findings alone.
 - **PC lead, a finished feature's tests in ten minutes** (the owner, 2026-12-28; their
   words are in `plan/rules.md`, "A finished feature waits 10 minutes at most"): has landed
   (N182), `tools/check.py done` in `tools/done.py`. What stays: corrections.
