@@ -815,25 +815,44 @@ class Neighbors(Case):
             with open(log, encoding='utf-8') as f:
                 f.seek(begun)
                 return not list(asking.statements(f.read()))
+
+        @contextlib.contextmanager
+        def deletes_held():
+            """The rows of the eight are locked. So a logout has found its token, and waits in the
+            middle: what is measured behind it is memcached alone."""
+            with shop.data.session() as other:
+                other.stdin.write(
+                    'begin; select count(*) from (select from sessions where token_hash in (%s)'
+                    ' for update) l;\n' % ', '.join("'%s'" % bytea(token_of(customer))
+                                                    for customer in customers))
+                other.stdin.flush()
+                self.assertEqual(other.stdout.readline(), '8\n')
+                yield
+
+        def deletes_wait():
+            (row,) = shop.rows("select count(*) from pg_stat_activity where usename = 'shop'"
+                               " and wait_event_type = 'Lock'")
+            return row['count'] == 8
         for call, commands, wanted in (('/me', 2, 200), ('/login', 1, 200), ('/logout', 1, 204)):
-            # A logout has found its token when memcached stops, and waits for PostgreSQL.
-            held = 1 if call == '/logout' else 0
-            with concurrent.futures.ThreadPoolExecutor(8) as pool:
-                if held:
-                    self.until(30, warm)
-                with self.subTest(call=call), shop.relay.holding(held):
-                    start = time.monotonic()
-                    if not held:
+            with concurrent.futures.ThreadPoolExecutor(8) as pool, self.subTest(call=call):
+                try:
+                    if call == '/logout':
+                        self.until(30, warm)
+                        with deletes_held():
+                            asked = [pool.submit(ask, call, customer) for customer in customers]
+                            self.until(10, deletes_wait)
+                            memcached.send_signal(signal.SIGSTOP)
+                            start = time.monotonic()
+                    else:
                         memcached.send_signal(signal.SIGSTOP)
-                    asked = [pool.submit(ask, call, customer) for customer in customers]
-                    time.sleep(held / 2)
-                    memcached.send_signal(signal.SIGSTOP)
-                    try:
-                        answers = [one.result() for one in asked]
-                    finally:
-                        memcached.send_signal(signal.SIGCONT)
-                    self.assertEqual(answers, [wanted] * 8)
-                    self.assertLess(time.monotonic() - start, held + commands + 1.5)
+                        start = time.monotonic()
+                        asked = [pool.submit(ask, call, customer) for customer in customers]
+                    answers = [one.result() for one in asked]
+                    took = time.monotonic() - start
+                finally:
+                    memcached.send_signal(signal.SIGCONT)
+                self.assertEqual(answers, [wanted] * 8)
+                self.assertLess(took, commands + 1.5)
             self.until(30, back)
 
     def test_2_without_postgresql_the_server_is_busy_and_comes_back(self):

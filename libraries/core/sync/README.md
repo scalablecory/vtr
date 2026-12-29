@@ -19,6 +19,8 @@ the mailbox and the workers, which need a system with threads.
 - `workers`: `co_await crew.run(work)` does the work on another thread and brings back its
   answer or what it threw; with a token it is taken out of the line, and
   `run_with_copies` lets a time limit leave it behind.
+- `guarded<T>`: an object that several threads use, one at a time. `with(f)` is the only
+  way to it, and gives nothing out that would lead back in.
 - `spsc_ring<T, N>` and `mpsc_ring<T, N>`: bounded rings from one core, or from several,
   to one. `try_push` fails when full and `drain` takes a batch; values are moved through,
   a lease included. `mpsc_ring::try_push_with` writes a large value straight into its
@@ -28,8 +30,8 @@ the mailbox and the workers, which need a system with threads.
   sleep without missing a message, and is rung once for each sleep.
 
 API: `vtr/sync/sync.hpp`, `vtr/sync/mailbox.hpp`, `vtr/sync/workers.hpp`,
-`vtr/sync/rings.hpp`. Each header's comments are the reference; the last states the order
-of the memory operations and the progress of each ring.
+`vtr/sync/guarded.hpp`, `vtr/sync/rings.hpp`. Each header's comments are the reference;
+the last states the order of the memory operations and the progress of each ring.
 
 Examples: `examples/sync_example.cpp` (two downloads at a time),
 `examples/sync_scanner.cpp` (a scanner and a slower disk), `examples/sync_printer.cpp`
@@ -49,6 +51,7 @@ Footprint gate: `sync_footprint`.
 - `include/vtr/sync/rings.hpp`: the cross-core rings, the wake flag and the bell.
 - `include/vtr/sync/mailbox.hpp`: `mailbox`, values from other threads for a task.
 - `include/vtr/sync/workers.hpp`: `workers`, a call on another thread and its answer.
+- `include/vtr/sync/guarded.hpp`: `guarded`, an object for several threads.
 - `include/vtr/sync/detail/mail.hpp`: the block that a box shares with its senders.
 - `include/vtr/sync/detail/jobs.hpp`: what a job may be, take and give, and how it is
   asked to stop.
@@ -181,6 +184,10 @@ each in the frame of its task. `run_with_copies` allocates once.
   return `EINTR`, which some libraries take for a failure. A program that has handlers
   blocks their signals before it makes the box or the crew.
 
+- **Whoever is long in `guarded::with` stops the loops of all who want the object.** They
+  wait on their threads. Two objects that two threads take one inside the other, in
+  opposite orders, wait for ever, and nothing reports it.
+
 ## Not supported
 
 - A task that awaits room in another loop's box: `send` waits on a thread, and panics on
@@ -213,7 +220,10 @@ each in the frame of its task. `run_with_copies` allocates once.
   senders, in every schedule with up to 2 preemptions, also under TSO.
 - `sync_machines_test` (6 cases): both on each thing that a loop sleeps in, the simulated
   ones too. `sync_no_thread_test` (4 cases): a system without a thread left.
-- `sync_threads_refused_0` to `_24`: what is written wrongly does not compile, and why.
+- `sync_guarded_test` (5 cases): threads that change one object, one that finds it taken,
+  a throw inside, and `with` inside `with`; also under TSan.
+- `sync_threads_refused_0` to `_24`, `sync_guarded_refused_0` to `_9`: what is written
+  wrongly does not compile, and why.
 - The examples' output, compared line for line.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed but for one
