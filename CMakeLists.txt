@@ -104,7 +104,7 @@ if(VTR_FREESTANDING)
     vtr_robust vtr_stability vtr_estimation vtr_oscillator vtr_wide_text
     vtr_json vtr_qr vtr_uri vtr_field_coding vtr_arena vtr_gheap vtr_random vtr_telemetry
     vtr_nvme vtr_pci vtr_e1000 vtr_xhci vtr_usb vtr_usb_device vtr_raspberry_pi vtr_virtio
-    vtr_network vtr_net_config vtr_ntp_keeper vtr_tls_connect vtr_web_client vtr_web_server
+    vtr_dns_over_tls vtr_network vtr_net_config vtr_ntp_keeper vtr_tls_connect vtr_web_client vtr_web_server
     vtr_warnings vtr_profile)
 
   # Every compiled portable library and driver, linked in whole against the platform

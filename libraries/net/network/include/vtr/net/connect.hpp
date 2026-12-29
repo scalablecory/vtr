@@ -106,6 +106,16 @@ template <class Network>
   return told == connect_error::no_name_server ? std::nullopt : told;
 }
 
+// Throws why names cannot be looked up on this network just now, when it is one that knows by a
+// const member `raise_why_no_names()`, which returns when it knows of nothing (dns::over_tls has
+// it: a name server's certificate has expired). Nothing for any other. For who looked a name up in
+// vain, was told no such thing as "there is no such name", and has asked trouble_of first.
+template <class Network>
+constexpr void raise_why_no_names(const Network& net) {
+  if constexpr (requires { net.raise_why_no_names(); })
+    net.raise_why_no_names();
+}
+
 namespace detail {
 
 // `found`, or the machine's own trouble when that explains it: not for a name that a server says
@@ -165,7 +175,10 @@ connect_or_stop(Network& net, Names& names, std::string_view host, std::uint16_t
     co_return std::nullopt;
   if (made.status == dns::connect_status::no_resources)
     raise<out_of_space>(connect_error::no_memory);
-  raise<connection_failure>(with_trouble(why(made.status), net));
+  const connect_error found = with_trouble(why(made.status), net);
+  if (found == connect_error::names_silent || found == connect_error::names_failed)
+    raise_why_no_names(net);
+  raise<connection_failure>(found);
 }
 
 template <class T>
@@ -181,7 +194,8 @@ task<T> never_stopped(task<std::optional<T>> work) {
 // std::optional, empty when it was stopped.
 // Throws: connection_failure (no_such_name, local_name, names_silent, names_failed,
 // nobody_answers, no_cable, no_address, no_name_server, not_running) and out_of_space
-// (no_memory), all connect_error; what `names` throws.
+// (no_memory), all connect_error; in place of names_silent and names_failed what the network says
+// of it (raise_why_no_names); what `names` throws.
 template <network Network, class Names>
 task<std::optional<typename Network::stream_type>>
 connect(Network& net, Names& names, std::string_view host, std::uint16_t port,

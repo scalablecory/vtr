@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `machine::wait_for_way` waits for an address from which one of several others can be
+  reached, as `connect` does for its own: for who connects with less patience than the
+  machine has, as `dns::over_tls` with its name servers.
+Usage guide unchanged: the guide's programs connect, and wait by that.
+- The questions of `resolver` and `machine` have an EDNS record (`dns`), so an answer of
+  up to 1,232 bytes comes in one packet. A server that drops such questions costs 2 s for
+  each new name.
+Usage guide unchanged: a lookup is written as before.
 - `resolver`, and so a `machine`, finds a hundred or a thousand names at once, over 12 of
   the stack's 16 UDP sockets, or over all but 4 of another number. 14 of a hundred were
   found, and the others ended with `no_resources`.

@@ -166,6 +166,8 @@ Claude's reading, the protocol both leads follow:
     reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
     lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
     apply it, or may the PC?** One choice in it is yours to check: reads fail too.
+    2026-12-28: a kept DNS connection that is closed without memory ends the program the
+    same way; the same patch cures it.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen
@@ -536,11 +538,12 @@ Claude's reading, the protocol both leads follow:
   `users` compiles the sources that include it, two minutes at most
   (`tools/header_users.py`). What stays: corrections.
 - **PC lead, names that nobody on the way reads** (2026-12-28, phase 11d's EDNS(0) and DNS
-  over TLS, ahead of M7; the lookups shared by decision 0281 answer 11d's security item):
-  `libraries/net/dns`, `net-config`, `network`, and a new directory for the TLS transport.
-  `tls` and `tls-stream` are used as they are; what they lack comes to you as a finding.
-  Not HTTPS or QUIC as transports, not hello-web, `web-host` or its dashboard: these stay
-  free to take.
+  over TLS): has landed, decision 0284. What stays: corrections and the open sub-items
+  there. HTTPS and QUIC as transports, and hello-web's use of any of them, are free to
+  take: the PC does not work on them.
+  - **For you, in `tls` and `tls-connect`** (`plan/reviews/2026-12-28-tls-for-dns.md`): a
+    session's ticket has no way out to be used again (TFD-1), and raw public keys are
+    missing (TFD-2). RFC 8310 section 9 asks for both.
 - **PC lead, the benchmark suite** (the owner's request of 2026-12-28: a load tool, and one
   REST application on vtr, Tokio and ASP.NET Core with memcached and Postgres): a new plan
   file, new directories under `benchmarks/`, and new libraries for a PostgreSQL and a

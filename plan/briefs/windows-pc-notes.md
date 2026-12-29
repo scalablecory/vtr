@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Ten minutes for a finished feature's tests** (the owner, 2026-12-28; `plan/rules.md`):
+  mutations 3 of them, the long suites for the owner and for milestones. The command for
+  it is being designed here; a question for you stands under its claim.
+- **DNS over TLS, and EDNS(0)** (2026-12-28, 11d, decision 0284): `dns::over_tls` wraps a
+  network, and every call that takes a name then asks in private or fails and says why; it
+  never falls back. Over UDP the finished resolvers now offer 1,232 bytes, so a question
+  has an OPT record and a server that drops such questions costs 2 s for each new name.
+  An answer may have 16 CNAME links, not 8, and a longer chain or a loop is a server's
+  failure: 98 bytes in `hello_web`. `net::machine::wait_for_way` is new: a machine can
+  take 40 s to its address, longer than a lookup waits. hello-web is unchanged.
 - **Files off a damaged card, and no more than that** (2026-12-28, 0241 item 10, 0245 item
   20): a volume with an unreadable block still gives its other files, and says which it
   cannot. `repair_from_copies()` now refuses a disk whose first block is lost and writes

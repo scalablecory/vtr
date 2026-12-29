@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -141,6 +142,10 @@ public:
   [[nodiscard]] std::optional<connect_error> trouble() const noexcept;
   // The address that others reach this machine at now, an IPv4 one mapped, if it has one.
   [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept;
+  // Waits as connect does, until the machine has an address to reach one of `to_any` from, or it is
+  // clear that it won't get one, or `stop`. For who connects with less patience than the machine
+  // has: dns::over_tls asks its name servers then. `to_any` is read until the task has ended.
+  task<void> wait_for_way(std::span<const io::ipv6_endpoint> to_any, io::cancel_token stop = {});
   // Whether the cable is in, and since when it is, or is not. A card with another hardware address
   // counts as a cable that has just been put in.
   [[nodiscard]] bool has_cable() const noexcept { return cable_; }
@@ -205,6 +210,8 @@ private:
   // What a call may have to wait for; `way_to` is for one address.
   enum class needed : std::uint8_t { name_server, ipv4, ipv6, way_to };
   [[nodiscard]] bool has(needed what, const io::ipv6_address& to = {}) const noexcept;
+  [[nodiscard]] bool in_vain(needed what, const io::ipv6_address& to,
+                             time::instant patient_until) const noexcept;
   task<bool> until(needed what, io::cancel_token stop, io::ipv6_address to = {});
   [[nodiscard]] bool may_come(needed what) const noexcept;
   void check_place(const io::ipv6_address& at) const;

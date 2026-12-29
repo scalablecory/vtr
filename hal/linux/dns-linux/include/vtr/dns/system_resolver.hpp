@@ -122,7 +122,7 @@ public:
   void reload();
 
 private:
-  template <class, class, io::timer_service, class>
+  template <class, class, io::timer_service, class, class>
   friend class machine_resolver;
   template <class, class, class, class, io::timer_service, class>
   friend class searching_resolver;

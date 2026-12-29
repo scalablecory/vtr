@@ -51,8 +51,10 @@ inline std::optional<response> parse_response(std::span<const std::byte> msg, st
     }
     if (!moved)
       break;
-    if (hop == max_cname_chain)
-      return std::nullopt; // a longer chain, or a loop
+    if (hop == max_cname_chain) { // a longer chain, or a loop: this name's failure
+      out.code = rcode::server_failure;
+      return out;
+    }
   }
   reader a(msg);
   a.seek(answers_at);
@@ -125,7 +127,7 @@ inline bool given_address(std::string_view host, result& out) noexcept {
 }
 } // namespace detail
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
     std::span<const endpoint> servers) noexcept {
@@ -150,7 +152,7 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::set_servers(
   }
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 vtr::task<void> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::listen_in_line(
     socket_type& place, time::instant until, io::linked_cancel_source& wake)
@@ -171,7 +173,7 @@ vtr::task<void> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::listen
   }
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 template <class W>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& last, endpoint server,
@@ -223,6 +225,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
       last.id = last.socket->ask_as(rng_, server, q, type);
     else
       last.id = static_cast<std::uint16_t>(rng_.next32());
+    if constexpr (has_edns)
+      last.opt.in_first = last.opt.is_new = last.opt.wanted;
   }
   // With its answer here no packet leaves, and no buffer is needed for one.
   vtr::lease l = answer_is_here(last) ? vtr::lease() : pool_->try_acquire();
@@ -231,7 +235,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     a.kind = outcome::no_resources;
     co_return a;
   }
-  const std::size_t n = answer_is_here(last) ? 0 : build_query(l.spare(), last.id, q, type);
+  const std::size_t n = answer_is_here(last) ? 0 : write_question(l.spare(), last, q, type);
   if (!answer_is_here(last) && n == 0) {
     a.kind = outcome::failure;
     co_return a;
@@ -290,8 +294,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
       ++stats_.ignored;
       continue;
     }
-    auto r = parse_response(got.buffer.bytes(), last.id, q, type);
-    if (!r) {
+    const auto said = read_answer(got.buffer.bytes(), last, q, type);
+    if (!said) {
       ++stats_.ignored;
       continue;
     }
@@ -299,7 +303,13 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     if constexpr (has_order)
       if (const auto known = place_of(server); known < server_count_)
         order_.heard(known);
-    if (r->truncated) {
+    if constexpr (has_edns)
+      if (without_record_now(last, got.buffer, *said)) {
+        if constexpr (watches<W>)
+          watch->waited();
+        co_return co_await ask(last, server, q, type, wait, stop, watch);
+      }
+    if (said->truncated) {
       ++stats_.truncated;
       if constexpr (has_tcp) { // the same question over TCP (RFC 7766 5, RFC 1123 6.1.3.2)
         got.buffer.reset();    // before the retry takes one
@@ -310,7 +320,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
       a.kind = outcome::failure; // without TCP: another server may answer in full
       co_return a;
     }
-    co_return judge(*r, type, last.first_sent);
+    co_return judge(*said, type, last.first_sent);
   }
   // A lookup that ends early tells of a silent server too, once half the time is over: with a
   // limit under `timeout` no server would ever be found to be silent.
@@ -322,7 +332,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
   co_return a;
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::judge(const response& r,
                                                                      std::uint16_t type,
@@ -348,7 +358,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::judge(const respo
   return a;
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_tcp(
     endpoint server, const name& q, std::uint16_t type, time::duration wait, io::cancel_token stop)
@@ -423,7 +433,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask_tcp(
   co_return judge(*r, type, sent);
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::tcp_failed(
     io::linked_cancel_source& src, io::cancel_token stop) noexcept -> outcome {
@@ -435,7 +445,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::tcp_failed(
   return outcome::failure;
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 result resolver<Sockets, Timers, Slots, Frames, Streams, Order>::make_result(
     const response& r, std::uint16_t type, time::instant sent) const noexcept {
@@ -457,7 +467,7 @@ result resolver<Sockets, Timers, Slots, Frames, Streams, Order>::make_result(
   return out;
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::find(const name& q,
                                                                     std::uint16_t type) noexcept
@@ -468,7 +478,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::find(const name& 
   return nullptr;
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::make_room(bool failure) noexcept
     -> entry& {
@@ -486,7 +496,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::make_room(bool fa
   return *out;
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::store(const name& q,
                                                                      std::uint16_t type,
@@ -501,7 +511,7 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::store(const name&
   slot = {.q = q, .type = type, .held = 0, .answer = r};
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::remember(
     const name& q, std::uint16_t type, result& r, time::instant until,
@@ -531,7 +541,7 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::remember(
           .answer = r};
 }
 
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::doubt_later_ones(
     const endpoint& server) noexcept {

@@ -39,11 +39,10 @@ yours to choose. What each of them knows, beside Linux' C library with its usual
 | Addresses of one name | all | 4 at most | 4 at most | 4 at most |
 | An answer too long for a packet | asks again over TCP | the same | the same | the same, if you give it `streams` |
 
-None of the three on the right checks DNSSEC signatures, uses EDNS, with which larger
-answers come in one packet, asks for anything but addresses, or asks a server with a
-link-local IPv6 address. So for a program on Linux desktops that must find every name that
-the user can, take `getaddrinfo` in a thread, or systemd-resolved, and for other kinds of
-records c-ares.
+None of the three on the right checks DNSSEC signatures, asks for anything but addresses,
+or asks a server with a link-local IPv6 address. So for a program on Linux desktops that
+must find every name that the user can, take `getaddrinfo` in a thread, or
+systemd-resolved, and for other kinds of records c-ares.
 
 The two on the right never complete a name, because that sends it to more servers than the
 program thinks. `system_resolver` completes one with a dot only if whoever set the machine
@@ -64,7 +63,7 @@ search domain `local` changes nothing. For those, and on the native stack, take
 |---|---|---|
 | Whom it asks | the servers of all adapters, the next ones after a second | the same servers, one after the other, 2 s each at first |
 | A name that a VPN or a company has servers for (the policy table) | asks those | asks the usual ones |
-| Encrypted questions (DNS over HTTPS) | where they are set up | never: they go out in plain text |
+| Encrypted questions | where they are set up (DNS over HTTPS) | no: they go out in plain text. A program that wants them private names a server for [dns::over_tls](../dns-over-tls/README.md) |
 | Suffixes for a bare `printer` | the list for all adapters if there is one, else the PC's domain and the adapters' | the same, 6 at most |
 | A PC of the local network, without a server | asks it (LLMNR, mDNS, NetBIOS) | no |
 | `grinder.local` | asks the local network | says `local_name`; ask [mdns](../mdns/USAGE.md) |

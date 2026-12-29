@@ -546,6 +546,16 @@ stack) go together.
       - Holds 3: the count of questions, the time limit, the port and a resolver of one's
         own are options; a machine without an operating system takes the same line.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `dns-over-tls` ([guide](../libraries/net/dns-over-tls/USAGE.md)): new with decision
+      0284. Target example: examples/clinic.cpp, as it is.
+      - "Session resumption: each connection has a whole handshake" breaks 4: wanted the
+        ticket of the last connection, kept by `over_tls`, once `tls-connect` gives it out.
+      - Holds 1: private names are one line, with what an operator publishes.
+      - Holds 2: each reason why no server can be asked has a text of its own, which
+        `main` prints whatever was connecting.
+      - Holds 3: a server's own certificate, authorities, clock and port are options;
+        another stream takes `kept_connections` or `question_stream`.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
       decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.
       - `out.set_region(0, static_cast<std::uint32_t>(bye.size()));` breaks 1: wanted

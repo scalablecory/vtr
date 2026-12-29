@@ -247,7 +247,10 @@ task<std::optional<Answer>> ask_or_stop(Network& net, Source source, std::string
     else
       co_return *told;
   }
-  raise_ask_error(or_own_trouble(net, call.plan().why()));
+  const ask_error found = or_own_trouble(net, call.plan().why());
+  if (found == ask_error::names_silent || found == ask_error::names_failed)
+    net::raise_why_no_names(net);
+  raise_ask_error(found);
 }
 
 template <class T>
