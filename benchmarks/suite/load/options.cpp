@@ -155,7 +155,7 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     constexpr std::string_view known[] = {
         "--connections",       "--at-once",    "--rate",    "--server-cpu",
         "--server-processors", "--server-pid", "--seconds", "--runs",
-        "--warm-up",           "--threads",    "--trust"};
+        "--warm-up",           "--threads",    "--trust",   "--addresses"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -175,6 +175,8 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       out.trust = value;
     else if (name == "--connections")
       keep(out.connections, count<std::size_t>(name, value, 1, 1'000'000));
+    else if (name == "--addresses")
+      keep(out.addresses, count<std::size_t>(name, value, 1, 250));
     else if (name == "--at-once")
       keep(out.at_once, count<std::size_t>(name, value, 1, 10'000));
     else if (name == "--rate")
@@ -216,6 +218,8 @@ std::string_view help_text() noexcept {
          "they take\n"
          "\n"
          "  --connections N  connections to the server (64)\n"
+         "  --addresses N    for tens of thousands of them: N addresses, from 127.0.0.1 on, on\n"
+         "                   each of which the server listens (1)\n"
          "  --at-once N      requests under way on each connection (1); HTTP/1.1 answers them\n"
          "                   one after another\n"
          "  --rate N         requests a second. Without it the server gets the next request as\n"

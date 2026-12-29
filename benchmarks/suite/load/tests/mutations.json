@@ -73,8 +73,8 @@
  },
  {
   "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      each.begin_counting();",
-  "to": "      (void)each;",
+  "from": "    seen_.asked += under_way_;",
+  "to": "    seen_.asked += 0;",
   "test": "load_worker_test",
   "filter": "never answers",
   "why": "requests that hang since the warm-up are not seen"
@@ -288,7 +288,7 @@
  },
  {
   "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      if (asked_ && !heard_)",
+  "from": "      if ((asked_ || sent_ != 0) && !heard_)",
   "to": "      if (!heard_)",
   "test": "load_worker_test",
   "filter": "never get an answer while others do",
@@ -634,5 +634,51 @@
   "to": "    if (its != 0 && what.server_processors > its + 9) {",
   "test": "load_server_cpu_test",
   "why": "shares are told of processors that the server does not have"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if ((asked_ || sent_ != 0) && !heard_)",
+  "to": "      if (asked_ && !heard_)",
+  "test": "load_worker_test",
+  "filter": "never answers",
+  "why": "connections that hang since the warm-up are not told"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (full && room_.size() < answer_reader::head_room) {",
+  "to": "      if (full && room_.size() < 4096) {",
+  "test": "load_worker_test",
+  "filter": "fill the room to read into",
+  "why": "a head larger than the room of a new connection never ends"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "        std::memcpy(larger.data(), in.bytes().data(), left);",
+  "to": "        std::memcpy(larger.data(), in.bytes().data(), left * 0);",
+  "test": "load_worker_test",
+  "filter": "fill the room to read into",
+  "why": "the start of a head is gone when its room grows"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (of_->counting_)\n        kind += sent_;",
+  "to": "      kind += sent_;",
+  "test": "load_worker_test",
+  "filter": "ends after some answers",
+  "why": "requests that went out again in the warm-up are told"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      links_.emplace_back(*this, (what_.thread + i) % what_.addresses);",
+  "to": "      links_.emplace_back(*this, i / what_.connections % what_.addresses);",
+  "test": "load_program_test",
+  "why": "all connections go to one address, whose ports run out"
+ },
+ {
+  "file": "benchmarks/suite/load/main.cpp",
+  "from": "      what.addresses < least) {",
+  "to": "      what.addresses + 100 < least) {",
+  "test": "load_program_test",
+  "why": "more connections than there are ports fail without a word on why"
  }
 ]

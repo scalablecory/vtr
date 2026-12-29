@@ -21,6 +21,11 @@
 // be safe to send twice (RFC 9112 9.3.2): when a connection ends with requests behind the answer
 // that it ended with, they go out again on the next.
 //
+// Tens of thousands of connections are held at no more work for a request, and at no moment between
+// the first one that is due and the end are all of them gone through. An idle one has its
+// coroutines, a place for each request that it may have, and first_room bytes to read into, which
+// grow to what its answers fill, at most answer_reader::head_room.
+//
 // Everything runs on the network's loop and by its clock.
 #pragma once
 
@@ -53,10 +58,23 @@
 
 namespace load {
 
+// The address `number` places behind an IPv4 one, at the same port: 127.0.0.3 is 2 behind
+// 127.0.0.1.
+[[nodiscard]] inline vtr::io::ipv6_endpoint address_behind(const vtr::io::ipv6_endpoint& at,
+                                                           std::size_t number) noexcept {
+  if (number == 0)
+    return at;
+  VTR_ASSERT(at.is_v4());
+  const vtr::io::ipv4_address first = at.v4().address();
+  return vtr::io::ipv6_endpoint(
+      vtr::io::ipv4_endpoint({first.value + static_cast<std::uint32_t>(number)}, at.port()));
+}
+
 // What one thread does.
 struct part {
   vtr::io::ipv6_endpoint to;
-  std::string request;                 // its bytes, the same each time
+  std::size_t addresses = 1; // `to` and those behind it, which the connections take in turn
+  std::string request;       // its bytes, the same each time
   const right_answer* right = nullptr; // outlives the worker
   std::size_t connections = 1;
   std::size_t at_once = 1; // requests on each connection
@@ -90,7 +108,7 @@ public:
       : net_(&net), loop_(&net.loop()), what_(std::move(what)), door_(*loop_, connecting_at_once),
         place_freed_(*loop_) {
     VTR_ASSERT(what_.right != nullptr && !what_.request.empty() && what_.connections != 0 &&
-               what_.at_once != 0 && what_.measured > duration::zero());
+               what_.at_once != 0 && what_.addresses != 0 && what_.measured > duration::zero());
     if (what_.due != nullptr)
       with_.resize(what_.at_once + 1);
     const std::size_t copies =
@@ -98,7 +116,7 @@ public:
     for (std::size_t i = 0; i < copies; ++i)
       batch_ += what_.request;
     for (std::size_t i = 0; i < what_.connections; ++i)
-      links_.emplace_back(*this);
+      links_.emplace_back(*this, (what_.thread + i) % what_.addresses);
   }
   worker(const worker&) = delete;
   worker& operator=(const worker&) = delete;
@@ -131,6 +149,7 @@ public:
 
 private:
   static constexpr std::size_t write_most = 16 * 1024;  // bytes of requests in one write
+  static constexpr std::size_t first_room = 1024;       // most answers of an API fit
   static constexpr std::size_t connecting_at_once = 64; // more could overrun a server's queue
   static constexpr duration connect_within = vtr::time::seconds(5);
   static constexpr duration first_pause = vtr::time::milliseconds(1); // after a failed connection
@@ -142,7 +161,6 @@ private:
   struct request {
     instant due;      // its time counts from here; max(): from when it is sent
     instant could_go; // it was due and had a place; max(): nobody can say, no lateness
-    bool counted = false;
   };
   enum class end : std::uint8_t { right, wrong_status, wrong_content, changed, lost };
 
@@ -155,8 +173,8 @@ private:
     instant free_since{};
     [[nodiscard]] std::size_t given() const noexcept { return given_; }
 
-    explicit link(worker& of)
-        : of_(&of), ring_(of.what_.at_once), room_(answer_reader::head_room),
+    link(worker& of, std::size_t address)
+        : of_(&of), address_(address), ring_(of.what_.at_once), room_(first_room),
           reader_(*of.what_.right), news_(*of.loop_) {}
 
     // Takes a request, on a place that is free.
@@ -202,20 +220,12 @@ private:
       }
     }
 
-    // The measured time begins: what is under way counts.
-    void begin_counting() noexcept {
-      asked_ = asked_ || sent_ != 0;
-      for (std::size_t i = 0; i < given_; ++i)
-        if (request& one = at(i); one.due != instant::max()) {
-          one.counted = true;
-          of_->count_asked();
-        }
-    }
+    // After the run.
     void count_unanswered() const noexcept {
-      if (asked_ && !heard_)
+      if ((asked_ || sent_ != 0) && !heard_)
         ++of_->seen_.silent;
       for (std::size_t i = 0; i < given_; ++i)
-        if (const request& one = at(i); one.counted)
+        if (const request& one = at(i); one.due != instant::max())
           of_->count_unanswered(one.due);
     }
 
@@ -233,7 +243,8 @@ private:
         const vtr::exec::executor::deadline limit(*of_->loop_, late.source(),
                                                   of_->loop_->now() + connect_within);
         try {
-          auto made = co_await of_->net_->connect(of_->what_.to, late.token());
+          auto made =
+              co_await of_->net_->connect(address_behind(of_->what_.to, address_), late.token());
           if (made)
             way.emplace(std::move(*made));
         } catch (const vtr::failure&) { // counted below, and tried again after a pause
@@ -276,6 +287,7 @@ private:
     // What has come. False when the connection is of no more use.
     bool take_all(vtr::lease& in, instant now) {
       const auto bytes = in.bytes();
+      const bool full = in.tailroom() == 0;
       in.trim_front(reader_.feed({reinterpret_cast<char*>(bytes.data()), bytes.size()},
                                  [&](verdict what) { take(what, now); }));
       if (reader_.broken() || mid_answer_)
@@ -283,8 +295,14 @@ private:
       if (reader_.said_close() && !reader_.in_content())
         return false;
       const std::uint32_t left = in.size(); // the start of a head
-      if (left != 0 && in.offset() != 0)
+      if (full && room_.size() < answer_reader::head_room) {
+        std::vector<std::byte> larger(room_.size() * 2);
+        std::memcpy(larger.data(), in.bytes().data(), left);
+        room_.swap(larger);
+        in = vtr::lease::borrow(room_);
+      } else if (left != 0 && in.offset() != 0) {
         std::memmove(in.storage(), in.bytes().data(), left);
+      }
       in.set_region(0, left);
       return true;
     }
@@ -305,6 +323,7 @@ private:
     // The oldest request has ended.
     void finish(end how, instant now) {
       const request one = at(0);
+      VTR_ASSERT(one.due != instant::max()); // it was sent, or waited for a connection
       first_ = (first_ + 1) % ring_.size();
       --given_;
       if (sent_ != 0)
@@ -350,17 +369,15 @@ private:
         request& one = at(sent_);
         if (one.due == instant::max()) {
           one.due = now;
-          one.counted = of_->counting_;
-          if (one.counted)
-            of_->count_asked();
+          of_->count_asked();
         }
-        if (one.counted) {
+        if (of_->counting_) {
           asked_ = true;
           if (wakes)
             ++of_->seen_.idle_sent;
+          if (one.could_go != instant::max())
+            of_->seen_.lateness.add(now - std::max(one.could_go, write_done_));
         }
-        if (one.counted && one.could_go != instant::max())
-          of_->seen_.lateness.add(now - std::max(one.could_go, write_done_));
         one.could_go = instant::max(); // once, should it go out again
       }
     }
@@ -372,9 +389,7 @@ private:
       if (one.due != instant::max())
         return;
       one.due = of_->loop_->now();
-      one.counted = of_->counting_;
-      if (one.counted)
-        of_->count_asked();
+      of_->count_asked();
     }
 
     // The connection has ended, or there was none. Of the requests on it the first is lost when its
@@ -393,15 +408,15 @@ private:
       std::uint64_t& kind = reader_.said_close() ? of_->seen_.sent_again
                             : may_have_crossed   ? of_->seen_.idle_dropped
                                                  : of_->seen_.dropped;
-      for (std::size_t i = 0; i < sent_; ++i)
-        if (at(i).counted)
-          ++kind;
+      if (of_->counting_)
+        kind += sent_;
       sent_ = 0;
       for (std::size_t i = 0; i < given_; ++i)
         waits_for_connection(at(i));
     }
 
     worker* of_;
+    std::size_t address_;       // which of the server's, as address_behind() counts them
     std::vector<request> ring_; // from first_: those that are sent, then those that are not yet
     std::size_t first_ = 0;
     std::size_t given_ = 0;    // requests in the ring
@@ -426,6 +441,9 @@ private:
       scope.start(each.live(scope.token()));
     while (tried_ != links_.size())
       (void)co_await loop_->sleep_for(tick);
+    if (what_.due != nullptr)
+      for (link& each : links_)
+        each.listed = with_[0].insert(with_[0].end(), &each);
     const instant start = co_await line();
     from_ = start + what_.warm_up;
     end_ = from_ + what_.measured;
@@ -433,10 +451,6 @@ private:
       what_.due->begin(start, end_);
     (void)co_await loop_->sleep_until(start);
     if (what_.due != nullptr) {
-      for (link& each : links_) {
-        each.listed = with_[0].insert(with_[0].end(), &each);
-        each.free_since = start;
-      }
       scope.start(pace(scope.token()));
     } else {
       for (std::size_t i = 0; i < what_.at_once; ++i)
@@ -444,9 +458,8 @@ private:
           each.give({.due = instant::max(), .could_go = loop_->now()});
     }
     (void)co_await loop_->sleep_until(from_);
-    counting_ = true;
-    for (link& each : links_)
-      each.begin_counting();
+    counting_ = true; // from now on every request that ends counts
+    seen_.asked += under_way_;
     const thread_use before = until_now();
     (void)co_await loop_->sleep_until(end_);
     const thread_use after = until_now();
@@ -492,10 +505,9 @@ private:
   void give_due(instant due) {
     link& on = *with_[fewest_].front(); // of those with so many, the one that waits for longest
     count_due(due);
-    if (counting_)
-      count_asked();
+    count_asked();
     const std::size_t had = on.given();
-    on.give({.due = due, .could_go = std::max(due, on.free_since), .counted = counting_});
+    on.give({.due = due, .could_go = std::max(due, on.free_since)});
     relist(on, had);
   }
   // The connection has another number of requests than `had`.
@@ -518,8 +530,8 @@ private:
       if (how == end::changed)
         ++seen_.changed_in_time;
     }
-    if (one.counted) {
-      --under_way_;
+    --under_way_;
+    if (counting_) {
       switch (how) {
       case end::right:
         ++seen_.right;
@@ -560,8 +572,9 @@ private:
       ++seen_.due_in_time;
   }
   void count_asked() noexcept {
-    ++seen_.asked;
     ++under_way_;
+    if (counting_)
+      ++seen_.asked;
   }
   void count_unanswered(instant due) noexcept {
     ++seen_.unanswered;
@@ -582,7 +595,7 @@ private:
   std::size_t fewest_ = 0; // the first number of which there is one
   vtr::sync::event place_freed_;
   bool counting_ = false;       // from from_ on
-  std::uint64_t under_way_ = 0; // counted, and not ended
+  std::uint64_t under_way_ = 0; // due, and not ended
   tally seen_;
 };
 

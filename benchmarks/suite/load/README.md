@@ -20,6 +20,7 @@ runs on Linux and speaks HTTP/1.1, and with `https://` HTTP/1.1 by TLS 1.3.
 | Option | Meaning | Without it |
 |---|---|---|
 | `--connections N` | connections to the server | 64 |
+| `--addresses N` | the connections go to N addresses in turn, 127.0.0.1 and those after it, on each of which the server listens | 1 |
 | `--at-once N` | requests under way on each connection, as a pipeline | 1 |
 | `--rate N` | requests a second | as many as are answered |
 | `--server-cpu N` | the rate at which the server uses N percent of its processors; `25,50,75` for each | not looked for |
@@ -145,7 +146,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
 - `load_histogram_test` (8 cases): the percentiles against a sorted list of the same
   times; the schedule's rate and spread; which thread gets a due request; the reader of
   answers at every cut.
-- `load_worker_test` (21 cases): whole runs on virtual time with exact answers: the server
+- `load_worker_test` (23 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
@@ -158,10 +159,26 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it; what a server's processes and threads used, also when one ends while it
   is read; and the listening socket.
-- `load_program_test`: the program against `plain_server.cpp`, on Linux.
+- `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
+  connections too, and with a server on two addresses.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, a process apart, and other programs on the processors.
 - Mutations: `tests/mutations.json`.
+
+**Many connections** (2026-12-29, `plain_server.cpp` with a delay of 2 ms, `--rate 5000`,
+2 threads, on 4 processors of a Ryzen PC that other programs used as well, load average
+about 4): the times do not grow with the number of connections, which shows that the work
+for a request does not either.
+
+| Connections | P50 | P99 | The program's own part, P99 | Its peak memory |
+|---|---|---|---|---|
+| 64 | 2.06 ms | 2.15 ms | 35.6 us | 11.4 MB |
+| 10,000 | 2.06 ms | 2.15 ms | 35.8 us | 39.9 MB |
+| 40,000 on 2 addresses | 2.10 ms | 2.15 ms | 39.9 us | 142.9 MB |
+
+That is about 3 KB for each connection. One with larger answers has more to read into, at
+most 16 KiB. One address of a server takes about 28,000 connections, as many as Linux has
+ports for them; the program says how many `--addresses` more of them need.
 
 Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):
 in a closed loop the connections are the requests a second times the time of each, and by

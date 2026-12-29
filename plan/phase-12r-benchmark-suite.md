@@ -295,14 +295,13 @@ for each core. For the owner: point it at any server and read the table.
         the number of streams, as for HTTP/3.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
-  - [ ] 10,000 connections and more, with no work for a request or a moment that grows
-        with their number, and with a known memory for each; for servers that hold tens of
-        thousands (`plan/rules.md`, "Between embedded and general purpose"). Read, not
-        measured: a request takes and gives back its connection in a constant time; all
-        connections are gone through at the start, at the two edges of the measured time,
-        and every tick after its end; each has 16 KiB to read into, its coroutines and its
-        requests beside that. One address of the server gives about 28,000 ports: more
-        connections need several addresses, as 127.0.0.2.
+  - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands
+        (`plan/rules.md`, "Between embedded and general purpose"). Measured with 10,000,
+        and with 40,000 on two addresses (`--addresses`): the times of 64, and about 3 KB
+        each (`benchmarks/suite/load/README.md`, `load_program_test`). All are gone
+        through before the first request is due and after the last, at no time between.
+    - [ ] The same with https, HTTP/2 and HTTP/3. A connection by TLS has 59,040 bytes of
+          `tls`'s own, so 10,000 take some 600 MB: by reading, not measured.
 - [x] Every answer's status, length and content is checked against the first answer. Wrong
       answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is

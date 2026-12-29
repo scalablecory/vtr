@@ -106,6 +106,7 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed) 
   for (std::size_t i = 0; i < threads; ++i) {
     load::part& mine = parts[i];
     mine.to = server.at;
+    mine.addresses = what.addresses;
     mine.request = what.to.request();
     mine.right = &server.right;
     mine.connections = what.connections / threads + (i < what.connections % threads ? 1 : 0);
@@ -365,13 +366,64 @@ int measure_shares(const load::options& what, const bench& on) {
   return failed ? 1 : 0;
 }
 
+// The first address of the server's on which nobody takes a connection; none: all do.
+template <class Net>
+task<std::optional<std::string>> silent_address(Net& net, io::ipv6_endpoint at,
+                                                std::size_t addresses) {
+  for (std::size_t i = 1; i < addresses; ++i) {
+    const io::ipv6_endpoint to = load::address_behind(at, i);
+    bool taken = false;
+    io::cancel_source late;
+    const exec::executor::deadline limit(net.loop(), late, net.loop().now() + 5_s);
+    try {
+      auto way = co_await net.connect(to, late.token());
+      taken = way.has_value();
+    } catch (const vtr::failure&) {
+      taken = false;
+    }
+    if (!taken) {
+      const io::ipv4_address here = to.v4().address();
+      std::string text;
+      for (int part = 0; part < 4; ++part)
+        text += (part != 0 ? "." : "") + std::to_string(here.octet(part));
+      co_return text + ":" + std::to_string(to.port());
+    }
+  }
+  co_return std::nullopt;
+}
+// Whether the server is there on all addresses that were asked for; says it when not.
+bool has_addresses(const load::options& what, const io::ipv6_endpoint& at) {
+  if (what.addresses == 1)
+    return true;
+  if (!at.is_v4() || !at.v4().address().is_loopback()) {
+    complain("--addresses counts on from an address that begins with 127. Name the server by "
+             "one, as in: load http://127.0.0.1:" +
+             std::to_string(at.port()) + "/ --addresses " + std::to_string(what.addresses));
+    return false;
+  }
+  const auto silent = net::run([&](auto& net) { return silent_address(net, at, what.addresses); });
+  if (silent)
+    complain("nobody answers at " + *silent + ": with --addresses " +
+             std::to_string(what.addresses) +
+             " the server has to listen on each of so many, from the named one on");
+  return !silent;
+}
+
 int measure(const load::options& what) {
-  const std::size_t room = load::most_connections();
-  if (what.connections > room) {
-    std::fprintf(stderr,
-                 "load: this computer can hold %zu connections to one server, not %zu: more need "
-                 "more ports or open files\n",
-                 room, what.connections);
+  const load::most_connections room = load::make_room();
+  if (what.connections > room.files) {
+    complain("this program may hold " + load::with_commas(room.files) + " connections, not " +
+             load::with_commas(what.connections) +
+             ": each is an open file, and the system's limit is what \"ulimit -Hn\" says");
+    return 2;
+  }
+  if (const std::size_t least = (what.connections + room.ports - 1) / room.ports;
+      what.addresses < least) {
+    complain("this computer has ports for " + load::with_commas(room.ports) +
+             " connections to one address, not for " + load::with_commas(what.connections) +
+             ". Let the server listen on " + std::to_string(least) +
+             " addresses, 127.0.0.1 and those after it, and add --addresses " +
+             std::to_string(least));
     return 2;
   }
   const std::size_t threads = load::threads_for(what, load::processors());
@@ -385,6 +437,8 @@ int measure(const load::options& what) {
     std::fprintf(stderr, "load: %s\n", server.error().c_str());
     return 1;
   }
+  if (!has_addresses(what, server->at))
+    return 1;
   if (server->right.status >= 300)
     say("The server answers with status " + std::to_string(server->right.status) +
         ". Is it the right page?\n");

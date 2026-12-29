@@ -28,6 +28,7 @@ struct target {
 struct options {
   target to;
   std::size_t connections = 64; // of all threads together
+  std::size_t addresses = 1;    // of the server: the one it is named by, and those behind it
   std::size_t at_once = 1;      // requests on each connection
   double rate = 0;              // requests a second; 0: as many as the server answers
   // Shares of the server's processors, in percent; the rate for each is found. Then `rate` is 0.
