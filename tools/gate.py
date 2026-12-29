@@ -1162,6 +1162,8 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     if near:
         print('    [note] over three quarters of its time limit, so it fails on a busier machine: '
               + ', '.join('%s %.1f of %.0f s' % one for one in near))
+    if preset == 'linux-gcc' and st == 0:
+        check.tell_late(preset, {t: s for s, t in gate_reach.slowest(out, len(tests))}, name)
     # A test the component's build left unbuilt fails the step, even when the rest passed.
     if built and st == 0 and not skipped and progress.complete(name, preset):
         # All that its result comes from: noted for the next gate (class Memory).

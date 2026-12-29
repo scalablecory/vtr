@@ -93,6 +93,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import cxx  # noqa: E402
 import size_check  # noqa: E402  (cxx put tools/size on the path)
+sys.path.insert(0, os.path.dirname(HERE))
+import processors  # noqa: E402  how many this may use
 
 RATCHET = os.path.join(HERE, 'ratchet.json')
 SOURCE_DIRS = size_check.SOURCE_DIRS
@@ -978,7 +980,7 @@ def run(paths, checks=CHECKS, whole_tree=False, ratchet=None):
     files are checked in a process pool (the whole tree in seconds, not tens of them)."""
     ratchet = load_ratchet() if ratchet is None else ratchet
     paths = [p for p in paths if lintable(p) and os.path.isfile(os.path.join(ROOT, p))]
-    jobs = max(1, min(8, (os.cpu_count() or 2) // 2))
+    jobs = max(1, min(8, processors.usable() // 2, processors.build_jobs()))
     if len(paths) < 50 or jobs == 1:
         fails = _hold_files((paths, ratchet, checks))
     else:

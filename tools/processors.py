@@ -9,9 +9,10 @@ def usable():
 
 
 def tidy_jobs(env=os.environ):
-    """How many clang-tidy run at a time: VTR_TIDY_JOBS, else one for each processor."""
+    """How many clang-tidy run at a time: VTR_TIDY_JOBS, else as many as a build has jobs, so that
+    who gives a limit for builds has given it for the lint step too."""
     given = env.get('VTR_TIDY_JOBS', '')
-    return int(given) if given.isdigit() and int(given) else usable()
+    return int(given) if given.isdigit() and int(given) else build_jobs(env)
 
 
 def build_jobs(env=os.environ):

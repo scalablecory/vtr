@@ -215,6 +215,33 @@ class Check(unittest.TestCase):
     def test_one_job_runs_them_in_turn(self):
         self.assertEqual(self.run_it('-j', '1', 'a,b')[1], [('a', True), ('b', True)])
 
+    def test_beside_another_preset_one_test_takes_its_place_too(self):
+        taken = []
+
+        class Room(test_jobs.preset_runs.NoRoom):
+            shared = True
+
+            def one(self):
+                taken.append('one')
+                return super().one()
+
+            def build(self, steps):
+                taken.append(('build', steps))
+                return super().build(steps)
+        with patch.object(test_jobs.preset_runs, 'room', Room()):
+            self.assertEqual(self.run_it('a')[1], [('a', False)])
+        self.assertEqual(taken, [('build', 0), 'one'])
+
+    def test_a_build_beside_that_of_another_preset_ends_with_its_call(self):
+        for shared in (False, True):
+            with patch.object(check, 'ensure_configured', return_value=True), \
+                    patch.object(check, 'stale_steps', return_value=[]), \
+                    patch.object(test_jobs.preset_runs.room, 'shared', shared), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    patch.object(check, 'run', return_value=(0, '', 0.1)) as run:
+                check.build('p', ['a'])
+            self.assertEqual(run.call_args.kwargs.get('contained', False), shared)
+
     def test_a_label_leaves_tests_out_and_says_which(self):
         status, ran, out = self.run_it('--without', 'long,quiet', 'a,slow,b')
         self.assertEqual((status, sorted(n for n, _ in ran)), (0, ['a', 'b']))

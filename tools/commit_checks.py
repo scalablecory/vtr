@@ -98,7 +98,7 @@ def for_every_spec(f):
     """Whether a change of `f` may make any mutation spec stale, or changes how one is checked;
     of another file `mutate.py --check-spec --changed` finds the specs."""
     return f in ('CMakeLists.txt', 'CMakePresets.json') or f.endswith('.cmake') or \
-        under('cmake/', 'tools/mutate', 'tools/cmake_tests.py')(f)
+        under('cmake/', 'tools/mutate', 'tools/cmake_tests.py', 'tools/cmake_kept.py')(f)
 
 
 def shows_usage(f):
@@ -122,7 +122,7 @@ COMPONENTS = under('libraries/', 'hal/', 'platforms/', 'examples/')
 def is_cxx(f):
     """Whether tools/check-deps reads `f`."""
     return f.endswith(('.hpp', '.cpp', '.h', '.inc', '.cmake', 'CMakeLists.txt')) or \
-        under('tools/check-deps/', 'cmake/', 'tools/cmake_tests.py')(f)
+        under('tools/check-deps/', 'cmake/', 'tools/cmake_tests.py', 'tools/cmake_kept.py')(f)
 
 
 def shows_on_boards(f):

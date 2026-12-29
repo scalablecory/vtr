@@ -9,11 +9,15 @@ Two things that one ctest would see to are done here. ctests that know nothing o
 hold no RESOURCE_LOCK and order no fixture, so a test with such a property runs alone, after the
 others, as one labelled `quiet` does, which measures real time. And each ctest rewrites the
 tree's record of test times (CTestCostData.txt, which tools/ci/cost.py reads) as it found it, so
-those that end together lose each other's lines: `keep_costs` writes them all at the end."""
+those that end together lose each other's lines: `keep_costs` writes them all at the end.
+
+The tests of two presets run beside each other too (tools/preset_runs.py): "alone" is alone of
+both."""
 from concurrent.futures import ThreadPoolExecutor, wait
 import os
 import sys
 
+import preset_runs
 import processors
 import ctest_out
 
@@ -49,15 +53,19 @@ def out_of_time(props, out):
     return 'qemu' in labels(props) and [w for _, w in ctest_out.failed_tests(out)] == ['Timeout']
 
 
-def run_all(build_dir, tests, most, run, tell):
+def run_all(build_dir, tests, most, run, tell, room=preset_runs.NoRoom()):
     """Runs `tests`, [(name, (command, properties))], `most` at a time: `run(test)` in a thread
     of its own gives (status, output, seconds, ...), and `tell(test, that)` prints it, in the
-    order of `tests` but for those that run alone, last; what each `tell` gave."""
+    order of `tests` but for those that run alone, last; what each `tell` gave. In `room` are the
+    tests and builds of other presets, which one that runs alone does not meet either."""
+    def beside(test):
+        with room.one():
+            return run(test)
     statuses, before, times = [], read_costs(build_dir), {}
     last = [t for t in tests if alone(t[1][1])]
     pool = ThreadPoolExecutor(most)
     try:
-        running = [(t, pool.submit(run, t)) for t in tests if t not in last]
+        running = [(t, pool.submit(beside, t)) for t in tests if t not in last]
         for t, future in running:
             # A signal that comes just before a wait without an end is not heard before that ends.
             while not wait([future], HEARD).done:
@@ -72,7 +80,8 @@ def run_all(build_dir, tests, most, run, tell):
             statuses.append(tell(t, result))
             sys.stdout.flush()
         for t in last:
-            result = run(t)
+            with room.alone():
+                result = run(t)
             times[t[0]] = result[2]
             statuses.append(tell(t, result))
     except (KeyboardInterrupt, RuntimeError) as e:
