@@ -356,6 +356,17 @@ TEST_CASE("load: a request that acts goes out again only when the server had not
   CHECK(dropped.lost > 100);
   CHECK_EQ(dropped.right + dropped.lost, dropped.asked);
   CHECK_EQ(other.orders_twice, 0u);
+
+  // One that ends with an error, and says from which request on it has done nothing.
+  shopkeeper failing;
+  how = http2_shop(failing);
+  how.goes_after = 8; // five go out together, so that two are behind it
+  how.goes_with = vtr::http2::error_code::internal_error;
+  const load::tally ended = run(mix("buy", 5), how, seen);
+  CHECK(ended.lost > 100);
+  CHECK(ended.thrown_back > 100);
+  CHECK_EQ(ended.right + ended.lost, ended.asked);
+  CHECK_EQ(failing.orders_twice, 0u);
 }
 
 TEST_CASE("load: the shop's mix by HTTP/3 gets the right answer to every call") {
