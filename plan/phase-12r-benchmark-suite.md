@@ -301,25 +301,39 @@ for each core. For the owner: point it at any server and read the table.
     - [x] h2c against ASP.NET Core's server, by hand (2026-12-29): a page of the shop with
           1, 10 and 100 streams at once and with a rate, no request lost or wrong. The
           default warm-up went on for 20 s there.
-    - [ ] HTTP/3.
+    - [x] HTTP/3 against the shop on ASP.NET Core (MsQuic) and on Tokio (quinn), by hand
+          (2026-12-29): 1, 10 and 100 streams at once and a rate, no request lost or
+          wrong.
+    - [ ] With a token and 100 requests at once, 1 % of the shop's answers on Tokio take 1
+          or 2 seconds, by HTTP/2 as by HTTP/3, and none do that the databases are not
+          asked for (P99 7 to 14 ms). Not looked into: the shop, or the relays of
+          `conformance.py` through which it was run (2026-12-29).
     - [ ] A script that repeats all of it.
   - [x] HTTP/2 over http2::connection in the client's role: (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] The same for HTTP/3.
+    - [x] The tool's instructions and processor time for a request by HTTP/3 have a bound:
+          about 9,000 and 2.7 us (`load_http3_program_test`).
     - [ ] The tool's work for a request grows with the streams on a connection (11,000
           instructions at 100): the tool looks through the requests, and
           `http2::connection` through its slots. Harmless with the limit of 100.
   - [x] By TLS it offers `TLS_AES_128_GCM_SHA256` and X25519 alone, since .NET cannot pin
         them on the server's side everywhere; the report names them, and
         `benchmarks/suite/contract.md` has the line (`load_https_test`, `tls::over`).
-    - [ ] The same for QUIC, with HTTP/3.
-  - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
-        client for tests alone (`vtr/http3/testing/client.hpp`).
+    - [x] The same for QUIC, with HTTP/3 (`load_http3_program_test`).
+  - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`: written and
+        tested (`load_http3_test`, `load_http3_program_test`, `load_http3_fuzz`), and no
+        fresh reader has seen it yet.
+    - [ ] A connection takes the tool about 95 KB, of which `quic::connection` is 27 KB
+          and its TLS session 23 KB. To be measured again when QUIC takes its memory as it
+          needs it.
     - [ ] `tls-connect` offers publicly what a client of QUIC needs of its `tls::detail`:
           the check of a server's certificate that keeps why it said no
           (`remembering_authenticator`), and that reason thrown as `connect` throws it
           (`raise_error`).
   - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] The same with HTTP/3.
+    - [x] The same with HTTP/3: 10,000 connections at 2,000 requests a second to the shop
+          on ASP.NET Core (949 MB) and on Tokio (1,052 MB), by hand (2026-12-29), on a
+          busy computer. ASP.NET Core's did not take a connection 11 times, which the
+          report says.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
       said, with what stopped it.
   - [x] For HTTP/1.1 on Linux, one share or several: (done: plan/done/phase-12r-benchmark-suite.md)

@@ -27,11 +27,18 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
         grow with its connections (decision 0287; `quic_many_bench`), and an HTTP/3 answer
         gives a turn to its own connection alone (`http3_server_bounds_test`).
-  - [ ] HTTP/3 with 10,000 connections and more over a real socket is untested: the load
-        tool has no HTTP/3 yet.
+  - [ ] vtr's HTTP/3 server does not serve 10,000 connections over a real socket: at 200
+        requests a second about 20 answers came in 72 s (2026-12-29, the load tool, with
+        portable AES on both sides; not repeated since).
   - [ ] `http3::server` looks through the states of all connections in each turn
         (`live_of`, `sweep`, `free_dead`), for each new one (`from_address`) and while it
-        stops (`slots_ended`), and its one timer turns all of them.
+        stops (`slots_ended`), and its one timer turns all of them. A request over a real
+        socket took the server 30,000 instructions with 10 connections, 39,000 with 100
+        and 132,000 with 1,000 (one thread, the load tool, 2026-12-29); that the look
+        through them is the growth is by reading, not by a profile.
+  - [ ] A UDP socket's receive buffer is the system's default, 208 KiB here: with 1,000
+        connections 19,000 to 26,000 datagrams were lost in a trial, and with 4 MB none
+        (2026-12-29, with portable AES on both sides).
   - [ ] A QUIC server's slots are all there from the start, 360 KB each in the web host, and
         their number is a limit that nobody configured (decision 0287 item 9).
   - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece
@@ -277,7 +284,14 @@ and the last round's hardware are not in what was read. The first item settles t
           `crypto_features()`: 21 MB/s of HTTPS on KVM, 157 with it. `web-host-crypto.patch`;
           +256 of `.text` in `hello_web` on kvm-x86_64.
     - [ ] The silent default behind that: `cpu` is `{}` in the configs of TLS's server and
-          client and of QUIC, and in `ticket_keys`, `aes_gcm` and QUIC's `packet_key`.
+          client and of QUIC, and in `ticket_keys`, `aes_gcm` and QUIC's `packet_key`. It
+          gets no default, so that forgetting it does not compile, as with the entropy,
+          and whoever wants portable code writes so (the lead, 2026-12-29); after the QUIC
+          worker's hand-overs, which change the same headers. It caught the load tool too:
+          of its 130,000 instructions for a request by HTTP/3 it was 121,000.
+      - [ ] The networks of a system tell it (`net.crypto_features()`), and `tls-connect`
+            takes it from the one that it is given, which mends `web-client` and
+            `dns-over-tls`. `web::serve` and the guide's `http3_first.cpp` do not pass it.
     - [ ] A server on a CPU without AES still prefers AES-GCM: it takes the first suite of
           its provider's list that the client offers, and does not look at `cpu`. Portable
           AES-128-GCM seals 16 KiB at 22.8 MB/s, ChaCha20-Poly1305 at 456.
