@@ -1,9 +1,12 @@
 # web::serve on every core: scratch plan
 
 Phase 12r batches 7 and 8, decision 0285 item 9; decision number 0289 is kept for it.
-Removed in a commit before the last report. **State:** the design was judged by a fresh
-reader and changed for what they found (the last section); it waits for the lead's answer,
-and nothing is built. A successor resumes at "Order of the work".
+Removed in a commit before the last report. **State:** the lead has approved the design
+(2026-12-28: the accepting thread; 0289 amends 0029; a pool's number is the program's).
+The hand-over between the cores is built (`libraries/net/network`, `detail/dealing.hpp`,
+with its model tests); a fresh reader has it. A successor resumes at "Order of the work",
+and takes "The second look" for the last word where it differs from the sections before
+it.
 
 ## What was measured first
 
@@ -240,7 +243,32 @@ Decision 0289 amends 0029: item 1 (pinned threads: Tokio and .NET do not pin, so
 measured at the first build), item 9 (one executor for each physical core: here one for
 each processor, as Tokio and .NET count) and item 10 (`SO_REUSEPORT` for each core).
 
-## What the reader found, and what became of it
+## The second look, by the same reader
+
+What it found in the approved text, and what is built instead. "Done" is in `dealing.hpp`.
+
+| Finding | Now |
+|---|---|
+| 1. The flag for the bell does not say that a loop sleeps | done: a word of its own, which `on_core` writes around its wait |
+| 2. Offers to a listener that does not accept yet; connections passed round for ever | a core joins at its first `accept`; done: a thing moves twice at most |
+| 3. No second look for what stays, and none when all rings are full | done: the dealing thread looks each millisecond while something waits |
+| 4. A core that stands still stays the favourite | done: nothing more for it until it has looked |
+| 5. A word that is used again lets a connection be taken twice | done: only the core frees its cells, in their order |
+| 6. A failed accept has no way to `web::serve` | the accepting thread waits a tenth of a second and tries again; one core hears of it and says the line; a failure that is no outcome ends the run with a throw |
+| 7. `limits::connections` compared by the core refuses one that was within it | the accepting thread knows the limit and marks the connection as one too many; done: such a one is in no count |
+| 8. Leaving by messages can fail | done: a state of the seat, and the bell |
+| 9. Waiting for ever for a key that the first core never makes | whoever comes first makes it; its failure is everybody's, and the wait hears the stop. The same for the name on the network. A thread that cannot be started ends the others, and the call throws |
+| 10. The n-th `web::serve` of each core may be another one behind `if (first())` | they belong together by table and port, and by their order for port 0 alone |
+| 11. What is left when the last core leaves is closed without a word | counted, and in the line at the end |
+| 12. The first connection of each port goes to the first core | done: the fewest over all ports |
+| 13. `const prices` read by the program itself is refused | passes: each core has its own, and nobody changes it. Only what the cores share must be an argument |
+| 14. `mine.db` is refused, `*mine.repo` too | a part of an argument passes (its address lies in it). What is behind a pointer does not, and the message says: pass `mine`, and take `mine.repo` in the handler |
+| 15. Options go round the check | `arenas_from` is looked at like a state object; one core at a time calls the function of `tells`; `kept_in` holds the caller's place, of which each core only reads |
+| 16. `one_each`'s own arguments | the same rules, and each core gets them as `const&` |
+| 17. `one_each<house>()` is the easy way past the message, and the wrong one for a lamp | the message names `guarded` first, and says of `one_each` that the other cores do not see a change |
+| 18. A `const` type with a `mutable` cache is a race | in the guide with the two others that nothing sees. For a raw pointer the message says `std::string` |
+
+## What the first reader found, and what became of it
 
 | Finding | Now |
 |---|---|
