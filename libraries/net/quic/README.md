@@ -79,11 +79,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/detail/stream_slot.hpp`: a stream's send and receive buffers and the
   states of its two directions.
 - `include/vtr/quic/detail/id_table.hpp`: the endpoint's index of IDs and reset tokens.
-- `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
-  endpoint over an `io::datagram_socket` and an `io::timer_service`; `wake(connection)`
-  has one of a server's run outside its turn; a server handler with `sent(connection&)` is
-  told after each turn's packets went to the socket, one with `no_turn()` of a datagram that
-  gave no connection a turn.
+- `include/vtr/quic/adapter.hpp` (bodies in `detail/adapter_impl.hpp`): `driver`, which
+  runs a client connection or a server endpoint over an `io::datagram_socket` and an
+  `io::timer_service`; `wake(connection)` has one of a server's run outside its turn; a
+  server handler with `sent(connection&)` is told after each turn's packets went to the
+  socket, one with `no_turn()` of a datagram that gave no connection a turn.
 - `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
   handshake double with the same message flow and levels that can misbehave on request,
   and two scripted sessions.
