@@ -311,13 +311,16 @@ for each core. For the owner: point it at any server and read the table.
         socket, and its share is what it and its children computed over the processors
         that it was given: those that it may run on, or `--server-processors`
         (`load_share_test`, `load_server_cpu_test`).
-  - [x] A share that a server does not reach by its own design is a result ("full at 25 %
-        of 4 processors"). A full thread in a server that is not full is told, and a share
-        too small for so many requests is refused (`--server-pid` names the right
-        process).
-  - [x] The rate is the one of the share, not the first that is near: within 1 % for
+  - [x] A share that a server does not reach by its own design is a result ("full at 24.9
+        % of 4 processors"). The busiest thread's share is in every table, and a share too
+        small for so many requests is refused (`--server-pid` names the right process).
+  - [x] The rate is the one of the share, not the first that is near: within 1.5 % for
         shares from 25 % on, for made-up servers whose share grows with the rate's 0.4th
         to 3rd power, and with a part that never ends (`load_share_test`).
+  - [x] A server that computes a fifth of its time without requests: at 25 %, with looks
+        up to a point off, 19 of 20 searches end within a tenth of the true rate. It is
+        looked at for longer, and the report says how much of the rate a point is
+        (`load_share_test`).
   - [ ] Work in another process that is only a part of all goes unnoticed: a share is
         refused only under a microsecond for each request.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at

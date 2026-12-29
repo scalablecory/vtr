@@ -66,9 +66,11 @@ class ServersCpu(unittest.TestCase):
         self.shares(done, (25, 75), 1)
         self.assertRegex(done.stdout, r'The server is load_plain_serv \(process \d+\), and a share '
                                       r'is of the 1 processor of --server-processors\.\n')
-        self.assertRegex(done.stdout, r"\nThe server's CPU, of 1 processor\nasked for +used +"
+        self.assertRegex(done.stdout, r'\nThe CPU that load_plain_serv \(process \d+\) used, of 1 '
+                                      r'processor\nasked for +used +its busiest thread +'
                                       r'requests a second +P50 +P90 +P99\n'
-                                      r'( +\d+ % +[0-9.]+ % +[0-9,]+( +[0-9.]+ [um]s){3}.*\n){2}'
+                                      r'( +\d+ %( +[0-9.]+ %){2} +[0-9,]+( +[0-9.]+ [um]s){3}.*'
+                                      r'\n){2}'
                                       r'Two servers at the same share')
 
     def test_a_server_with_one_thread_that_works_is_full_at_its_part(self):
@@ -82,12 +84,17 @@ class ServersCpu(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn('a share is of the 2 processors that it may run on.\n', done.stdout)
         self.assertRegex(done.stdout, r'\n  75 % is more than this server can use: it is full at '
-                                      r'(4[5-9]|50) % of 2 processors, since one of its threads '
-                                      r'computes all the time\.\n')
+                                      r'(4[5-9]|50)\.\d % of 2 processors, since one of its '
+                                      r'threads computes all the time\.\n')
         rate = int(re.search(r'^requests a second +([0-9,]+)$', done.stdout,
                              re.M).group(1).replace(',', ''))
         self.assertTrue(MOST * 0.3 < rate < MOST * 0.65, done.stdout)
-        self.assertRegex(done.stdout, r'\n     75 %         -    full at \d+ % of 2 processors\n')
+        self.assertRegex(done.stdout, r'\n     75 %         -    full at \d+\.\d % of 2 '
+                                      r'processors\n')
+        # At a quarter of the two, half of the one thread is busy.
+        busiest = float(re.search(r'^its busiest thread +([0-9.]+) %$', done.stdout,
+                                  re.M).group(1))
+        self.assertTrue(40 < busiest < 62, done.stdout)
 
     def test_a_full_thread_without_a_rate_is_told(self):
         with server(0, -1, 0, 400, 'threads') as (port, _):
@@ -122,10 +129,10 @@ class ServersCpu(unittest.TestCase):
             done = load(port, '--connections=4', '--server-cpu=50,60', '--server-processors=1')
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertRegex(done.stderr, r'^load: the server does not stay at 50 %\. The most was '
-                                      r'\d+ % of 1 processor\. It waited for something else')
+                                      r'\d+\.\d % of 1 processor\. It waited for something else')
         self.assertNotIn('latency', done.stdout)
-        self.assertEqual(len(re.findall(r'\n +\d0 % +- +at most \d+ % of 1 processor: it waited',
-                                        done.stdout)), 2, done.stdout)
+        rows = re.findall(r'\n +\d0 % +- +at most \d+\.\d % of 1 processor: it waited', done.stdout)
+        self.assertEqual(len(rows), 2, done.stdout)
 
     def test_a_server_whose_processor_is_taken_by_another_program(self):
         # Both on one processor: the server gets half of it, and stands in line as long.
@@ -135,8 +142,17 @@ class ServersCpu(unittest.TestCase):
             with greedy_on(one):
                 done = load(port, '--connections=8', '--server-cpu=90')
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertRegex(done.stderr, r'The most was \d+ % of 1 processor\. Its threads stood in '
-                                      r'line for a processor for [2-9]\d\.\d % of the time')
+        self.assertRegex(done.stderr, r'The most was \d+\.\d % of 1 processor\. Its threads stood '
+                                      r'in line for a processor for [2-9]\d\.\d % of the time')
+
+    def test_more_processors_than_the_server_may_run_on(self):
+        with contextlib.ExitStack() as stack:
+            with on_processors(2):
+                port, _ = stack.enter_context(server(0))
+            done = load(port, '--server-processors=3')
+        self.assertEqual((done.returncode, done.stdout), (2, ''))
+        self.assertRegex(done.stderr, r'^load: load_plain_serv \(process \d+\) may run on 2 '
+                                      r'processors, so --server-processors 3 is too many')
 
     def test_the_tools_own_processor_is_taken_by_another_program(self):
         one = min(os.sched_getaffinity(0))

@@ -23,11 +23,6 @@ namespace {
 
 namespace files = std::filesystem;
 
-std::string text_of(const files::path& path) {
-  std::ifstream in(path);
-  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
 template <class Number>
 bool read_number(std::string_view text, Number& out, int base = 10) {
   const auto read = std::from_chars(text.data(), text.data() + text.size(), out, base);
@@ -122,6 +117,16 @@ std::map<int, process_line> family_of(const std::vector<int>& processes) {
 }
 
 } // namespace
+
+std::string text_of(const std::string& path) {
+  std::ifstream in(path);
+  std::string out;
+  std::array<char, 4096> part;
+  // read() notes a failure in the stream, where an iterator over its buffer would throw it.
+  while (in.read(part.data(), part.size()) || in.gcount() > 0)
+    out.append(part.data(), static_cast<std::size_t>(in.gcount()));
+  return in.bad() ? std::string() : out;
+}
 
 std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at, std::string_view tcp,
                                         std::string_view tcp6) {

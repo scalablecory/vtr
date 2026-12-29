@@ -337,8 +337,8 @@
  },
  {
   "file": "benchmarks/suite/load/share.hpp",
-  "from": "    if (std::min(off, other_off) <= near && std::max(off, other_off) <= 3 * near) {\n      state_ = state::found;\n      rate_ = between(here, *other, wanted_);",
-  "to": "    if (is_near && other_off > 0) {\n      state_ = state::found;",
+  "from": "    if (std::min(off, other_off) <= near && std::max(off, other_off) <= 3 * near) {\n      found_ = {",
+  "to": "    if (is_near && other_off > 0) {\n      state_ = state::found;\n      return;\n      found_ = {",
   "test": "load_share_test",
   "filter": "the rate itself is right",
   "why": "the first look that is near enough ends the search: over the share, and at a rate too high by a third for a server that computes without requests"
@@ -400,8 +400,8 @@
  },
  {
   "file": "benchmarks/suite/load/report.cpp",
-  "from": "    out.one_thread_full = server.busiest > full_thread && out.share < full_server;",
-  "to": "    out.one_thread_full = server.busiest > full_thread * 2 && out.share < full_server;",
+  "from": "    out.one_thread_full = out.busiest > full_thread && out.share < full_server;",
+  "to": "    out.one_thread_full = out.busiest > full_thread * 2 && out.share < full_server;",
   "test": "load_words_test",
   "filter": "a full thread in a server that is not full",
   "why": "a server whose one working thread is full is said to wait for something else"
@@ -539,5 +539,100 @@
   "to": "            return what.to.secure && on.threads == 0\n                       ? one_secure_part(net, parts[i], what.to.host, on.whom, line)",
   "test": "load_https_test",
   "why": "the load goes out without TLS, though the first look had it"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "      if (steepness_ > steep)",
+  "to": "      if (steepness_ > steep && false)",
+  "test": "load_share_test",
+  "filter": "computes a lot without requests",
+  "why": "a server that is always busy gets a rate off by a third, from short looks"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (!held || here.share >= longer_look_->share)",
+  "to": "    if (!held)",
+  "test": "load_share_test",
+  "filter": "longer looks that say nothing",
+  "why": "two looks that contradict each other move the rate"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (!held || here.share >= longer_look_->share)",
+  "to": "    if (here.share >= longer_look_->share)",
+  "test": "load_share_test",
+  "filter": "longer looks that say nothing",
+  "why": "a look at which the server fell behind moves the rate"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (by_these < 0.4 * rate_ || by_these > 1.6 * rate_)",
+  "to": "    if (by_these > 1.6 * rate_)",
+  "test": "load_share_test",
+  "filter": "longer looks that say nothing",
+  "why": "two looks far from the share give a rate below zero"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process_linux.cpp",
+  "from": "  std::array<char, 4096> part;",
+  "to": "  if (in)\n    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};\n  std::array<char, 4096> part;",
+  "test": "load_share_test",
+  "filter": "opens and cannot be read",
+  "why": "any process that ends while its file is read ends the measurement with an exception"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (most.busiest > full_thread && most.share <= full_server)",
+  "to": "  if (most.busiest > full_thread * 2 && most.share <= full_server)",
+  "test": "load_words_test",
+  "filter": "a full thread is named before",
+  "why": "a full server is told to stop other programs"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  const bool just = share * 100 + 0.05 >= wanted;",
+  "to": "  const bool just = share * 100 > wanted;",
+  "test": "load_words_test",
+  "filter": "just reaches the share",
+  "why": "25 % is more than it can use: it is full at 25 %"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (rate_of_a_point <= 0.1)",
+  "to": "  if (rate_of_a_point <= 1)",
+  "test": "load_words_test",
+  "filter": "changes a lot is told",
+  "why": "nobody reads that a rate is exact to a fifth only"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (in.all.idle_dropped != 0)\n    out.push_back(",
+  "to": "  if (in.all.idle_dropped > 100)\n    out.push_back(",
+  "test": "load_words_test",
+  "filter": "perhaps dropped",
+  "why": "the summary has no mark for requests that were perhaps dropped"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "         (seen.idle_dropped != 0 ? ",
+  "to": "         (seen.idle_dropped > 100 ? ",
+  "test": "load_words_test",
+  "filter": "perhaps dropped",
+  "why": "the run's line has no mark for requests that were perhaps dropped"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "    if (!server.busiest.empty())\n      parts(",
+  "to": "    if (out.empty())\n      parts(",
+  "test": "load_words_test",
+  "filter": "a full thread in a server that is not full",
+  "why": "a thread that is nearly full is not in the table"
+ },
+ {
+  "file": "benchmarks/suite/load/main.cpp",
+  "from": "    if (its != 0 && what.server_processors > its) {",
+  "to": "    if (its != 0 && what.server_processors > its + 9) {",
+  "test": "load_server_cpu_test",
+  "why": "shares are told of processors that the server does not have"
  }
 ]

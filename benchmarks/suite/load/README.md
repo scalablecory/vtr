@@ -86,9 +86,10 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   it has does not matter. Give two servers that you compare the same processors. A
   container that may use less than its processors is not seen: say so with
   `--server-processors`.
-- A server with one working thread on 4 processors is full at 25 % of them. The program
-  says when a thread is full while the server is not, and answers `--server-cpu 50` with
-  "full at 25 % of 4 processors": that is a result about the server, not an error.
+- **Its busiest thread** is told of one processor, in every table. A server with one
+  working thread on 4 processors is full at 25 % of them: the program says so when that
+  thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
+  That is a result about the server, not an error.
 - What the system does for the server outside of its threads is not in its CPU: on one
   computer at most about 2 points of a hundred.
 - **Work in a process that the server did not start** (a pool that runs beside it) is not
@@ -99,6 +100,9 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   the share and one at a little less. Each run's own share is in the table, and a line
   says when it is another one: off by more than a tenth of itself, and at most by 5
   points.
+- **A server that is busy without requests** gets two more looks of four times the length,
+  since a small mistake in its share is a large one in the rate. Where one point of its
+  CPU is still more than a tenth of the rate, a line and the summary say how much.
 - **Two servers at the same share do not answer as many requests a second.** Their times
   are those at the same load of their processors, not at the same work: for that, measure
   both at one `--rate`.
@@ -145,14 +149,15 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_words_test` (29 cases): what is typed, the first look, and every line of the
+- `load_words_test` (33 cases): what is typed, the first look, and every line of the
   report.
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,
   and runs by TLS on virtual time with their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (9 cases): the search against made-up servers whose share goes with
+- `load_share_test` (12 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
-  rate beside it; what a server's processes and threads used; and the listening socket.
+  rate beside it; what a server's processes and threads used, also when one ends while it
+  is read; and the listening socket.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, a process apart, and other programs on the processors.
