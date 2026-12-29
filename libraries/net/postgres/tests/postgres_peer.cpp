@@ -3,11 +3,15 @@
 //
 //   postgres_peer ADDRESS PASSWORD values     every type there and back, and the errors by name
 //   postgres_peer ADDRESS PASSWORD late       a request to give a statement up that comes late
-//   postgres_peer ADDRESS PASSWORD load N     N seconds of many callers, while the script kills
-//                                             connections and the server
+//   postgres_peer ADDRESS PASSWORD load       many callers, while the script kills connections and
+//                                             the server
 //
 // `load` writes a line for each thing that a caller put into the table `things`: "kept 12",
 // "not_kept 13" or "unknown 14", as the caller was told. The script compares them with the table.
+//
+// The two go by each other's words, never by their clocks: on a busy machine either may stand still
+// for seconds. The script writes a line for what it did or asks (order::next), and the program one
+// on its standard error for what it saw.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -15,10 +19,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <poll.h>
 #include <print>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unistd.h>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
@@ -55,6 +61,37 @@ task<std::optional<error>> error_of(task<T> call) {
   }
   co_return std::nullopt;
 }
+
+// The script's lines on the standard input. Looked at every 10 ms: the ring has no reads of a pipe.
+class orders {
+public:
+  explicit orders(net::system_network& net) noexcept : net_(net) {}
+
+  // The next line; "" when the script has gone.
+  task<std::string> next() {
+    for (;;) {
+      if (const std::size_t end = read_.find('\n'); end != std::string::npos) {
+        std::string line = read_.substr(0, end);
+        read_.erase(0, end + 1);
+        co_return line;
+      }
+      pollfd input{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
+      if (::poll(&input, 1, 0) > 0) {
+        std::array<char, 64> some;
+        const ssize_t got = ::read(STDIN_FILENO, some.data(), some.size());
+        if (got <= 0)
+          co_return "";
+        read_.append(some.data(), static_cast<std::size_t>(got));
+      } else {
+        (void)co_await net_.loop().sleep_for(10_ms);
+      }
+    }
+  }
+
+private:
+  net::system_network& net_;
+  std::string read_;
+};
 
 // --- values -----------------------------------------------------------------------------------
 
@@ -192,7 +229,7 @@ task<void> undoes(net::system_network& net, postgres::database& shop) {
   };
   co_await vtr::when_all(sleeps(buy, stop.token()), stops(net, stop));
   co_await buy.rollback();
-  expect(net.loop().now() - begin < 2_s, "rollback() gives up what is in front of it");
+  expect(net.loop().now() - begin < 8_s, "rollback() gives up what is in front of it"); // not 10
   const auto again = co_await shop.one<std::int64_t>("select 5::bigint");
   expect(again && *again == 5, "and the database goes on");
 }
@@ -209,11 +246,16 @@ task<void> gives_up(net::system_network& net, postgres::database& shop) {
     expect(!slept, "a stopped statement gives nothing");
   };
   co_await vtr::when_all(sleeps(shop, stop.token()), stops(net, stop));
-  (void)co_await net.loop().sleep_for(2_s);
-  const auto sleepers = co_await shop.one<std::int64_t>(
-      "select count(*) from pg_stat_activity where state = 'active' and query like '%pg_sleep(60)%'"
-      " and pid <> pg_backend_pid()");
-  expect(sleepers && *sleepers == 0, "the server has given it up");
+  bool given_up = false;
+  for (const auto begin = net.loop().now(); !given_up && net.loop().now() - begin < 30_s;) {
+    const auto sleepers = co_await shop.one<std::int64_t>(
+        "select count(*) from pg_stat_activity where state = 'active' and query like "
+        "'%pg_sleep(60)%' and pid <> pg_backend_pid()");
+    given_up = sleepers && *sleepers == 0;
+    if (!given_up)
+      (void)co_await net.loop().sleep_for(50_ms);
+  }
+  expect(given_up, "the server has given it up");
 }
 
 // The server is so busy that it hears a request to give a statement up only when that is long over.
@@ -221,9 +263,11 @@ task<void> gives_up(net::system_network& net, postgres::database& shop) {
 task<void> late_request(net::system_network& net, std::string_view address,
                         std::string_view password) {
   postgres::database shop(
-      net, {.address = address, .password = password, .connections = 1, .within = 10_s});
+      net, {.address = address, .password = password, .connections = 1, .within = 30_s});
   (void)co_await shop.one<std::int64_t>("select 1::bigint");
-  std::println(stderr, "started"); // the script stops the server's first process for 6 s now
+  orders script(net);
+  std::println(stderr, "started"); // the script stops the server's first process now
+  expect(co_await script.next() == "stopped", "the script has stopped it");
   io::cancel_source stop;
   const auto stops = [](net::system_network& on, io::cancel_source& out) -> task<void> {
     (void)co_await on.loop().sleep_for(200_ms);
@@ -234,32 +278,33 @@ task<void> late_request(net::system_network& net, std::string_view address,
     expect(!slept, "a stopped statement gives nothing");
   };
   co_await vtr::when_all(sleeps(shop, stop.token()), stops(net, stop));
+  // The statement is over, and the pool has waited long enough for the request's end
+  // (detail::cancel_within).
   (void)co_await net.loop().sleep_for(6500_ms);
-  const auto put = co_await shop.execute(
-      "insert into things (id) select 30 from pg_sleep(1)"); // the request is heard meanwhile
-  expect(put == 1, "a later statement is not given up");
+  const auto puts = [](postgres::database& in) -> task<void> {
+    const auto put = co_await in.execute("insert into things (id) select 30 from pg_sleep(2)");
+    expect(put == 1, "a later statement is not given up");
+  };
+  const auto tells = [](net::system_network& on) -> task<void> {
+    (void)co_await on.loop().sleep_for(300_ms);
+    std::println(stderr, "going on"); // the script lets that process hear the request now
+  };
+  co_await vtr::when_all(puts(shop), tells(net));
   expect(shop.stats().opened == 2, "it has another connection");
 }
 
 // --- load -------------------------------------------------------------------------------------
 
+constexpr unsigned callers = 60;
+
 struct load_state {
   net::system_network& net;
   postgres::database& shop;
-  time::instant end;
+  bool goes_on = true;
   std::int64_t next = 0;
   int kept = 0, not_kept = 0, unknown = 0, read = 0;
-  int late = 0; // good ones in the last second
-
-  [[nodiscard]] bool goes_on() const { return net.loop().now() < end; }
-  std::array<int, 80> quarters{}; // good ones in each quarter of a second, the last one first
-  void good() {
-    const auto left = end - net.loop().now();
-    if (left < 1_s)
-      ++late;
-    if (left > time::duration::zero())
-      ++quarters[std::min(static_cast<std::size_t>(left.ns / (250_ms).ns), quarters.size() - 1)];
-  }
+  // For each caller, when the last of its turns began that was served, and the last that was not.
+  std::array<time::instant, callers> served, failed;
 };
 
 constexpr char put_slowly[] =
@@ -270,12 +315,11 @@ bool may_be_kept(const failure& thrown) {
 }
 void tell(load_state& state, std::int64_t id, std::optional<bool> kept) {
   ++(!kept ? state.unknown : *kept ? state.kept : state.not_kept);
-  if (kept && *kept)
-    state.good();
   std::println("{} {}", !kept ? "unknown" : *kept ? "kept" : "not_kept", id);
 }
 
-task<void> put_alone(load_state& state) {
+// A turn of a caller: whether it got what it asked for.
+task<bool> put_alone(load_state& state) {
   const std::int64_t id = ++state.next;
   std::optional<bool> kept;
   try {
@@ -285,9 +329,10 @@ task<void> put_alone(load_state& state) {
       kept = false;
   }
   tell(state, id, kept);
+  co_return kept.value_or(false);
 }
 
-task<void> put_two(load_state& state, bool at_once) {
+task<bool> put_two(load_state& state, bool at_once) {
   const std::int64_t first = ++state.next, second = ++state.next;
   std::optional<bool> kept;
   try {
@@ -306,60 +351,87 @@ task<void> put_two(load_state& state, bool at_once) {
   }
   tell(state, first, kept);
   tell(state, second, kept);
+  co_return kept.value_or(false);
 }
 
-task<void> read_one(load_state& state) {
+task<bool> read_one(load_state& state) {
   try {
     const std::int64_t id = ++state.next; // never put there
     const auto same = co_await state.shop.one<std::int64_t>("select $1::bigint", id);
     expect(same && *same == id, "a read gets its own row");
     ++state.read;
-    state.good();
   } catch (const failure&) { // it was cut, and that is all there is to know
+    co_return false;
   }
+  co_return true;
 }
 
 task<void> caller(load_state& state, unsigned number) {
-  for (unsigned turn = number; state.goes_on(); ++turn) {
-    const int before = state.kept + state.read;
+  for (unsigned turn = number; state.goes_on; ++turn) {
+    const auto begin = state.net.loop().now();
+    bool good = false;
     if (turn % 4 == 0)
-      co_await put_alone(state);
+      good = co_await put_alone(state);
     else if (turn % 4 == 1)
-      co_await read_one(state);
+      good = co_await read_one(state);
     else
-      co_await put_two(state, turn % 4 == 2);
-    if (state.kept + state.read == before) // while the server is away nobody hammers at it
+      good = co_await put_two(state, turn % 4 == 2);
+    (good ? state.served : state.failed)[number] = begin;
+    if (!good) // while the server is away nobody hammers at it
       (void)co_await state.net.loop().sleep_for(50_ms);
   }
 }
 
-task<void> load(net::system_network& net, postgres::database& shop, int seconds) {
-  load_state state{.net = net, .shop = shop, .end = net.loop().now() + time::seconds(seconds)};
-  std::println(stderr, "started");
+// Answers the script's lines until it says "done". Both questions are about turns that began after
+// the question was read, so what the script did before it asked has been done.
+//   served   until each caller has been served: "served after 0.021 s, unknown 3"
+//   away     until each caller has been told that it was not, and none was: "away after 0.052 s"
+task<void> answers(load_state& state) {
+  // Nobody waits longer. A call ends within 10 s (`within`), and may have to be made again.
+  constexpr auto longest = 30_s;
+  orders script(state.net);
+  for (;;) {
+    const std::string asked = co_await script.next();
+    if (asked != "served" && asked != "away")
+      break;
+    const auto begin = state.net.loop().now();
+    const auto since = [&](const time::instant& turn) { return turn >= begin; };
+    const auto& wanted = asked == "served" ? state.served : state.failed;
+    while (!std::ranges::all_of(wanted, since) && state.net.loop().now() - begin < longest)
+      (void)co_await state.net.loop().sleep_for(5_ms);
+    const auto without = callers - std::ranges::count_if(wanted, since);
+    if (without != 0)
+      std::println(stderr, "{} of {} callers were not {} in {} s", without, callers, asked,
+                   longest.ns / (1_s).ns);
+    else if (asked == "away" && std::ranges::any_of(state.served, since))
+      std::println(stderr, "a caller was served");
+    else
+      std::println(stderr, "{} after {:.3f} s, unknown {}", asked,
+                   static_cast<double>((state.net.loop().now() - begin).ns) / 1e9, state.unknown);
+  }
+  state.goes_on = false;
+}
+
+task<void> load(net::system_network& net, postgres::database& shop) {
+  load_state state{.net = net, .shop = shop, .served = {}, .failed = {}};
   co_await exec::with_scope([&](exec::open_scope& scope) {
-    for (unsigned number = 0; number < 60; ++number)
+    for (unsigned number = 0; number < callers; ++number)
       scope.start(caller(state, number));
+    scope.start(answers(state));
   });
   const auto stats = shop.stats();
   expect(stats.lent == 0, "nothing is lent any more");
-  expect(state.late > 100, "it works again in the last second");
   std::println(stderr,
-               "kept {}, not kept {}, unknown {}, read {}; {} good in the last second; "
-               "{} connections, {} opened, {} failed",
-               state.kept, state.not_kept, state.unknown, state.read, state.late, stats.connections,
+               "kept {}, not kept {}, unknown {}, read {}; {} connections, {} opened, {} failed",
+               state.kept, state.not_kept, state.unknown, state.read, stats.connections,
                stats.opened, stats.failed);
-  std::print(stderr, "good in each quarter of a second:");
-  for (std::size_t at = std::min(static_cast<std::size_t>(seconds) * 4, state.quarters.size());
-       at-- != 0;)
-    std::print(stderr, " {}", state.quarters[at]);
-  std::println(stderr, "");
 }
 
 task<int> all_of_it(net::system_network& net, std::span<char*> words) {
   postgres::database shop(
       net, {.address = words[1], .password = words[2], .connections = 8, .within = 10_s});
   if (std::string_view(words[3]) == "load") {
-    co_await load(net, shop, std::atoi(words[4]));
+    co_await load(net, shop);
   } else if (std::string_view(words[3]) == "late") {
     co_await late_request(net, words[1], words[2]);
   } else {
@@ -374,8 +446,8 @@ task<int> all_of_it(net::system_network& net, std::span<char*> words) {
 } // namespace
 
 int main(int argc, char** argv) try {
-  if (argc < 4 || (std::string_view(argv[3]) == "load" && argc < 5))
-    return std::puts("usage: postgres_peer ADDRESS PASSWORD values | late | load SECONDS"), 1;
+  if (argc != 4)
+    return std::puts("usage: postgres_peer ADDRESS PASSWORD values | late | load"), 1;
   const std::span words(argv, static_cast<std::size_t>(argc));
   return net::run([&](auto& net) { return all_of_it(net, words); });
 } catch (const std::exception& thrown) {

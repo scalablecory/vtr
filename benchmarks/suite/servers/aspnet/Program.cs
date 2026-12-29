@@ -17,23 +17,24 @@ var builder = WebApplication.CreateBuilder(args);
 var settings = builder.Configuration;
 var postgres = Endpoint("postgres");
 var memcached = Endpoint("memcached");
+using var certificate = settings["listen-tls"] is null ? null : Certificate();
 
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
-builder.WebHost.UseSockets(sockets => sockets.Backlog = 4096);
+// Windows takes more than 200 only by winsock's SOMAXCONN_HINT, which is the negative number.
+builder.WebHost.UseSockets(sockets => sockets.Backlog = OperatingSystem.IsWindows() ? -4096 : 4096);
 builder.WebHost.UseQuic(quic => quic.Backlog = 4096);
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
     kestrel.Listen(Endpoint("listen"));
     if (settings["listen-h2c"] is not null)
         kestrel.Listen(Endpoint("listen-h2c"), listen => listen.Protocols = HttpProtocols.Http2);
-    if (settings["listen-tls"] is not null)
+    if (certificate is not null)
         kestrel.Listen(Endpoint("listen-tls"), listen =>
         {
             listen.Protocols = HttpProtocols.Http1AndHttp2AndHttp3; // HTTP/3 needs MsQuic
             listen.UseHttps(new HttpsConnectionAdapterOptions
             {
-                ServerCertificate = X509Certificate2.CreateFromPemFile(
-                    File("certificate"), File("key")),
+                ServerCertificate = certificate,
                 SslProtocols = SslProtocols.Tls13,
             });
         });
@@ -129,3 +130,14 @@ IPEndPoint Endpoint(string name) => IPEndPoint.Parse(
     settings[name] ?? throw new ArgumentException($"--{name} ADDRESS:PORT is missing"));
 string File(string name) =>
     settings[name] ?? throw new ArgumentException($"--{name} FILE is missing");
+
+// Windows' TLS takes no key that is only in memory. So the key goes, as Kestrel does it for a PEM
+// file of its configuration, into a file of the user's, which goes with the certificate.
+X509Certificate2 Certificate()
+{
+    var read = X509Certificate2.CreateFromPemFile(File("certificate"), File("key"));
+    if (!OperatingSystem.IsWindows())
+        return read;
+    using (read)
+        return X509CertificateLoader.LoadPkcs12(read.Export(X509ContentType.Pkcs12), null);
+}
