@@ -130,7 +130,7 @@ class Databases:
         os.makedirs(self.sockets, mode=0o700, exist_ok=True)
         os.chmod(self.sockets, 0o700)
         self.lock = open(os.path.join(self.sockets, 'lock'), 'w', encoding='utf-8')
-        end = time.monotonic() + PATIENCE
+        end, told = time.monotonic() + PATIENCE, False
         while True:
             try:
                 fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -139,6 +139,10 @@ class Databases:
                 if time.monotonic() > end:
                     raise Missing('the shop\'s databases run already, for another program, and did'
                                   ' so for %d s' % PATIENCE) from None
+                if not told:
+                    print('another program has the shop\'s databases: waiting for it, %d s at most'
+                          % PATIENCE, file=sys.stderr, flush=True)
+                    told = True
                 time.sleep(0.5)
         if not os.path.exists(self.cluster):
             self.make()
