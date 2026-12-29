@@ -49,9 +49,17 @@ accepted").
         never depends on another route; adding a JSON route no longer empties the body
         another handler reads. Landed: `web::body_bytes` and `web::body_reader&` in
         `vtr/web/body.hpp`; the request a handler binds has an empty body in every table.
-    - [ ] Its cost on a route without a body parameter: the `hello_web` and
-          `hello_minimal` footprint before/after were not measured (the batch's closing
-          cap), and the two `hello_inlined_linux` inlining entries in
+    - [ ] Its cost on a route without a body parameter:
+          `tools/footprint/footprint.py diff --symbols hello_web,hello_minimal -p
+          kvm-x86_64 --base 51cbf6582` measured hello_web `.text` +4608, `.rodata` +2464,
+          symbols +4512 (2,046,267 -> 2,050,779 bytes; 3201 -> 3208 names) and
+          hello_minimal `.text` +704, `.rodata` +2416, symbols +690 (787,597 -> 788,287).
+          hello_web's largest changes are `watch_peer` +2553, `body_reader::read` +2160,
+          old `watch_peer` -1874, `pause_watch` +1086 and router dispatch +1040 / -1027;
+          hello_minimal's growth is `reason_phrase` +412 and `reason_of` +310. The diff
+          covers the whole batch (watch and body features, reason phrases), not the body
+          rule alone; the body rule's share is not separated and is not zero.
+          `qemu-aarch64` was not measured. The two `hello_inlined_linux` entries in
           `examples/hello-web/tests/mutations.json` (`invoke.hpp`'s `apart` and
           `call_apart`) are expected survivors under linux-clang after the larger
           dispatch.
