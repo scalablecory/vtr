@@ -18,7 +18,8 @@ SERVERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'servers')
 
 
 def sources(server, servers=SERVERS):
-    """The hash of all files of a server, their names, and the script that builds it."""
+    """The hash of all files of a server, their names, and the script that builds it. Lines may end
+    as Windows ends them: its .NET writes a lock file again that way, which git calls the same."""
     files = [os.path.join(servers, 'build.py')]
     for folder, folders, names in os.walk(os.path.join(servers, server)):
         folders.sort()
@@ -26,7 +27,7 @@ def sources(server, servers=SERVERS):
     whole = hashlib.sha256()
     for name in files:
         with open(name, 'rb') as f:
-            content = f.read()
+            content = f.read().replace(b'\r\n', b'\n')
         whole.update(b'%s\0%d\0' % (os.path.relpath(name, servers).encode(), len(content)))
         whole.update(content)
     return whole.hexdigest()
