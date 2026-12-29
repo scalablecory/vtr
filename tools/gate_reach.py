@@ -163,22 +163,36 @@ class OwnWork:
                 '%s %d' % (n, c) for n, c in sorted(self.left_out.items())))
 
 
+def built_by(build_dir, target):
+    """What the phony `target` builds in its own directory, without the directories below it, each
+    of another component; None when ninja does not tell."""
+    lines = ninja(build_dir, '-t', 'query', target)
+    if '  input: phony' not in lines:
+        return None
+    first = lines.index('  input: phony') + 1
+    last = lines.index('  outputs:') if '  outputs:' in lines else len(lines)
+    built = [line.strip().removeprefix('|| ').removeprefix('| ') for line in lines[first:last]]
+    return {t for t in built if not re.fullmatch(r'vtr/[^/]+/all', t)}
+
+
+def of_directory(build_dir, name):
+    """The targets of the component's directory in a preset's tree, those of its tests, benchmarks
+    and examples; [] when ninja does not tell."""
+    return sorted(built_by(build_dir, 'vtr/%s/all' % name) or ())
+
+
 def own_work(build_dir):
     """The OwnWork of the standalone build configured in `build_dir`, or None when ninja
     or ctest's files do not tell (then everything is built)."""
-    lines = ninja(build_dir, '-t', 'query', 'all')
+    targets = built_by(build_dir, 'all')
     listing = ninja(build_dir, '-t', 'targets', 'all')
     try:
         with open(os.path.join(build_dir, 'CTestTestfile.cmake'), encoding='utf-8') as f:
             tests_file = f.read()
     except OSError:
         tests_file = None
-    if not listing or tests_file is None or '  input: phony' not in lines:
+    if not listing or tests_file is None or targets is None:
         return None
-    first = lines.index('  input: phony') + 1
-    last = lines.index('  outputs:') if '  outputs:' in lines else len(lines)
-    built = [line.strip().removeprefix('|| ').removeprefix('| ') for line in lines[first:last]]
-    targets = {t for t in built if not re.fullmatch(r'vtr/[^/]+/all', t)}
     known = {line.rpartition(': ')[0] for line in listing}
     # A test here may need another component's program: the target its build-target label
     # names, or a file of the build its command names.

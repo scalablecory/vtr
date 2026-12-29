@@ -12,8 +12,10 @@ An old entry without a run on this machine is not `never-ran`: the record of the
 as the machine. The last line counts those that `--near-hunks` leaves out, and `--unproven` names
 them."""
 import collections
+import functools
 import os
 import re
+import subprocess
 
 from . import oracle
 from . import reasons
@@ -22,7 +24,7 @@ from . import spec as specs
 from . import unproven
 
 NEVER = 'never-ran'
-HUNK = re.compile(r'@@ -\S+ \+(\d+)(?:,(\d+))? @@')
+HUNK = re.compile(r'@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@')
 
 
 class Since:
@@ -81,23 +83,37 @@ def reasons_asked(ap, a):
     return asked
 
 
-def hunks(rev, path, root):
-    """[(first line, last line)] of the working tree's `path` that changed since the merge base of
-    `rev` and HEAD. Lines that only went are the two that they stood between. None when git
-    cannot say, as of a file that it does not track."""
-    base = since.git_lines(['merge-base', rev, 'HEAD'], root)
-    return differing(base[0] if base else rev, path, root)
-
-
 def differing(commit, path, root):
-    """hunks() of what differs from the commit itself."""
-    lines = since.git_lines(['diff', '-U0', '--no-ext-diff', '--no-color', commit, '--', path],
-                            root)
-    out = []
-    for m in filter(None, map(HUNK.match, lines or [])):
-        first, count = int(m[1]), int(m[2] or 1)
-        out.append((first, first + count - 1) if count else (first, first + 1))
-    return out or None
+    """[(first line, last line)] of the working tree's `path` that differ from the `commit`. Lines
+    that only went are the two that they stood between. None when git cannot say, as of a file that
+    it does not track."""
+    return every_differing(commit, root, path).get(path)
+
+
+def every_differing(commit, root, *paths):
+    """{path: differing()} of each file, or of these `paths`, that has such lines: one question to
+    git, where a closing selection asked for each of 1600 files."""
+    p = subprocess.run(['git', '-c', 'core.quotePath=false', 'diff', '-U0', '--no-renames',
+                        '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', commit,
+                        '--', *paths], cwd=root, capture_output=True)
+    out, was, path, skip = {}, None, None, 0
+    # A carriage return inside a line ends it for Python's text mode, and not for git.
+    for line in p.stdout.decode(errors='replace').split('\n') if p.returncode == 0 else ():
+        if skip:  # a changed line may look like any other line of a diff
+            skip -= line[:1] in ('-', '+')
+            continue
+        m = HUNK.match(line)
+        if m:
+            first, count = int(m[2]), int(m[3] or 1)
+            out.setdefault(path, []).append((first, first + count - 1) if count else
+                                            (first, first + 1))
+            skip = int(m[1] or 1) + count
+        elif line.startswith('--- '):
+            was = line[4:].rstrip('\t')
+        elif line.startswith('+++ '):  # a file that went has its old name alone
+            name = line[4:].rstrip('\t')
+            path = (was if name == '/dev/null' else name)[2:]
+    return out
 
 
 def lines_away(text, changed, quoted):
@@ -131,6 +147,11 @@ class Closing:
         self.lines, self.left = {}, {}
         self.kept, self.of = collections.Counter(), 0
 
+    @functools.cached_property
+    def changed(self):
+        """The changed lines of each file since the merge base."""
+        return every_differing(self.base, self.root)
+
     def distance(self, m):
         """How many lines the nearest changed line is from the entry's own code, 0 for one in it;
         None when its file has no changed line. 0 also when the code is not in the changed file: the
@@ -138,7 +159,7 @@ class Closing:
         path = since.relative(m['file'], self.root)
         if path not in self.lines:
             text = reasons.reads(os.path.join(self.root, path)) or ''
-            self.lines[path] = text, hunks(self.base, path, self.root)
+            self.lines[path] = text, self.changed.get(path)
         text, changed = self.lines[path]
         return lines_away(text, changed, m['from'])
 

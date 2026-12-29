@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vtr/usb_device/serial.hpp>
 #include <vtr/usb_device/testing/hand_host.hpp>
@@ -24,10 +25,14 @@ struct bench {
   wire_clock clock{cable};
   vtr::usb_device::serial<256> text{who, clock};
   vtr::usb_device::device<plain_controller, vtr::usb_device::serial<256>> device{chip, text};
-  bool stuck = false; // the program does not come to poll()
+  bool stuck = false;           // the program does not come to poll()
+  std::function<void()> also{}; // what else the program does then
   hand_host host{cable, [this] {
-                   if (!stuck)
-                     device.poll();
+                   if (stuck)
+                     return;
+                   device.poll();
+                   if (also)
+                     also();
                  }};
 
   // PSTN 1.2, 6.3.12: bit 0 is DTR.

@@ -4,6 +4,7 @@ guides' code blocks.
 
     tools/usage/usage.py status [--batch N] [NAME...]
     tools/usage/usage.py refresh NAME...    the examples' format, outputs and guide
+    tools/usage/usage.py output TEST[,TEST...] [-p PRESET]    the .out files of these tests alone
     tools/usage/usage.py sync [NAME...]     each guide's code blocks from its examples;
                                             without a name the root README's too
     tools/usage/usage.py numbers [NAME...]  numbers in the guides that nothing holds
@@ -48,6 +49,10 @@ that check_release.py asks for or a grade that its examples and README bear out,
 component that a preset builds, a command of the root README names a script, host, test or component
 that is not there, or an open phase 12l lists what is no component or one twice. It ends with how
 many guides it read.
+
+`output` is for one or a few `*_runs` tests, and for those of no component (`examples/website`): it
+writes the file that each compares with, in the way of `refresh`, from a build of PRESET
+(linux-gcc; linux-clang for a `.clang.out`). It formats and syncs nothing.
 
 `numbers` lists each number with a unit in a guide's text that neither an example's output
 nor the README has. It is for a reader to look through: many are fair, as an input is.
@@ -478,6 +483,9 @@ def main(argv=None):
     rp = sub.add_parser('refresh', help='format, build and run the examples, write their '
                                         'outputs, sync')
     rp.add_argument('names', nargs='+', metavar='NAME')
+    op = sub.add_parser('output', help='write the outputs that these tests compare with')
+    op.add_argument('tests', metavar='TEST[,TEST...]')
+    op.add_argument('-p', '--preset', default='linux-gcc')
     np = sub.add_parser('numbers', help='numbers in the guides that nothing holds')
     np.add_argument('names', nargs='*', metavar='NAME')
     sub.add_parser('index', help='write %s' % INDEX)
@@ -485,6 +493,9 @@ def main(argv=None):
     a = once.refuse_two(ap).parse_args(argv)
     if a.cmd == 'status':
         return cmd_status(ROOT, a.batch, a.names)
+    if a.cmd == 'output':
+        return int(not usage_refresh.outputs(
+            ROOT, a.preset, [n for n in a.tests.split(',') if n]))
     presets = check_release.read_presets()
     dirs = in_scope(presets.components.values(), ROOT)
     if a.cmd == 'sync':

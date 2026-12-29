@@ -2,9 +2,10 @@
 // selects, or as slave clocked by an outside master. Not for images.
 //
 // Time passes on status reads: each SSPSR read is one `tick`, and a master frame takes
-// `frame_ticks` ticks once a word waits in the TX FIFO and the SSP is enabled. A finished
-// frame's reply goes into the RX FIFO, or is lost with RORRIS set when it is full (the
-// PL022 does not stop the master for a full RX FIFO, 12.3.3.5).
+// `frame_ticks` ticks once a word waits in the TX FIFO and the SSP is enabled. With
+// `step_on_status` false only the test's own calls of tick() pass time. A finished frame's reply
+// goes into the RX FIFO, or is lost with RORRIS set when it is full (the PL022 does not stop the
+// master for a full RX FIFO, 12.3.3.5).
 //
 // Misuse is counted, not obeyed: CR0, CPSR or MS written while SSE is set (`config_live`),
 // a write to a full TX FIFO or a read of an empty RX FIFO (`fifo_misuse`), a frame with no
@@ -17,10 +18,12 @@
 #include <vector>
 #include <vtr/rp2350/spi.hpp>
 #include <vtr/rp2350/testing/model_bus.hpp>
+#include <vtr/serial_bus/sim.hpp>
 
 namespace vtr::rp2350::testing {
 
-// A device on a chip select: the bytes it answers with, and what it was sent.
+// A device on a chip select: the bytes it answers with, and what it was sent. Or `part`, a chip's
+// own model, which is told the rate that the block runs at.
 struct spi_device {
   spi_mode mode = spi_mode::mode0;
   std::uint32_t max_hz = 1'000'000;
@@ -28,6 +31,7 @@ struct spi_device {
   std::vector<std::vector<std::uint8_t>> transactions; // MOSI per selection
   bool selected = false;
   unsigned wrong_mode = 0, too_fast = 0;
+  serial_bus::sim::spi_target* part = nullptr; // outlives the model
 };
 
 // The SSP with `devices` on its chip selects: `s.bus()` and `resets.bus()` are the driver's
@@ -72,9 +76,15 @@ public:
   void select(unsigned device, bool on) {
     if (busy())
       ++cs_busy;
-    if (on && !devices[device].selected)
-      devices[device].transactions.emplace_back();
-    devices[device].selected = on;
+    spi_device& to = devices[device];
+    if (on && !to.selected) {
+      to.transactions.emplace_back();
+      if (to.part != nullptr)
+        to.part->select({.chip_select = device, .mode = mode(), .max_hz = rate_hz()});
+    }
+    if (!on && to.selected && to.part != nullptr)
+      to.part->deselect();
+    to.selected = on;
   }
   // The outside master clocks one frame (slave mode): returns what the SSP sent.
   std::uint8_t clock_in(std::uint8_t mosi) {
@@ -103,6 +113,9 @@ public:
   [[nodiscard]] std::uint64_t status_reads() const noexcept { return sr_reads_; }
   [[nodiscard]] std::size_t tx_size() const noexcept { return tx_.size(); }
   [[nodiscard]] std::size_t rx_size() const noexcept { return rx_.size(); }
+  // Whether a frame is on its way, or waits.
+  [[nodiscard]] bool busy() const noexcept { return !tx_.empty() || shifting_; }
+  bool step_on_status = true;
   // One SSPCLK-scale step of the master: a frame starts by taking the TX FIFO's head into
   // the shifter (freeing its slot) and ends `frame_ticks` ticks later.
   void tick() {
@@ -137,7 +150,9 @@ public:
       if (rate_hz() > d->max_hz)
         ++d->too_fast;
       d->transactions.back().push_back(mosi);
-      if (!d->replies.empty()) {
+      if (d->part != nullptr) {
+        miso = d->part->exchange(mosi);
+      } else if (!d->replies.empty()) {
         miso = d->replies.front();
         d->replies.pop_front();
       } else {
@@ -168,7 +183,6 @@ private:
   [[nodiscard]] std::uint32_t reg(std::uint32_t off) const noexcept {
     return static_cast<std::uint32_t>(s.peek(off));
   }
-  [[nodiscard]] bool busy() const noexcept { return !tx_.empty() || shifting_; }
   void push_rx(std::uint8_t v) {
     if (rx_.size() >= spi_regs::fifo_depth) {
       ris_ |= spi_regs::ris_ror;
@@ -212,7 +226,8 @@ private:
     if (++m.sr_reads_ == m.pause_at)
       for (unsigned i = 0; i < m.pause_ticks; ++i)
         m.tick();
-    m.tick();
+    if (m.step_on_status)
+      m.tick();
     std::uint32_t v = 0;
     if (m.tx_.empty())
       v |= spi_regs::sr_tfe;

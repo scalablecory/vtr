@@ -188,6 +188,19 @@ public:
     [[nodiscard]] const device_config& config() const noexcept { return config_; }
     // The clock at which the driver runs this chip; the chip's limit when it does not tell.
     [[nodiscard]] std::uint32_t clock_hz() const noexcept { return hz_; }
+    // From the next transfer() on the chip bears `max_hz`, for one that starts slowly. As
+    // attach() has it: invalid_argument for 0, and here for a device that was moved from;
+    // unsupported for a clock that the driver cannot run so slowly. Then nothing changes.
+    [[nodiscard]] result<void> rate(std::uint32_t max_hz) noexcept {
+      if (max_hz == 0 || on_ == nullptr)
+        return std::unexpected(error::invalid_argument);
+      const std::uint32_t hz = on_->rate_for(max_hz);
+      if (hz == 0)
+        return std::unexpected(error::unsupported);
+      config_.max_hz = max_hz;
+      hz_ = hz;
+      return {};
+    }
 
   private:
     friend class immediate;

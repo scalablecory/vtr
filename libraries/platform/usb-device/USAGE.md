@@ -158,10 +158,12 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 Text to a computer works against simulated hosts, one of which lets a fuzzer choose what
 it asks. No real computer has met it.
 
+What somebody types is read with `typing`. A program that does what you type is in
+[`pico2`'s guide](../../../hal/pico2/USAGE.md#tell-it-what-to-do), and how a board's part
+joins `typing` to `serial` stands at the top of `typing.hpp`.
+
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "Text from the computer: what it sends is taken and thrown away" breaks 4: a device
-  cannot be asked anything. Wanted: `text.read()`.
 - "Network adapters (CDC-ECM), disks and keyboards: no function here does them yet" breaks
   4: each has to be written against `device_function`. Wanted: a board that is a network
   adapter.

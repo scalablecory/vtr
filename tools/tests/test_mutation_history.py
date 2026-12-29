@@ -9,7 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 RULES = ['tools/mutate/' + f for f in ('reasons.py', 'units.py', 'includes.py', 'since.py',
                                        'replay.py', 'history.json')] + [
-    'tools/cmake_tests.py', 'tools/size/size_check.py']
+    'tools/cmake_tests.py', 'tools/cmake_kept.py', 'tools/size/size_check.py']
 
 
 def git(*args):

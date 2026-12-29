@@ -7,6 +7,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mutate import selection  # noqa: E402
 import test_mutate_since  # noqa: E402
 
 LINES = ['A%d = %d' % (i, i) for i in range(1, 31)]
@@ -72,6 +74,28 @@ class Closing(test_mutate_since.WithTool):
         self.change(gone=(8,))
         self.assertIn('one_mutations.json: 1\n', self.near(0))
         self.assertIn('one_mutations.json: 1-2\n', self.near(1))
+
+    def test_one_question_gives_the_changed_lines_of_every_file(self):
+        before = ''.join('line %d\n' % i for i in range(1, 9))
+        for name in ('a b.txt', 'gone.txt', 'looks.txt', 'went.txt', 'same.txt', 'sträng.txt'):
+            self.write(name, before + name)
+        self.commit('files')
+        # Lines that look like a diff's own, two hunks apart, before the next file.
+        self.write('looks.txt', before.replace(
+            'line 2\n', '++ b/same.txt\n@@ -1 +1 @@\r+ x\n-- a/x\n').replace('line 7', 'other')
+            + 'looks.txt')
+        self.write('a b.txt', before.replace('line 3', 'other') + 'a b.txt')
+        self.write('sträng.txt', 'new\n' + before + 'sträng.txt')
+        self.write('went.txt', before.replace('line 4\nline 5\n', '') + 'went.txt')
+        self.git('mv', 'gone.txt', 'moved.txt')
+        self.write('untracked.txt', before)
+        self.assertEqual(selection.every_differing('HEAD', str(self.root)), {
+            'a b.txt': [(3, 3)], 'gone.txt': [(0, 1)], 'looks.txt': [(2, 4), (9, 9)],
+            'moved.txt': [(1, 9)], 'sträng.txt': [(1, 1)], 'went.txt': [(3, 4)]})
+        self.assertEqual(selection.differing('HEAD', 'looks.txt', str(self.root)),
+                         [(2, 4), (9, 9)])
+        self.assertIsNone(selection.differing('HEAD', 'same.txt', str(self.root)))
+        self.assertIsNone(selection.differing('nothing', 'looks.txt', str(self.root)))
 
     def test_each_entry_left_out_is_listed_with_its_reason_and_counted(self):
         self.spec([dict(entry('import unittest', 'its program', 'tools/tests/test_u.py',

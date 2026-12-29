@@ -547,10 +547,8 @@ Claude's reading, the protocol both leads follow:
   memcached client, which 12h's "TechEmpower's benchmarks" can use too. The application
   uses `web`, `http`, `http2`, `http3` and the hosts as they are: what they lack for every
   core of a machine, or in speed, comes to you as a finding or a question here.
-- **PC lead, tools batch 28** (2026-12-28, what a gate runs of a component's users, two
-  presets side by side, frame budgets that no build checks, a test on a small stack):
-  `tools/check.py` and what it calls, `tools/mutate/`, `tools/frames/`,
-  `tools/usage/usage.py`. Nothing in `tools/ci/`.
+- **PC lead, tools batch 28** (2026-12-28): has landed (N172 to N176, and N177 but for its
+  factor); see the notes. What stays: corrections.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
   N163 but for `traces.py`); see the notes. In `tools/mutate/`: `unproven.py`, and
   `specs.py` and `cli.py` for an unknown preset. What stays: corrections.
@@ -608,8 +606,9 @@ Claude's reading, the protocol both leads follow:
   controller, and `pico::usb_text`, whose last words outlive a restart. In your
   `throw-trace`, a tiny addition: `uncaught.cpp` calls the weak `vtr_program_ends` before
   its first word, so that a platform can let its pins go; 20 bytes in an image that calls
-  `print_uncaught` or ends in `std::terminate`, nothing in the others. What stays: Linux'
-  host as a judge over USB/IP, typing to the board, and corrections, in
+  `print_uncaught` or ends in `std::terminate`, nothing in the others. Typing to the board
+  has landed too (0280 items 12 to 15), with `pico::adc`, `pico::temperature` and
+  `pico::spi`. What stays: Linux' host as a judge over USB/IP, and corrections, in
   `libraries/platform/usb-device`, `hal/rp2350`, `hal/pico2` and `platforms/rp2350-pico2`.
   Not DWC2's device mode and not CDC-ECM: they stay free to take.
 - **PC lead, a chip on a wire** (2026-12-27, 12m's `serial-bus`, `gpio`, `pwm` and `i2s`):
@@ -621,7 +620,7 @@ Claude's reading, the protocol both leads follow:
   sub-items that it closes): has landed, decision 0276: `pico2::computer`, the platform
   `rp2350-pico2` with its image and UF2 file, and `tmp117_thermometer`. Sound too,
   decision 0278 (2026-12-28). What stays: corrections and the open sub-items (a
-  microphone, ADC, SPI, text over USB), in `hal/pico2`, `hal/rp2350`, `hal/ti`,
+  microphone), in `hal/pico2`, `hal/rp2350`, `hal/ti`,
   `platforms/rp2350-pico2` and `libraries/platform/pwm`. `rp2350::clocks` is made from the
   chip in one call now, also in the HAT's `rp2350_board.hpp` (32 bytes of text more).
   - **Questions for the Linux lead** (2026-12-27). All of it is in new files: the platform
