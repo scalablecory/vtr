@@ -258,6 +258,12 @@ struct sendmsg_ops : ops_base {
 struct udp_options {
   bool reuse_address = false; // SO_REUSEADDR
   bool broadcast = false;     // SO_BROADCAST
+  // SO_REUSEPORT: several sockets on one port, as one for each core. The kernel chooses the
+  // socket by a hash of the sender's address and port and the local ones, so each sender stays
+  // with one of them until a socket joins or leaves. All must have the option, the first one
+  // too, and be the same user's: a program that is to find out whether another one has the port
+  // binds it once without the option.
+  bool reuse_port = false;
   // Multicast (when multicast_group is not any): join the group on the interface with the
   // address multicast_interface, which multicast sends also leave by (any: the kernel
   // chooses both), and set the TTL and loopback of multicast sends.

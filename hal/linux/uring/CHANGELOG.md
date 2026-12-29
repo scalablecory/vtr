@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `udp_options::reuse_port` and `udp6_options::reuse_port` (`SO_REUSEPORT`): a UDP
+  socket for each core at one port, among which the kernel divides the senders.
+  Usage guide unchanged: its UDP program is on one core.
 - New: `doorbell_for(ring)`, by which a `sync::mailbox` or `sync::workers` finds the ring's
   doorbell (decision 0283).
   Usage guide unchanged: a program gives the ring to the box and never calls it.

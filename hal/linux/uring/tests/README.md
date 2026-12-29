@@ -26,6 +26,8 @@ qemu-user).
 - `uring_ipv6_test` (22 cases): the stream, datagram, socket source and stream source
   contracts over ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the
   port taken in both families, IPv4 still through them with `net.ipv6.bindv6only` set.
+- `uring_reuse_port_test` (4 cases): two UDP sockets on one port only when both have
+  `reuse_port`, and each sender's datagrams at one of them, over IPv4 and dual-stack.
 - `uring_tap_netns` (`tap_test.cpp`, 24 cases): the packet contract on a TAP in a
   namespace, the interface deleted under the device, the packet and segmentation contracts
   on the segmenting TAP.
