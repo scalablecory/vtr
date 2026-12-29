@@ -713,24 +713,30 @@ class Database(Case):
     def test_password_hashes_hold_up_no_other_call(self):
         def password(customer):
             return written({'email': 'customer%d@shop.test' % customer, 'password': 'wrong'})
-        others, begun = 0, time.monotonic()
-        with (contextlib.closing(http.client.HTTPConnection(
-                '127.0.0.1', shop.port, timeout=asking.SECONDS)) as other,
-              self.asking_many(range(100), b'POST', b'/login', password) as lines):
-            hashes = 90
-            while len(select.select(lines, [], [], 0)[0]) < hashes:
+        with contextlib.closing(http.client.HTTPConnection(
+                '127.0.0.1', shop.port, timeout=asking.SECONDS)) as other:
+
+            def ask():
                 other.request('GET', '/nothing')
                 with other.getresponse() as answer:
                     self.assertEqual((answer.status, answer.read()[:1]), (404, b'{'))
-                others += 1
-            # A hash computes for about 20 ms, and a call that waits for one takes longer. On a busy
-            # computer every call can; but then there are no more calls than hashes that ended.
-            took = 1000 * (time.monotonic() - begun) / others
-            print('%.1f ms for each of %d other calls' % (took, others), end=' ... ')
-            self.assertTrue(took < 15 or others > 2 * hashes, (took, others))
-            for line in lines:
-                line.settimeout(asking.SECONDS)
-                self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
+            # Its connection is there before the others come. On Windows one that was made behind
+            # their 100 waited half a second for its first answer in 1 run of 12.
+            ask()
+            others, hashes, begun = 0, 90, time.monotonic()
+            with self.asking_many(range(100), b'POST', b'/login', password) as lines:
+                while len(select.select(lines, [], [], 0)[0]) < hashes:
+                    ask()
+                    others += 1
+                # A hash computes for about 20 ms, and a call that waits for one takes longer. On a
+                # busy computer every call can; but then there are no more calls than hashes that
+                # ended.
+                took = 1000 * (time.monotonic() - begun) / others
+                print('%.1f ms for each of %d other calls' % (took, others), end=' ... ')
+                self.assertTrue(took < 15 or others > 2 * hashes, (took, others))
+                for line in lines:
+                    line.settimeout(asking.SECONDS)
+                    self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
 
     @staticmethod
     def left_and_sold(product):
