@@ -47,6 +47,10 @@ whether a client comes or not. The 50,000 column is that slope times 50,000.
 | HTTP/2 | 80.7 KB (178 KB) | 0.81 GB | 4.0 GB | 107,936 bytes of connection with 100 stream slots, partly touched |
 | HTTP/3 | 360 KB (372,632 bytes taken) | 3.6 GB | 18 GB | 262,144 bytes of stream rings |
 
+With rings and the handshake's memory on demand, HTTP/3: 56.5 KB each at 200 requests/s
+over 10,000 real connections (565 MB), 56.3 KB over 40,000 at 2,000/s (2.25 GB): 46 KB of
+slot, there from the start, and 11 KB of the heap.
+
 `web::serve` over plain HTTP: 12.0 KB (10,000 connections without a request).
 
 An HTTP/3 slot by `sizeof`: storage 325,504 (rings 262,144; sent records 26,880; CRYPTO
@@ -199,6 +203,39 @@ In this order, each a commit:
 
 What stays is about 40 KB after 1 to 3 and 30 KB after 4 (estimates from `sizeof`): 0.4 GB
 and 2 GB for 10,000 and 50,000, instead of 3.6 and 18. That is between HTTPS and HTTP/2.
+
+### 6a. Rings and the handshake's memory on demand, in detail
+
+`connection_memory` gets two pools, both or neither. Neither: today's fixed storage, as it
+is. With them (`lean_connection_storage`), a stream has a ring only while bytes lie in it,
+and the memory of the handshake is one buffer.
+
+- **A frame without a ring is skipped** (decision 0287, items 11 and 12): each frame takes
+  its ring when it is applied, after every rule that could end the connection. The rest of
+  its packet counts, and the packet is not acknowledged, so all of it comes again.
+- **No standstill** (decision 0287, item 13): when a ring is missing, the connection whose
+  ring has gone longest without progress gives way, after `config::ring_timeout` (10 s).
+  Who waits is never closed for it. `connection_pools` keeps the holders in a timer queue
+  by a time that may be too early, never too late, and sets it right when it is up. Fixed
+  storage has none of this. A packet with a skipped frame feeds the idle timeout. A write
+  that gets no ring says so at once (`stream_error::no_memory`): HTTP/3 resets that
+  request.
+- **One limit for all bytes.** Both pools are the program's: `paged_buffer_pool` over
+  `alloc::limited` is the limit for all connections together. The header says so.
+- **When each part of the handshake ends.** Initial keys and records: the first Handshake
+  packet, received (server) or sent (client). Handshake keys and records: the handshake
+  confirmed (server: the client's Finished; client: HANDSHAKE_DONE). The buffer goes when
+  both have ended, or the connection is closed. A late Handshake packet finds no keys and is
+  dropped, as today. Tickets are CRYPTO bytes of the 1-RTT level, which has its ring from
+  the streams' pool: until the last byte is acknowledged, sent again as long as it is lost.
+  A client takes one for a ticket that arrives, for as long as TLS has not read it. The TLS
+  session of a server goes when the handshake is complete, told to the factory by the
+  endpoint outside every call of the session; CRYPTO bytes from a client after that are
+  `unexpected_message`, which needs no session. A client keeps its session. The read key of
+  the phase before a key update lies in a ring too, for three PTOs; without one, late
+  packets of that phase are lost.
+- **The price** of taking and giving back: counted with `insn.py` for a small request before
+  and after. If it shows, the connection keeps one empty ring until its next turn ends.
 
 ### 7. HTTP/3 and the web host
 

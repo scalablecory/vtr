@@ -69,8 +69,39 @@ costs that no trace asks for stay in 12k, 12j and 17.
         800, the driver 750, Huffman decoding 700.
   - [ ] A client that is asked rarely acknowledges each answer in a packet of its own, the
         third turn: the client's choice (RFC 9000 13.2.1).
-  - [ ] A QUIC server's slots are all there from the start, 360 KB each in the web host, and
-        their number is a limit that nobody configured (decision 0287 item 9).
+  - [ ] A QUIC server's slots are all there from the start, and their number is a limit
+        that nobody configured (decision 0287 item 9). With rings on demand they are what
+        is left: 458.5 of 565 to 616 MB with 10,000 connections and 1,820.3 of 2,250.9 MB
+        with 40,000, some 45.5 KB each, taken before the first client. The next batch: a
+        slot is made when a client comes and none is free; the web host's records for each
+        slot too; no limit unless one is set, and exhaustion answered at once (decision
+        0124). Then an idle server of any size takes what one connection does. In the same
+        batch, what the 45.5 KB are: the records of sent packets, the stream slots, the
+        session.
+  - [ ] One UDP socket is too few for a closed loop of 10,000 HTTP/3 connections. In 12 s
+        41 requests had no answer and 698 connections waited over 3 s once, with
+        `connection_storage` 40 and 637: the kernel dropped the datagrams, whose socket
+        buffer has at most 4 MB there, and a client's repeats come at doubling distances.
+        Neither side stood still. Over two sockets of the same server all were answered,
+        the slowest in 756 ms (49,614 and 70,360 requests/s), and with 2,500 connections
+        nothing was dropped. A socket for each core is the repair on several cores; a
+        server on one core has it still. Two cheap questions first, in a quiet window: does
+        the driver empty the socket before it works on requests (above), and does it take
+        many datagrams with one call (`recvmmsg`, GRO)?
+  - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
+        byte in order every nine seconds keeps it for ever. Only as a setting.
+  - [ ] A QUIC client of ours whose port changes under way can stand still until its idle
+        timeout, in two ways that the server cannot mend. (1) Its probes repeat lost
+        NEW_CONNECTION_ID frames alone; these are probing frames (RFC 9000 9.1), so the
+        server does not move and acknowledges to the dead address: 2 of 300 uploads with
+        5 % loss, one of them seen in its trail. A PING in such a probe mends it, which
+        changes a packet's form, so it is asked first. (2) A client that only downloads
+        has nothing in flight: 21 of 300 at 5 % loss. It has to ask (`ping()`) when what
+        it waits for stops coming; HTTP/3's client could.
+  - [ ] There is no limit for each address on a QUIC server's handshakes (decision 0287
+        item 15): one real address can answer the Retries and fill their memory for 10 s
+        at a time. The same for the slots. Many users may share an address (a NAT), so the
+        limit is a share of what there is, not a number.
   - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece
         of 1.8 ms, during which the server does nothing else.
   - [ ] On a socket that reports ICMP, reports that never end may keep a QUIC server from

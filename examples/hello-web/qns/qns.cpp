@@ -191,7 +191,8 @@ int main(int argc, char** argv) {
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
   static service_type service(material.credentials(), random::entropy_ref(material.entropy),
-                              tls::clock_ref(material.clock), static_cast<unsigned>(connections));
+                              tls::clock_ref(material.clock),
+                              web::h3{.connections = static_cast<unsigned>(connections)});
   web_host::arena_pages pages; // outlives every connection
   paged_buffer_pool<> datagrams{2048};
   paged_buffer_pool<> responses{4096};

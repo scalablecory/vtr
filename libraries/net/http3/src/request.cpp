@@ -250,11 +250,10 @@ bool server_connection::decode_section(stream_record& s) noexcept {
   // RFC 9110 10.1.1: a 100-continue expectation with content to come is answered by an
   // immediate 100 (Continue) on the stream, ahead of the final response (RFC 9114 4.1).
   if (s.head.expect_continue && !s.fin_read) {
-    if (!encode_head(s, 100, {}, unknown_length, 0)) {
+    if (!encode_head(s, 100, {}, unknown_length, 0) || !flush_out(s)) {
       stream_error(s, error_code::internal_error);
       return false;
     }
-    flush_out(s);
   }
   if (cfg_.offer_heads) { // offered now, its body pulled (the input after it held)
     s.pulled = true;

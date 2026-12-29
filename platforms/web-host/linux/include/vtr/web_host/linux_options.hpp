@@ -58,10 +58,10 @@ inline std::uint32_t parse_timeout_ms(std::string_view option, std::string_view 
 }
 
 // A connection count's value (`--h3-connections`, web::h3::connections: the QUIC
-// endpoint's slots, each a few hundred KiB from the heap while HTTP/3 serves): 1 to 4096,
-// as parse_bounded reads it.
+// endpoint's slots, h3_service::slot_bytes each from the heap while HTTP/3 serves): 1 to
+// 1000000, as parse_bounded reads it.
 inline unsigned parse_connections(std::string_view option, std::string_view text) {
-  return parse_bounded(option, text, 1, 4096, "a connection count", "");
+  return parse_bounded(option, text, 1, 1'000'000, "a connection count", "");
 }
 
 } // namespace vtr::web::linux_host

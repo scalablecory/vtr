@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Over QUIC connections with memory on demand (`quic/connection_memory.hpp`): a response
+  for which there is no ring is reset with H3_INTERNAL_ERROR. Its own streams (control,
+  QPACK) send from the QUIC connection's small rings; a connection in a storage without
+  these (`SmallRings` below 3) is closed when they get no ring. A response that waits for
+  room has its ring and keeps it.
+- Usage guide unchanged: its programs answer through `server`, whose calls are the same,
+  and give each connection its own memory.
 - Fixed: `serve` did not return after a stop when the last connection's slot went, in its
   closing period, to a new client that was then refused (no TLS session, no entropy).
 - The guide's server tells TLS and QUIC what the processor has for AES

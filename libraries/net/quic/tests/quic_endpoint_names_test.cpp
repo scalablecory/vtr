@@ -112,8 +112,8 @@ std::size_t ids_of(const connection& c) {
 
 } // namespace
 
-TEST_CASE("quic endpoint: a client is refused when there is no memory to find it by, and comes in "
-          "when there is") {
+TEST_CASE("quic endpoint: a client does not come in while there is no memory to find it by, and "
+          "does when there is") {
   // Also when there is some again a moment later: it would have an ID of ours, but its next
   // Initial would find nobody.
   for (const std::size_t refusals : {refuse_nth::every_later, std::size_t{1}}) {
@@ -127,8 +127,8 @@ TEST_CASE("quic endpoint: a client is refused when there is no memory to find it
       const auto got = r.ep->receive(d, a.at, r.now, reply);
       CHECK(none.refused() != 0);
       CHECK(got.conn == nullptr);
-      CHECK(got.reply != 0); // CONNECTION_REFUSED
-      CHECK_EQ(r.ep->statistics().refused, 1u);
+      CHECK(got.reply != 0); // a Retry, as when there is no slot
+      CHECK_EQ(r.ep->statistics().retries, 1u);
       CHECK(r.first->state() == conn_state::idle);
       CHECK(r.ep->consistent());
     }
@@ -137,8 +137,8 @@ TEST_CASE("quic endpoint: a client is refused when there is no memory to find it
   }
 }
 
-TEST_CASE("quic endpoint: a client is refused when there is memory for an ID of ours and none for "
-          "its own first one") {
+TEST_CASE("quic endpoint: a client does not come in when there is memory for an ID of ours and "
+          "none for its own first one") {
   rig r;
   client_side a(1), b(2);
   r.client_cfg.active_connection_id_limit = 7; // the index begins with room for eight
@@ -151,7 +151,7 @@ TEST_CASE("quic endpoint: a client is refused when there is memory for an ID of 
     CHECK(r.ep->receive(d, b.at, r.now, reply).conn == nullptr);
     CHECK(none.refused() != 0);
   }
-  CHECK_EQ(r.ep->statistics().refused, 1u);
+  CHECK_EQ(r.ep->statistics().retries, 1u);
   CHECK(r.second->state() == conn_state::idle);
   CHECK(r.ep->consistent());
   CHECK(r.ep->receive(again, b.at, r.now, reply).accepted);

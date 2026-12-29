@@ -8,7 +8,7 @@ vtr_library(NAME quic KIND portable
   DEPS core allocators crypto tls random time async-io coro buffer pools
   SOURCES src/protection.cpp src/packet.cpp src/frame.cpp src/transport_params.cpp
   src/recovery.cpp src/buffers.cpp src/connection.cpp src/connection_ids.cpp src/closing.cpp
-  src/streams.cpp src/send.cpp src/records.cpp src/endpoint.cpp src/endpoint_check.cpp
+  src/on_demand.cpp src/streams.cpp src/send.cpp src/records.cpp src/endpoint.cpp src/endpoint_check.cpp
   src/id_table.cpp)
 vtr_test(NAME quic_protection_test SOURCES tests/protection_test.cpp DEPS quic)
 vtr_test(NAME quic_codec_test SOURCES tests/codec_test.cpp DEPS quic)
@@ -36,6 +36,21 @@ vtr_test(NAME quic_paths_test SOURCES tests/quic_paths_test.cpp DEPS quic)
 # Timing on the virtual clock: ACKs, RTT samples, losses, the PTO, idle and keep-alive,
 # closing.
 vtr_test(NAME quic_timing_test SOURCES tests/quic_timing_test.cpp DEPS quic)
+# Memory on demand: what a connection holds and when, and its pools without a buffer.
+vtr_test(NAME quic_on_demand_test SOURCES tests/quic_on_demand_test.cpp DEPS quic)
+# Packets for whose bytes there is no ring: what of them counts, and once.
+vtr_test(NAME quic_short_of_rings_test SOURCES tests/quic_short_of_rings_test.cpp DEPS quic)
+# Connections that share their rings: who gives way when there is none, and that a crowd is done.
+vtr_test(NAME quic_shared_rings_test SOURCES tests/quic_shared_rings_test.cpp DEPS quic)
+# The suites above with the connections' memory on demand (harness.hpp's `storage`).
+foreach(suite IN ITEMS connection misbehaviour quic_streams quic_handshake quic_paths quic_timing
+    endpoint)
+  string(REPLACE "quic_" "" topic ${suite})
+  vtr_test(NAME quic_${topic}_on_demand_test SOURCES tests/${suite}_test.cpp DEPS quic TIMEOUT 900)
+  if(TARGET quic_${topic}_on_demand_test)
+    target_compile_definitions(quic_${topic}_on_demand_test PRIVATE VTR_QUIC_TEST_ON_DEMAND)
+  endif()
+endforeach()
 # QUIC over the TLS library's handshake (tls_adapter.hpp, RFC 9001), with the TLS tests'
 # certificates.
 vtr_test(NAME quic_tls_test SOURCES tests/tls_test.cpp DEPS quic random TIMEOUT 900)
@@ -55,6 +70,9 @@ vtr_fuzz(NAME quic_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS quic
 # 1-RTT packets into an established connection, over the in-memory harness.
 vtr_fuzz(NAME quic_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS quic
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
+# The same packets and writes for memory on demand and for fixed storage.
+vtr_fuzz(NAME quic_on_demand_fuzz SOURCES fuzz/on_demand_fuzz.cpp DEPS quic
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/on_demand_corpus)
 vtr_benchmark(NAME quic_bench SOURCES benchmarks/quic_bench.cpp DEPS quic)
 # One datagram's cost by the number of connections a server holds (10 to 50,000; 2 GB).
 vtr_benchmark(NAME quic_many_bench SOURCES benchmarks/quic_many_bench.cpp DEPS quic)

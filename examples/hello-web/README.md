@@ -569,10 +569,11 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   byte is sent (`/`'s, sealed with `/big`'s first frames, a round trip after the first
   segment); a response its client's stream window holds back tells "stream's window" once,
   with the reset's deadline, on its own request, and "resumed" once, a round trip after
-  the client reopens it. `hello_web_events_h3_twin` (`sim/events_h3_twin_test.cpp`, 1
-  case), the program built with `HELLO_EVENTS_H3` (web::h3, no web::ipv6), simulated host
+  the client reopens it. `hello_web_events_h3_twin` (`sim/events_h3_twin_test.cpp`, 4
+  cases), the program built with `HELLO_EVENTS_H3` (web::h3, no web::ipv6), simulated host
   only: HTTP/3 on an IPv4-only UDP socket, the QUIC connection, its handshake and its
-  requests logged with the client's IPv4 address (`quic_peer`'s IPv4 path).
+  requests logged with the client's IPv4 address (`quic_peer`'s IPv4 path); and the limit
+  `web::h3::buffer_bytes` at the least that it can be.
 - The QEMU tests below share a lab, `tests/hello_lab.py`: a namespace with tap0, dnsmasq
   and chronyd, the image's boot command, and its console, a file whose path each test
   prints first and which stays when the test fails or is killed at its time limit. Each
