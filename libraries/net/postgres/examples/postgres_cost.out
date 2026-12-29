@@ -1,0 +1,6 @@
+the first question, with the sign-in:   5 there and back,  1 connections
+the next one:                           1 there and back,  1 connections
+a thousand at once:                     5 there and back, 16 connections
+a thousand more:                        1 there and back, 16 connections
+a sale, one after the other:            3 there and back, 16 connections
+a sale, all at once:                    1 there and back, 16 connections

@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # The pointer formatter is an object of its own, so a program links it only if it calls
 # it (the reader and writer are templates in the headers; numbers convert in `charconv`).
-vtr_library(NAME json KIND portable DEPS core charconv SOURCES src/pointer.cpp)
+vtr_library(NAME json KIND portable DEPS core charconv members SOURCES src/pointer.cpp)
 vtr_test(NAME json_number_test SOURCES tests/json_number_test.cpp DEPS json)
 vtr_test(NAME json_reader_test SOURCES tests/json_reader_test.cpp DEPS json)
 vtr_test(NAME json_conformance_test SOURCES tests/json_conformance_test.cpp DEPS json)
@@ -58,6 +58,7 @@ if(VTR_COMPILE_TESTS)
     add_test(NAME json_fields_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${VTR_ROOT}/libraries/formats/json/include
       -I${VTR_ROOT}/libraries/core/core/include -I${VTR_ROOT}/libraries/core/charconv/include
+      -I${VTR_ROOT}/libraries/core/members/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/json_fields_refused.cpp)
     set_property(TEST json_fields_refused_${n} APPEND PROPERTY LABELS
       "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/json_fields_refused.cpp")

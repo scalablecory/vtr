@@ -1,0 +1,2 @@
+workers: 16, was 4
+verbose: yes, was no

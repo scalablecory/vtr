@@ -6,6 +6,13 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New: `pbkdf2` with HMAC over any hash of the library (RFC 8018), for protocols that name
+  it, as PostgreSQL's sign-in does; `pbkdf2_block` is the same in steps, for a program
+  that has other work to do.
+
+Usage guide unchanged: a program that keeps a password takes `keep_password`, as the guide
+says, and only a protocol asks for this one.
+
 - New (decision 0282): `keep_password` makes the line that a program keeps for a user's
   password, in the form that Argon2's reference implementation writes, and
   `check_password` answers at a login: yes, no, or yes and kept at a lower cost than

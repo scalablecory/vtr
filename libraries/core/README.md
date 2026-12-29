@@ -26,6 +26,7 @@ decision records behind it.
 | [`linalg`](linalg/README.md) | Fixed-size dense linear algebra in double precision |
 | [`charconv`](charconv/README.md) | Numbers to and from decimal text, exactly: integers of every width, doubles and floats correctly rounded and shortest; a number's text in one call |
 | [`parse`](parse/README.md) | One parser for a whole text, for pieces and for a stream: a `step` for each decision, or a kernel over an iterator; tests at every cut |
+| [`members`](members/README.md) | The members of a program's own struct, found by the compiler: how many, their names, types and places |
 | [`unwind`](unwind/README.md) | The DWARF unwinder no-OS images throw through: `.eh_frame` rows, the search table, two-phase raise |
 | [`throw-trace`](throw-trace/README.md) | The stack trace of a failure raised with `vtr::raise`, captured at the raise and found by the catch |
 | [`cxxabi`](cxxabi/README.md) | The C++ runtime no-OS images throw and catch with: personality routine, LSDA, `__cxa_*`, exceptions in slots and then in memory |

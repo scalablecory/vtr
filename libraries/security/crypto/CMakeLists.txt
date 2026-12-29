@@ -10,7 +10,7 @@ vtr_library(NAME crypto KIND portable DEPS core random SOURCES src/sha2.cpp
   src/ed25519.cpp src/rsa_pkcs1.cpp src/rsa_pss.cpp src/box.cpp
   src/blake2b.cpp src/argon2.cpp src/passphrase_box.cpp src/password.cpp)
 foreach(t hash aead crypto_overlap crypto_box crypto_keys aes_gcm drbg mp x25519 ecdsa
-          crypto_signing ed25519 rsa crypto_argon2 crypto_passphrase crypto_password)
+          crypto_signing ed25519 rsa crypto_argon2 crypto_passphrase crypto_password crypto_pbkdf2)
   # The public-key suites run every Wycheproof case at both limb widths: in a debug build
   # 37 s (ecdsa) and 32 s (rsa) alone, at load 15 (2026-12-12), and three times that under
   # ASan. They run as shards (crypto_ecdsa_test_1 to _6, crypto_rsa_test_1 to _4; every
