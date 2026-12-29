@@ -226,6 +226,12 @@ change 2), each under a line naming its old parent.
       connection: `block`, `receive_buffer`, `out_bytes`, `send_all` and `read_some`, about
       130 lines, with a note at both ends (`mirrored in`). Two users are too few for a
       component of its own; the third client takes them out.
+- [ ] Hexadecimal and base64 of bytes are written again in places that could use
+      `crypto::hex` and `crypto::base64url` (the plain base64 has no public one yet):
+      `crypto`'s `src/password.cpp`, `postgres`' `src/sign_in.cpp` and `src/session.cpp`,
+      `web-server`'s `detail/own_password.hpp`, `src/sign_in.cpp` and
+      `src/own_identity.cpp`, `x509-crypto`'s `own_certificate.hpp`, web-host's
+      `self_signed.hpp`, `http`'s `detail/request_head.hpp`.
 - [ ] The mDNS ready line's rule lives in four copies (UEFI `host.cpp`, Linux
       `host_mdns.hpp`, `examples/web-app/rpi_app.hpp` and `kernel.cpp`), each comparing
       and copying the name through `string_view` (155 bytes of x86-64 against 26 for the

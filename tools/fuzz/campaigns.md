@@ -151,6 +151,7 @@ the run after it.
 | `contour_enhancer_fuzz` | 2026-12-26 | 60 | 149,504 | 599 / 2921 | 413 | clean (knobs from 0 to 1; same machine, 1 in parallel, as the next) |
 | `contour_enhancer_fuzz` | 2026-12-26 | 60 | 103,316 | 594 / 3025 | 451 | clean (the treble as high as the bass; same machine, 1 in parallel) |
 | `contour_config_fuzz` | 2026-12-26 | 60 | 29,170,654 | 197 / 625 | 290 | clean (`room` added; its merge left out: the corpus stays the hand-written seeds, with one for `room`) |
+| `x509_private_key_fuzz` | 2026-12-29 | 60 | 768,982 | 503 / 1559 | 478 | clean (new target; Ryzen 9 5950X, 1 in parallel; hand-written seeds kept) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

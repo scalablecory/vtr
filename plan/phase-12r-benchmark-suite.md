@@ -486,6 +486,15 @@ for each core. For the owner: point it at any server and read the table.
       other two: what was left slow, and what was made special for this test?
 - [ ] What `web` lacks for it goes to the Linux lead as questions; what `web-server` lacks
       is built.
+  - [x] An API's refusals in one form of its own (`answer_refusal`,
+        `web_server_refusals_test`), also what the server refuses before a handler.
+  - [x] A certificate that an authority signed, from its two files
+        (`web_server_given_test`).
+  - [x] One address of the machine and a port (`web::at`, `web_server_at_test`).
+  - [x] How many statements wait behind others (`database_stats::behind`,
+        `postgres_care_test`).
+  - [ ] Over HTTP/2 and HTTP/3 what the server refuses before the router sees it has no
+        body, so an API's form is not there.
 
 ### 5. Hyper-V without an operating system, on one core
 
