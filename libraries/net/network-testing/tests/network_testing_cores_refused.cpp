@@ -73,6 +73,8 @@ int main() {
   cores.run(program, where);
 #elif VTR_CASE == 13
   cores.run(program, std::array<std::optional<std::string_view>, 1>{"whose?"});
+#elif VTR_CASE == 14
+  cores.run(program, net::one_each<shop>(std::atomic<int>{1}));
 #endif
   return count;
 }

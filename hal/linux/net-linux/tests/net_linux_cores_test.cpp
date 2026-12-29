@@ -400,7 +400,7 @@ TEST_CASE("net-linux cores: a core with a visitor that takes no other leaves the
       port, accepting, over);
   beside.join();
   CHECK_EQ(unserved, 0);
-  CHECK(least_ms < 10); // 17 looks when that core counts as one that has not woken yet
+  CHECK(least_ms < 10); // a few looks
 }
 
 TEST_CASE("net-linux cores: Ctrl-C is heard by every core") {

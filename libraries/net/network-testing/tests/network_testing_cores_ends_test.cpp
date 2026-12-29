@@ -120,28 +120,39 @@ TEST_CASE("cores: a stream that counts does not become one that does not") {
   CHECK(!(std::is_convertible_v<counted*, made_up_network::stream_type*>));
 }
 
-TEST_CASE("cores: each that had one visitor at a time has the next one after he has gone") {
+// The first core takes everybody at once, the second one visitor at a time. All stay for 100 ms.
+TEST_CASE(
+    "cores: one with a visitor that takes no other gets none, and the next once he has gone") {
   made_up_network machine;
   made_up_cores on(machine, 2);
-  sync::guarded<std::string> who;
-  machine.after(10_ms, [&] { come(machine, 2); });
-  machine.after(200_ms, [&] { come(machine, 2); });
+  sync::guarded<std::string> who; // each core, with the millisecond of its accept
+  const std::int64_t began = machine.loop().now().ns;
+  machine.after(10_ms, [&] { come(machine, 2); }); // one each
+  machine.after(20_ms, [&] { come(machine, 1); }); // the first has two now
+  machine.after(30_ms, [&] { come(machine, 1); }); // and three, though the second has fewer
+  machine.after(115_ms, [&] { come(machine, 1); });
   machine.after(400_ms, [&] { machine.press_ctrl_c(); });
   on.run(
-      [](auto& net, auto& all) -> task<void> {
+      [](auto& net, auto& all, const std::int64_t& start) -> task<void> {
         auto listener = net.listen(door_at);
         const io::cancel_token stop = net.core().stop();
+        const auto stays = [](auto visitor) -> task<void> { (void)co_await read_all(visitor); };
         (void)net.loop().spawn([](auto& here) -> task<void> { (void)co_await here.ctrl_c(); }(net));
         while (!stop.requested()) {
           auto got = co_await listener.accept(stop);
           if (!got)
             continue;
-          all.with([&](std::string& it) { it += net.core().first() ? 'a' : 'b'; });
-          (void)co_await read_all(*got);
+          const bool first = net.core().first();
+          const std::int64_t at_ms = (net.loop().now().ns - start) / 1'000'000;
+          all.with([&](std::string& it) { it += (first ? " a" : " b") + std::to_string(at_ms); });
+          if (first)
+            REQUIRE(net.loop().spawn(stays(std::move(*got))));
+          else
+            co_await stays(std::move(*got));
         }
       },
-      who);
-  CHECK_EQ(who.with([](const std::string& it) { return it; }), "abab");
+      who, began);
+  CHECK_EQ(who.with([](const std::string& it) { return it; }), " a10 b10 a20 a30 b115");
 }
 
 TEST_CASE("cores: a limit ends with those who listened under it") {

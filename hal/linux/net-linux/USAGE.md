@@ -220,9 +220,9 @@ What the cores have together stands behind the program:
 
 Anything else does not compile, and the compiler's message says which of the three to
 take. `with()` is short and waits for nothing, because another core stands still
-meanwhile. A core's own `shop` is there until the program, and what that spawned on
-`net.loop()`, has ended. If the shop itself starts something that goes on, it keeps that
-in an `exec::task_scope` of its own.
+meanwhile. A core's own `shop` is there until the program, and what was spawned on
+`net.loop()`, has ended. The shop itself starts nothing that goes on: the program does,
+with the shop, in `exec::with_scope`.
 
 - `net.core().share_of(90)`: this core's part of a number that is meant for the whole
   program, such as the connections to a database.
@@ -237,6 +237,8 @@ program reaches in another way. These compile, and go wrong now and then under l
 - A global or `static` variable that the program changes. Give it as an argument.
 - A pointer in a `const` object: the object is constant, what it points to is not. Put
   the thing itself in, or a `sync::guarded` around it.
+- A pointer in a template of your own that also takes a number, `fixed_list<roll*, 8>`.
+  Give the rolls themselves.
 - A lambda as an argument that captures something by reference, `[&prices]`. Give
   `prices` itself.
 - A `mutable` member, such as a cache that a `const` function fills. Each core gets its

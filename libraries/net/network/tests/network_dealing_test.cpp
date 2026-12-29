@@ -40,12 +40,45 @@ struct table {
   dealer_type other{others, cores};
 
   // Takes all that waits at a core.
-  std::vector<int> drain(std::size_t i) {
+  std::vector<int> drain(std::size_t i) { return drain(seats[i]); }
+  static std::vector<int> drain(typename dealer_type::seat_type& seat) {
     std::vector<int> all;
     bool counts = false;
-    for (int thing = 0; seats[i].take(thing, counts);)
+    for (int thing = 0; seat.take(thing, counts);)
       all.push_back(thing);
     return all;
+  }
+  // A core that looks at the first port alone goes to sleep.
+  void sleeps(std::size_t i) {
+    CHECK(seats[i].prepare_sleep());
+    cores[i].idle(true);
+  }
+};
+
+// One core of the plain model.
+struct plain {
+  struct waiting {
+    int thing = 0;
+    bool withdrawn = false;
+    int moves = 0;
+    int patience = 1; // looks
+    int excused = 0;  // looks at a core that has not run yet
+  };
+  std::deque<waiting> cells;
+  std::size_t has = 0; // that it took and that have not ended
+  bool idle = false;
+  bool rung = false;   // was idle until something came, and has not run since
+  bool helps = false;  // was idle until something of this look came
+  bool missed = false; // something was withdrawn since it last looked
+  bool away = false;
+  bool bell = false; // it sleeps until it is rung for something here
+  [[nodiscard]] bool still() const { return missed || away; }
+  void given(const waiting& one) {
+    cells.push_back(one);
+    if (std::exchange(bell, false) && idle) {
+      helps = rung = true;
+      idle = false;
+    }
   }
 };
 
@@ -235,6 +268,44 @@ TEST_CASE("dealing: a core that stands still at one port gets nothing at another
   CHECK(on.others[0].take(thing, counts));
 }
 
+TEST_CASE("dealing: a core that has left one port, or is away there, gets its part at another") {
+  for (const bool leaves : {true, false}) {
+    table<8> on(2);
+    CHECK(on.dealer.deal(0, true, no_ring) == dealt::given); // to the first core
+    leaves ? on.seats[0].leave() : on.seats[0].away();
+    on.cores[1].idle(true);
+    (void)on.dealer.look(no_ring, no_drop);
+    (void)on.dealer.look(no_ring, no_drop);
+    CHECK(on.drain(1) == std::vector<int>({0})); // taken away from the first, which never sees it
+    on.seats[1].ended();
+    std::array<std::size_t, 2> has{};
+    for (int i = 0; i < 10; ++i) {
+      CHECK(on.other.deal(i, true, no_ring) == dealt::given);
+      for (std::size_t core = 0; core < 2; ++core)
+        has[core] += on.drain(on.others[core]).size();
+    }
+    CHECK_EQ(has[0], 5U);
+    CHECK_EQ(has[1], 5U);
+  }
+}
+
+TEST_CASE("dealing: a core that was given something where it is away sleeps on, and helps") {
+  table<8> on(2);
+  std::vector<std::size_t> rung;
+  const auto ring = [&](std::size_t i) noexcept { rung.push_back(i); };
+  on.seats[0].away();
+  on.seats[1].away();
+  CHECK(on.others[0].prepare_sleep());
+  on.cores[0].idle(true);
+  CHECK(on.dealer.deal(0, true, ring) == dealt::given); // to the first core
+  CHECK(rung.empty());
+  CHECK(on.other.deal(1, true, ring) == dealt::given); // to the second, which computes
+  CHECK(on.other.look(ring, no_drop));
+  CHECK(on.other.look(ring, no_drop));
+  CHECK(rung == std::vector<std::size_t>({0}));
+  CHECK(on.drain(on.others[0]) == std::vector<int>({1}));
+}
+
 TEST_CASE("dealing: one look moves all that waits too long, evenly to those that sleep") {
   table<1024> on(4);
   for (int i = 0; i < 400; ++i)
@@ -275,8 +346,8 @@ TEST_CASE("dealing: a core that was rung and has not run yet keeps its things fo
   // Whether the core runs before the look `runs_at`, and then computes.
   const auto moved_at = [](int runs_at) {
     table<8> on(2);
-    on.cores[0].idle(true);
-    on.cores[1].idle(true);
+    on.sleeps(0);
+    on.sleeps(1);
     CHECK(on.dealer.deal(0, true, no_ring) == dealt::given);
     int look = 0;
     for (; on.dealer.moved() == 0 && look < 100; ++look) {
@@ -376,8 +447,8 @@ TEST_CASE("dealing: a core that is away gets nothing but when all are, and then 
 
 TEST_CASE("dealing: what a core got before it was away goes on at the second look") {
   table<8> on(2);
-  on.cores[0].idle(true);
-  on.cores[1].idle(true);
+  on.sleeps(0);
+  on.sleeps(1);
   CHECK(on.dealer.deal(0, true, no_ring) == dealt::given); // it is rung, which excuses it
   on.seats[0].away();
   CHECK(on.dealer.look(no_ring, no_drop));
@@ -411,23 +482,6 @@ TEST_CASE("dealing: what waits as the last core leaves is kept for one that is t
 TEST_CASE("dealing: a long run gives what a plain model gives") {
   constexpr std::size_t cores = 5;
   constexpr std::size_t room = 4;
-  struct plain {
-    struct waiting {
-      int thing = 0;
-      bool withdrawn = false;
-      int moves = 0;
-      int patience = 1; // looks
-      int excused = 0;  // looks at a core that has not run yet
-    };
-    std::deque<waiting> cells;
-    std::size_t has = 0; // that it took and that have not ended
-    bool idle = false;
-    bool rung = false;   // was idle until something came, and has not run since
-    bool helps = false;  // was idle until something of this look came
-    bool missed = false; // something was withdrawn since it last looked
-    bool away = false;
-    [[nodiscard]] bool still() const { return missed || away; }
-  };
   std::array<int, 8> happened{};
   for (unsigned seed = 1; seed <= 40; ++seed) {
     std::mt19937 random(seed);
@@ -472,8 +526,7 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
         ++happened[to ? 0 : 1];
         refused = !to;
         if (to) {
-          all[*to].cells.push_back({.thing = next});
-          all[*to].rung |= std::exchange(all[*to].idle, false);
+          all[*to].given({.thing = next});
           last = *to;
         }
         ++next;
@@ -492,6 +545,11 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
       } else if (what == 8) {
         all[who].idle = !all[who].idle && !all[who].rung;
         all[who].rung = false;
+        all[who].bell = all[who].idle && !all[who].away && all[who].cells.empty();
+        if (!all[who].idle)
+          on.seats[who].awake();
+        else if (!all[who].away)
+          CHECK_EQ(on.seats[who].prepare_sleep(), all[who].bell);
         on.cores[who].idle(all[who].idle);
       } else {
         std::array<std::size_t, cores> before{};
@@ -521,10 +579,7 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
             one.withdrawn = true;
             all[from].missed = true;
             const int moves = std::min(one.moves + 1, 8);
-            all[*to].cells.push_back(
-                {.thing = one.thing, .moves = moves, .patience = 1 << (moves - 1)});
-            all[*to].helps |= all[*to].idle;
-            all[*to].rung |= std::exchange(all[*to].idle, false);
+            all[*to].given({.thing = one.thing, .moves = moves, .patience = 1 << (moves - 1)});
             last = *to;
             ++happened[2];
             if (moves > 2)

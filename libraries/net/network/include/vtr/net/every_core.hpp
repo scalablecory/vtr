@@ -18,13 +18,15 @@
 //                                       changes it
 //   net::one_each<shop>(settings)       none of them share it: each core makes a shop of its own
 //                                       from its network and these arguments, or from these alone,
-//                                       and keeps it until its program, and what that spawned on
-//                                       net.loop(), has ended. A shop that starts something of its
-//                                       own keeps that in an exec::task_scope: what it spawned on
-//                                       the loop would be waited for before the shop ends
+//                                       and keeps it until its program, and what was spawned on
+//                                       net.loop(), has ended. A shop starts nothing that goes on
+//                                       by itself: the program does, with the shop, in
+//                                       exec::with_scope (vtr/exec/with_scope.hpp)
 //
 // Anything else does not compile. It looks at types and not at what is in a struct or a lambda: a
-// pointer, a reference or a `mutable` member in one passes, and so does a global variable.
+// pointer, a reference or a `mutable` member in one passes, and so does a global variable. In a
+// template it sees the types that stand there, but not beside a number: fixed_list<house*, 8>
+// passes (std::array and std::span do not).
 //
 // Each system has the call itself: vtr/net/system_network.hpp's network runs on every core with
 // vtr/net/system_cores.hpp.
@@ -206,7 +208,12 @@ private:
 template <class T, class... Args>
 auto one_each(Args&&... args) {
   static_assert(std::is_object_v<T> && !std::is_const_v<T>, "net::one_each<shop>(...)");
-  return detail::one_for_each<T, detail::kept<Args>...>{{std::forward<Args>(args)...}};
+  constexpr bool can_be_kept = (std::is_constructible_v<detail::kept<Args>, Args&&> && ...);
+  static_assert(can_be_kept,
+                "net::one_each: it keeps what is made in the call, and this cannot move. Make it "
+                "before net::run_on_every_core, and give it by its name");
+  if constexpr (can_be_kept)
+    return detail::one_for_each<T, detail::kept<Args>...>{{std::forward<Args>(args)...}};
 }
 
 namespace detail {

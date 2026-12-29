@@ -7,8 +7,9 @@
 //   net.core().end_all()      // the stop of all
 //
 // Listeners at one address are one port, which all cores that accept there serve: each connection
-// goes to the core that has the fewest, and from one that computes to one that has time. All other
-// calls are the system's network's own.
+// goes to the core that has the fewest, and from one that computes to one that has time. While a
+// core listens and nobody accepts, who comes waits, as at one listener of a system. All other calls
+// are the system's network's own.
 #pragma once
 
 #include <algorithm>

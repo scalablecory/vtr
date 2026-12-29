@@ -33,8 +33,9 @@ if(TARGET network_testing_cores_test AND VTR_COMPILE_TESTS)
     "a pointer, a view or a std::function"
     "a pointer, a view or a std::function"
     "a pointer, a view or a std::function"
-    "a pointer, a view or a std::function")
-  foreach(n RANGE 13)
+    "a pointer, a view or a std::function"
+    "net::one_each: it keeps what is made in the call")
+  foreach(n RANGE 14)
     add_test(NAME network_testing_cores_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${cores_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/network_testing_cores_refused.cpp)

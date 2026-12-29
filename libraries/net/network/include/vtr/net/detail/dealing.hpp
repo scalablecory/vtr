@@ -208,7 +208,8 @@ public:
   }
 
   // Moves what has waited too long, and all that waits at a core that has left. `drop(thing)` gets
-  // what no core is there for, unless one is to come (`expected`), which rings when it joins. True
+  // what no core is there for, unless one is to come (`expected`), which rings when it joins: until
+  // then it waits, however long, as at a system's listener that nobody accepts at. True
   // while something waits, or the last deal() found all full: look again in a millisecond, and
   // deal again. Not when every core that takes part is away, since the first to join() rings.
   template <class Ring, class Drop>
@@ -301,10 +302,12 @@ private:
   static state state_at(const seat_type& one, std::size_t place) noexcept {
     return one.cells_[place & (N - 1)].state.load(std::memory_order_acquire);
   }
-  // Something was taken away from it again, at any port, and it has not looked there since.
+  // Something was taken away from it again, at any port where it takes part, and it has not looked
+  // there since. Where it has left or is away it does not look, whatever it has time for.
   [[nodiscard]] bool stands_still(std::size_t i) const noexcept {
     for (const seat_type* one = cores_[i].first_; one != nullptr; one = one->beside_)
-      if (one->has_missed_ && state_at(*one, one->missed_) == state::withdrawn)
+      if (one->has_missed_ && one->here_.load(std::memory_order_relaxed) == 1 &&
+          state_at(*one, one->missed_) == state::withdrawn)
         return true;
     return false;
   }
@@ -351,8 +354,12 @@ private:
     one.given_ += counts ? 1 : 0;
     last_ = to;
     at.excused = 0;
-    // Until it sleeps the next time; what else this look has may still go there. An exchange, for
-    // a core that wakes meanwhile and computes is not to be taken for one that has not run.
+    at.state.store(state::given, std::memory_order_release);
+    if (!one.flag_.should_ring())
+      return; // one that is away from here sleeps on, and may help at another port
+    // Rung until it runs, which it does after ring(); what else this look has may still go there.
+    // An exchange, for a core that wakes meanwhile and computes is not to be taken for one that has
+    // not run.
     if (loop_state now = loop_of(to); now == loop_state::sleeps) {
       cores_[to].helps_ = true;
       while (!cores_[to].loop_.compare_exchange_weak(now, loop_state::rung,
@@ -360,9 +367,7 @@ private:
              now == loop_state::sleeps) {
       }
     }
-    at.state.store(state::given, std::memory_order_release);
-    if (one.flag_.should_ring())
-      ring(to);
+    ring(to);
   }
   // Goes on to the oldest one that the core has not taken; false when there is none.
   static bool next_waiting(seat_type& one) noexcept {

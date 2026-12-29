@@ -62,8 +62,8 @@ The program:
   other does not compile, and the message names what to write.
 - **3.** `net::one_each<T>(...)` makes a T on each core from its network and these
   arguments. It needs no lock, because no other thread comes there. The T outlives the
-  program and all that it spawned on its loop; what the T itself starts it keeps in a
-  scope.
+  program and all that was spawned on its loop. It starts nothing itself that goes on: its
+  destructor could not wait for that, so the program does it, in `exec::with_scope`.
 - **4.** `sync::guarded<T>` is an object that several threads use one at a time, only
   inside `with(function)`. It gives values out, no references.
 - **5.** `net.core()` has `index()`, `count()`, `first()`, `share_of(whole)`, `stop()` and
