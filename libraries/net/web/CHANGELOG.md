@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Filters: `web::group<"/me", web::filter<who_asks>, ...>` runs a function before each
+  route of the group, gives what it returns to the handlers that ask for it, and answers
+  with its refusal otherwise. `web::field<"name">` binds a header field. A group's prefix
+  may be empty. New hazards: "A filter is asked only once a route is found" and "A filter
+  guards the routes in its group and no others".
+  Usage guide unchanged: an example with a filter comes with the refusals' own bodies.
+
 - Fixed: a coroutine handler whose peer drops or half-closes is stopped even when its
   request has a body (whole or streamed), and a pipelined next request ends the watch
   without stopping the handler; chunked bodies count too. The README's peer-watch hazard

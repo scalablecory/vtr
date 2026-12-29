@@ -233,8 +233,18 @@ public:
   // Whether it holds a T (status 200).
   [[nodiscard]] constexpr bool has_value() const noexcept { return code_ == 0; }
   // The T; only when has_value().
-  [[nodiscard]] constexpr const T& operator*() const noexcept { return value_; }
+  [[nodiscard]] constexpr const T& operator*() const& noexcept { return value_; }
+  [[nodiscard]] constexpr T&& operator*() && noexcept { return std::move(value_); }
   [[nodiscard]] constexpr const T* operator->() const noexcept { return &value_; }
+  // What it holds in place of a T, for a caller that answers with that alone (a web::filter's
+  // result, whose T is never written); only without has_value().
+  [[nodiscard]] constexpr result<std::string_view, Errors...> refusal() const noexcept {
+    result<std::string_view, Errors...> out{std::string_view{}};
+    out.code_ = code_;
+    out.retry_ = retry_;
+    out.which_ = which_;
+    return out;
+  }
   // The status: 200 with a T.
   [[nodiscard]] constexpr std::uint16_t code() const noexcept { return code_ == 0 ? 200 : code_; }
   // The unavailable_t it holds, when it declares one and holds it.
@@ -258,6 +268,8 @@ public:
   }
 
 private:
+  template <class, class...>
+  friend class result; // refusal()
   T value_{};
   std::uint16_t code_ = 0; // 0: the T
   // An unavailable_t's seconds; only a result that declares one has it.

@@ -117,6 +117,18 @@ using traits_of = handler_traits<std::remove_cvref_t<decltype(H::handler)>>;
 
 template <class T>
 concept web_query = requires { T::is_web_query; };
+template <class T>
+concept web_field = requires { T::is_web_field; };
+
+// An events route's handler (<vtr/web/events.hpp>, which a table with one includes):
+// declared here so the table and the router can tell an events route from another without
+// including its writer.
+template <auto Fn>
+struct event_route;
+template <class H>
+struct is_event_route : std::false_type {};
+template <auto Fn>
+struct is_event_route<event_route<Fn>> : std::true_type {};
 
 // A type a capture binds: an integer, bool, text, or a from_text type.
 template <class U>

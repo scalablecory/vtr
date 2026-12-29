@@ -14,6 +14,7 @@
 #include <vtr/web/detail/overlap.hpp>
 #include <vtr/web/detail/pattern.hpp>
 #include <vtr/web/detail/tree.hpp>
+#include <vtr/web/filters.hpp>
 #include <vtr/web/predicates.hpp>
 
 namespace vtr::web {
@@ -84,6 +85,56 @@ struct flatten<Prefix, group<G, Items...>> {
 template <fixed_string Prefix, class... Items>
 struct flatten<Prefix, routes<Items...>> {
   using type = typename concat<typename flatten<Prefix, Items>::type...>::type;
+};
+// A group with filters: its routes are placed behind them (filters.hpp).
+template <class... Items>
+consteval bool filters_first() noexcept {
+  bool seen_route = false, good = true;
+  ((is_filter<Items>::value ? (void)(good &= !seen_route) : (void)(seen_route = true)), ...);
+  return good;
+}
+template <class Guards, class List>
+struct all_behind;
+template <class... Guards, class... P>
+struct all_behind<type_list<Guards...>, type_list<P...>> {
+  using type = type_list<typename behind<P, Guards...>::type...>;
+};
+template <std::size_t Captures, class Item>
+struct guards_of {
+  using type = type_list<>;
+};
+template <std::size_t Captures, auto Fn>
+struct guards_of<Captures, filter<Fn>> {
+  using type = type_list<guard<Fn, Captures>>;
+};
+template <fixed_string Prefix, class Item>
+struct flatten_route : flatten<Prefix, Item> {};
+template <fixed_string Prefix, auto Fn>
+struct flatten_route<Prefix, filter<Fn>> {
+  using type = type_list<>;
+};
+constexpr std::size_t captures_in(std::string_view prefix) noexcept {
+  std::size_t n = 0;
+  for (const char c : prefix)
+    n += c == '{' ? 1 : 0;
+  return n;
+}
+template <fixed_string Prefix, fixed_string G, class... Items>
+  requires(is_filter<Items>::value || ...)
+struct flatten<Prefix, group<G, Items...>> {
+  static_assert(filters_first<Items...>(),
+                "web::filter: it stands before the routes of its group, since it runs before all "
+                "of them");
+  static constexpr auto prefix = join<Prefix, G>();
+  using type = typename all_behind<
+      typename concat<typename guards_of<captures_in(prefix.view()), Items>::type...>::type,
+      typename concat<typename flatten_route<prefix, Items>::type...>::type>::type;
+};
+template <fixed_string Prefix, auto Fn>
+struct flatten<Prefix, filter<Fn>> {
+  static_assert(Prefix.length() == ~std::size_t{0},
+                "web::filter: it stands in a web::group, before the routes that it is for");
+  using type = type_list<>;
 };
 
 // A route's body limit (predicates.hpp's json_limit), or no_body_limit without one.
@@ -262,6 +313,17 @@ struct table_of<type_list<P...>> {
 
   static constexpr overlaps<count> overlap = overlaps_of(infos, tree);
   static_assert(refuse<overlap.found.kind, at<overlap.found.first>, at<overlap.found.second>>::ok);
+
+  // The filters of all routes, and whether there are any (filters.hpp).
+  using guards = typename concat<typename filters_of<P>::type...>::type;
+  static constexpr bool filtered = !std::same_as<guards, type_list<>>;
+  static consteval bool chains_ok() noexcept {
+    if constexpr (filtered)
+      return (chain_check<P, guards, type_list<>, typename filters_of<P>::type>::ok && ...);
+    else
+      return true;
+  }
+  static_assert(chains_ok());
 };
 
 template <class Root>

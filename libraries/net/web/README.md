@@ -24,6 +24,15 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
 - Bindings: state objects by type, `web::arena`, the request and the response, the
   connection's stop (`io::cancel_token`), captures, `web::query` with a default and
   `web::required_query`.
+- `web::field<"authorization">`, a header field by name: its value and whether it was
+  there; one sent twice is 400.
+- Filters: `web::filter<who_asks>` at the head of a `web::group` runs before each route of
+  that group, binds what a handler does, and may be a coroutine. What it returns is given
+  to the handlers that ask for it (`const customer&`), or its refusal (a 401, say) is the
+  answer, and then no byte of the body has been read and no handler runs. It runs for
+  every route of the group, also for one whose handler does not take what it found. A
+  handler that asks for a `const customer&` outside of the group does not compile, nor
+  does a filter whose type a request's body, path, query or field could give as well.
 - Coroutine handlers: a handler returning `web::handler_task<T>` awaits I/O before it
   answers; its frame lives in the request's arena (500 when it does not fit), and the
   response is buffered until it finishes. The router is then `http`'s awaited handler
@@ -108,14 +117,14 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   every way it ends a `fetch_status` value.
 
 API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`),
-`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`,
-`date_source`, `binds_cause`), `vtr/web/cause.hpp` (`cause`, `cause_source`),
-`vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`,
+`vtr/web/filters.hpp` (`filter`), `vtr/web/router.hpp` (`router`, `router_stats`,
+`route_name`, `binds_state`, `date_source`, `binds_cause`), `vtr/web/cause.hpp` (`cause`,
+`cause_source`), `vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`,
 `time_source`, `replaced_time_source`), `vtr/web/time_page.hpp` (`format_time`,
 `format_server`, `clock_system`, `format_status`, `time_status_page`), `vtr/web/fetch.hpp`
-(`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`, `fetch_hook`, `no_fetch_hook`,
-`fetch_trace`, `fetch_step`), `vtr/web/bind.hpp` (`arena`,
-`query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
+(`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`, `fetch_hook`,
+`no_fetch_hook`, `fetch_trace`, `fetch_step`), `vtr/web/bind.hpp` (`arena`, `query`,
+`required_query`, `field`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
 `vtr/web/negotiate.hpp` (`match_accept`, `match_accepts`, `accept_weight`,
 `media_type_of`), `vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`),
@@ -195,6 +204,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 ## Files
 - `include/vtr/web/routes.hpp`: `route` and its method aliases, `group`, `routes`,
   `route_count`.
+- `include/vtr/web/filters.hpp`: `filter`, and what does not compile about one.
+- `include/vtr/web/detail/behind.hpp`: how the router runs a route's filters, and keeps
+  what they passed.
 - `include/vtr/web/router.hpp`: `router`, `router_stats`, `route_name`, `binds_state`,
   `date_source`; the request's path from the target, the refusals, `OPTIONS *`.
 - `include/vtr/web/wall_clock.hpp`: `wall_clock`, `wall_time`, `time_quality`,
@@ -212,7 +224,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/cause.hpp`: `cause`, the event log's operation a handler's work is
   done for, and `cause_source`, the state a host binds to give it (decision 0244).
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
-  `required_query`, `body_parameter`.
+  `required_query`, `field`, `body_parameter`.
 - `include/vtr/web/request_body.hpp`: `body_bytes` (the whole body as a handler
   parameter) and
   `body_reader` (a coroutine handler's reader for the body as it arrives).
@@ -305,6 +317,12 @@ coroutine handler's request waits, body or not, `http` reads the connection for 
 peer's end of stream or reset (decision 0102 item 8), so what the handler awaits ends then
 rather than at its own deadline.
 
+What a filter passes lives until the handler's result has been written, in the frame of
+the task that runs the request (below); of several, the last goes first, since it may
+refer to an earlier one. A view in it follows the rule of a handler's text: of state, of
+the request or of the arena. When the connection ends while a filter or the handler waits,
+both its frame and what was passed go.
+
 A fetcher refers to its connector, timers and buffer pool, which outlive it. Each `get`
 takes two buffers from that pool (the client's request and response) and gives them back
 when it ends; it copies the Date field and the body into the caller's arena (the body up
@@ -366,6 +384,10 @@ in this component.
   B; Clang 20 `-O2`: 1 frame of 6,656 B, every connection coroutine elided into it), the 4
   KB in the arena. A `vtr::task` a handler awaits at once is elided into the handler's
   frame under Clang and comes from coro's default pool under GCC.
+- A table with a filter has one more frame for a request whose route has a filter, reads a
+  whole body or has a coroutine handler: it holds what the filters passed, and comes from
+  `vtr::task`'s allocation. The route is looked up again for each filter and for the
+  handler. A table without a filter has none of this.
 - A fetch: the connector's and the client's coroutines, awaited from the handler (elided
   into its frame under Clang: `platforms/web-host/README.md`); two pool buffers; the body's
   `max_body` bytes in the arena (default 4096).
@@ -409,6 +431,13 @@ in this component.
 - A literal matches an escaped segment only through escapes of unreserved characters
   ("/%7Eme" takes "/~me"; "/v%3B1" does not take "/v;1": RFC 3986 2.2, 6.2.2.2).
 
+- A filter is asked only once a route is found, so a stranger can tell a path that exists
+  (401) from one that does not (404), and a method that a path has from one that it has
+  not (405 names them).
+- A filter guards the routes in its group and no others: a route for the same data that is
+  written outside of the group is open. It compiles as long as its handler does not ask
+  for what the filter passes.
+
 ## Not supported
 
 - A coroutine handler that streams its response: the response is buffered until it
@@ -417,7 +446,9 @@ in this component.
   HEAD takes it only spelled as written (an escaped spelling is answered 404).
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
-- Group filters (before and after a group's handlers).
+- Something that runs after a group's handlers.
+- An events route behind a filter: a compile error. Its function takes the request's head
+  and has to look for itself.
 - JSON bodies and results in `web` itself: they are the `web-json` adapter's
   (`libraries/net/web-json`).
 - Routes that overlap by design (a fallback beside a specific route): a compile error.
@@ -439,7 +470,9 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection (23 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
   `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
-- Compile-time refusals: `web_refused_*`, `web_version_refused_*`, `web_coro_refused_*`.
+- Filters and `web::field` (19 cases of `web_filter_test`).
+- Compile-time refusals: `web_refused_*`, `web_filter_refused_*`, `web_version_refused_*`,
+  `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference
   negotiator; footprint gates for what a table does not name.
 - The usage guide's examples compare their output (`web_first_runs`,

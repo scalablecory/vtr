@@ -37,6 +37,7 @@ vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp tests/web_coro_refused.cpp DEPS web)
 # A body route's router pulls the body into the request's arena (scripted pieces).
 vtr_test(NAME web_pull_test SOURCES tests/web_pull_test.cpp DEPS web)
+vtr_test(NAME web_filter_test SOURCES tests/web_filter_test.cpp DEPS web)
 # Coroutine handlers over heap-block arenas: under linux-asan, a frame used after its arena
 # went back is reported.
 vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)
@@ -144,6 +145,30 @@ if(VTR_COMPILE_TESTS)
     if(NOT n EQUAL 0)
       set_tests_properties(web_version_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a handler names no HTTP version")
+    endif()
+  endforeach()
+  # What a filter passes comes from nowhere else, and no route of its group is without it.
+  set(web_filter_could_give "could give a handler the type that this filter passes")
+  set(web_filter_not_behind "its route is not behind that filter")
+  set(web_filter_refused_expect "compiles"
+    "a request's body ${web_filter_could_give}" "a field ${web_filter_could_give}"
+    "a field ${web_filter_could_give}" "a field ${web_filter_could_give}"
+    "not one that handlers bind already" "not one that handlers bind already"
+    "a field ${web_filter_could_give}" "it returns what it passes on" "it returns what it passes on"
+    "${web_filter_not_behind}" "${web_filter_not_behind}" "two filters of one route pass"
+    "it stands before the routes of its group" "it stands in a web::group"
+    "takes all the captures" "before the body is read" "before the body is read"
+    "${web_filter_not_behind}" "takes neither the request" "takes neither the request"
+    "as const T&, what a web::filter of its group passes" "an events route is behind this filter")
+  foreach(n RANGE 22)
+    add_test(NAME web_filter_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} ${web_version_includes}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_filter_refused.cpp)
+    set_tests_properties(web_filter_refused_${n} PROPERTIES LABELS "build-target:web_test"
+      TIMEOUT 60)
+    if(NOT n EQUAL 0)
+      list(GET web_filter_refused_expect ${n} expect)
+      set_tests_properties(web_filter_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
     endif()
   endforeach()
   # A coroutine handler without the arena that holds its frame, or taking a capture or a
