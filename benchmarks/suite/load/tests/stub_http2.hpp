@@ -33,7 +33,8 @@ struct stream_answer {
   vtr::time::duration takes = vtr::time::milliseconds(1); // as behaviour::takes
   std::string status = "200";
   std::string content = "hello";
-  bool reset = false; // in place of an answer
+  bool reset = false;   // in place of an answer
+  bool refuses = false; // by HTTP/2, that reset says that it has not begun with the request
 };
 
 // What the server does.
@@ -167,7 +168,8 @@ private:
     }
     --open_;
     if (what.reset) {
-      connection_.reset(stream, vtr::http2::error_code::internal_error);
+      connection_.reset(stream, what.refuses ? vtr::http2::error_code::refused_stream
+                                             : vtr::http2::error_code::internal_error);
     } else {
       const std::array<vtr::http::field, 1> status{{{":status", what.status}}};
       std::vector<std::byte> room(what.content.size() + 1000);

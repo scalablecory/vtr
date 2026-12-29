@@ -106,21 +106,21 @@ RFC 7858 4.2 pins them; `.exactly` takes one certificate. A server found by its 
 DNSSEC. DNS over HTTPS and QUIC.
 
 ## Verification
-`dns_over_tls_test` (15 cases) runs programs on a made-up network whose own name servers
+`dns_over_tls_test` (16 cases) runs programs on a made-up network whose own name servers
 are silent: each finished call that takes a name, what reaches `main` for each way in
-which a server cannot be had, a clock that is not set, the hosts file, and wrong lists of
-servers. `dns_over_tls_connections_test` (24 cases) has servers that answer late, in
-another order, in pieces, too long, not at all or to what nobody asked, that hang up, read
-nothing or are not there, and 300 random evenings with two of them, after each of which
-all is well again. `dns_over_tls_memory_test` (1 case) refuses the memory for each part of
-a connection. `dns_over_tls_secure_test` (3 cases) runs over TLS: one connection for
-several questions, a goodbye whichever way it ends, a certificate for another name, and an
-owner that goes at any moment. `dns_over_tls_office_test` (3 cases) runs on the native
-stack: 20 evenings on a cable that loses frames, on which names have the same addresses as
-in the clear and port 53 hears of none, and a machine whose address is late or never
-comes. `clinic_runs` asks OpenSSL (Python's `ssl`) in front of dnsmasq, in a network
-namespace, and counts what is asked in the clear beside it. Mutations:
-`tests/mutations.json`.
+which a server cannot be had, a clock that is not set, the hosts file, wrong lists of
+servers, and that AES asks what the processor has. `dns_over_tls_connections_test` (24
+cases) has servers that answer late, in another order, in pieces, too long, not at all or
+to what nobody asked, that hang up, read nothing or are not there, and 300 random evenings
+with two of them, after each of which all is well again. `dns_over_tls_memory_test` (1
+case) refuses the memory for each part of a connection. `dns_over_tls_secure_test` (3
+cases) runs over TLS: one connection for several questions, a goodbye whichever way it
+ends, a certificate for another name, and an owner that goes at any moment.
+`dns_over_tls_office_test` (3 cases) runs on the native stack: 20 evenings on a cable that
+loses frames, on which names have the same addresses as in the clear and port 53 hears of
+none, and a machine whose address is late or never comes. `clinic_runs` asks OpenSSL
+(Python's `ssl`) in front of dnsmasq, in a network namespace, and counts what is asked in
+the clear beside it. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 A lookup over a connection that is there, and one with a handshake and a goodbye: not

@@ -325,9 +325,9 @@ and the last round's hardware are not in what was read. The first item settles t
           and whoever wants portable code writes so (the lead, 2026-12-29); after the QUIC
           worker's hand-overs, which change the same headers. It caught the load tool too:
           of its 130,000 instructions for a request by HTTP/3 it was 121,000.
-      - [ ] The networks of a system tell it (`net.crypto_features()`), and `tls-connect`
-            takes it from the one that it is given, which mends `web-client` and
-            `dns-over-tls`. `web::serve` and the guide's `http3_first.cpp` do not pass it.
+      - [x] The networks of a system tell it (`net.crypto_features()`), `web::serve` and
+            `tls-connect` take it from the one that they are given, the second for
+            `web-client` and `dns-over-tls`, and the guide's `http3_first.cpp` passes it.
     - [ ] A server on a CPU without AES still prefers AES-GCM: it takes the first suite of
           its provider's list that the client offers, and does not look at `cpu`. Portable
           AES-128-GCM seals 16 KiB at 22.8 MB/s, ChaCha20-Poly1305 at 456.

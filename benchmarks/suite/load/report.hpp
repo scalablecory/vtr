@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +40,9 @@ struct server_use {
   // odd_processors_text(). Else empty.
   std::string unknown = {};
   warmth before = {}; // how its warm-up went, which came before the first run
+  // Datagrams that came for a server of HTTP/3 in the measured times and for which its sockets had
+  // no room (lost_between()); nothing: not known.
+  std::optional<std::uint64_t> datagrams_lost = {};
 };
 
 // Over this part of standing in line the server's times are not its own.

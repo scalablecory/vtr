@@ -30,6 +30,18 @@ allowance allowance_of(std::span<const processor_set> first,
   return out;
 }
 
+std::optional<std::uint64_t> lost_between(const datagram_losses& before,
+                                          const datagram_losses& after) {
+  if (before.empty() || after.empty())
+    return std::nullopt;
+  std::uint64_t lost = 0;
+  for (const auto& [socket, now] : after) {
+    const auto old = before.find(socket);
+    lost += now - (old == before.end() || old->second > now ? 0 : old->second);
+  }
+  return lost;
+}
+
 server_work work_between(const server_times& before, const server_times& after) {
   using vtr::time::duration;
   duration computed{};

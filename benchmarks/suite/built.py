@@ -3,10 +3,13 @@
 A mutation run leaves a server with a planted fault behind, and somebody forgets to build again:
 both would be tested, or measured, as the server. So servers/build.py notes beside each program
 what it was made from, and who starts one asks why_not() first.
+
+Usage: built.py PROGRAM   (as the load tool asks: it prints why not, and ends with 1; else with 0)
 """
 import hashlib
 import json
 import os
+import sys
 
 SERVERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'servers')
 
@@ -49,3 +52,17 @@ def why_not(program, servers=SERVERS):
     if noted['sources'] == sources(noted['server'], servers):
         return None
     return '%s was not built from the sources that are there now: build it again' % program
+
+
+def main():
+    if len(sys.argv) != 2:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    why = why_not(sys.argv[1])
+    if why:
+        print(why)
+    return 1 if why else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

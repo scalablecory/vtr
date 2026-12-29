@@ -10,6 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `net::connect` look names up over DNS over TLS, and `privacy_error`, which says why no
   name server could be asked. On a `net::machine` the first lookup waits for the machine's
   address (decision 0284).
+- `over_tls` says what the processor has for AES when the network below does, and its own
+  connections use it.
+  Usage guide unchanged: no program has to do anything for it.
 - Usage guide, with programs that run against a real name server (OpenSSL and dnsmasq).
 - Known hazards (README): The addresses are not hidden. A certificate is checked when the
   connection is opened. NTP is not authenticated. Out of memory while a connection is

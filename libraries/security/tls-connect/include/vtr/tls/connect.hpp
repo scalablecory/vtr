@@ -88,9 +88,6 @@ struct connect_options {
   // What the client can speak, the favorite first (ALPN, RFC 7301), as {"h2", "http/1.1"}; the
   // stream's `alpn()` says what the server chose. The texts outlive the stream.
   std::span<const std::string_view> alpn = {};
-  // What this computer's processor has for ciphers, as hal/x86_64's crypto_features() reads it.
-  // Without it AES runs in portable code, which is much slower.
-  crypto::cpu_features cpu = {};
 };
 
 // A network whose system has a list of authorities.
@@ -113,7 +110,9 @@ namespace vtr::tls {
 // TLS over `stream`, a connection that is open already, with the server `name`. The stream goes
 // into the result, and is closed when there is none. `net` gives the loop, the random numbers
 // and what `options` leaves out; `name` and what the options look into are read until the task
-// has ended. With a token the task gives a std::optional, empty when it was stopped.
+// has ended. It also says what the processor has for AES (`net.crypto_features()`); on a network
+// that does not, AES runs in portable code, which is much slower.
+// With a token the task gives a std::optional, empty when it was stopped.
 // Throws tls::connect_error: authentication_failure for a certificate; connection_failure
 // (cut_off, refused, timed_out); protocol_failure (not_tls, no_common_version, broken);
 // invalid_argument (bad_name); state_conflict (no_authorities, no_clock, clock_not_set) for what

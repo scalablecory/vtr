@@ -331,6 +331,15 @@ for each core. For the owner: point it at any server and read the table.
           side for a broken rule, for datagrams that the tool lost and for its own lack
           of places; a random error number had a name (`load_http3_faults_test`). The
           first three for HTTP/1.1 and HTTP/2 too, where they have them.
+    - [x] What its second reader found (2026-12-29): the tool's own delay was told with
+          `--rate` alone; one request that was refused 4,200 times counted as so many, and
+          went round without a pause; a server that refuses all, or answers against the
+          rules alone, was said to take no connection. The datagrams that the server's
+          sockets lost are told of its side, on Linux (`load_http3_faults_test`,
+          `load_http3_program_test`).
+      - [ ] A server that ends each connection gently and answers nothing gets one new
+            connection without a pause, since one that ends and still owes answers is as a
+            good server does it.
     - [ ] The tool makes one system call for each datagram: 15,285 instructions a request
           at 100 at once, against 2,846 by HTTP/1.1 (the reader, 2026-12-29). Several in
           one call (`sendmmsg` or GSO through the ring; `net::system_network`'s socket has
@@ -393,7 +402,9 @@ for each core. For the owner: point it at any server and read the table.
 
 - [x] A server that was not built from the sources that are there is refused (`built.py`):
       a mutation run leaves one with a planted fault behind.
-  - [ ] The load tool and the baseline command ask it too, before they start a server.
+  - [x] The load tool asks it too, once it has found the server's process, and refuses a
+        server that was built again since it started (`load_built_test`).
+  - [ ] The baseline command asks it before it starts a server.
 - [ ] A server that is started on Windows for load runs in a job object with a limit on
       its processors, never under a mask alone: 40 threads of MsQuic left the mask.
 - [ ] Tokio's compiler is the nightly 1.96 on Windows and 1.101 on Linux: the page says
@@ -503,7 +514,12 @@ for each core. For the owner: point it at any server and read the table.
         network has none until the test says so (`net_linux_test`, `hyperv_board_test`).
     - [x] `web::serve` with `web::https` asks it, with a line at the start where a network
           has no answer (`web_server_system_test`).
-    - [ ] `tls-connect`, for `web-client` and `dns-over-tls`, runs portable AES.
+    - [x] `tls-connect`, for `web-client` and `dns-over-tls`, asks it for each connection,
+          and `connect_options::cpu` is gone. Of `web::client` by https (2026-12-29,
+          linux-clang, user space): a request for 300 bytes on a kept connection 386,400
+          instructions before and 31,400 after; one for 1 MiB 549 and 5.1 million; the
+          first with its handshake 12.9 and 11.6 million (`tls_connect_test`,
+          `web_client_made_up_test`, `dns_over_tls_test`).
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
   - [x] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux: one server to its clients and

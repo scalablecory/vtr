@@ -52,6 +52,7 @@ been told to take others alone refuses the connection.
 | `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
 | `--trust FILE` | for https: a `.pem` file with the server's own certificate, or with that of the authority that signed it; or the SHA-256 fingerprint of the server's certificate | the authorities that this system trusts |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
+| `--built-elsewhere` | a server of the benchmark suite is measured though it was built from other sources than those that are there now | refused |
 
 To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
 
@@ -80,7 +81,12 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   without a whole answer while the connection went on (with its last reason), and requests
   dropped, for which the server ended the connection without a word. A dropped one is sent
   again, and so is one that the server refused before it had begun with it. When the
-  server said before that it ends the connection, a line says that this is ordinary.
+  server said before that it ends the connection, a line says that this is ordinary. A
+  request that went out several times is one request, and its line says how often it was
+  in all. The number on a run's line counts each request once.
+- **A server that refuses one request after another** is asked more slowly: from the third
+  on without an answer the connection rests, 1 ms at first and at most 100 ms, until an
+  answer comes. That is in the requests' times.
 - **When a connection ends with an error** a line says who ended it: the server
   (`INTERNAL_ERROR`, `H3_EXCESSIVE_LOAD`), or this program, since the server broke the
   rule that the line names. The requests that went out again count as wrong.
@@ -98,10 +104,12 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   no more at a time, and `--connections` with the number in the line would do.
 - **A server that takes no connection** has a line with how often, and why the last time.
   A server of HTTP/3 without room says `CONNECTION_REFUSED`.
-- **With HTTP/3 lost datagrams cost time**, and no request. A server that reads too slowly
-  loses them on one computer too, since the system keeps only so many for it. Those that
-  this program lost so are counted, and the run is marked: the server can do more than its
-  numbers say.
+- **With HTTP/3 lost datagrams cost time**, and no request. They get lost on one computer
+  too, since the system keeps only so many for a socket whose program has not read them
+  yet. A line says how many of those for the server went that way in the measured time,
+  when it runs on this Linux system: many at once are much for a small receive buffer, and
+  that alone can make a time of 10 ms. Those that this program lost are counted apart, and
+  the run is marked: the server can do more than its numbers say.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
   one with another content, but not where the page changes by itself.
 - **A server of HTTP/2 says how many requests it takes at once** on a connection,
@@ -164,8 +172,10 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   connections, and say little about how long people wait.
 - **`>` before a time:** some requests had no answer 2 seconds after the end, so the true
   time is longer.
-- The program says when it was itself too slow, or waited for a processor that another
-  program had, and when a rate was not held.
+- **The program's own delay** is told when it is over a tenth of the times, with a rate
+  and without: a request had its place and went out later. The run is marked then. The
+  program says too when it waited for a processor that another program had, and when a
+  rate was not held.
 
 The server and the program share one computer, so they take processors from each other. A
 result says nothing about a server that has a computer of its own.
@@ -193,7 +203,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `tally.hpp`: what a run saw, and how its requests ended.
 - `share.hpp`: the search for the rate at which the server uses a share of its processors.
 - `server_process.hpp`, `server_process.cpp`, `server_process_linux.cpp`: the program that
-  listens on the port with its children, and what they compute.
+  listens on the port with its children, what they compute, and the datagrams it lost.
+- `built.hpp`, `built_linux.cpp`: whether a server of the suite is of the sources that are
+  there, by `benchmarks/suite/built.py`. It looks at the server when it has found its
+  process, so one of another user goes unchecked.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time, what a
   UDP socket holds and lost.
@@ -211,11 +224,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_histogram_test` (12 cases): the percentiles against a sorted list of the same
   times; the schedule's rate and spread; when a warm-up is over; which thread gets a due
   request; the reader of answers at every cut.
-- `load_worker_test` (24 cases): whole runs on virtual time with exact answers: the server
+- `load_worker_test` (26 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_http2_test` (32 cases): what a connection of HTTP/2 makes of frames written by
+- `load_http2_test` (34 cases): what a connection of HTTP/2 makes of frames written by
   hand, among them answers out of order, ended streams, a server that goes away, and more
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   also one that falls, with resets, and with ends, gentle and by an error; by TLS and
@@ -224,24 +237,25 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   slow answers, a stream limit, resets, ends with GOAWAY, with an error and without a
   word, lost datagrams, broken rules, a server without room, a quiet connection, the first
   look.
-- `load_http3_faults_test` (14 cases): whom the report names for a fault by HTTP/3: a
-  stranger's datagram, streams that the server gives late or never, a refused request, an
-  answer against the rules, a server started again, and this program's own limits.
+- `load_http3_faults_test` (20 cases): whom the report names for a fault by HTTP/3: a
+  stranger's datagram, streams that the server gives late or never, requests refused once
+  and for ever, an answer against the rules, a server started again, this program's own
+  limits, and that no request counts twice in 12 runs with faults of every kind.
 - `load_system_test` (1 case): what a full UDP socket loses is counted.
-- `load_words_test` (36 cases): what is typed, the first look, and every line of the
+- `load_words_test` (39 cases): what is typed, the first look, and every line of the
   report.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
-  the server's CPU, a server without room, and the bound on its own work for a request
-  (about 9,000 instructions and 2.7 us, as below).
+  the server's CPU and its lost datagrams, a server without room, and the bound on its own
+  work for a request (about 9,000 instructions and 2.7 us, as below).
 - `load_secure_test` (11 cases): who is believed by which `--trust`, by HTTP/3 too, what
   the refusals say,
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (13 cases): the search against made-up servers whose share goes with
+- `load_share_test` (14 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it; what a server's processes and threads used, also when one ends while it
-  is read; and the listening socket.
+  is read; the listening socket, and what it lost.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
   connections too, and with a server on two addresses. By HTTP/1.1 and by HTTP/2 it counts
   the program's own instructions and processor time for a request (about 3,200 and 7,800
@@ -251,6 +265,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, a process apart, threads that choose other processors,
   and other programs on them.
+- `load_built_test`: a server of other sources, or built again since it started, is
+  refused.
 - Mutations: `tests/mutations.json`.
 
 **Many connections** (2026-12-28, `plain_server.cpp` with a delay of 2 ms, `--rate 5000`,
