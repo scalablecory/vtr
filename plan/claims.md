@@ -547,6 +547,14 @@ Claude's reading, the protocol both leads follow:
   memcached client, which 12h's "TechEmpower's benchmarks" can use too. The application
   uses `web`, `http`, `http2`, `http3` and the hosts as they are: what they lack for every
   core of a machine, or in speed, comes to you as a finding or a question here.
+- **PC lead, a finished feature's tests in ten minutes** (the owner, 2026-12-28; their
+  words are in `plan/rules.md`, "A finished feature waits 10 minutes at most"): one
+  command that chooses and runs them, 3 minutes of mutations among them, and a
+  measurement of what share of faults the choice finds. `tools/check.py`, `tools/gate.py`,
+  `tools/mutate/` and a new directory.
+  - **Question for the Linux lead** (2026-12-28): it reads your `tools/ci/history/` and
+    calls what `ci.sh sample` calls. May we change that, and `outer`'s budget from 20 to
+    10 minutes, or would you do it? Until you answer we change nothing in `tools/ci/`.
 - **PC lead, tools batch 28** (2026-12-28, what a gate runs of a component's users, two
   presets side by side, frame budgets that no build checks, a test on a small stack):
   `tools/check.py` and what it calls, `tools/mutate/`, `tools/frames/`,

@@ -222,6 +222,17 @@ hardware is brought up one target per milestone (M10 to M17).
   and the longest unrun, cost weighed against value; over successive samples every test
   and entry is reached, and the oldest unreached is reported. Plan line: `plan/tools.md`
   E30.
+- **A finished feature waits 10 minutes at most for its tests** (the owner, 2026-12-28): "i
+  want the full suites available for me to run them, but i don't want any feature ever
+  waiting more than 10min to run tests when it's completed. the test selection should be
+  good enough to make this catch 90% of bugs that a 60min test would find. mutations should
+  probably be limited to just 3min of a 10min test." Claude's reading: this takes the
+  place of the 20 minutes before a feature is called done, wherever they are written, and
+  of a gate's length; it is one wait for the whole batch, mutations included, and holds
+  for the lead's checks before a push too. The full suites stay, for the owner to start
+  and for a milestone. The 90 % is measured, not assumed. Until one command does this
+  (`plan/claims.md`, "ten minutes"), whoever finishes a feature picks the tests nearest
+  the change, stops at the time, and says what did not run.
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.
