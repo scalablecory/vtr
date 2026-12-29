@@ -121,6 +121,8 @@ In the proposal's order ("Order").
     - [ ] In a table in which no route takes a body, the server reads a request's body
           before a filter is asked (`web`'s README).
     - [ ] An events route cannot stand behind a filter: it does not compile.
+    - [ ] A filter cannot redirect (to a page to sign in on): it refuses with a 4xx or 5xx
+          alone, until results have the redirects below.
   - [ ] Errors in one form: a result's alternatives may be any type with a status and a
         body, `web::problem` (RFC 9457) ready-made, and one state object may write every
         refusal (`web::problem_errors{}`).

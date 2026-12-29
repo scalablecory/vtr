@@ -3,6 +3,8 @@
 // members the later ones and the handler then bind as state objects.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +14,8 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vtr/arena/arena.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/web/detail/handler.hpp>
@@ -30,21 +34,25 @@ struct binds_arena<std::tuple<A...>> : std::bool_constant<(is_arena<A> || ...)> 
 
 // The arena that filter `Guard` binds, one of its own: whatever it does with it, the
 // request's keeps the head, which the next step reads again. Nothing for a filter that takes
-// none. Its first block is a piece of the request's; more comes from the same memory.
+// none. Its first block is `room`, here and not in the request's arena, which a handler may
+// take and give back while what the filter passed is still needed; more comes from the
+// memory that the request's arena draws from.
 template <class Guard>
 struct filter_arena {
   static constexpr bool used = binds_arena<typename Guard::traits::args>::value;
   static constexpr std::size_t first_bytes = 1024; // a small coroutine's frame and some text
   struct none {};
-  [[no_unique_address]] std::conditional_t<used, std::optional<alloc::arena>, none> own;
+  struct some {
+    alignas(alloc::arena::fast_align) std::byte room[first_bytes];
+    std::optional<alloc::arena> own;
+  };
+  [[no_unique_address]] std::conditional_t<used, some, none> held;
 
   // `rq` as the filter's parameters bind it.
   [[nodiscard]] http::request over(const http::request& rq) noexcept {
     if constexpr (used) {
-      void* const room = rq.arena().allocate(first_bytes, alloc::arena::fast_align);
-      own.emplace(std::span(static_cast<std::byte*>(room), room == nullptr ? 0 : first_bytes),
-                  rq.arena().memory());
-      return rq.with_arena(*own);
+      held.own.emplace(std::span<std::byte>(held.room), rq.arena().memory());
+      return rq.with_arena(*held.own);
     } else {
       return rq;
     }
@@ -76,16 +84,56 @@ struct passed<First, Rest...> {
   }
 };
 
+// What is thrown for filter `Fn` when the status that it returned refuses nobody, as the 200
+// of another server that it handed on: the request is answered with 500, and its failure's
+// text, which a server's log has, names the filter. Whoever writes the filter decides whether
+// this can happen, not a client.
+template <auto Fn>
+struct no_refusal {
+  enum class error : std::uint8_t { status_refuses_nobody = 1 };
+
+  static consteval const char* function() { return __PRETTY_FUNCTION__; }
+  // "...[with auto Fn = who_asks]" (GCC) or "...[Fn = &who_asks]" (Clang).
+  static consteval std::string_view name() {
+    std::string_view all = function();
+    constexpr std::string_view before = "Fn = ";
+    if (const std::size_t at = all.find(before); at != std::string_view::npos)
+      all.remove_prefix(at + before.size());
+    all.remove_suffix(1);
+    if (all.starts_with('&'))
+      all.remove_prefix(1);
+    return all;
+  }
+  static constexpr std::string_view says =
+      "a web::filter returned a status that is no refusal (4xx or 5xx): ";
+  static constexpr auto text = [] {
+    std::array<char, says.size() + name().size() + 1> out{};
+    std::ranges::copy(name(), std::ranges::copy(says, out.begin()).out);
+    return out;
+  }();
+  static const char* describe(std::uint16_t /*detail*/) noexcept { return text.data(); }
+  static constexpr error_domain domain{"web", &describe};
+  friend constexpr const error_domain& domain_of(error) noexcept { return domain; }
+  friend constexpr errc to_errc(error) noexcept { return errc::invalid_argument; }
+};
+
 // One filter's call: ready when a plain filter has run, else awaited as a coroutine handler's
 // answer is. It has `passed`, its value in `slot`, or the response is written.
 struct filter_call : awaited_response {
   void* slot = nullptr; // the std::optional of the value that this filter passes
   bool passed = false;
 
-  template <class Heads, class R>
+  // Throws `invalid_argument` for a status that refuses nobody (no_refusal), which only a
+  // result that declares no outcomes can hold.
+  template <class Heads, auto Fn, class R>
   void settle(http::response& rs, R r) {
     using value = typename passed_value<R>::type;
     if (!r.has_value()) {
+      if constexpr (std::same_as<R, result<value>>)
+        if (r.code() < 400 || r.code() > 599) [[unlikely]] {
+          failed();
+          vtr::raise<vtr::invalid_argument>(no_refusal<Fn>::error::status_refuses_nobody);
+        }
       write_result<Heads>(rs, r.refusal());
       return;
     }
@@ -95,7 +143,7 @@ struct filter_call : awaited_response {
 };
 
 // finish_route, for a filter.
-template <class T, class Heads>
+template <class T, class Heads, auto Fn>
 void finish_filter(awaited_response& a) {
   auto& p = std::coroutine_handle<handler_promise<T>>::from_address(a.frame().address()).promise();
   if (p.failure) [[unlikely]] {
@@ -103,7 +151,7 @@ void finish_filter(awaited_response& a) {
     std::rethrow_exception(std::exchange(p.failure, nullptr));
   }
   VTR_ASSERT(p.has_value);
-  static_cast<filter_call&>(a).settle<Heads>(a.response(), std::move(p.value));
+  static_cast<filter_call&>(a).settle<Heads, Fn>(a.response(), std::move(p.value));
 }
 
 // Whether parameters bind the request or the response itself.
@@ -129,7 +177,7 @@ struct placed_filter {
                 "from the handler, nor the response: it reads a header field with web::field, "
                 "and answers with what it returns");
   template <class T, class Heads>
-  static constexpr awaited_response::finish_fn finish = &finish_filter<T, Heads>;
+  static constexpr awaited_response::finish_fn finish = &finish_filter<T, Heads, handler>;
 };
 
 // What a dispatch does for a request of a table with filters: the first one starts the

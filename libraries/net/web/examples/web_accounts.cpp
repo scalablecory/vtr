@@ -24,8 +24,9 @@ struct shop {
     std::string_view token;
     customer owner;
   };
-  std::array<account, 2> accounts{{{"q8Zr2vLw", {"Ann", "Ann: 12.50\n"}}, // from a database
-                                   {"m3Xk9tPb", {"Bob", "Bob: 7.00\n"}}}};
+  std::array<account, 3> accounts{{{"q8Zr2vLw", {"Ann", "Ann: 12.50\n"}}, // from a database
+                                   {"m3Xk9tPb", {"Bob", "Bob: 7.00\n"}},
+                                   {"", {"Cat", "Cat: 3.00\n"}}}}; // has not signed in yet
 };
 
 // Who sends this request, or the answer 401: "Authorization: Bearer q8Zr2vLw" is Ann.
@@ -35,6 +36,8 @@ web::result<customer, web::unauthorized_t<"Bearer">> who_asks(shop& s,
   if (!vtr::http::iequal(given.value.substr(0, scheme.size()), scheme))
     return web::unauthorized<"Bearer">();
   const auto token = std::as_bytes(std::span(given.value.substr(scheme.size())));
+  if (token.empty()) // else whoever sends none is the first account that has none
+    return web::unauthorized<"Bearer">();
   for (const shop::account& each : s.accounts)
     if (vtr::crypto::equal(token, std::as_bytes(std::span(each.token)))) // not ==: see below
       return each.owner;

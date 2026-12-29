@@ -37,7 +37,9 @@ vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp tests/web_coro_refused.cpp DEPS web)
 # A body route's router pulls the body into the request's arena (scripted pieces).
 vtr_test(NAME web_pull_test SOURCES tests/web_pull_test.cpp DEPS web)
-vtr_test(NAME web_filter_test SOURCES tests/web_filter_test.cpp DEPS web)
+# The refused files' case 0 (it compiles) is built here too: a compile command, and -Werror.
+vtr_test(NAME web_filter_test SOURCES tests/web_filter_test.cpp tests/web_filter_refused.cpp
+  tests/web_filter_nobody_refused.cpp DEPS web)
 # Filters behind each version's server, many requests at once.
 vtr_test(NAME web_filter_served_test SOURCES tests/web_filter_served_test.cpp
   DEPS web http2 http3 executor simulation random)
@@ -168,8 +170,9 @@ if(VTR_COMPILE_TESTS)
     "${web_filter_not_behind}" "${web_filter_not_behind}" "${web_filter_not_behind}"
     "in a form that could change it" "in a form that could change it"
     "in a form that could change it" "in a form that could change it"
-    "is also a base of what a web::filter")
-  foreach(n RANGE 29)
+    "is also a base of what a web::filter" "${web_filter_not_behind}"
+    "an outcome under 400" "an outcome under 400")
+  foreach(n RANGE 32)
     add_test(NAME web_filter_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${web_version_includes}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_filter_refused.cpp)

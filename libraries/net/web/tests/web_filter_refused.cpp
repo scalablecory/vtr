@@ -22,13 +22,14 @@ struct shop {};
 struct person {
   std::uint32_t id = 0;
 };
+struct tenant {
+  std::uint32_t id = 0;
+};
 struct customer {
   std::uint32_t id = 0;
   [[maybe_unused]] std::string_view show() const { return "x"; }
   [[maybe_unused]] std::string_view rename() { return "x"; }
-};
-struct tenant {
-  std::uint32_t id = 0;
+  [[maybe_unused]] web::result<tenant, web::forbidden_t> rents() const { return tenant{id}; }
 };
 struct member : person {};
 // A type that a body is read into, as web-json has it for one with json::fields.
@@ -55,6 +56,8 @@ struct vtr::web::body_parameter<person> {
   static constexpr bool enabled = true;
   static std::uint16_t read(const http::request&, http::response&, person&) noexcept { return 0; }
 };
+
+static_assert(web::body_parameter<order>::enabled && web::body_parameter<person>::enabled);
 
 namespace { // each case uses some of these
 using bearer = web::unauthorized_t<"Bearer">;
@@ -185,6 +188,19 @@ web::result<member, bearer> reads(shop&) { return web::unauthorized<"Bearer">();
 using table =
     web::routes<web::group<"/me", web::filter<reads>,
                            web::post<"", [](const person&) -> std::string_view { return ""; }>>>;
+#elif VTR_CASE == 30 // a filter that is a member function, before the one that passes its object
+#define VTR_STATE customer
+using table = web::routes<
+    web::group<"/me", web::filter<&customer::rents>, web::filter<who>, web::get<"", any>>>;
+// Outcomes that refuse nobody: from 31 on.
+#elif VTR_CASE == 31 // the answer of a handler that made something
+web::result<customer, web::created_t> reads(shop&) { return web::created(); }
+using table = web::routes<web::group<"/me", web::filter<reads>, web::get<"", any>>>;
+#elif VTR_CASE == 32 // from a coroutine, the last status under 400
+web::handler_task<web::result<customer, bearer, web::status_of<399>>> reads(shop&, web::arena&) {
+  co_return web::status_of<399>();
+}
+using table = web::routes<web::group<"/me", web::filter<reads>, web::get<"", any>>>;
 #endif
 
 static_assert(web::route_count<table> > 0);
@@ -200,5 +216,3 @@ struct nothing {};
   return r(rq, rs);
 }
 #endif
-
-int main() { return 0; }

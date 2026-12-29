@@ -73,7 +73,9 @@ using passed = std::vector<customer>::const_iterator;
 using passed = web::not_found_t;
 #endif
 
-#if VTR_CASE <= 19
+#if VTR_CASE == 0
+web::result<passed, bearer> looks(shop&) { return web::unauthorized<"Bearer">(); }
+#elif VTR_CASE <= 19
 web::result<passed, bearer> looks(shop&);
 #elif VTR_CASE == 20
 std::optional<customer> looks(shop&);
@@ -102,5 +104,3 @@ using table = web::routes<web::group<"/me", web::filter<looks>, web::get<"", any
 } // namespace
 
 static_assert(web::route_count<table> > 0);
-
-int main() { return 0; }

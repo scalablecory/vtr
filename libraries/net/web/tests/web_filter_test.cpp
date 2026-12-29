@@ -126,6 +126,7 @@ struct answer {
   std::string body;
   std::vector<std::pair<std::string, std::string>> fields;
   bool threw = false;
+  std::string why; // what it threw says
 
   [[nodiscard]] std::string field(std::string_view name) const {
     std::string all;
@@ -183,8 +184,9 @@ struct client {
   vtr::task<void> run() {
     try {
       co_await *running;
-    } catch (const std::runtime_error&) {
+    } catch (const std::exception& thrown) {
       got.threw = true;
+      got.why = thrown.what();
     }
     got.status = rs->status;
     const auto bytes = out.bytes();
@@ -616,6 +618,124 @@ TEST_CASE("web filter: one that gives its arena back takes nobody else's memory 
 
 namespace {
 
+// Text in the filter's arena, which the value reads once more when it goes.
+struct note {
+  shop* of = nullptr;
+  std::string_view text;
+  note() noexcept = default;
+  note(shop& s, std::string_view t) noexcept : of(&s), text(t) {}
+  note(note&& other) noexcept : of(std::exchange(other.of, nullptr)), text(other.text) {}
+  note& operator=(note&& other) noexcept {
+    std::swap(of, other.of);
+    std::swap(text, other.text);
+    return *this;
+  }
+  ~note() {
+    if (of != nullptr)
+      of->log += "~" + std::string(text);
+  }
+};
+web::result<note, web::forbidden_t> notes(shop& s, const web::query<"before", std::uint32_t>& taken,
+                                          web::arena& arena) {
+  if (arena.allocate(taken.value, 1) == nullptr)
+    return web::forbidden();
+  const auto text = arena.copy("a note");
+  if (!text)
+    return web::forbidden();
+  return note(s, *text);
+}
+// Handlers that take the request's memory and give it back before they are done.
+void drop(const http::request& rq) {
+  vtr::alloc::arena mine(*rq.arena().memory());
+  rq.take_arena(mine);
+}
+std::string_view drops(shop& s, const note& n, const http::request& rq) {
+  drop(rq);
+  s.log += std::string(n.text);
+  return "ok\n";
+}
+web::handler_task<std::string_view> drops_later(shop& s, const note& n, const http::request& rq) {
+  drop(rq);
+  s.log += std::string(n.text) + ' ';
+  co_await s.wait;
+  s.log += std::string(n.text);
+  co_return "ok\n";
+}
+struct dropping_api : web::routes<web::group<"", web::filter<notes>, web::get<"/now", drops>,
+                                             web::get<"/later", drops_later>>> {};
+
+} // namespace
+
+TEST_CASE("web filter: what it passed outlives the request's memory, which a handler may drop") {
+  // The note lies in the arena's first bytes, or in a page that it took.
+  for (const std::string_view before : {"?before=8", "?before=2000"}) {
+    shop s;
+    web::router<dropping_api, shop> app(s);
+    client c;
+    c.target_in_arena = true;
+    const answer& a = c.ask(app, "GET", "/now" + std::string(before));
+    CHECK_EQ(a.status, 200);
+    CHECK_EQ(s.log, "a note~a note");
+    s.log.clear();
+    c.ask(app, "GET", "/later" + std::string(before));
+    CHECK(!c.done);
+    s.wait.open();
+    REQUIRE(c.done);
+    CHECK_EQ(a.body, "ok\n");
+    CHECK_EQ(s.log, "a note a note~a note");
+  }
+}
+
+namespace {
+
+// A filter that hands on the status with which another server answered it.
+struct other_server {
+  std::uint16_t says = 0;
+};
+web::result<customer> relays(other_server& other) { return web::status{other.says}; }
+web::handler_task<web::result<customer>> relays_later(other_server& other, web::arena& arena) {
+  (void)arena;
+  co_return web::status{other.says};
+}
+struct relay_api
+    : web::routes<web::get<"/open", anybody>,
+                  web::group<"/now", web::filter<relays>, web::get<"", hello>>,
+                  web::group<"/later", web::filter<relays_later>, web::get<"", hello>>> {};
+
+} // namespace
+
+TEST_CASE("web filter: a status that refuses nobody is a failure, which names the filter") {
+  shop s;
+  other_server other;
+  web::router<relay_api, shop, other_server> app(s, other);
+  client c;
+  const answer& a = c.ask(app, "GET", "/open");
+  for (const std::string_view path : {"/now", "/later"}) {
+    const std::string name = path == "/now" ? "relays" : "relays_later";
+    for (const int code : {1, 100, 200, 201, 204, 302, 304, 399, 600, 65535}) {
+      c.ask(app, "GET", "/open");
+      s.log.clear();
+      other.says = static_cast<std::uint16_t>(code);
+      c.ask(app, "GET", path);
+      REQUIRE(c.done);
+      CHECK(a.threw); // which a server answers with 500
+      CHECK(a.why.ends_with(name));
+      CHECK_EQ(s.log, "");
+      app.on_failure(c.head, nullptr);
+      CHECK_EQ(app.last_failure().path, path);
+    }
+    for (const int code : {400, 403, 599}) {
+      other.says = static_cast<std::uint16_t>(code);
+      c.ask(app, "GET", path);
+      CHECK(!a.threw);
+      CHECK_EQ(a.status, code);
+      CHECK_EQ(s.log, "");
+    }
+  }
+}
+
+namespace {
+
 struct account {
   int balance = 5;
   [[nodiscard]] std::string_view show() const { return balance == 5 ? "five\n" : "changed\n"; }
@@ -682,12 +802,40 @@ TEST_CASE("web filter: a connection that ends while a filter or the handler wait
   }
 }
 
+namespace {
+
+// Its frame is larger than the first bytes of a filter's arena.
+web::handler_task<web::result<second_value, web::forbidden_t>> waits_large(shop& s,
+                                                                           web::arena& arena) {
+  (void)arena;
+  char kept[3000];
+  std::memset(kept, 'k', sizeof kept);
+  co_await s.wait;
+  s.log += std::string_view(kept, sizeof kept).find_first_not_of('k') == std::string_view::npos
+               ? 'k'
+               : 'x';
+  co_return second_value(s);
+}
+std::string_view takes_second(shop& s, const second_value&) {
+  s.log += " ok ";
+  return "ok\n";
+}
+struct large_api : web::routes<web::group<"", web::filter<at_once>, web::filter<waits_large>,
+                                          web::get<"/", takes_second>>> {};
+
+} // namespace
+
 TEST_CASE("web filter: without memory for its frame the answer is 500, and no handler runs") {
   shop s;
-  web::router<waiting_api, shop> app(s);
+  web::router<large_api, shop> app(s);
   client c;
-  c.source->none = true;
   const answer& a = c.ask(app, "GET", "/");
+  s.wait.open();
+  CHECK_EQ(a.status, 200);
+  CHECK_EQ(s.log, "k ok ~b~a");
+  s.log.clear();
+  c.source->none = true;
+  c.ask(app, "GET", "/");
   REQUIRE(c.done);
   CHECK_EQ(a.status, 500);
   CHECK_EQ(s.log, "~a");

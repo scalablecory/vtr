@@ -323,10 +323,18 @@ What a filter passes lives until the handler's result has been written, in the f
 the task that runs the request (below); of several, the last goes first, since it may
 refer to an earlier one. A view in it follows the rule of a handler's text: of state, of
 the request or of the arena. When the connection ends while a filter or the handler waits,
-both its frame and what was passed go. A filter's `web::arena&` is one of its own, over
-the request's memory, and goes with what the filter passes: a filter that calls
-`release()` gives back what it took itself, and never the request's head or what an
-earlier filter found.
+both its frame and what was passed go. A filter's `web::arena&` is one of its own: it
+starts in that frame, takes more from the memory that the request's arena draws from, and
+goes with what the filter passes. So a handler that takes the request's arena and gives it
+back takes nothing from what a filter keeps in its own, and a filter that calls
+`release()` gives back what it took itself, never the request's head or what an earlier
+filter found. A coroutine filter must not: its frame lies in the arena that it takes, as a
+coroutine handler's does.
+
+A filter that returns a status which is no refusal (under 400, or over 599), as the 200 of
+another server that it hands on, throws `invalid_argument`, whose text names the filter
+(domain `web`): the request is answered with 500 and counted as a handler's throw is. A
+result that declares such a status does not compile.
 
 When a filter refuses, the router has read no byte of the body. In a table in which some
 route takes a body, none has been read at all but what came with the head. In any other
@@ -396,9 +404,9 @@ in this component.
   frame under Clang and comes from coro's default pool under GCC.
 - A table with a filter has one more frame for a request whose route has a filter, reads a
   whole body or has a coroutine handler: it holds what the filters passed, and comes from
-  `vtr::task`'s allocation. A filter that takes a `web::arena&` starts with 1 KiB of the
-  request's arena. The route is looked up again for each filter and for the
-  handler. A table without a filter has none of this.
+  `vtr::task`'s allocation. For each filter that takes a `web::arena&` the frame has 1 KiB
+  of room, where that arena starts. The route is looked up again for each filter and for
+  the handler. A table without a filter has none of this.
 - A fetch: the connector's and the client's coroutines, awaited from the handler (elided
   into its frame under Clang: `platforms/web-host/README.md`); two pool buffers; the body's
   `max_body` bytes in the arena (default 4096).
@@ -458,6 +466,7 @@ in this component.
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
 - Something that runs after a group's handlers.
+- A filter that redirects, to a page to sign in on say: it refuses with a 4xx or 5xx.
 - An events route behind a filter: a compile error. Its function takes the request's head
   and has to look for itself.
 - JSON bodies and results in `web` itself: they are the `web-json` adapter's
@@ -481,7 +490,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection (23 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
   `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
-- Filters and `web::field` (23 cases of `web_filter_test`), and behind the servers of
+- Filters and `web::field` (25 cases of `web_filter_test`), and behind the servers of
   HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
 - Compile-time refusals: `web_refused_*`, `web_filter_refused_*`,
   `web_filter_nobody_refused_*`, `web_version_refused_*`,

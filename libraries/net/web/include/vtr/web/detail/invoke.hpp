@@ -668,7 +668,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
         return finish(std::move(task));
       }
     } else if constexpr (filter_call_of<Placed>) {
-      started.template settle<heads>(rs, call());
+      started.template settle<heads, Placed::handler>(rs, call());
     } else if constexpr (std::is_void_v<R>) {
       call();
     } else {

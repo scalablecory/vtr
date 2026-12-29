@@ -16,6 +16,10 @@
 // another outcome, that is the answer: nothing after it runs, and the router reads no byte of
 // the request's body.
 //
+// That answer is a refusal: a status of 4xx or 5xx. Any other that a filter returns, as the
+// 200 of another server that it hands on, throws vtr::invalid_argument, whose text names the
+// filter, and the request is answered with 500; a declared one does not compile.
+//
 // The value is a struct of the program's own that is somebody: a type that can also mean
 // nobody (a std::optional, a pointer, a bool) would let the handler run for nobody, so it
 // does not compile. A filter that knows nobody says so with an outcome.
@@ -34,7 +38,9 @@
 // A filter with captures takes all those of its groups' prefix, in their order, or none.
 // What it passes lives until the response is written. Text in it follows the rules of a
 // handler's result: a view of state, of the request or of the arena. A filter's web::arena&
-// is one of its own, which lives as long as what it passes.
+// is one of its own, which lives as long as what it passes, also when a handler takes the
+// request's arena and gives it back. A coroutine's frame lies in the arena that it takes: only
+// a filter that is none may release() it.
 #pragma once
 
 #include <concepts>
@@ -126,6 +132,20 @@ struct passes {
   using type = T;
 };
 
+// Whether each outcome that a filter's result declares refuses the request. A result that
+// declares none may hold any status, which is looked at when it is returned (behind.hpp).
+template <class R>
+inline constexpr bool only_refusals = true;
+template <class T, class... E>
+inline constexpr bool only_refusals<result<T, E...>> = ([] {
+  if constexpr (is_status_of<E>::value)
+    return E::code >= 400;
+  else
+    return true; // 401 and 503
+}() && ...);
+template <class T>
+inline constexpr bool only_refusals<handler_task<T>> = only_refusals<T>;
+
 // Filter `Fn` of a group whose prefix, with the outer groups', has `Captures` captures.
 template <auto Fn, std::size_t Captures>
 struct guard {
@@ -137,6 +157,9 @@ struct guard {
                 "web::filter: it takes all the captures of its groups' prefix, or none");
   static_assert(!reads_body<typename traits::args>::value,
                 "web::filter: it runs before the body is read, and takes none of it");
+  static_assert(only_refusals<typename traits::result>,
+                "web::filter: it declares an outcome under 400, which refuses nobody: a filter "
+                "passes what it found, or answers with a 4xx or 5xx");
 };
 
 // `Handler` streams its answer over a call that no filter comes before (events.hpp).
