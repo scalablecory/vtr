@@ -2,6 +2,7 @@
 """Builds a server of the shop for Linux and prints where its program is.
 
   build.py aspnet     # with the .NET SDK of Windows, from WSL; nothing of .NET is needed in WSL
+  build.py tokio      # with Rust from database.py's folder, which keeps the crates too
 
 No tier builds these servers (decision 0285 item 2): they need the network once, for the packages
 that their lock files name. The build has two processors.
@@ -12,6 +13,10 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import database  # noqa: E402
+
+RUST = '1.101.0'
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), 'build/suite')
 DOTNET = r'C:\Program Files\dotnet\dotnet.exe'
 # No telemetry, no certificate or PATH of its own, and no process that stays.
@@ -37,8 +42,20 @@ def aspnet():
     return program
 
 
+def tokio():
+    installed = database.folder()
+    out = os.path.join(OUT, 'tokio')
+    subprocess.run(
+        ['nice', os.path.join(installed, 'cargo/bin/cargo'), '+' + RUST, 'build', '--release',
+         '--locked', '--jobs', '2', '--quiet'],
+        cwd=os.path.join(HERE, 'tokio'), check=True,
+        env={**os.environ, 'RUSTUP_HOME': os.path.join(installed, 'rustup'),
+             'CARGO_HOME': os.path.join(installed, 'cargo'), 'CARGO_TARGET_DIR': out})
+    return os.path.join(out, 'release/shop')
+
+
 def main():
-    servers = {'aspnet': aspnet}
+    servers = {'aspnet': aspnet, 'tokio': tokio}
     if len(sys.argv) != 2 or sys.argv[1] not in servers:
         print(__doc__.strip(), file=sys.stderr)
         return 2
