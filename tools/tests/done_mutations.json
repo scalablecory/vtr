@@ -32,6 +32,8 @@
  {"file": "tools/done.py", "why": "a run on a commit that was pushed since counts", "from": " and r['head'] not in pushed)", "to": ")", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
  {"file": "tools/done.py", "why": "a command starts though the time is over", "from": "        if seconds < 1:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
  {"file": "tools/done.py", "why": "a fault that a stopped command had told is lost", "from": "or (status is None and lines)", "to": "or (False and lines)", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
+ {"file": "tools/done.py", "why": "a test that this machine cannot run fails the feature", "from": "status == check.KNOWN_SKIPS", "to": "False", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
+ {"file": "tools/done.py", "why": "a fault of another script with the status of known skips passes", "from": "skips = cmd[:2] == ['check.py', 'test'] and", "to": "skips =", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
  {"file": "tools/done.py", "why": "a stopped command counts as passed", "from": "            self.unreached.append(what)\n", "to": "            pass\n", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
  {"file": "tools/done.py", "why": "a new seed that breaks a rule is no fault", "from": "                self.failed.append('%s with new seeds' % name)\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},
  {"file": "tools/done.py", "why": "a slow test gets more new seeds than its time holds", "from": "int(0.8 * more * (until - now) / (now - began))", "to": "300", "cmd": "python3 -m unittest -q -f tools/tests/test_done.py"},

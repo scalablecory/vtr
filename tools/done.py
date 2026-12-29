@@ -315,6 +315,8 @@ class Run:
         """The same, of a script of tools/ that must pass."""
         status, said = self.command(what, [sys.executable, os.path.join(
             self.root, 'tools', cmd[0]), *cmd[1:]], seconds)
+        skips = cmd[:2] == ['check.py', 'test'] and status == check.KNOWN_SKIPS
+        status = 0 if skips else status  # the rest passed; what is skipped, this machine lacks
         lines, near = [], 0  # each line of a fault with the two after it, where its reason is
         for line in said.splitlines():
             near = 3 if FAILED.search(line) else near - 1
@@ -327,7 +329,9 @@ class Run:
         elif status is None:
             self.unreached.append(what)
         print('done: %s: %s' % (what, 'FAILED, build/ci-logs/done-%s.log' % what.replace(
-            ' ', '-') if bad else 'not finished' if status is None else 'passed'), flush=True)
+            ' ', '-') if bad else 'not finished' if status is None else
+            'passed, but %d skipped, for which this machine lacks something' % said.count(
+                '[SKIP] test') if skips else 'passed'), flush=True)
 
     def front(self, names):
         jobs = [('checks without a build', ['merge.py', 'check']),

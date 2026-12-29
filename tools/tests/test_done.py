@@ -304,6 +304,17 @@ class Running(unittest.TestCase):
                          'build/ci-logs/done-part.log\n')
         self.assertEqual((r.failed, r.unreached), (['part'], []))
 
+    def test_known_skips_are_no_fault_of_a_test_run_and_are_told(self):
+        r = self.run_()
+        text = 'print("[SKIP] test linux-gcc a: no runner"); raise SystemExit(4)'
+        Path(self.root, 'tools', 'check.py').write_text(text)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            r.script('part', ['check.py', 'test', 'a'], 30)
+        self.assertIn('done: part: passed, but 1 skipped', said.getvalue())
+        self.assertEqual((r.failed, r.unreached), ([], []))
+        self.assertIn('FAILED', self.script(r, text))  # another script's 4 is a fault
+
     def test_a_script_is_stopped_at_its_time(self):
         r = self.run_()
         self.assertIn('not finished', self.script(r, 'import time; time.sleep(60)', 1.2))
