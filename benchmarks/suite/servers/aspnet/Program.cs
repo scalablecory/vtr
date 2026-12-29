@@ -1,0 +1,93 @@
+// The shop of benchmarks/suite/contract.md on ASP.NET Core: minimal APIs on Kestrel, Npgsql,
+// EnyimMemcachedCore and NSec.
+using System.Net;
+using System.Text.Encodings.Web;
+using Enyim.Caching.Memcached;
+using Microsoft.AspNetCore.Diagnostics;
+using Npgsql;
+using Shop;
+
+var builder = WebApplication.CreateBuilder(args);
+var settings = builder.Configuration;
+var postgres = Endpoint("postgres");
+var memcached = Endpoint("memcached");
+
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    kestrel.Listen(Endpoint("listen"));
+    kestrel.Limits.MaxRequestBodySize = 16 * 1024;
+});
+
+builder.Services.ConfigureHttpJsonOptions(json =>
+{
+    json.SerializerOptions.TypeInfoResolver = ShopJson.Default;
+    json.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower;
+    json.SerializerOptions.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+    // The web defaults take "5" for a number and "Email" for "email".
+    json.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict;
+    json.SerializerOptions.PropertyNameCaseInsensitive = false;
+    json.SerializerOptions.RespectNullableAnnotations = true;
+    json.SerializerOptions.RespectRequiredConstructorParameters = true;
+});
+// What cannot be bound is then an exception in every environment, and answered below.
+builder.Services.Configure<RouteHandlerOptions>(routes => routes.ThrowOnBadRequest = true);
+
+builder.Services.AddSingleton(new NpgsqlSlimDataSourceBuilder(new NpgsqlConnectionStringBuilder
+{
+    Host = postgres.Address.ToString(),
+    Port = postgres.Port,
+    Username = "shop",
+    Password = "shop",
+    Database = "shop",
+    MaxPoolSize = settings.GetValue("connections", 100),
+    MaxAutoPrepare = 20,
+    AutoPrepareMinUsages = 1,
+    NoResetOnClose = true, // no request changes a connection's settings
+}.ConnectionString).EnableArrays().Build());
+builder.Services.AddSingleton<Store>();
+
+builder.Services.AddSingleton<ITranscoder, TextTranscoder>();
+builder.Services.AddEnyimMemcached(options =>
+    options.AddServer(memcached.Address.ToString(), memcached.Port));
+builder.Services.AddSingleton<Sessions>();
+
+// AddAuthentication would add data protection for cookies, which the shop has none of, and that
+// writes a key into the user's home.
+builder.Services.AddAuthenticationCore(options =>
+{
+    options.DefaultScheme = SessionHandler.Name;
+    options.AddScheme<SessionHandler>(SessionHandler.Name, null);
+});
+builder.Services.AddWebEncoders();
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+
+app.UseStatusCodePages(context => Failures.Write(context.HttpContext));
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    AllowStatusCode404Response = true,
+    StatusCodeSelector = Failures.StatusOf,
+    SuppressDiagnosticsCallback = context => context.Exception is BadHttpRequestException,
+    ExceptionHandler = Failures.Write,
+});
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapPost("/login", Calls.Login);
+app.MapGet("/counters", (Store store) => store.Counters());
+
+var signedIn = app.MapGroup("").RequireAuthorization();
+signedIn.MapPost("/logout", Calls.Logout);
+signedIn.MapGet("/me", Calls.Me);
+signedIn.MapGet("/products", Calls.Products);
+signedIn.MapGet("/products/{id}", Calls.Product);
+signedIn.MapPost("/orders", Calls.PlaceOrder);
+signedIn.MapGet("/orders", Calls.Orders);
+signedIn.MapGet("/orders/{id}", Calls.Order);
+
+app.Run();
+
+IPEndPoint Endpoint(string name) => IPEndPoint.Parse(
+    settings[name] ?? throw new ArgumentException($"--{name} ADDRESS:PORT is missing"));

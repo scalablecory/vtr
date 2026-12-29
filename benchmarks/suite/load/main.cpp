@@ -8,7 +8,6 @@
 #include "worker.hpp"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -56,40 +55,34 @@ task<load::tally> one_part(Net& net, const load::part& mine, start_line& line) {
 struct bench {
   load::found server;
   std::optional<load::server_process> process; // when this computer shows it
-  std::size_t processors = 0;                  // most that the process could keep busy so far
+  std::size_t processors = 0;                  // that the server was given, from the start on
   std::size_t threads = 1;                     // that make the load
 };
 
 struct outcome {
   load::tally seen;
   std::optional<double> share; // of the server's processors, in the measured time
-  double in_line = 0;          // load::server_use's
+  load::server_work work;      // when there is a share
 };
 
 // Watches the process from `start` on for `measured`, in which this thread sleeps, and notes what
 // it used. One that has ended has no share.
-void watch(bench& on, std::int64_t start, std::chrono::seconds measured, outcome& out) {
+void watch(const bench& on, std::int64_t start, std::chrono::seconds measured, outcome& out) {
   using clock = std::chrono::steady_clock; // the one of net::run's loops
-  std::this_thread::sleep_until(clock::time_point(std::chrono::nanoseconds(start)));
-  const auto from = clock::now();
+  const clock::time_point from{std::chrono::nanoseconds(start)};
+  std::this_thread::sleep_until(from);
   const auto before = on.process->until_now();
   std::this_thread::sleep_until(from + measured);
   const auto after = on.process->until_now();
-  const std::chrono::duration<double, std::nano> took = clock::now() - from;
-  on.processors = std::max(on.processors, on.process->processors());
-  if (!before || !after || on.processors == 0)
+  if (!before || !after)
     return;
-  const auto computed = static_cast<double>((after->computed - before->computed).ns);
-  // A thread that has ended took its waits with it.
-  const double waited = std::max(0.0, static_cast<double>((after->waited - before->waited).ns));
-  out.share = computed / (took.count() * static_cast<double>(on.processors));
-  if (waited > 0)
-    out.in_line = waited / (waited + computed);
+  out.work = load::work_between(*before, *after);
+  out.share = out.work.processors / static_cast<double>(on.processors);
 }
 
 // One run of all threads. Throws: what a thread threw; std::system_error for a thread that the
 // system does not give.
-outcome one_run(const load::options& what, bench& on, std::uint64_t seed) {
+outcome one_run(const load::options& what, const bench& on, std::uint64_t seed) {
   const load::found& server = on.server;
   const std::size_t threads = on.threads;
   std::vector<load::part> parts(threads);
@@ -152,131 +145,199 @@ void say(std::string_view text) {
 
 void complain(const std::string& text) { std::fprintf(stderr, "load: %s\n", text.c_str()); }
 
-std::string percent(double share) {
-  std::array<char, 32> text;
-  std::snprintf(text.data(), text.size(), "%.0f %%", share * 100);
-  return text.data();
+// Whether the server's processes can have done the work of this run.
+bool believable(const load::options& what, const outcome& one) {
+  return load::believable(one.work.computed, one.seen.done_in_time, what.at_once);
 }
 
 // All runs of one load, and their table. Nothing when no right answer came.
-std::optional<load::share_result> measure_runs(const load::options& what, bench& on) {
+std::optional<load::share_result> measure_runs(const load::options& what, const bench& on) {
   std::vector<load::tally> runs;
   load::server_use use;
   bool any = false;
   for (std::uint32_t number = 1; number <= what.runs; ++number) {
     outcome one = one_run(what, on, number);
     any = any || one.seen.right != 0;
-    if (one.share)
+    if (one.share) {
       use.shares.push_back(*one.share);
-    use.in_line = std::max(use.in_line, one.in_line);
+      use.too_little = use.too_little || !believable(what, one);
+    }
+    use.in_line = std::max(use.in_line, one.work.in_line);
+    use.busiest = std::max(use.busiest, one.work.busiest);
     if (what.runs > 1)
       say(load::run_line(what, number, one.seen));
     runs.push_back(one.seen);
   }
-  if (use.shares.size() != runs.size())
-    use.shares.clear(); // the server has ended, or was started again
-  if (on.process)
+  if (use.shares.size() != runs.size() || use.too_little)
+    use.shares.clear(); // the server has ended, or was started again, or is somebody else
+  if (on.process) {
     use.name = on.process->name();
+    use.hidden = on.process->hidden();
+  }
   use.processors = on.processors;
   say(load::report(what, on.threads, on.server.right.same_content, runs, use));
   if (!any)
     return std::nullopt;
-  return load::share_result{use.shares.empty() ? 0 : load::median(use.shares), std::move(runs)};
+  load::share_result out;
+  out.share = use.shares.empty() ? 0 : load::median(use.shares);
+  out.flaws = load::flaws(what, on.threads, runs, use);
+  out.runs = std::move(runs);
+  return out;
 }
 
 // How long the server is looked at for each rate that is tried, when a run is not shorter.
 constexpr std::uint32_t look_seconds = 2;
 
-// Why the server did not get to the share, as far as the last look tells.
-std::string why_too_little(const load::options& look, const bench& on, const outcome& last) {
-  const double busy = static_cast<double>(last.seen.used.computed.ns) /
-                      (1e9 * look.seconds * static_cast<double>(on.threads));
-  if (last.in_line > load::much_in_line)
-    return load::in_line_text(last.in_line) +
-           ". Stop other programs, or give the server processors of its own with taskset";
-  if (busy > 0.7)
-    return "The tool's own threads were busy for " + percent(busy) +
-           " of the time: give it more --threads, or processors that the server does not use";
-  return "It waited for something else than its processors: a disk, a database, a lock, or more "
-         "--connections or --at-once";
+// The server without a set rate, looked at for look_seconds, once or twice.
+struct full_looks {
+  load::options look;
+  outcome best;
+  bool twice = false;
+  [[nodiscard]] double rate() const {
+    return static_cast<double>(best.seen.done_in_time) / look.seconds;
+  }
+};
+void say_full(const full_looks& full, const bench& on) {
+  say("  as many requests as are answered, " +
+      load::with_commas(static_cast<std::uint64_t>(full.rate())) + " a second: " +
+      load::whole_percent(*full.best.share) + " of " + load::processors_text(on.processors) + "\n");
 }
 
-// The rate at which the server uses `wanted` percent of its processors; nothing, and why on the
-// error output, when there is none.
-std::optional<double> rate_for(std::uint32_t wanted, const load::options& what, bench& on,
-                               const outcome& full) {
-  load::options look = what;
-  look.warm_up = std::min(1U, what.warm_up);
-  look.seconds = std::min(look_seconds, what.seconds);
-  load::share_search search(wanted / 100.0,
-                            static_cast<double>(full.seen.done_in_time) / look.seconds, // as long
-                            *full.share);
+// The search for the rate of one share.
+struct finding {
+  std::optional<double> rate;
+  std::string missing;  // when there is none: why, for the summary
+  bool servers = false; // it is the server that has no such rate, not this measurement that failed
+};
+
+// Why the server did not get to the share, as far as the last look tells. `most` is the look with
+// the largest share.
+finding too_little(std::uint32_t wanted, const load::options& look, const bench& on,
+                   const outcome& last, const outcome& most) {
+  const double busy = static_cast<double>(last.seen.used.computed.ns) /
+                      (1e9 * look.seconds * static_cast<double>(on.threads));
+  const std::string reached =
+      load::whole_percent(*most.share) + " of " + load::processors_text(on.processors);
+  const std::string begin = "the server does not stay at " + std::to_string(wanted) + " %. ";
+  finding out;
+  if (load::line_is_why(*last.share, last.work.in_line, wanted / 100.0)) {
+    complain(begin + "The most was " + reached + ". " + load::in_line_text(last.work.in_line) +
+             ". Stop other programs, or give the server processors of its own with taskset");
+    out.missing = "the server stood in line for its processors";
+  } else if (const bool thread = most.work.busiest > load::full_thread;
+             thread || *most.share > load::full_server) {
+    out.servers = true;
+    out.missing = "full at " + reached;
+    say("  " + std::to_string(wanted) + " % is more than this server can use: it is full at " +
+        reached +
+        (thread && *most.share <= load::full_server
+             ? ", since one of its threads computes all the time.\n"
+             : ".\n"));
+  } else if (busy > 0.7) {
+    complain(begin + "The most was " + reached + ". The tool's own threads were busy for " +
+             load::whole_percent(busy) +
+             " of the time: give it more --threads, or processors that the server does not use");
+    out.missing = "the tool was busy";
+  } else {
+    complain(begin + "The most was " + reached +
+             ". It waited for something else than its processors: a disk, a database, a lock, or "
+             "more --connections or --at-once");
+    out.missing = "at most " + reached + ": it waited for something else";
+  }
+  return out;
+}
+
+// The rate at which the server uses `wanted` percent of its processors.
+finding rate_for(std::uint32_t wanted, const load::options& what, const bench& on,
+                 full_looks& full) {
+  load::share_search search(wanted / 100.0, full.rate(), *full.best.share);
   using state = load::share_search::state;
-  outcome last = full;
-  double most = *full.share;
+  if (search.now() == state::full_again) {
+    if (!std::exchange(full.twice, true)) {
+      outcome again = one_run(full.look, on, 1000);
+      if (again.share && again.seen.done_in_time != 0 && *again.share > *full.best.share)
+        full.best = std::move(again);
+      say_full(full, on);
+    }
+    search.looked_full(full.rate(), *full.best.share);
+  }
+  load::options look = full.look;
+  look.warm_up = std::min(1U, what.warm_up);
+  outcome last = full.best;
+  outcome most = full.best;
   for (std::uint64_t seed = 1001; search.now() == state::looking; ++seed) {
     look.rate = search.rate();
     last = one_run(look, on, seed);
     if (!last.share) {
       complain("the server has ended");
-      return std::nullopt;
+      return {std::nullopt, "the server has ended", false};
     }
     say("  " + load::with_commas(static_cast<std::uint64_t>(look.rate)) +
-        " requests a second: " + percent(*last.share) + "\n");
-    most = std::max(most, *last.share);
+        " requests a second: " + load::whole_percent(*last.share) + "\n");
+    if (*last.share > *most.share)
+      most = last;
     // A server that refuses many is at its end, though it answers all at once.
     search.looked(*last.share,
                   load::held(last.seen) && last.seen.went_wrong() * 50 <= last.seen.asked);
   }
-  const std::string share = std::to_string(wanted) + " %";
   switch (search.now()) {
   case state::too_little:
-    complain("the server does not stay at " + share + " of its " + std::to_string(on.processors) +
-             (on.processors == 1 ? " processor" : " processors") + ", the most was " +
-             percent(most) + ". " + why_too_little(look, on, last));
-    return std::nullopt;
+    return too_little(wanted, look, on, last, most);
   case state::too_much:
-    complain("the server uses more than " + share +
-             " of its processors with hardly a request: it does something else as well");
-    return std::nullopt;
+    complain("the server uses more than " + std::to_string(wanted) +
+             " % of its processors with hardly a request: it does something else as well");
+    return {std::nullopt, "more is used with hardly a request", false};
   case state::unsettled:
     say("  The share does not settle: this is the nearest rate.\n");
     break;
   default:
     break;
   }
-  return std::max(1.0, std::round(search.rate()));
+  return {std::max(1.0, std::round(search.rate())), "", true};
 }
 
 // The load at each share that was asked for.
-int measure_shares(const load::options& what, bench& on) {
-  load::options most = what;
+int measure_shares(const load::options& what, const bench& on) {
+  full_looks full{.look = what, .best = {}};
   // The warm-up is the whole one: a server may compile its code in it.
-  most.seconds = std::min(look_seconds, what.seconds);
-  say("Looking for the rates. The server is " + on.process->name() + ".\n");
-  const outcome full = one_run(most, on, 1000);
-  if (full.seen.done_in_time == 0 || !full.share) {
+  full.look.seconds = std::min(look_seconds, what.seconds);
+  say("Looking for the rates. The server is " + on.process->name() + ", and a share is of the " +
+      load::processors_text(on.processors) +
+      (what.server_processors != 0 ? " of --server-processors.\n" : " that it may run on.\n"));
+  full.best = one_run(full.look, on, 1000);
+  if (full.best.seen.done_in_time == 0 || !full.best.share) {
     complain("no right answer came, so there is no rate to find");
     return 1;
   }
-  say("  as many requests as are answered, " +
-      load::with_commas(full.seen.done_in_time / most.seconds) +
-      " a second: " + percent(*full.share) + " of " + std::to_string(on.processors) +
-      (on.processors == 1 ? " processor\n" : " processors\n"));
+  say_full(full, on);
+  if (!believable(what, full.best)) {
+    complain(load::too_little_text());
+    return 1;
+  }
   std::vector<load::share_result> all;
+  bool failed = false;
   for (const std::uint32_t wanted : what.server_cpu) {
-    const auto rate = rate_for(wanted, what, on, full);
-    if (!rate)
-      continue;
-    load::options at = what;
-    at.rate = *rate;
-    at.server_cpu = {wanted};
-    if (auto done = measure_runs(at, on))
-      all.push_back(std::move(*done));
+    const finding found = rate_for(wanted, what, on, full);
+    load::share_result result;
+    result.missing = found.missing;
+    failed = failed || !found.servers;
+    if (found.rate) {
+      load::options at = what;
+      at.rate = *found.rate;
+      at.server_cpu = {wanted};
+      if (auto done = measure_runs(at, on)) {
+        result = std::move(*done);
+      } else {
+        result.missing = "no right answer came";
+        failed = true;
+      }
+    }
+    result.asked = wanted;
+    all.push_back(std::move(result));
   }
   if (all.size() > 1)
-    say(load::summary(what, all));
-  return all.size() == what.server_cpu.size() ? 0 : 1;
+    say(load::summary(what, on.processors, all));
+  return failed ? 1 : 0;
 }
 
 int measure(const load::options& what) {
@@ -298,11 +359,18 @@ int measure(const load::options& what) {
     say("The server answers with status " + std::to_string(server->right.status) +
         ". Is it the right page?\n");
   bench on{.server = *server, .process = std::nullopt, .threads = threads};
-  auto process = load::server_process::behind(server->at);
+  auto process = what.server_pid.empty() ? load::server_process::behind(server->at)
+                                         : load::server_process::named(what.server_pid);
   if (process) {
-    on.process = std::move(*process);
-  } else if (!what.server_cpu.empty()) {
+    on.processors = what.server_processors != 0 ? what.server_processors : process->processors();
+    if (on.processors != 0) // else it has ended since
+      on.process = std::move(*process);
+  } else if (!what.server_cpu.empty() || !what.server_pid.empty()) {
     complain(process.error());
+    return 1;
+  }
+  if (!on.process && !what.server_cpu.empty()) {
+    complain("the server has ended");
     return 1;
   }
   if (!what.server_cpu.empty())

@@ -1,11 +1,14 @@
 // A web server on the system's own sockets, without a line of vtr, that answers each request a set
 // time after it came: what a load tool says about it can be compared with that time.
 //
-//   plain_server DELAY_US [STOP_AFTER_MS STOP_FOR_MS [WORK_US]]
+//   plain_server DELAY_US [STOP_AFTER_MS STOP_FOR_MS [WORK_US [FORM]]]
 //
-// It listens on a free port of 127.0.0.1 and prints the port. With a stop it does nothing for
-// STOP_FOR_MS, once, that long after its first request (never when STOP_AFTER_MS is negative).
-// With WORK_US it computes for that long for each request. It ends when its input is closed.
+// It listens on a free port of 127.0.0.1 and prints the port and the number of the process that
+// answers. With a stop it does nothing for STOP_FOR_MS, once, that long after its first request
+// (never when STOP_AFTER_MS is negative). With WORK_US it computes for that long for each request.
+// FORM is "threads" for seven more threads that do nothing, "child" for a process that takes the
+// connections and hands each to a child, which answers, and "apart" for one that hands them to a
+// process that is no child of it. It ends when its input is closed.
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -16,13 +19,17 @@
 #include <deque>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <sys/epoll.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace {
@@ -59,6 +66,73 @@ struct connection {
   std::exit(1);
 }
 
+// A message of one byte with room for one descriptor beside it.
+struct parcel {
+  char byte = 'c';
+  ::iovec content{&byte, 1};
+  alignas(::cmsghdr) char beside[CMSG_SPACE(sizeof(int))] = {};
+  ::msghdr head{};
+  parcel() {
+    head.msg_iov = &content;
+    head.msg_iovlen = 1;
+    head.msg_control = beside;
+    head.msg_controllen = sizeof beside;
+  }
+};
+
+// Takes connections and hands them over, until the input is closed.
+[[noreturn]] void hand_over(int door, int to) {
+  ::pollfd wait[] = {{door, POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}};
+  while (::poll(wait, 2, -1) >= 0 && wait[1].revents == 0) {
+    const int guest = ::accept4(door, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    if (guest < 0)
+      continue;
+    parcel all;
+    ::cmsghdr* const what = CMSG_FIRSTHDR(&all.head);
+    what->cmsg_level = SOL_SOCKET;
+    what->cmsg_type = SCM_RIGHTS;
+    what->cmsg_len = CMSG_LEN(sizeof guest);
+    std::memcpy(CMSG_DATA(what), &guest, sizeof guest);
+    (void)::sendmsg(to, &all.head, MSG_NOSIGNAL);
+    ::close(guest);
+  }
+  ::_exit(0);
+}
+// What was handed over; under 0 when nothing is there.
+int handed(int from) {
+  parcel all;
+  if (::recvmsg(from, &all.head, MSG_CMSG_CLOEXEC) <= 0)
+    return -1;
+  const ::cmsghdr* const what = CMSG_FIRSTHDR(&all.head);
+  if (what == nullptr)
+    return -1;
+  int guest = -1;
+  std::memcpy(&guest, CMSG_DATA(what), sizeof guest);
+  return guest;
+}
+
+// Goes on in the process that answers, whose connections come from what it returns.
+int split(int door, bool apart) {
+  int ends[2];
+  if (::socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, ends) != 0)
+    fail("socketpair");
+  const ::pid_t child = ::fork();
+  if (child < 0)
+    fail("fork");
+  if (child != 0) {
+    if (apart)
+      ::waitpid(child, nullptr, 0);
+    hand_over(door, ends[0]);
+  }
+  if (apart) {
+    const ::pid_t other = ::fork(); // whose parent ends now
+    if (other != 0)
+      ::_exit(other < 0 ? 1 : 0);
+  }
+  ::close(door);
+  return ends[1];
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -67,7 +141,8 @@ int main(int argc, char** argv) {
   const std::int64_t stop_for = argc > 3 ? std::atoll(argv[3]) * 1'000'000 : 0;
   const std::int64_t work = argc > 4 ? std::atoll(argv[4]) * 1000 : 0;
   ::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL);
-  const int door = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+  const std::string_view form = argc > 5 ? argv[5] : "";
+  int door = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   ::sockaddr_in at{};
   at.sin_family = AF_INET;
   at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -76,7 +151,13 @@ int main(int argc, char** argv) {
       ::listen(door, 4096) != 0 ||
       ::getsockname(door, reinterpret_cast<::sockaddr*>(&at), &size) != 0)
     fail("listen");
-  std::printf("%u\n", static_cast<unsigned>(ntohs(at.sin_port)));
+  const bool splits = form == "child" || form == "apart";
+  if (splits)
+    door = split(door, form == "apart");
+  if (form == "threads")
+    for (int i = 0; i < 7; ++i)
+      std::thread([] { ::pause(); }).detach();
+  std::printf("%u %d\n", static_cast<unsigned>(ntohs(at.sin_port)), static_cast<int>(::getpid()));
   std::fflush(stdout);
 
   const int poll = ::epoll_create1(EPOLL_CLOEXEC);
@@ -132,7 +213,8 @@ int main(int argc, char** argv) {
     for (int i = 0; i < count; ++i) {
       const int fd = events[i].data.fd;
       if (fd == door) {
-        const int guest = ::accept4(door, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        const int guest =
+            splits ? handed(door) : ::accept4(door, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if (guest < 0)
           continue;
         const int on = 1;

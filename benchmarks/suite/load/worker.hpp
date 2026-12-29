@@ -195,6 +195,7 @@ private:
 
     // The measured time begins: what is under way counts.
     void begin_counting() noexcept {
+      asked_ = asked_ || sent_ != 0;
       for (std::size_t i = 0; i < given_; ++i)
         if (request& one = at(i); one.due != instant::max()) {
           one.counted = true;
@@ -202,6 +203,8 @@ private:
         }
     }
     void count_unanswered() const noexcept {
+      if (asked_ && !heard_)
+        ++of_->seen_.silent;
       for (std::size_t i = 0; i < given_; ++i)
         if (const request& one = at(i); one.counted)
           of_->count_unanswered(one.due);
@@ -280,6 +283,7 @@ private:
         return;
       }
       ++answered_;
+      heard_ = true;
       quiet_until_ = now;
       woke_ = instant::max();
       if (what == verdict::wrong_status)
@@ -328,7 +332,8 @@ private:
     }
     void send_next(std::size_t count) noexcept {
       const instant now = of_->loop_->now();
-      if (sent_ == 0 && now - quiet_until_ >= long_idle)
+      const bool wakes = sent_ == 0 && now - quiet_until_ >= long_idle;
+      if (wakes)
         woke_ = now;
       for (; count != 0; --count, ++sent_) {
         request& one = at(sent_);
@@ -337,6 +342,11 @@ private:
           one.counted = of_->counting_;
           if (one.counted)
             of_->count_asked();
+        }
+        if (one.counted) {
+          asked_ = true;
+          if (wakes)
+            ++of_->seen_.idle_sent;
         }
         if (one.counted && one.could_go != instant::max())
           of_->seen_.lateness.add(now - std::max(one.could_go, write_done_));
@@ -368,11 +378,13 @@ private:
       if (sent_ != 0 && (mid_answer_ || answered_ == 0))
         finish(end::lost, now);
       // Servers end a connection that was idle for long, and a request can cross with that.
-      const bool ordinary =
-          reader_.said_close() || (woke_ != instant::max() && now - woke_ < long_idle);
+      const bool may_have_crossed = woke_ != instant::max() && now - woke_ < long_idle;
+      std::uint64_t& kind = reader_.said_close() ? of_->seen_.sent_again
+                            : may_have_crossed   ? of_->seen_.idle_dropped
+                                                 : of_->seen_.dropped;
       for (std::size_t i = 0; i < sent_; ++i)
         if (at(i).counted)
-          ++(ordinary ? of_->seen_.sent_again : of_->seen_.dropped);
+          ++kind;
       sent_ = 0;
       for (std::size_t i = 0; i < given_; ++i)
         waits_for_connection(at(i));
@@ -391,6 +403,8 @@ private:
     instant quiet_until_{};         // when the last answer came, or the connection was made
     instant woke_ = instant::max(); // the first request after a long idle time went out; max():
                                     // there was none, or it is answered
+    // In the whole run, on whichever connection: a request that counts was sent, an answer came.
+    bool asked_ = false, heard_ = false;
     bool up_ = false;
     bool mid_answer_ = false; // the connection ended within an answer, or with a wrong one
   };

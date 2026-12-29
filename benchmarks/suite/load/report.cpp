@@ -13,10 +13,8 @@ namespace {
 
 // Over this share of its time the tool may be what limits the requests.
 constexpr double busy_share = 0.7;
-// Under this share of its processors a server is not full.
-constexpr double full_share = 0.85;
 // How far the share of the runs may be from the one that the rate was found for.
-constexpr double share_moved = 0.05;
+double share_may_move(double wanted) { return std::clamp(0.1 * wanted, 0.01, 0.05); }
 
 std::string percent(double share) {
   std::array<char, 32> text;
@@ -91,15 +89,125 @@ void add_failures(std::string& out, const tally& all) {
   line(all.dropped, "were dropped: the server ended the connection without a word and without an "
                     "answer. They were sent again, and the time of both tries is in the times "
                     "above.");
-  line(all.sent_again, "were sent again, as the server had said that it ends the connection, or "
-                       "ended one that was idle for long. That is ordinary.");
+  line(all.sent_again, "were sent again, as the server had said that it ends the connection. That "
+                       "is ordinary.");
+  line(all.idle_dropped,
+       "were sent again: their connection ended just after it had been idle for 100 ms or longer. "
+       "The server ends such connections by itself, or it dropped the request: this program "
+       "cannot tell.");
   line(all.unanswered, "had no answer 2 seconds after the end. The wait so far is in the times "
                        "above.");
   if (all.failed_connects != 0)
     out += with_commas(all.failed_connects) + " times the server did not take a connection.\n";
 }
 
+// A run in which some connections had answers and others never one.
+void add_silent(std::string& out, std::size_t connections, std::span<const tally> runs) {
+  std::uint64_t most = 0;
+  for (const tally& each : runs)
+    if (each.right != 0)
+      most = std::max(most, each.silent);
+  if (most == 0 || most >= connections)
+    return;
+  const std::string served = std::to_string(connections - most);
+  out += with_commas(most) + " of the " + with_commas(connections) +
+         " connections never had an answer: the server seems to take no more than " + served +
+         " at a time. Fewer would do: try --connections " + served + ".\n";
+}
+
+// What the numbers of the runs are weakened by.
+struct doubts {
+  tally all;
+  double share = 0; // the median, when it is known
+  bool rate_not_held = false, tool_late = false;
+  bool share_moved = false;
+  bool one_thread_full = false; // while the server's processors are not
+  bool server_in_line = false;
+  double tool_in_line = 0, tool_busy = 0; // parts of the time; 0: not much
+};
+doubts doubts_of(const options& what, std::size_t threads, std::span<const tally> runs,
+                 const server_use& server) {
+  doubts out;
+  for (const tally& each : runs)
+    out.all.add(each);
+  const tally& all = out.all;
+  if (what.rate > 0) {
+    out.rate_not_held = !held(all);
+    out.tool_late = all.lateness.within(500).time * 10 > all.latency.within(500).time ||
+                    all.lateness.within(990).time * 10 > all.latency.within(990).time;
+  }
+  if (!server.shares.empty()) {
+    out.share = median(server.shares);
+    out.one_thread_full = server.busiest > full_thread && out.share < full_server;
+    if (!what.server_cpu.empty()) {
+      const double wanted = what.server_cpu.front() / 100.0;
+      out.share_moved = std::abs(out.share - wanted) > share_may_move(wanted);
+    }
+  }
+  out.server_in_line = server.in_line > much_in_line;
+  const auto computed = static_cast<double>(all.used.computed.ns);
+  const auto waited = static_cast<double>(all.used.in_line.ns);
+  if (waited > much_in_line * (waited + computed))
+    out.tool_in_line = waited / (waited + computed);
+  const double busy = computed / (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
+  if (busy > busy_share)
+    out.tool_busy = busy;
+  return out;
+}
+
 } // namespace
+
+bool believable(vtr::time::duration computed, std::uint64_t requests,
+                std::size_t at_once) noexcept {
+  constexpr double least_ns = 1000;
+  return static_cast<double>(computed.ns) * static_cast<double>(at_once) >=
+         least_ns * static_cast<double>(requests);
+}
+
+bool line_is_why(double share, double in_line, double wanted) noexcept {
+  const double waited = in_line < 1 ? share * in_line / (1 - in_line) : 1;
+  return in_line > much_in_line && 2 * waited >= wanted - share;
+}
+
+std::string too_little_text() {
+  return "the server's processes computed less than a microsecond for each request, so another "
+         "process does its work. Name that one with --server-pid";
+}
+
+std::string whole_percent(double share) {
+  std::array<char, 32> text;
+  std::snprintf(text.data(), text.size(), "%.0f %%", share * 100);
+  return text.data();
+}
+
+std::string processors_text(std::size_t count) {
+  return with_commas(count) + (count == 1 ? " processor" : " processors");
+}
+
+std::vector<std::string> flaws(const options& what, std::size_t threads,
+                               std::span<const tally> runs, const server_use& server) {
+  const doubts in = doubts_of(what, threads, runs, server);
+  std::vector<std::string> out;
+  if (in.all.went_wrong() != 0)
+    out.push_back(with_commas(in.all.went_wrong()) + " went wrong");
+  if (in.all.unanswered != 0)
+    out.push_back(with_commas(in.all.unanswered) + " unanswered");
+  if (in.rate_not_held)
+    out.push_back("rate not held");
+  if (in.share_moved)
+    out.push_back("not the share asked for");
+  if (in.one_thread_full)
+    out.push_back("a thread of the server was full");
+  if (in.server_in_line)
+    out.push_back("the server stood in line");
+  if (in.tool_in_line > 0)
+    out.push_back("the tool stood in line");
+  if (in.tool_busy > 0)
+    out.push_back("the tool was busy");
+  if (in.tool_late)
+    out.push_back("the tool was late");
+  return out;
+}
 
 std::string with_commas(std::uint64_t value) {
   std::string out = std::to_string(value);
@@ -155,9 +263,8 @@ bool held(const tally& all) noexcept {
 
 std::string report(const options& what, std::size_t threads, bool same_content,
                    std::span<const tally> runs, const server_use& server) {
-  tally all;
-  for (const tally& each : runs)
-    all.add(each);
+  const doubts in = doubts_of(what, threads, runs, server);
+  const tally& all = in.all;
 
   std::string out = "\nhttp://" + what.to.authority + what.to.path + "\nHTTP/1.1, " +
                     with_commas(what.connections) +
@@ -190,13 +297,10 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   if (what.rate > 0) // drawn at random, so a short run has some more or fewer than the rate
     rates("due a second", &tally::due_in_time);
   rates("requests a second", &tally::done_in_time);
-  double share = 0; // the median, when it is known
   if (!server.shares.empty()) {
     row used{"server's CPU", {}};
-    const std::vector<double> values = of_runs(server.shares, std::less<>());
-    for (const double value : values)
+    for (const double value : of_runs(server.shares, std::less<>()))
       used.cells.push_back(percent(value));
-    share = values.front();
     rows.push_back(std::move(used));
   }
   rows.push_back(times("latency P50", runs, [](const tally& t) { return t.latency.within(500); }));
@@ -217,9 +321,10 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   out += "\n";
 
   add_failures(out, all);
+  add_silent(out, what.connections, runs);
   if (what.rate > 0) {
     const std::uint64_t all_seconds = std::uint64_t{what.seconds} * runs.size();
-    if (!held(all))
+    if (in.rate_not_held)
       out += "The rate was not held: " + with_commas(all.due_in_time / all_seconds) +
              " requests were due a second, and " + with_commas(all.ended_in_time / all_seconds) +
              " ended, so the times grow with the length of the run.\n";
@@ -227,42 +332,40 @@ std::string report(const options& what, std::size_t threads, bool same_content,
            "least P50 " +
            time_text(all.lateness.within(500)) + ", P99 " + time_text(all.lateness.within(990)) +
            ".\n";
-    if (all.lateness.within(500).time * 10 > all.latency.within(500).time ||
-        all.lateness.within(990).time * 10 > all.latency.within(990).time)
+    if (in.tool_late)
       out += "That is over a tenth: these times are the tool's as much as the server's.\n";
-  } else if (!server.shares.empty() && share < full_share) {
+  } else if (!server.shares.empty() && in.share < full_server && !in.one_thread_full) {
     out += "The server's processors were not full: it waited for something else, as a disk or a "
            "database, or for more --connections.\n";
   } else {
     out += "The server had all that it could do, so these are the times of a full server. --rate "
            "or --server-cpu shows those at a set load.\n";
   }
+  if (server.too_little)
+    out += "How much the server computed is not known: " + too_little_text() + ".\n";
   if (!server.shares.empty())
     out += "The server's CPU is what " + server.name + " computed, of the time of " +
-           (server.processors == 1 ? "1 processor"
-                                   : std::to_string(server.processors) + " processors") +
-           ": it has no more threads, or may use no more.\n";
-  if (server.in_line > much_in_line)
+           processors_text(server.processors) +
+           (what.server_processors != 0 ? ", as --server-processors says.\n"
+                                        : ", on which it may run.\n");
+  if (server.hidden != 0)
+    out += "Beside it " + with_commas(server.hidden) +
+           " more sockets listen there, of processes of another user, whose work is not in it.\n";
+  if (in.one_thread_full)
+    out += "One thread of the server computed for " + whole_percent(server.busiest) +
+           " of the time: it is full, though the server's processors are not.\n";
+  if (in.server_in_line)
     out += in_line_text(server.in_line) + ", so the times are longer than its own.\n";
-  if (!what.server_cpu.empty() && std::abs(share - what.server_cpu.front() / 100.0) > share_moved)
+  if (in.share_moved)
     out += "That is not the share that the rate was found for: the server's work for a request "
            "has changed since, or varies.\n";
-  const auto computed = static_cast<double>(all.used.computed.ns);
-  const auto waited = static_cast<double>(all.used.in_line.ns);
-  if (waited > much_in_line * (waited + computed))
-    out += "The tool's threads stood in line for a processor for " +
-           percent(waited / (waited + computed)) +
+  if (in.tool_in_line > 0)
+    out += "The tool's threads stood in line for a processor for " + percent(in.tool_in_line) +
            " of the time that they wanted one, and that is in the times above: stop other "
            "programs, or give the tool processors of its own with taskset.\n";
-  const double busy = computed / (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
-  if (busy > busy_share) {
-    std::array<char, 128> text;
-    std::snprintf(text.data(), text.size(),
-                  "The tool's threads were busy for %.0f %% of the time: the server may be able to "
-                  "do more.\n",
-                  busy * 100);
-    out += text.data();
-  }
+  if (in.tool_busy > 0)
+    out += "The tool's threads were busy for " + whole_percent(in.tool_busy) +
+           " of the time: the server may be able to do more.\n";
   if (!same_content)
     out += "The first two answers differed, so only the status of the others was checked.\n";
   if (all.page_changes)
@@ -271,24 +374,37 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   return out;
 }
 
-std::string summary(const options& what, std::span<const share_result> all) {
+std::string summary(const options& what, std::size_t processors,
+                    std::span<const share_result> all) {
   constexpr std::size_t width = 13;
-  std::string out = "\nserver's CPU    requests a second" + padded("P50", width) +
+  std::string out = "\nThe server's CPU, of " + processors_text(processors) + "\n" +
+                    "asked for      used    requests a second" + padded("P50", width) +
                     padded("P90", width) + padded("P99", width) + "\n";
   for (const share_result& each : all) {
+    out += padded(std::to_string(each.asked) + " %", 9);
+    if (!each.missing.empty()) {
+      out += "         -    " + each.missing + "\n";
+      continue;
+    }
     std::vector<std::uint64_t> rates;
     for (const tally& run : each.runs)
       rates.push_back(a_second(what, run.done_in_time));
-    out += padded(percent(each.share), 12) +
+    out += padded(percent(each.share), 10) +
            padded(with_commas(of_runs(std::move(rates), std::less<>()).front()), 21);
     for (const std::uint32_t place : {500U, 900U, 990U})
       out +=
           padded(times("", each.runs, [place](const tally& t) { return t.latency.within(place); })
                      .cells.front(),
                  width);
+    std::string_view between = "    ";
+    for (const std::string& flaw : each.flaws) {
+      out += std::string(between) + flaw;
+      between = ", ";
+    }
     out += "\n";
   }
-  return out;
+  return out + "Two servers at the same share do not answer as many requests a second. To compare "
+               "their times, measure both at one --rate as well.\n";
 }
 
 } // namespace load
