@@ -92,7 +92,10 @@ def ask(way, shop, method, path, head, body):
 class Relay:
     """Between a server and one of its databases. What that sends while `held` is not 0 arrives that
     many seconds later, so the time of a call tells how often it waited for an answer. `noted` is
-    all that the server sent."""
+    all that the server sent.
+
+    Never under load: with 100 requests at once these threads kept some answers of memcached for
+    more than a second, which the server then no longer waited for."""
 
     def __init__(self, target):
         self.target, self.held, self.noted = target, 0, bytearray()

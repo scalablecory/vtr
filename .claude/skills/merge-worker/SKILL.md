@@ -342,6 +342,8 @@ must preserve the production operation and completion rules it claims to model.
   linked implementation; alias-summed sizes are not distinct machine-code bytes.
 
 **Kinds of work.**
+- A brief for a second system asks for the smallest program there first: can it be
+  reached, do the limits hold it (its processors, its files), does it end when told.
 - A continuation brief carries one compact current inventory of adopted jobs and
   validation proofs: input revisions/hashes, entry selection, effective presets,
   process ownership and durable terminal artifacts. Establish equivalence before
