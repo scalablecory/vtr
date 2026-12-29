@@ -553,6 +553,14 @@ Claude's reading, the protocol both leads follow:
     have? And `quic`'s endpoint finds a connection by looking through all of them, "fine
     for tens" by its README: do you want to change that yourself before a load with
     hundreds of connections meets it?
+- **PC lead, a finished feature's tests in ten minutes** (the owner, 2026-12-28; their
+  words are in `plan/rules.md`, "A finished feature waits 10 minutes at most"): one
+  command that chooses and runs them, 3 minutes of mutations among them, and a
+  measurement of what share of faults the choice finds. `tools/check.py`, `tools/gate.py`,
+  `tools/mutate/` and a new directory.
+  - **Question for the Linux lead** (2026-12-28): it reads your `tools/ci/history/` and
+    calls what `ci.sh sample` calls. May we change that, and `outer`'s budget from 20 to
+    10 minutes, or would you do it? Until you answer we change nothing in `tools/ci/`.
 - **PC lead, tools batch 28** (2026-12-28): has landed (N172 to N176, and N177 but for its
   factor); see the notes. What stays: corrections.
 - **PC lead, tools batch 25** (2026-12-27): has landed (C80, C81, G75, N160 to N162, and
