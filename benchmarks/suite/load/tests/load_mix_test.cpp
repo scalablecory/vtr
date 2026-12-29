@@ -108,14 +108,17 @@ private:
   std::set<std::string> used_, orders_; // cold tokens, and orders with their customers' tokens
 };
 
-// A run of a scenario: 100 ms, and then 2 s that are measured.
+// A run of a scenario: 100 ms, and then 2 s that are measured. With several requests at once it is
+// as much shorter, so that it has as many, about 8,000 when each takes 1 ms.
 struct mix {
   std::unique_ptr<load::scenario> all;
   load::right_answer right;
   load::part part;
 
-  explicit mix(std::string_view name, std::size_t at_once = 1, std::uint32_t count = 0)
-      : all(load::make_scenario({.name = std::string(name), .count = count})) {
+  explicit mix(std::string_view name, std::size_t at_once = 1)
+      : mix(name, at_once, 2_s / static_cast<std::int64_t>(at_once)) {}
+  mix(std::string_view name, std::size_t at_once, time::duration measured)
+      : all(load::make_scenario({.name = std::string(name)})) {
     right.of = all.get();
     part.to = io::ipv6_endpoint(io::ipv6_address::loopback(), port);
     part.page.host = "localhost";
@@ -124,9 +127,11 @@ struct mix {
     part.seed = 7;
     part.connections = 4;
     part.at_once = at_once;
-    part.settles = 100_ms;
-    part.measured = 2_s;
+    part.settles = 100_ms / static_cast<std::int64_t>(at_once);
+    part.measured = measured;
   }
+  mix(const mix&) = delete; // `part` points into it
+  mix& operator=(const mix&) = delete;
 };
 
 template <class Wire>
@@ -241,9 +246,9 @@ TEST_CASE("load: another seed asks for other pages, and the same one for the sam
 }
 
 TEST_CASE("load: a request that acts has its connection of HTTP/1.1 alone") {
-  shopkeeper shop;
+  shopkeeper shop; // the requests wait for each other, so these runs are not shorter
   served seen;
-  const load::tally told = run(mix("browse", 8), http1_shop(shop), seen);
+  const load::tally told = run(mix("browse", 8, 2_s), http1_shop(shop), seen);
   all_right(told, shop);
   CHECK(shop.of["POST /orders"] > 100);
   CHECK_EQ(seen.posts_beside, 0u);
@@ -253,12 +258,12 @@ TEST_CASE("load: a request that acts has its connection of HTTP/1.1 alone") {
   // With nothing but such requests one goes after the other, and at a rate too.
   shopkeeper late;
   served orders;
-  const load::tally alone = run(mix("buy", 8), http1_shop(late), orders);
+  const load::tally alone = run(mix("buy", 8, 2_s), http1_shop(late), orders);
   all_right(alone, late);
   CHECK_EQ(orders.most_waiting, 1u);
   shopkeeper third;
   served slowly;
-  mix one("buy", 8);
+  mix one("buy", 8, 2_s);
   one.part.connections = 2;
   const load::tally paced = run(one, http1_shop(third), slowly, 1500);
   all_right(paced, third);
@@ -499,6 +504,7 @@ TEST_CASE("load: the shop's mix by HTTP/3 gets the right answer to every call") 
   load::part mine = load::testing::http3_part();
   mine.right = &what.right;
   mine.at_once = 10;
+  mine.measured = 500_ms;
   const load::tally told = load::testing::run_http3(mine, how, seen);
   all_right(told, shop);
   CHECK(shop.of["POST /orders"] > 100);
@@ -519,6 +525,7 @@ TEST_CASE("load: an order whose connection of HTTP/3 ends is lost, and not sent 
   load::part mine = load::testing::http3_part();
   mine.right = &what.right;
   mine.at_once = 5;
+  mine.measured = 1_s;
   const load::tally told = load::testing::run_http3(mine, how, seen);
   CHECK(told.lost > 100);
   CHECK_EQ(told.right + told.lost, told.asked);
