@@ -377,6 +377,14 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] Its counters have no number of open connections, nor of requests that waited for a
         connection to memcached: neither client tells it.
 - [ ] The server on Tokio, for Windows and Linux.
+  - [ ] On Linux: HTTP/1.1, HTTPS, HTTP/2 by TLS and without, HTTP/3. Over HTTP/1.1 it passes
+        28 of the 29 cases of the conformance test (2026-12-28); the last has to learn
+        `waited_ns` of `/counters`. The others were asked by hand.
+  - [ ] On Windows: not built.
+- [ ] The conformance test over each version of HTTP. `benchmarks/suite/ask3` asks over
+      HTTP/3 with vtr's own QUIC, which neither Kestrel nor quinn shares.
+  - [ ] vtr's shop does share it: for that one a second client is needed, a small one on
+        `quinn` and `h3` beside `ask3`.
 - [ ] Each of the two read once by somebody who has not written it, with the questions
       "would an expert of this platform write it so, what did we leave slow, and what did
       we make special?"
