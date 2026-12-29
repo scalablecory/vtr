@@ -45,7 +45,8 @@ FIRST_ORDERS, FIRST_STOCK = 200_000, 9_999 * 1_000_000_000
 # What the load tool compares with the answers that it got (load/kept_work.hpp), all of one moment:
 # `sold` is in the lines of the new orders, and `taken` is missing from the stock. bad_totals are
 # the new orders whose total is not that of their lines, bad_prices the lines whose price is not the
-# product's, and `customers` is the sum of their customers' ids.
+# product's, and `customers` is the sum of their customers' ids. The bytes are those of all tables
+# with their indexes, and of the log that was ever written.
 COUNTS = """with placed as (select * from orders where id > %(orders)d),
   lines as (select * from order_lines where order_id > %(orders)d)
 select row_to_json(q) from (select
@@ -62,6 +63,8 @@ select row_to_json(q) from (select
   (select coalesce(sum(customer_id), 0) from placed) as customers,
   (select count(*) from placed) as new_orders,
   pg_database_size(current_database()) as bytes,
+  (pg_current_wal_insert_lsn() - '0/0')::bigint as log_bytes,
+  current_setting('server_version') as postgres,
   to_char(pg_postmaster_start_time() at time zone 'utc',
           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as began) q;""" % {
       'orders': FIRST_ORDERS, 'stock': FIRST_STOCK}
@@ -266,7 +269,7 @@ class Databases:
         return its
 
     def counts(self):
-        """What they hold now, and where COLD_FILE is."""
+        """What they hold now, where COLD_FILE is, and at which ports they listen."""
         counts = json.loads(self.sql(COUNTS))
         with (socket.create_connection(('127.0.0.1', self.memcached), 5) as line,
               line.makefile('rb') as reply):
@@ -278,8 +281,10 @@ class Databases:
                 # fill it at once (mg with N) has none.
                 if name := {b'cmd_get': 'asked', b'cmd_set': 'stored'}.get(words[1]):
                     counts[name] = int(words[2])
+                elif words[1] == b'version':
+                    counts['memcached'] = words[2].decode('ascii', 'replace')
         return {**counts, 'cold_file': self.cold_file, 'contract': contract_version(),
-                'data': self.made_from}
+                'data': self.made_from, 'ports': [self.postgres, self.memcached]}
 
     def spawn(self, name, args, sig):
         log = open(os.path.join(self.sockets, name + '.log'), 'wb')

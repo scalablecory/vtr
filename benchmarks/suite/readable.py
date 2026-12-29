@@ -4,7 +4,7 @@ import datetime
 import json
 import math
 
-FORMAT = 'vtr load result 2'  # load/result.hpp writes it: change both
+FORMAT = 'vtr load result 3'  # load/result.hpp writes it: change both
 
 
 class Unreadable(Exception):
@@ -24,19 +24,25 @@ ORIGIN = {'commit': Maybe(str), 'changed': Maybe(bool), 'compilers': Maybe([str]
 PROGRAM = {'name': str, 'made_from': ORIGIN, 'processors': int, 'threads': int, 'runs_on': str,
            'start': str, 'arguments': [str]}
 TIMES = {'up_to_ns': [int], 'counts': [int], 'most_ns': int, 'unfinished_from_ns': Maybe(int)}
+PIECE = {'done': int, 'wrong': int, 'p50_ns': int, 'p99_ns': int,
+         'server_processors': Maybe(float), 'server_memory': Maybe(int),
+         'server_files': Maybe(int), 'server_threads': Maybe(int),
+         'databases_processors': Maybe(float), 'databases_memory': Maybe(int)}
 RUN = {'asked': int, 'right': int, 'done_in_time': int, 'went_wrong': int, 'unanswered': int,
-       'server_share': Maybe(float), 'latency': TIMES,
-       'calls': [{'name': str, 'latency': TIMES}]}
+       'server_share': Maybe(float), 'databases_share': Maybe(float),
+       'server_memory': Maybe(int), 'latency': TIMES,
+       'calls': [{'name': str, 'latency': TIMES}], 'course': [PIECE]}
 ASKED = {'address': str, 'protocol': str, 'tls': bool, 'scenario': str, 'count': int,
          'connections': int, 'addresses': int, 'at_once': int, 'rate': float,
          'server_cpu': Maybe(int), 'seconds': int, 'warm_up_seconds': int, 'headers': [str]}
 FILE = {'began': str,
         'on': {'processor': str, 'processors': int, 'system': str, 'load_before': float},
         'tool': PROGRAM, 'server': PROGRAM,
-        'shop': Maybe({'contract': str, 'data': str, 'began': str, 'bytes': int,
-                       'new_orders': int, 'cold_used': int, 'cold': int}),
-        'loads': [{'asked': ASKED, 'missing': str, 'failed': bool, 'doubts': [str],
-                   'runs': [RUN]}]}
+        'shop': Maybe({'runs_on': str, 'postgres': str, 'memcached': str, 'contract': str,
+                       'data': str, 'began': str, 'bytes': int, 'new_orders': int,
+                       'cold_used': int, 'cold': int}),
+        'loads': [{'asked': ASKED, 'missing': str, 'failed': bool, 'full': str, 'doubts': [str],
+                   'runs': [RUN], 'ended': Maybe(str), 'until_then': Maybe([PIECE])}]}
 KINDS = {str: 'a text', int: 'a whole number that is not negative', float: 'a number',
          bool: 'true or false'}
 
@@ -92,6 +98,11 @@ def check_run(run, asked, where):
     if run['done_in_time'] > 1.01 * run['right'] + asked['connections'] * asked['at_once']:
         raise Unreadable('%s has %d answers in time, and %d right ones'
                          % (where, run['done_in_time'], run['right']))
+    pieces = sum(each['done'] for each in run['course'])
+    if run['course'] and abs(pieces - run['done_in_time']) > (
+            0.01 * run['done_in_time'] + asked['connections'] * asked['at_once']):
+        raise Unreadable('the pieces of %s have %d answers, and the run %d'
+                         % (where, pieces, run['done_in_time']))
     for call in run['calls']:
         check_times(call['latency'], '%s, %s' % (where, call['name']))
 
@@ -116,8 +127,9 @@ def read(name):
     if not isinstance(told, dict) or 'format' not in told:
         raise Unreadable('%s is no result of the load tool' % name)
     if told['format'] != FORMAT:
-        raise Unreadable('%s has the form "%s", and this program reads "%s"'
-                         % (name, told['format'], FORMAT))
+        raise Unreadable('%s is of another load tool ("%s") than this program reads ("%s"): '
+                         'measure again with the present one, or use the compare.py of the commit '
+                         'whose tool wrote it' % (name, told['format'], FORMAT))
     try:
         check(told, FILE, 'the file')
         for i, load in enumerate(told['loads']):

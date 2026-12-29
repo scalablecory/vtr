@@ -99,6 +99,11 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
       `benchmarks/suite/compare.py` for several of each server (`compare_test`): it names
       a difference only between five starts or more of each, measured in turns with a
       fresh database each, and about two equal servers on 1 page of 100 at most.
+- Under "A result as a file (load --result, load_result_test), and benchmarks/suite/compare.py for":
+  - [x] Who was full: numbers that the databases or the tool set are named as that, with
+        the server's idle part, and get no verdict. Of 8 processors, 2 for the server, 2
+        for the tool and 4 for the databases leave the server as the limit; with 4, 2 and
+        2 the databases were (Tokio, `browse`, 2026-12-29).
 
 ## 2. The contract, the database and the first two servers
 

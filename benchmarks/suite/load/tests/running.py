@@ -31,11 +31,47 @@ def server(*args):
                 running.kill()
 
 
+@contextlib.contextmanager
+def greedy_on(processor):
+    """A program that computes without end on this processor."""
+    with subprocess.Popen([sys.executable, '-c', 'print(1, flush=True)\nwhile True: pass'],
+                          stdout=subprocess.PIPE) as greedy:
+        try:
+            greedy.stdout.readline()
+            os.sched_setaffinity(greedy.pid, {processor})
+            yield
+        finally:
+            greedy.kill()
+
+
+@contextlib.contextmanager
+def on_processors(count):
+    """What is started within may use so many processors."""
+    ours = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, set(sorted(ours)[:count]))
+    try:
+        yield
+    finally:
+        os.sched_setaffinity(0, ours)
+
+
+def command(port, *args, scheme='http'):
+    """The tool's words: for one run of a second, on one thread, unless args say otherwise."""
+    return [PROGRAMS['load'], '%s://127.0.0.1:%d/' % (scheme, port), '--threads=1', '--runs=1',
+            '--seconds=1', '--warm-up=0', *args]
+
+
 def load(port, *args, scheme='http'):
-    """The tool's run: one of a second, on one thread, unless args say otherwise."""
-    words = [PROGRAMS['load'], '%s://127.0.0.1:%d/' % (scheme, port), '--threads=1', '--runs=1',
-             '--seconds=1', '--warm-up=0', *args]
-    return subprocess.run(words, capture_output=True, text=True, timeout=30, check=False)
+    return subprocess.run(command(port, *args, scheme=scheme), capture_output=True, text=True,
+                          timeout=30, check=False)
+
+
+def found(pattern, text):
+    """Where the text has the pattern. A failure shows the whole text."""
+    its = re.search(pattern, text, re.M)
+    if its is None:
+        raise AssertionError('there is no %r in:\n%s' % (pattern, text))
+    return its
 
 
 class Work:
@@ -94,12 +130,12 @@ def bound_work(case, most_instructions, most_us, begin, run):
 
 def number(text, name):
     """The one value of this row of the table."""
-    return int(re.search(r'^%s +([0-9,]+)$' % name, text, re.M).group(1).replace(',', ''))
+    return int(found(r'^%s +([0-9,]+)$' % name, text)[1].replace(',', ''))
 
 
 def ms(text, name):
     """The one time of this row."""
-    value, unit = re.search(r'^latency %s +(?:> )?([0-9.]+) (\w+)$' % name, text, re.M).groups()
+    value, unit = found(r'^latency %s +(?:> )?([0-9.]+) (\w+)$' % name, text).groups()
     return float(value) * UNITS[unit]
 
 

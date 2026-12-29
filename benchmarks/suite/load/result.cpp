@@ -8,6 +8,39 @@
 #include <utility>
 
 namespace load::kept {
+namespace {
+
+std::vector<piece> pieces_of_run(const tally& seen, const course& its) {
+  std::vector<piece> out;
+  for (std::size_t i = 0; i < seen.pieces.size(); ++i) {
+    const piece_tally& each = seen.pieces[i];
+    piece one{.done = each.latency.count(),
+              .wrong = each.wrong,
+              .p50_ns = each.latency.within(500).time.ns,
+              .p99_ns = each.latency.within(990).time.ns,
+              .server_processors = std::nullopt,
+              .server_memory = std::nullopt,
+              .server_files = std::nullopt,
+              .server_threads = std::nullopt,
+              .databases_processors = std::nullopt,
+              .databases_memory = std::nullopt};
+    if (its.server && its.looks.size() == seen.pieces.size()) {
+      const course_look& look = its.looks[i];
+      one.server_processors = look.processors;
+      one.server_memory = look.holds.memory;
+      one.server_files = look.holds.files;
+      one.server_threads = look.threads;
+      if (its.databases) {
+        one.databases_processors = look.databases;
+        one.databases_memory = look.databases_memory;
+      }
+    }
+    out.push_back(one);
+  }
+  return out;
+}
+
+} // namespace
 
 times of(const histogram& all) {
   times out;
@@ -39,9 +72,11 @@ std::string address_to_keep(const target& to, bool seen_here) {
          to.path.substr(0, query) + (query == std::string::npos ? "" : "?...");
 }
 
-load_runs of(const options& what, std::span<const tally> runs, const server_use& server,
-             std::string report, std::vector<std::string> doubts) {
+load_runs of(const options& what, std::size_t threads, std::span<const tally> runs,
+             const server_use& server, std::string report, std::vector<std::string> doubts) {
   load_runs out;
+  if (!runs.empty())
+    out.full = name_of(who_was_full(what, threads, runs, server));
   out.asked = {.address = address_to_keep(what.to, !server.name.empty()),
                .protocol = std::string(name_of(what.speaks)),
                .tls = what.to.secure,
@@ -82,9 +117,21 @@ load_runs of(const options& what, std::span<const tally> runs, const server_use&
             .server_busiest_thread = std::nullopt,
             .new_sessions = std::nullopt,
             .cached_sessions = std::nullopt,
+            .server_memory = std::nullopt,
+            .server_files = std::nullopt,
+            .databases_share = std::nullopt,
             .latency = of(its.latency),
             .tool_late = of(its.lateness),
-            .calls = {}};
+            .calls = {},
+            .course = {}};
+    if (server.holds.size() == runs.size()) {
+      one.server_memory = server.holds[i].memory;
+      one.server_files = server.holds[i].files;
+    }
+    if (server.databases_shares.size() == runs.size())
+      one.databases_share = server.databases_shares[i];
+    one.course =
+        pieces_of_run(its, server.courses.size() == runs.size() ? server.courses[i] : course{});
     if (server.shares.size() == runs.size())
       one.server_share = server.shares[i];
     if (server.shares.size() == runs.size() && server.busiest.size() == runs.size())
@@ -101,6 +148,14 @@ load_runs of(const options& what, std::span<const tally> runs, const server_use&
     out.runs.push_back(std::move(one));
   }
   return out;
+}
+
+void add_broken(load_runs& to, std::string why, const tally& seen, const course& its) {
+  to.ended = std::move(why);
+  to.until_then = pieces_of_run(seen, its);
+  to.failed = true;
+  if (to.runs.empty())
+    to.missing = to.ended;
 }
 
 place::place(std::string name) : name_(std::move(name)), part_(name_ + ".part") {
