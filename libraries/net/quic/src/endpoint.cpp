@@ -69,8 +69,15 @@ detail::seat_owner::answer endpoint::add_name(detail::seat& of, detail::name_kin
   // A record whose period is over still counts here: another draw costs less than a clock.
   if (kind == detail::name_kind::id && whose(name, instant::min()) != 0)
     return answer::taken;
-  return index_.insert(hash(kind, name), slot_number(of.number)) ? answer::added
-                                                                 : answer::no_memory;
+  const std::uint32_t hashed = hash(kind, name);
+  // A token is what the client says it is: with one for all its connections it would make a run
+  // of equal entries, which each datagram of others nearby would have to pass.
+  if (kind == detail::name_kind::reset_token) {
+    unsigned same = 0;
+    if (index_.find(hashed, [&](std::uint32_t) { return ++same == max_same_token; }) != 0)
+      return answer::taken;
+  }
+  return index_.insert(hashed, slot_number(of.number)) ? answer::added : answer::no_memory;
 }
 
 void endpoint::remove_name(detail::seat& of, detail::name_kind kind,

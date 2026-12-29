@@ -29,8 +29,8 @@ bool endpoint::consistent(bool settled) const noexcept {
       if (!named(detail::name_kind::id, ids[k].bytes()))
         return false;
     for (const auto& p : c.peer_cids_)
-      if (at != place::free && p.live && p.used && p.has_token &&
-          !named(detail::name_kind::reset_token, p.token))
+      // One without a name found no memory, or too many have the same.
+      if (p.named && !(p.live && p.used && named(detail::name_kind::reset_token, p.token)))
         return false;
 
     const bool is_ready = s.detail::ready_hook::linked();

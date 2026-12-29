@@ -28,12 +28,15 @@ enum class name_kind : std::uint8_t {
 };
 
 // The endpoint, as its connections see it. All are called from inside the connection's own
-// functions, so none may call the connection's.
+// functions, so none may change the connection.
 class seat_owner {
 public:
+  // Honest clients draw their tokens from 16 random bytes: no two are equal.
+  static constexpr unsigned max_same_token = 8;
   enum class answer : std::uint8_t { added, taken, no_memory };
   // `name` finds the connection from now on. `taken` when an `id` already is another's: the
-  // connection draws a new one.
+  // connection draws a new one; or when max_same_token connections have the same
+  // `reset_token`: a reset does not find this one, and its idle timeout ends it.
   virtual answer add_name(seat& of, name_kind kind, std::span<const std::byte> name) noexcept = 0;
   // Of one that was added, before the connection forgets it.
   virtual void remove_name(seat& of, name_kind kind, std::span<const std::byte> name) noexcept = 0;

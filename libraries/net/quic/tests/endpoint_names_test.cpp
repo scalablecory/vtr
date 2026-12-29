@@ -1,0 +1,246 @@
+// What an endpoint finds its connections by: no memory for it, an ID that somebody has already,
+// and connections that move to another endpoint or outlive theirs.
+#include <array>
+#include <memory>
+#include <optional>
+#include <vector>
+#include <vtr/allocators/testing/refuse_nth.hpp>
+#include <vtr/quic/connection.hpp>
+#include <vtr/quic/endpoint.hpp>
+#include <vtr/quic/testing/fake_tls.hpp>
+#include <vtr/quic/testing/harness.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::quic;
+using namespace vtr::quic::testing;
+using vtr::refused_frames::refuse_nth;
+
+namespace {
+
+// Entropy that gives `same`, when it is set, to who asks for an ID of four bytes; `times` as
+// often, and counts.
+struct repeating_entropy {
+  random::seeded_source source{21};
+  std::optional<std::array<std::byte, 4>> same{};
+  int times = 0;
+  bool fill(std::span<std::byte> out) noexcept {
+    if (out.size() == 4 && same && times > 0) {
+      --times;
+      std::copy(same->begin(), same->end(), out.begin());
+      return true;
+    }
+    return source.fill(out);
+  }
+};
+
+struct client_side {
+  storage memory;
+  connection conn{memory.memory()};
+  fake_tls tls;
+  path_address at;
+  explicit client_side(std::uint8_t number)
+      : tls({.seed = number}), at(addr(2, static_cast<std::uint16_t>(1000 + number))) {}
+};
+
+// Two slots, and clients driven by hand.
+struct rig {
+  explicit rig(std::size_t id_length = 8) {
+    server_cfg.local_cid_length = id_length;
+    client_cfg.active_connection_id_limit = 8;
+    ep.emplace(settings(), slots);
+  }
+  endpoint_config settings() {
+    return {.connection = server_cfg,
+            .tls = {this, +[](void* self, std::size_t slot) noexcept -> tls_session* {
+                      fake_tls& made = static_cast<rig*>(self)->tls[slot];
+                      made = fake_tls({.side = role::server, .seed = 9});
+                      return &made;
+                    }}};
+  }
+  std::vector<std::byte> initial(client_side& c) {
+    REQUIRE(c.conn.connect(client_cfg, c.tls, addr(1, 443), now));
+    return next(c);
+  }
+  std::vector<std::byte> next(client_side& c) {
+    std::vector<std::byte> d(1500);
+    d.resize(c.conn.send(d, now).size);
+    return d;
+  }
+  // All that a client and the connection in `slot` have to say to each other now.
+  void talk(client_side& c, connection& server) {
+    std::array<std::byte, 1500> d{}, reply{};
+    for (bool any = true; any;) {
+      any = false;
+      for (std::size_t n = 0; (n = c.conn.send(d, now).size) != 0; any = true)
+        (void)ep->receive(std::span(d).first(n), c.at, now, reply);
+      for (std::size_t n = 0; (n = server.send(d, now).size) != 0; any = true)
+        c.conn.receive(std::span(d).first(n), addr(1, 443), 0, now);
+    }
+  }
+  connection& come(client_side& c) {
+    std::array<std::byte, 1500> reply{};
+    auto d = initial(c);
+    const auto got = ep->receive(d, c.at, now, reply);
+    REQUIRE(got.accepted);
+    talk(c, *got.conn);
+    REQUIRE(got.conn->handshake_confirmed());
+    return *got.conn;
+  }
+
+  repeating_entropy entropy;
+  std::array<std::byte, 32> key{std::byte{3}};
+  config server_cfg{.entropy = random::entropy_ref(entropy), .static_key = key};
+  random::seeded_source client_entropy{22};
+  config client_cfg{.entropy = random::entropy_ref(client_entropy), .static_key = key};
+  storage memory[2];
+  std::optional<connection> first{memory[0].memory()}, second{memory[1].memory()};
+  fake_tls tls[2] = {fake_tls{{.side = role::server}}, fake_tls{{.side = role::server}}};
+  connection* slots[2] = {&*first, &*second};
+  instant now{5'000'000'000};
+  std::optional<endpoint> ep;
+};
+
+std::size_t ids_of(const connection& c) {
+  std::array<connection_id, max_local_cids + 1> ids;
+  return c.routing_cids(ids);
+}
+
+} // namespace
+
+TEST_CASE("quic endpoint: a client is refused when there is no memory to find it by, and comes in "
+          "when there is") {
+  rig r;
+  client_side a(1);
+  std::array<std::byte, 1500> reply{};
+  auto d = r.initial(a);
+  auto again = d;
+  {
+    refuse_nth none(1, refuse_nth::every_later);
+    const auto got = r.ep->receive(d, a.at, r.now, reply);
+    CHECK(none.refused() != 0);
+    CHECK(got.conn == nullptr);
+    CHECK(got.reply != 0); // CONNECTION_REFUSED
+    CHECK_EQ(r.ep->statistics().refused, 1u);
+    CHECK(r.first->state() == conn_state::idle);
+    CHECK(r.ep->consistent());
+  }
+  CHECK(r.ep->receive(again, a.at, r.now, reply).accepted);
+  CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: without memory for more IDs a connection has fewer, and works") {
+  rig r;
+  client_side a(1), b(2);
+  r.client_cfg.active_connection_id_limit = 4; // so there is room for the second one's first
+  REQUIRE(ids_of(r.come(a)) == 4);
+  r.client_cfg.active_connection_id_limit = max_local_cids;
+  connection* server = nullptr;
+  {
+    refuse_nth none(1, refuse_nth::every_later);
+    server = &r.come(b);
+    CHECK(none.refused() != 0);
+  }
+  CHECK(ids_of(*server) >= 1);
+  CHECK(ids_of(*server) < max_local_cids);
+  CHECK(r.ep->consistent());
+  REQUIRE(b.conn.ping());
+  auto d = r.next(b);
+  std::array<std::byte, 1500> reply{};
+  CHECK(r.ep->receive(d, b.at, r.now, reply).conn == server);
+}
+
+TEST_CASE("quic endpoint: an ID that another connection has is not given twice") {
+  rig r(4);
+  client_side a(1), b(2), c(3);
+  connection& one = r.come(a);
+  std::array<connection_id, max_local_cids + 1> ids;
+  REQUIRE(one.routing_cids(ids) != 0);
+  std::copy_n(ids[0].bytes().begin(), 4, r.entropy.same.emplace().begin());
+  r.entropy.times = 3; // the first draws for the second connection
+  connection& two = r.come(b);
+  CHECK_EQ(r.entropy.times, 0);
+  CHECK(&two != &one);
+  CHECK(!two.owns_cid(ids[0].bytes()));
+  CHECK(r.ep->consistent());
+  // Entropy that never gives another: refused, not asked without end.
+  two.reset();
+  r.entropy.times = 1000;
+  auto d = r.initial(c);
+  std::array<std::byte, 1500> reply{};
+  const auto got = r.ep->receive(d, c.at, r.now, reply);
+  CHECK(got.conn == nullptr);
+  CHECK(r.entropy.times > 900);
+  CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: a reset token that a client gives for many connections is kept for a few "
+          "of them") {
+  rig r;
+  client_side a(1);
+  (void)r.come(a);
+  namespace detail = vtr::quic::detail;
+  // As a connection sees it: only this cast reaches the private base.
+  detail::seat_owner& owner = (detail::seat_owner&)*r.ep;
+  detail::seat many(*r.first);
+  const std::array<std::byte, 16> token{std::byte{1}};
+  unsigned added = 0;
+  for (int i = 0; i < 100; ++i)
+    added += owner.add_name(many, detail::name_kind::reset_token, token) ==
+             detail::seat_owner::answer::added;
+  CHECK_EQ(added, detail::seat_owner::max_same_token);
+  const std::array<std::byte, 16> other{std::byte{2}};
+  CHECK(owner.add_name(many, detail::name_kind::reset_token, other) ==
+        detail::seat_owner::answer::added);
+  owner.remove_name(many, detail::name_kind::reset_token, other);
+  for (unsigned i = 0; i < added; ++i)
+    owner.remove_name(many, detail::name_kind::reset_token, token);
+  CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: a new endpoint takes over the connections of the old one") {
+  rig r;
+  client_side a(1), b(2);
+  connection& server = r.come(a);
+  std::array<std::byte, 1500> reply{};
+  auto half = r.initial(b); // one whose handshake has only begun
+  connection* const begun = r.ep->receive(half, b.at, r.now, reply).conn;
+  REQUIRE(begun != nullptr);
+
+  endpoint next(r.settings(), r.slots);
+  CHECK(next.consistent());
+  REQUIRE(a.conn.ping());
+  auto d = r.next(a);
+  auto lost = d;
+  CHECK(next.receive(d, a.at, r.now, reply).conn == &server);
+  auto repeated = half;
+  CHECK(next.receive(repeated, b.at, r.now, reply).conn == begun); // by the client's own ID
+  // The old one has nobody any more, and may end first or last.
+  const auto old = r.ep->receive(lost, a.at, r.now, reply);
+  CHECK(old.conn == nullptr);
+  r.ep.reset();
+  CHECK(next.consistent());
+}
+
+TEST_CASE("quic endpoint: its connections may end before it, and live on after it") {
+  rig r;
+  client_side a(1), b(2);
+  connection& one = r.come(a);
+  (void)r.come(b);
+  REQUIRE(&one == &*r.first);
+  r.second.reset(); // the connection itself
+  std::array<std::byte, 1500> d{}, reply{};
+  REQUIRE(a.conn.ping());
+  std::size_t size = a.conn.send(d, r.now).size;
+  CHECK(r.ep->receive(std::span(d).first(size), a.at, r.now, reply).conn == &one);
+  r.ep.reset();
+  REQUIRE(a.conn.ping());
+  size = a.conn.send(d, r.now).size;
+  REQUIRE(size != 0);
+  const std::uint64_t before = one.statistics().packets_received;
+  one.receive(std::span(d).first(size), a.at, 0, r.now);
+  CHECK_EQ(one.statistics().packets_received, before + 1);
+  one.close(0);
+  CHECK(one.send(d, r.now).size != 0);
+}

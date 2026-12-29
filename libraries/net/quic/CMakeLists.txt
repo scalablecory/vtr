@@ -19,6 +19,7 @@ vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS qu
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
 # The endpoint's index of connection IDs alone, also without memory.
 vtr_test(NAME quic_id_table_test SOURCES tests/id_table_test.cpp DEPS quic REFUSES_NTH)
+vtr_test(NAME quic_endpoint_names_test SOURCES tests/endpoint_names_test.cpp DEPS quic REFUSES_NTH)
 # Random lives of many clients, against a model that walks over all connections.
 vtr_test(NAME quic_endpoint_churn_test SOURCES tests/endpoint_churn_test.cpp
   DEPS quic simulation)
@@ -42,6 +43,8 @@ if(TARGET quic_tls_test)
 endif()
 vtr_test(NAME quic_adapter_test SOURCES tests/adapter_test.cpp DEPS quic executor simulation
   TIMEOUT 600)
+# Which connection of many the driver runs, and when, on the simulator.
+vtr_test(NAME quic_turns_test SOURCES tests/turns_test.cpp DEPS quic executor simulation)
 if(TARGET quic_adapter_test) # the TLS examples' credentials, for the real handshake
   target_include_directories(quic_adapter_test PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
