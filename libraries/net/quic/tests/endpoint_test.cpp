@@ -335,6 +335,67 @@ TEST_CASE("quic endpoint: retry_reserve sends Retry before the slots run out") {
   CHECK(r.c2.address_validated());
 }
 
+namespace {
+
+// `c` comes from `from` when no slot is free: a Retry, then its Initial with the token.
+endpoint::outcome come_with_token(rig& r, client_side& c, const path_address& from) {
+  auto first = c.first(r.now);
+  std::array<std::byte, 1500> reply{};
+  const auto retry = r.ep->receive(first, from, r.now, reply);
+  REQUIRE(retry.reply > 0);
+  c.c.receive(std::span(reply).first(retry.reply), addr(2, 443), 0, r.now);
+  const auto d = c.c.send(c.out, r.now);
+  return r.ep->receive(std::span(c.out).first(d.size), from, r.now, reply);
+}
+
+} // namespace
+
+TEST_CASE("quic endpoint: a validated client takes the slot of the oldest unproven handshake") {
+  rig r;
+  std::array<std::byte, 1500> reply{};
+  client_side older(21), newer(22), third(23), fourth(24);
+  auto d = older.first(r.now);
+  const connection* const oldest = r.ep->receive(d, addr(11, 1), r.now, reply).conn;
+  d = newer.first(r.now);
+  const connection* const next = r.ep->receive(d, addr(12, 1), r.now, reply).conn;
+  REQUIRE(oldest != nullptr);
+  REQUIRE(next != nullptr);
+  const auto took = come_with_token(r, third, addr(13, 1));
+  REQUIRE(took.accepted);
+  CHECK(took.conn == oldest);
+  const auto after = come_with_token(r, fourth, addr(14, 1)); // the third one's is proven
+  REQUIRE(after.accepted);
+  CHECK(after.conn == next);
+  CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: a handshake that has had a Handshake packet, though no Finished, "
+          "keeps its slot") {
+  rig r;
+  r.t1 = fake_tls({.side = role::server, .seed = 7, .padding = 2400}); // a flight of several
+  std::array<std::byte, 1500> reply{}, out{};
+  client_side slow(21), forged(22), third(23), fourth(24);
+  auto d = slow.first(r.now);
+  connection* const proven = r.ep->receive(d, addr(11, 1), r.now, reply).conn;
+  REQUIRE(proven == &r.c1);
+  const auto part = proven->send(out, r.now); // the rest of the flight is lost
+  slow.c.receive(std::span(out).first(part.size), addr(2, 443), 0, r.now);
+  REQUIRE(slow.c.state() == conn_state::handshaking);
+  CHECK(!proven->address_validated());
+  for (std::size_t n = 0; (n = slow.c.send(slow.out, r.now).size) != 0;)
+    (void)r.ep->receive(std::span(slow.out).first(n), addr(11, 1), r.now, reply);
+  REQUIRE(proven->state() == conn_state::handshaking);
+  REQUIRE(proven->address_validated());
+  CHECK(r.ep->consistent());
+  d = forged.first(r.now);
+  REQUIRE(r.ep->receive(d, addr(12, 1), r.now, reply).accepted);
+  const auto took = come_with_token(r, third, addr(13, 1));
+  REQUIRE(took.accepted);
+  CHECK(took.conn == &r.c2);
+  CHECK(!come_with_token(r, fourth, addr(14, 1)).accepted); // both are proven
+  CHECK(proven->state() == conn_state::handshaking);
+}
+
 TEST_CASE("quic endpoint: a client Initial DCID under 8 bytes starts nothing (7.2)") {
   rig r;
   for (const char* dcid : {"", "01", "01020304050607"}) {

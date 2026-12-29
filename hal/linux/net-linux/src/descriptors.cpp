@@ -39,12 +39,11 @@ bool system_is_full() noexcept {
 
 std::string_view system_network::why_full(io::error why, std::span<char> room) noexcept {
   if (why != io::error::no_descriptors)
-    return {};
+    return "the system has no memory for another one";
   if (system_is_full())
     return "this system has as many files open as it may (sysctl fs.file-max)";
   ::rlimit now{};
-  if (::getrlimit(RLIMIT_NOFILE, &now) != 0)
-    return {};
+  (void)::getrlimit(RLIMIT_NOFILE, &now); // fails for no reason that there can be here
   const auto own = static_cast<unsigned long long>(now.rlim_cur);
   const auto most = static_cast<unsigned long long>(now.rlim_max);
   const int size =

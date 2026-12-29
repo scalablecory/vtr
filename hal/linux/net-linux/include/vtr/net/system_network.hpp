@@ -74,9 +74,9 @@ public:
   // The first one raises the process's soft limit of descriptors to its hard limit, which
   // programs that it starts inherit (README, "Limits and frames").
   listener_type listen(const io::ipv6_endpoint& at) { return {ring_, has_ipv6_, at}; }
-  // Why an accept that failed with `why` got no connection, for a person: the limit that is
-  // reached and what raises it. In `room`, cut where that is short, or a fixed text; empty when
-  // this knows no more than `why` says.
+  // Why an accept that failed with no_descriptors or no_buffer_space got no connection, for a
+  // person: the limit that is reached and what raises it. In `room`, cut where that is short, or
+  // a fixed text.
   [[nodiscard]] static std::string_view why_full(io::error why, std::span<char> room) noexcept;
   // As uring::udp6_socket::bind. Throws besides: as listen.
   socket_type bind(const io::ipv6_endpoint& at) { return {ring_, has_ipv6_, at}; }

@@ -61,7 +61,7 @@ Usage guide unchanged: it is about programs on Linux and Windows.
   folder.
 - Fixed: "serving on" was told before the server listened for Ctrl-C, which then ended the
   program without its last lines when it came at once.
-- When no connection gets in for want of a descriptor or of memory, a line says so, with
-  the limit that is reached and what raises it where the network knows that.
+- When no connection gets in for want of a descriptor or of memory, a line says so on
+  Linux and Windows, with the limit that is reached and what raises it.
 - Known hazard (README): With `web::found_as` a name of the DNS needs `web::called`.
 - Known hazard (README): A handler that computes holds up everybody.

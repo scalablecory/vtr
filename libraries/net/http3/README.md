@@ -226,7 +226,10 @@ What each test checks is in `tests/README.md`.
   HEAD and a 304 whose handler wrote a body answered with their heads alone, the
   503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
   back-pressure and its timeout, resets, stop, a lossy link.
-- `http3_server_bounds_test` (12 cases, the same bench): a 503 the heap refuses releasing
+- `http3_server_alone_test` (6 cases, the same bench): each kind of answer, end and read
+  of a handler seen by its client at once with nothing else happening at the server.
+- `http3_server_bounds_test` (14 cases, the same bench): a request giving turns to its own
+  connection alone, a head the heap refuses, a 503 the heap refuses releasing
   its request, the stall deadline (reset at it, also for a response held in QUIC's
   buffer; never for a client that keeps taking), the idle deadline (a GOAWAY, then a
   close, for a connection kept alive by PINGs; never for a request still arriving or a

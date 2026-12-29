@@ -114,8 +114,7 @@ Packet sending:
 
 Server side:
 - **A. A sans-I/O `endpoint` over a fixed array of connection slots:** it routes datagrams
-  by destination connection ID (a linear search of the slots' IDs: fine for tens of
-  connections, a hash table when a composition needs thousands), creates a connection for
+  by destination connection ID (by a hash index: decision 0287), creates a connection for
   a valid client Initial (at least 1200 bytes, a first DCID of at least 8 bytes), answers
   unsupported versions with Version Negotiation, answers first Initials with Retry
   (address validation by token) when asked to or when free slots fall to
