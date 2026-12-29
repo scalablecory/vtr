@@ -12,6 +12,10 @@ ASP.NET Core, as "our primary suite to compare performance against other impleme
 and "to collect traces from for optimization". Their words are whole in
 `plan/phase-12r-benchmark-suite.md`. Every choice below is Claude's.
 
+The same day the owner added: "make sure the benchmark avoids eating up 100% system CPU
+while in deevelopment. i don't want the host system to lag out." Item 12 answers it; its
+numbers are Claude's.
+
 What was there: decision 0030's comparison of one small answer over HTTP/1.1, with `wrk`,
 on Linux, closed loop only. `wrk` speaks neither HTTP/2 nor HTTP/3 and has no set rate.
 
@@ -116,6 +120,16 @@ chosen, and transactions keep a connection to themselves.
   placement and load average; a page is made from it. Two files are compared by the
   medians of their runs. Where the ranges of the runs overlap the answer is "not told
   apart". A row that vtr loses is shown like one that it wins.
+- **12. A run has a budget, and the suite enforces it.** All programs of a run together,
+  on both sides of the border between Windows and WSL, get 4 processors without options,
+  and at most half of the machine's with `--full`; more only by an option that names the
+  number, which an agent uses after the owner's yes to that run. Memory and time are
+  bounded too, and whatever ends the tool ends all that it started. The means are a
+  systemd unit of the user in WSL and a job object on Windows, since the kernel then keeps
+  the limit when a program does not. Turned down: `nice` alone, which Windows does not see
+  from inside WSL; `taskset` alone, which a program can undo and which ends nothing; and a
+  note in the guide. The price: a page shows a server on few cores, at low priority, which
+  can make its slowest answers slower when the computer is in use. The page says both.
 
 ## Consequences
 
@@ -133,6 +147,10 @@ chosen, and transactions keep a connection to themselves.
 
 - The source, read 2026-12-28; the table in `plan/phase-12r-benchmark-suite.md` has what
   stands. Nothing was built or measured for this record.
+- Item 12, in WSL on 2026-12-28, by `systemd-run --user` without root: the unit had the
+  processor quota, the memory limit and no swap as asked; its program saw 2 processors; a
+  child in a session of its own was gone after the unit's end; a time limit of 2 s ended a
+  longer program. The limits were read back, not loaded. The job object is not tried.
 - crates.io and nuget.org, 2026-12-28: `axum` 0.8.9, `tokio-postgres` 0.7.19,
   `deadpool-postgres` 0.15.0, `memcache-async` 0.10.1, `argon2` 0.6.0, `quinn` 0.11.12,
   `h3` 0.0.9 (its number says how settled it is), `Npgsql` 11.0.0, `EnyimMemcachedCore`

@@ -28,6 +28,10 @@ The owner's request (2026-12-28), word for word:
 > The tool will become our primary suite to compare performance against other implementations.
 > The tool will become our primary suite to collect traces from for optimization.
 
+And later the same day, word for word:
+
+> make sure the benchmark avoids eating up 100% system CPU while in deevelopment. i don't want the host system to lag out.
+
 The rest of this file is Claude's reading, by an agent and the PC lead, but where the
 owner is named.
 
@@ -78,10 +82,10 @@ largest gap is every core, and it is different work on each:
 
 ## What is never claimed from one machine
 
-The tool, the database, memcached and the server share this PC's 16 cores.
+The tool, the database, memcached and the server share half of this PC's 16 cores.
 
 - **"Every core of the machine."** The server gets some cores and uses all of those. The
-  page says how many. Scaling is shown as 1, 2, 4 and 8 cores of one PC.
+  page says how many. Scaling is shown as 1, 2 and 4 cores of one PC.
 - **How fast a server is,** when the database or the tool was the limit. Such a row says
   so and is no comparison. It will happen: each call but one asks the database. So the
   server gets few cores, the others many, and `GET /me` needs memcached alone.
@@ -91,15 +95,62 @@ The tool, the database, memcached and the server share this PC's 16 cores.
   Hyper-V the database is across a virtual switch. Rows are compared within one system.
 - **"The fastest."** Three servers, one application, one PC, one day.
 
+## What a run may take of the computer
+
+The suite holds to this by itself, whatever its options say. A processor is one of the
+32 that Windows counts, two for each core.
+
+| | Processors, all programs together | Memory | Time |
+|---|---|---|---|
+| without options, and while developing | 4: server 2, tool 1, database and memcached 1 | 4 GiB | a few seconds a row |
+| a test in ctest | 2 | 1 GiB | under a minute |
+| `--full`, for a page | 16, half of the machine | 8 GiB | an end that is told before it starts |
+| `--processors N` above half | N | as `--full` | the same |
+
+- **All programs** are the server, the tool, PostgreSQL, memcached, the VM and a
+  profiler, on both sides of the border between Windows and WSL. A placement that comes to
+  more is refused before anything starts. One run at a time, by the measurement lock.
+- **Uncapped** is uncapped on the server's processors, never on the computer's. "Every
+  core" stays: vtr uses each core that it is given.
+- **Above half** needs the option with its number. An agent uses it only after the owner
+  has said yes to that run.
+- **In WSL** all of it runs in one systemd unit of the user, which bounds processor time,
+  memory without swap, and time, and needs no root. Tried on 2026-12-28 with small values:
+  the limits were set, and a child that had left its session ended with the unit.
+- **On Windows** a job object does the same: affinity, memory, and an end of everything in
+  it when its owner is gone. There a set is made of whole cores, so that others stay free.
+- **Priority** is low too: `nice` in WSL, below normal on Windows. In WSL it helps only
+  against other programs in WSL. To Windows, WSL is one virtual machine, whose processors
+  it moves over all cores; there the number is what protects the desktop, not `nice` and
+  not the choice of processors.
+- **What no limit holds:** the kernel's work for the network between Windows, WSL and the
+  VM. So in rows that cross that border the tool on Windows looks at the whole computer
+  each second, and ends the run when it is over 75 % busy for 5 seconds.
+- **Memory** is reckoned before the start: connections, PostgreSQL's processes and its
+  cache, and 19 MiB for each login at once. A run that cannot fit, or a computer with too
+  little free, is refused. A server that reaches the limit is reported as that, not as
+  slow.
+- **A stop:** Ctrl+C, a crash or `kill -9` of the tool, or a lost terminal ends all that
+  it started, the databases too. The Windows side ends itself when it has not heard from
+  the WSL side for 5 seconds. A VM is different: the installed runner takes no stop and
+  turns it off when its time is over. So the image turns itself off when nobody has asked
+  it anything for 10 seconds.
+- **Builds** of the servers use 2 jobs at low priority.
+
+Half of the processors is less than half of the comfort: Windows spreads 16 busy ones over
+all 16 cores. Whether the desktop stays smooth is not known until the owner has used it
+beside a `--full` run; the numbers above are lowered if it does not.
+
 ## How a run is placed on this PC
 
-- Linux rows: all in WSL, by `taskset`: the server on some cores, the tool on others, the
-  database and memcached on the rest. The sets are on the page.
+- Linux rows: all in WSL, by `taskset`: the server on some processors, the tool on others,
+  the database and memcached on more, half of the 32 at most. The sets are on the page.
 - Windows rows: the server and the tool on Windows, by their processes' affinity; the
-  database and memcached in WSL, since memcached has no Windows version of its own.
-- Hyper-V rows: the image in the VM, the tool on Windows. The VM has to reach the
-  database; Windows does not route between the VM and WSL, so a way in is made then, which
-  needs the owner (below).
+  database and memcached in WSL, since memcached has no Windows version of its own. Both
+  sides count towards the half.
+- Hyper-V rows: the image in the VM, whose processors count too, the tool on Windows. The
+  VM has to reach the database; Windows does not route between the VM and WSL, so a way in
+  is made then, which needs the owner (below).
 - The servers take turns, one short run each, round after round, so that a slow drift of
   the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
   measurement does.
@@ -111,22 +162,23 @@ The tool, the database, memcached and the server share this PC's 16 cores.
 ```text
 The shop, contract 1, `browse`            2027-01-05, AMD Ryzen 9 5950X, WSL2, load 0.3
 HTTP/1.1 + TLS, 128 connections, 1 request at once, 5 runs of 10 s each, by turns
-server on 4 cores (0-7), tool on 4 (8-15), PostgreSQL 16.16 and memcached on 8 (16-31)
+16 of 32 processors, 8 GiB, low priority: server 4 (0-3, 2 cores), tool 4 (4-7),
+PostgreSQL 16.16 and memcached 8 (8-15)
 
 UNCAPPED                requests/s   (runs)        P50      P90      P99      max   server  limit
-  vtr 022127b96            101,000   (99-103k)    1.1 ms   1.9 ms   4.0 ms   21 ms    99 %   server
-  Tokio, axum 0.8.9        100,000   (97-102k)    1.2 ms   2.0 ms   4.1 ms   19 ms    99 %   server
-  ASP.NET Core 10.0.16      99,000   (96-101k)    1.2 ms   2.1 ms   4.4 ms   33 ms    98 %   server
-  vtr and Tokio: not told apart
+  vtr 022127b96             51,000   (50-52k)     2.2 ms   3.8 ms   8.0 ms   21 ms    99 %   server
+  Tokio, axum 0.8.9         50,000   (49-51k)     2.3 ms   3.9 ms   8.1 ms   19 ms    99 %   server
+  ASP.NET Core 10.0.16      49,000   (48-51k)     2.4 ms   4.1 ms   8.6 ms   33 ms    98 %   server
+  vtr, Tokio and ASP.NET Core: not told apart
 
 AT 50 % OF THE CPU         rate    measured       P50      P90      P99      max
-  vtr                    50,000     50.4 %       0.4 ms   0.6 ms   1.2 ms    9 ms
+  vtr                    25,000     50.4 %       0.4 ms   0.6 ms   1.2 ms    9 ms
   ...
-AT ONE RATE, 45,000/s      ...
+AT ONE RATE, 23,000/s      ...
 
 wrong answers 0, errors 0, late by the tool's own fault 0.0 %
 PostgreSQL 61 %, memcached 12 %, tool 38 % busy
-This is one PC. It says nothing of a network, or of more than 4 cores.
+This is one PC. It says nothing of a network, or of more than 2 cores.
 ```
 
 ## Batches
@@ -156,6 +208,16 @@ contract. Tokio's is a second look at the same. Only then do vtr's own clients m
 In benchmarks/suite/load: a program in C++ over `net::network`, one thread and one network
 for each core. For the owner: point it at any server and read the table.
 
+- [ ] Before any load: the limits of "What a run may take of the computer" (0285 item 12),
+      in WSL and on Windows. Each has a test that fails without it, itself on 2
+      processors:
+  - [ ] a program that starts 32 busy threads, and one that changes its own affinity, get
+        no more processor time than their share; one that takes memory without end is
+        ended, and nothing swaps;
+  - [ ] a placement above the budget is refused, also when only both sides of the border
+        together are above it, and so is a second run beside the first;
+  - [ ] after Ctrl+C, `kill -9` of the tool, a closed terminal, and the end of the time,
+        no program that it started is left on either side.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.
@@ -217,8 +279,9 @@ for each core. For the owner: point it at any server and read the table.
 ### 5. Every core on Linux and Windows
 
 - [ ] The function beside `net::run`, and what is below it in the table above.
-- [ ] The page has 1, 2, 4 and 8 cores for each server, and how evenly vtr's cores were
-      busy: `SO_REUSEPORT` divides connections by a hash, not in equal parts.
+- [ ] The page has 1, 2 and 4 cores for each server (8 only in a run above half, which the
+      owner has allowed), and how evenly vtr's cores were busy: `SO_REUSEPORT` divides
+      connections by a hash, not in equal parts.
 
 ### 6. A profile in one command
 
@@ -242,7 +305,8 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 8. Hyper-V without an operating system
 
-- [ ] The shop as an image, on one core, against the database.
+- [ ] The shop as an image, on one core, against the database. It turns itself off when
+      nobody asks it anything for 10 seconds.
 - [ ] On every core with one channel, its core handing frames to their owners.
 - [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
       then on the real one. Kept only if the page shows that the one channel was the
