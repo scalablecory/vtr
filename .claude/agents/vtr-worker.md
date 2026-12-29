@@ -75,6 +75,8 @@ the lead's messages are lost with it. This file stays.
   and one that `--check-spec` reports stale, whose quote you update: the commit message
   says that it has not run. "Its tests green" below means the item's tests, not
   its mutation entries.
+- **Code that ends coroutines or gives leases back** has a mutation entry that swaps the
+  two steps (count down, destroy), beside those that leave one out.
 - **What runs with each item:** the kvm-x86_64 test list of each image the item changes
   (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a minute: the footprint
   and name-size budgets, the QEMU cases), so a budget an item breaks fails beside its
