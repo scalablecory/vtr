@@ -32,6 +32,12 @@ other side is a stranger to a client too.
 - For each header, method and value that a caller may give: who acts on it, we or the peer?
 - When two honest peers are asked and their answers differ or cross: which counts, and can
   the second throw away what the first gave?
+- For each thing that we refuse, end or delay, and for each repair that does so: which
+  honest peers do the same (a browser that cancels, a slow phone, a router that changes a
+  port)? A test for each, before a reader sees it, and a row for each setting that the
+  peer's own program can choose (an empty connection ID).
+- What does a second protocol for the same server do when each of its requests for memory
+  is refused in turn? The first one's sweep is its first test.
 - For each error: who reads it, and can they do what it says?
 - Is each number in the documents the bound of the whole, or of one step?
 - What does a program pay that asks once a second for an hour while one server is dead?

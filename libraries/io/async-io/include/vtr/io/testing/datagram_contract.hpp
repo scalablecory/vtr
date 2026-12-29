@@ -20,6 +20,7 @@
 // receive, once, and the socket goes on.
 #pragma once
 
+#include <array>
 #include <cstring>
 #include <iterator>
 #include <string_view>
@@ -27,6 +28,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/testing/report.hpp>
+#include <vtr/io/waiting.hpp>
 
 namespace vtr::io::testing {
 
@@ -204,13 +206,63 @@ vtr::task<void> icmp_error_is_value(F& fixture, report& rep) {
   co_return;
 }
 
+// receive_waiting (waiting.hpp) hands out what has come, in its order and with its source, and
+// no more; then receive_from goes on. Only for a socket that has it.
+template <class F>
+vtr::task<void> waiting_at_once(F& fixture, report& rep) {
+  if constexpr (waiting_datagram_socket<typename F::socket_type>) {
+    using endpoint_type = typename F::socket_type::endpoint_type;
+    constexpr std::size_t count = 20, room = 100, places = 17;
+    auto [a, b] = co_await fixture.open_pair();
+    for (std::size_t i = 1; i <= count + 1; ++i) { // the last is longer than its room
+      auto out = fixture.buffer();
+      const std::uint32_t size = i <= count ? static_cast<std::uint32_t>(i) : room + 1;
+      for (std::byte& octet : out.append(size))
+        octet = static_cast<std::byte>(i);
+      auto sent = co_await a.send_to(std::move(out), b.local_endpoint());
+      VTR_CONTRACT(rep, sent.status.has_value());
+    }
+    auto word = fixture.buffer(); // what was sent before it has come when this has
+    word.append(1);
+    auto told = co_await b.send_to(std::move(word), a.local_endpoint());
+    VTR_CONTRACT(rep, told.status.has_value());
+    auto heard = co_await a.receive_from(fixture.buffer());
+    VTR_CONTRACT(rep, heard.status.has_value());
+
+    std::array<std::array<std::byte, room>, places> rooms{};
+    std::array<waiting_datagram<endpoint_type>, places> into{};
+    for (std::size_t i = 0; i < places; ++i)
+      into[i].room = rooms[i];
+    std::size_t next = 1;
+    for (const std::size_t expected : {places, count + 1 - places, std::size_t{0}}) {
+      VTR_CONTRACT(rep, b.receive_waiting(into) == expected);
+      for (std::size_t i = 0; i < expected; ++i, ++next) {
+        const bool longer = next == count + 1;
+        VTR_CONTRACT(rep, into[i].size == (longer ? room : next));
+        VTR_CONTRACT(rep, into[i].truncated == longer);
+        VTR_CONTRACT(rep, into[i].source == a.local_endpoint());
+        VTR_CONTRACT(rep, into[i].room[into[i].size - 1] == static_cast<std::byte>(next));
+      }
+    }
+    auto more = fixture.buffer();
+    more.append(3);
+    auto sent = co_await a.send_to(std::move(more), b.local_endpoint());
+    VTR_CONTRACT(rep, sent.status.has_value());
+    auto got = co_await b.receive_from(fixture.buffer());
+    VTR_CONTRACT(rep, got.status && got.status->size == 3);
+    b.close();
+    VTR_CONTRACT(rep, b.receive_waiting(into) == 0);
+  }
+  co_return;
+}
+
 } // namespace datagram_cases
 
 // The cases by name, for a test file that gives each its own test case
 // (run_datagram_case) or runs them all in order (run_datagram_contract).
 inline constexpr const char* datagram_case_names[] = {
-    "roundtrip",   "boundaries",           "truncation",         "cancel_receive",
-    "bind_in_use", "closed_socket_throws", "icmp_error_is_value"};
+    "roundtrip",   "boundaries",           "truncation",          "cancel_receive",
+    "bind_in_use", "closed_socket_throws", "icmp_error_is_value", "waiting_at_once"};
 
 template <class F>
 report run_datagram_case(F& f, std::string_view name) {
@@ -227,6 +279,7 @@ report run_datagram_case(F& f, std::string_view name) {
       {"bind_in_use", &bind_in_use<F>},
       {"closed_socket_throws", &closed_socket_throws<F>},
       {"icmp_error_is_value", &icmp_error_is_value<F>},
+      {"waiting_at_once", &waiting_at_once<F>},
   };
   static_assert(std::size(cases) == std::size(datagram_case_names));
   report r;

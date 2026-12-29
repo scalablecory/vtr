@@ -38,6 +38,7 @@ enum class seen : std::uint8_t {
   into_free,         // a client gets a place that is free,
   into_closing,      // ... a closing connection's,
   into_unvalidated,  // ... or an unvalidated handshake's
+  put_off,           // no answer, while those handshakes are young
   refused,           // no place at all
   tls_refused,       // the TLS factory gives no session
   dropped,           // a late packet of a handshake that is over
@@ -73,7 +74,7 @@ public:
       slots_[i] = &servers_[i].conn;
     endpoint_config ec{.connection = settings(server_key_), .tls = {this, &world::session}};
     ec.retry_reserve = t.seed() % 3;
-    plain_ = {slots_, closed_, ec.retry_reserve};
+    plain_ = {slots_, closed_, ec.retry_reserve, since_};
     ep_.emplace(ec, std::span<connection* const>(slots_), closed_);
   }
 
@@ -152,6 +153,9 @@ private:
       pass(end - now_ - time::nanoseconds(static_cast<std::int64_t>(dice_.below(2))));
     } else if (dice_.chance(0.02)) {
       pass(time::seconds(static_cast<std::int64_t>(1 + dice_.below(40))));
+    } else if (dice_.chance(0.1)) { // about as long as an unproven handshake keeps its place
+      pass(endpoint::unproven_for + time::milliseconds(static_cast<std::int64_t>(dice_.below(5))) -
+           time::milliseconds(2));
     } else {
       pass(time::milliseconds(static_cast<std::int64_t>(1 + dice_.below(20))));
     }
@@ -340,8 +344,9 @@ private:
     d[0] = std::byte{0x41};
     std::copy(id.bytes().begin(), id.bytes().end(), d.begin() + 1);
     tally_(what);
-    hand(std::move(d), address(dice_.below(clients), static_cast<unsigned>(dice_.below(2))),
-         nullptr);
+    const std::size_t client = dice_.below(clients); // in an order that each compiler keeps
+    const auto port = static_cast<unsigned>(dice_.below(2));
+    hand(std::move(d), address(client, port), nullptr);
   }
 
   // Gives the endpoint a datagram and compares what it does with what the model says.
@@ -397,6 +402,10 @@ private:
       t_.must(got.conn == nullptr && got.reply != 0, "who gets no place is told");
       tally_(tls_refuses_ ? seen::tls_refused : seen::refused);
       break;
+    case kind::put_off:
+      t_.must(got.conn == nullptr && got.reply == 0, "who is to come again gets no answer");
+      tally_(seen::put_off);
+      break;
     case kind::unknown:
       t_.must(got.conn == nullptr && got.reply < sent.size(),
               "nobody gets a datagram with nobody's ID");
@@ -422,6 +431,9 @@ private:
     header h;
     t_.must(parse_header(d, id_size, h) == header_status::ok && in.owns_cid(h.dcid),
             "a new connection has the ID that its client chose");
+    for (std::size_t j = 0; j < places; ++j)
+      if (slots_[j] == &in)
+        since_[j] = now_;
     t_.must(in.peer_address() == from, "a new connection knows its client's address");
     tally_(want.from == expectation::place::free      ? seen::into_free
            : want.from == expectation::place::closing ? seen::into_closing
@@ -456,6 +468,7 @@ private:
   std::array<side, clients> clients_;
   std::array<unsigned, (clients + 1) / 2> mapping_{};
   std::array<connection*, places> slots_{};
+  std::array<time::instant, places> since_{}; // when each was let in
   std::array<closed_connection, records> closed_{};
   plain_endpoint plain_;
   std::optional<endpoint> ep_;
@@ -472,7 +485,10 @@ TEST_CASE("quic endpoint: clients come, move, close and vanish, and each datagra
           "walk over all connections would send it") {
   tally all;
   const auto run = [&all](sim::trial& t) { std::make_unique<world>(t, all)->live(1500); };
-  CHECK(sim::search(10, run)); // 40 take over half a minute where the code is not optimized
-  for (const std::uint64_t times : all.of)
-    CHECK(times >= 5); // of each `seen`, in its order
+  CHECK(sim::search(16, run)); // 40 take over half a minute where the code is not optimized
+  std::string rare;            // the numbers of the `seen` that came fewer than five times
+  for (std::size_t i = 0; i < all.of.size(); ++i)
+    if (all.of[i] < 5)
+      rare += std::to_string(i) + ": " + std::to_string(all.of[i]) + " ";
+  CHECK_EQ(rare, "");
 }

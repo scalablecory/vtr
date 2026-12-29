@@ -18,6 +18,8 @@ vtr_test(NAME http3_server_test SOURCES tests/http3_server_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_bounds_test SOURCES tests/http3_server_bounds_test.cpp
   DEPS http3 executor simulation random)
+vtr_test(NAME http3_refused_frame_test SOURCES tests/http3_refused_frame_test.cpp
+  DEPS http3 executor simulation random REFUSES_NTH)
 vtr_test(NAME http3_server_sessions_test SOURCES tests/http3_server_sessions_test.cpp
   DEPS http3 executor simulation random)
 vtr_test(NAME http3_server_many_test SOURCES tests/http3_server_many_test.cpp

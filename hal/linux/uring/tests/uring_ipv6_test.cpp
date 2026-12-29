@@ -264,6 +264,9 @@ TEST_CASE("uring-ipv6: UDP datagram contract: a port unreachable is a value on t
           "receive, once") {
   CHECK(udp6_case(family::v6, "icmp_error_is_value"));
 }
+TEST_CASE("uring-ipv6: UDP datagram contract: what waits is handed out at once, in its order") {
+  CHECK(udp6_case(family::v6, "waiting_at_once"));
+}
 TEST_CASE("uring-ipv6: UDP over IPv4 through dual-stack sockets passes the datagram contract") {
   datagram6_fixture fixture(family::mapped);
   auto r = io::testing::run_datagram_contract(fixture);

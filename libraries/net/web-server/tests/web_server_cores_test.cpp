@@ -1,6 +1,7 @@
 // web::serve on every core of a made-up machine (vtr/net/testing/made_up_cores.hpp): to its clients
 // and to the person at the console it is one server. With real threads:
 // web_server_threads_test.cpp.
+#include "http2_caller.hpp"
 #include "secure_caller.hpp"
 #include <algorithm>
 #include <array>
@@ -16,6 +17,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/cores_error.hpp>
 #include <vtr/web/found_as.hpp>
+#include <vtr/web/h2.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/password.hpp>
 #include <vtr/web/testing/caller.hpp>
@@ -398,6 +400,97 @@ TEST_CASE("web server cores: a stranger takes no place of limits::requests") {
       nothing_more, web::password{}, web::limits{.requests = 1});
   CHECK_EQ(count(at.got, "403 "), 3);
   CHECK_EQ(count(at.got, "200 OK"), 1);
+}
+
+namespace {
+
+// What came over HTTP/2, for each connection.
+std::vector<std::vector<answer>> over_http2;
+
+task<void> ask_over_one(world& on, std::vector<wanted> all) {
+  clear_http2_caller one(on.net);
+  co_await one.connect();
+  over_http2.push_back(co_await one.ask(std::move(all)));
+  co_await one.close();
+}
+task<void> ask_over_three(world& on, const wanted& what, std::size_t times_each) {
+  co_await exec::with_scope([&](exec::open_scope& all) {
+    for (int i = 0; i < 3; ++i)
+      all.start(ask_over_one(on, times(times_each, what)));
+  });
+}
+std::size_t with_status(std::uint16_t status) {
+  std::size_t count = 0;
+  for (const auto& one : over_http2)
+    count += lamp_house::with_status(one, status);
+  return count;
+}
+std::vector<wanted> right_and_wrong(const std::string& password) {
+  return {{"/which", "GET", "localhost", password},
+          {"/which", "GET", "localhost", "aaaa-aaaa-aaaa"},
+          {"/which"}};
+}
+
+} // namespace
+
+TEST_CASE("web server cores: a connection of HTTP/2 has all its answers from one core") {
+  over_http2.clear();
+  world at;
+  play_on(
+      3, at,
+      [](world& on) -> task<void> {
+        co_await ask_over_three(on, {"/which"}, 5);
+        on.stop();
+      },
+      nothing_more, web::h2{});
+  REQUIRE(over_http2.size() == 3u);
+  std::string cores;
+  for (const auto& one : over_http2) {
+    REQUIRE(one.size() == 5u);
+    cores += one[0].text;
+    for (const answer& it : one) {
+      CHECK_EQ(it.status, 200);
+      CHECK_EQ(it.text, one[0].text);
+    }
+  }
+  std::ranges::sort(cores);
+  CHECK_EQ(cores, "012");
+}
+
+TEST_CASE("web server cores: limits::requests counts those of HTTP/2 on all cores too") {
+  over_http2.clear();
+  world at;
+  play_on(
+      3, at,
+      [](world& on) -> task<void> {
+        co_await ask_over_three(on, {"/slow"}, 5);
+        co_await ask_over_one(on, times(7, {"/slow"})); // the places are free again
+        on.stop();
+      },
+      nothing_more, web::h2{}, web::limits{.requests = 7});
+  REQUIRE(over_http2.size() == 4u);
+  CHECK_EQ(lamp_house::with_status(over_http2[3], 200), 7u);
+  CHECK_EQ(with_status(200), 14u);
+  CHECK_EQ(with_status(503), 8u);
+}
+
+TEST_CASE("web server cores: over HTTP/2 too one password is good on all, and wrong ones get one "
+          "line") {
+  over_http2.clear();
+  world at;
+  play_on(
+      3, at,
+      [](world& on) -> task<void> {
+        (void)co_await on.sleep(100_ms);
+        const std::string right = on.lines("the password is ").at(0).substr(16, 14);
+        for (int i = 0; i < 3; ++i)
+          co_await ask_over_one(on, right_and_wrong(right));
+        on.stop();
+      },
+      nothing_more, web::h2{}, web::password{});
+  CHECK_EQ(with_status(200), 3u);
+  CHECK_EQ(with_status(403), 6u);
+  CHECK_EQ(at.lines("wrong password").size(), 2u); // the first, and at the end the rest
 }
 
 namespace {

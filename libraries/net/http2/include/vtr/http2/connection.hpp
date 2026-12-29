@@ -61,6 +61,8 @@ namespace vtr::http2 {
 
 enum class role : std::uint8_t { server, client };
 
+inline constexpr std::uint32_t no_limit = ~std::uint32_t{0}; // config's max_concurrent_streams
+
 struct config {
   role side = role::server;
   // Advertised in our SETTINGS and enforced.
@@ -69,6 +71,9 @@ struct config {
   std::uint32_t initial_window_size = default_window;
   std::uint32_t max_frame_size = min_max_frame_size;
   std::uint32_t max_header_list_size = 16384; // also the decode buffer's field bytes
+  // Streams open at once. With `no_limit` the storage's places are the limit, and it is
+  // announced; so it is when it has fewer places than this. A client's own streams count too.
+  std::uint32_t max_concurrent_streams = no_limit;
   // The connection-level receive window, opened with a WINDOW_UPDATE at the start.
   std::uint32_t connection_window = 1u << 20;
   // Abuse limits (decision 0048).
@@ -82,15 +87,16 @@ struct config {
 
   // Refuses settings outside RFC 9113 6.5.2's ranges (an initial window over 2^31 - 1, a
   // frame size outside 2^14 to 2^24 - 1), a connection window under the initial 65,535 or
-  // over 2^31 - 1, a header list size of 0, and a budget of 0 for control frames, PINGs or
-  // SETTINGS acknowledgements (the first would end any connection). A connection built
+  // over 2^31 - 1, a header list size of 0, no streams, and a budget of 0 for control frames,
+  // PINGs or SETTINGS acknowledgements (the first would end any connection). A connection built
   // with an invalid config starts failed (counted in connection_errors) and writes nothing,
   // not even its SETTINGS.
   [[nodiscard]] constexpr bool valid() const noexcept {
     return initial_window_size <= max_window && max_frame_size >= min_max_frame_size &&
            max_frame_size <= max_max_frame_size && connection_window >= default_window &&
            connection_window <= max_window && max_header_list_size > 0 &&
-           control_frame_budget > 0 && max_pending_pings > 0 && max_pending_settings_acks > 0;
+           max_concurrent_streams > 0 && control_frame_budget > 0 && max_pending_pings > 0 &&
+           max_pending_settings_acks > 0;
   }
 };
 
@@ -145,7 +151,7 @@ struct reset_record {
 // The connection's storage, as spans (connection_storage below provides them). The
 // decoder's dynamic table is not here: it grows from `memory` (below) as the peer fills it.
 struct storage_view {
-  std::span<stream_slot> streams; // its size is SETTINGS_MAX_CONCURRENT_STREAMS
+  std::span<stream_slot> streams; // a place for each open stream: at most so many are open
   std::span<char> encoder_table;  // empty: our encoder uses no dynamic table
   std::span<hpack::dynamic_table::slot> encoder_slots;
   std::span<std::byte> block;    // one field block's fragments
@@ -200,9 +206,11 @@ struct event {
   std::span<const http::field> fields;
   std::string_view method, scheme, authority, path;
   std::uint16_t status = 0;
-  bool trailers = false;  // a trailer section
-  bool interim = false;   // client: a 1xx response
-  bool too_large = false; // over max_header_list_size: no fields (a server answers 431)
+  bool trailers = false; // a trailer section
+  bool interim = false;  // client: a 1xx response
+  // Over max_header_list_size: no fields, and of the pseudo fields the method alone, unchecked,
+  // when it came before the limit (a server answers 431).
+  bool too_large = false;
 };
 
 struct receive_result {
@@ -211,6 +219,8 @@ struct receive_result {
   // receive() stopped before a frame with answers owed at their bound (ev is none): write
   // them, then call it again (the header comment, "Owed answers and reading").
   bool control_due = false;
+  // receive() stopped before a HEADERS that opens a stream (ev is none): hold_new_streams.
+  bool stream_held = false;
 };
 
 enum class send_error : std::uint8_t {
@@ -253,6 +263,9 @@ public:
   // frame longer than it is taken in pieces (the header comment, "Input"). Without it a
   // frame is taken only whole.
   receive_result receive(std::span<const std::byte> in, bool in_full = false) noexcept;
+  // While `hold`, receive() stops before each HEADERS that opens a stream, and so before all
+  // that comes after it: for a server that has no room for a request yet, and will soon.
+  void hold_new_streams(bool hold) noexcept { hold_new_streams_ = hold; }
   // Returns `n` received DATA bytes of `stream` to the flow-control windows (WINDOW_UPDATE
   // when half of a window is used). Call once the bytes have been handled.
   void consume(std::uint32_t stream, std::size_t n) noexcept;
@@ -303,10 +316,21 @@ public:
   // --- state ----------------------------------------------------------------------------
   [[nodiscard]] bool failed() const noexcept { return failed_; }
   [[nodiscard]] bool going_away() const noexcept { return goaway_sent_ || failed_; }
+  // What receive() has taken ends inside something that is to come in one go: the peer's
+  // preface with its SETTINGS (from the start on), a field block whose CONTINUATION is still
+  // due, or a frame in pieces that is not DATA. A caller bounds how long that lasts.
+  [[nodiscard]] bool amid_head() const noexcept {
+    return !settings_received_ || in_block_ ||
+           (piece_.kind != piece_kind::none && piece_.kind != piece_kind::data);
+  }
   // shutdown() was called: from the first of a server's two GOAWAY frames.
   [[nodiscard]] bool shutting_down() const noexcept { return goaway_first_ || going_away(); }
   [[nodiscard]] bool peer_going_away() const noexcept { return peer_goaway_; }
   [[nodiscard]] std::uint32_t active_streams() const noexcept;
+  // The most streams the peer may have open at once: what our SETTINGS announce.
+  [[nodiscard]] std::uint32_t stream_limit() const noexcept {
+    return static_cast<std::uint32_t>(st_.streams.size());
+  }
   [[nodiscard]] const stream_slot* find(std::uint32_t stream) const noexcept;
   [[nodiscard]] std::int64_t send_window(std::uint32_t stream) const noexcept;
   [[nodiscard]] std::int64_t connection_send_window() const noexcept { return conn_send_; }
@@ -455,6 +479,7 @@ private:
   // receive() stopped for owed answers and the caller has not written since: the next
   // receive() takes the frame (control_due).
   bool held_ = false;
+  bool hold_new_streams_ = false; // the caller's (hold_new_streams)
   bool goaway_owed_ = false;
   error_code goaway_code_ = error_code::no_error;
   // A server's graceful shutdown (RFC 9113 6.8): the first GOAWAY (2^31-1, NO_ERROR) is

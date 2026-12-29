@@ -47,11 +47,11 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_hand
   // request and the response stay in this frame until the connection has answered.
   try {
     const http::request rq(*c.head, body, nullptr, c.arena, handler_stop.token(), &c.taken);
-    co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);
+    co_await http::detail::call_handler(self.handler_of(c), rq, rs, *self.s_);
   } catch (const std::exception& e) {
-    self.handler_failed(failed_head(c), &e, rs, rb);
+    self.handler_failed(c, &e, rs, rb);
   } catch (...) {
-    self.handler_failed(failed_head(c), nullptr, rs, rb);
+    self.handler_failed(c, nullptr, rs, rb);
   }
   co_await end_of_run{&self, &c};
 }
@@ -75,6 +75,45 @@ void server_connection<Stream, Timers, Handler, Storage>::wake() noexcept {
   // request_cancel (io/concepts.hpp), so a task calling this is not destroyed under it.
   if (wake_.reading != nullptr)
     wake_.reading->request_cancel();
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::hold_for_room() noexcept {
+  std::uint32_t held = 0;
+  bool outlived = false, unwaited = false;
+  time::instant last{};
+  for (const auto& c : ctx_) {
+    held += c.id != 0 ? 1 : 0;
+    if (!c.run.orphaned && !c.sent)
+      continue;
+    outlived = true;
+    unwaited |= c.run.room_until == time::instant{};
+    last = std::max(last, c.run.room_until);
+  }
+  bool hold = false;
+  if (held < c_->stream_limit())
+    wake_.outlived = outlived;
+  else // After the stop every new stream is refused.
+    hold = !c_->shutting_down() && (unwaited || t_->now() < last);
+  c_->hold_new_streams(hold);
+  return hold;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::wait_room() {
+  const time::instant until = t_->now() + room_wait;
+  time::instant last{};
+  for (auto& c : ctx_) {
+    if (!c.run.orphaned && !c.sent)
+      continue;
+    if (c.run.room_until == time::instant{})
+      c.run.room_until = until;
+    last = std::max(last, c.run.room_until);
+  }
+  io::cancel_source src;
+  wake_.reading = &src; // a handler's end (wake) ends the wait
+  co_await io::pause_until(*t_, last, src.token());
+  wake_.reading = nullptr;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -132,6 +171,13 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexcept {
   for (auto& c : ctx_)
     if (c.run.task && !c.run.ended)
+      c.run.stop->request_cancel();
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::stop_streams() noexcept {
+  for (auto& c : ctx_)
+    if (c.run.task && !c.run.ended && streams_out(c))
       c.run.stop->request_cancel();
 }
 

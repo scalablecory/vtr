@@ -29,6 +29,7 @@ struct expectation {
     bad_token, // nothing: its token is not good
     accepted,  // a new connection in the slot of one of `any_of`
     refused,   // CONNECTION_REFUSED
+    put_off,   // nothing: handshakes that nobody proved hold the slots, all of them young
   };
   kind what = kind::dropped;
   // Where a new connection's slot comes from.
@@ -42,6 +43,7 @@ struct plain_endpoint {
   std::span<connection* const> slots;
   std::span<const closed_connection> records;
   std::size_t retry_reserve = 0;
+  std::span<const instant> since{}; // when the connection of each slot was let in
 
   // The connection that `id` names, or null.
   const connection* owner(std::span<const std::byte> id) const {
@@ -102,7 +104,18 @@ struct plain_endpoint {
         return {kind::bad_token};
       validated = true;
     }
-    expectation out{.what = tls_refuses ? kind::refused : kind::accepted};
+    const auto unproven = [&](instant latest) {
+      std::vector<const connection*> found;
+      for (std::size_t i = 0; i < slots.size(); ++i)
+        if (slots[i]->state() == conn_state::handshaking && !slots[i]->address_validated() &&
+            since[i] <= latest)
+          found.push_back(slots[i]);
+      return found;
+    };
+    auto old = unproven(now - endpoint::unproven_for);
+    // Who has proven its address and finds only young ones is to come again.
+    const bool later = validated && old.empty() && !unproven(now).empty();
+    expectation out{.what = !tls_refuses ? kind::accepted : later ? kind::put_off : kind::refused};
     if (!free.empty()) {
       out.any_of = std::move(free);
       return out;
@@ -116,15 +129,12 @@ struct plain_endpoint {
       out.any_of = std::move(closing);
       return out;
     }
-    auto unvalidated = those([](const connection* c) {
-      return c->state() == conn_state::handshaking && !c->address_validated();
-    });
-    if (validated && !unvalidated.empty()) {
+    if (validated && !old.empty()) {
       out.from = expectation::place::unvalidated;
-      out.any_of = std::move(unvalidated);
+      out.any_of = std::move(old);
       return out;
     }
-    return {kind::refused};
+    return {later ? kind::put_off : kind::refused};
   }
 
   // RFC 9000 10.2.1: the 1st, 2nd, 4th, ... datagram is answered, to the peer's address alone, and

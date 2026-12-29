@@ -60,6 +60,8 @@ if(TARGET quic_tls_test)
 endif()
 vtr_test(NAME quic_adapter_test SOURCES tests/adapter_test.cpp DEPS quic executor simulation
   TIMEOUT 600)
+# What the driver keeps of what came while it worked.
+vtr_test(NAME quic_backlog_test SOURCES tests/quic_backlog_test.cpp DEPS quic)
 # Which connection of many the driver runs, and when, on the simulator.
 vtr_test(NAME quic_turns_test SOURCES tests/quic_turns_test.cpp DEPS quic executor simulation)
 if(TARGET quic_adapter_test) # the TLS examples' credentials, for the real handshake

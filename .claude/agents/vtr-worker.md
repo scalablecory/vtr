@@ -416,7 +416,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route,
-  what reads a stranger's bytes, when a connection or stream is ended, a client too) ask
+  what reads a stranger's bytes, when a connection or stream is ended, a client too, a
+  program that chooses or judges, whose list of ways to choose wrongly comes first) ask
   the lead for a fresh reader when the first tests are green, before mutants, documents
   and gates, and wait for the answer before the mutation run: a mutant shows that a line
   is tested, never that a case is missing or that the test promises the wrong thing. A
@@ -694,7 +695,7 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`.claude/rules/plan.md`), unless the brief reserves it for the lead.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
-  add one.
+  add one. Sizes and symbol names go in with the last commit that changes code.
 - The first time you cite a decision record in a new place, extend its Governs line in
   the same commit. A record starts as `proposed`, or as `auto-accepted` where
   `plan/rules.md` item 6 says so. Number it as the brief reserves,

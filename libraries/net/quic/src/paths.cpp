@@ -90,6 +90,18 @@ void connection::challenge(std::size_t p, instant now) noexcept {
   pa.challenge_next = now + pa.challenge_wait;
 }
 
+void connection::challenge_again(path& pa, instant now) noexcept {
+  if (pa.challenge_pending)
+    return;
+  const instant sent = pa.challenge_next - pa.challenge_wait;
+  if (now - sent < (now - pa.challenge_began) / 4) {
+    --pa.challenged; // in the last one's place, so that older ones can still be answered
+    (void)owe_challenge(pa);
+  } else if (owe_challenge(pa)) {
+    pa.challenge_next = now + pa.challenge_wait;
+  }
+}
+
 void connection::on_path_response(const frame& f, instant now) noexcept {
   for (std::size_t i = 0; i < paths_.size(); ++i) {
     auto& pa = paths_[i];
@@ -209,7 +221,9 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
   // The path's connection ID was chosen when it appeared (choose_path_cid, 9.5). Back on a
   // path that was validated there is no second validation (9.3 permits it), but one that goes
   // on since the path was left is not over: else copies from there would renew it for ever.
-  if (!paths_[p].verified)
+  if (!paths_[p].verified && paths_[p].challenge_outstanding)
+    challenge_again(paths_[p], now);
+  else if (!paths_[p].verified)
     start_validation(p, now);
   if (paths_[old].doubtful)
     retire_unused_ids();

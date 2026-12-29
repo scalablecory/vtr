@@ -82,7 +82,7 @@ serving::serving(const web::limits& most, const web::times& waits, alloc::arena_
   config.write_timeout = waits.sending;
 }
 
-visit::visit(serving& of) noexcept : hard(of.cut.token()), all(&of) {
+visit::visit(serving& of) noexcept : asking(of), hard(of.cut.token()) {
   ++all->connections;
   all->ending.token().register_callback(*this, &ends);
 }
@@ -91,8 +91,13 @@ visit::~visit() {
   if (--all->connections == 0 && all->ending.requested())
     all->gone.request_cancel();
 }
+void visit::streams() noexcept {
+  asking::streams();
+  if (all->ending.requested())
+    hard.source().request_cancel();
+}
 
-const refusal* visit::refuses(const http::request_head& head) const noexcept {
+const refusal* asking::refuses(const http::request_head& head) const noexcept {
   // A page of any website can have its own name point to this machine, and then reads what is
   // served here as its own (DNS rebinding). It cannot do so with an address or `localhost`. One
   // for everybody can tell such a name from its own only when it has one, by web::found_as.
@@ -113,7 +118,7 @@ const refusal* visit::refuses(const http::request_head& head) const noexcept {
     return &from_another_site;
   return all->running < all->most_requests ? nullptr : &too_many;
 }
-const refusal* visit::admit(const http::request_head& head) noexcept {
+const refusal* asking::admit(const http::request_head& head) noexcept {
   const refusal* const no = refuses(head);
   if (no == nullptr) {
     begins(); // it may have come whole with the one before, and then nothing was read for it
@@ -122,17 +127,15 @@ const refusal* visit::admit(const http::request_head& head) noexcept {
   }
   return no;
 }
-void visit::streams() noexcept {
+void asking::streams() noexcept {
   streams_ = true;
   ++all->streaming;
-  if (all->ending.requested())
-    hard.source().request_cancel();
 }
-void visit::begins() noexcept {
+void asking::begins() noexcept {
   all->begun += asked ? 0 : 1;
   asked = true;
 }
-void visit::answered() noexcept {
+void asking::answered() noexcept {
   all->begun -= asked ? 1 : 0;
   if (streams_)
     --all->streaming;

@@ -385,36 +385,43 @@ TEST_CASE("quic paths: an address that the client only passed through does not h
 
 TEST_CASE("quic paths: back on an address that was validated, an answer that never comes ends "
           "nothing (9.3)") {
-  established<> e;
-  auto& h = e.h;
-  path_log log(e);
-  log.dark = addr(9, 40000);
-  auto inner = h.tap;
-  h.tap = [&](dir d, std::vector<std::byte>& b) { // every PATH_CHALLENGE is lost
-    return inner(d, b) && !(d == dir::to_client && log.all.back().challenge);
-  };
-  there_and_back(h, *log.dark);
-  (void)h.run_until([] { return false; }, time::seconds(8));
-  bool challenged = false;
-  for (const auto& x : log.all)
-    challenged |= x.challenge && x.to == h.client_addr[0];
-  CHECK(challenged);
-  CHECK_EQ(h.server.statistics().path_failures, 2u); // the address it passed through, and this
-  CHECK(h.server.state() == conn_state::established);
-  CHECK(moved_to(h, h.client_addr[0]));
-  // Once the client leaves, this one is given up: nothing more is sent there.
-  const auto own = h.client_addr[0];
-  h.tap = inner;
-  log.all.clear();
-  h.client_addr[0] = addr(1, 41000);
-  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
-  REQUIRE(h.run_until([&] { return moved_to(h, h.client_addr[0]); }, time::seconds(3)));
-  REQUIRE(h.settle(time::seconds(4)));
-  std::size_t there = 0;
-  for (const auto& x : log.all)
-    there += x.to == own;
-  CHECK_EQ(there, 0u);
-  CHECK(h.server.state() == conn_state::established);
+  for (const bool hears : {false, true}) { // all that goes there is lost, or the challenges
+    established<> pair;
+    auto& net = pair.h;
+    path_log log(pair);
+    log.dark = addr(9, 40000);
+    const auto own = net.client_addr[0];
+    auto inner = net.tap;
+    net.tap = [&](dir d, std::vector<std::byte>& b) {
+      return inner(d, b) && !(d == dir::to_client && (log.all.back().challenge || !hears));
+    };
+    there_and_back(net, *log.dark);
+    pause(net, time::seconds(8));
+    bool challenged = false;
+    for (const auto& x : log.all)
+      challenged |= x.challenge && x.to == own;
+    CHECK(challenged);
+    CHECK_EQ(net.server.statistics().path_failures, 2u); // the address it passed through, and this
+    CHECK(net.server.state() == conn_state::established);
+    CHECK(moved_to(net, own));
+    REQUIRE(net.server.write(0, hex("06"), io::write_option::flush).has_value());
+    REQUIRE(net.settle(time::milliseconds(200)));
+    // Once the client seems to leave, the address is given up and nothing more is sent there,
+    // but not when somebody heard and answered since: then it is the way back (9.3.2).
+    net.tap = inner;
+    log.dark = addr(1, 41000);
+    const auto copy = next_packet(pair);
+    net.tap = [&](dir d, std::vector<std::byte>& b) { return inner(d, b) && d == dir::to_client; };
+    log.all.clear();
+    inject_from(net, *log.dark, copy);
+    CHECK(moved_to(net, *log.dark));
+    REQUIRE(net.settle(time::milliseconds(200)));
+    std::size_t there = 0;
+    for (const auto& x : log.all)
+      there += x.way == dir::to_client && x.to == own;
+    CHECK_EQ(there != 0, hears);
+    CHECK(net.server.state() == conn_state::established);
+  }
 }
 
 TEST_CASE("quic paths: copies that keep coming from an address where nobody is any more do not "
@@ -447,6 +454,120 @@ TEST_CASE("quic paths: copies that keep coming from an address where nobody is a
     CHECK(there < 300'000u);
     CHECK(copies >= 100u);
   }
+}
+
+TEST_CASE(
+    "quic paths: a copy from a new host each round trip draws a PATH_CHALLENGE there, not the "
+    "data of a download (9.3.3)") {
+  for (const int trip : {20, 100}) {
+    established<> pair({.link = {.latency = time::milliseconds(trip / 2)}});
+    auto& net = pair.h;
+    path_log log(pair);
+    const auto other = addr(66, 6000);
+    log.dark = other;
+    pause(net, time::milliseconds(1500));
+    auto inner = net.tap;
+    std::size_t copies = 0;
+    instant next = net.now;
+    net.tap = [&](dir d, std::vector<std::byte>& b) {
+      const bool goes = inner(d, b);
+      if (d == dir::to_server && net.now >= next) { // the copy is there first
+        next = net.now + time::milliseconds(trip);
+        ++copies;
+        inject_from(net, other, b);
+      }
+      return goes;
+    };
+    log.all.clear();
+    transfer down{net.server, net.client, 0, pattern(300'000, 5)};
+    CHECK(net.run_until([&] { return down.pump(); }, time::seconds(60)));
+    std::size_t challenges = 0, data = 0;
+    for (const auto& x : log.all)
+      if (x.way == dir::to_client && x.to == other)
+        ++(x.challenge ? challenges : data);
+    CHECK(copies >= 20u);
+    CHECK(challenges * 10 >= copies * 9);
+    CHECK(data <= copies * 3 / 2); // 3 for each copy where a challenge goes there now and then
+  }
+}
+
+TEST_CASE("quic paths: a client that moved proves its address though copies from another one come "
+          "far more often than a round trip (8.2.1)") {
+  established<> pair({.link = {.latency = time::milliseconds(100)}});
+  auto& net = pair.h;
+  const auto moved = addr(1, 40000), other = addr(66, 6000);
+  pause(net, time::milliseconds(500));
+  const auto proven = net.server.statistics().paths_validated;
+  net.client_addr[0] = moved;
+  std::size_t packets = 0, copies = 0;
+  path_log log(pair);
+  auto inner = net.tap;
+  net.tap = [&](dir d, std::vector<std::byte>& b) {
+    (void)inner(d, b);
+    if (d == dir::to_client) // the challenges to the other two are lost
+      return net.tap_to == moved || !log.all.back().challenge;
+    // Each is there at once, every second one from the other address: they keep their order.
+    copies += packets % 2;
+    inject_from(net, ++packets % 2 == 0 ? other : moved, b);
+    return false;
+  };
+  const instant began = net.now;
+  while (net.now - began < time::seconds(1)) {
+    std::array<std::byte, 4096> in{};
+    bool fin = false;
+    (void)net.server.read(0, in, fin);
+    // As much as the 3x limit needs for a challenge each time.
+    (void)net.client.write(0, pattern(420), io::write_option::flush);
+    pause(net, time::milliseconds(5));
+  }
+  std::size_t drawn = 0;
+  for (const auto& x : log.all)
+    drawn += x.challenge && x.to == moved;
+  CHECK(drawn > 20u);
+  CHECK(copies > 50u);
+  CHECK(net.server.statistics().paths_validated > proven);
+}
+
+TEST_CASE(
+    "quic paths: while its address is unproven, a packet from a third one without an ID costs "
+    "the client no proven address (9.3.2, 9.5)") {
+  harness net({.seed = 1});
+  net.scfg->active_connection_id_limit = 2;
+  net.reconfigure_server();
+  REQUIRE(net.handshake());
+  pause(net, time::milliseconds(500));
+  const auto id = *net.client.open_stream(stream_kind::bidi);
+  const auto move = [&](std::uint8_t local, const path_address& to) {
+    net.client_addr[local] = to;
+    REQUIRE(net.client.migrate(local));
+    REQUIRE(net.run_until([&] { return net.client.local_path() == local; }, time::seconds(1)));
+  };
+  const auto say = [&] {
+    REQUIRE(net.client.write(id, hex("05"), io::write_option::flush).has_value());
+  };
+  // Of one host, so that both validations end at the same time and not the first one before.
+  const auto proven = addr(3, 50001), second = addr(3, 50002);
+  move(1, proven);
+  say();
+  pause(net, time::milliseconds(500));
+  REQUIRE(moved_to(net, proven));
+  move(0, second);
+  bool cut = false;
+  net.tap = [&](dir d, std::vector<std::byte>&) {
+    return d == dir::to_client ? !(net.tap_to == second) : !cut;
+  };
+  say();
+  REQUIRE(net.run_until([&] { return moved_to(net, second); }, time::seconds(1)));
+  const auto refused = net.server.statistics().migration_refused;
+  net.client_addr[1] = addr(5, 50003);
+  REQUIRE(net.client.migrate(1));
+  REQUIRE(net.run_until([&] { return net.server.statistics().migration_refused > refused; },
+                        time::seconds(1)));
+  CHECK(moved_to(net, second));
+  cut = true; // the client is gone, so that nothing else brings the server back
+  pause(net, time::seconds(5));
+  CHECK(net.server.state() == conn_state::established);
+  CHECK(moved_to(net, proven));
 }
 
 TEST_CASE("quic paths: a server that falls back to the last validated address has a loss timer "
@@ -870,10 +991,13 @@ TEST_CASE("quic paths: a client that moves on purpose again and again is followe
     double loss;
     std::uint64_t ids; // of the client's that the server holds
     std::uint64_t seed;
+    std::size_t id_length; // of the client's
   };
-  for (const world& a : {world{0, 4, 1}, world{0, 2, 1}, world{0.05, 4, 1}, world{0.05, 4, 2},
-                         world{0.05, 4, 3}, world{0.2, 4, 1}, world{0.2, 4, 2}, world{0.2, 4, 3}}) {
-    harness h({.seed = a.seed, .link = {.loss = a.loss}});
+  for (const world& a :
+       {world{0, 4, 1, 8}, world{0, 2, 1, 8}, world{0.05, 4, 1, 8}, world{0.05, 4, 2, 8},
+        world{0.05, 4, 3, 8}, world{0.2, 4, 1, 8}, world{0.2, 4, 2, 8}, world{0.2, 4, 3, 8},
+        world{0, 4, 1, 0}, world{0.05, 4, 1, 0}, world{0.2, 4, 1, 0}, world{0.2, 4, 2, 0}}) {
+    harness h({.seed = a.seed, .link = {.loss = a.loss}, .client_cid_length = a.id_length});
     h.scfg->active_connection_id_limit = a.ids;
     h.reconfigure_server();
     REQUIRE(h.handshake());
@@ -902,6 +1026,55 @@ TEST_CASE("quic paths: a client that moves on purpose again and again is followe
     CHECK(h.server.statistics().migrations >= 10u);
     CHECK(h.client.state() == conn_state::established);
   }
+}
+
+TEST_CASE("quic paths: a client with an empty connection ID is followed when it takes a new ID of "
+          "the server's and when it keeps the old one, and both its addresses are challenged "
+          "(5.1.1, 9.3.3, 9.5)") {
+  established<> pair({.client_cid_length = 0});
+  auto& net = pair.h;
+  path_log log(pair);
+  struct step {
+    bool on_purpose; // else a NAT gives the client another address, and it does not know
+    path_address place;
+  };
+  std::uint8_t local = 0;
+  std::uint64_t kept = 0;
+  for (const step& a : {step{true, addr(3, 50001)}, step{true, addr(5, 50003)},
+                        step{false, addr(7, 50005)}, step{true, addr(9, 50007)}}) {
+    const auto left = net.server.peer_address();
+    const auto proven = net.server.statistics().paths_validated;
+    log.all.clear();
+    if (a.on_purpose)
+      local ^= 1;
+    net.client_addr[local] = a.place;
+    net.client.on_timeout(net.now); // migrate() counts from the client's last call
+    if (a.on_purpose)
+      REQUIRE(net.client.migrate(local));
+    else
+      REQUIRE(net.client.write(0, hex("05"), io::write_option::flush).has_value());
+    kept += !a.on_purpose;
+    REQUIRE(net.run_until([&] { return moved_to(net, a.place); }, time::seconds(1)));
+    REQUIRE(net.run_until([&] { return net.server.statistics().paths_validated > proven; },
+                          time::seconds(1)));
+    bool new_one = false, old_one = false;
+    for (const auto& x : log.all) {
+      new_one |= x.way == dir::to_client && x.challenge && x.to == a.place;
+      old_one |= x.way == dir::to_client && x.challenge && x.to == left;
+    }
+    CHECK(new_one);
+    CHECK(old_one);
+    CHECK_EQ(net.server.statistics().cid_reused, kept);
+    transfer down{net.server, net.client, *net.server.open_stream(stream_kind::uni),
+                  pattern(3000, 6)};
+    CHECK(net.run_until([&] { return down.pump(); }, time::seconds(1)));
+    // The address that it left may fail its validation meanwhile: the client stays.
+    pause(net, time::seconds(5));
+    CHECK(moved_to(net, a.place));
+  }
+  CHECK_EQ(net.server.statistics().migration_refused, 0u);
+  CHECK(net.server.state() == conn_state::established);
+  CHECK(net.client.state() == conn_state::established);
 }
 
 TEST_CASE("quic paths: a client with two IDs that turns back at once, and then moves on, is "

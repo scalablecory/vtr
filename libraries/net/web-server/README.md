@@ -36,13 +36,17 @@ Windows, on a network that a test makes up, and compiles for boards.
   `http://lamp.local:8080` and find the server in lists of web servers.
 - Every core of the computer, on Linux and Windows, when the program runs by
   `net::run_on_every_core`: one server to its clients and in its lines.
+- HTTP/2 beside HTTP/1.1 at the same port with one option, `web::h2`: over https a
+  browser sends all its requests at once over one connection. Without https, clients that
+  begin with HTTP/2, such as proxies, get it too.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `at`, `called`, `limits`, `times`, `tells`, `arenas_from`),
 `vtr/web/serve_error.hpp` (`serve_error`), `vtr/web/cores_error.hpp` (`cores_error`);
 `vtr/web/kept_in.hpp` (`kept_in`); `vtr/web/https.hpp` (`https`), `vtr/web/from_files.hpp`
 (`from_files`, `from_pem`), `vtr/web/kept_identity.hpp` (`kept_identity`),
-`vtr/web/https_error.hpp` (`https_error`); `vtr/web/password.hpp` (`password`,
+`vtr/web/https_error.hpp` (`https_error`); `vtr/web/h2.hpp` (`h2`);
+`vtr/web/password.hpp` (`password`,
 `password_over_http`), `vtr/web/kept_password.hpp` (`kept_password`),
 `vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp` (`found_as`); for
 tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
@@ -56,6 +60,7 @@ Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/box_office.cpp` (an API that says no in a form of its own),
 `examples/bills.cpp` (customers who are told apart by a filter),
 `examples/kettle.cpp` (a server beside the program's own work),
+`examples/greenhouse.cpp` (a page that asks for forty things at once, over HTTP/2),
 `examples/ferry.cpp` (a server on every core),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
@@ -71,6 +76,11 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
 - `include/vtr/web/detail/many_cores.hpp`, `src/many_cores.cpp`: what the servers of all
   cores count together, tell once and make once.
 - `include/vtr/web/https.hpp`: the option for https, and one connection's TLS.
+- `include/vtr/web/h2.hpp`: the option for HTTP/2.
+- `include/vtr/web/detail/many_requests.hpp`: a connection of HTTP/2: the handlers of each
+  request, and the stream that the server's end cuts.
+- `include/vtr/web/detail/first_bytes.hpp`: without https, which version a connection
+  begins with.
 - `include/vtr/web/from_files.hpp`: a certificate that an authority signed, as files or as
   texts.
 - `include/vtr/web/detail/given_identity.hpp`, `src/given_identity.cpp`: reads such a
@@ -122,9 +132,15 @@ Each connection has a frame, and a receive buffer of `limits::receive_bytes`, fr
 default pool and pages; a request takes a response buffer of 4 KiB and an arena, and gives
 them back. A body lies in memory whole before its handler, or a route that takes none,
 sees it: 99.6 KiB for one of 64 KiB whose last byte does not come, for `times::body`. An
-answer that nobody reads is held whole for `times::sending`. When there is no memory a
-request gets 503 at once, or its connection is closed; a 500, when it was the handler that
-got none.
+answer that nobody reads is held whole for `times::sending`, which begins again with each
+piece that is taken. When there is no memory a request gets 503 at once, or its connection
+is closed; a 500, when it was the handler that got none.
+
+With `web::h2` a connection that speaks HTTP/2 holds about 110 KiB, most of it 100 places
+for requests, and each request 8 KiB, its body and its handler's frame. A request that its
+client takes back keeps its place until its handler has ended. `times::head` holds for
+each head and for the client's first settings, and ends the whole connection: nothing
+behind a head that is not whole can be read.
 
 With `web::https` each connection has 64 KiB of pages more, for its keys and records,
 wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
@@ -259,7 +275,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **One client can take every place.** There is no limit on connections unless
   `web::limits` sets one; then memory is the limit, or on Linux the program's descriptors
   (the hard limit, which `net-linux` asks for), and a client that says nothing holds a
-  place for 30 s (`times::silence`).
+  place for 30 s (`times::silence`). With `web::h2` it is the same for the 100 requests of
+  each connection, without `limits::requests_per_connection`.
+- **A client that takes its answer slowly is not ended.** `times::sending` ends one that
+  takes nothing. One that takes a byte every 29 s keeps the answer in memory for as long
+  as it likes, in each version of HTTP.
 - **A name under `.local` belongs to nobody.** Every machine on the network can say that it
   is the lamp, and take the name or its visitors. With `web::https` a browser that has the
   certificate notices.
@@ -294,7 +314,13 @@ page that asks for the password takes another 5,344 from the pool while it is an
 
 ## Not supported
 
-- HTTP/2 and HTTP/3; TLS 1.2.
+- HTTP/3; TLS 1.2.
+- Without https, `Upgrade: h2c`: such a request is answered in HTTP/1.1, as RFC 9113 3.1
+  wants. A client of HTTP/2 that is one connection too many gets its refusal in HTTP/1.1.
+- Over HTTP/2, more than 100 requests at once on one connection: the client is told so,
+  and sends the next one when an answer has come.
+- Over HTTP/2, more than 16 KiB of fields in one request, whatever `limits::header_bytes`
+  says.
 - Asking an authority for a certificate (ACME): certbot or another client does it. A
   certificate is read once, at the start.
 - A certificate whose key is not on P-256, such as RSA, and a key file that a group may
@@ -332,6 +358,21 @@ page that asks for the password takes another 5,344 from the pool while it is an
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
+- `web_server_h2_test` (7 cases): the same answers and refusals in both versions, the
+  limit on requests within one connection, a client that is told a limit, a password for
+  one request beside others without it, and the end with a slow page, one that is too
+  slow, and an event stream.
+- `web_server_h2c_test` (10 cases): without https, HTTP/2's beginning whole and a byte at
+  a time, a request that begins like it, `Upgrade: h2c`, clients that say nothing or stop
+  in the middle of the beginning, that go or take requests back, and the end with these,
+  an idle connection and a slow page.
+- `web_server_h2_bounds_test` (16 cases): clients of HTTP/2 whose head, settings or body
+  comes slowly, also beside an event stream, that let no answer go, ask nothing more, or
+  take requests back whose handlers go on; one that takes back 100 requests and asks 100
+  others in one write, and one with a slow line, a large answer and half a head, both
+  answered; HEAD without memory; a handler that fails, told.
+- `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
+  turn, with a page, a slow handler and an event stream.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
   it, texts in place of files, other names, a chain that is missing, has a gap or another
   order, too early, soon over, and each pair of files
@@ -344,9 +385,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_cores_test` (28 cases), whole servers on the cores of a made-up machine: who
-  answers, each limit, each line, the key, the password, the name, a core that is late,
-  one that throws, one whose program ends its server, what is refused.
+- `web_server_cores_test` (31 cases), whole servers on the cores of a made-up machine: who
+  answers, in both versions, each limit, each line, the key, the password, the name, a
+  core that is late, one that throws, one whose program ends its server, what is refused.
   `web_server_together_test` (18 cases): the same counts and lines step by step.
   `web_server_threads_test` (5 cases, Linux and Windows): with real threads.
 - `web_server_refused_1` to `web_server_refused_24`: an object that no handler takes, one
@@ -363,7 +404,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   over http and https; four servers in threads that start at once with one file; that
   https uses the processor's instructions, by its CPU time beside portable code.
 - `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`,
-  `porch_lamp_home_runs`, `box_office_runs`, `kettle_runs` and `ferry_runs`, asked by
+  `porch_lamp_home_runs`, `box_office_runs`, `kettle_runs`, `ferry_runs` and
+  `greenhouse_runs` (forty requests over one connection, and over forty), asked by
   curl; `porch_lamp_test_runs`. `porch_lamp_signed_runs`: a root, an authority below it
   and the server's certificate, all made by openssl, and curl, which believes the root
   alone.
@@ -382,3 +424,20 @@ page that asks for the password takes another 5,344 from the pool while it is an
 `web_server_bench`: a page of four bytes over a connection that stays, over one of eight,
 and over a new one, with client and server in one thread. No numbers from a quiet machine
 yet.
+
+`web::serve` in `net::run_on_every_core`, over loopback with 64 connections that stay, on
+2026-12-29: Ryzen 9 5950X, Linux 6.18 under WSL2, linux-clang, a load average of 0.99 at
+the start. Each processor is a physical core of its own, and the load tool has others.
+Requests a second, the median of three runs of 5 s with the lowest and the highest:
+
+| Processors | A page of 6 bytes | A page that computes for some 40 µs |
+|---|---|---|
+| 1 | 95,156 (94,941 to 98,510) | 23,353 (23,123 to 23,409) |
+| 2 | 232,347 (230,259 to 232,762) | 45,599 (45,568 to 46,298) |
+| 4 | | 91,211 (90,772 to 92,218) |
+
+Why the small page gains more than twice from the second processor is not known. With its
+threads bound to the processors the server was as fast (decision 0289 item 13). To repeat
+it: the server under `taskset -c 0,2`, and from other processors
+`load URL --connections 64 --threads 6 --seconds 5 --warm-up 5 --runs 3`
+(`benchmarks/suite/load`; 4 threads for the page that computes).

@@ -187,7 +187,7 @@ void server_connection<Stream, Timers, Handler, Storage>::response_done(stream_c
     c_->reset(id, error_code::no_error);
   if constexpr (tasked) {
     if (c.run.task) { // a streaming handler still running: released when it ends
-      c.sent = true;
+      c.sent = wake_.outlived = true;
       c.request_done = true;
       return;
     }

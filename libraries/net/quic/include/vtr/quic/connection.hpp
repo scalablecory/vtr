@@ -58,7 +58,7 @@ struct config {
   // endpoint uses the same key, so it can reset connections it no longer holds. No default.
   std::span<const std::byte, 32> static_key;
   crypto::cpu_features cpu{};
-  // Our connection IDs' length: 0 (a client only; it then cannot migrate) or 4 to 20.
+  // Our connection IDs' length: 0 (a client with a socket for itself alone) or 4 to 20.
   std::size_t local_cid_length = 8;
   // The largest datagram we send (also lowered to the peer's max_udp_payload_size).
   std::size_t max_datagram_size = 1200;
@@ -331,7 +331,7 @@ public:
   [[nodiscard]] std::size_t closing_datagram(std::span<std::byte> out, instant now) noexcept;
 
 private:
-  friend class endpoint;         // its seats
+  friend class endpoint;         // its seats, and since when its handshake goes on
   friend class connection_pools; // ring_deadline and give_way
 
   // Conventions of the private members below: a `bool` handler of peer input returns false
@@ -386,13 +386,15 @@ private:
     bool verified = false;              // path validation succeeded (8.2), or the handshake's path
     bool challenge_pending = false;     // a PATH_CHALLENGE is owed (sent by the next packet)
     bool challenge_outstanding = false; // one was sent and no matching response yet
-    bool doubtful = false;              // no answer in time to a later one: gone once it is left
+    // Active, and no answer came in time to a later one: gone once it is left, unless the peer
+    // acknowledges what was sent there after that (on_ack).
+    bool doubtful = false;
     bool probed = false; // inactive, and the peer sent a PATH_CHALLENGE there: it may come back
     std::uint32_t challenged = 0; // PATH_CHALLENGEs of this validation, all with other data
     // The data of the last of them, from the entropy source (8.2.1): of number n at n modulo
     // the size. An answer to any of these counts.
     std::array<std::array<std::byte, 8>, 4> challenges{};
-    instant challenge_began{};                   // when the first of them was made
+    instant challenge_began{}; // when the first of them was made; once doubtful, since when
     instant challenge_deadline = instant::max(); // validation fails at this time
     instant challenge_next = instant::max();     // when to send another PATH_CHALLENGE
     duration challenge_wait{};                   // from the last one to that; doubles
@@ -635,8 +637,8 @@ private:
   void on_retire_lost(std::uint64_t seq) noexcept;
   // Server: picks the peer ID new path `p` sends with, the peer having sent to our `dcid`
   // from a new address (9.5). Returns the unused ID it took, peer_cids_.size() when the
-  // path keeps the active one (the peer kept its DCID: a NAT rebinding), or
-  // peer_cids_.size() + 1 when only a reuse is possible (the path is refused).
+  // path keeps the active one (the peer kept its DCID, a NAT rebinding, or its ID is empty),
+  // or peer_cids_.size() + 1 when only a reuse is possible (the path is refused).
   std::size_t choose_path_cid(std::size_t p, std::span<const std::byte> dcid) noexcept;
   // A PATH_RESPONSE: validates the path whose outstanding challenge it echoes; for a
   // migrating client, moves to that path, retires the old peer ID and resets congestion
@@ -706,6 +708,10 @@ private:
   // Draws the data of the next PATH_CHALLENGE on `pa` and owes it. False, and a path failure
   // counted, when the entropy source fails.
   bool owe_challenge(path& pa) noexcept;
+  // The peer is back on `pa`, whose validation goes on: owes one more PATH_CHALLENGE, for what
+  // came allows a datagram, and leaves the deadline. The four remembered still go back over
+  // two fifths of the time so far, however often the peer comes back.
+  void challenge_again(path& pa, instant now) noexcept;
 
   // Streams. Slots come from connection_memory::streams.
   detail::stream_slot* find_stream(stream_id id) noexcept;

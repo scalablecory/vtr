@@ -78,6 +78,8 @@ selects it (the M1 TAP image keeps `tap_device`).
   much a UDP socket holds while its program is busy, and the line for a person when the
   system allows less. Linked by who calls it; its tests are `net-linux`'s
   (`net_linux_descriptors_test`).
+- `include/vtr/uring/waiting.hpp`, `src/waiting.cpp`: the UDP sockets' `receive_waiting`
+  (`io::waiting_datagram_socket`), by recvmmsg(2): up to 16 datagrams for one system call.
 - `src/ring.cpp`: ring setup and teardown, submission, reaping, cancellation, `wait`
   and errno mapping.
 - `src/net.cpp`: address conversion, the sockets' opening (both families), `connect` and
