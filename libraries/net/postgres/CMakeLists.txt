@@ -28,22 +28,25 @@ vtr_example(NAME lamp_shop_test SOURCES examples/lamp_shop_test.cpp
   DEPS postgres network-testing OUTPUT examples/lamp_shop_test.out)
 vtr_example(NAME postgres_cost SOURCES examples/postgres_cost.cpp
   DEPS postgres network-testing OUTPUT examples/postgres_cost.out)
-# Both start the one server that a machine has for them.
+# Each starts a server of its own (tests/own_server.py), where PostgreSQL is there.
 foreach(t lamp_shop_runs lamp_report_runs)
   if(TEST ${t})
-    set_tests_properties(${t} PROPERTIES SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+    set_tests_properties(${t} PROPERTIES SKIP_RETURN_CODE 77)
   endif()
 endforeach()
-# Against a real server, where the benchmark suite has one.
+# Against a real server, one for each: the types, the errors and a late request to cancel; and
+# many callers while the server's processes, and the server, go and come back.
 if(VTR_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
   vtr_require(net-linux)
   add_executable(postgres_peer tests/postgres_peer.cpp)
   target_link_libraries(postgres_peer PRIVATE vtr::postgres vtr::net-linux)
   _vtr_link_common(postgres_peer)
-  add_test(NAME postgres_peer_test COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/postgres_peer_test.py $<TARGET_FILE:postgres_peer>)
-  set_tests_properties(postgres_peer_test PROPERTIES
-    LABELS "build-target:postgres_peer" TIMEOUT 120 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+  foreach(part peer outage)
+    add_test(NAME postgres_${part}_test COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/postgres_peer_test.py $<TARGET_FILE:postgres_peer> ${part})
+    set_tests_properties(postgres_${part}_test PROPERTIES
+      LABELS "build-target:postgres_peer" TIMEOUT 90 SKIP_RETURN_CODE 77)
+  endforeach()
 endif()
 vtr_fuzz(NAME postgres_fuzz SOURCES fuzz/postgres_fuzz.cpp DEPS postgres
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

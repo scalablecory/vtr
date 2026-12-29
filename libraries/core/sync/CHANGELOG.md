@@ -10,6 +10,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: `sync::workers` (`workers.hpp`): `co_await crew.run([&] { ... })` runs a call on
   another thread and brings its answer, or what it threw, back to the task. A stop takes a
   job out of the line, and `run_with_copies` lets a time limit leave a running one behind.
+- New: `sync::guarded<T>` (`guarded.hpp`): an object that several threads use, one at a
+  time, through `with(f)` (decision 0289).
+Usage guide unchanged: the object is for programs that run on every core, which the web
+server's guide will show.
+- Known hazard (README): Whoever is long in `guarded::with` stops the loops of all who
+  want the object.
 - The library has a source now, `src/threads.cpp`, which hosted programs link and images do
   not; `sync.hpp` and `rings.hpp` need no source, as before.
 - `mpsc_ring::full`, `pushed` and `taken`.

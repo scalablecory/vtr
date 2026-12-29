@@ -21,6 +21,36 @@ if(TARGET sync_mail_model_test)
     target_compile_definitions(sync_mail_model_test PRIVATE VTR_PREEMPTIONS=1)
   endif()
 endif()
+vtr_test(NAME sync_guarded_test SOURCES tests/sync_guarded_test.cpp DEPS sync)
+# The same as below for sync::guarded (tests/sync_guarded_refused.cpp).
+if(TARGET sync_guarded_test AND VTR_COMPILE_TESTS)
+  set(guarded_flags ${CMAKE_CURRENT_BINARY_DIR}/sync_guarded_flags.rsp)
+  set(guarded_definitions "$<TARGET_PROPERTY:sync_guarded_test,COMPILE_DEFINITIONS>")
+  file(GENERATE OUTPUT ${guarded_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:sync_guarded_test,INCLUDE_DIRECTORIES>,\n-I>\n$<$<BOOL:${guarded_definitions}>:-D$<JOIN:${guarded_definitions},\n-D>>\n")
+  set(guarded_expect ""
+    "Return a copy, or do the work inside"
+    "Return a copy, or do the work inside"
+    "Return a copy, or do the work inside"
+    "Return a copy, or do the work inside"
+    "the function of with.. is no coroutine"
+    "no matching function for call to .*invoke"
+    "no member named"
+    "deleted"
+    "what nobody changes needs no guard")
+  foreach(n RANGE 9)
+    add_test(NAME sync_guarded_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} @${guarded_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_guarded_refused.cpp)
+    set_tests_properties(sync_guarded_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_guarded_refused.cpp")
+    if(NOT n EQUAL 0)
+      list(GET guarded_expect ${n} expect)
+      set_tests_properties(sync_guarded_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION
+        "${expect}")
+    endif()
+  endforeach()
+endif()
 # What is written wrongly with a mailbox or workers (tests/sync_threads_refused.cpp), with the
 # words that each refusal has; case 0 compiles. GCC warns after the syntax check, so it is a
 # real compilation.

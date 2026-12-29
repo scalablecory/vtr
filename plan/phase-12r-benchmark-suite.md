@@ -262,6 +262,8 @@ HTTP/1.1 faster while the suite could not yet compare what most people's browser
 
 ### 1. The load tool
 
+*3 done: [in full](done/phase-12r-benchmark-suite.md).*
+
 In benchmarks/suite/load: a program in C++ over `net::network`, one thread and one network
 for each core. For the owner: point it at any server and read the table.
 
@@ -278,19 +280,12 @@ for each core. For the owner: point it at any server and read the table.
       histogram of its own whose error is under 1 %; the largest and least of the runs.
   - [x] HTTP/1.1 with pipelining, on Linux, for a page that is asked for with GET:
         `benchmarks/suite/load`, a program of its own that needs no suite.
-  - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree
-        within 5 % (or as well as they do by chance), by the same rule for all servers;
-        the report says how long it took and whether the server became steady
-        (`load_histogram_test`, `load_program_test`). It is one for all runs and shares,
-        and no server is started again between them.
+  - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
   - [ ] The shop's mix of calls. An order is never sent behind another request, nor
         another behind it (RFC 9112 9.3.2); the page says so when `--at-once` is over 1.
-  - [x] HTTPS for HTTP/1.1, by TLS 1.3 (`load_secure_test`, and `load_https_test` against
-        OpenSSL). The server's certificate is checked: by the system's authorities, or by
-        what `--trust` names, and a refusal says what to type. The report names the
-        protocol, and how many handshakes fell into the measured time.
+  - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
         The report names the protocol that was spoken, for the two below too, and never
@@ -308,20 +303,7 @@ for each core. For the owner: point it at any server and read the table.
           default warm-up went on for 20 s there.
     - [ ] HTTP/3.
     - [ ] A script that repeats all of it.
-  - [x] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
-        batches and cannot start a request at a set moment. By TLS, and without it with
-        prior knowledge (h2c); `--h3c` says that there is no such thing. `--at-once` is
-        the number of streams (`load_http2_test`, `load_http2_fuzz`).
-    - [x] A connection of HTTP/2 has 2^30 requests in it (its stream numbers end). After
-          them the tool makes a new one (`load_http2_test`, with a limit of 50).
-    - [x] At most 100 requests at once on a connection, Kestrel's own limit, for every
-          server; `--at-once` over it is refused with that reason (`load_words_test`).
-    - [x] After a GOAWAY new requests go to a new connection at once, and the old one ends
-          its streams; one with an error is told by its name and counts as the server's
-          failure; the lowest stream limit of the run is told (`load_http2_test`).
-          HTTP/3 takes the same shape (`benchmarks/suite/load/link.hpp`).
-    - [x] A test that sees a slow tool on a busy computer: its instructions and processor
-          time for a request, for HTTP/1.1 and HTTP/2 (`load_program_test`).
+  - [x] HTTP/2 over http2::connection in the client's role: (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] The same for HTTP/3.
     - [ ] The tool's work for a request grows with the streams on a connection (11,000
           instructions at 100): the tool looks through the requests, and
@@ -336,41 +318,19 @@ for each core. For the owner: point it at any server and read the table.
           the check of a server's certificate that keeps why it said no
           (`remembering_authenticator`), and that reason thrown as `connect` throws it
           (`raise_error`).
-  - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands
-        (`plan/rules.md`, "Between embedded and general purpose"). Measured with 10,000,
-        and with 40,000 on two addresses (`--addresses`): the times of 64, and about 4 KB
-        each (`benchmarks/suite/load/README.md`, `load_program_test`). All are gone
-        through before the first request is due and after the last, at no time between.
-    - [x] The same with https: 10,000 connections to Kestrel at 2,000 requests a second,
-          225 MB, so about 20 KB each (measured by hand, 2026-12-28).
-    - [x] The same with HTTP/2: 10,000 connections to the shop on Tokio at 2,000 requests
-          a second, 292 MB by TLS and 106 MB without (by hand, 2026-12-28). The tool's own
-          part of the times was large (P99 4.6 ms without TLS), on a computer that other
-          programs used as well.
+  - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] The same with HTTP/3.
-- [x] Every answer's status, length and content is checked against the first answer. Wrong
-      answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
       said, with what stopped it.
-  - [x] For HTTP/1.1 on Linux, one share or several: the listening program is found by its
-        socket, and its share is what it and its children computed over the processors
-        that it was given: those that it may run on, or `--server-processors`
-        (`load_share_test`, `load_server_cpu_test`).
+  - [x] For HTTP/1.1 on Linux, one share or several: (done: plan/done/phase-12r-benchmark-suite.md)
   - [x] A share that a server does not reach by its own design is a result ("full at 24.9
         % of 4 processors"). The busiest thread's share is in every table, and a share too
         small for so many requests is refused (`--server-pid` names the right process).
   - [x] The rate is the one of the share, not the first that is near: within 1.5 % for
         shares from 25 % on, for made-up servers whose share grows with the rate's 0.4th
         to 3rd power, and with a part that never ends (`load_share_test`).
-  - [x] A server that computes a fifth of its time without requests: at 25 %, with looks
-        up to a point off, 19 of 20 searches end within a tenth of the true rate. It is
-        looked at for longer, and the report says how much of the rate a point is
-        (`load_share_test`).
-  - [x] A server whose threads may run on other processors than it was started on (MsQuic
-        binds its own to all of the computer) gets no share: both numbers are told, with
-        `--server-processors` as the way out. Looked at again after each run, since such
-        threads can come with the load (`load_share_test`, `load_server_cpu_test`). With
-        MsQuic itself it is to be seen with HTTP/3.
+  - [x] A server that computes a fifth of its time without requests: (done: plan/done/phase-12r-benchmark-suite.md)
+  - [x] A server whose threads may run on other processors than it was started on (MsQuic binds its own... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] No test sees that such a look takes four times as long: the search says so
         (`share_search::longer`, tested), and `rate_for` in `main.cpp` does it, untested.
   - [ ] Work in another process that is only a part of all goes unnoticed: a share is
@@ -388,11 +348,6 @@ for each core. For the owner: point it at any server and read the table.
       while no connection is free, and the number of threads changes no time.
   - [ ] A connection that is just being made again counts as a free one, so a request can
         wait for it while another connection is open and idle.
-- [x] Requests that a server drops after an idle time are counted as dropped when they are
-      more than one in a hundred of those (`load_worker_test`); fewer are told apart, and
-      never called ordinary.
-- [x] The summary of several shares has the processors, the share asked for beside the
-      reached one, what is wrong with each row, and a row for one that was not reached.
 - [ ] Its judges, for HTTP/1.1: a server on plain sockets with a set delay
       (`load_program_test`), and a simulated network with exact times
       (`load_worker_test`), a server that stands still for a second among them, which the
@@ -407,21 +362,10 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 2. The contract, the database and the first two servers
 
-- [x] The database (`database.py`, `data.sql`): schema and data from `contract.md`, a fresh
-      copy for each run (0.15 s; the data are made once, in 5 s), both programs started and
-      stopped by the suite, on loopback alone. They end when the suite is killed.
-- [x] The conformance test (`conformance.py`, one to two minutes over all five ways, and
-      planted faults in `servers/mutations.json`, each found by one case): every
-      call and every failure of the contract against a running server, bodies compared
-      byte for byte but for tokens, ids and times; what another server put into memcached
-      is good; memcached, then PostgreSQL, stopped in the middle; the statements' texts
-      and that each is prepared, from PostgreSQL's log. The contract is frozen as version
-      1 since the first server passed.
+*3 done: [in full](done/phase-12r-benchmark-suite.md).*
+
 - [ ] The server on ASP.NET Core, for Windows and Linux.
-  - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
-        with it, and HTTP/3 with MsQuic (2026-12-28), with the round trips to PostgreSQL that
-        the contract allows. `servers/build.py` builds it with the SDK of Windows, so WSL
-        needs no SDK.
+  - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and with it, and... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] On Windows: built, not run. A program in WSL does not reach 127.0.0.1 of Windows, so
         the conformance test needs a way there.
   - [ ] Its counters have no number of open connections, nor of requests that waited for a
@@ -431,17 +375,7 @@ for each core. For the owner: point it at any server and read the table.
         with it, and HTTP/3 (2026-12-28), with the round trips to PostgreSQL that the
         contract allows.
   - [ ] On Windows: not built.
-- [x] The conformance test over each version of HTTP, by a private curl that shares no code
-      with any server, vtr's own included. It holds back what the databases answer, to
-      count round trips and to let clients leave in the middle of a call. Without that
-      curl HTTP/3 is told as not run.
-- [x] Each of the two read once by somebody who has not written it (2026-12-28), with the
-      questions "would an expert of this platform write it so, what did we leave slow, and
-      what did we make special?" Both are what such a team writes; repaired, each with a
-      case of the conformance test where it can be seen from outside: the backlog, orders
-      whose clients go, a small pool or a hang of memcached, password hashes on the
-      threads that answer, and threads of MsQuic on processors that the server was not
-      given (`benchmarks/suite/processors.py`).
+- [x] Each of the two read once by somebody who has not written it (2026-12-28), with the questions... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] The load tool's side of the last: whoever starts ASP.NET Core's server for a run
         calls `processors.py` with its number once it listens and again after the first
         requests over HTTP/3, and a thread outside ends the run.
@@ -477,7 +411,7 @@ for each core. For the owner: point it at any server and read the table.
         database with a pool for each core (`postgres_random_test`: under faults by chance,
         what callers are told is what the server kept).
   - [x] A real PostgreSQL as its peer, killed, stopped and started under 60 callers
-        (`postgres_peer_test`).
+        (`postgres_outage_test`).
   - [ ] `when_all` over a span of tasks, in `coro`: TechEmpower's updates put up to 500
         statements into one transaction.
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
@@ -515,11 +449,19 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 7. Every core on Linux and Windows
 
-- [ ] The function beside `net::run`, and what is below it in the table above.
+- [ ] The function beside `net::run`, and what is below it in the table (decision 0289).
+  - [x] On Linux: `net::run_on_every_core`, `net::one_each`, `net.core().share_of(n)`,
+        `sync::guarded` (`network_testing_cores_test`, `net_linux_cores_test`).
+  - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.
+  - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
+        the socket to no port.
+  - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
+- [ ] The quiet run, with the owner's word for more than 4 threads: the four questions
+      that decision 0289 lists as open.
 - [ ] While developing: the server on 2 threads, the tool and the databases on 1 each,
       `GET /me` alone.
 - [ ] The page of 1, 2, 4, 8 and 16 threads for each server, and how evenly vtr's threads
-      were busy: `SO_REUSEPORT` divides connections by a hash, not in equal parts.
+      were busy: connections are divided evenly, the work that they ask for is not.
 
 ### 8. HTTP/2 and HTTP/3
 
@@ -554,50 +496,7 @@ for each core. For the owner: point it at any server and read the table.
 
 ## For the owner alone
 
-- [x] What may be installed on this PC (the owner, 2026-12-28): "yes, install postgres,
-      memcached, rust and the library packages". The question was "may I download and set
-      up Postgres, memcached, Rust for Linux and the library packages for the Rust and C#
-      servers?", all in one folder in WSL that can simply be deleted, without
-      administrator rights; the Windows builds also put packages into their usual Rust and
-      .NET folders. The folder is `~/.local/opt/vtr-bench`. The yes does not cover the
-      table's rows for Rust on Windows and a .NET SDK for Linux, nor `perf`, a service, or
-      anything that needs root (Claude's reading): each of them is asked for when it is
-      needed.
-- [x] MsQuic (the owner, 2026-12-28): "you may download MsQuic". Claude's reading: the
-      table's row, from Microsoft's own package server, unpacked into the same folder
-      without root or a new package source, and for ASP.NET Core's server alone.
-- [x] A curl with HTTP/3 (the owner, 2026-12-28): "download and install a private build of
-      curl with h3?", "or just build it". It is 8.24.0 from the releases of
-      `github.com/stunnel/static-curl` (`linux-x86_64-glibc`), one static file with
-      ngtcp2 1.26.0, nghttp3 1.19.0 and nghttp2 1.71.0, at `curl-8.24.0/curl` of the
-      folder; `VTR_BENCH_CURL` names another. The system's curl is as it was.
-
-  | What | Download | Where | For |
-  |---|---|---|---|
-  | PostgreSQL 16.16, memcached 1.6.24, `libevent` | 17.5 MB, 50 MB unpacked (Ubuntu's packages, taken apart into the folder) | WSL | from batch 2 on |
-  | Rust 1.101 for Linux: compiler, cargo, standard library | 127 MB | WSL | Tokio on Linux |
-  | the same version for Windows, beside the nightly that is there | not looked up | the user's `.rustup` | Tokio on Windows; the nightly 1.96 may do |
-  | crates and packages of decision 0285 item 2 | not known before the first build | the folder; on Windows the user's caches | Tokio, ASP.NET Core |
-  | .NET for Linux | none of its own: the Windows SDK publishes for Linux, and fetched the runtime as a package | the user's NuGet folder on Windows | ASP.NET Core on Linux |
-  | MsQuic 2.6.0 for Linux | 2.8 MB, from Microsoft's packages | WSL | ASP.NET Core's HTTP/3 on Linux, batch 2 |
-
-  What is there since 2026-12-28, pinned by its SHA-256. PostgreSQL ran on a Unix socket
-  alone, from its packages taken apart (`initdb -L`, `LD_LIBRARY_PATH`), and took every
-  statement of `benchmarks/suite/contract.md`; memcached answered on 127.0.0.1; `rustc`
-  compiled a program. The folder has 0.7 GB, 0.6 of them Rust.
-
-  | File | SHA-256 |
-  |---|---|
-  | `postgresql-16_16.16-0ubuntu0.24.04.1_amd64.deb` | `bf1f4e1f6b755ce4da092cfb0abe4ff997d3e72083f8232b6eaa1e20b1ad792c` |
-  | `postgresql-client-16_16.16-0ubuntu0.24.04.1_amd64.deb` | `035f46ef7c74e717ee1136f6483640ddd7295b516086d5c1df9bf5f840044587` |
-  | `libpq5_16.16-0ubuntu0.24.04.1_amd64.deb` | `d6277585db71a9e280b94129cd391df0f983c2dbc970da7c845e8f81e4cd6fe3` |
-  | `memcached_1.6.24-1ubuntu0.3_amd64.deb` | `64cacd463443178cd2bdfad36e604295c860cfe6f835b76bc886b2ad802178d3` |
-  | `libevent-2.1-7t64_2.1.12-stable-9ubuntu2.3_amd64.deb` | `8f358cc7ed3386eafe4a6be830d4b1552e35951466791c41e182d14850d9ff77` |
-  | `rustup-init` for x86_64 Linux | `dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13` |
-  | `channel-rust-1.101.0.toml`, which has the sums of Rust's parts | `b750ac42a1da37e4f7cb272b27926dccfd7832a5c502ec5706a4bb9c6e1f441f` |
-  | `libmsquic_2.6.0_amd64.deb`, as in Microsoft's package index | `f4f035c674bc36deb43714fdfc26619b7e3c9bad886d36793ecac215d474bcf9` |
-  | the archive of curl 8.24.0, as in its release | `64033a145eede3af9bf5eb91fdd1d6422b53cbb8d00f1c17aadeed55b6e937fd` |
-  | `curl` in it | `3536115b687c1518019c2b2af3365115999ac64829eca341982947ac5829544f` |
+*3 done: [in full](done/phase-12r-benchmark-suite.md).*
 
 - [ ] Whether there is a second computer for the tool and the database. Without one,
       nothing can be said about a server that has a whole machine.
