@@ -23,11 +23,15 @@ struct rig {
   fake_tls t1{{.side = role::server, .seed = 7}}, t2{{.side = role::server, .seed = 8}};
   connection* slots[2] = {&c1, &c2};
   bool refuse = false;
+  std::size_t most_sessions, sessions = 0; // counted with a bound only; 0: there is none
   std::unique_ptr<endpoint> ep;
   instant now{5'000'000'000};
 
-  explicit rig(bool retry = false, std::uint32_t resets = 16, std::size_t reserve = 0) {
-    endpoint_config ec{.connection = cfg, .tls = {this, &rig::make}};
+  explicit rig(bool retry = false, std::uint32_t resets = 16, std::size_t reserve = 0,
+               std::size_t most = 0)
+      : most_sessions(most) {
+    endpoint_config ec{.connection = cfg,
+                       .tls = {this, &rig::make, most != 0 ? &rig::done : nullptr}};
     ec.require_retry = retry;
     ec.resets_per_window = resets;
     ec.retry_reserve = reserve;
@@ -35,10 +39,12 @@ struct rig {
   }
   static tls_session* make(void* ctx, std::size_t i) noexcept {
     auto* r = static_cast<rig*>(ctx);
-    if (r->refuse)
+    if (r->refuse || (r->most_sessions != 0 && r->sessions == r->most_sessions))
       return nullptr;
+    ++r->sessions;
     return i == 0 ? static_cast<tls_session*>(&r->t1) : &r->t2;
   }
+  static void done(void* ctx, std::size_t) noexcept { --static_cast<rig*>(ctx)->sessions; }
 };
 
 // A client's first datagram.
@@ -114,7 +120,9 @@ TEST_CASE("quic endpoint: the TLS factory refusing leaves the slot free") {
   CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).conn == nullptr);
   CHECK(r.c1.state() == conn_state::idle);
   r.refuse = false;
-  CHECK(r.ep->receive(d, addr(1, 1), r.now, reply).accepted);
+  const auto taken = r.ep->receive(d, addr(1, 1), r.now, reply);
+  CHECK(taken.accepted);
+  CHECK_EQ(taken.reply, 0u); // no refusal, no Retry
 }
 
 TEST_CASE("quic endpoint: a refused client gets CONNECTION_REFUSED in an Initial, within 3x "
@@ -124,7 +132,15 @@ TEST_CASE("quic endpoint: a refused client gets CONNECTION_REFUSED in an Initial
   client_side a(23);
   auto d = a.first(r.now);
   std::array<std::byte, 1500> reply{};
+  // It has to prove its address first.
+  const auto asked = r.ep->receive(d, addr(1, 1), r.now, reply);
+  CHECK_EQ(r.ep->statistics().retries, 1u);
+  a.c.receive(std::span(reply.data(), asked.reply), addr(2, 443), 0, r.now);
+  const auto again = a.c.send(a.out, r.now);
+  REQUIRE(again.size >= 1200);
+  d.assign(a.out.begin(), a.out.begin() + static_cast<std::ptrdiff_t>(again.size));
   const auto res = r.ep->receive(d, addr(1, 1), r.now, reply);
+  CHECK_EQ(r.ep->statistics().refused, 1u);
   CHECK(res.conn == nullptr);
   REQUIRE(res.reply > 0);
   CHECK(res.reply <= 3 * d.size()); // 8.1
@@ -144,13 +160,6 @@ TEST_CASE("quic endpoint: a refused client gets CONNECTION_REFUSED in an Initial
   CHECK(!a.c.close_reason().app);
   CHECK_EQ(a.c.close_reason().code,
            static_cast<std::uint64_t>(transport_error::connection_refused));
-  // A client that is not refused gets no such answer: its Initial starts a connection.
-  r.refuse = false;
-  client_side b(24);
-  auto db = b.first(r.now);
-  const auto ok = r.ep->receive(db, addr(1, 2), r.now, reply);
-  CHECK(ok.accepted);
-  CHECK_EQ(ok.reply, 0u);
 }
 
 TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1200 bytes") {
@@ -366,6 +375,31 @@ TEST_CASE("quic endpoint: a validated client takes the slot of the oldest unprov
   const auto after = come_with_token(r, fourth, addr(14, 1)); // the third one's is proven
   REQUIRE(after.accepted);
   CHECK(after.conn == next);
+  CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: with slots free and no memory for a handshake the same rule holds") {
+  rig r(false, 16, 0, 1); // two slots, one session at a time
+  std::array<std::byte, 1500> reply{};
+  client_side forged(21), another(22), real(23), late(24);
+  auto d = forged.first(r.now);
+  REQUIRE(r.ep->receive(d, addr(11, 1), r.now, reply).accepted);
+  d = another.first(r.now);
+  const auto asked = r.ep->receive(d, addr(12, 1), r.now, reply);
+  CHECK(!asked.accepted);
+  header h;
+  REQUIRE(parse_header(std::span(reply).first(asked.reply), 0, h) == header_status::ok);
+  CHECK(h.type == packet_type::retry);
+  CHECK_EQ(r.ep->in_use(), 1u);
+  const auto took = come_with_token(r, real, addr(13, 1));
+  REQUIRE(took.accepted);
+  CHECK(took.conn->address_validated());
+  CHECK_EQ(r.ep->statistics().evicted, 1u);
+  CHECK_EQ(r.ep->statistics().retries, 2u);
+  CHECK_EQ(r.ep->in_use(), 1u); // the unproven one's memory is what it has
+  CHECK(!come_with_token(r, late, addr(14, 1)).accepted); // nobody unproven is left
+  CHECK_EQ(r.ep->statistics().refused, 1u);
+  CHECK(took.conn->state() == conn_state::handshaking);
   CHECK(r.ep->consistent());
 }
 

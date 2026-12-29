@@ -158,7 +158,8 @@ bool connection::wants(level l, std::size_t p, bool probe_path) const noexcept {
 
 connection::datagram connection::send(std::span<std::byte> out, instant now) noexcept {
   now_ = now;
-  time_rings(now);
+  if (mem_.holder != nullptr && mem_.holder->untimed)
+    (this->*pooled().time_rings)(now);
   datagram d{};
   if (state_ == conn_state::idle || state_ == conn_state::closed || state_ == conn_state::draining)
     return d;
@@ -649,7 +650,7 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
         ++stats_.range_overflows;
       s->fin_acked |= f.fin;
       ring_moved(s, now_);
-      s->give_send_ring();
+      give(*s, &detail::stream_slot::give_send_ring);
       if (s->was_blocked && s->tx.room() > 0)
         s->ev_writable = true;
       if (s->fin && s->fin_acked && s->tx.base >= s->fin_at &&

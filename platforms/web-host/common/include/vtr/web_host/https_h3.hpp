@@ -21,10 +21,11 @@
 // connection holds none of them.
 //
 // A dry pool or heap is answered at once (decision 0124): a refused connection state closes it, a
-// refused request is a 503, a handshake without memory is refused, and an answer without a ring
-// is reset. A free slot is what admits a QUIC connection; the endpoint refuses one past them
-// (endpoint_stats::refused). A dry datagram pool drops the datagram (quic::driver's reserve buffer)
-// and counts it (`no_datagram_buffer`).
+// refused request is a 503, a handshake without memory is refused (after a Retry, so that invented
+// addresses take none from real clients), and an answer without a ring is reset. A free slot is
+// what admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused). A
+// dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
+// (`no_datagram_buffer`).
 #pragma once
 
 #include <algorithm>

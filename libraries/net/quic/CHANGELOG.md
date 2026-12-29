@@ -14,6 +14,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   opens have three small rings of its own (`SmallRings`), so they send when the pool is
   dry too. Such a connection keeps nothing once it is `closed`: bytes that were not read
   by then are gone. The fuzz target `quic_on_demand_fuzz` compares it with fixed storage.
+- Changed: a client that has not proved its address gets a Retry, no refusal, when the
+  `tls_factory` has no session for it or there is no memory for its handshake. One that
+  has proved it takes the place of a handshake that has not. So a factory that refuses is
+  asked twice for each client.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
 - Fixed: a STOP_SENDING that the peer repeated was told to the program again

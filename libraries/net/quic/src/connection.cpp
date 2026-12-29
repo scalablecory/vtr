@@ -37,17 +37,8 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
   last.write = &app_write_;
   for (auto& s : mem_.streams)
     s.clear();
-  if (mem_.pools != nullptr) {
-    VTR_ASSERT(mem_.holder != nullptr && mem_.holder->moved.size() == mem_.streams.size());
-    mem_.holder->of = this;
-    const std::uint32_t size = mem_.pools->rings_.buffer_size();
-    last.ctx.reset(nullptr, size);
-    last.crx.reset(nullptr, size);
-    for (auto& s : mem_.streams) {
-      s.tx.reset(nullptr, size);
-      s.rx.reset(nullptr, size);
-    }
-  }
+  if (mem_.pools != nullptr)
+    (this->*pooled().begin)();
 }
 
 void connection::reset() noexcept {
@@ -214,7 +205,8 @@ bool connection::sink::write_handshake(level l, std::span<const std::byte> data)
   auto& s = c_->spaces_[lvl(l)];
   if (s.discarded || s.ctx.room() < data.size())
     return false;
-  if (s.ctx.mem == nullptr && !data.empty() && !c_->take_ticket_ring())
+  if (s.ctx.mem == nullptr && !data.empty() &&
+      (c_->mem_.pools == nullptr || !(c_->*c_->pooled().take_ticket_ring)()))
     return false;
   (void)s.ctx.write(data);
   return true;
@@ -707,7 +699,7 @@ bool connection::on_crypto(level l, const frame& f) noexcept {
     fail(transport_error::crypto_buffer_exceeded, static_cast<std::uint64_t>(f.type));
     return false;
   }
-  const bool moves = s.crx.mem == nullptr || f.offset <= s.crx.read;
+  const bool moves = adds_in_order(f, s.crx);
   if (!ring_for(f, s.crx, crypto_rx_))
     return true;
   if (moves)
@@ -757,7 +749,8 @@ bool connection::deliver_crypto(level l) noexcept {
       return false;
     }
   }
-  give_crypto_ring();
+  if (!crypto_rx_.empty())
+    (this->*pooled().give_crypto_ring)();
   return after_tls();
 }
 
@@ -1015,8 +1008,7 @@ bool connection::on_stream(const frame& f) noexcept {
     fail(transport_error::flow_control_error, ft);
     return false;
   }
-  const std::uint64_t in_order = s->rx.read + s->rx.contiguous();
-  const bool moves = s->rx.mem == nullptr || (f.offset <= in_order && end > in_order);
+  const bool moves = adds_in_order(f, s->rx);
   if (!ring_for(f, s->rx, s->rx_ring))
     return true; // skipped before anything of it counts: the peer sends it again
   if (moves)
@@ -1077,7 +1069,7 @@ bool connection::on_reset_stream(const frame& f) noexcept {
   rx_consumed_ += f.value - s->rx.read;
   s->rx.read = f.value;
   s->rx.have.clear();
-  s->give_receive_ring();
+  give(*s, &detail::stream_slot::give_receive_ring);
   s->final_size = f.value;
   s->rx_state = detail::recv_state::reset_recvd;
   s->peer_code = f.error_code;
@@ -1233,7 +1225,7 @@ bool connection::poll_event(event& e) noexcept {
     if (s.ev_writable) {
       s.ev_writable = false;
       s.was_blocked = false;
-      s.give_send_ring();
+      give(s, &detail::stream_slot::give_send_ring);
       e.kind = event_kind::writable;
       return true;
     }

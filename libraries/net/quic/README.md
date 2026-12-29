@@ -229,12 +229,16 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   closed with INTERNAL_ERROR, also when it is this side's program that does not read. A
   client's one byte on a stream holds a whole ring until it is read, so a program that
   wants a limit sets one on the pools (`alloc::limited`).
+  The larger rings of `config::send_rings` count too. When their pool and the `rings` pool
+  have one limit together, two of them stay with their own pool, so it can take the end of
+  up to three connections until another one gets a ring.
 - **A client that sends a byte in order every few seconds keeps its rings.** It makes
   progress. Many such clients can hold every ring of a limited pool, and others wait until
   their own idle timeout.
 - **Slots under spoofed Initials.** A handshake holds its slot until
-  `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), first
-  Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
+  `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), or the
+  memory for one more handshake or TLS session, first Initials get a Retry and a validated
+  client takes the slot of an unvalidated handshake.
   A flood of spoofed Initials therefore costs Retry packets (each smaller than its
   trigger), not slots; a flood of validated clients still fills them.
 - **Slots of closed connections.** With records (`closed_connection`, the endpoint's third
@@ -255,9 +259,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   packets than that were sent behind it (a receiver acknowledging at a high rate over a
   long path) is no longer kept: no sample, counted in `missed_rtt_samples`. Fewer samples,
   never a wrong one.
-- **A refused Initial is answered.** Every refusal (no slot, or a TLS session refused)
-  costs one unpadded Initial with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the
-  Initial that caused it, so it amplifies nothing.
+- **A refused Initial is answered.** Every refusal (no slot, no TLS session, or no memory
+  for the handshake, for a client that has proved its address) costs one unpadded Initial
+  with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the Initial that caused it, so it
+  amplifies nothing.
 
 ## Not supported
 0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
@@ -280,7 +285,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 - `quic_connection_test` (42 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
-  error. `quic_endpoint_test` (20): routing, slots, stateless reset, Retry tokens,
+  error. `quic_endpoint_test` (21): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
@@ -289,7 +294,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 - `quic_on_demand_test` (24): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (6): what counts of a
   packet for whose bytes there is no ring, and that nothing of it counts twice.
-  `quic_shared_rings_test` (15): who gives way, and 20 clients at a few rings. Seven of
+  `quic_shared_rings_test` (18): who gives way, and 20 clients at a few rings. Seven of
   these suites also run over such connections (`quic_connection_on_demand_test` and the
   like).
 - One behaviour a case: `quic_streams_test` (30, stream and flow-control frames, when

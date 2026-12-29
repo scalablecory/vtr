@@ -16,7 +16,8 @@ connection::~connection() {
   if (connection_user* const user = std::exchange(user_, nullptr))
     user->connection_gone();
   stand_up();
-  leave_pools();
+  if (mem_.holder != nullptr && mem_.holder->rings != 0) // the slots keep theirs a while longer
+    (this->*pooled().count_rings)(-static_cast<int>(mem_.holder->rings));
   drop_previous_key();
   give_handshake_memory();
   if (mem_.keys != nullptr) {

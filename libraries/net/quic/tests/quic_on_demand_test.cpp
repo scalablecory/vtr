@@ -292,7 +292,9 @@ TEST_CASE("quic on demand: a client is refused when there is no memory for its h
   REQUIRE(h.run_until([&] { return h.client.state() == conn_state::closed; }));
   CHECK_EQ(h.client.close_reason().code,
            static_cast<std::uint64_t>(transport_error::connection_refused));
-  CHECK_EQ(h.sessions_done, 1u); // it was made for nothing
+  CHECK_EQ(h.ep->statistics().retries, 1u); // it had to prove its address before
+  CHECK_EQ(h.ep->statistics().refused, 1u);
+  CHECK_EQ(h.sessions_done, 2u); // each was made for nothing
   h.ss.front().left.deallocate(all, held);
   // And our own client does not start.
   lean_harness other;

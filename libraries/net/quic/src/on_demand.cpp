@@ -1,5 +1,7 @@
 // The QUIC connection's memory on demand (connection_memory.hpp): the handshake's buffer, a
-// ring for each stream that a packet brings bytes for, and what goes back when.
+// ring for each stream that a packet brings bytes for, and what goes back when. Only a program
+// that makes a connection_pools links it: its constructor names the calls (over_pools) through
+// which a connection comes here.
 #include <algorithm>
 #include <new>
 #include <vtr/crypto/bytes.hpp>
@@ -14,9 +16,39 @@ constexpr std::size_t app = static_cast<std::size_t>(level::application);
 static_assert(alignof(detail::handshake_block) <= buffer_pool::alignment);
 static_assert(sizeof(packet_key) <= 8192 && alignof(packet_key) <= buffer_pool::alignment);
 
-bool connection::take_handshake_memory() noexcept {
-  if (mem_.pools == nullptr || block_ != nullptr)
-    return true;
+const detail::pooled_calls connection::over_pools{
+    .begin = &connection::begin_over_pools,
+    .take_handshake = &connection::take_handshake_block,
+    .give_handshake = &connection::give_handshake_block,
+    .take_receive_ring = &connection::take_receive_ring,
+    .take_write_ring = &connection::take_write_ring,
+    .take_ticket_ring = &connection::take_ticket_ring,
+    .give_ticket_ring = &connection::give_ticket_ring,
+    .give_crypto_ring = &connection::give_crypto_ring,
+    .count_rings = &connection::count_rings,
+    .ring_moved = &connection::note_progress,
+    .time_rings = &connection::time_rings,
+    .keep_key = &connection::take_key_ring,
+    .drop_key = &connection::give_key_ring,
+    .settle = &connection::settle_rings,
+};
+
+connection_pools::connection_pools(buffer_pool& rings, buffer_pool& handshakes) noexcept
+    : calls_(connection::over_pools), rings_(rings), handshakes_(handshakes) {}
+
+void connection::begin_over_pools() noexcept {
+  VTR_ASSERT(mem_.holder != nullptr && mem_.holder->moved.size() == mem_.streams.size());
+  mem_.holder->of = this;
+  const std::uint32_t size = mem_.pools->rings_.buffer_size();
+  spaces_[app].ctx.reset(nullptr, size);
+  spaces_[app].crx.reset(nullptr, size);
+  for (auto& s : mem_.streams) {
+    s.tx.reset(nullptr, size);
+    s.rx.reset(nullptr, size);
+  }
+}
+
+bool connection::take_handshake_block() noexcept {
   vtr::lease buffer = mem_.pools->handshakes_.try_acquire();
   if (buffer.empty())
     return false;
@@ -39,9 +71,7 @@ bool connection::take_handshake_memory() noexcept {
   return true;
 }
 
-void connection::give_handshake_memory() noexcept {
-  if (block_ == nullptr)
-    return;
+void connection::give_handshake_block() noexcept {
   for (std::size_t i = 0; i < 2; ++i) {
     space& s = spaces_[i];
     s.discarded = true;
@@ -58,14 +88,12 @@ void connection::give_handshake_memory() noexcept {
   handshake_.reset();
 }
 
-bool connection::ring_for(const frame& f, detail::recv_buffer& rx, vtr::lease& hold) noexcept {
-  if (rx.mem != nullptr || mem_.pools == nullptr || f.data.empty() ||
-      f.offset + f.data.size() <= rx.read)
-    return true;
+bool connection::take_receive_ring(bool behind_gap, detail::recv_buffer& rx,
+                                   vtr::lease& hold) noexcept {
   // Bytes behind a gap hold their ring until the gap is filled, so they do not take the last
   // one: it stays for bytes that can be read at once, after which it is free again. Else the
   // rings could all wait for bytes whose packets need another one.
-  hold = take_ring(f.offset > rx.read);
+  hold = take_ring(behind_gap);
   rx.mem = hold.storage();
   ring_missing_ |= hold.empty();
   return !hold.empty();
@@ -73,11 +101,21 @@ bool connection::ring_for(const frame& f, detail::recv_buffer& rx, vtr::lease& h
 
 vtr::lease connection::take_ring(bool leave_one) noexcept {
   vtr::lease got = mem_.pools->ring(*mem_.holder, now_, leave_one);
-  if (!got.empty() && !mem_.holder->armed() && cfg_.ring_timeout != duration::zero()) {
-    mem_.holder->when = now_ + cfg_.ring_timeout;
-    mem_.pools->holders_.insert(*mem_.holder);
-  }
+  if (!got.empty())
+    count_rings(1);
   return got;
+}
+
+void connection::count_rings(int more) noexcept {
+  detail::ring_holder& holder = *mem_.holder;
+  holder.rings += static_cast<std::uint32_t>(more);
+  if (holder.rings == 0) {
+    if (holder.armed())
+      mem_.pools->holders_.erase(holder);
+  } else if (more > 0 && !holder.armed() && cfg_.ring_timeout != duration::zero()) {
+    holder.when = now_ + cfg_.ring_timeout;
+    mem_.pools->holders_.insert(holder);
+  }
 }
 
 bool connection::take_write_ring(detail::stream_slot& s, std::size_t bytes) noexcept {
@@ -93,9 +131,7 @@ bool connection::take_write_ring(detail::stream_slot& s, std::size_t bytes) noex
   return s.take_send_ring(take_ring(false)) || (one_way && small());
 }
 
-void connection::ring_moved(const detail::stream_slot* s, instant when) noexcept {
-  if (mem_.holder == nullptr)
-    return;
+void connection::note_progress(const detail::stream_slot* s, instant when) noexcept {
   if (s == nullptr)
     mem_.holder->crypto_moved = when;
   else
@@ -104,7 +140,7 @@ void connection::ring_moved(const detail::stream_slot* s, instant when) noexcept
 }
 
 void connection::time_rings(instant now) noexcept {
-  if (mem_.holder == nullptr || !mem_.holder->untimed)
+  if (!mem_.holder->untimed)
     return;
   mem_.holder->untimed = false;
   for (instant& moved : mem_.holder->moved)
@@ -115,12 +151,10 @@ instant connection::ring_deadline(instant now) noexcept {
   time_rings(now);
   instant oldest =
       crypto_tx_.empty() && crypto_rx_.empty() ? instant::max() : mem_.holder->crypto_moved;
-  for (std::size_t i = 0; i < mem_.streams.size(); ++i) {
-    const detail::stream_slot& s = mem_.streams[i];
-    if (!s.rx_ring.empty() || (!s.lent.empty() && !s.large && !s.small))
+  for (std::size_t i = 0; i < mem_.streams.size(); ++i)
+    if (mem_.streams[i].shared_rings() != 0)
       oldest = std::min(oldest, mem_.holder->moved[i]);
-  }
-  return oldest == instant::max() ? oldest : oldest + cfg_.ring_timeout;
+  return oldest + cfg_.ring_timeout;
 }
 
 void connection::give_way(instant now) noexcept {
@@ -129,7 +163,7 @@ void connection::give_way(instant now) noexcept {
   for (auto& s : mem_.streams)
     s.rx.have.clear();
   spaces_[app].crx.have.clear();
-  settle_memory();
+  settle_rings();
   give_idle_rings();
   if (seat_.owner != nullptr)
     seat_.owner->wants_turn(seat_);
@@ -159,91 +193,65 @@ bool connection_pools::make_room(const detail::ring_holder& asks) noexcept {
     detail::ring_holder& first = *holders_.first();
     const instant due = first.of->ring_deadline(now_);
     if (due != first.when) { // also when it is over: another one's may have been so for longer
-      due == instant::max() ? holders_.erase(first) : holders_.move(first, due);
+      holders_.move(first, due);
       continue;
     }
     if (&first == &asks)
       return false;
-    holders_.erase(first);
-    first.of->give_way(now_);
+    first.of->give_way(now_); // with its last ring it leaves the queue
     ++gave_way_;
     return true;
   }
   return false;
 }
 
-bool connection::kept(detail::recv_buffer::insert_result r) noexcept {
-  using enum detail::recv_buffer::insert_result;
-  if (r == ok)
-    return true;
-  if (r == no_room) {
-    ++stats_.range_overflows;
-    dropped_fragment_ = true;
-    return true;
-  }
-  fail(transport_error::internal_error); // ring_for did not see what the frame needs
-  return false;
-}
-
 void connection::give_idle_rings() noexcept {
   for (auto& s : mem_.streams)
-    s.give_receive_ring();
-  give_crypto_ring();
+    give(s, &detail::stream_slot::give_receive_ring);
+  if (!crypto_rx_.empty())
+    give_crypto_ring();
 }
 
 void connection::give_crypto_ring() noexcept {
-  if (crypto_rx_.empty() || !spaces_[app].crx.have.empty())
+  if (!spaces_[app].crx.have.empty())
     return;
   spaces_[app].crx.mem = nullptr;
   crypto_rx_.reset();
+  count_rings(-1);
 }
 
 bool connection::take_ticket_ring() noexcept {
   crypto_tx_ = take_ring(false);
   spaces_[app].ctx.mem = crypto_tx_.storage();
   stats_.no_memory += crypto_tx_.empty();
-  ring_moved(nullptr, now_);
+  note_progress(nullptr, now_);
   return !crypto_tx_.empty();
 }
 
-void connection::ticket_acked() noexcept {
+void connection::give_ticket_ring() noexcept {
   auto& crypto = spaces_[app].ctx;
-  ring_moved(nullptr, now_);
-  if (crypto_tx_.empty() || crypto.base != crypto.end)
+  note_progress(nullptr, now_);
+  if (crypto.base != crypto.end)
     return;
   crypto.mem = nullptr;
   crypto_tx_.reset();
+  count_rings(-1);
 }
 
-void connection::keep_previous_key() noexcept {
-  if (prev_read_ == nullptr) {
-    if (mem_.pools == nullptr) {
-      prev_read_ = mem_.previous_key;
-    } else if (mem_.pools->rings_.buffer_size() >= sizeof(packet_key)) {
-      prev_ring_ = mem_.pools->rings_.try_acquire();
-      if (!prev_ring_.empty())
-        prev_read_ = ::new (static_cast<void*>(prev_ring_.storage())) packet_key;
-    }
-  }
-  if (prev_read_ != nullptr)
-    *prev_read_ = std::move(app_read_);
-}
-
-void connection::drop_previous_key() noexcept {
-  prev_read_expiry_ = instant::max();
-  if (prev_read_ == nullptr)
+void connection::take_key_ring() noexcept {
+  if (mem_.pools->rings_.buffer_size() < sizeof(packet_key))
     return;
-  prev_read_->clear();
-  if (!prev_ring_.empty()) {
-    prev_read_->~packet_key();
-    prev_ring_.reset();
-  }
-  prev_read_ = nullptr;
+  prev_ring_ = mem_.pools->rings_.try_acquire();
+  if (!prev_ring_.empty())
+    prev_read_ = ::new (static_cast<void*>(prev_ring_.storage())) packet_key;
 }
 
-void connection::settle_memory() noexcept {
-  if (mem_.pools == nullptr)
-    return;
+void connection::give_key_ring() noexcept {
+  prev_read_->~packet_key();
+  prev_ring_.reset();
+}
+
+void connection::settle_rings() noexcept {
   const bool closed = state_ == conn_state::closed;
   if (closed || (spaces_[0].discarded && spaces_[1].discarded))
     give_handshake_memory();
@@ -251,22 +259,19 @@ void connection::settle_memory() noexcept {
     return;
   // Nothing is sent any more but the close.
   for (auto& s : mem_.streams) {
-    s.drop_send_ring();
+    give(s, &detail::stream_slot::drop_send_ring);
     if (closed)
       s.rx.have.clear();
   }
   spaces_[app].ctx.mem = nullptr;
-  crypto_tx_.reset();
+  if (!crypto_tx_.empty()) {
+    crypto_tx_.reset();
+    count_rings(-1);
+  }
   if (closed) {
     spaces_[app].crx.have.clear();
     give_idle_rings();
-    leave_pools();
   }
-}
-
-void connection::leave_pools() noexcept {
-  if (mem_.holder != nullptr && mem_.holder->armed())
-    mem_.pools->holders_.erase(*mem_.holder);
 }
 
 } // namespace vtr::quic

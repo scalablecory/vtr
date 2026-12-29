@@ -141,11 +141,15 @@ struct stream_slot {
   // The ring from a pool that `tx` works in, and the storage's, which waits meanwhile. Both
   // empty while tx has the storage's. A slot without rings of its own (rings on demand,
   // connection_memory.hpp) never has an own_ring: with nothing lent, tx.mem is null and
-  // tx.cap the size of a ring to come. The same for rx and rx_ring. In a slot not in use,
-  // rx_ring waits for the stream `id`, which the packet being processed opens.
+  // tx.cap the size of a ring to come. The same for rx and rx_ring.
   vtr::lease lent;
   std::span<std::byte> own_ring;
   vtr::lease rx_ring;
+
+  // The rings that it has of pools that connections share.
+  [[nodiscard]] unsigned shared_rings() const noexcept {
+    return (rx_ring.empty() ? 0u : 1u) + (lent.empty() || small ? 0u : 1u);
+  }
 
   // Takes a ring of `rings` if this one is what holds the stream back: a ring's worth was
   // acknowledged, and less than `packet` bytes wait to be sent.

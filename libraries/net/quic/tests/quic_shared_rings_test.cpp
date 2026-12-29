@@ -56,10 +56,12 @@ struct sharing : lean {
 
 // A client and the server's connection, driven by forged packets, with a clock of its own.
 struct pair : established<sharing> {
-  explicit pair(harness_options o = {}, std::optional<duration> ring_timeout = {})
+  explicit pair(harness_options o = {}, std::optional<duration> ring_timeout = {},
+                buffer_pool* large = nullptr)
       : established<sharing>(o, [&](basic_harness<sharing>& made) {
           if (ring_timeout)
             made.scfg->ring_timeout = *ring_timeout;
+          made.scfg->send_rings = large;
           made.reconfigure_server();
         }) {
     REQUIRE(h.settle(time::milliseconds(300)));
@@ -329,6 +331,96 @@ TEST_CASE("quic shared rings: many that make progress hide one that does not for
   CHECK(!idle.open());
   for (auto& one : busy)
     CHECK(one->open());
+}
+
+TEST_CASE("quic shared rings: any number that hold nothing hide nobody") {
+  // Each of them had a ring, before the one that waits took its own.
+  few_rings few(1);
+  std::vector<std::unique_ptr<pair>> empty;
+  for (std::size_t i = 0; i < 100; ++i) {
+    empty.push_back(std::make_unique<pair>());
+    empty.back()->at(start);
+    REQUIRE(empty.back()->gets(4, 0, 100));
+    REQUIRE(read_all(empty.back()->h.server, 4) == 100u);
+  }
+  pair idle, asks;
+  idle.at(after(1));
+  REQUIRE(idle.gets(4, 0, 100));
+  asks.at(after(12));
+  CHECK(asks.gets(4, 0, 50)); // the first time
+  CHECK(!idle.open());
+}
+
+TEST_CASE("quic shared rings: the larger rings of one that went deaf count too") {
+  few_rings few(1);
+  few.others.clear();
+  lean::pool large{4 * ring, few.left}; // from the same memory; it keeps two when all come back
+  pair holder({}, {}, &large), asks;
+  holder.h.tap = nullptr;
+  std::array<stream_id, 4> ids{};
+  for (stream_id& id : ids)
+    id = *holder.h.server.open_stream(stream_kind::uni);
+  const auto some = pattern(ring + 1000, 1);
+  const auto all_large = [&] {
+    for (const stream_id id : ids) {
+      (void)holder.h.server.write(id, some, io::write_option::flush);
+      (void)read_all(holder.h.client, id);
+    }
+    (void)holder.h.events(holder.h.server);
+    return large.stats().live_bytes == ids.size() * 4 * ring;
+  };
+  REQUIRE(holder.h.run_until(all_large, time::seconds(5)));
+  holder.h.tap = [](dir d, std::vector<std::byte>&) { return d == dir::to_server; };
+  (void)holder.h.flush();
+  const auto rest = lean::take_all(few.rings);
+  const instant deaf = holder.h.now;
+  asks.at(deaf);
+  CHECK(!asks.gets(4, 0, 50));
+  CHECK(holder.open());
+  asks.at(deaf + time::seconds(10));
+  CHECK(asks.gets(4, 0, 50));
+  CHECK(!holder.open());
+  CHECK_EQ(large.stats().live_bytes, 0u);
+}
+
+TEST_CASE("quic shared rings: a CRYPTO ring is waited for too, and empty frames renew none") {
+  // An endpoint whose sessions stay, so that TLS bytes can still come after the handshake.
+  for (const bool of_crypto : {true, false}) {
+    few_rings few(2); // bytes behind a gap leave the last one
+    pair asks;
+    basic_harness<sharing>* its = nullptr;
+    established<sharing> holder({}, [&](basic_harness<sharing>& made) {
+      its = &made;
+      endpoint_config ec{.connection = *made.scfg,
+                         .tls = {its, [](void* of, std::size_t) noexcept -> tls_session* {
+                                   return &static_cast<basic_harness<sharing>*>(of)->stls;
+                                 }}};
+      made.ep.reset();
+      made.ep.emplace(ec, std::span<connection* const>(made.slots));
+    });
+    REQUIRE(holder.h.settle(time::milliseconds(300)));
+    holder.h.tap = [](dir d, std::vector<std::byte>&) { return d == dir::to_server; };
+    holder.h.now = start;
+    const auto crypto = [](std::uint64_t offset, std::size_t size) {
+      return frames([&](writer& w) { write_crypto(w, offset, pattern(size)); });
+    };
+    if (of_crypto) { // behind a gap, so TLS does not see them
+      holder.to_server(crypto(1, 10));
+    } else {
+      REQUIRE(holder.h.server.write(0, pattern(10, 1), io::write_option::flush) == 10u);
+      (void)holder.h.flush();
+    }
+    REQUIRE(few.in_use() == 1);
+    const auto rest = lean::take_all(few.rings);
+    holder.h.now = after(9);
+    holder.to_server(of_crypto ? crypto(0, 0) : stream_frame(0, 1, 0, false));
+    asks.at(after(9.9));
+    CHECK(!asks.gets(4, 0, 50));
+    CHECK(holder.h.server.state() == conn_state::established);
+    asks.at(after(10));
+    CHECK(asks.gets(4, 0, 50));
+    CHECK(holder.h.server.state() != conn_state::established);
+  }
 }
 
 TEST_CASE("quic shared rings: a connection that ended or is made anew is no longer asked") {

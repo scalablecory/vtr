@@ -96,7 +96,24 @@ chosen; the evidence has both.
   in order received, one read or one acknowledged; a repeat or a byte behind a gap is
   none. A connection that only waits is never closed for it, and one that asks does not
   give way to itself. The rings are shared through `connection_pools`, which keeps the
-  holders in order of that time; an ask looks at eight of them at most.
+  holders in order of that time; an ask looks at eight of them at most. A connection is in
+  that order from its first ring to its last, so those that hold nothing, nearly all of a
+  large server's, hide nobody. The larger rings of `config::send_rings` count like the
+  others, since they take the same memory. Two of them stay with their own pool when all
+  come back, so the first connection that ends for them may bring no ring yet; the next
+  ask ends the next one.
+  - One byte in order every nine seconds renews a ring for ever. That is accepted: a
+    phone on a bad link looks the same, and a rate below which a client is ended is a
+    number that nobody could choose for all. A least rate that a program may set is left
+    for later.
+  - The connection that ends can be one whose own program has not read for ten seconds,
+    though its client did nothing wrong. To the others it is the same ring. A program that
+    must wait longer reads the bytes first and keeps them itself.
+- **15. A handshake that finds no memory is treated as one that finds no slot.** The
+  buffers of the handshakes and the TLS sessions can have a limit of their own, and
+  invented Initials would fill it while slots are free. So a client that has not proved
+  its address gets a Retry then, and one that has takes the memory of the oldest handshake
+  that has not. It is refused only when there is no such one.
 - **14. A connection has three small rings of its own** (256 bytes each) for the one-way
   streams that it opens: for a few bytes always, and for more, in pieces, when the pool is
   dry. HTTP/3's control stream and QPACK's two are such streams, and it must close the

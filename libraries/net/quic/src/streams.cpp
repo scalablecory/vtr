@@ -100,9 +100,9 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
     return std::unexpected(stream_error::reset);
   if (s->fin)
     return std::unexpected(stream_error::finished);
-  if (cfg_.send_rings != nullptr && data.size() > s->tx.room())
-    s->grow(*cfg_.send_rings, cfg_.max_datagram_size);
-  if (s->tx.mem == nullptr && !data.empty() && !take_write_ring(*s, data.size())) {
+  grow_ring(*s, data.size());
+  if (s->tx.mem == nullptr && !data.empty() &&
+      (mem_.pools == nullptr || !(this->*pooled().take_write_ring)(*s, data.size()))) {
     ++stats_.no_memory;
     return std::unexpected(stream_error::no_memory);
   }
@@ -154,7 +154,7 @@ std::expected<std::size_t, stream_error> connection::read(stream_id id, std::spa
   if (n) {
     on_app_read(*s, n);
     ring_moved(s, instant::max());
-    s->give_receive_ring();
+    give(*s, &detail::stream_slot::give_receive_ring);
   }
   if (s->rx_state == detail::recv_state::data_recvd && s->rx.read == s->final_size) {
     s->rx_state = detail::recv_state::data_read;
@@ -183,7 +183,7 @@ std::expected<void, stream_error> connection::reset_stream(stream_id id,
   s->fin_pending = false;
   s->tx.lost.clear();
   s->blocked_pending = false;
-  s->drop_send_ring(); // nothing of it is sent again
+  give(*s, &detail::stream_slot::drop_send_ring); // nothing of it is sent again
   return {};
 }
 
@@ -201,6 +201,19 @@ std::expected<void, stream_error> connection::stop_sending(stream_id id,
   return {};
 }
 
+bool connection::kept(detail::recv_buffer::insert_result r) noexcept {
+  using enum detail::recv_buffer::insert_result;
+  if (r == ok)
+    return true;
+  if (r == no_room) {
+    ++stats_.range_overflows;
+    dropped_fragment_ = true;
+    return true;
+  }
+  fail(transport_error::internal_error); // ring_for did not see what the frame needs
+  return false;
+}
+
 void connection::maybe_free(detail::stream_slot& s) noexcept {
   using detail::recv_state;
   using detail::send_state;
@@ -216,8 +229,8 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
     credit_since_ = std::min(credit_since_, now_);
     owe_streams(uni);
   }
-  s.shrink();
-  s.give_receive_ring();
+  give(s, &detail::stream_slot::shrink);
+  give(s, &detail::stream_slot::give_receive_ring);
   s.used = false;
 }
 

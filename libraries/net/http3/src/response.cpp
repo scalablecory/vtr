@@ -54,21 +54,22 @@ bool server_connection::flush_out(stream_record& s) noexcept {
 }
 
 void server_connection::flush_all() noexcept {
-  // A stream with bytes queued here has a ring already: QUIC leaves it to a writer that waits.
+  // No write here lacks a ring: a stream with bytes queued waits for room, and QUIC leaves the
+  // ring to a writer that waits until poll_event() tells it, after which this comes at once.
   std::uint64_t taken = 0;
-  bool ok = !started_ || (flush(control_, control_out_, false, taken) &&
-                          flush(encoder_stream_, encoder_out_, false, taken) &&
-                          flush(decoder_stream_, decoder_out_, false, taken));
+  if (started_) {
+    (void)flush(control_, control_out_, false, taken);
+    (void)flush(encoder_stream_, encoder_out_, false, taken);
+    (void)flush(decoder_stream_, decoder_out_, false, taken);
+  }
   for (stream_record* s = streams_; s != nullptr;) {
     stream_record* next = s->next;
     if (!s->out.empty()) {
-      ok = flush_out(*s) && ok;
+      (void)flush_out(*s);
       maybe_retire(*s);
     }
     s = next;
   }
-  if (!ok)
-    fail(error_code::internal_error); // never a queue that nobody flushes
 }
 
 // A request whose response is all with QUIC, whose input is read (or refused) and which

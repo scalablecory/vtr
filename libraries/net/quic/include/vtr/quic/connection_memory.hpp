@@ -119,13 +119,33 @@ struct handshake_block {
   std::array<std::array<ack_only_packet, packets>, 2> ack_only{};
 };
 
-// A connection that has rings of a connection_pools, or had. `when`: not later than the time
-// at which one of them has gone without progress for config::ring_timeout.
+// A connection over a connection_pools, armed while it has a ring of the pools. `when`: not
+// later than the time at which one of them has gone without progress for config::ring_timeout.
 struct ring_holder : time::timer_node {
   connection* of = nullptr;
   std::span<instant> moved; // each stream's last progress, in the order of the slots
   instant crypto_moved{};   // and that of the 1-RTT CRYPTO bytes
+  std::uint32_t rings = 0;  // it has now, for its streams and the 1-RTT CRYPTO bytes
   bool untimed = false;     // one in `moved` is max: it was just now, whenever that is
+};
+
+// What a connection does over a connection_pools (connection.hpp says it at each function). It
+// calls them through its pools alone, so a program without any links none of them.
+struct pooled_calls {
+  void (connection::*begin)() noexcept;
+  bool (connection::*take_handshake)() noexcept;
+  void (connection::*give_handshake)() noexcept;
+  bool (connection::*take_receive_ring)(bool, recv_buffer&, vtr::lease&) noexcept;
+  bool (connection::*take_write_ring)(stream_slot&, std::size_t) noexcept;
+  bool (connection::*take_ticket_ring)() noexcept;
+  void (connection::*give_ticket_ring)() noexcept;
+  void (connection::*give_crypto_ring)() noexcept;
+  void (connection::*count_rings)(int) noexcept;
+  void (connection::*ring_moved)(const stream_slot*, instant) noexcept;
+  void (connection::*time_rings)(instant) noexcept;
+  void (connection::*keep_key)() noexcept;
+  void (connection::*drop_key)() noexcept;
+  void (connection::*settle)() noexcept;
 };
 
 } // namespace detail
@@ -137,8 +157,7 @@ class connection_pools {
 public:
   // `rings` has buffers of 64 bytes to 1 GiB, `handshakes` of handshake_memory() for CRYPTO
   // rings of 1024 bytes or more.
-  connection_pools(buffer_pool& rings, buffer_pool& handshakes) noexcept
-      : rings_(rings), handshakes_(handshakes) {}
+  connection_pools(buffer_pool& rings, buffer_pool& handshakes) noexcept;
   connection_pools(const connection_pools&) = delete;
   connection_pools& operator=(const connection_pools&) = delete;
 
@@ -155,9 +174,10 @@ private:
   // not `asks` itself: alone it takes from nobody, and others that ask will find it.
   bool make_room(const detail::ring_holder& asks) noexcept;
 
+  const detail::pooled_calls& calls_;
   buffer_pool& rings_;
   buffer_pool& handshakes_;
-  time::timer_queue<detail::ring_holder> holders_; // those that hold a ring, and maybe others
+  time::timer_queue<detail::ring_holder> holders_; // those that hold a ring, and no other
   instant now_{};                                  // the latest that a connection has told
   std::uint64_t gave_way_ = 0;
 };

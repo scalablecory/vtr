@@ -4,6 +4,7 @@
 // them with path validation's and the loss timer. The rest of the connection is in
 // connection.cpp and send.cpp.
 #include <algorithm>
+#include <utility>
 #include <vtr/quic/connection.hpp>
 
 namespace vtr::quic {
@@ -96,6 +97,27 @@ void connection::finish() noexcept {
   next_read_.clear();
   drop_previous_key();
   settle_memory();
+}
+
+void connection::keep_previous_key() noexcept {
+  if (prev_read_ == nullptr) {
+    if (mem_.pools == nullptr)
+      prev_read_ = mem_.previous_key;
+    else
+      (this->*pooled().keep_key)();
+  }
+  if (prev_read_ != nullptr)
+    *prev_read_ = std::move(app_read_);
+}
+
+void connection::drop_previous_key() noexcept {
+  prev_read_expiry_ = instant::max();
+  if (prev_read_ == nullptr)
+    return;
+  prev_read_->clear();
+  if (!prev_ring_.empty())
+    (this->*pooled().drop_key)();
+  prev_read_ = nullptr;
 }
 
 duration connection::idle_period() const noexcept {

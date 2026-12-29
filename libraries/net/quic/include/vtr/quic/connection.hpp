@@ -491,47 +491,106 @@ private:
   // peer may not have updated yet, which fails the connection.
   bool next_read_phase(std::uint64_t pn, instant now) noexcept;
 
-  // Memory on demand (on_demand.cpp; connection_memory.hpp). Each does nothing without pools.
+  // Memory on demand (connection_memory.hpp). Without pools each of these does nothing or what
+  // the storage's own memory asks for.
   // The handshake's buffer, laid out for the first two levels. False when there is none.
-  bool take_handshake_memory() noexcept;
-  void give_handshake_memory() noexcept;
+  bool take_handshake_memory() noexcept {
+    return mem_.pools == nullptr || block_ != nullptr || (this->*pooled().take_handshake)();
+  }
+  void give_handshake_memory() noexcept {
+    if (block_ != nullptr)
+      (this->*pooled().give_handshake)();
+  }
   // The ring that the bytes of a STREAM or CRYPTO frame need, taken into `hold` when `rx` has
   // none. False: there is none free. The caller skips the frame then, before anything of it
   // counts but after all that would fail the connection; the packet's other frames count, and
   // the packet is not acknowledged, so it comes again. No frame needs more than the ring of its
   // own stream, so bytes that fill a gap are never kept waiting by another stream's.
-  bool ring_for(const frame& f, detail::recv_buffer& rx, vtr::lease& hold) noexcept;
+  bool ring_for(const frame& f, detail::recv_buffer& rx, vtr::lease& hold) noexcept {
+    return rx.mem != nullptr || mem_.pools == nullptr || f.data.empty() ||
+           f.offset + f.data.size() <= rx.read ||
+           (this->*pooled().take_receive_ring)(f.offset > rx.read, rx, hold);
+  }
   // What became of a frame's bytes: false when there was no ring for them after all, which
   // fails the connection. Bytes for which there was no room make the packet count as lost.
   bool kept(detail::recv_buffer::insert_result r) noexcept;
-  // Gives back the rings that hold no received bytes.
-  void give_idle_rings() noexcept;
-  void give_crypto_ring() noexcept; // the 1-RTT CRYPTO bytes', once TLS has read them
-  // The ring of the 1-RTT CRYPTO we send (session tickets); false without. It goes back once all
-  // is acknowledged, for which each acknowledgement of CRYPTO bytes calls ticket_acked.
-  bool take_ticket_ring() noexcept;
-  void ticket_acked() noexcept;
-  // A ring for bytes to send or received (connection_pools::ring), or an empty lease.
-  vtr::lease take_ring(bool leave_one) noexcept;
-  // A ring for `bytes` to send on `s`, which has none; false without. A stream that only we
-  // send on gets one of the small ones for a few bytes, and for more when the pool is dry.
-  bool take_write_ring(detail::stream_slot& s, std::size_t bytes) noexcept;
+  // A frame that brings bytes up to `end` from `offset` on: does it add to those in order?
+  // Only that is progress of a ring: neither an empty frame nor bytes that came before.
+  static bool adds_in_order(const frame& f, const detail::recv_buffer& rx) noexcept {
+    const std::uint64_t in_order = rx.read + rx.contiguous();
+    return f.offset + f.data.size() > in_order && (f.offset <= in_order || rx.mem == nullptr);
+  }
   // A ring of `s`, or (null) of the 1-RTT CRYPTO bytes, was taken or made progress at `when`.
   // Max, when the program did it, whose calls bring no time (now_ may be long past): it counts
   // from time_rings, at this connection's next send() or when somebody looks before that.
-  void ring_moved(const detail::stream_slot* s, instant when) noexcept;
-  void time_rings(instant now) noexcept;
-  // When the ring that has waited longest has waited for ring_timeout; max: there is none.
-  [[nodiscard]] instant ring_deadline(instant now) noexcept;
-  // Another connection needs a ring: this one closes and gives all of its own back.
-  void give_way(instant now) noexcept;
-  void leave_pools() noexcept; // it holds no ring any more
-
+  void ring_moved(const detail::stream_slot* s, instant when) noexcept {
+    if (mem_.pools != nullptr)
+      (this->*pooled().ring_moved)(s, when);
+  }
+  // `s` had so many rings of the pools (shared_rings), and may have fewer or more now.
+  void rings_changed(const detail::stream_slot& s, unsigned had) noexcept {
+    if (mem_.pools != nullptr && s.shared_rings() != had)
+      (this->*pooled().count_rings)(static_cast<int>(s.shared_rings()) - static_cast<int>(had));
+  }
+  // Runs a function of the slot that gives rings back, and counts them.
+  using ring_giver = void (detail::stream_slot::*)() noexcept;
+  void give(detail::stream_slot& s, ring_giver giver) noexcept {
+    const unsigned had = s.shared_rings();
+    (s.*giver)();
+    rings_changed(s, had);
+  }
+  // A larger ring for a stream that can use one, when there is one (config::send_rings).
+  void grow_ring(detail::stream_slot& s, std::size_t to_write) noexcept {
+    if (cfg_.send_rings == nullptr || to_write <= s.tx.room())
+      return;
+    const unsigned had = s.shared_rings();
+    s.grow(*cfg_.send_rings, cfg_.max_datagram_size);
+    rings_changed(s, had);
+  }
+  // CRYPTO bytes of ours were acknowledged: their ring goes back once all of them are.
+  void ticket_acked() noexcept {
+    if (!crypto_tx_.empty())
+      (this->*pooled().give_ticket_ring)();
+  }
   // The read key of the phase before goes where late packets find it, or is wiped.
   void keep_previous_key() noexcept;
   void drop_previous_key() noexcept;
   // After a datagram or a timer: gives back what the state has no more use for.
-  void settle_memory() noexcept;
+  void settle_memory() noexcept {
+    if (mem_.pools != nullptr)
+      (this->*pooled().settle)();
+  }
+
+  // What only a connection over pools does (on_demand.cpp), reached through this table alone.
+  static const detail::pooled_calls over_pools;
+  [[nodiscard]] const detail::pooled_calls& pooled() const noexcept { return mem_.pools->calls_; }
+  void begin_over_pools() noexcept; // of the constructor
+  bool take_handshake_block() noexcept;
+  void give_handshake_block() noexcept;
+  bool take_receive_ring(bool behind_gap, detail::recv_buffer& rx, vtr::lease& hold) noexcept;
+  // Gives back the rings that hold no received bytes.
+  void give_idle_rings() noexcept;
+  void give_crypto_ring() noexcept; // the 1-RTT CRYPTO bytes', once TLS has read them
+  // The ring of the 1-RTT CRYPTO we send (session tickets); false without.
+  bool take_ticket_ring() noexcept;
+  void give_ticket_ring() noexcept;
+  // A ring for bytes to send or received (connection_pools::ring), or an empty lease.
+  vtr::lease take_ring(bool leave_one) noexcept;
+  // This connection has so many more rings, or fewer: with the first it joins those that may
+  // have to give way, with the last it leaves them.
+  void count_rings(int more) noexcept;
+  // A ring for `bytes` to send on `s`, which has none; false without. A stream that only we
+  // send on gets one of the small ones for a few bytes, and for more when the pool is dry.
+  bool take_write_ring(detail::stream_slot& s, std::size_t bytes) noexcept;
+  void note_progress(const detail::stream_slot* s, instant when) noexcept;
+  void time_rings(instant now) noexcept;
+  // When the ring that has waited longest has waited for ring_timeout.
+  [[nodiscard]] instant ring_deadline(instant now) noexcept;
+  // Another connection needs a ring: this one closes and gives all of its own back.
+  void give_way(instant now) noexcept;
+  void take_key_ring() noexcept; // for the previous read key; prev_read_ stays null without
+  void give_key_ring() noexcept;
+  void settle_rings() noexcept;
   // Every frame of a plaintext payload; sets ack_eliciting, and probing_only when every
   // frame is a probing frame (9.1).
   bool process_frames(level l, std::span<const std::byte> payload, std::size_t path_index,
